@@ -82,10 +82,19 @@ def _kinds(**owners: object) -> dict[str, dict[str, object]]:
     return {str(item["kind"]): item for item in answer["decisions"]}  # type: ignore[attr-defined]
 
 
+def _standing(**owners: object) -> dict[str, dict[str, object]]:
+    answer = pending_decisions(tasks=(), awaiting={}, data_issues={}, overview={}, **owners)
+    assert answer["decisions"] == [] and answer["counts"] == {}
+    assert answer["detail"] == "Nothing waits on a person."
+    standing = answer["standing"]
+    assert isinstance(standing, list)
+    return {str(item["kind"]): item for item in standing}
+
+
 def test_the_workspace_state_waits_on_a_person_from_its_owners_answers() -> None:
     """requirement: a workspace with no verified input and no preparation under way waits
-    for its preparation; data past the newest input's end waits for a new input version; each
-    names the request that takes it, and a preparation under way or refused is no decision."""
+    for its preparation, and one under way or refused is no decision; data past the newest
+    input's end stands apart, with its request, and waits on nobody."""
 
     unprepared = _kinds(preparation={"status": "NOT_PREPARED"}, inputs={"inputs": []})
     assert unprepared["WORKSPACE_PREPARATION"]["next_requests"] == {
@@ -93,13 +102,13 @@ def test_the_workspace_state_waits_on_a_person_from_its_owners_answers() -> None
     }
     for preparation in ({"status": "RUNNING", "task_id": "t"}, {"status": "REFUSED"}):
         assert not _kinds(preparation=preparation, inputs={"inputs": []})
-    behind = _kinds(inputs=INPUTS, data_update={"inputs": {"market_through": "2026-08-03"}})
+    behind = _standing(inputs=INPUTS, data_update={"inputs": {"market_through": "2026-08-03"}})
     assert behind["INPUT_VERSION"]["input_through"] == "2026-08-01"
     assert behind["INPUT_VERSION"]["next_requests"] == {
         "plan": {"operation": "RESEARCH_INPUT_PLAN", "research_input_id": "us-core"}
     }
-    assert not _kinds(inputs=INPUTS, data_update={"inputs": {"market_through": "2026-08-01"}})
-    assert not _kinds(inputs=INPUTS)  # a data update not read is no decision, never an empty one
+    assert not _standing(inputs=INPUTS, data_update={"inputs": {"market_through": "2026-08-01"}})
+    assert not _standing(inputs=INPUTS)  # a data update not read says nothing
 
 
 def test_each_item_says_whom_it_waits_on_and_only_the_persons_are_counted() -> None:
@@ -122,13 +131,14 @@ def test_each_item_says_whom_it_waits_on_and_only_the_persons_are_counted() -> N
     answer = pending_decisions(tasks=(), data_issues={}, overview={}, **owners)  # type: ignore[arg-type]
     waits = {str(item["kind"]): item["waits_on"] for item in answer["decisions"]}  # type: ignore[attr-defined]
     assert waits == {
-        "INPUT_VERSION": "PERSON",
         "DAILY_WAITS_FOR_EARLIER_DAY": "PERSON",
         "PLAN_PREVIEW": "AGENT",
         "CURATION": "AGENT",
         "PROMOTION": "AGENT",
     }
-    assert answer["detail"] == "2 decisions wait on a person."
+    standing = answer["standing"]
+    assert isinstance(standing, list) and [row["kind"] for row in standing] == ["INPUT_VERSION"]
+    assert answer["detail"] == "1 decision waits on a person."
     unprepared = {"preparation": {"status": "NOT_PREPARED"}, "inputs": {"inputs": []}}
     assert _kinds(**unprepared)["WORKSPACE_PREPARATION"]["waits_on"] == "PERSON"
     first_use = {"goal_id": "g", "steps": [], "ends_at": NOW.isoformat(), "active": True}
@@ -434,9 +444,10 @@ def test_retained_goal_requests_reach_only_their_exact_pending_decisions(
                 "data_update",
                 property(lambda _, state=state: SimpleNamespace(published_state=lambda: state)),
             )
-            counted = operations.pending_decisions()["counts"]
+            answered = operations.pending_decisions()
+            counted = answered["counts"]
             assert asked == ["RESEARCH_INPUTS"] and given[-1][1] is state["manifest"]
-            assert counted.get("INPUT_VERSION", 0) == kinds
+            assert len(answered["standing"]) == kinds and "INPUT_VERSION" not in counted
             assert "WORKSPACE_PREPARATION" not in counted
 
 
@@ -776,7 +787,7 @@ def test_input_version_follows_only_the_task_that_published_current_data(changed
         data_update=update,
         goal_attribution={("task_id", task): {goal}},
     )
-    decision = next(row for row in answer["decisions"] if row["kind"] == "INPUT_VERSION")
-    assert decision["goal_ids"] == ([goal] if changed is None else [])
-    assert decision.get("task_id") == (task if changed is None else None)
-    assert decision["waits_on"] == "PERSON"
+    [stands] = answer["standing"]
+    assert stands["kind"] == "INPUT_VERSION" and "waits_on" not in stands
+    assert stands["goal_ids"] == ([goal] if changed is None else [])
+    assert stands.get("task_id") == (task if changed is None else None)

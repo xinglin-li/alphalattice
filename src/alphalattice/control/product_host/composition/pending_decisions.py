@@ -1,11 +1,11 @@
 """What waits on a person, and what the agent carries, in one read.
 
-A Task that stopped and needs a person's choice; a data issue awaiting the authorized caller's
-confirmation; an earlier day still open that the daily schedule waits for; an upgrade not yet
-acknowledged; a Factor study nobody has curated; an explored study
-nobody has promoted; a review sealed under an earlier Evidence binding; the CRO's latest
-review of a book when its recommendation asks a person to act; a workspace with no verified
-research input; data newer than the newest input; a PLAN previewed and not run. Each owner
+A question an agent asked the person; a Task that stopped and needs a person's choice; a data
+issue awaiting the authorized caller's confirmation; an earlier day still open that the daily
+schedule waits for; an upgrade not yet acknowledged; a Factor study nobody has curated; an
+explored study nobody has promoted; a review sealed under an earlier Evidence binding; the
+CRO's latest review of a book when its recommendation asks a person to act; a workspace with no
+verified research input; a PLAN previewed and not run. Each owner
 answers its own part and names its next request. This read lists each decision with that request.
 It neither verifies evidence nor starts work.
 
@@ -13,6 +13,9 @@ Each item's `waits_on` names the owner. A step only a person
 may take waits on the PERSON; a step the agent may take, by its own operations or the
 first-use goal's delegation, waits on the AGENT, which takes it and tells the person.
 Advice stops nothing: the agent reports it.
+
+What stands and asks nothing is listed apart: prices past the newest research input, which no
+update needs and a new study may use once someone publishes them.
 """
 
 from __future__ import annotations
@@ -34,7 +37,7 @@ AGENT: Final = "AGENT"
 
 WAITS_ON: Final[dict[str, str]] = {
     "FIRST_USE": AGENT,
-    "INPUT_VERSION": PERSON,
+    "PERSON_QUESTION": PERSON,
     "PLUGIN_ACTIVATION": PERSON,
     "DAILY_WAITS_FOR_EARLIER_DAY": PERSON,
     "STOPPED_TASK": AGENT,
@@ -198,22 +201,26 @@ def input_versions(inputs: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     return [v for item in inputs.get("inputs") or () for v in item.get("versions") or ()]
 
 
-def _workspace(
-    preparation: Mapping[str, Any], inputs: Mapping[str, Any], data_update: Mapping[str, Any]
-) -> list[dict[str, Any]]:
-    """The workspace's own state, from its owners' answers: no verified research input and
-    no preparation under way, or market data newer than the newest input version's end."""
-    if not input_versions(inputs):
-        if preparation.get("task_id") or preparation.get("status") in {None, "REFUSED"}:
-            return []
-        return [
-            {
-                "kind": "WORKSPACE_PREPARATION",
-                "detail": "No verified research input exists in this workspace; one explicit "
-                "preparation makes it research-ready.",
-                "next_requests": {"plan": {"operation": "WORKSPACE_PREPARE_PLAN"}},
-            }
-        ]
+def _workspace(preparation: Mapping[str, Any], inputs: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """A workspace with no verified research input and no preparation under way."""
+    if (
+        input_versions(inputs)
+        or preparation.get("task_id")
+        or preparation.get("status") in {None, "REFUSED"}
+    ):
+        return []
+    return [
+        {
+            "kind": "WORKSPACE_PREPARATION",
+            "detail": "No verified research input exists in this workspace; one explicit "
+            "preparation makes it research-ready.",
+            "next_requests": {"plan": {"operation": "WORKSPACE_PREPARE_PLAN"}},
+        }
+    ]
+
+
+def _standing(inputs: Mapping[str, Any], data_update: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Market data newer than the newest input version's end."""
     current = data_update.get("after") or data_update.get("inputs") or {}
     through = str(current.get("market_through") or current.get("data_through") or "")
     newest = max(
@@ -249,8 +256,8 @@ def _workspace(
             "data_through": through,
             "input_through": newest[0],
             "research_input_id": newest[1],
-            "detail": "The workspace holds data past its newest research input; a new input "
-            "version brings it to research.",
+            "detail": "The workspace holds data past its newest research input. No update waits "
+            "for it; a new input version brings it to research.",
             "next_requests": {
                 "plan": {"operation": "RESEARCH_INPUT_PLAN", "research_input_id": newest[1]}
             },
@@ -312,6 +319,7 @@ def pending_decisions(
     attention: Mapping[UUID, TaskAttentionFact] | None = None,
     goal_attribution: Mapping[tuple[str, str], set[str]] | None = None,
     plugin_activations: Iterable[Decision] = (),
+    asked: Iterable[Mapping[str, Any]] = (),
     held_days: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, object]:
     """Compose owner-supplied workspace/task/data/review decisions into one bounded read view.
@@ -329,15 +337,18 @@ def pending_decisions(
         attention: Current owner resolution facts, separate from retained Task history.
         goal_attribution: Exact selectors and the Goals their retained requests counted toward.
         plugin_activations: The decision store's pending activation questions.
+        asked: The registered questions agents asked that still wait for the person.
         held_days: The daily schedule's refused attempts that wait for an earlier open day.
 
     Returns:
-        Ordered pending decisions, counts by kind and a plain summary; no decision is executed.
+        Ordered pending decisions, counts by kind and a plain summary, with what stands apart;
+        no decision is executed.
     """
     delegated = first_use is not None
     items = [
         *_first_use(first_use),
-        *_workspace(preparation or {}, inputs or {}, data_update or {}),
+        *map(dict, asked),
+        *_workspace(preparation or {}, inputs or {}),
         *_tasks(tasks, attention or {}),
         *_held_days(held_days or {}),
         *_data_issues(data_issues),
@@ -351,6 +362,7 @@ def pending_decisions(
     counts: dict[str, int] = {}
     for item in items:
         goal_ids = {str(item["goal_id"])} if is_first_use(item["kind"]) else set()
+        goal_ids.update(item.pop("asked_for", ()))
         for key in ("task_id", "plan_hash", "review_publication_hash", "review_key", "case_token"):
             if (value := item.get(key)) is not None:
                 goal_ids.update((goal_attribution or {}).get((key, str(value)), ()))
@@ -366,10 +378,15 @@ def pending_decisions(
         item["goal_ids"] = sorted(goal_ids)
         counts[item["kind"]] = counts.get(item["kind"], 0) + 1
         item["waits_on"] = WAITS_ON.get(item["kind"], AGENT if delegated else PERSON)
+    standing = _standing(inputs or {}, data_update or {})
+    for item in standing:
+        source = ("task_id", str(item.get("task_id")))
+        item["goal_ids"] = sorted((goal_attribution or {}).get(source, ()))
     person = sum(item["waits_on"] == PERSON for item in items)
     return {
         "status": "PENDING_DECISIONS",
         "decisions": items,
+        "standing": standing,
         "counts": counts,
         "detail": (
             f"{person} decision{' waits' if person == 1 else 's wait'} on a person."

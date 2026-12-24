@@ -586,6 +586,10 @@ def _client_command(child: argparse.ArgumentParser, row: LocalCommand) -> None:
             default=0,
             help="The last floor message seen, as the floor names it or its number (M7 or 7).",
         )
+    elif (noun, verb) == ("decision", "wait"):
+        child.add_argument(
+            "--decision", dest="decision_id", required=True, help="The question's ID."
+        )
     elif (noun, verb) == ("tryout", "run"):
         child.add_argument("--sentence", dest="objective", help="The person's trial request.")
     elif (noun, verb) == ("first-use", "prepare"):
@@ -716,7 +720,7 @@ def _client_command(child: argparse.ArgumentParser, row: LocalCommand) -> None:
             type=Path,
             help="The backup root, when not ALPHALATTICE_BACKUP_ROOT or the default.",
         )
-    if row.agent:
+    if row.agent and row.follows:
         child.add_argument(
             "--max-wait",
             type=float,
@@ -1118,7 +1122,8 @@ def _client_fields(parser: argparse.ArgumentParser, args: argparse.Namespace) ->
         }
     row: LocalCommand = args.local_registration
     if row.agent:
-        fields = (*(field for _flag, field in row.fields), "max_wait", "notify")
+        fields = [field for _flag, field in row.fields]
+        fields += ["max_wait", "notify"] if row.follows else []
         return {"command": row.agent, **{field: getattr(args, field) for field in fields}}
     return {
         "command": "activity-wait",

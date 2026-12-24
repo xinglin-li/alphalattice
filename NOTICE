@@ -20,6 +20,11 @@ It includes the following third-party material, each under its own license:
   its published location and shipped gzipped unmodified, checked by its SHA-256, so counting needs
   no download; the same file is redistributed under the MIT License by tiktoken-rs.
 
+- The Chinese company name table
+  (src/alphalattice/interface/local_application/company_names_zh.json) contains names
+  derived from Wikidata data (https://www.wikidata.org/wiki/Wikidata:Licensing),
+  available under CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/), some corrected.
+
 The software the product installs and the model packs it downloads are not part of this
 distribution and keep their own licenses: the Python packages pinned in uv.lock, the optional
 Playwright browser tooling pinned in third_party/playwright/package-lock.json (Apache License,

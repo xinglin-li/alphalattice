@@ -34,7 +34,7 @@ Counts refusals over the last days (30 by default), most frequent first.
 
 ### decision answer
 
-Records the person's choice for a pending plugin activation.
+Records the person's answer to a question an agent asked or to a pending plugin activation.
 
 - Required `--answer`, `--decision`.
 - Optional `--person-said`.
@@ -43,7 +43,7 @@ Records the person's choice for a pending plugin activation.
 
 Lists everything waiting on a person, each with the request that takes it.
 
-This command has no command-specific arguments.
+- Optional `--decision`, `--wait-seconds`.
 
 ### goal abandon
 
@@ -96,7 +96,7 @@ Records a decision, conclusion or open hypothesis in the goal's record.
 Opens a goal from its declaration and binds this agent session to it; the Host mints a new goal's id, and a goal_id opens only an existing goal.
 
 - Required `--file`.
-- Optional `--reason`, `<goal>`.
+- Optional `--reason`, `<goal>`, `--opening-asks`.
 
 ### goal profile
 

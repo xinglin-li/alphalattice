@@ -773,7 +773,10 @@ GRAMMAR: Final[dict[str, Command]] = {
         collection=True,
     ),
     "DECISION_ANSWER": Command(
-        "decision", "answer", "Records the person's choice for a pending plugin activation."
+        "decision",
+        "answer",
+        "Records the person's answer to a question an agent asked or to a pending plugin "
+        "activation.",
     ),
     "PLAN": Command(
         "strategy-book",

@@ -296,8 +296,8 @@ const LiveViews = (() => {
         return null;
       case 'WORKSPACE_PREPARATION': // no preparation is offered while the owner cannot read the workspace: the first-use notice says why
         return LiveWorkspace.prepareRefused() ? null : {lead: 'cube', place: 'data', name: t('Prepare workspace'), why: t('No verified research input exists in this workspace; one explicit preparation makes it research-ready.'), to: {action: 'workspace-preview', value: 'prepare'}};
-      case 'INPUT_VERSION':
-        return {lead: 'cube', place: 'data', name: t('Publish an input version'), why: html`${t('New data is not yet a research input')} · ${t('Data through')} <span class="numeric">${d.data_through}</span> · ${t('research input through')} <span class="numeric">${d.input_through}</span>`, to: {page: 'inputs'}, at: d.data_through};
+      case 'PERSON_QUESTION': // an agent asked it; its choices stand in the open, never behind the row's menu
+        return {question: d, name: I18N.zh ? d.detail_zh : d.detail, to: {page: 'overview'}, key: d.decision_id};
       case 'PLUGIN_ACTIVATION':
         return {lead: 'info', name: t('plugins.activation.title'), why: d.detail, key: d.decision_id,
           actions: [['approve', t('plugins.activation.approve')], ['decline', t('plugins.activation.decline')]]
@@ -341,7 +341,7 @@ const LiveViews = (() => {
   }
   function waiting() {
     const all = Data.decisions() || [], list = all.filter(d => d.waits_on !== 'AGENT'), out = list.map((d) => decisionRow(d, list)).filter(Boolean);
-    if (!Data.decisions() && Data.decisionsError) out.push({lead: 'warning', name: t('What waits on a person was not read'), why: explainCode(Data.decisionsError) || coded(Data.decisionsError.split(':')[0]), to: {action: 'workspace-refresh'}});
+    if (!Data.decisions() && Data.decisionsError) out.push({unread: true, lead: 'warning', name: t('What waits on a person was not read'), why: explainCode(Data.decisionsError) || coded(Data.decisionsError.split(':')[0]), to: {action: 'workspace-refresh'}});
     // the reader's own PLAN, previewed since the Host's answer was read
     if (app.plan?.plan_hash && !all.some((d) => d.kind === 'PLAN_PREVIEW' && d.plan_hash === app.plan.plan_hash)) out.push({lead: 'lab', name: t('Your PLAN waits to be confirmed'), why: t('Previewed and not run; the confirmation admits a Task.'), to: {page: 'lab'}, by: t('You'), key: app.plan.plan_hash});
     return out;
@@ -352,9 +352,33 @@ const LiveViews = (() => {
   // keeps the cause on hover. A cause or way only one row has stays on that row (WD4).
   const sharedWay = (all) => { const n = new Map(); for (const w of all) if (typeof w.next === 'string' && w.next) n.set(w.next, (n.get(w.next) || 0) + 1); let best = ''; for (const [k, c] of n) if (c > 1 && c > (n.get(best) || 0)) best = k; return best; };
   const sharedCause = (all) => { const n = new Map(); for (const w of all) if (w.state?.detail && w.state.task_id) { const ids = n.get(w.state.detail) || new Set(); ids.add(w.state.task_id); n.set(w.state.detail, ids); } let best = ''; for (const [k, ids] of n) if (ids.size > 1 && ids.size > (n.get(best)?.size || 0)) best = k; return {words: best, count: n.get(best)?.size || 0}; };
+  /* A person's click answers an agent's question. The Host holds the words, the scope and what each
+   * choice sends; the page names the question and the choice. An agent still waiting goes on by itself;
+   * one whose turn ended is told by the person, with the words the page gives them. */
+  const CHOICE = {approve: 'person_answer.button.yes', decline: 'person_answer.button.no', SUBAGENTS: 'person_answer.button.subagents', IN_SESSION: 'person_answer.button.in_session'};
+  let tell = false, answering = '';
+  const questionNotice = ({question: d, name}) => banner(name, t('person_answer.asked_by_agent'), 'review', html`${Object.keys(d.next_requests || {}).map((choice) => btn(t(CHOICE[choice]), 'question-answer', d.decision_id + ':' + choice, 'button compact', true))}`);
+  const tellNotice = () => tell ? banner(t('person_answer.recorded'), t('person_answer.tell_agent', {words: t('person_answer.go_on')}), 'neutral', btn(t('person_answer.copy_words'), 'question-told', '', 'button compact'), 'check') : '';
+  async function answerQuestion(value) {
+    const [id, choice] = value.split(':');
+    const request = (Data.decisions() || []).find((d) => d.kind === 'PERSON_QUESTION' && d.decision_id === id)?.next_requests?.[choice];
+    if (!request || answering) return;
+    answering = id; tell = false; render();
+    try {
+      const answered = await Data.post(Data.route(request.operation), request);
+      tell = answered.agent_waiting !== true;
+      if (!tell) notify(t('person_answer.agent_goes_on'));
+    } finally {
+      answering = '';
+      await Data.refreshDecisions();
+      render();
+    }
+  }
+  function questionTold() { copyText(t('person_answer.go_on')); tell = false; render(); }
   function decisionRows(apart = false) { // apart: each row says its own cause and way, none shared above them
     const all = waiting(), shared = apart ? '' : sharedWay(all), cause = apart ? {} : sharedCause(all);
     const items = all.map((w) => {
+      if (w.question) return questionNotice(w);
       // ST6: structured recovery keeps the refusal's wrapping action area, never a clipped sentence.
       if (w.refusal) return refusal(w.refusal, 'warning', {catalog: true, more: html`<p>${w.name}</p>`, next: prerequisiteWays(w.refusal.next_requests), attrs: html`data-key="${w.key}"`});
       const common = w.state?.detail && w.state.detail === cause.words, why = common ? '' : w.why;
@@ -375,7 +399,8 @@ const LiveViews = (() => {
   /* What needs you, as Home counts it (its "Needs a decision" group, the rows decisionRows draws): the
    * sidebar's attention badges and the window's title read this one count, never a list of their own
    * (the user, 2026-09-25: what waits on you apart from what merely runs); Data's share of it on Data. */
-  const needs = () => { try { return Data.workspaceStatus === 'ready' ? waiting().length : 0; } catch { return 0; } };
+  const choices = () => waiting().filter((w) => !w.unread).length; // a read that failed is a row that says so, and no decision
+  const needs = () => { try { return Data.workspaceStatus === 'ready' ? choices() : 0; } catch { return 0; } };
   const dataNeeds = () => { try { return Data.workspaceStatus === 'ready' ? waiting().filter((w) => w.place === 'data').length : 0; } catch { return 0; } };
   const group = (title, rows, cls = 'card-list lines slotted', total = rows.length, more = '', note = '', shown = rows.length) => {
     const rest = rows.slice(shown);
@@ -389,7 +414,7 @@ const LiveViews = (() => {
   /* Home keeps WD4's first screen at any count -- the first decisions in the Host's order, the rest folded behind
    * one way that counts them (a person can pile up a dozen). */
   const HOME_DECISIONS = 5;
-  const decisionGroup = (rows) => { const rest = rows.slice(HOME_DECISIONS), all = waiting(), shared = sharedWay(all), cause = sharedCause(all); return group(t('Needs a decision'), rows.slice(0, HOME_DECISIONS), 'card-list lines slotted', rows.length, rest.length ? html`<details class="reveal-details home-more"><summary>${countText(rest.length, '{n} more decision', '{n} more decisions')}</summary><div class="card-list lines slotted">${rest}</div></details>` : '', cause.words ? noteLine(t('{n} Tasks: {reason}', {n: cause.count, reason: t(cause.words)}), shared ? t('For each: {way}', {way: shared}) : '', 'warning') : shared ? html`<p class="caption group-note">${t('For each: {way}', {way: shared})}</p>` : ''); };
+  const decisionGroup = (rows) => { const rest = rows.slice(HOME_DECISIONS), all = waiting(), shared = sharedWay(all), cause = sharedCause(all); return group(t('Needs a decision'), rows.slice(0, HOME_DECISIONS), 'card-list lines slotted', choices(), rest.length ? html`<details class="reveal-details home-more"><summary>${countText(rest.length, '{n} more decision', '{n} more decisions')}</summary><div class="card-list lines slotted">${rest}</div></details>` : '', cause.words ? noteLine(t('{n} Tasks: {reason}', {n: cause.count, reason: t(cause.words)}), shared ? t('For each: {way}', {way: shared}) : '', 'warning') : shared ? html`<p class="caption group-note">${t('For each: {way}', {way: shared})}</p>` : ''); };
   /* Home painted before the Host answered keeps the decisions' place at one height until the next
    * navigation: a row says they are being read, and the answer -- its first decision, that none
    * waits, or that it was not read -- takes that row, the others behind the one way that counts
@@ -403,7 +428,7 @@ const LiveViews = (() => {
     const pending = Data.decisionsPending, rows = decisionRows(true);
     if (pending || !rows.length) rows.unshift(objectRow({lead: tile(pending ? 'clock' : 'checkcircle', 'info'), name: t(pending ? 'decisions.reading' : 'decisions.none')}, {key: 'decisions-place', columns: ['state', 'by', 'next'], props: ['', '', '']}));
     const rest = rows.slice(1), cls = 'card-list lines slotted';
-    return html`${group(t('Needs a decision'), rows.slice(0, 1), cls, pending ? null : waiting().length)}${rest.length ? html`<details class="reveal-details home-more"><summary>${countText(rest.length, '{n} more decision', '{n} more decisions')}</summary><div class="${cls}">${rest}</div></details>` : html`<details class="reveal-details home-more home-more-held" inert aria-hidden="true"><summary>${countText(2, '{n} more decision', '{n} more decisions')}</summary></details>`}`;
+    return html`${group(t('Needs a decision'), rows.slice(0, 1), cls, pending ? null : choices())}${rest.length ? html`<details class="reveal-details home-more"><summary>${countText(rest.length, '{n} more decision', '{n} more decisions')}</summary><div class="${cls}">${rest}</div></details>` : html`<details class="reveal-details home-more home-more-held" inert aria-hidden="true"><summary>${countText(2, '{n} more decision', '{n} more decisions')}</summary></details>`}`;
   }
   const HOME_TOOLS = () => [{ic: 'data', action: 'go', value: 'data', word: t('Update data'), why: t('The working store; one explicit update at a time')}, {ic: 'evidence', action: 'review-step', value: 'evidence-stream', word: t('Prepare evidence'), why: t('Sources for the review desk')}, {ic: 'archive', action: 'go', value: 'storage', word: t('Storage cleanup'), why: t('Retention and reclaimable space')}];
   /* The day's own pages, each at its address: its positions, its review, its committee and its report. */
@@ -430,9 +455,9 @@ const LiveViews = (() => {
   }
   /* Outcome first, then the person's decisions and moving work; the audit stays in History. */
   function homeGroups(unprepared) {
-    const {value,loading}=Data.today(), outcome=homeDayRows(value), held=placeHeld(), decide=held ? [] : decisionRows(), decisions=held ? decisionPlace() : decisionGroup(decide), running=runningGroup(), deliveries=homeDeliveries(value);
-    if(!loading && !outcome.length && !decide.length && isBlank(running) && !deliveries.length)return html`${decisions}${stackSlot('homeRunning','')}${emptyState(t('No saved research yet.'), unprepared ? '' : link(t('New experiment'),'lab','button primary'),'page-empty')}`;
-    return html`${decisions}${group(t('workbench.page.today_this_day'),outcome,undefined,null)}${stackSlot('homeRunning',running)}${group(t('Latest deliveries'),deliveries,undefined,deliveries.length,'','',LOBBY.shown)}`;
+    const {value,loading}=Data.today(), outcome=homeDayRows(value), told=tellNotice(), held=placeHeld(), decide=held ? [] : decisionRows(), decisions=held ? decisionPlace() : decisionGroup(decide), running=runningGroup(), deliveries=homeDeliveries(value);
+    if(!loading && !outcome.length && !told && !decide.length && isBlank(running) && !deliveries.length)return html`${decisions}${stackSlot('homeRunning','')}${emptyState(t('No saved research yet.'), unprepared ? '' : link(t('New experiment'),'lab','button primary'),'page-empty')}`;
+    return html`${told}${decisions}${group(t('workbench.page.today_this_day'),outcome,undefined,null)}${stackSlot('homeRunning',running)}${group(t('Latest deliveries'),deliveries,undefined,deliveries.length,'','',LOBBY.shown)}`;
   }
   function overview() {
     const prep = Data.preparation(), unprepared = Boolean(prep) && !prep.inputs?.length;
@@ -444,7 +469,7 @@ const LiveViews = (() => {
     // the goal the day was made for, by its question while it is open, else by its title and what it came to
     if (goal) facts.unshift([t('Current goal'), html`${btn(question || t(goal.title || goal.declaration?.title || 'Goal'), 'goal-open', goal.goal_id || goal.goal_hash, 'text-btn')}${date ? html` · ${date}` : ''}${goal.state === 'COMPLETE' && goal.outcome ? html` · ${LiveGoals.outcomeWord(goal.outcome)}` : ''}`]);
     const first = unprepared || LiveWorkspace.selectedTask('welcome') ? html`<section class="first-use" aria-label="${t('First use')}">${LiveWorkspace.firstUse()}</section>` : '';
-    return html`${objectHead(t('workbench.page.today'), '', html`${LiveToday.needs(needs())}${LiveToday.verdict(value)}`, LiveToday.dayPicker(value), HOME_TOOLS())}${first}${LiveToday.answer(runs, unprepared, question && btn(question, 'goal-open', goal.goal_id || goal.goal_hash, 'text-btn'))}<section class="home-groups" id="homeGroups" aria-label="${t('workbench.page.today')}">${homeGroups(unprepared)}</section>
+    return html`${objectHead(t('workbench.page.today'), '', html`${LiveToday.needs(needs())}${LiveToday.verdict(value)}${LiveToday.whole(value)}`, LiveToday.dayPicker(value), HOME_TOOLS())}${first}${LiveToday.answer(runs, unprepared, question && btn(question, 'goal-open', goal.goal_id || goal.goal_hash, 'text-btn'))}<section class="home-groups" id="homeGroups" aria-label="${t('workbench.page.today')}">${homeGroups(unprepared)}</section>
       <section class="home-workspace" aria-label="${t('workbench.page.today_workspace')}">${groupHead(t('workbench.page.today_workspace'), null)}<div class="object-context">${f.state}<div class="object-meta">${meta}</div>${contextFacts(facts, t('Object facts'))}</div><div class="flow">${f.primary}${f.secondary}</div></section>`;
   }
   function tasks() {
@@ -464,6 +489,7 @@ const LiveViews = (() => {
     if (LiveFeatureResearch.pages.has(app.page)) return LiveFeatureResearch.page() || '';
     if (LiveTeam.pages.has(app.page)) return html`${LiveTeam.section()}`;
     if(LiveWorkspace.pages.has(app.page))return LiveWorkspace.page();
+    if(typeof DayReport!=='undefined'&&DayReport.on())return DayReport.page();
     if (LiveVerdict.shows()) return LiveVerdict.page();
     if (LiveHistory.shows()) return LiveHistory.page();
     if(LiveReview.pages.has(app.page))return LiveReview.page();
@@ -751,5 +777,5 @@ const LiveViews = (() => {
     apply(document.body);
   }
   return {temporalRow, temporalAll, page, existing, bookTitle, studyLobby, savedObjectLink, studyRow, workspaceDialog, workspacePopover, holdingDetail, bookTools, portfolioDetails, bookFactsSections, collaborationRows, comparePage, proofBody, chartData, quickEntries, bind, researchTiming,
-    studyFacts, bookWords, metricAbsence, declaredFromReadback, cutoffText, inputState, shortRef, openerWords: (kind) => t(KIND_OPENERS[kind] || 'Open saved object'), recordRow, taskSuccessor, taskStopFacts, taskAttentionFacts, governanceBody, nameOf, truthOf, waiting, needs, dataNeeds, runningRows, runningGroup, decisionRow, decisionRows, decisionGroup, reviewWay, realizationWords};
+    studyFacts, bookWords, metricAbsence, declaredFromReadback, cutoffText, inputState, shortRef, openerWords: (kind) => t(KIND_OPENERS[kind] || 'Open saved object'), recordRow, taskSuccessor, taskStopFacts, taskAttentionFacts, governanceBody, nameOf, truthOf, waiting, answerQuestion, tellNotice, questionTold, needs, dataNeeds, runningRows, runningGroup, decisionRow, decisionRows, decisionGroup, reviewWay, realizationWords};
 })();

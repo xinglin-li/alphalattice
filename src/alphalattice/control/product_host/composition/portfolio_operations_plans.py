@@ -732,6 +732,7 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
             input_versions,
             pending_decisions,
         )
+        from .person_answers import waiting  # lazy: only this operation lists the questions
 
         batch = self.workspace_session.task_control_registry.record_collection()
         tasks = batch.records
@@ -801,6 +802,7 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
             inputs=inputs,
             data_update=data_update,
             plugin_activations=self.goals.store.decisions.pending_plugin_activations(),
+            asked=waiting(cast(Any, self), caller),
             held_days=None if self.automation is None else self.automation.held_by_earlier_days(),
         )
         if task_refusals:

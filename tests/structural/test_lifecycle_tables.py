@@ -299,6 +299,12 @@ REGISTER: dict[tuple[str, str, str], str] = {
     ): ENDED,
     (
         "control/product_host/data_preparation/remediation.py",
+        "stopped_days",
+        "BLOCKED,DEFERRED",
+    ): "a strategy's latest dated update that stopped or waits, whose ledger says what its rule "
+    "decided and the bound it passed; one that needs recovery has made no decision to say",
+    (
+        "control/product_host/data_preparation/remediation.py",
         "WorkspaceDataIssueApplication._waiting_tasks",
         "BLOCKED,DEFERRED,REVIEW_PENDING",
     ): "a preparation or update waiting on a data decision or on time, which the data issues "

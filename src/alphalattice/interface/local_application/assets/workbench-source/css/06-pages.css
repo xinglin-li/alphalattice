@@ -1939,6 +1939,9 @@ body[data-page] .holding-name strong {
 .card-list .list-row-props:not(.activity-row *) {
     flex-shrink: 0;
   }
+/* A row of captions wider than its lane wraps them in place, and its title keeps its floor. */
+.card-list .list-row-props:has(.hint):not(.activity-row *) { flex-shrink: 1; min-width: 0; }
+.card-list .list-row:has(> .list-row-props .hint) > .list-row-main { min-width: min(var(--row-title-floor), 100%); }
 }
 @container (width < 640px) {
 .slotted .list-row-props > [data-empty] { display: none; }
@@ -2851,7 +2854,7 @@ body[data-page] #main .health-table td:nth-child(2) > code { font-size: inherit;
 .today-notes { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin: 0; color: var(--muted); font-size: var(--style-callout-size); line-height: var(--style-callout-leading); }
 body[data-page] .today-notes > .text-btn { padding-inline: 0; }
 .today-gem { flex: none; width: var(--today-gem); height: var(--today-gem); border-radius: 50%; background: var(--warning); box-shadow: var(--today-glow); }
-@media (width >= 900px) { .today-narrow { display: none; } }
+#top:not([data-fold~=words]) .today-narrow { display: none; }
 .today-needs, .today-verdict { display: inline-flex; align-items: center; gap: var(--space-2); }
 .today-verdict { color: var(--text); font-size: var(--style-callout-size); line-height: var(--style-callout-leading); white-space: nowrap; }
 .today-verdict > .icon { color: var(--muted); }
@@ -3119,13 +3122,10 @@ body:not([data-leaving-search]) #main .today-search:not(:focus-within) > input:p
 .today-book .today-net { display: none; }
 .relief-part:not(:last-child) .relief-axis > [data-end=last] { visibility: hidden; }
 }
-@media (width < 900px) {
-.today-verdict > :is(small, .icon), .today-wide { display: none; }
-body[data-page] #top .today-needs { padding-inline: 0; }
-body[data-page] #top .today-verdict { padding-inline: 0; }
-#top .top-state .picker-trigger { gap: var(--space-1); }
-#top .day-switch > .day-step { display: none; } /* the choice of days beside them steps too */
-}
+/* The row's short words, once its whole ones do not fit (`fitTop`) */
+#top[data-fold~=words] :is(.today-verdict > :is(small, .icon), .today-wide, .day-switch > .day-step) { display: none; } /* the choice of days beside them steps too */
+body[data-page] #top[data-fold~=words] :is(.today-needs, .today-verdict) { padding-inline: 0; }
+#top[data-fold~=words] .top-state .picker-trigger { gap: var(--space-1); }
 
 /* History: one row a request -- its day, what it gave, how long it took and when it was done. */
 .asked-page { min-width: 0; }
@@ -3168,6 +3168,52 @@ body[data-page] #top .today-verdict { padding-inline: 0; }
 .asked-row > .asked-took { grid-area: took; }
 .asked-row > .asked-end { grid-area: end; font-size: var(--quiet-size); }
 }
+
+/* A page's quiet rows: a name, a line under it, what it comes to at the end; Data and Settings are made of them. */
+.plain-rows { max-width: var(--plain-wide); margin-top: var(--space-6); }
+.plain-rows > h2 { margin: 0; padding-bottom: var(--space-2); font-size: var(--section-size); line-height: var(--style-title-3-leading); font-weight: var(--weight-section); }
+.plain-rows > * { border: 0; box-shadow: inset 0 -1px 0 var(--edge-hair); }
+.plain-rows > .plain-fold { padding: 0; }
+body[data-page][data-reading] .plain-rows .plain-row { display: grid; grid-template-columns: minmax(0, 1fr) auto var(--space-4); align-items: center; gap: var(--space-3); min-height: var(--plain-row); padding: var(--space-2) 0; color: var(--text); font-size: var(--style-body-size); line-height: var(--style-body-leading); font-weight: var(--weight-body); text-decoration: none; }
+body[data-page][data-reading] .plain-rows .plain-fold > .plain-row:not(.run-log-fold)::before { display: none; }
+body[data-page][data-reading] .plain-rows .plain-row:hover { background: var(--fill-highlight); text-decoration: none; }
+.plain-name { min-width: 0; }
+.plain-name > small { display: block; color: var(--muted); font-size: var(--quiet-size); line-height: var(--quiet-leading); }
+.plain-end { grid-column: 2; color: var(--muted); font-size: var(--style-callout-size); line-height: var(--style-callout-leading); text-align: right; }
+.plain-row > .icon { grid-column: 3; width: var(--space-4); height: var(--space-4); color: var(--muted); transform: rotate(-90deg); }
+.plain-fold[open] > .plain-row > .icon { transform: none; }
+.plain-fold[open] { padding-bottom: var(--space-4); }
+.data-answer { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); max-width: var(--plain-wide); padding-top: var(--space-4); }
+.data-answer h2 { display: flex; align-items: center; gap: var(--space-2); margin: 0; font-size: var(--answer-size); line-height: var(--answer-leading); font-weight: var(--answer-weight); letter-spacing: -.01em; }
+:lang(zh-CN) .data-answer h2 { font-weight: var(--weight-label); }
+.answer-dot { align-self: center; flex: none; width: var(--space-3); height: var(--space-3); border-radius: 50%; background: var(--answer-good); }
+.data-answer h2 > .icon { width: var(--space-5); height: var(--space-5); color: var(--answer-good); }
+.data-answer.is-waits .answer-dot { background: var(--warning-ink); }
+.data-answer.is-stopped .answer-dot { background: var(--answer-stopped); }
+.data-answer p { margin: var(--space-1) 0 0; color: var(--muted); font-size: var(--style-callout-size); line-height: var(--style-callout-leading); }
+.data-answer > :is(.button, .text-btn) { flex: none; }
+body[data-page] #main .data-ask[data-box] { max-width: var(--plain-wide); margin-top: var(--space-4); padding: var(--space-5); border-radius: var(--radius-card); background: var(--data-ask); }
+.data-ask > p { margin: 0; font-size: var(--style-body-size); line-height: var(--style-body-leading); }
+.data-ask > .flow { gap: var(--space-3); margin-top: var(--space-4); }
+body[data-page] .data-ask > .text-btn { margin-top: var(--space-1); padding-inline: 0; }
+@container reading-lane (width < 640px) {
+body[data-page] #main .data-ask[data-box] { padding: var(--space-4); }
+.data-ask > .flow { display: grid; gap: var(--space-2); }
+body[data-page] .data-ask .button[data-control] { min-height: var(--plain-press); white-space: normal; }
+body[data-page] .data-answer > :is(.button, .text-btn)[data-control] { min-height: var(--plain-press); }
+}
+
+/* Settings is the same rows, its controls at their end. */
+.plain-rows .form-row { flex-wrap: nowrap; min-height: var(--plain-row); padding: var(--space-2) 0; border: 0; }
+.plain-rows .form-row > .form-control { flex: none; }
+.plain-rows .form-row .form-title { font-size: var(--style-body-size); line-height: var(--style-body-leading); font-weight: var(--weight-body); }
+.plain-rows .form-group { margin: var(--space-4) 0 0; }
+.settings-asks { color: var(--warning-ink); font-weight: var(--weight-label); }
+.settings-why { margin: 0; color: var(--muted); }
+/* What an upgrade moved reads whole: a study's name, then why, each on its own lines. */
+.settings-moved .card-list.lines .list-row-main { display: grid; gap: var(--space-1); white-space: normal; }
+.settings-moved .card-list.lines .list-row-main > :is(strong, .list-row-why) { overflow: visible; margin: 0; white-space: normal; text-overflow: clip; }
+.settings-read { margin-top: var(--space-4); }
 
 /* Holdings and Performance: Today's row, wider by the sector and the change in points; the reason under the name. */
 .hold-list { display: grid; min-width: 0; padding-top: var(--hold-top); }

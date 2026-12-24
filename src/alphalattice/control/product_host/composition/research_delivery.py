@@ -27,8 +27,11 @@ from alphalattice.evidence.alternative_evidence.publication.artifacts import (
     AlternativeEvidenceArtifactStore,
 )
 from alphalattice.evidence.alternative_evidence.runtime.reuse import SealedSelections
-from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
-from alphalattice.interface.local_application.cli_contract import REQUEST_LANGUAGE
+from alphalattice.interface.local_application.cli_contract import (
+    BROWSER_LANGUAGE,
+    REQUEST_LANGUAGE,
+    worded,
+)
 from alphalattice.interface.local_application.evidence_cro import ending_weight_percentages
 from alphalattice.interface.local_application.experiment_report import render_research_delivery
 from alphalattice.interface.local_application.failure_codes import located_failure
@@ -50,6 +53,7 @@ from alphalattice.protocols.actor_execution.answers import AnswerProblem
 from alphalattice.protocols.research_authoring.contracts import AuthoringError
 
 from .committee import Floor, other_objections, ruled_messages
+from .company_name_display import page_companies, position_names
 from .evidence_review_application import EvidenceReviewApplication
 from .evidence_review_delivery import EvidenceReviewDelivery
 from .research_experiments import ResearchExperimentApplication
@@ -361,19 +365,6 @@ def _review_coverage_digest(review_export: dict[str, Any] | None) -> dict[str, o
     }
 
 
-def company_names(workspace: Path) -> dict[str, str]:
-    """Each symbol's company name, as the first source of the workspace's active universe
-    labels it."""
-    record = MarketDataRepository(workspace).readiness.load("us-current-index-research")
-    document = record.active_candidate_manifest_document if record else None
-    candidates = cast(list[dict[str, Any]], document["candidates"] if document else [])
-    return {
-        str(item["symbol"]): str(item["source_memberships"][0]["company_name"])
-        for item in candidates
-        if item["source_memberships"]
-    }
-
-
 def committee_reading(floor: Floor | None) -> dict[str, Any]:
     """What the page needs of the committee beside its commentary (`Reading`): what each question
     asks about, the ruling that answers each message, and the objections no suggestion words.
@@ -562,10 +553,19 @@ def _reading(
 
 def export_update_delivery(*, workspace: Path, **parts: Any) -> dict[str, object]:
     """A date's published positions as the delivery: what `update_delivery` composes, drawn whole
-    as its page, framed by the workspace's purpose, and bound by its hash."""
+    as its page, framed by the workspace's purpose, and bound by its hash. The page a person reads
+    in Chinese stands beside them (`presentation`), when it names a company in Chinese."""
     snapshot, reading = update_delivery(**parts)
     body = {**snapshot, "html": render_research_delivery(snapshot, reading, workspace=workspace)}
-    return {**body, "export_hash": str(canonical_hash(body))}
+    answer = {**body, "export_hash": str(canonical_hash(body))}
+    rows, language = position_names(parts["readback"]), BROWSER_LANGUAGE.get() or reading.language
+    shown = page_companies(rows, parts["review"], reading.companies, language)
+    if shown != reading.companies:
+        read = replace(reading, companies=shown)
+        page = render_research_delivery(snapshot, read, workspace=workspace)
+        companies = {row["listing_id"]: shown.get(row["name"], row["name"]) for row in rows}
+        answer["presentation"] = {"html": page, "companies": companies}
+    return answer
 
 
 def update_delivery(
@@ -595,6 +595,10 @@ def update_delivery(
     proved whole.
     """
     goal_id: object = (readback.get("committee_context") or {}).get("goal_id")
+    # The day's own ledger, where the person's schedule ran it: read once, for its decisions and
+    # its notices.
+    asked = cast(UUID, request.update_task_id)
+    ledger = () if goal_store is None else goal_store.attributed(asked)
     if read_data_decisions is not None:
         records: dict[str, tuple[dict[str, object], ...]] = {}
         if floor is None:
@@ -603,17 +607,11 @@ def update_delivery(
                 limit=1, cursor=None, task_id=request.update_task_id, records=records
             ).get("current_goal")
             goal_id = cast(dict[str, object], owner or {}).get("goal_id")
-            held = records.get(str(goal_id), ())
-            task = str(request.update_task_id)
-            cases, audits = goal_store.rule_cases(task, held), goal_store.rule_audits(task, held)
-            kept, stood = goal_store.rule_held(task, held), goal_store.rule_kept(task, held)
-            retained = goal_store.rule_retained(task, held)
+            entries = records.get(str(goal_id), ())
         else:
-            cases, audits, kept = floor.rule_cases, floor.rule_audits, floor.rule_held
-            stood, retained = floor.rule_kept, floor.rule_retained
-        data_decisions = read_data_decisions(
-            case_tokens=cases, audits=audits, held=kept, kept=stood, retained=retained
-        )
+            entries = floor.rules
+        ruled = GoalStore.ruled(str(request.update_task_id), (*entries, *ledger))
+        data_decisions = read_data_decisions(**ruled._asdict())
     publication = readback.get("publication")
     if not isinstance(publication, dict) or request.update_publication_hash not in (
         publication["content_hash"],
@@ -633,6 +631,8 @@ def update_delivery(
         or (context and context.get("review_selector") != subject)
     ):
         raise AuthoringError("research_delivery.update_subject_mismatch")
+    # As that day's admission recorded them, so no later setting moves the seal.
+    notices = GoalStore.schedule_notices(ledger, str(publication["observed_through"]))
     selection: dict[str, object] = {
         "operation": "EXPERIMENT_DELIVERY_EXPORT",
         **subject,
@@ -699,6 +699,16 @@ def update_delivery(
         "commentary": committee or [],
         **({"committee_context": context} if context else {}),
         **({"data_decisions": data_decisions} if data_decisions else {}),
+        **(
+            {
+                "schedule_notices": {
+                    name: {"words": str(worded(f"report.{name}")).format(**slots), **slots}
+                    for name, slots in notices.items()
+                }
+            }
+            if notices
+            else {}
+        ),
         "commentary_provenance": {"submitted_by": "HOST", "attribution": "COMMITTEE_FLOOR"},
         "next_requests": {"reopen": selection},
         "claim": (

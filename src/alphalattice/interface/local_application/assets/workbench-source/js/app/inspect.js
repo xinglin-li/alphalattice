@@ -196,8 +196,6 @@ const Inspect = (() => {
     // the object's head links (Compare, Review evidence…) are its verbs too
     if (scoped) for (const link of $$('#main .object-actions a[href^="#page="], #top .top-actions a[href^="#page="]')) { const words = link.textContent.replace(/\s+/g, ' ').trim(); if (words) out.push({section: 'Actions', id: 'link:' + link.getAttribute('href'), icon: 'arrow', words, sub: t('On this object'), key: '', rank: 0, run: () => { location.href = link.getAttribute('href'); }}); }
     for (const [key, name, words, section] of LiveViews.quickEntries()) out.push({section: 'Pages', id: 'page:' + key, icon: section, words: t(name), sub: words, key: Controls.chordFor(key), rank: Controls.chordFor(key) ? 0 : 1, run: () => navigate(key)});
-    for (const [mode, word] of NAV_MODES) out.push({section: 'Pages', id: 'nav:' + mode, icon: 'panel', words: t('Navigation: {mode}', {mode: t(word)}), sub: Window.navMode() === mode ? t('Current') : t('Where the navigation stands'), key: '', rank: 2, run: () => Window.setNavigation(mode)});
-    for (const [side, word] of DOCK_SIDES) out.push({section: 'Pages', id: 'dock:' + side, icon: side === 'right' ? 'panel-right' : 'panel', words: t('Dock: {side}', {side: t(word)}), sub: Window.dockSide() === side ? t('Current') : t('Dock side'), key: '', rank: 2, run: () => Window.setDockSide(side)});
     out.push({section: 'Actions', id: 'zoom:+', icon: 'edit', words: t('Larger text'), sub: t('Text size {n} %', {n: Window.zoomLevel()}), key: 'Ctrl =', rank: 3, run: () => Window.stepZoom(1)},
       {section: 'Actions', id: 'zoom:-', icon: 'edit', words: t('Smaller text'), sub: t('Text size {n} %', {n: Window.zoomLevel()}), key: 'Ctrl −', rank: 3, run: () => Window.stepZoom(-1)},
       {section: 'Actions', id: 'zoom:0', icon: 'edit', words: t('Reset text size'), sub: '100 %', key: 'Ctrl 0', rank: 3, run: () => Window.setZoom(100)});
@@ -437,7 +435,7 @@ const Inspect = (() => {
   const hasRecord = () => Boolean(RECORD[app.page]?.has());
   const panelHead = () => { const route = ROUTES[app.page] || [], object = clean($('#main .object-header h1')?.textContent), name = t(route[1] || ''); return {kind: name, title: object || name, sameKind: !object || object === name}; };
   // one tab alone is not a row of tabs: its word joins the kind line instead
-  const panelKind = (h, tabs) => { const group = typeof SIDEBAR_GROUPS !== 'undefined' && SIDEBAR_GROUPS[app.page] ? t(SIDEBAR_GROUPS[app.page].word) : t(ROUTES[app.page]?.[0] || ''); const kind = h.sameKind ? group : h.kind; return tabs.length > 1 ? kind : [kind, tabs[0]?.word].filter(Boolean).join(' · '); };
+  const panelKind = (h, tabs) => { const group = typeof GROUP_OF !== 'undefined' && GROUP_OF[app.page] ? t(GROUP_OF[app.page].word) : t(ROUTES[app.page]?.[0] || ''); const kind = h.sameKind ? group : h.kind; return tabs.length > 1 ? kind : [kind, tabs[0]?.word].filter(Boolean).join(' · '); };
   const panelTabs = (on) => [hasFacts() ? {key: 'facts', word: t('Facts'), on: on === 'facts'} : null, hasRecord() ? {key: 'record', word: t('Record'), on: on === 'record'} : null].filter(Boolean);
   const panelHeader = (on) => { const h = panelHead(), tabs = panelTabs(on); return {title: h.title, kind: panelKind(h, tabs), tabs: tabs.length > 1 ? tabs : null}; };
   const openPanelTab = (key) => (key === 'record' ? openRecord() : openFacts());

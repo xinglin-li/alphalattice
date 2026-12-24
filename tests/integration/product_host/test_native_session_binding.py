@@ -908,6 +908,11 @@ def test_only_a_person_turns_usage_reading_off_and_then_nothing_is_read(
                 for qid, payload, answer in rows
             ]
 
+    def answered(asked: dict, mode: str, words: str) -> tuple[dict, str]:
+        """The question as its relayed answer leaves it: the choice, the road and the time."""
+        at = next(each["relayed_at"] for each, said in decisions("confirmation") if said == words)
+        return {**asked, "choice": mode, "road": "conversation", "answered_at": at}, words
+
     pending = [
         (stored, answer)
         for stored, answer in decisions("question")
@@ -989,7 +994,7 @@ def test_only_a_person_turns_usage_reading_off_and_then_nothing_is_read(
     assert record["shown"] == said_as
     assert (record["question"], words) == (question["words"], "Yes, use subagents.")
     question_rows = decisions("question")
-    assert (question, words) in question_rows
+    assert answered(question, "SUBAGENTS", words) in question_rows
     assert (other, None) in question_rows
     other_again = client.request({**other_offer, "analyst_reads_bytes": 300_001})
     # The answer stands for the workspace: another review within its limits asks nothing.
@@ -1057,7 +1062,7 @@ def test_only_a_person_turns_usage_reading_off_and_then_nothing_is_read(
         )
         large = newer.result(timeout=15)
     assert code == 0, accepted
-    assert (fitting, said) in before_replacement, before_replacement
+    assert answered(fitting, "IN_SESSION", said) in before_replacement, before_replacement
     assert set(large["person_questions"][0]["choices"]) == {"SUBAGENTS"}
     assert (large["analyst_reads"], large["answered_for"]) == ("IN_SESSION", 4)
 
@@ -1137,6 +1142,7 @@ def test_a_session_that_opens_a_goal_here_is_bound_without_a_separate_step(
     link = closed["workbench"]["launch_url"]
     assert link.endswith("#follow=goal%3A" + closed["goal_id"])
     assert closed["workbench"]["goal_hash"] == closed["goal_hash"]
+    assert closed["workbench"]["words"] == offered["words"]  # no day's report to end the reply on
     assert [_launch_status(link) for _ in "ab"] == [303, 403]
     _session(monkeypatch, host, "fixture-other")
     monkeypatch.chdir(project)

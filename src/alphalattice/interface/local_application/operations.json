@@ -686,7 +686,7 @@
   "data_issue_grant_hash": "A person's recorded grant for a data decision, by its hash.",
   "data_issue_option_hash": "The chosen option's hash as offered; a changed option is refused.",
   "data_issue_option_id": "The option chosen for the data issue, one of those it offered.",
-  "decision_answer": "The person's choice for this pending activation.",
+  "decision_answer": "The person's choice, one the question or the pending activation offers.",
   "decision_id": "The exact decision ID the workspace asked the person to answer.",
   "declared_capital_usd": "The named package's capital in USD for the committee liquidity read.",
   "delivery_budget_bytes": "The most bytes one delivered part may hold.",
@@ -758,6 +758,7 @@
   "model_lifecycle": "A component's model lifecycle: `LIGHT`, the default, or `FULL` by name.",
   "network_enabled": "true lets this workspace reach the network; false keeps it offline.",
   "observed_through": "The last session the update observes, as YYYY-MM-DD.",
+  "opening_asks": "true asks for a first use's opening questions to put to the person now; granted once.",
   "operation": "The operation asked for; `alphalattice schema show <name>` lists its fields.",
   "origin_task_id": "The study a new plan continues from, by its Task.",
   "page_size": "How many whole Goal rows to read with token pagination (25 when only a token is given).",
@@ -1948,7 +1949,8 @@
    "allowed": [
     "change_reason",
     "goal_declaration",
-    "goal_id"
+    "goal_id",
+    "opening_asks"
    ],
    "required": [
     "goal_declaration"
@@ -2091,7 +2093,10 @@
    "required": []
   },
   "PENDING_DECISIONS": {
-   "allowed": [],
+   "allowed": [
+    "decision_id",
+    "wait_seconds"
+   ],
    "required": []
   },
   "PLAN": {
@@ -2749,6 +2754,7 @@
   "model_lifecycle": "lifecycle",
   "network_enabled": "enabled",
   "observed_through": "through",
+  "opening_asks": "opening-asks",
   "operation": "operation",
   "origin_task_id": "origin",
   "page_size": "page-size",
@@ -3160,7 +3166,7 @@
   "citation_page": "from 1 to 100000",
   "committee_role": "one of PM, ALPHA, RISK, CRO",
   "committee_seen": "from 0 to 9999",
-  "decision_answer": "one of approve, decline",
+  "decision_answer": "one of approve, decline, SUBAGENTS, IN_SESSION",
   "declared_capital_usd": "from 0",
   "delivery_budget_bytes": "from 1",
   "delivery_part": "from 1 to 100000",
@@ -3312,7 +3318,7 @@
   "DATA_UPDATE_PLAN": "Plans a data update: due source checks, Data and Feature upkeep, any membership change; fetches nothing.",
   "DATA_UPDATE_READBACK": "Shows the workspace's data state and the latest data update Task, or the one named.",
   "DATA_UPDATE_RUN": "Runs a planned data update as a Task, within the workspace's network access.",
-  "DECISION_ANSWER": "Records the person's choice for a pending plugin activation.",
+  "DECISION_ANSWER": "Records the person's answer to a question an agent asked or to a pending plugin activation.",
   "EVENT_DECLARE": "Records an event this client declares about its own work in the activity feed.",
   "EVIDENCE_ANALYSIS_SUBMIT": "Submits an Analyst's answer to a prepared packet; accepted findings publish as a Task.",
   "EVIDENCE_CONSENT": "Shows the consent to official SEC acquisition and the budget it admits.",
@@ -3956,6 +3962,9 @@
   ],
   "observed_through": [
    "string"
+  ],
+  "opening_asks": [
+   "boolean"
   ],
   "operation": [
    "string"

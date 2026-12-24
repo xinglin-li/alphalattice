@@ -150,7 +150,8 @@ def test_real_task_records_drive_home_badges_and_grouped_history(
     assert [row["task_id"] for row in stopped] == [str(peer.task_id)]
     assert stopped[0]["waits_on"] == "AGENT"
     assert decisions["counts"]["STOPPED_TASK"] == 1
-    assert not [row for row in decisions["decisions"] if row["waits_on"] == "PERSON"]
+    persons = [row["kind"] for row in decisions["decisions"] if row["waits_on"] == "PERSON"]
+    assert persons == ["WORKSPACE_PREPARATION"]  # a new workspace; no stop is the person's
     history = {row["task_id"]: row for row in _json(live, "/api/research-history")["entries"]}
     assert {str(row.task_id) for row in (rebuilt, peer, source, successor)} <= history.keys()
     assert history[str(rebuilt.task_id)]["failure_code"] == "task_control.ledger_rebuilt"

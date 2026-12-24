@@ -1,6 +1,5 @@
 /* Boot: viewer preferences, listeners, first render, the workspace read. */
 (function boot() {
-  const entry = window.ALPHA_ENTRY || {page: 'overview'};
   const initial = hashParams();
 
   // Viewer preferences are independent of the route.
@@ -18,7 +17,12 @@
   Events.bind();
   LiveViews.bind(); LiveTasks.bind(); LiveWorkspace.bind();
 
-  if (!initial.has('page')) app.page = Data.entryPage(initial) || (ROUTES[entry.page] ? entry.page : 'overview');
+  if (!initial.has('page')) { // no address: the entry last left
+    const left = readPreference('entry');
+    app.page = Data.entryPage(initial) || {holdings: 'portfolio', changes: 'portfolio'}[left] || 'overview';
+    if (app.page === 'portfolio' && left === 'changes') replaceHash({list: 'changes'});
+    if (app.page === 'overview' && left === 'review') replaceHash({open: 'review'}); // no page named: what the workspace waits for still decides
+  }
   readRoute();
   // A zh reader's first paint waits for the dictionary the prelude asked for; an
   // English reader's does not wait for anything.

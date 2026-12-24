@@ -96,6 +96,7 @@ APP_FILES = [
     "js/app/live-tasks.js",
     "js/app/review-positions.js",
     "js/app/live-review.js",
+    "js/app/day-report.js",
     "js/app/live-study.js",
     "js/app/actions.js",
     "js/app/boot.js",
@@ -279,7 +280,7 @@ def render_outputs(
     engines = concat(ENGINE_FILES, "engine")
     app = parameters_js(source_parameters) + labels_js() + messages_js() + concat(APP_FILES, "app")
     scripts = (
-        'window.ALPHA_PRODUCT=true; window.ALPHA_ENTRY={page:"history"};',
+        "window.ALPHA_PRODUCT=true;",
         engines,
         '(()=>{"use strict";\n' + app + "\n})();",
     )

@@ -119,6 +119,8 @@ FIRST_USE_ASK_NOW: Final = (
 )
 """What a first use answers at its start: its delegated steps, said in one line, and the one
 question only the person answers; the client adds the relay's commands."""
+FIRST_USE_ON_HOME: Final = catalog_words()["first_use.on_home"]["en"]
+"""The same start while the open Workbench shows its questions: said in one line, never asked."""
 WATCH_IN_WORKBENCH: Final = catalog_words()["first_use.watch_in_workbench"]["en"]
 """The first line a first use asks the lead to relay, with its Workbench link command."""
 
@@ -156,6 +158,55 @@ def one_answer_requests() -> dict[str, tuple[frozenset[str], ...]]:
     return {
         "network.daily_updates": (frozenset(decision_hash(r) for _w, r in _DAILY_REQUESTS[:2]),)
     }
+
+
+_NETWORK_QUESTIONS: Final = ("network.workspace_access", "network.daily_updates")
+
+SETTING_QUESTIONS: Final[dict[str, tuple[str, ...]]] = dict.fromkeys(
+    _NETWORK_QUESTIONS, _NETWORK_QUESTIONS
+)
+"""Per registered question about the workspace's network, every question about it: the network's
+owner keeps only what is on, so the question keeps the answer, and a no to one is a no to them
+all until the person acts on the network again. The daily committee's owner keeps its yes and its
+no itself."""
+
+
+def page_answers(code: str, question: Mapping[str, Any]) -> dict[str, tuple[dict[str, Any], ...]]:
+    """Each choice the page offers for a registered question, with the requests that write it,
+    in order; none for a question the page does not ask. The daily yes grants exactly the SEC
+    budget its question names, whatever was granted before, and opens the network last. A no to
+    the network sends none: it stays as it is and the question keeps the answer."""
+    if code == ANALYST_READS_QUESTION:
+        bundles = question.get("analyst_reads_bundles")
+        return {
+            mode: (
+                {
+                    "operation": "ANALYST_READS_SET",
+                    "analyst_reads_mode": mode,
+                    "analyst_reads_bundles": bundles,
+                },
+            )
+            for mode in question["choices"]
+            if bundles is not None
+        }
+    if code == "committee.daily":
+        return {
+            choice: ({"operation": "COMMITTEE_DAILY_SET", "committee_daily_enabled": enabled},)
+            for choice, enabled in (("approve", True), ("decline", False))
+        }
+    network, budget = (request for _words, request in _DAILY_REQUESTS[:2])
+    named = {"evidence_total_documents": 600, "evidence_total_bytes": 3_000_000_000}
+    yes = {
+        "network.daily_updates": ({**budget, **named}, dict(network)),
+        "network.workspace_access": (dict(network),),
+    }.get(code)
+    return {} if yes is None else {"approve": yes, "decline": ()}
+
+
+def relayed_choice(request: Any) -> str:
+    """Whether a request that relays the person's answer says yes or no to its question."""
+    no = request.network_enabled is False or request.committee_daily_enabled is False
+    return "decline" if no else "approve"
 
 
 DAILY_NETWORK_RELAY: Final = tuple(
@@ -286,6 +337,18 @@ FIRST_USE_LAUNCH: Final = (
     "active Codex goal, use --notify codex-queue so the Host wakes you; where it cannot, the "
     "command goes on in the turn."
 )
+FIRST_USE_ASK_FIRST: Final = (
+    "Ask the person first_use.ask_now's questions now, printed whole, in one AskUserQuestion "
+    "call; without that tool, write them. Asking needs no relay. When the reply comes, relay it, "
+    "then run the command in the foreground (Bash timeout 600000). The Host prepares meanwhile."
+)
+"""The one step of an early answer that holds the opening's questions, and what its reply starts."""
+FIRST_USE_ON_HOME_NOW: Final = (
+    "The opening's questions wait for the person on Home in the open Workbench. Say so in one "
+    "sentence, ask nothing here, and run the command now, in the foreground (Bash timeout "
+    "600000): it needs no reply."
+)
+"""The same early answer while the open Workbench shows the questions."""
 
 
 def _first_use_prompt(
@@ -374,10 +437,14 @@ def first_use_asks(
     roles: Mapping[str, tuple[str, ...]] | None = None,
     vendor: str = "codex",
 ) -> dict[str, Any]:
-    """Format the first-use road and the Host's questions, with any native role checks."""
+    """Format the first-use road and the Host's questions, with any native role checks. The
+    questions an open Workbench shows on Home are not asked in the conversation too: their
+    prompts and relays serve only an answer the person gives there."""
     selected_shell = shell()
     watch = WATCH_IN_WORKBENCH.format(command=join([*prefix, "workbench", "link"], selected_shell))
     questions = list(questions)
+    prompts = [_first_use_prompt(question, prefix, vendor) for question in questions]
+    on_home = any(question.get("on_the_page") for question in questions)
     return {
         "road": [
             {
@@ -404,14 +471,27 @@ def first_use_asks(
         ],
         "before_first_use": [
             watch,
-            FIRST_USE_ASK_NOW[0]
+            FIRST_USE_ON_HOME
+            if on_home
+            else FIRST_USE_ASK_NOW[0]
             if questions
             else "When Evidence is not set up, reviewing positions may acquire recent SEC filings "
             "within the default budget and download the retrieval model needed by its setup.",
         ],
-        "ask_now": [_first_use_prompt(question, prefix, vendor) for question in questions],
-        "person_questions": questions,
+        "ask_now": [] if on_home else prompts,
+        **({"if_answered_here": prompts} if on_home else {}),
+        "person_questions": [_as_read(question, vendor) for question in questions],
     }
+
+
+def _as_read(question: dict[str, Any], vendor: str) -> dict[str, Any]:
+    """The question as an agent reads it: on Claude Code the opening's Analyst question leaves
+    out the ceiling its answer covers, which an agent told a person as what their review would
+    take. The Host's answer and the relay's own command hold it."""
+    if vendor != "claude-code" or not question.get("first_use_analyst_question"):
+        return question
+    ceiling = ("analyst_reads_bundles", "analyst_reads_estimated_minutes")
+    return {key: value for key, value in question.items() if key not in ceiling}
 
 
 class GoalContract(BaseModel):  # type: ignore[misc]

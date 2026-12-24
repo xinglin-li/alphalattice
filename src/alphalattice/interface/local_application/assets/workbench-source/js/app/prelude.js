@@ -22,9 +22,6 @@
   var lang = q.lang || pref.lang || 'en';
   var zh = lang === 'zh-CN' || lang === 'zh' || lang === 'cn';
   html.setAttribute('lang', zh ? 'zh-CN' : 'en');
-  // the frame (window.js's syncFrame): the dock's side and the layout
-  html.setAttribute('data-dock', pref.dockSide === 'left' ? 'left' : 'right');
-  html.setAttribute('data-nav', pref.navigation === 'top' ? 'drawer' : 'docked');
   // the text size (window.js's applyZoom), within window.js's ZOOM_STEPS (80 to 175)
   var zoom = Number(pref.zoom);
   if (zoom >= 80 && zoom <= 175 && zoom !== 100) { html.style.zoom = String(zoom / 100); html.style.setProperty('--zoom', String(zoom / 100)); }

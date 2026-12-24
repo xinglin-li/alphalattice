@@ -14,14 +14,13 @@ html {
 }
 /* A layer -- the glass under the words (`::after`), the host carrying only its outline and shadow -- where
    the host holds a fixed menu or picker (a filter on the host would make it their frame): the detail, a
-   dialog, the drawer. A face -- the host's own fill, filter and inner light -- where it holds none and
+   dialog. A face -- the host's own fill, filter and inner light -- where it holds none and
    fades in (a glass layer under a fading host frosts nothing until the fade ends): the menus and pickers,
    the toast, the peek, the tooltips, the thread's new-posts pill, a warning on the page. Both wear the
    ring (`::before`). Opaque controls (Settings) is the parameters' `opaque` mode: the overlay material. A
    control on the canvas is never glass (the user, 2026-09-20); one floating over the words is a layer. */
 [data-layer="detail"],
-dialog,
-html[data-nav=drawer] .window[data-side=open] .side {
+dialog {
   --ground: var(--glass-fill);
   border: 0;
   background: transparent;
@@ -29,8 +28,7 @@ html[data-nav=drawer] .window[data-side=open] .side {
   isolation: isolate; /* its glass behind its words -- a stacking context, not a containing block */
 }
 [data-layer="detail"]::after,
-dialog::after,
-html[data-nav=drawer] .window[data-side=open] .side::after {
+dialog::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -62,7 +60,6 @@ html[data-nav=drawer] .window[data-side=open] .side::after {
 /* The ring: 1 px of light cut from the rim's gradient by a mask (a gradient border that keeps the radius) */
 [data-layer="detail"]::before,
 dialog::before,
-html[data-nav=drawer] .window[data-side=open] .side::before,
 .menu::before,
 .toast::before,
 .object-peek::before,

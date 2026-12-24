@@ -23,11 +23,6 @@ def integrity_sha256_lock(data: Buffer) -> str:
     return _sha256_hex(data)
 
 
-def integrity_sha256_replay_receipt(data: Buffer) -> str:
-    """Record the SHA-256 checksums of the text and index in a replay receipt."""
-    return _sha256_hex(data)
-
-
 def integrity_sha256_browser_style(data: Buffer) -> bytes:
     """Bind exact inline style bytes in the browser's SHA-256 CSP format."""
     return _sha256(data).digest()

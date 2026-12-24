@@ -412,6 +412,10 @@ class _PortfolioOperationsCore:
     """Reads the bound Sessions' usage now (`NativeUsageReader.read`); None without a Host."""
     stop_host: Callable[[], dict[str, object]] | None = None
     """The served Host's own stop (`host stop`), set by its launcher; None without one."""
+    page_open: Callable[[], bool] = bool
+    """Whether the Workbench is open in a browser, as its web service sees it; never without one."""
+    question_waits: dict[object, str] = field(default_factory=dict)
+    """The question each agent's read is held for, while it is held."""
     plugins: PluginRegistry | None = None
     """The Host's installed and enabled capabilities (`PLUGIN_LIST`, `PLUGIN_INVOKE`)."""
     plugin_staging: PluginStaging | None = None
@@ -539,6 +543,7 @@ class _PortfolioOperationsCore:
                 and any(t.lifecycle.value == "SUCCEEDED" for t in self.preparation.tasks())
             ),
             update_names=self._update_names,
+            schedule=lambda: self.automation,
         )
         self.dispatcher.on_idle, self.dispatcher.timers = self._worker_idle, self.timers
         self._packages = {}
@@ -1076,6 +1081,17 @@ class _PortfolioOperationsCore:
     def research_strategies(self, owner: ResearchStrategyPreparation) -> None:
         self._research_strategies = owner
 
+    def _published_days(self, package: str) -> Iterator[UUID]:
+        """A strategy's published dated updates, newest first."""
+        read = _STRATEGY_READS["RESEARCH_UPDATE_READBACK"]
+        for task in reversed(self.workspace_session.task_control_registry.tasks()):
+            if (
+                read.kind(task)
+                and task.lifecycle is TaskLifecycle.SUCCEEDED
+                and planned(task, read.path) == package
+            ):
+                yield task.task_id
+
     @property
     def automation(self) -> ResearchUpdateAutomation | None:
         """Compose the update automation once when the Host starts it or a request needs it."""
@@ -1091,11 +1107,17 @@ class _PortfolioOperationsCore:
                 self._automation = research_update_automation.ResearchUpdateAutomation(
                     index=CommittedIndex(application.ledger.root, application.ledger.content),
                     manifest=self.workspace_manifest,
+                    ledger=self.goals.store,
                     installed_package_ids=tuple(
                         p for p in self._packages if self._update_configured(p)
                     ),
                     clock=self.dispatcher.clock,
                     execute=lambda request: self.execute(request, caller="SERVICE_AUTOMATION"),
+                    continues=lambda *day: (
+                        self.research_updates is not None
+                        and research_update_automation.planned_again(self.research_updates, *day)
+                    ),
+                    published=self._published_days,
                     resume=partial(research_update_automation.resume_held, self),
                     admit=self.dispatcher._admit,
                     timers=self.timers,

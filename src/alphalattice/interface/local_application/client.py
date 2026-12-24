@@ -848,10 +848,11 @@ def _bundle_output(
     expected: Mapping[str, str | None],
     *,
     retries: bool = False,
-    previous_index_digest: str | None = None,
-) -> tuple[set[str], bytes | None]:
+    previous: Sequence[Mapping[str, Any]] = (),
+) -> tuple[set[str], tuple[bytes, Any] | None]:
     """Reuse matching output; refuse other files. Only a CRO bundle's own folder, continued
-    (`retries`, _cro_bundle), passes the real `retry-N` folders a retried review keeps inside it."""
+    (`retries`, _cro_bundle), passes the real `retry-N` folders a retried review keeps inside it.
+    An index in an earlier spelling the Host names (`previous`) is kept, with its read limit."""
     try:
         if not directory.exists():
             return set(), None
@@ -873,13 +874,15 @@ def _bundle_output(
             elif path.is_file():
                 actual = path.read_bytes()
                 valid = actual == value.encode("utf-8")
-                if not valid and name == "README.md" and previous_index_digest is not None:
+                if not valid and name == "README.md" and previous:
                     from alphalattice.control.workspace_runtime.verified_facts import (  # lazy: I/O
-                        verified_body,
+                        verified_bytes,
                     )
 
-                    previous_index = verified_body(actual, previous_index_digest, form="raw")
-                    valid = previous_index is not None
+                    index, digest = verified_bytes(path)
+                    limits = {proof["digest"]: proof["read_through"] for proof in previous}
+                    if digest in limits:
+                        previous_index, valid = (index, limits[digest]), True
             else:
                 valid = False
             if not (name in expected or mutable) or not valid:
@@ -968,11 +971,10 @@ def _write_bundle(
     expected: dict[str, str] = dict(output)
     if original is not None:
         expected[BUNDLE_WORKSPACE] = json.dumps({"workspace": str(original.resolve())}) + "\n"
-    proof = body.get("previous_index")
-    proof = proof if workspace is not None and isinstance(proof, dict) else {}
+    previous = body.get("previous_indexes") or () if workspace is not None else ()
     try:
         kept, previous_index = _bundle_output(
-            directory, expected, retries=retries, previous_index_digest=proof.get("digest")
+            directory, expected, retries=retries, previous=previous
         )
         directory.mkdir(parents=True, exist_ok=True)
         with ExitStack() as staged:
@@ -999,11 +1001,12 @@ def _write_bundle(
         str(answer),
     ]
     command = bundle_command([*prefix[:width], *arguments], cwd=cli_invocation.cwd())
-    view = {key: value for key, value in body.items() if key not in {"files", "previous_index"}}
+    view = {key: value for key, value in body.items() if key not in {"files", "previous_indexes"}}
     if previous_index is not None:
-        output["README.md"] = previous_index.decode("utf-8")
+        index, limit = previous_index
+        output["README.md"] = index.decode("utf-8")
         view.pop("read_through", None)
-        if (limit := proof.get("read_through")) is not None:
+        if limit is not None:
             view["read_through"] = limit
     return {
         **view,
@@ -1427,9 +1430,24 @@ def output_replacement(
     raise error
 
 
+def delivery_record(body: dict[str, Any]) -> dict[str, Any]:
+    """Return the owner record without the delivery's person-facing presentation."""
+    if "presentation" not in body:
+        return body
+    return {key: value for key, value in body.items() if key != "presentation"}
+
+
+def _page(body: Mapping[str, Any]) -> object:
+    """The page a person reads: the one in their language's names, where the answer has it."""
+    return body.get("presentation", {}).get("html", body.get("html"))
+
+
 def saved_answer_json(body: dict[str, Any], raw: bytes) -> bytes:
     """The full JSON answer, unwrapping an owner's verbatim JSON export when present."""
-    return body["json"].encode("utf-8") if isinstance(body.get("json"), str) else raw
+    if isinstance(value := body.get("json"), str):
+        return value.encode("utf-8")
+    record = delivery_record(body)
+    return raw if record is body else json.dumps(record, default=_json_value).encode("utf-8")
 
 
 def _save_output(
@@ -1448,11 +1466,11 @@ def _save_output(
         whole = (
             json.loads(body["json"])
             if isinstance(body.get("json"), str)
-            else json.loads(json.dumps(body, default=_json_value))
+            else json.loads(json.dumps(delivery_record(body), default=_json_value))
         )
         payload = dump_declaration(whole).encode("utf-8")
     else:
-        value = body.get(format)
+        value = _page(body) if format == "html" else body.get(format)
         if not isinstance(value, str):
             raise LocalResearchClientError("local_client.output_format_unavailable:" + format)
         payload = value.encode("utf-8")
@@ -1469,7 +1487,7 @@ def report_page(
     exported again is the file already there, and another page of the day takes the next number.
     A page that cannot be written leaves the export as it stands and names no file.
     """
-    page = body.get("html")
+    page = _page(body)
     dated = document.get("operation") == "EXPERIMENT_DELIVERY_EXPORT" and document.get(
         "update_publication_hash"
     )
@@ -1604,6 +1622,8 @@ def short_references(value: Any, key: str | None = None) -> Any:
 
         return _SHOWN_REFERENCE.sub(shorten, value)
     if isinstance(value, dict):
+        if key == "next_templates":
+            return value  # a whole request template is accepted as printed
         return {k: short_references(v, str(k)) for k, v in value.items()}
     if isinstance(value, list):
         return [short_references(item, key) for item in value]
@@ -1926,11 +1946,12 @@ def bounded_error_info(info: dict[str, Any], budget: int = ERROR_INFO_BYTES) -> 
 
 def _listing_page(
     listing: dict[str, Any], start: int, budget: int | None
-) -> tuple[dict[str, Any], dict[str, Any] | None]:
+) -> tuple[dict[str, Any], dict[str, Any] | None, list[str]]:
     """`--list-next`'s listing from its ``start``th entry, commands then templates.
 
-    Within ``budget`` bytes, at least one entry, or whole when ``budget`` is None; beside it the
-    count left and the option that lists them, when some are.
+    Within ``budget`` bytes, or whole when ``budget`` is None; beside it the count left and the
+    option that lists them, when some are, and the name of each entry too long for any page,
+    which the full answer holds whole.
     """
     entries = [
         (key, name, value)
@@ -1941,18 +1962,23 @@ def _listing_page(
     # The count left and the option that lists them print beside the page, within the same
     # bytes: held back at their longest so commands remain whole.
     longest = {"count": len(entries), "list": f"--list-next --next-from {len(entries)}"}
-    size = _size(page) + _size(longest)
-    shown = 0
+    empty = size = _size(page) + _size(longest)
+    passed, omitted = 0, list[str]()
     for key, name, value in entries[start:]:
-        size += _size({name: value})
-        if budget is not None and size > budget and shown:
+        cost, whole = _size({name: value}), {name: value}
+        if budget is not None and empty + cost > budget:  # no page holds it: named on this one
+            cost, whole = _size(f"{key}.{name}") + (2 if omitted else len(_FULL_RESPONSE) + 64), {}
+        if budget is not None and size + cost > budget and passed:
             break
-        page[key] = {**(page[key] or {}), name: value}
-        shown += 1
-    left = max(0, len(entries) - start - shown)
-    return page, (
-        {"count": left, "list": f"--list-next --next-from {start + shown}"} if left else None
-    )
+        size += cost
+        if whole:
+            page[key] = {**(page[key] or {}), **whole}
+        else:
+            omitted.append(f"{key}.{name}")
+        passed += 1
+    left = max(0, len(entries) - start - passed)
+    following = {"count": left, "list": f"--list-next --next-from {start + passed}"}
+    return page, following if left else None, omitted
 
 
 def _is_profile(body: Any) -> bool:
@@ -3256,6 +3282,8 @@ class _Chain:
     the Host answers that it cannot queue to that thread, and the chain waits in the turn."""
     receipt: _FollowReceipt = _follow_receipt
     followed_answer: dict[str, Any] | None = None
+    ended_to_ask: bool = False
+    """Whether a first use's wait ended with its opening questions, before its cap."""
 
     def progress(
         self, step: str, operation: str, task_id: object, *, outcome: Outcome | None = None
@@ -3315,9 +3343,15 @@ class _Chain:
         self.client = client
 
     def followed(
-        self, step: str, body: dict[str, Any], *, until_offer: str | None = None
+        self,
+        step: str,
+        body: dict[str, Any],
+        *,
+        until_offer: str | None = None,
+        at_once: bool = False,
     ) -> dict[str, Any] | None:
-        """Follow an admitted Task to its end or to a specified request it offers."""
+        """Follow an admitted Task to its end or to a specified request it offers; ``at_once``
+        reads it once and answers as the cap does."""
         if outcome_of(body) != "PENDING":
             return None if outcome_of(body) == "OK" else self.stop(step, body)
         if self.wake is not None and body.get("task_id") and task_state(body) not in WAIT_EXITS:
@@ -3345,7 +3379,7 @@ class _Chain:
             self.client,
             body,
             None,
-            deadline=self.deadline,
+            deadline=time.monotonic() if at_once else self.deadline,
             receipt=self.receipt,
             rebind=self._rebind,
             until_offer=until_offer,
@@ -4481,8 +4515,13 @@ _NOT_RECORDED: Final = (
 """What a first use of a prepared workspace says of its sentence."""
 
 
-def _held_first_use_analyst(answer: dict[str, Any]) -> None:
-    """Present the opening's standing relay as the one answer owed at this checkpoint."""
+def _held_first_use_analyst(
+    answer: dict[str, Any], first_use: dict[str, Any], question: Mapping[str, Any]
+) -> None:
+    """Present the opening's own `question` as the one answer owed at this checkpoint: on Home
+    while the Workbench is open, else by its relay."""
+    offered = answer.get("person_questions") or ()
+    on_home = any(isinstance(q, dict) and q.get("on_the_page") for q in offered)
     for part in (answer, answer.get("checkpoint") or {}):
         for key in ("ask_now", "person_questions", "next_action", "detail"):
             part.pop(key, None)
@@ -4492,6 +4531,17 @@ def _held_first_use_analyst(answer: dict[str, Any]) -> None:
                 key: request for key, request in requests.items() if key != "relay"
             }
     answer["next_action"] = "RELAY_FIRST_USE_ANSWERS"
+    if on_home and question.get("question_id"):
+        shown = ("code", "question_id", "words", "words_zh")
+        answer["person_questions"] = [{**{k: question[k] for k in shown}, "on_the_page": True}]
+        answer["detail"] = (
+            "The review is waiting for the Analyst reading choice, which the open Workbench shows "
+            "on Home, under Needs a decision. Say so in one sentence instead of asking it here, "
+            "run the offered wait, and at the person's answer run the offered command."
+        )
+        return
+    if kept := first_use.pop("if_answered_here", None):  # the Workbench closed since
+        first_use["ask_now"] = [ask for ask in kept if ask["kind"] == question["code"]]
     answer["detail"] = (
         "The review is waiting for the Analyst reading choice in first_use.ask_now. "
         "Use the opening's relay for the person's answer, then run the offered command."
@@ -4519,13 +4569,25 @@ _FIRST_USE_ELSEWHERE: Final = frozenset(
 """Goal openings answered with the project's own first use: that answer is the whole way on."""
 
 
-def _opening_questions(flow: str, asks: Mapping[str, Any]) -> dict[str, Any]:
+def _opening_questions(flow: str, asks: Mapping[str, Any], vendor: str) -> dict[str, Any]:
     """The opening's progress line: each question's prompt and relay once; the final answer
-    keeps the questions' own records beside them."""
+    keeps the questions' own records beside them.
+
+    Claude Code's shell cuts a long answer to its two ends, so there every question comes first
+    and every relay after: an agent reads the whole questions, and what to do next. The relays
+    are said to be for the replies: an agent looked for them before it asked."""
+    asked, relays = asks["ask_now"], {}
+    if vendor == "claude-code":
+        asked = [dict(item) for item in asked]
+        relays = {
+            "relays_are": "for the replies, not needed to ask; first_use.ask_now[].relay later",
+            "relays": {item["kind"]: item.pop("relay") for item in asked},
+        }
     return {
         "flow": flow,
         "step": "ask_now",
-        "ask_now": asks["ask_now"],
+        "ask_now": asked,
+        **relays,
         "before_first_use": asks["before_first_use"],
     }
 
@@ -4533,7 +4595,9 @@ def _opening_questions(flow: str, asks: Mapping[str, Any]) -> dict[str, Any]:
 def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, Any]:
     """Run first use."""
     from alphalattice.interface.local_application.goals import (  # lazy: first-use orchestration
+        FIRST_USE_ASK_FIRST,
         FIRST_USE_LAUNCH,
+        FIRST_USE_ON_HOME_NOW,
         first_use_asks,
         target_sessions,
     )
@@ -4593,19 +4657,30 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
         if not opened.get("goal_id"):
             return
         asks.update(opening_asks(_entry_of(client)))
-        _write_progress(_opening_questions(chain.name, asks))
+        _write_progress(_opening_questions(chain.name, asks, vendor))
 
     def continue_at_cap(answer: dict[str, Any]) -> dict[str, Any]:
         if not _at_wait_cap(answer) or outcome_of(answer) != "PENDING":
             return answer
         package = (answer.get(chain.name) or {}).get("strategy_package_id")
-        continuation = {"strategy_package_id": package} if package is not None else None
+        continuation = {"strategy_package_id": package} if package is not None else {}
+        if chain.ended_to_ask:
+            answer["detail"] = FIRST_USE_ON_HOME_NOW
+            if asks["ask_now"]:  # one step at a time: an agent told to do both did one of them
+                answer |= {
+                    "next_action": "ASK_THE_PERSON_THEN_RUN_THE_CONTINUATION",
+                    "detail": FIRST_USE_ASK_FIRST,
+                }
         answer["first_use"]["continuation"] = _rerun(
             _entry_of(chain.client), args, continuation=continuation, save_answer=True
         )
         return answer
 
-    answer, note = _prepared(chain, str(args.objective), named, args, read_opening)
+    # A Claude Code shell shows a command's output only at its end; Codex reads it as it runs.
+    asks_at_once = vendor == "claude-code" and chain.wake is None
+    answer, note = _prepared(
+        chain, str(args.objective), named, args, read_opening, asks_at_once=asks_at_once
+    )
     if answer.get("failure_code") in _FIRST_USE_ELSEWHERE:
         return answer
     prefix = _entry_of(client)
@@ -4678,13 +4753,16 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
                     **prepared,
                     chain.name: {**answer[chain.name], **ended.get(chain.name, {})},
                 }
+                opening = {q["code"]: q for q in chain.person_questions}
                 if (
                     ended.get("status") == "PERSON_DECISION"
-                    and any(q["code"] == ANALYST_READS_QUESTION for q in chain.person_questions)
+                    and ANALYST_READS_QUESTION in opening
                     and (offered_requests(ended).get("relay") or {}).get("operation")
                     == "ANALYST_READS_SET"
                 ):
-                    _held_first_use_analyst(answer)
+                    _held_first_use_analyst(
+                        answer, answer[chain.name], opening[ANALYST_READS_QUESTION]
+                    )
                     if (run := answer["next_requests"].get("run")) is not None:
                         answer["next_command"] = command(run, prefix=tuple(prefix))
                 stood = (answer[chain.name].get("strategy_package_id"), ended.get("activation"))
@@ -4746,8 +4824,12 @@ def _prepared(
     named: dict[str, object],
     args: argparse.Namespace,
     read_opening: Callable[[dict[str, Any]], None],
+    *,
+    asks_at_once: bool = False,
 ) -> tuple[dict[str, Any], str | None]:
-    """Read the Goal's opening reply, then prepare data or return the first stop."""
+    """Read the Goal's opening reply, then prepare data or return the first stop; with
+    ``asks_at_once``, the first call past the preparation's admission ends there while the
+    opening's questions stand unanswered."""
     from alphalattice.interface.local_application.goals import (  # lazy: first use
         NEW_RESEARCH_SCOPE,
         delegated_network,
@@ -4812,11 +4894,14 @@ def _prepared(
                 return chain.stop("network", opened), note
             plan = chain.send("plan", resume)
         if plan.get("status") == "ALREADY_PREPARED":
-            return plan, note
+            asked = _asked(chain, declaration, plan) if asks_at_once else None
+            return asked or plan, note
         confirm = chain.offered(plan, "confirm")
         if confirm is None and outcome_of(plan) != "PENDING":
             return chain.stop("plan", plan), note
         started = plan if confirm is None else chain.send("confirm", confirm)
+    if asks_at_once and (asked := _asked(chain, declaration, started)) is not None:
+        return asked, note
     retried_at = None
     while (ended := chain.followed("preparation", started)) is not None:
         if "data.truth_review_required" in {
@@ -4841,6 +4926,26 @@ def _prepared(
     if prepared.get("status") != "ALREADY_PREPARED":
         return chain.stop("prepared", prepared), note
     return prepared, note
+
+
+def _asked(
+    chain: _Chain, declaration: dict[str, Any], admitted: dict[str, Any]
+) -> dict[str, Any] | None:
+    """The answer that ends a first use's wait so its opening questions are asked now: the
+    preparation read once as it stands, running, ended or stopped. None where none stands
+    unanswered, or an earlier call handed them over, which the Host records with its answer."""
+    if not chain.person_questions:
+        return None
+    stopped = chain.followed("preparation", admitted, at_once=True)
+    request = {"operation": "GOAL_OPEN", "goal_declaration": declaration, "opening_asks": True}
+    if not chain.send("asked", request).get("opening_asks"):
+        return None
+    if stopped is not None and not _at_wait_cap(stopped):
+        return stopped  # its own way on, the questions beside it
+    chain.ended_to_ask = True
+    stands = stopped or chain.followed_answer or admitted
+    capped = {**stands, **_STILL_RUNNING, "wait_status": "MAX_WAIT_REACHED"}
+    return chain.stop("preparation", capped)
 
 
 def _wait_for_preparation_retry(chain: _Chain, retry: datetime) -> bool:
@@ -5435,6 +5540,27 @@ def _committee_wait(client: LocalResearchClient, args: argparse.Namespace) -> di
     return body if answered(read) else {**body, "wait_status": "MAX_WAIT_REACHED"}
 
 
+QUESTION_MAX_WAIT: Final = 110
+"""Seconds one wait for the person's answer lasts: under a tool call's default two minutes, so
+its answer comes inside the call."""
+
+
+def _decision_wait(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, Any]:
+    """Wait for the person's answer to one asked question, while the Workbench is open."""
+    document = {
+        "operation": "PENDING_DECISIONS",
+        "decision_id": str(args.decision_id),
+        "wait_seconds": HOST_WAIT,
+    }
+    deadline = _deadline(QUESTION_MAX_WAIT)
+    client, read = _read_through_restarts(client, document, deadline)
+    body = read or {}
+    while read is not None and read.get("workbench_open") and deadline - time.monotonic() > 0:
+        client, read = _read_through_restarts(client, document, deadline)
+        body = body if read is None else read
+    return {**body, "wait_status": "MAX_WAIT_REACHED"} if body.get("workbench_open") else body
+
+
 MEMBER_MAX_WAIT: Final = 540
 """A member's printed wait's cap: under a Claude Code Bash call's ten minutes, so its answer, the
 same wait again when the cap comes first, returns inside the call."""
@@ -5493,6 +5619,16 @@ def _member_wait(
     flags = ("--update", "--role", "--key")
     named = [part for flag, value in zip(flags, member, strict=True) for part in (flag, value)]
     return (*named, "--seen", str(seen), "--max-wait", str(MEMBER_MAX_WAIT))
+
+
+def _shown_question(body: Mapping[str, Any], operation: str | None) -> str | None:
+    """The question the open Workbench shows beside this conversation, whose answer the asking
+    agent may wait for: a goal's opening goes on without its answers."""
+    if operation == "GOAL_OPEN":
+        return None
+    asked = body.get("person_questions")
+    shown = [q for q in asked if isinstance(q, dict)] if isinstance(asked, list) else []
+    return next((str(q["question_id"]) for q in shown if q.get("on_the_page") is True), None)
 
 
 def _delivered(shown: Any) -> frozenset[str]:
@@ -5568,6 +5704,7 @@ AGENT_STEPS: Final[dict[str, AgentStep]] = {
     "strategy-build": _build_steps,
     "book-review": _review_steps,
     "committee-wait": _committee_wait,
+    "decision-wait": _decision_wait,
     "review-continue": _continue_steps,
 }
 
@@ -5702,6 +5839,9 @@ def run(
         if member_wait:
             wait = (*entry(client.workspace, options), "committee", "wait", *member_wait)
             commands = {"wait": join(list(wait), shell()), **(commands or {})}
+        if question := _shown_question(body, document.get("operation")):
+            wait = (*entry(client.workspace, options), "decision", "wait", "--decision", question)
+            commands = {"wait": join(list(wait), shell()), **(commands or {})}
         next_command = body.get("next_command")
         if body.get("next_action") == _STILL_RUNNING["next_action"]:
             event = body.get("wait_event") or {}
@@ -5734,6 +5874,11 @@ def run(
         templates = _next_commands(
             body, client.workspace, listed=listed, left=True, options=options
         )
+        repair = body.get("next_templates")  # the owner's own whole request, sent as printed
+        repair = repair if isinstance(repair, dict) else {}
+        told = {k: v for k, v in body.items() if k != "next_templates"} if repair else body
+        offers = templates
+        templates = {**(templates or {}), **repair} or None
         listing = {"next_commands": commands, "next_templates": templates} if listed else None
         viewed = selected or listing
         compact = any((display_view == "compact", _is_profile(body)))
@@ -5768,8 +5913,17 @@ def run(
             elif next_from:
                 answer["data"] = _listing_page(listing, next_from, None)[0]
         budget = answer_budget()  # envelope, offers and data together, after the progress
+        repair_left: list[str] = []
         if compact:
+            if repair and not listed:
+                answer["next_templates"] = offers
             _hold_next(answer, next_share(budget))
+            if repair and not listed:  # whole beside the refusal's words, or named as left out
+                head = _size(short_references({**answer, "data": None})) + len(_FULL_RESPONSE) + 160
+                room = budget - head - _size(told)
+                fits = _listing_page({"next_templates": repair}, 0, room)[0]["next_templates"] or {}
+                answer["next_templates"] = {**(answer["next_templates"] or {}), **fits} or None
+                repair_left = [f"next_templates.{n}" for n in repair if n not in fits]
             # Envelope and body that fit together print whole (compact_display's test); only a
             # refusal that does not fit holds the envelope's error_info to its share.
             if isinstance(answer.get("error_info"), dict):
@@ -5782,8 +5936,9 @@ def run(
             room = max(
                 _DATA_FLOOR_BYTES, budget - _size(short_references({**answer, "data": None}))
             )
-            answer["data"], left = _listing_page(listing, next_from, room)
-            answer["next_left"] = left
+            answer["data"], answer["next_left"], omitted = _listing_page(listing, next_from, room)
+            if omitted:
+                answer.update(omitted_sections=omitted, full_response=_FULL_RESPONSE)
         if compact and (selected or not viewed):
             output_file = answer.get("output_file")
             room = (
@@ -5796,12 +5951,13 @@ def run(
             if not viewed:
                 answer.update(
                     compact_display(
-                        body,
+                        told,
                         budget=room,
                         whole=outcome in {"REFUSED", "INVALID_INPUT"},
                         output_file=output_file,
                     )
                 )
+                answer["omitted_sections"] = [*answer["omitted_sections"], *repair_left]
             elif _size(selected) > room:
                 cut = compact_display(selected["value"], budget=room, section=selected["section"])
                 answer.update({**cut, "data": {**selected, "value": cut["data"]}})
@@ -5996,6 +6152,8 @@ def run(
             saved_output[:] = [output]
         kept = saved_output[0] if getattr(args, "format", "json") == "html" else None
         page.update(report_page(client.workspace, document, body, kept))
+        if "presentation" in body:
+            body, raw_body = delivery_record(body), None
         if getattr(args, "declaration", None) is not None:
             _save_declaration(args.declaration, body)
             saved_declaration.append(args.declaration)

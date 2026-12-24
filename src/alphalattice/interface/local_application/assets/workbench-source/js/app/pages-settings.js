@@ -1,12 +1,11 @@
 /* Settings and the frame use the same preference owners so their controls cannot become separate implementations. */
 const Settings = (() => {
   const THEME_WORDS = {follow: 'Follow the host', light: 'Light', dark: 'Dark'}, THEME_GLYPHS = {follow: 'auto', light: 'sun', dark: 'moon'};
-  const NAV_METAS = {follow: 'workbench.navigation.follow.detail', sidebar: 'Words; its edge drags to set the width', rail: 'Glyphs; the drawer peeks out under the pointer', top: 'The top row switches sidebar and rail'};
+  const say = (key, slots) => t('workbench.page.settings_' + key, slots);
+  // how the pages look and answer: the choices a person makes for themselves, then the keys
   function general() {
     const z = Window.zoomLevel();
-    const navigation = picker('navPick', NAV_MODES.map(([mode, word]) => ({value: mode, title: t(word)})), {action: 'nav-set', selected: Window.navMode(), label: t('Navigation')});
-    const side = html`<div class="ui-segments" role="group" aria-label="${t('Dock side')}">${DOCK_SIDES.map(([key, word]) => segBtn(t(word), 'dock-set', key, Window.dockSide() === key))}</div>`;
-    return formGroup(t('General'), html`${formRow({title: t('Appearance'), line: t('Light or dark; following the host takes its choice.'), control: picker('themePick', THEMES.map((theme) => ({value: theme, title: t(THEME_WORDS[theme]), word: t(THEME_WORDS[theme]), glyph: THEME_GLYPHS[theme]})), {action: 'theme-select', selected: app.theme, label: t('Appearance')})})}${formRow({title: t('Dock side'), line: t('Right stands at the window\'s edge beside a Codex or Claude conversation.'), control: side})}${formRow({title: t('Navigation'), line: t(NAV_METAS[Window.navMode()]), control: navigation})}${formRow({title: t('Text size'), line: t('The product scales itself; the host\'s pane may not.'), control: stepper(html`<span class="zoom-note">${z} %</span>`, 'zoom-step', {label: t('Text size'), reset: z === 100 ? '' : t('Reset'), resetAction: 'zoom-set', resetValue: '100'})})}${formRow({title: t('Language'), line: t('The interface language; machine identifiers, YAML and JSON stay as they are.'), control: picker('localePick', [['en', 'English'], ['zh-CN', '中文']], {action: 'locale-set', selected: I18N.locale, label: t('Language')})})}${switchRow('opaqueControls', document.body.classList.contains('opaque-controls'), t('Opaque controls'), t('Floating panels and warnings are solid, not frosted glass.'))}${switchRow('wideScrollbars', document.body.classList.contains('wide-scrollbars'), t('Wider scrollbars'), t('Easier to reach with a pointer.'))}${switchRow('reduceFocusEffects', document.body.classList.contains('reduced-focus'), t('Reduce focus effects'), t('No dimming or fog on the page behind a dialog.'))}${noticeRow()}${formRow({title: t('Reduced motion'), line: t("Your system's reduced-motion preference is respected."), detail: t('follows your system')})}`);
+    return plainRows(say('interface'), html`${formRow({title: t('Appearance'), line: t('Light or dark; following the host takes its choice.'), control: picker('themePick', THEMES.map((theme) => ({value: theme, title: t(THEME_WORDS[theme]), word: t(THEME_WORDS[theme]), glyph: THEME_GLYPHS[theme]})), {action: 'theme-select', selected: app.theme, label: t('Appearance')})})}${formRow({title: t('Text size'), line: t('The product scales itself; the host\'s pane may not.'), control: stepper(html`<span class="zoom-note">${z} %</span>`, 'zoom-step', {label: t('Text size'), reset: z === 100 ? '' : t('Reset'), resetAction: 'zoom-set', resetValue: '100'})})}${formRow({title: t('Language'), line: t('The interface language; machine identifiers, YAML and JSON stay as they are.'), control: picker('localePick', [['en', 'English'], ['zh-CN', '中文']], {action: 'locale-set', selected: I18N.locale, label: t('Language')})})}${plainRow({id: 'settingsSight', name: say('sight'), body: html`${switchRow('opaqueControls', document.body.classList.contains('opaque-controls'), t('Opaque controls'), t('Floating panels and warnings are solid, not frosted glass.'))}${switchRow('wideScrollbars', document.body.classList.contains('wide-scrollbars'), t('Wider scrollbars'), t('Easier to reach with a pointer.'))}${switchRow('reduceFocusEffects', document.body.classList.contains('reduced-focus'), t('Reduce focus effects'), t('No dimming or fog on the page behind a dialog.'))}${formRow({title: t('Reduced motion'), line: t("Your system's reduced-motion preference is respected."), detail: t('follows your system')})}`})}${plainRow({name: t('Keyboard'), body: Inspect.shortcutsBody()})}`);
   }
   /* A Task that ends while this page is in the background (the user, 2026-09-25): the viewer's own
    * choice, off until turned on; the browser asks once, and its refusal is said here. */
@@ -14,10 +13,6 @@ const Settings = (() => {
     const s = LiveActivity.noticesState();
     const line = s === 'unsupported' ? t('This browser does not offer notifications.') : s === 'denied' ? t("The browser blocks this page's notifications; allow them in its site settings.") : t('In the background, a system notification says a Task ended; the browser asks once.');
     return switchRow('taskNotices', s === 'on', t('Notify when a Task ends'), line, {disabled: s === 'unsupported' || s === 'denied'});
-  }
-  function keyboard() {
-    // the keys are the page's longest list and its least changed: last, closed until asked (the user's phase 6 reading)
-    return formGroup(t('Keyboard'), html`<details class="reveal-details settings-keys"><summary>${t('Every key the product answers')}</summary>${Inspect.shortcutsBody()}</details>`, {note: t('The same sheet as ?.')});
   }
   let budget = {value: null, refused: ''}, budgetRead = false;
   const repaint = () => (typeof patchMain === 'function' ? patchMain : render)();
@@ -133,7 +128,9 @@ const Settings = (() => {
     if (!networkRead && typeof queueMicrotask === 'function') queueMicrotask(() => void readNetwork());
     const v = network.value, cause = network.refused ? codeWords(network.refused.split(':')[0]) : '';
     if (!v) return formRow({title: t('Network access'), line: cause ? html`${t('Not read')} · ${cause}` : t('Whether this workspace may reach its data sources.')}); // reading: no switch until the owner answers (ST7)
-    return switchRow('networkAccess', v.network_allowed === true, t('Network access'), cause ? html`${t('Not set')} · ${cause}` : LiveWorkspace.networkWords(v), {disabled: v.decided_by === 'OPERATOR_OFFLINE_SWITCH'});
+    // held for the whole process, the workspace's own choice decides nothing: the row says so in place of a switch, the owner's words folded
+    if (v.decided_by === 'OPERATOR_OFFLINE_SWITCH') return plainRow({id: 'networkAccess', name: t('Network access'), line: say('network_held'), end: say('network_locked'), body: html`<p class="settings-why">${LiveWorkspace.networkWords(v)}</p>`});
+    return switchRow('networkAccess', v.network_allowed === true, t('Network access'), cause ? html`${t('Not set')} · ${cause}` : LiveWorkspace.networkWords(v));
   }
   let usage = {value: null, error: null, read: false}, usageReading = null, usageTicket = 0, usageBusy = false;
   const repaintUsage = () => { if (app.page === 'settings') repaint(); };
@@ -207,7 +204,7 @@ const Settings = (() => {
   function updateRow() {
     dailyUpdate();
     const v = update.value;
-    const title = hint(t('Daily research update'), t('Each day it runs the strategies that run forward, while this service runs; a person activates a reviewed book first.'));
+    const title = hint(say('daily'), t('workbench.settings.daily_update_hint'));
     const failed = update.refused ? notRead(t('Daily research update'), update.error || update.refused, '', btn(t('Read again'), 'research-update-read', '', 'button compact')) : '';
     if (!v) return failed || formRow({title, line: ''});
     // on is running (a check that failed is still on); a setting whose own strategies changed since reads off and is turned
@@ -239,9 +236,18 @@ const Settings = (() => {
         detail: capital == null ? t('Not set') : new Intl.NumberFormat(undefined, {style: 'currency', currency: 'USD'}).format(capital)});
     });
   }
+  /* What runs by itself and whether it may reach out (the approved picture of 2026-12-23): each switch says what is in
+   * force, and one that is held says why beside it. */
+  const running = () => plainRows(say('workspace'), html`${updateRow()}${networkRow()}`);
+  /* The rest, a row each: what a person seldom changes, and the facts behind the workspace. */
+  function more() {
+    if (!upgrade.read && typeof queueMicrotask === 'function') queueMicrotask(() => void readUpgrade());
+    const store = storageCap.value?.display?.managed?.split(' (')[0] || '', asks = upgrade.value?.show;
+    return plainRows(say('more'), html`${noticeRow()}${plainRow({id: 'settingsResources', name: say('resources'), line: say('resources_line'), body: html`${budgetRow()}${queueRow('tasks_running')}${queueRow()}${sweepRow()}${usageRow()}`})}${plainRow({id: 'settingsStorage', name: say('storage'), end: store, body: html`${storageCapRow()}${plainRow({name: say('storage_open'), to: 'storage'})}`})}${plainRow({id: 'settingsVersion', name: say('version'), end: asks ? html`<b class="settings-asks">${say('to_confirm')}</b>` : '', open: Boolean(asks), body: html`${plainRow({name: say('version_open'), to: 'upgrade'})}${workspace()}${advanced()}`})}`);
+  }
   function workspace() {
     const w = Data.workspaceFacts() || {};
-    return formGroup(t('Workspace'), html`${formRow({title: t('Workspace'), detail: Data.workspace()})}${formRow({title: t('Operated by'), detail: t('You and the agent alike')})}${formRow({title: t('Scope'), detail: t('Research only')})}${formRow({title: t('Execution mode'), detail: codeWords(w.execution_mode || '')})}${budgetRow()}${storageCapRow()}${queueRow()}${queueRow('tasks_running')}${sweepRow()}${networkRow()}${usageRow()}${updateRow()}${capitalRows()}${formRow({title: t('Manifest'), detail: w.workspace_manifest_hash ? short(w.workspace_manifest_hash, SHORT.hash) : '', mono: true})}${formRow({title: t('Research input'), detail: app.input || ''})}${formRow({title: t('Where you are'), line: t('The workspace popover: its clocks, versions and ways.'), action: 'workspace'})}${formRow({title: t('Create or open a workspace'), action: 'workspace-how', value: 'create'})}`, {note: t('The local research space this window reads; switching never changes it.')});
+    return formGroup(t('Workspace'), html`${formRow({title: t('Workspace'), detail: Data.workspace()})}${formRow({title: t('Operated by'), detail: t('You and the agent alike')})}${formRow({title: t('Scope'), detail: t('Research only')})}${formRow({title: t('Execution mode'), detail: codeWords(w.execution_mode || '')})}${capitalRows()}${formRow({title: t('Manifest'), detail: w.workspace_manifest_hash ? short(w.workspace_manifest_hash, SHORT.hash) : '', mono: true})}${formRow({title: t('Research input'), detail: app.input || ''})}${formRow({title: t('Where you are'), line: t('The workspace popover: its clocks, versions and ways.'), action: 'workspace'})}${formRow({title: t('Create or open a workspace'), action: 'workspace-how', value: 'create'})}`, {note: t('The local research space this window reads; switching never changes it.')});
   }
   function advanced() {
     const {facts, governed} = LiveViews.governanceBody();
@@ -316,16 +322,20 @@ const Settings = (() => {
     const unread = v.acknowledgement_unreadable ? noteLine(t('The last acknowledgement does not read'), coded(v.acknowledgement_unreadable), 'warning') : '';
     const taskRefusals = (v.refusals || []).map(r=>refusal(r,'warning',{catalog:true,more:html`<p>${t('Task')} ${hashCell(r.task_id)}</p>`,next:prerequisiteWays(r.next_requests)}));
     const none = !studies.length && !reviews.length && !tasks.length;
-    const body = none ? taskRefusals.length ? '' : emptyState(t('Every saved study, review and waiting Task stands as it did.'), '', 'page-empty') : html`${upgradeGroup(t('Studies'), studies)}${upgradeGroup(t('Reviews'), reviews)}${upgradeGroup(t('Waiting Tasks'), tasks)}`;
+    const body = none ? '' : html`${upgradeGroup(t('Studies'), studies)}${upgradeGroup(t('Reviews'), reviews)}${upgradeGroup(t('Waiting Tasks'), tasks)}`;
     if (first) return html`${objectHead(t('Upgrade'), html`<p class="lede">${lede}</p>`, primary, state)}${refused}<section class="home-groups" aria-label="${t('Upgrade')}">${firstStartBody(first)}</section>`;
-    return html`${objectHead(t('Upgrade'), html`<p class="lede">${lede}</p>`, primary, state)}${refused}${unread}${taskRefusals}<section class="home-groups" aria-label="${t('Upgrade')}">${body}</section>${codeRef(t('Installed identities (JSON)'), v.installed || {})}`;
+    // what the new version asks of the person, before the records: what runs again, what only reads back
+    const again = (v.studies || []).filter((x) => x.state === 'CHANGED').length + (v.reviews || []).filter((x) => x.state === 'CHANGED').length, broken = [...(v.studies || []), ...(v.reviews || [])].filter((x) => ['INTEGRITY_FAILED', 'UNREADABLE'].includes(x.state)).length, held = (v.tasks || []).filter((x) => x.state !== 'RESUMABLE').length;
+    const impact = broken ? countText(broken, 'workbench.page.settings_impact_broken_one', 'workbench.page.settings_impact_broken') : held ? countText(held, 'workbench.page.settings_impact_held_one', 'workbench.page.settings_impact_held') : again ? countText(again, 'workbench.page.settings_impact_again_one', 'workbench.page.settings_impact_again') : say('impact_none');
+    const answer = html`<section class="data-answer settings-impact is-${broken || held || v.show ? 'waits' : 'good'}"><div><h2>${broken || held || v.show ? html`<i class="answer-dot" aria-hidden="true"></i>` : icon('check')}<span>${impact}</span></h2><p>${again ? say('impact_reads') : ''}</p><p>${current ? state : ''}</p></div></section>`;
+    return html`${objectHead(t('Upgrade'), html`<p class="lede">${lede}</p>`)}${refused}${unread}${taskRefusals}${answer}<section class="home-groups settings-moved" aria-label="${t('Upgrade')}">${body}</section>${primary ? html`<div class="flow settings-read">${primary}</div>` : ''}${codeRef(t('Installed identities (JSON)'), v.installed || {})}`;
   }
   function page() {
     const tools = typeof ACTIONS['design-tools'] === 'function' ? formGroup(t('Design tools'), formRow({title: t('Open Design tools'), line: t('Design mode only.'), action: 'design-tools'})) : '';
     const row = hashParams().get('row');
     if (row) { landing = row; replaceHash({row: ''}); }
     if (landing && typeof requestAnimationFrame === 'function') requestAnimationFrame(land);
-    return html`${objectHead(t('Settings'), t('What you set once: the appearance, the language, the keys, the workspace.'))}${general()}${workspace()}${advanced()}${tools}${keyboard()}`;
+    return html`${objectHead(t('Settings'), t('What you set once: the appearance, the language, the keys, the workspace.'))}${running()}${general()}${more()}${tools}`;
   }
   return {page, setBudget, setWaiting, setRunning, setStorageCap, editStorageCap, observeStorageCap, verifyAll, setNetwork, setUsage, rereadUsage, observeUsage, setUpdate, upgrade: upgradePage, readUpgrade, acknowledge, dailyUpdate, rereadUpdate, observeUpdate, updateState};
 })();

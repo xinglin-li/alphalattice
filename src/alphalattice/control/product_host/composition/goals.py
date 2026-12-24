@@ -7,8 +7,8 @@ computes research.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping, Sequence
-from contextlib import ExitStack, suppress
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import AbstractContextManager, ExitStack, contextmanager, suppress
 from dataclasses import dataclass, fields, replace
 from dataclasses import field as dataclass_field
 from datetime import date, datetime, timedelta
@@ -16,7 +16,7 @@ from functools import partial
 from pathlib import Path
 from secrets import token_hex
 from time import monotonic
-from typing import TYPE_CHECKING, Any, Self
+from typing import TYPE_CHECKING, Any, Protocol, Self
 from uuid import UUID, uuid5
 
 import yaml  # type: ignore[import-untyped]
@@ -31,7 +31,9 @@ from alphalattice.control.data_platform.contracts import (
 from alphalattice.control.data_platform.data_decision_rule import (
     ESCALATE,
     RULED_RUNS,
+    Authority,
     DataDecisionRule,
+    Held,
     held_decisions,
     rule_actor_id,
 )
@@ -64,6 +66,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
 )
 from alphalattice.control.product_host.composition.task_kinds import STRATEGY_ACTIVATION_TASK_KIND
 from alphalattice.control.product_host.publication.goals import (
+    SCHEDULE,
     GoalRefusal,
     GoalStore,
     first_use_review_road,
@@ -93,6 +96,7 @@ from alphalattice.interface.local_application.goals import (
     FIRST_USE_ANALYST_MINUTES,
     FIRST_USE_HOURS,
     GOAL_DELEGATIONS,
+    SETTING_QUESTIONS,
     Goal,
     GoalAcceptedAnswerContext,
     GoalAcceptedAnswerReceipt,
@@ -110,6 +114,7 @@ from alphalattice.interface.local_application.goals import (
     is_first_use,
     one_answer_requests,
     opened_goal,
+    relayed_choice,
     relayed_decision,
     target_sessions,
 )
@@ -131,7 +136,7 @@ from alphalattice.interface.local_application.questions import (
     question_codes_for,
     relayed_question,
 )
-from alphalattice.kernel.door import AnsweredQuestion, question_key
+from alphalattice.kernel.door import AnsweredQuestion, AskedQuestion, question_key
 from alphalattice.kernel.execution import EVENTS, EventDeadline
 from alphalattice.kernel.identity import is_blake3
 from alphalattice.protocols.actor_execution import ActorKind
@@ -485,6 +490,31 @@ def _relay_session_required(*, missing_goal: bool = False) -> RelayRefusal:
     )
 
 
+class DailySchedule(Protocol):
+    """What the person's daily schedule answers about its own days (`ResearchUpdateAutomation`)."""
+
+    def ran(self, task_id: UUID) -> str | None:
+        """The strategy whose day the schedule ran under this Task; None for another's Task."""
+
+    def deciding(self, package: str) -> AbstractContextManager[dict[str, str] | None]:
+        """The setting a strategy's day decides under now, by its hash, or None once it stands
+        not; while it is held, no change of the setting returns."""
+
+    def approvals(self) -> Mapping[str, tuple[tuple[str, ...], datetime]]:
+        """Every setting that was the person's yes, by its hash: its strategies and its time."""
+
+
+@dataclass(frozen=True, slots=True)
+class _RuleScope:
+    """What a Task's rule decisions rest on: whose authority, the ledger that keeps them, what
+    the Task's bounds count and the authority as each decision is written under it."""
+
+    authority: str
+    ledger: UUID
+    bounds: Callable[[], Iterable[Mapping[str, object]]]
+    deciding: Authority
+
+
 class AnalystOfferChanged(ValueError):
     """A relayed Analyst answer that does not fit the pending question. Where that question is
     known, `relay` is its own relay request, so the refusal names the exact command to send."""
@@ -623,6 +653,7 @@ class GoalApplication:
         preparation_completed: Callable[[], bool] = lambda: False,
         roads: Callable[[], RoadLedger] | None = None,
         update_names: Callable[[UUID], dict[str, Any]] | None = None,
+        schedule: Callable[[], DailySchedule | None] = lambda: None,
         tryout: bool = False,
     ) -> None:
         """Bind the store, clock, owners' reader, Task facts; handoffs name `workspace`.
@@ -631,6 +662,7 @@ class GoalApplication:
         self.admitted_at, self.task_facts = admitted_at, task_facts
         self.workspace, self.preparation_completed = workspace, preparation_completed
         self.roads, self.update_names = roads, update_names
+        self.schedule = schedule
         self.tryout = tryout
         self.profile: Callable[[Goal], dict[str, Any]] = lambda _: {
             "status": "REFUSED",
@@ -924,35 +956,67 @@ class GoalApplication:
                 found.append((goal, entries, "workspace-rule-goal"))
         return found[0] if len(found) == 1 else None
 
+    def _rule_scope(self, task_id: UUID) -> _RuleScope | None:
+        """Whose authority the rule decides this Task's data issues under: the one open Goal that
+        owns it, else the person's daily schedule where it ran the Task."""
+        task = str(task_id)
+        if (owned := self._data_rule_scope(task_id)) is not None:
+            goal, _entries, authority = owned
+
+            @contextmanager
+            def deciding() -> Iterator[dict[str, str] | None]:
+                with self.store.lock:  # a Goal is closed under it too
+                    head = self.store.head(goal.goal_id)
+                    stands = head is not None and (
+                        self.first_use_open(head)
+                        if authority == "first-use-goal"
+                        else head.state == "OPEN"
+                    )
+                    yield {"goal_hash": head.goal_hash} if head is not None and stands else None
+
+            def bounds() -> Iterable[Mapping[str, object]]:
+                return (e for e in self.store.attributed(goal.goal_id) if e.get("task_id") == task)
+
+            return _RuleScope(authority, goal.goal_id, bounds, deciding)
+        schedule = self.schedule()
+        package = None if schedule is None else schedule.ran(task_id)
+        if schedule is None or package is None:
+            return None
+        # A day past its bound stays past it, whoever ran the Task before the schedule took it up.
+        earlier = [
+            entry
+            for goal_id in self.store.goal_ids()
+            for entry in self.store.attributed(goal_id)
+            if entry.get("task_id") == task and entry.get("decided_by") == "RULE"
+        ]
+        return _RuleScope(
+            SCHEDULE,
+            task_id,
+            lambda: (*earlier, *self.store.attributed(task_id)),
+            partial(schedule.deciding, package),
+        )
+
     def data_rule(self, task_id: UUID) -> Callable[..., Any] | None:
-        """Keep each bounded rule choice in its owning open Goal, with readable authority."""
-        scope_owner = self._data_rule_scope(task_id)
+        """Keep each bounded rule choice in its authority's ledger: its open Goal's, or the day's
+        own where the person's schedule ran it."""
+        scope_owner = self._rule_scope(task_id)
         if scope_owner is None:
             return None
-        goal, entries, authority = scope_owner
+        authority, ledger = scope_owner.authority, scope_owner.ledger
         manifest = read_research_workspace_manifest(self.workspace)
         rule = manifest.data_decision_rule or DataDecisionRule()
         if rule.max_cases == 0 or rule.max_population_share == 0:
             return None
-        delegation = f"{authority}:{goal.goal_id}"
+        delegation = f"{authority}:{ledger}"
         panel = PanelStateRepository(self.workspace)
-        index = self._data_index(entries)
-        recorded = set(index)
+        recorded = set(self._data_index(self.store.attributed(ledger)))
         scope_evidence: Any = None
         scope: dict[str, Any] = {}
+        settled: dict[Any, Held] = {}
         held: dict[Any, str] = {}
 
-        def live() -> Any:
-            head = self.store.head(goal.goal_id)
-            held = head is not None and (
-                self.first_use_open(head) if authority == "first-use-goal" else head.state == "OPEN"
-            )
-            return head if held else None
-
-        def decide(case: Any, evidence: Any, _impact: Any, _budget: Any) -> Any:
-            nonlocal scope_evidence, scope, held
-            if (current := live()) is None:
-                return rule.submission(case, ESCALATE, str(goal.goal_id), authority=authority)
+        def ruling(case: Any, evidence: Any) -> tuple[str, str]:
+            nonlocal scope_evidence, scope, settled, held
             if evidence is not scope_evidence:
                 cases = tuple(
                     map(
@@ -964,25 +1028,45 @@ class GoalApplication:
                 active = panel.active_listing_quarantines(
                     case.manifest_revision, include_profile_history=True
                 )
-                held = held_decisions(
+                settled = held_decisions(
                     panel.feature_input_decisions(), rule.rule_hash, {q.listing_id for q in active}
                 )
+                held = {anomaly: one.option for anomaly, one in settled.items()}
                 scope = rule.scope(
                     cases,
                     len({item.listing_id for item in evidence}),
-                    (
-                        e
-                        for e in self.store.attributed(goal.goal_id)
-                        if e.get("task_id") == str(task_id)
-                    ),
+                    scope_owner.bounds(),
                     held,
                 )
+            return rule.ruling(case, evidence, scope, held)
+
+        def holds(case: Any, evidence: Any) -> bool:
+            """Whether the rule already settled this case, on the same anomaly, and stands by it."""
+            with scope_owner.deciding() as current:
+                stands = current is not None
+            return stands and ruling(case, evidence)[1] == "HELD_BY_RULE"
+
+        def decide(case: Any, evidence: Any, impact: Any, _budget: Any) -> Any:
+            option, status = ruling(case, evidence)
             available = case.case_token in scope["case_tokens"]
-            option, status = rule.ruling(case, evidence, scope, held)
+            # Held before the day's own full check: named by the decision it holds, and its day.
+            first = (
+                next(
+                    settled[item.listing_id, item.anomaly_signature_hash]
+                    for item in case.evidence
+                    if item.listing_id in case.listing_ids
+                )
+                if impact is None and status == "HELD_BY_RULE"
+                else None
+            )
             choice = (case.case_token, option, rule.rule_hash)
-            if choice not in recorded:
+            with scope_owner.deciding() as current:
+                if current is None:
+                    return rule.submission(case, ESCALATE, str(ledger), authority=authority)
+                if choice in recorded:
+                    return rule.submission(case, option, str(ledger), authority=authority)
                 self.store.attribute(
-                    goal.goal_id,
+                    ledger,
                     {
                         "recorded_at": self.clock().isoformat(),
                         "operation": "DATA_ISSUE_CONFIRM",
@@ -990,7 +1074,7 @@ class GoalApplication:
                         "status": status,
                         "task_id": str(task_id),
                         "delegation": delegation,
-                        "goal_hash": current.goal_hash,
+                        **current,
                         "authority": authority,
                         "case_token": case.case_token,
                         "option_id": option,
@@ -1007,19 +1091,30 @@ class GoalApplication:
                         else "RULE_BOUND_EXCEEDED"
                         if scope["capped"]
                         else None,
+                        **(
+                            {
+                                "held_from": {
+                                    "case_token": first.case_token,
+                                    "session": first.session,
+                                }
+                            }
+                            if first
+                            else {}
+                        ),
                     },
                 )
                 recorded.add(choice)
-            return rule.submission(case, option, str(goal.goal_id), authority=authority)
+            return rule.submission(case, option, str(ledger), authority=authority)
 
         own = {"task_id": str(task_id), "delegation": delegation, "authority": authority}
         return attach_rule(
             decide,
+            holds,
             rule,
-            live,
-            partial(self.store.attributed, goal.goal_id),
+            scope_owner.deciding,
+            scope_owner.bounds,
             lambda entry: self.store.attribute(
-                goal.goal_id, {"recorded_at": self.clock().isoformat(), **own, **entry}
+                ledger, {"recorded_at": self.clock().isoformat(), **own, **entry}
             ),
             str(task_id),
         )
@@ -1099,12 +1194,47 @@ class GoalApplication:
             return True
         return False
 
+    def _scheduled_choice(
+        self, receipt: DataRemediationExecutionReceipt, rule: str, memo: dict[Any, Any]
+    ) -> bool:
+        """Verify a scheduled day's choice in its own ledger: the rule's exact entry, under a
+        setting that was then the person's yes for the strategy the schedule ran."""
+        proposal, schedule = receipt.submission.proposal, self.schedule()
+        rationale = proposal.rationale.partition("; rule:")[0]
+        try:
+            task_id = UUID(rationale.partition(":")[2])
+            if schedule is None:
+                return False
+            if SCHEDULE not in memo:
+                memo[SCHEDULE] = schedule.approvals()
+            if task_id not in memo:
+                entries = self.store.attributed(task_id)
+                memo[task_id] = self.store.scheduled(entries), self._data_index(entries)
+            package, index = memo[task_id]
+            for entry in index.get((proposal.case_token, proposal.option_id, rule), ()):
+                packages, approved_at = memo[SCHEDULE].get(entry.get("settings_hash"), ((), None))
+                if (
+                    (entry.get("delegation"), entry.get("authority")) == (rationale, SCHEDULE)
+                    and package in packages
+                    and approved_at <= datetime.fromisoformat(str(entry["recorded_at"]))
+                    and self._recorded_data_actor(entry, receipt.actor_submission, rule)
+                ):
+                    return True
+        except (KeyError, OSError, TypeError, ValueError):
+            return False
+        return False
+
     def recorded_data_confirmation(
-        self, receipt: DataRemediationExecutionReceipt, authority: dict[UUID, Any] | None = None
+        self, receipt: DataRemediationExecutionReceipt, authority: dict[Any, Any] | None = None
     ) -> bool:
         """Verify original rule or delegated authority for this exact retained decision."""
         actor = receipt.actor_submission
         rationale, _, rule = receipt.submission.proposal.rationale.partition("; rule:")
+        memo: dict[Any, Any] = authority if authority is not None else {}
+        if rationale.startswith(f"{SCHEDULE}:"):
+            return actor.actor_kind is ActorKind.HOST_FALLBACK and self._scheduled_choice(
+                receipt, rule, memo
+            )
         if not all(
             (
                 actor.actor_kind in {ActorKind.EXTERNAL_AUTOMATION, ActorKind.HOST_FALLBACK},
@@ -1117,7 +1247,6 @@ class GoalApplication:
             return False
         try:
             goal_id = UUID(rationale.split(":", 1)[1])
-            memo = authority if authority is not None else {}
             if goal_id not in memo:
                 head = self.store.head(goal_id)
                 memo[goal_id] = (
@@ -1293,6 +1422,16 @@ class GoalApplication:
             held = self.store.bound(session)
             if goal is None or held is None or held.goal_id != goal.goal_id:
                 raise _relay_session_required(missing_goal=True)
+        if confirmation.question_id is not None and (
+            (found := self.store.decisions.asked(confirmation.question_id))
+            and found[0].request.get("road") == "page"
+            and self.asked(found[0], provenance)
+        ):
+            from .person_answers import stands  # lazy: only after the person's own click
+
+            raise RelayRefusal(
+                "person_confirmation.question_answered", recovery={"detail": stands(found[0])}
+            )
         document = {field.name: getattr(request, field.name) for field in fields(request)}
         decision = relayed_decision(document, confirmation)
         road_binding: dict[str, object] = {}
@@ -1387,7 +1526,14 @@ class GoalApplication:
                 )
             else:
                 keys = frozenset({question_key(code, "", held_by)})
-            claim = self._issued_question(confirmation, keys, decision)
+            claim = self._issued_question(
+                confirmation,
+                keys,
+                decision,
+                choice=relayed_choice(request),
+                at=self.clock().isoformat(),
+                stands=code in SETTING_QUESTIONS,
+            )
             road_binding = {"question_id": claim.question_id}
         if confirmation.nonce is not None:
             earlier = self.store.relay_nonce(confirmation.nonce)
@@ -1560,13 +1706,15 @@ class GoalApplication:
 
     @staticmethod
     def _issued_question(
-        confirmation: PersonConfirmation, keys: frozenset[str], decision: str
+        confirmation: PersonConfirmation, keys: frozenset[str], decision: str, **kept: Any
     ) -> AnsweredQuestion:
         """The claim a coded answer makes on the exact question the Host issued under its code for
         this session, in its goal or outside any goal (`keys`), which the relay names by id;
         `reserve_relay` admits it only
         while that question is open, or, for an answer the Host offers as several requests
         (`one_answer_requests`), once for each other request of the answer that settled it.
+        `kept` is what the question keeps of the answer: its choice, its time and whether it
+        stands for a workspace setting.
 
         Raises:
             ValueError: `person_confirmation.question_id_required`: the relay names no question.
@@ -1581,7 +1729,7 @@ class GoalApplication:
             ),
             frozenset(),
         )
-        return AnsweredQuestion(confirmation.question_id, decision, keys, one_answer)
+        return AnsweredQuestion(confirmation.question_id, decision, keys, one_answer, **kept)
 
     def attribute(
         self,
@@ -1796,6 +1944,23 @@ class GoalApplication:
         except ValidationError:
             return None
         return session
+
+    def asked(self, question: AskedQuestion, provenance: RequestProvenance | None) -> bool:
+        """Whether the request comes from the Session the question was issued to, its vendor and
+        id together. A question kept without its vendor is its goal's own Session's; where
+        neither tells whose it is, it is nobody's."""
+        session = self._session(provenance)
+        if session is None or session.session_id != question.session:
+            return False
+        if question.vendor is not None:
+            return bool(session.vendor == question.vendor)
+        goal = self.store.head(UUID(question.goal)) if question.goal else None
+        if goal is None:
+            return False
+        held = self.store.bound(session)
+        return (held is not None and held.goal_id == goal.goal_id) or (
+            goal.completion is not None and session in goal.completion.sessions
+        )
 
     @staticmethod
     def _session(provenance: RequestProvenance | None) -> GoalSession | None:
@@ -2177,6 +2342,7 @@ class GoalApplication:
             analyst_consent_for,
             analyst_reading_record,
         )
+        from .person_answers import held_answer  # lazy: a first use's open
 
         asked_for = f"first-use:{answer['goal_id']}"
         kept = analyst_consent_for(analyst_reading_record(self.workspace), asked_for)
@@ -2184,7 +2350,8 @@ class GoalApplication:
         return opened_goal(
             answer,
             declaration,
-            daily_answered=first_use_answered(self.workspace, self.clock),
+            daily_answered=first_use_answered(self.workspace, self.clock)
+            or held_answer(self.store.decisions, "network.daily_updates") is not None,
             analysts_answered=bool(
                 kept
                 and (

@@ -79,7 +79,6 @@ class Step:
     failed: bool = False
     pending: bool = False
     posix: bool = True
-    unbound: bool = False
 
     @property
     def command(self) -> str:
@@ -124,8 +123,6 @@ def claude_steps(rows: Sequence[dict[str, Any]], role: str, session: str) -> Ite
 def codex_steps(
     records: Sequence[dict[str, Any]],
     role: str,
-    command_calls: Mapping[int, str] | None = None,
-    direct: set[str] | None = None,
 ) -> Iterator[Step]:
     """A Codex thread's steps: each command, product tool and file change under the call that ran
     it (the cell's first call when a later `wait` resumed it), and each call Codex could not
@@ -134,7 +131,7 @@ def codex_steps(
     calls: dict[str, dict[str, Any]] = {}
     cells: dict[str, str] = {}
     items = []
-    for index, r in enumerate(records):
+    for r in records:
         payload = r.get("payload") or {}
         kind = payload.get("type") if isinstance(payload, dict) else None
         if kind in ("custom_tool_call", "function_call"):
@@ -151,7 +148,7 @@ def codex_steps(
             if running := re.match(r"Script running with cell ID (\w+)", call["answer"]):
                 cells[running[1]] = call["cell"]
         elif kind == "item_completed":
-            items.append((index, _t(r["timestamp"]), payload))
+            items.append((_t(r["timestamp"]), payload))
 
     def caller(at: float) -> str | None:
         """The latest call open at `at`: the one whose code ran the item."""
@@ -160,9 +157,7 @@ def codex_steps(
         return calls[key].get("cell", key) if key else None
 
     broken = set()
-    for index, stamp, payload in items:
-        if command_calls is not None and index not in command_calls:
-            continue
+    for stamp, payload in items:
         item, answer = payload.get("item") or {}, ""
         began = float(payload.get("started_at_ms") or stamp * 1000) / 1000
         ended = float(payload.get("completed_at_ms") or stamp * 1000) / 1000
@@ -188,7 +183,7 @@ def codex_steps(
             answer = str(item.get("stderr") or "")
         else:
             continue
-        call = caller(began) if command_calls is None else command_calls[index]
+        call = caller(began)
         broken |= {call} if failed else set()
         yield Step(
             *(began, ended, role, session, call, item.get("id"), tool, arguments, answer),
@@ -197,23 +192,6 @@ def codex_steps(
             posix=posix,
         )
     for key, call in calls.items():
-        if command_calls is not None:
-            if direct is not None and key in direct and "answer" in call:
-                tool = call["name"]
-                yield Step(
-                    call["began"],
-                    call["ended"],
-                    role,
-                    session,
-                    key,
-                    None,
-                    tool,
-                    call["asked"],
-                    call["answer"],
-                    failed=bool(CODEX_FAILED.match(call["answer"])),
-                    unbound=not bool(PRODUCT_TOOL.match(tool)),
-                )
-            continue
         # A cell that failed because a step inside it did is that step's stumble, listed once.
         if CODEX_FAILED.match(call.get("answer", "")) and call["cell"] not in broken:
             at, tool = (call["began"], call["ended"]), call["name"]
@@ -410,23 +388,6 @@ def _refusal(answer: dict[str, Any]) -> str | None:
 
 
 def _judge(step: Step) -> Judged:
-    if step.unbound:
-        # The output names the call; its shell command has no proved binding.
-        answers = [answer for answer in _shown(step.answer) if answer is not None]
-        refusals = []
-        for answer in answers:
-            output = answer.get("output")
-            printed = (
-                _shown(output)
-                if isinstance(output, str) and type(answer.get("exit_code")) is int
-                else [answer]
-            )
-            refusals.extend(
-                ("product", step.tool, code)
-                for item in printed
-                if item is not None and (code := _refusal(item)) is not None
-            )
-        return step, refusals, []
     if step.tool == "model":
         return step, [("model", "refusal", "")], []
     names = _names(step)

@@ -4,6 +4,7 @@ import pytest
 
 from alphalattice.interface.local_application.report_lines import (
     STANCE_LINES,
+    fields_ask,
     kept_lines,
     line_ask,
     short_line,
@@ -74,9 +75,14 @@ def test_a_line_is_kept_as_written_and_no_part_of_what_is_judged():
     ids=["chinese", "english", "japanese", "a-long-sentence", "nothing-known"],
 )
 def test_an_author_is_told_the_persons_language_by_name(said, chinese, quoted):
-    """requirement: Chinese is named, any other sentence is quoted beside English, and with none
-    no language is named."""
+    """requirement: Chinese is named, at each field too, any other sentence is quoted beside
+    English, and with none no language is named."""
     told, ask = written_in(said), line_ask(STANCE_LINES, said)
+    named = {"ANALYST": "`summary`, `notes`.", "CRO": "`why`, `recommendation`, `summary`."}
+    for role, fields in named.items():
+        asked = fields_ask(role, said)
+        assert (f"in Chinese: {fields}" in (asked or "")) is chinese
+        assert (asked is None) is not chinese, "every other bundle stays as it was"
     assert (told or "").endswith(f"as data: {quoted}" if quoted else "write in." if chinese else "")
     assert (told is None) is (said is None)
     assert ("in Chinese, which the person writes," in ask) is chinese

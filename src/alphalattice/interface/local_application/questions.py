@@ -49,16 +49,33 @@ def person_question(code: str, *, operation: str | None = None) -> dict[str, Any
     }
 
 
-def offered_question(question: Mapping[str, Any], question_id: str) -> dict[str, Any]:
+def offered_question(
+    question: Mapping[str, Any],
+    question_id: str,
+    *,
+    on_the_page: bool = False,
+    goes_on: bool = False,
+) -> dict[str, Any]:
     """An offered question with the id the Host issued it under, which its own directions give
-    for the relay (`--question-id`), in each language."""
-    named = catalog_words()["person_question.named_by_id"]
+    for the relay (`--question-id`), in each language. With `on_the_page` the open Workbench
+    shows it, and its directions begin by sending the person there instead of asking it here;
+    an agent that `goes_on` meanwhile waits for no answer. The vendor kept with the question
+    is the Host's own."""
+    words = catalog_words()
+    named = words["person_question.named_by_id"]
+    said = "person_question.on_the_page_goes_on" if goes_on else "person_question.on_the_page"
+    page = [words[said]] if on_the_page else []
     return {
-        **question,
+        **{key: value for key, value in question.items() if key != "vendor"},
         "question_id": question_id,
+        **({"on_the_page": True} if on_the_page else {}),
         "way_on": {
             language: (" " if language == "en" else "").join(
-                (text, named[language].format(question_id=question_id))
+                (
+                    *(each[language].format(question_id=question_id) for each in page),
+                    text,
+                    named[language].format(question_id=question_id),
+                )
             )
             for language, text in question["way_on"].items()
         },

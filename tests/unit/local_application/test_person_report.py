@@ -1206,7 +1206,8 @@ def test_the_full_record_keeps_all_its_document_says(head):
 @pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")
 def test_a_cited_filing_opens_its_official_address():
     page = person_page(_snapshot(), RECORD, READING)
-    assert f'<a class="filing" href="{FILING}">10-Q · 2026-12-15</a>' in page
+    opens = f'<a class="filing" href="{FILING}" target="_blank" rel="noreferrer">'
+    assert f"{opens}10-Q · 2026-12-15</a>" in page  # a page of its own, framed or not
     unknown = person_page(_snapshot(), RECORD, Reading(companies=NAMES))
     assert '<span class="filing">10-Q · 2026-12-15</span>' in unknown
 
@@ -1224,6 +1225,22 @@ def test_each_data_decision_is_the_rules_own_sentence_and_its_names():
         and "Marathon Petroleum、Everpure" in chinese
         and KEPT not in chinese
     )
+
+
+@pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")
+def test_the_schedules_own_line_is_said_in_the_pages_language_and_only_when_owed():
+    snapshot = _snapshot()
+    line = "Your automatic daily run had stopped when another strategy was added."
+    assert line not in person_page(snapshot, RECORD, READING)
+    snapshot["schedule_notices"] = {
+        "schedule_goes_on_again": {"words": "the command's own"},
+        "schedule_decides": {"words": "the command's own", "cases": 10, "share": "2%"},
+    }
+    footer = person_page(snapshot, RECORD, READING).partition("<footer>")[2]
+    assert footer.startswith(f"<p>{line} It goes on again from this day.</p>")
+    chinese = _text(person_page(snapshot, RECORD, Reading(language="zh", companies=NAMES)))
+    assert all(bound in page for page in (footer, chinese) for bound in ("10", "2%"))
+    assert "它已恢复运行" in chinese and line not in chinese
 
 
 @pytest.mark.proves("local_application.a_dated_report_keeps_codes_to_its_full_record")

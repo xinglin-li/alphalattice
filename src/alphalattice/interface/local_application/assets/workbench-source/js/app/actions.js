@@ -36,8 +36,6 @@ Object.assign(ACTIONS, {
   'lobby-more': (v) => Lobby.more(v), // a group's rows past its first, in place
   'lobby-clear': (v) => Lobby.clearAll(v),
   'experience-settings': experienceSettings,
-  'side-toggle': () => Window.toggleSide(),
-  'side-group': (key) => Window.toggleGroup(key),
   'inspector-close': () => Window.closeInspector(true),
   facts: () => Inspect.openFacts('', ['facts', '']),
   record: () => Inspect.openRecord(['record', '']),
@@ -50,13 +48,19 @@ Object.assign(ACTIONS, {
 
 /* Element-attribute handlers (change events on inputs named by a data attribute). */
 // One dispatch seam for clicks and automation; no design simulation in product mode.
-const READ_ACTIONS = new Set(['book-controls', 'portfolio-performance', 'tab-more', 'detail-back', 'close', 'copy-block', 'data-reload', 'page-reload', 'code-open', 'code-copy', 'inspector-tab', 'lab-reader-close', 'review-item-close', 'quick-open', 'quick-pick', 'focus-toggle', 'shortcuts', 'side-toggle', 'side-group', 'inspector-close', 'facts', 'facts-open', 'record', 'copy-link', 'go', 'lab-reader', 'locale-set', 'row-peek', 'peek-open', 'peek-close', 'step-prev', 'step-next', 'proof-open', 'proof-close', 'context', 'research-map', 'tools-menu', 'row-menu', 'display-menu', 'display-set', 'picker-menu', 'theme-select', 'appearance', 'filter-set', 'filter-clear', 'filter-field', 'lobby-fold', 'lobby-more', 'lobby-clear', 'experience-settings', 'section-menu', 'holding', 'holdings-marked', 'holdings-risk', 'holding-sort', 'portfolio-tab', 'session-prev', 'session-next', 'chart', 'chart-range', 'chart-data', 'history-open', 'history-copy', 'exact', 'research-update-read', 'usage-reading-read']);
+const READ_ACTIONS = new Set(['book-controls', 'portfolio-performance', 'tab-more', 'detail-back', 'close', 'copy-block', 'data-reload', 'page-reload', 'code-open', 'code-copy', 'inspector-tab', 'lab-reader-close', 'review-item-close', 'quick-open', 'quick-pick', 'focus-toggle', 'shortcuts', 'inspector-close', 'facts', 'facts-open', 'record', 'copy-link', 'go', 'lab-reader', 'locale-set', 'row-peek', 'peek-open', 'peek-close', 'step-prev', 'step-next', 'proof-open', 'proof-close', 'context', 'research-map', 'tools-menu', 'row-menu', 'display-menu', 'display-set', 'picker-menu', 'theme-select', 'appearance', 'filter-set', 'filter-clear', 'filter-field', 'lobby-fold', 'lobby-more', 'lobby-clear', 'experience-settings', 'section-menu', 'holding', 'holdings-marked', 'holdings-risk', 'holding-sort', 'portfolio-tab', 'session-prev', 'session-next', 'chart', 'chart-range', 'chart-data', 'history-open', 'history-copy', 'exact', 'research-update-read', 'usage-reading-read']);
 const PRODUCT_ACTIONS = {
     'copy-text':(text)=>copyText(text),
     'copy-link':()=>copyLink(),
     'today-holding':ticker=>LiveToday.holding(ticker),
     'today-order':value=>LiveToday.order(value),
     'today-list':value=>LiveToday.show(value),
+    'day-report-print':()=>DayReport.print(),
+    'day-report-export':what=>DayReport.exported(what),
+    'day-report-again':()=>DayReport.again(),
+    'day-report-review':()=>DayReport.review(),
+    'day-report-parts':()=>DayReport.parts(),
+    'day-report-ready':()=>LiveActivity.openReport(),
     'today-again':()=>Data.todayAgain(),
     'today-needs':()=>document.getElementById('homeGroups')?.scrollIntoView({block:'start'}),
     'history-earlier':()=>LiveHistory.more(),
@@ -112,12 +116,15 @@ const PRODUCT_ACTIONS = {
     'plugins-refresh':()=>LivePlugins.refresh(),
     'plugin-run':()=>LivePlugins.run(),
     'plugin-answer':value=>LivePlugins.answer(value),
+    'question-answer':value=>LiveViews.answerQuestion(value), // the person's click on an agent's question
+    'question-told':()=>LiveViews.questionTold(),
     'feature-research-open':key=>LiveFeatureResearch.open(key), // a formula factor's review packet
     'feature-research-list':()=>LiveFeatureResearch.list(),
     'feature-research-refresh':()=>LiveFeatureResearch.refresh(),
     'feature-research-page':v=>LiveFeatureResearch.turn(v), // the Host's page of the listing
     'feature-research-confirm':value=>LiveFeatureResearch.confirm(value), // a person's activation or deactivation, as the Host offers it
     'feature-research-commit':()=>LiveFeatureResearch.commit(),
+    'workspace-answer':value=>LiveWorkspace.answer(value),
     'workspace-preview':kind=>LiveWorkspace.preview(kind),
     'workspace-issue':key=>LiveWorkspace.preview('issue',key),
     'workspace-delegate':key=>LiveWorkspace.preview('delegate',key),
@@ -339,7 +346,7 @@ const NAVIGATION_ACTIONS = new Set([
   'goal-list', 'goal-open', 'goal-evidence', 'goal-reference-retry', 'goal-continue', 'model-open', 'models-list', 'feature-research-open', 'feature-research-list',
   'workspace-input', 'workspace-task', 'workspace-issue-open', 'workspace-version-open', 'workspace-current', 'workspace-stage',
   'study-catalog', 'study-open', 'alpha-compare-open', 'study-foundations', 'study-foundation-open', 'study-factor-detail', 'study-risk-links', 'study-alpha-draft', 'study-portfolio-draft', 'study-foundation-draft',
-  'review-current', 'review-pin', 'review-live-item', 'review-source', 'review-step', 'review-next', 'review-use-task', 'review-role', 'review-read-cell', 'review-read-part', 'review-read-excerpts', 'review-questions', 'review-runs-all', 'review-use-packet',
+  'day-report-review', 'day-report-parts', 'review-current', 'review-pin', 'review-live-item', 'review-source', 'review-step', 'review-next', 'review-use-task', 'review-role', 'review-read-cell', 'review-read-part', 'review-read-excerpts', 'review-questions', 'review-runs-all', 'review-use-packet',
   'verdict-day', 'verdict-desk', 'verdict-watch', 'history-go',
   'tasks', 'task', 'task-result', 'task-page', 'task-scene', 'task-update-scene', 'task-review-scene', 'feature-definitions', 'feature-open-plan', 'activity-open',
   'team-open', 'team-select', 'team-actor', 'team-member-open', 'team-event', 'team-reveal', 'history-open', 'holding', 'portfolio-tab', 'portfolio-performance', 'session-prev', 'session-next', 'exact',
@@ -465,9 +472,9 @@ const Events = (() => {
       else Inspect.openQuick();
       return;
     }
-    if ((e.ctrlKey || e.metaKey) && e.key === '\\' && !dialog.open) { // the side
+    if ((e.ctrlKey || e.metaKey) && e.key === '\\' && !dialog.open) { // every other page
       e.preventDefault();
-      Window.toggleSide();
+      Window.toggleMore();
       return;
     }
     if (!dialog.open && Window.hotkeys(e)) return;

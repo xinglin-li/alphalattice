@@ -13,15 +13,9 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol, TypedDict, cast
 
 import yaml
 
-from devtools.evaluation.codex_step import (
-    Recording,
-    judged_calls,
-    named_key,
-    recording,
-    successful_later,
-)
-from devtools.evaluation.fork_points import StepRefused
-from devtools.evaluation.step_fork import UNRESOLVED, action
+from alphalattice.kernel.identity import whole_digest
+from devtools.evaluation.request_replay import recorded_command
+from devtools.evaluation.stumbles import Judged, Step, claude_steps, codex_steps, judge
 
 if TYPE_CHECKING:
     from inspect_ai.dataset import Sample
@@ -545,105 +539,292 @@ def _index_split(path: Path, split: str) -> Iterator[tuple[str, dict[str, Any]]]
 
 
 @dataclass(frozen=True)
-class ForkStep:
-    """An indexed request and its recorded key, admitted for an offline text-loop plan."""
+class RecordedRefusal:
+    """An archived refusal and the later call its recorded regression uses."""
 
     id: str
     transcript: Path
     at: str
     request: str
-    key_request: str
+    recovery_request: str
     digest: str
 
 
-def _fork_transcript(path: Path, digest: str, label: str) -> Recording:
+@dataclass(frozen=True)
+class _RecordedSession:
+    digest: str
+    host: str
+    folders: dict[tuple[str, str], str]  # each call's own, by its row and its id
+    calls: dict[str, list[Judged]]
+
+
+_CALLS = ("custom_tool_call", "function_call")
+_RUNS_COMMANDS = frozenset({"exec", "exec_command", "shell", "shell_command", "local_shell"})
+_OUTPUT_HEADER = re.compile(
+    r"\AScript (?:completed|failed)(?:\r?\n(?:Wall time [\d.]+ seconds\r?\n)?Output:\r?\n|\Z)"
+)
+
+
+def _holds(parts: list[str], answer: str, code: object) -> bool:
+    """Whether a call's output, after Codex's own header, is one step's whole result, printed as
+    it is or as the JSON object that carries it with the step's own exit code."""
+    body = [part for part in parts if part]
+    if body and not _OUTPUT_HEADER.sub("", body[0]):
+        body = body[1:]  # the header stands in a part of its own
+    if not answer or len(body) != 1:
+        return False
+    said = _OUTPUT_HEADER.sub("", body[0])
     try:
-        return recording(path, digest=digest)
-    except StepRefused as error:
-        raise ValueError(f"{label}: {error}") from error
+        shown = json.loads(said)
+    except ValueError:
+        shown = None
+    carried = isinstance(shown, dict) and type(shown.get("exit_code")) is int
+    return said == answer or (
+        carried and (shown["exit_code"], shown.get("output")) == (code, answer)
+    )
 
 
-def fork_steps(path: Path, split: str, *, held_out: bool = False) -> tuple[ForkStep, ...]:
-    """Read the sealed fork-step rows of a split, opening each transcript once."""
+@dataclass
+class _Call:
+    """A Codex call: its model response, when it was live, and its first output, by its row."""
+
+    name: str
+    response: int
+    began: float
+    ended: float = float("inf")
+    waits: str | None = None
+    parts: list[str] | None = None
+    answered: int = 0
+
+
+type _Command = tuple[int, float, dict[str, Any]]  # its row, when it began and its record
+
+
+def _codex_calls(rows: list[dict[str, Any]]) -> tuple[dict[str, _Call], list[_Command]]:
+    """A rollout's calls and the commands it records running. A yielded cell lives until a wait
+    on it says that the script completed or failed; a wait that itself failed ends nothing."""
+    calls: dict[str, _Call] = {}
+    yielded: dict[str, _Call] = {}
+    commands: list[_Command] = []
+    response = 0
+    for index, row in enumerate(rows):
+        payload = row.get("payload") or {}
+        kind, key = str(payload.get("type")), str(payload.get("call_id"))
+        if row.get("type") == "token_usage_record":
+            response += 1  # it ends a model response
+            continue
+        if kind != "item_completed" and kind.removesuffix("_output") not in _CALLS:
+            continue
+        at = round(datetime.fromisoformat(row["timestamp"]).timestamp(), 3)
+        if kind == "item_completed":
+            item = payload.get("item") or {}
+            if item.get("type") == "CommandExecution":
+                began = float(payload.get("started_at_ms") or at * 1000) / 1000
+                commands.append((index, began, item))
+        elif kind in _CALLS:
+            asked = str(payload.get("arguments") or payload.get("input") or "")
+            waits = re.search(r'"cell_id"\s*:\s*"?(\w+)', asked)
+            name = str(payload.get("name"))
+            calls[key] = _Call(name, response, at, waits=waits[1] if waits else None)
+        elif key in calls and calls[key].parts is None:
+            call, said = calls[key], payload.get("output")
+            call.parts = (
+                [said] if isinstance(said, str) else [str(p.get("text") or "") for p in said or ()]
+            )
+            call.answered, whole = index, "".join(call.parts)
+            if running := re.match(r"Script running with cell ID (\w+)", whole):
+                if call.name in _RUNS_COMMANDS:
+                    yielded[running[1]] = call
+            elif call.name != "wait":
+                call.ended = at
+            elif re.match(r"Script (?:completed|failed)", whole) and call.waits in yielded:
+                yielded.pop(call.waits).ended = at
+    return calls, commands
+
+
+def _own_commands(calls: dict[str, _Call], commands: list[_Command]) -> dict[str, str]:
+    """Each command's own call. That call is the one command cell of its model response and ran
+    the one command, its output came after the command ended and holds the whole result, and no
+    other command cell was live as the command began."""
+    cells = {key: call for key, call in calls.items() if call.name in _RUNS_COMMANDS}
+    opened: dict[int, float] = {}
+    for call in calls.values():
+        opened.setdefault(call.response, call.began)
+    ran: dict[int, list[_Command]] = {}
+    for command in commands:
+        place = max((n for n, began in opened.items() if began <= command[1]), default=-1)
+        ran.setdefault(place, []).append(command)
+    own: dict[str, str] = {}
+    for place, ((index, began, item), *more) in ran.items():
+        keys = [key for key, call in cells.items() if call.response == place]
+        if more or len(keys) != 1 or not item.get("id"):
+            continue
+        call = cells[keys[0]]
+        live = [c for c in cells.values() if c is not call and c.began <= began <= c.ended]
+        answer = str(item.get("aggregated_output") or "")
+        if (
+            index < call.answered
+            and not live
+            and _holds(call.parts or [], answer, item.get("exit_code"))
+        ):
+            own[str(item["id"])] = keys[0]
+    return own
+
+
+def _own_steps(rows: list[dict[str, Any]]) -> Iterator[Step]:
+    """The Codex steps proved to be their call's own. The report's reader takes the latest open
+    call instead, which overlapping cells can make another cell's."""
+    calls, commands = _codex_calls(rows)
+    own = _own_commands(calls, commands)
+    for step in codex_steps(rows, "lead"):
+        asked_by = calls.get(step.call or "")
+        if step.tool == "Shell":
+            proved = step.call is not None and own.get(str(step.row)) == step.call
+        else:  # a tool's own call; a cell Codex could not run names no command
+            proved = (
+                asked_by is not None
+                and asked_by.name == step.tool
+                and step.tool not in {*_RUNS_COMMANDS, "wait"}
+                and (step.row is None or _holds(asked_by.parts or [], step.answer, None))
+            )
+        if proved:
+            yield step
+
+
+def _recorded_session(path: Path, digest: str) -> _RecordedSession:
+    kept: list[bytes] = []
+    try:
+        with path.open("rb") as stream:
+            actual = whole_digest(stream, kept=kept)
+    except OSError as error:
+        raise ValueError(f"recorded transcript absent: {path}") from error
+    if actual != digest:
+        raise ValueError(f"recorded transcript changed: {path}")
+    rows = [json.loads(line) for line in kept[0].decode("utf-8").splitlines() if line.strip()]
+    if not rows or not all(isinstance(row, dict) for row in rows):
+        raise ValueError(f"recorded transcript unreadable: {path}")
+    if rows[0].get("type") == "session_meta":
+        host = "codex"
+        steps = _own_steps(rows)
+        cwd = str(rows[0]["payload"].get("cwd") or "")
+        ids = {str((row.get("payload") or {}).get("call_id")) for row in rows}
+        folders = {(call, call): cwd for call in ids}
+    else:
+        host = "claude-code"
+        if not any(row.get("sessionId") == path.stem for row in rows):
+            raise ValueError(f"recorded transcript names another session: {path}")
+        ordered = sorted(
+            (row for row in rows if row.get("timestamp")), key=lambda row: row["timestamp"]
+        )
+        steps = claude_steps(ordered, "lead", path.stem)
+        folders = {
+            (str(row.get("uuid")), str(part.get("id"))): str(row.get("cwd") or "")
+            for row in ordered
+            for part in (row.get("message") or {}).get("content") or ()
+            if isinstance(part, dict) and part.get("type") == "tool_use"
+        }
+    calls: dict[str, list[Judged]] = {}
+    for reading in judge(steps):
+        step, _, _ = reading
+        if step.role == "lead" and step.call is not None:
+            calls.setdefault(step.call, []).append(reading)
+    return _RecordedSession(digest, host, folders, calls)
+
+
+def _recorded_refusal(
+    result: RecordedRefusal, session: _RecordedSession, folder: str, target: dict[str, Any]
+) -> None:
+    """Replay the refusal and its successful response through the ordinary stumble judge, each
+    call read from its own recorded folder."""
+    original = [
+        step
+        for step, problems, _ in session.calls.get(result.request, ())
+        if result.at == (step.call if session.host == "codex" else step.row)
+        and any(kind == "product" for kind, _, _ in problems)
+    ]
+    if not original:
+        raise ValueError(f"{result.id}: recorded product refusal not proved")
+    if Path(session.folders.get((result.at, result.request), "")) != Path(folder):
+        raise ValueError(f"{result.id}: recorded folder differs")
+    began = min(step.began for step in original)
+    recovery = [
+        step
+        for step, _, admitted in session.calls.get(result.recovery_request, ())
+        if step.began > began and admitted
+    ]
+    if not recovery:
+        raise ValueError(f"{result.id}: later recorded response did not succeed")
+    exact, argument = target.get("exact"), target.get("argument")
+    if (
+        target.keys() != {"verb", "argument", "exact", "request"}
+        or (argument is not None and not isinstance(argument, str))
+        or (
+            exact is not None
+            and (
+                argument is not None
+                or not isinstance(exact, list)
+                or not all(isinstance(item, str) for item in exact)
+            )
+        )
+    ):
+        raise ValueError(f"{result.id}: recorded recovery key differs")
+    expected_args = None if exact is None else set(exact)
+    for step in recovery:
+        powershell = step.tool == "PowerShell" or (step.tool == "Shell" and not step.posix)
+        place = step.call if session.host == "codex" else step.row
+        here = session.folders.get((str(place), result.recovery_request), "")
+        verb, args = (
+            recorded_command(step.command, powershell=powershell, folder=here)
+            if step.command
+            else (step.tool, ())
+        )
+        if (
+            target["verb"] == verb
+            and not {"--help", "-h"}.intersection(args)
+            and (argument is None or argument in args)
+            and (expected_args is None or expected_args == set(args))
+        ):
+            return
+    raise ValueError(f"{result.id}: recorded recovery key differs")
+
+
+def recorded_refusals(
+    path: Path, split: str, *, held_out: bool = False
+) -> tuple[RecordedRefusal, ...]:
+    """Verify the index's recorded refusal cases offline, opening each transcript once."""
     if split == "held-out" and not held_out:
-        raise ValueError("evaluation.fork_held_out: pass --held-out to read that split")
-    sessions: dict[
-        Path, tuple[str, Recording, dict[tuple[str, str], int], dict[str, set[str]], set[str]]
-    ] = {}
-    selected: list[ForkStep] = []
+        raise ValueError("the held-out refusal split needs explicit opt-in")
+    sessions: dict[Path, _RecordedSession] = {}
+    selected = []
     for label, row in _index_split(path, split):
         metadata = row["metadata"]
         setup = metadata.get("setup")
         if not isinstance(setup, dict) or setup.get("kind") != "fork-step":
-            continue
+            continue  # Historical v1 records keep their exact stored kind.
         descriptor, target = setup.get("transcript"), row.get("target")
         if not isinstance(descriptor, dict) or not isinstance(target, dict):
-            raise ValueError(f"evaluation.fork_step_invalid: {label}")
+            raise ValueError(f"{label}: invalid recorded refusal")
         transcript, digest = descriptor.get("path"), descriptor.get("blake3")
         host, at, request, folder = (setup.get(key) for key in ("host", "at", "request", "folder"))
-        key_request = target.get("request")
+        recovery = target.get("request")
         if (
             (metadata.get("source"), metadata.get("level")) != ("recorded", "step")
             or not all(
-                isinstance(value, str) and value
-                for value in (transcript, digest, host, at, request, folder, key_request)
+                isinstance(v, str) and v
+                for v in (transcript, digest, host, at, request, folder, recovery)
             )
             or not re.fullmatch(r"blake3:[0-9a-f]{64}", digest)
         ):
-            raise ValueError(f"evaluation.fork_step_invalid: {label}")
+            raise ValueError(f"{label}: invalid recorded refusal")
         source = Path(transcript)
         if source not in sessions:
-            session = _fork_transcript(source, digest, label)
-            positions = {(call.at, call.request): i for i, call in enumerate(session.calls)}
-            failed, taken = judged_calls(session)
-            product = {
-                request
-                for request, problems in failed.items()
-                if any(kind == "product" for kind, _, _ in problems)
-            }
-            sessions[source] = digest, session, positions, taken, product
-        sealed, session, positions, taken, product = sessions[source]
-        actual_host = "codex" if session.rollout is not None else "claude-code"
-        if digest != sealed:
-            raise ValueError(f"evaluation.fork_transcript_changed: {label}: {source}")
-        if host != actual_host:
-            raise ValueError(f"evaluation.fork_host_mismatch: {label}: {source} is {actual_host}")
-        recorded = Path(folder)
-        if (at, request) not in positions:
-            raise ValueError(f"evaluation.fork_request_absent: {label}: {request} at {at}")
-        number = positions[at, request]
-        original = session.calls[number]
-        original_folder = original.ask["cwd"]
-        if not original_folder or Path(original_folder) != recorded:
-            raise ValueError(f"evaluation.fork_folder_mismatch: {label}: {folder}")
-        if not recorded.is_dir():
-            raise ValueError(f"evaluation.fork_folder_absent: {label}: {folder}")
-        agent_file = recorded / ("AGENTS.md" if host == "codex" else "CLAUDE.md")
-        if not agent_file.is_file():
-            raise ValueError(f"evaluation.fork_agent_file_absent: {label}: {agent_file}")
-        if (
-            request not in product
-            or action(original.ask) == UNRESOLVED
-            or original.hazard() is not None
-        ):
-            raise ValueError(f"evaluation.fork_request_unproved: {label}: {request} at {at}")
-        try:
-            key = named_key(session.calls, number, key_request)
-        except StepRefused as error:
-            raise ValueError(f"{label}: {error}") from error
-        if not any(
-            call.request == key_request for call in successful_later(session.calls, number, taken)
-        ):
-            raise ValueError(f"evaluation.fork_key_unproved: {label}: {key_request}")
-        expected = {
-            "verb": key.verb,
-            "argument": key.arg,
-            "exact": None if key.exact is None else sorted(key.exact),
-            "request": key_request,
-        }
-        if target != expected:
-            raise ValueError(f"evaluation.fork_key_mismatch: {label}: {key_request}")
-        selected.append(ForkStep(row["id"], source, at, request, key_request, digest))
+            sessions[source] = _recorded_session(source, digest)
+        session = sessions[source]
+        if session.digest != digest or session.host != host:
+            raise ValueError(f"{label}: recorded transcript digest or host differs")
+        result = RecordedRefusal(row["id"], source, at, request, recovery, digest)
+        _recorded_refusal(result, session, folder, target)
+        selected.append(result)
     return tuple(selected)
 
 

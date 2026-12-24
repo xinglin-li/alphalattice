@@ -124,7 +124,7 @@ const LiveReview = (() => {
   const prepareTasks=()=>evidenceTasks().filter(v=>v.total_stage_count===6 || preparing(v.goal_summary));
   function routeContext() {return S.selector ? {review_selector:JSON.stringify(S.selector),review_publication:S.pin,prepared_task:S.packetTask,prepared_unit:S.packetTask ? S.packetUnit : '',view_entity_id:S.viewFilter.entity,view_topic:S.viewFilter.topic,view_last_days:S.viewFilter.days,work:S.work?.task || '',review_lists:Object.keys(S.collections).length ? JSON.stringify(S.collections) : '',report_count:S.reportCount,report_conclusion:S.reportConclusion} : {work:S.work?.task || ''};}
   // the route rewritten in place: every review key is stated, so a cleared one leaves the route
-  const routeUpdate=(extra={})=>({review_selector:'',review_publication:'',prepared_task:'',prepared_unit:'',view_entity_id:'',view_topic:'',view_last_days:'',work:'',review_lists:'',report_count:'',report_conclusion:'',reach:'',desk:deskKey(extra.page || app.page),...routeContext(),...extra});
+  const routeUpdate=(extra={})=>({review_selector:'',review_publication:'',prepared_task:'',prepared_unit:'',view_entity_id:'',view_topic:'',view_last_days:'',work:'',review_lists:'',report_count:'',report_conclusion:'',parts:app.page==='report' ? hashParams().get('parts') || '' : '',reach:'',desk:deskKey(extra.page || app.page),...routeContext(),...extra}); // `parts`: a dated review's own parts, in place of the day's report
   /* The route (page and review keys) is remembered whenever this module writes it; a render
    * whose route differs was navigated by the reader and supersedes every pending intent. */
   const routeSignature=()=>{const q=hashParams();return ['page','desk','review_selector','review_publication','prepared_task','prepared_unit','view_entity_id','view_topic','view_last_days','work','review_lists','report_count','report_conclusion'].map(k=>q.get(k) || '').join('\u0001');};
@@ -274,6 +274,7 @@ const LiveReview = (() => {
    * change to any is adopted, after an open only while its book and pin are still current. */
   function ensure() {
     if(!here() || Data.workspaceStatus!=='ready') return;
+    if(typeof DayReport!=='undefined' && DayReport.on()) return; // a day's report is the one page shown, and reads itself
     const h=hashParams();
     let selector=null;
     try { selector=h.get('review_selector') ? JSON.parse(h.get('review_selector')) : Data.raw()?.reviewSelector || null; }
@@ -297,7 +298,7 @@ const LiveReview = (() => {
     if(S.selector && (task!==S.packetTask || unit!==S.packetUnit) && S.status==='ready'){S.packetTask=task;S.packetUnit=unit;S.packet=null;S.pending=null;S.reading=null;S.spanPage=0;loadDrafts();S.routeSig=routeSignature();render();}
     if(restoreLists() || viewChanged) repaintMain(); // Back/Forward may change only the view keys while the same cell stays open.
     if(work && work!==(S.work?.task || '') && !S.work?.reading){void watch(work,true);}
-    if(ready() && app.page==='report' && isUpdateBook() && S.deliveryAttempt!==S.key+'|'+(S.pin || workingPublication())) void assembleDelivery(true);
+    if(ready() && app.page==='report' && isUpdateBook() && S.deliveryAttempt!==deliveryAttemptKey()) void assembleDelivery(true);
     if(ready() && pages.has(app.page) && !S.preview && !S.previewPending && !historical() && !S.refusal) inspectSources(null,app.page!=='evidence-stream'); // every page's rail reads the store's state; one read at a time, or the patch -> ensure -> read chain never ends
     if(ready() && (app.page==='report' || (app.page==='handoff' && (reviewPublished() || historical()))) && !S.error && (!S.exportDoc || S.exportDoc.hash!==(S.pin || workingPublication())) && (workingPublication() || S.pin)) readExport(null,app.page!=='report'); // a painted report of another reading stays until this one's arrives; the Review page reads the published dispositions from it
   }
@@ -1775,12 +1776,13 @@ const LiveReview = (() => {
     catch(e){if(ticket===S.revision){S.error=e.message;S.riskLinks=[];S.riskLinkRefusals=[];}}
     finally{if(ticket===S.revision){S.busy='';render();if($('#dialog')?.open)deliveryDialog();}}
   }
+  function deliveryAttemptKey() { return S.key+'|'+(S.pin || workingPublication())+'|'+I18N.locale; }
   async function assembleDelivery(quiet=false) {
     const s=S.selector;
     const update=isUpdateBook();
     if(!ready() || !(update ? SELECTOR_FORMS.update.every(k=>named(s,k)) : s?.experiment_task_id && s.experiment_receipt_hash && s.portfolio_session))return;
-    S.busy='delivery';S.error='';S.deliveryRefusal=null;S.deliveryAttempt=S.key+'|'+(S.pin || workingPublication());const mutation={};S.deliveryMutation=mutation;const ticket=S.revision,risk=S.risk,comparison=S.comparison,question=S.question,intent=Data.navigationIntent();render();
-    const current=()=>ticket===S.revision && Data.navigationCurrent(intent);
+    S.busy='delivery';S.error='';S.deliveryRefusal=null;S.deliveryAttempt=deliveryAttemptKey();const mutation={};S.deliveryMutation=mutation;const ticket=S.revision,risk=S.risk,comparison=S.comparison,question=S.question,intent=Data.navigationIntent();render();
+    const locale=I18N.locale, current=()=>ticket===S.revision && Data.navigationCurrent(intent) && locale===I18N.locale;
     try{
       const payload=update ? Object.fromEntries(SELECTOR_FORMS.update.map(k=>[k,s[k]])) : {task_id:s.experiment_task_id,experiment_receipt_hash:s.experiment_receipt_hash,portfolio_session:s.portfolio_session};
       const review=S.pin || workingPublication(); if(review)payload.review_publication_hash=review;
@@ -1876,7 +1878,7 @@ const LiveReview = (() => {
     const d=deliveryOf();
     if(isUpdateBook() && d){
       const p=d.sections?.positions?.value || {},schedule=p.schedule || {},date=schedule.entry_session;
-      const rows=ReviewPositions.render(p,collectionTable,pctText);
+      const rows=ReviewPositions.render(p,collectionTable,pctText,I18N.zh ? d.presentation?.companies : undefined);
       const facts=factsRef(t('Facts'),kv([[t('Formation session'),schedule.formation_session || ''],[t('Entry session'),date || ''],[t('Holding end'),schedule.holding_end_session || ''],[t('Position basis'),codeWords(p.basis)],[t('Update publication'),hashCell(d.selection?.update_publication_hash)],[t('Review section'),t(SECTION_WORDS[d.sections?.evidence_cro?.status] || '')],[t('Export hash'),hashCell(d.export_hash)]]));
       return html`${stateLine('recorded',{word:codeWords(d.status),next:''})}${panel(date ? t('Positions for {date}',{date}) : t('Positions'),'',html`${rows}${facts}`,'','data-report-section="positions"')}${panel(t('Commentary'),'',html`${(d.commentary || []).map(c=>html`<article><h3>${c.attribution_word ? t(c.attribution_word,Object.fromEntries(Object.entries(c.attribution_words || {}).map(([k,v])=>[k,declaredCodeWord(v) ? codeWords(v) : v]))) : c.attribution}</h3><p class="owner-text">${c.question ?? (c.text_word ? t(c.text_word) : c.text)}</p>${c.question != null ? html`<p class="caption">${t(c.relay_word || '')}</p><p class="owner-text">${c.answer ?? t('Not yet given')}</p>` : ''}</article>`)}${factsRef(t('Facts'),kv([[t('Attribution'),codeWords(d.commentary_provenance?.attribution)]]))}`,'','data-report-section="commentary"')}<p class="caption">${said(d.claim)}</p>`;
     }
@@ -2664,7 +2666,13 @@ const LiveReview = (() => {
   }
   function formatDraft(){ const text=S.drafts[S.role]; let value; try{value=JSON.stringify(JSON.parse(text),null,2);}catch{notify(t('Not valid JSON: nothing was formatted.'));return;} reply(value);const el=$('#reviewReply');if(el){el.value=value;CodeEditor.input(el);} }
   function reply(value){if(S.busy)return;S.importRefusal=null;S.editorNote='';S.drafts[S.role]=value;S.draftEdit[S.role]=++S.editSeq;saveDrafts();S.pending=null;followDraft(value);const slot=$('.review-answer-preview-slot');if(slot)slot.innerHTML=previewSlot(S.role);const note=$('.review-draft-note');if(note){note.textContent=S.draftsNote;note.hidden=!S.draftsNote;}else if(S.draftsNote)render();}
-  function downloadDoc(doc,format,name){if(!doc)return;download(format==='html' ? doc.value.html : doc.text,name+'.'+format,format==='html' ? 'text/html' : 'application/json');}
+  function downloadDoc(doc,format,name){
+    if(!doc)return;
+    const isHtml=format==='html';
+    const body=isHtml ? doc.value.html : doc.text;
+    const presentation=isHtml && I18N.zh ? doc.value.presentation?.html : undefined;
+    download(presentation ?? body,name+'.'+format,isHtml ? 'text/html' : 'application/json');
+  }
   return {pages,ensure,page,open,refresh,leaveReads,routeContext,collectionQuery,collectionPage,inspectSources,getBundle,confirm,commit,readExport,setItem,setFilter,clearFilter,addClause,next,evidenceReading,file,reply,formatDraft,observe,watch,dismissWork,openTask,spanOf,fold:(id)=>{if(S.folded.has(id))S.folded.delete(id);else S.folded.add(id);patchMain();},
     choose,working:()=>reread(''),selectPublication:v=>reread(v),
     // choosing a prepared Task is a new context: the pending confirmation, the read packet and
@@ -2682,7 +2690,14 @@ const LiveReview = (() => {
     reconcile:async()=>{await Promise.all([Data.refreshHistory(),refresh()]);},
     taskFinished:id=>{if(S.work?.task===id)void readWork(true);},readWork:()=>S.unresolved ? openTask(S.unresolved.task) : readWork(false),
     exportReport:f=>downloadDoc(S.exportDoc,f,'AlphaLattice-review'),exportBundle:v=>downloadDoc(v==='cro' || (!v && S.role==='cro') ? S.dossier : S.packet,'json','AlphaLattice-'+(v==='cro' || (!v && S.role==='cro') ? 'cro-dossier' : 'analyst-packet')),
-    documentsPage,openAnswer,assembleDelivery,deliveryOptions,deliveryDialog,reportFacts,handoffFacts,sourcesFacts,handoffRecord,boundTasks,ledgerTopic:(v)=>{S.ledgerTopic=String(v || '');patchMain();},ledgerGroup:(v)=>{const k=String(v || '');if(S.ledgerOpen.has(k))S.ledgerOpen.delete(k);else S.ledgerOpen.add(k);patchMain();},ledgerPage:(v)=>{S.ledgerPage=Math.max(0,S.ledgerPage+(v==='prev' ? -1 : 1));patchMain();},readView,readPart,continueDialog,continueLimit,viewFilter,usePacket,readCell,readExcerpts:()=>getBundle('analyst',null,true),spanQuery:(v)=>{S.spanQuery=String(v || '');S.spanPage=0;if(typeof patchMain==='function')patchMain();},spanPage:(v)=>{S.spanPage=Math.max(0,S.spanPage+(v==='prev' ? -1 : 1));patchMain();},ledgerQuery:(v)=>{S.ledgerQuery=String(v || '');S.ledgerPage=0;if(typeof patchMain==='function')patchMain();},sourceQuery:(v)=>{S.sourceQuery=String(v || '');S.sourcePage=0;if(typeof patchMain==='function')patchMain();},sourcePage:(v)=>{S.sourcePage=Math.max(0,S.sourcePage+(v==='prev' ? -1 : 1));patchMain();},issuerQuery:(v)=>{S.issuerQuery=String(v || '');S.issuerPage=0;if(typeof patchMain==='function')patchMain();},issuerState:(v)=>{S.issuerState=['reviewed','held'].includes(v) ? v : '';S.issuerPage=0;patchMain();},issuerPage:(v)=>{S.issuerPage=Math.max(0,S.issuerPage+(v==='prev' ? -1 : 1));patchMain();},findingPage:(v)=>{S.findingPage=Math.max(0,S.findingPage+(v==='prev' ? -1 : 1));patchMain();},findingMore:(h)=>{const k=String(h || '');if(S.findingOpen.has(k))S.findingOpen.delete(k);else S.findingOpen.add(k);patchMain();},runPage:(v)=>{S.runPage=Math.max(0,S.runPage+(v==='prev' ? -1 : 1));patchMain();},runsAll:()=>{S.runsOpen=true;patchMain();},packetPage:(v)=>{S.packetPage=Math.max(0,S.packetPage+(v==='prev' ? -1 : 1));patchMain();},unitPage:(v)=>{S.unitPage=Math.max(0,S.unitPage+(v==='prev' ? -1 : 1));patchMain();},checksPage:(v)=>{S.checksPage=Math.max(0,S.checksPage+(v==='prev' ? -1 : 1));patchMain();},citePage:(v)=>{const [id,dir]=String(v || '').split('|');S.citePages.set(id,Math.max(0,(S.citePages.get(id) || 0)+(dir==='prev' ? -1 : 1)));patchMain();},execution:()=>{S.executionOpen=!S.executionShown;patchMain();},storageAgain:()=>{S.storage=null;patchMain();},issuerDocs:(v)=>{const k=String(v || '');if(S.docsOpen.has(k))S.docsOpen.delete(k);else S.docsOpen.add(k);patchMain();},cycle,storeWords,readingWords,readingFacts,viewClear,reviewWords,nameRisk,reportWords,readLedgers,exportDelivery:f=>downloadDoc(S.delivery,f,'AlphaLattice-delivery'),
+    documentsPage,openAnswer,assembleDelivery,deliveryOptions,deliveryDialog,reportFacts,handoffFacts,sourcesFacts,handoffRecord,boundTasks,ledgerTopic:(v)=>{S.ledgerTopic=String(v || '');patchMain();},ledgerGroup:(v)=>{const k=String(v || '');if(S.ledgerOpen.has(k))S.ledgerOpen.delete(k);else S.ledgerOpen.add(k);patchMain();},ledgerPage:(v)=>{S.ledgerPage=Math.max(0,S.ledgerPage+(v==='prev' ? -1 : 1));patchMain();},readView,readPart,continueDialog,continueLimit,viewFilter,usePacket,readCell,readExcerpts:()=>getBundle('analyst',null,true),spanQuery:(v)=>{S.spanQuery=String(v || '');S.spanPage=0;if(typeof patchMain==='function')patchMain();},spanPage:(v)=>{S.spanPage=Math.max(0,S.spanPage+(v==='prev' ? -1 : 1));patchMain();},ledgerQuery:(v)=>{S.ledgerQuery=String(v || '');S.ledgerPage=0;if(typeof patchMain==='function')patchMain();},sourceQuery:(v)=>{S.sourceQuery=String(v || '');S.sourcePage=0;if(typeof patchMain==='function')patchMain();},sourcePage:(v)=>{S.sourcePage=Math.max(0,S.sourcePage+(v==='prev' ? -1 : 1));patchMain();},issuerQuery:(v)=>{S.issuerQuery=String(v || '');S.issuerPage=0;if(typeof patchMain==='function')patchMain();},issuerState:(v)=>{S.issuerState=['reviewed','held'].includes(v) ? v : '';S.issuerPage=0;patchMain();},issuerPage:(v)=>{S.issuerPage=Math.max(0,S.issuerPage+(v==='prev' ? -1 : 1));patchMain();},findingPage:(v)=>{S.findingPage=Math.max(0,S.findingPage+(v==='prev' ? -1 : 1));patchMain();},findingMore:(h)=>{const k=String(h || '');if(S.findingOpen.has(k))S.findingOpen.delete(k);else S.findingOpen.add(k);patchMain();},runPage:(v)=>{S.runPage=Math.max(0,S.runPage+(v==='prev' ? -1 : 1));patchMain();},runsAll:()=>{S.runsOpen=true;patchMain();},packetPage:(v)=>{S.packetPage=Math.max(0,S.packetPage+(v==='prev' ? -1 : 1));patchMain();},unitPage:(v)=>{S.unitPage=Math.max(0,S.unitPage+(v==='prev' ? -1 : 1));patchMain();},checksPage:(v)=>{S.checksPage=Math.max(0,S.checksPage+(v==='prev' ? -1 : 1));patchMain();},citePage:(v)=>{const [id,dir]=String(v || '').split('|');S.citePages.set(id,Math.max(0,(S.citePages.get(id) || 0)+(dir==='prev' ? -1 : 1)));patchMain();},execution:()=>{S.executionOpen=!S.executionShown;patchMain();},storageAgain:()=>{S.storage=null;patchMain();},issuerDocs:(v)=>{const k=String(v || '');if(S.docsOpen.has(k))S.docsOpen.delete(k);else S.docsOpen.add(k);patchMain();},cycle,storeWords,readingWords,readingFacts,viewClear,reviewWords,nameRisk,reportWords,readLedgers,exportDelivery:f=>{
+      const doc=S.delivery;
+      if(doc?.value.presentation && f==='json'){
+        const {presentation,...sealed}=doc.value;
+        return downloadDoc({...doc,text:JSON.stringify(sealed)},f,'AlphaLattice-delivery');
+      }
+      return downloadDoc(doc,f,'AlphaLattice-delivery');
+    },
     reopenDelivery:()=>{const r=S.delivery?.value?.next_requests?.reopen;if(!r)return;S.risk=r.risk_report_hash || '';S.comparison=r.right_task_id && r.right_task_id!==r.task_id ? r.right_task_id : (r.left_task_id && r.left_task_id!==r.task_id ? r.left_task_id : '');S.question=r.delivery_question || '';S.delivery=null;render();return assembleDelivery();},
     selectRisk:v=>{S.risk=v;S.delivery=null;},selectComparison:v=>{S.comparison=v;S.delivery=null;},setQuestion:v=>{S.question=v;S.delivery=null;},
     proof:()=>html`${kv([[t('Book'),bookName()],[t('Holdings date'),session()],[t('Review publication'),S.pin || workingPublication() || '']])}<p>${said(S.view?.explanation || S.refusal || '')}</p>${S.view ? kv([[t('Evidence as-of'),S.view.evidence_as_of || ''],[t('Evidence expiry'),S.view.evidence_expires_at || ''],[t('Reviewer provenance'),attributionWords(S.view.review_attribution || [],{facts:true}) || '']]) : ''}`,

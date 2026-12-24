@@ -40,6 +40,25 @@ class Decision:
     words: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class AskedQuestion:
+    """A catalog question the Host issued to one agent session, and its answer if it has one.
+
+    The session is its `vendor` and id together; a question an earlier version issued kept no
+    vendor. `request` is the question as it was asked. Once answered it also says which way was
+    chosen (`choice`), by which road (`page` or `conversation`) and when (`answered_at`).
+    """
+
+    id: str
+    operation: str
+    code: str
+    goal: str
+    session: str
+    vendor: str | None
+    request: dict[str, Any]
+    open: bool
+
+
 class Decisions:
     """The Host-owned workspace store for person decisions and their current validity."""
 
@@ -351,7 +370,8 @@ class Decisions:
                 return
             asked = json.loads(row[0])
             used = [d for d in asked.pop("used", ()) if d != question.decision]
-            asked.pop("decision", None)
+            for kept in ("decision", "choice", "road", "answered_at", "stands") if not used else ():
+                asked.pop(kept, None)
             if used:
                 asked |= {"decision": used[0], "used": used}
             connection.execute(
@@ -530,12 +550,121 @@ class Decisions:
             raise DoorRefusal("door.decisions_unavailable", "question") from error
         return None if row is None or row[0] is None else (str(row[0]), json.loads(row[1]))
 
+    def asked(self, question_id: str | None = None) -> list[AskedQuestion]:
+        """The exact issued question in any state, or every question that is open."""
+        return self._asked(
+            "id = ?" if question_id else "answer IS NULL AND consumed = 0", (question_id,)
+        )
+
+    def standing(self, codes: Sequence[str]) -> AskedQuestion | None:
+        """The person's latest answer that still stands for the setting these questions ask of."""
+        found = self._asked(
+            "json_extract(request, '$.stands') AND json_extract(request, '$.code') "
+            "IN (SELECT value FROM json_each(?))",
+            (json.dumps(list(codes)),),
+        )
+        return max(found, key=lambda asked: str(asked.request["answered_at"]), default=None)
+
+    def _asked(self, where: str, given: tuple[str | None, ...]) -> list[AskedQuestion]:
+        from sqlite3 import Error, connect  # lazy: only a read of the issued questions
+
+        if not self._has_database("PENDING_DECISIONS"):
+            return []
+        try:
+            with closing(
+                connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)
+            ) as connection:
+                (found,) = connection.execute(
+                    "SELECT json_group_array(json_object('id', id, 'operation', operation, "
+                    "'key', json(issued), 'request', json(request), 'open', open)) FROM "
+                    "(SELECT id, operation, request, answer IS NULL AND consumed = 0 AS open, "
+                    "COALESCE(external_key, json_extract(request, '$.issued_key')) AS issued "
+                    "FROM decision WHERE kind = 'question' AND issued IS NOT NULL AND "
+                    + where
+                    + " ORDER BY rowid)",
+                    [value for value in given if value is not None],
+                ).fetchone()
+        except (Error, OSError) as error:
+            raise DoorRefusal("door.decisions_unavailable", "PENDING_DECISIONS") from error
+        return [
+            AskedQuestion(
+                id=each["id"],
+                operation=each["operation"],
+                code=each["key"][1],
+                goal=each["key"][2],
+                session=each["key"][3],
+                vendor=each["request"].get("vendor"),
+                request=each["request"],
+                open=bool(each["open"]),
+            )
+            for each in json.loads(found)
+        ]
+
+    def settle_asked(
+        self,
+        choice: str,
+        *,
+        road: Literal["page", "conversation"],
+        at: str,
+        question_id: str | None = None,
+        codes: Sequence[str] = (),
+        stands: bool = False,
+    ) -> list[str]:
+        """Settle in one write the question the person answered and, with `codes`, every open
+        question of those. An answer that `stands` holds until they act on the setting again.
+
+        Raises:
+            DoorRefusal: `door.decision_not_pending`: the named question was answered first by
+                the other road, or closed; nothing is written.
+        """
+        said = {"choice": choice, "road": road, "answered_at": at}
+        with self._writing("DECISION_ANSWER") as connection:
+            (found,) = connection.execute(
+                "SELECT json_group_array(id) FROM decision WHERE kind = 'question' "
+                "AND answer IS NULL AND consumed = 0 AND (id = ? "
+                "OR json_extract(request, '$.code') IN (SELECT value FROM json_each(?)))",
+                (question_id, json.dumps(list(codes))),
+            ).fetchone()
+            ids = [str(each) for each in json.loads(found)]
+            if question_id is not None and question_id not in ids:
+                raise DoorRefusal("door.decision_not_pending", "DECISION_ANSWER")
+            connection.execute(
+                "UPDATE decision SET answer = ?, consumed = 1, request = json_patch(request, ?) "
+                "WHERE id IN (SELECT value FROM json_each(?))",
+                (choice, json.dumps(said | ({"stands": True} if stands else {})), found),
+            )
+        return ids
+
+    def reopen_asked(self, ids: Sequence[str]) -> None:
+        """Give back the questions a click settled whose own request its owner then refused."""
+        with self._writing("DECISION_ANSWER") as connection:
+            connection.execute(
+                "UPDATE decision SET answer = NULL, consumed = 0, request = json_remove(request, "
+                "'$.choice', '$.road', '$.answered_at', '$.stands') "
+                "WHERE id IN (SELECT value FROM json_each(?))",
+                (json.dumps(list(ids)),),
+            )
+
+    def end_standing(self, codes: Sequence[str], *, but: str | None) -> None:
+        """The person acted on a setting: what they answered about it before stands no longer.
+        `but` is the question that act itself answers."""
+        if not self._has_database("DECISION_ANSWER"):
+            return
+        with self._writing("DECISION_ANSWER") as connection:
+            connection.execute(
+                "UPDATE decision SET request = json_remove(request, '$.stands') "
+                "WHERE kind = 'question' AND id IS NOT ? AND json_extract(request, '$.stands') "
+                "AND json_extract(request, '$.code') IN (SELECT value FROM json_each(?))",
+                (but, json.dumps(list(codes))),
+            )
+
     def settle_question(
         self,
         key: str,
         operation: str,
         answer: str,
         *,
+        at: str,
         asked: str | None = None,
         choice: str | None = None,
     ) -> None:
@@ -544,12 +673,11 @@ class Decisions:
             return
         with self._writing(operation) as connection:
             connection.execute(
-                "UPDATE decision SET answer = ?, consumed = 1, request = CASE WHEN ? IS NULL "
-                "THEN request ELSE json_set(request, '$.choice', ?) END "
+                "UPDATE decision SET answer = ?, consumed = 1, request = json_patch(request, ?) "
                 "WHERE kind = 'question' AND external_key = ? AND answer IS NULL "
                 "AND (? IS NULL OR ? IN (json_extract(request, '$.words'), "
                 "json_extract(request, '$.words_zh')))",
-                (answer, choice, choice, key, asked, asked),
+                (answer, json.dumps(_by_relay(choice, at)), key, asked, asked),
             )
 
 
@@ -558,18 +686,28 @@ class AnsweredQuestion:
     """A relay's claim on the catalog question it answers: the question's id, the decision it
     admits, the keys the Host may have issued it under for this relay (`question_key`: its
     goal's, or its session's outside any goal), and the other decisions the same offered answer
-    sends as requests of their own (`one_answer_requests`), each admitted once."""
+    sends as requests of their own (`one_answer_requests`), each admitted once. `choice` is what
+    the relayed request chose, `at` the Host's time, and `stands` whether it answers for a
+    workspace setting."""
 
     question_id: str
     decision: str
     keys: frozenset[str] = frozenset()
     one_answer: frozenset[str] = frozenset()
+    choice: str | None = None
+    at: str = ""
+    stands: bool = False
+
+
+def _by_relay(choice: str | None, at: str) -> dict[str, object]:
+    """What a question keeps of an answer relayed from the conversation."""
+    return {"road": "conversation", "answered_at": at, **({"choice": choice} if choice else {})}
 
 
 def _settle_answered(connection: Connection, question: AnsweredQuestion, words: str) -> None:
     """Admit `words` to the question and settle it, inside the relay's own write: an open
     question takes them, and a question answered with the same words takes another unused
-    request of that one answer.
+    request of that one answer, whose choice, road and time stay the first one's.
 
     Raises:
         ValueError: `person_confirmation.question_not_issued`, `.question_answered` or
@@ -586,8 +724,11 @@ def _settle_answered(connection: Connection, question: AnsweredQuestion, words: 
     asked, answer, consumed = json.loads(row[1]), row[2], row[3]
     used = list(asked.get("used", ()))
     first = asked.get("decision")
+    told: dict[str, object] = {}
     if answer is None and not consumed:
         used, first = [], question.decision
+        told = _by_relay(question.choice, question.at)
+        told |= {"stands": True} if question.stands else {}
     elif not (
         answer == words
         and {asked.get("decision"), question.decision} <= question.one_answer
@@ -598,7 +739,7 @@ def _settle_answered(connection: Connection, question: AnsweredQuestion, words: 
             if answer is not None
             else "person_confirmation.question_closed"
         )
-    settled = {"decision": first, "used": [*used, question.decision]}
+    settled = {"decision": first, "used": [*used, question.decision], **told}
     connection.execute(
         "UPDATE decision SET answer = ?, consumed = 1, request = ? WHERE id = ?",
         (words, json.dumps(asked | settled), question.question_id),

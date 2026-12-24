@@ -208,6 +208,7 @@ def execute(
                                 now,
                                 str(Path(route_directory) / Path(folder).name),
                                 workspace=route_workspace,
+                                held=held is not None,
                             )[1]
                             or ()
                         )

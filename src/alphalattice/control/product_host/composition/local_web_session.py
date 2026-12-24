@@ -200,6 +200,7 @@ from alphalattice.interface.local_application.web import (
     LocalWebError,
     LocalWebResponse,
     LocalWebService,
+    report_policy,
 )
 from alphalattice.interface.local_application.workbench_assets import serve_assets
 from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
@@ -1186,6 +1187,7 @@ class LocalPortfolioWebSession:
         )
         _agent_telemetry_routes(web_application, self.native_usage_reader, self.workspace_id)
         self.operations.stop_host = self.stop_host
+        self.operations.page_open = web_application.page_open
         # The first Query should find its read owners loaded when the endpoint appears.
         from alphalattice.control.product_host.composition import (  # noqa: F401  # lazy: full Host Query
             feature_trials,
@@ -1949,12 +1951,21 @@ def read_workbench_portfolio(
         performance="latest" if performance == "latest" else None,
         portfolio_scope="holdings" if scope == "holdings" else None,
     )
+    from .company_name_display import show_portfolio_holdings  # lazy: on use
+
+    named = partial(
+        show_portfolio_holdings,
+        read_workspace=lambda: operations.workspace_session.workspace,
+        read_review=lambda: operations.review,
+    )
+
     if (update := _optional(query, "update_task_id")) is not None:
         # The page's own read of an earlier day: the book as that update left it.
         from .portfolio_result_context import read_portfolio  # lazy: on use
 
         with operations.dispatcher.serving_request():
-            return read_portfolio(operations, request, update_task_id=_task_uuid(update))
+            body = read_portfolio(operations, request, update_task_id=_task_uuid(update))
+            return named(body)
     body = (
         operations.execute(request)
         if caller == "HUMAN"
@@ -1962,31 +1973,32 @@ def read_workbench_portfolio(
     )
     if caller == "SERVICE_AUTOMATION" and (returned_status(body) or "").startswith("REFUSED"):
         raise LocalWebError(safe_failure_code(refusal_code(body)) or FAILURE_DETAIL_WITHHELD)
-    return body
+    return named(body)
 
 
 def read_workbench_today(
     operations: PortfolioResearchOperations, query: Mapping[str, list[str]]
 ) -> dict[str, object]:
-    """Home's one read: the latest delivered date's first screen, or a named day's; of one saved
-    book's own updates when the query names it."""
-    if set(query) - {"book", "date", "language"}:
+    """Home's one read: the latest delivered date's first screen, or a named day's; of one update,
+    or of one saved book's own updates, when the query names it."""
+    if set(query) - {"book", "date", "language", "update"}:
         raise LocalWebError("workbench.query_field_unknown")
     day, language = _optional(query, "date"), _optional(query, "language")
-    book = _optional(query, "book")
+    named = {}
     if day is not None:
         try:
             day = date.fromisoformat(day).isoformat()
         except ValueError as error:
             raise LocalWebError("local_web.query_parameter_invalid:date") from error
-    if book is not None:
-        try:
-            book = str(UUID(book))
-        except ValueError as error:
-            raise LocalWebError("local_web.query_parameter_invalid:book") from error
+    for name in ("book", "update"):
+        if (value := _optional(query, name)) is not None:
+            try:
+                named[name] = str(UUID(value))
+            except ValueError as error:
+                raise LocalWebError(f"local_web.query_parameter_invalid:{name}") from error
     if language not in {None, "en", "zh"}:
         raise LocalWebError("local_web.query_parameter_invalid:language")
-    return operations.today(day, "zh" if language == "zh" else "en", book)
+    return operations.today(day, "zh" if language == "zh" else "en", **named)
 
 
 def mount_sector_development_publish(
@@ -2605,6 +2617,27 @@ def _dispatch_routes(
             raise LocalWebError("research_workspace.strategy_not_installed")
         page = service.open_html(_one(query, "result_hash"))
         return LocalWebResponse.report(operations.workspace_session.workspace, page)
+
+    @web.route("GET", "/report/day", session=True)
+    def _day_report(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        """A date's report as its export gives it now, for the Workbench's own frame alone."""
+        named = ("update_task_id", "update_publication_hash", "position_basis")
+        if set(query) - {*named, "review_publication_hash"}:
+            raise LocalWebError("workbench.query_field_unknown")
+        page = operations.day_report(
+            PortfolioResearchOperationRequest(
+                operation="EXPERIMENT_DELIVERY_EXPORT",
+                **_review_fields({name: _one(query, name) for name in named}),
+                review_publication_hash=_optional(query, "review_publication_hash"),
+            )
+        )
+        return LocalWebResponse(
+            HTTPStatus.OK,
+            page.encode("utf-8"),
+            "text/html; charset=utf-8",
+            content_security_policy=report_policy(page, framed=True),
+            framed=True,
+        )
 
     def operation_route(operation: Any):  # type: ignore[no-untyped-def]
         def handle(query: Mapping[str, list[str]], payload: dict[str, Any]) -> object:

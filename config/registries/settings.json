@@ -4950,28 +4950,29 @@
       },
       "reader_basis": "Public static key/attribute references, including declarations, writes and tests; same-named fields may belong to other contracts. Private maintainer references are tracked separately. This is not runtime or type-flow proof."
     },
-    "viewer:dockSide": {
-      "key": "viewer:dockSide",
-      "description": "Selects the left or right dock-side enum so the viewer can place navigation on the preferred side of the Workbench.",
+    "viewer:entry": {
+      "key": "viewer:entry",
+      "description": "Remembers which of the four entries (report, holdings, changes, review) the viewer last opened, so a page opened with no address starts there.",
       "owner": "alphalattice.interface.local_application",
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
-      "type": "Literal['left','right']",
+      "type": "Literal['report','holdings','changes','review']",
       "default": {
-        "value": "right",
-        "resolution": "Only saved left selects left; otherwise right.",
-        "source": "src/alphalattice/interface/local_application/assets/workbench-source/js/app/window.js:47"
+        "value": "report",
+        "resolution": "An absent or unknown entry opens the report.",
+        "source": "src/alphalattice/interface/local_application/assets/workbench-source/js/app/boot.js:21"
       },
       "defined_by": [
         "src/alphalattice/interface/local_application/assets/workbench-source/js/app/window.js::<module>"
       ],
-      "definition_line": 47,
+      "definition_line": 142,
       "identity_bearing": false,
       "identity_scope": "viewer presentation/draft state",
       "identity_basis": "Viewer preferences do not select scientific methods or change a sealed result; drafts require a separate submitted answer.",
       "readers": {
         "literal": [
-          "src/alphalattice/interface/local_application/assets/workbench-source/js/app/window.js:47",
-          "src/alphalattice/interface/local_application/assets/workbench-source/js/app/window.js:67"
+          "src/alphalattice/interface/local_application/assets/workbench-source/js/app/boot.js:21",
+          "src/alphalattice/interface/local_application/assets/workbench-source/js/app/boot.js:22",
+          "src/alphalattice/interface/local_application/assets/workbench-source/js/app/window.js:142"
         ]
       },
       "reader_basis": "Public static key/attribute references, including declarations, writes and tests; same-named fields may belong to other contracts. Private maintainer references are tracked separately. This is not runtime or type-flow proof."
@@ -5024,34 +5025,6 @@
         "literal": [
           "src/alphalattice/interface/local_application/assets/workbench-source/js/app/components.js:1263",
           "src/alphalattice/interface/local_application/assets/workbench-source/js/app/components.js:1275"
-        ]
-      },
-      "reader_basis": "Public static key/attribute references, including declarations, writes and tests; same-named fields may belong to other contracts. Private maintainer references are tracked separately. This is not runtime or type-flow proof."
-    },
-    "viewer:navigation": {
-      "key": "viewer:navigation",
-      "description": "Selects the follow, sidebar, rail or top navigation-mode enum so the viewer can choose how navigation uses the available width.",
-      "owner": "alphalattice.interface.local_application",
-      "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
-      "type": "Literal['follow','sidebar','rail','top']",
-      "default": {
-        "value": "follow",
-        "resolution": "Invalid or absent mode uses follow.",
-        "source": "src/alphalattice/interface/local_application/assets/workbench-source/js/app/window.js:46"
-      },
-      "defined_by": [
-        "src/alphalattice/interface/local_application/assets/workbench-source/js/app/window.js::<module>"
-      ],
-      "definition_line": 46,
-      "identity_bearing": false,
-      "identity_scope": "viewer presentation/draft state",
-      "identity_basis": "Viewer preferences do not select scientific methods or change a sealed result; drafts require a separate submitted answer.",
-      "readers": {
-        "literal": [
-          "src/alphalattice/interface/local_application/assets/workbench-source/js/app/live-review.js:260",
-          "src/alphalattice/interface/local_application/assets/workbench-source/js/app/window.js:111",
-          "src/alphalattice/interface/local_application/assets/workbench-source/js/app/window.js:46",
-          "src/alphalattice/interface/local_application/assets/workbench-source/js/app/window.js:59"
         ]
       },
       "reader_basis": "Public static key/attribute references, including declarations, writes and tests; same-named fields may belong to other contracts. Private maintainer references are tracked separately. This is not runtime or type-flow proof."
@@ -5216,86 +5189,6 @@
         "src/alphalattice/interface/local_application/assets/workbench-source/js/app/live-review.js:235",
         "src/alphalattice/interface/local_application/assets/workbench-source/js/app/live-review.js:260"
       ]
-    },
-    "viewer:sideGroups": {
-      "key": "viewer:sideGroups",
-      "description": "Keeps a mapping of navigation-group names to open-state booleans so the viewer can restore preferred sidebar folds.",
-      "owner": "alphalattice.interface.local_application",
-      "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
-      "type": "object[str,bool]",
-      "default": {
-        "value": {},
-        "resolution": "Absent group keys are open; a saved false folds one group.",
-        "source": "src/alphalattice/interface/local_application/assets/workbench-source/js/app/window.js:89"
-      },
-      "defined_by": [
-        "src/alphalattice/interface/local_application/assets/workbench-source/js/app/window.js::<module>"
-      ],
-      "definition_line": 89,
-      "identity_bearing": false,
-      "identity_scope": "viewer presentation/draft state",
-      "identity_basis": "Viewer preferences do not select scientific methods or change a sealed result; drafts require a separate submitted answer.",
-      "readers": {
-        "literal": [
-          "src/alphalattice/interface/local_application/assets/workbench-source/js/app/window.js:89",
-          "src/alphalattice/interface/local_application/assets/workbench-source/js/app/window.js:93",
-          "src/alphalattice/interface/local_application/assets/workbench-source/js/app/window.js:95"
-        ]
-      },
-      "reader_basis": "Public static key/attribute references, including declarations, writes and tests; same-named fields may belong to other contracts. Private maintainer references are tracked separately. This is not runtime or type-flow proof."
-    },
-    "viewer:sideWidth": {
-      "key": "viewer:sideWidth",
-      "description": "Sets the navigation column width in CSS pixels within its declared bounds so the viewer can resize navigation to fit the pane.",
-      "owner": "alphalattice.interface.local_application",
-      "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
-      "type": "number",
-      "default": {
-        "resolution": "Stored width must be within SIDE_WIDTH.min/max; otherwise the declared default applies.",
-        "source": "src/alphalattice/interface/local_application/assets/workbench-source/js/app/window.js:123",
-        "expression": "SIDE_WIDTH.default = PARAMETER_VALUES['side-default']"
-      },
-      "defined_by": [
-        "src/alphalattice/interface/local_application/assets/workbench-source/js/app/window.js::<module>"
-      ],
-      "definition_line": 123,
-      "identity_bearing": false,
-      "identity_scope": "viewer presentation/draft state",
-      "identity_basis": "Viewer preferences do not select scientific methods or change a sealed result; drafts require a separate submitted answer.",
-      "readers": {
-        "literal": [
-          "src/alphalattice/interface/local_application/assets/workbench-source/js/app/window.js:123",
-          "src/alphalattice/interface/local_application/assets/workbench-source/js/app/window.js:124",
-          "src/alphalattice/interface/local_application/assets/workbench-source/js/app/window.js:148"
-        ]
-      },
-      "reader_basis": "Public static key/attribute references, including declarations, writes and tests; same-named fields may belong to other contracts. Private maintainer references are tracked separately. This is not runtime or type-flow proof."
-    },
-    "viewer:tab:*": {
-      "key": "viewer:tab:*",
-      "description": "Keeps a page-identifier string for each remembered tab group so returning to a section restores the viewer's last valid tab.",
-      "owner": "alphalattice.interface.local_application",
-      "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
-      "type": "str page id",
-      "default": {
-        "resolution": "Remembered tabs are used only when PAGE_TABS[page].remember and the saved member belongs to that tab set.",
-        "source": "src/alphalattice/interface/local_application/assets/workbench-source/js/app/window.js:293",
-        "expression": "page"
-      },
-      "defined_by": [
-        "src/alphalattice/interface/local_application/assets/workbench-source/js/app/window.js::<module>"
-      ],
-      "definition_line": 293,
-      "identity_bearing": false,
-      "identity_scope": "viewer presentation/draft state",
-      "identity_basis": "Viewer preferences do not select scientific methods or change a sealed result; drafts require a separate submitted answer.",
-      "readers": {
-        "literal": [
-          "src/alphalattice/interface/local_application/assets/workbench-source/js/app/window.js:293",
-          "src/alphalattice/interface/local_application/assets/workbench-source/js/app/window.js:714"
-        ]
-      },
-      "reader_basis": "Public static key/attribute references, including declarations, writes and tests; same-named fields may belong to other contracts. Private maintainer references are tracked separately. This is not runtime or type-flow proof."
     },
     "viewer:taskNotices": {
       "key": "viewer:taskNotices",

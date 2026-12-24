@@ -40,6 +40,7 @@ function routeUrl(page, extra = {}) {
   if (page==='features')Object.assign(context,{...LiveFeatures.routeContext(),...context});
   if (typeof LiveTeam!=='undefined' && LiveTeam.pages?.has(page) && LiveTeam.routeContext)Object.assign(context,{...LiveTeam.routeContext(),...context}); // the reader's retained session/actor/exchange; explicit keys win
   if (page==='compare')Object.assign(context,{compare: app.compareOther || '',...context}); // both members of a comparison travel together
+  if (page === 'portfolio' && app.page === page && !Object.hasOwn(context, 'list')) context.list = here.get('list'); // another day of the list keeps its order
   if (DATA_PAGES.has(page) && DATA_PAGES.has(app.page) && !Object.hasOwn(context,'book')) for (const key of ['performance','date','forward_update']) if (!Object.hasOwn(context,key) && here.get(key)) context[key]=here.get(key); // the book's day is the group's
   if (SHOWN_REVIEW.includes(page) && !context.desk) Object.assign(context, OFF_DESK);
   // A cleared value leaves the address rather than lingering as an empty key (the rule below,
@@ -216,6 +217,7 @@ const effectiveTheme = () => app.theme === 'follow' ? (hostDark() ? 'dark' : 'li
 function applyTheme() {
   document.documentElement.dataset.theme = effectiveTheme();
   document.documentElement.style.colorScheme = effectiveTheme();
+  if (typeof DayReport !== 'undefined') DayReport.dress(); // the framed report wears what the page around it does
 }
 function setTheme(theme) {
   theme = THEME_ALIASES[theme] || theme;
@@ -235,8 +237,10 @@ function setLocale(lang) {
   const request = ++localeRequest;
   const apply = () => {
     if (request !== localeRequest) return; // a later choice was made while this dictionary loaded: it wins
+    const changed = I18N.locale !== normalized;
     I18N.set(normalized);
     savePreference('lang', normalized);
+    if (changed && DATA_PAGES.has(app.page)) void Data.reload(); // a book's company names are read in the viewer's language
     replaceHash({lang: normalized, page: hashParams().get('page') || app.page});
     render();
     Dialog.rerender();
@@ -249,7 +253,7 @@ function setLocale(lang) {
 }
 
 function pageTitleText() {
-  return 'AlphaLattice · ' + t(hereWord()) + ' · Local Web';
+  return 'AlphaLattice · ' + t(placeWord()) + ' · Local Web';
 }
 /* The window's title leads with what needs you, as Home counts it -- seen from another tab or window
    (the user, 2026-09-25: 切走时也能知道). */
@@ -363,6 +367,7 @@ function patchMain() {
 function patchPage() {
   const main = $('#main');
   if (lastRenderedPage !== app.page || !main.childElementCount) return render();
+  if (typeof DayReport !== 'undefined') DayReport.sync();
   const next = document.createElement('template');
   next.innerHTML = html`${LiveViews.page()}`;
   if (lastRenderedPage !== app.page) return render(); // the page moved while it painted (the shown session left the window: Sessions): drawn as the page it opened, its marks and its dock with it
@@ -490,6 +495,7 @@ function renderPage() {
   applyTheme();
   const painting = app.page;
   markPage();
+  if (typeof DayReport !== 'undefined') DayReport.sync();
 
   Window.render();
   const main = $('#main');

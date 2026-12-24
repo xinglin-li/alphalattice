@@ -38,6 +38,12 @@ _STANCE: Final = (
 )
 RISK_LINE: Final = _RISK + LINE_RULE
 STANCE_LINES: Final = _STANCE + LINE_RULE
+_FIELDS: Final = "The person reads these in Chinese, so write them in Chinese: "
+PERSONS_FIELDS: Final = {
+    "ANALYST": ("summary", "notes"),
+    "CRO": ("why", "recommendation", "summary"),
+}
+"""What each reviewer writes in its own words that the person reads."""
 
 
 def written_in(said: str | None) -> str | None:
@@ -65,6 +71,24 @@ def line_ask(ask: str, said: str | None) -> str:
         return ask
     named = ask.replace(_LANGUAGE, "in Chinese, which the person writes")
     return named.replace(_GOOD, _GOOD_CHINESE)
+
+
+def fields_ask(role: str, said: str | None) -> str | None:
+    """The ask, by field, for a person who writes Chinese: a line that named the language and no
+    field left most of them in English. None for anyone else, whose bundle stays as it was."""
+    if said is None or language_of(said) != "zh":
+        return None
+    named = ", ".join(f"`{field}`" for field in PERSONS_FIELDS[role])
+    return (
+        f"{_FIELDS}{named}. The material is in English; say what it states in Chinese. A "
+        "quotation, a company's registered name, a number, an alias and a listed value stay as "
+        "they stand."
+    )
+
+
+def is_fields_ask(line: str) -> bool:
+    """Whether a route's line is the ask by field, which a bundle of 0.2.16 lacks."""
+    return line.startswith(_FIELDS)
 
 
 def is_line_ask(line: str) -> bool:

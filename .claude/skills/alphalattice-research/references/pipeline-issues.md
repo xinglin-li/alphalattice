@@ -7,7 +7,7 @@ Use this when preparation or an update stops for data review. Start from the exa
 
 For a request to stay offline or clean workspace storage, use the [request index](intents.md) and the exact control or cleanup plan, rather than changing a study or deleting files yourself.
 
-- `decision list` shows each pending step and whom it `waits_on`: the `PERSON`, or you (`AGENT`) to take and disclose. For `INPUT_VERSION`, keep the research on its current input and tell the person newer data can become a new input version, and relay their yes if they want it.
+- `decision list` shows each pending step and whom it `waits_on`: the `PERSON`, or you (`AGENT`) to take and disclose. What it lists as `standing` waits on nobody: with `INPUT_VERSION` there, keep the research on its current input, and name the newer prices only when a new study would use them; relay the person's yes before you publish them.
 - `alphalattice issue list` lists the cases; read each whole case: its evidence, prior decisions, options, consequences and `next_requests`. A listed option is not proof it applies now.
 - A large raw move proves neither corruption nor a real event. Tell a raw move, invalid adjusted prices, missing sessions and an identity mismatch apart, and never invent a corporate action. For a quarantine or exclusion, state the retained history and effective population; never filter to improve results.
 - A full-history audit that a provider's back-adjustment asks for is approved by the workspace rule within its bound, in the same cycle, and disclosed with its decisions. A refusal still asking for one (past the bound) or for a catch-up beyond a year names its listings: plan the update again admitting them and take it, saying so in one line.

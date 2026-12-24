@@ -140,7 +140,7 @@ DataEngineerDiagnoser = Callable[
     [
         object,
         tuple[ListingQualityEvidence, ...],
-        PanelImpactProjection,
+        PanelImpactProjection | None,
         AgentExecutionBudget,
     ],
     DataRemediationActorSubmission,
@@ -906,32 +906,17 @@ class WorkspaceMaintenanceCoordinator:
             # Handling a governance result may hand a case to a diagnoser (a
             # model call); nothing is held across it.
             hold.release()
-            if (
-                governance is not None
-                and not sector_available
-                and not governance.result.agent_cases
-                and governance.result.deferred is None
-            ):
-                # Failures-only governance found nothing to decide. Members still failed (each
-                # held by a standing quarantine): the day stops with the derived binding's cause.
-                # None failed (this evidence cleared them): the build proceeds.
-                guarded: tuple[MaintenanceStatus, datetime | None, str | None] | None = (
-                    (MaintenanceStatus.BLOCKED, None, "data.listing_updates_incomplete")
-                    if self._failed_members(maintenance.maintenance_id)
-                    else None
+            guarded = (
+                self._handle_governance_result(
+                    governance,
+                    maintenance_id=maintenance.maintenance_id,
+                    request=request,
+                    observed_at=now,
+                    observed_workers=cycle.transport_workers,
                 )
-            else:
-                guarded = (
-                    self._handle_governance_result(
-                        governance,
-                        maintenance_id=maintenance.maintenance_id,
-                        request=request,
-                        observed_at=now,
-                        observed_workers=cycle.transport_workers,
-                    )
-                    if governance is not None
-                    else None
-                )
+                if governance is not None
+                else None
+            )
             if guarded is not None:
                 return self._finish(
                     cycle.cycle_id,
@@ -2931,6 +2916,17 @@ class WorkspaceMaintenanceCoordinator:
                 result.deferred.retry_after_at,
                 result.deferred.failure_code,
             )
+        if not result.agent_cases and governance.sector_source is not None:
+            # Failures-only governance has nothing left to decide. Members still failed (each
+            # held by a standing quarantine): the day stops with the derived binding's cause.
+            # None failed (this evidence cleared them, or their decisions stand): the build
+            # proceeds.
+            assert maintenance_id is not None
+            return (
+                (MaintenanceStatus.BLOCKED, None, "data.listing_updates_incomplete")
+                if self._failed_members(maintenance_id)
+                else None
+            )
         if not result.agent_cases or self.feature_input is None:
             if result.failure_reasons:
                 return (
@@ -2944,7 +2940,7 @@ class WorkspaceMaintenanceCoordinator:
                 "workspace_maintenance.data_engineer_diagnosis_deferred",
             )
         executions = []
-        awaiting_choice = False
+        awaiting_choice = answered = False
         active_case = None
         try:
             executor = FeatureInputRemediationExecutor(self.feature_input.gateway)
@@ -2978,12 +2974,17 @@ class WorkspaceMaintenanceCoordinator:
                     if saved is not None
                     else None
                 )
-                if chosen is None and (self.diagnose is None or case_panel_impact is None):
-                    # No diagnoser, or no Panel impact to hand one (partial
-                    # Sector evidence): the choice is the Human's.
-                    awaiting_choice = True
-                    continue
+                holds = getattr(self.diagnose, "holds", lambda *_: False)
                 for _diagnosis_attempt in range(2):
+                    if chosen is None and (
+                        self.diagnose is None
+                        or (case_panel_impact is None and not holds(case, case_evidence))
+                    ):
+                        # No diagnoser, or no Panel impact to hand one (partial Sector
+                        # evidence): a new choice is the Human's, and one the Host's rule
+                        # already made on the same anomaly holds.
+                        awaiting_choice, actor_submission = True, None
+                        break
                     if chosen is not None:
                         if (
                             chosen.execution_policy_hash
@@ -2997,7 +2998,7 @@ class WorkspaceMaintenanceCoordinator:
                             agent_execution=chosen.actor_submission.agent_execution,
                         )
                     else:
-                        assert self.diagnose is not None and case_panel_impact is not None
+                        assert self.diagnose is not None
                         actor_submission = self.diagnose(
                             case,
                             case_evidence,
@@ -3058,7 +3059,8 @@ class WorkspaceMaintenanceCoordinator:
                     active_case = case
                     case_evidence = fresh.evidence
                     case_panel_impact = fresh.panel_impact
-                assert actor_submission is not None
+                if actor_submission is None:
+                    continue
                 proposal = actor_submission.submission.proposal
                 option = self.feature_input.gateway.validate_agent_selection(
                     case,
@@ -3130,24 +3132,34 @@ class WorkspaceMaintenanceCoordinator:
                         historical=self.recorded_data_confirmation,
                     ),
                 )
-                if execution.status is not FeatureInputExecutionStatus.DATA_TRUTH_REVIEW:
-                    self.mutation_gate.run(
-                        self.panel_state.record_feature_input_resolution,
-                        case.case_token,
-                        neutral_receipt.model_dump(mode="json"),
+                resolves = execution.status is not FeatureInputExecutionStatus.DATA_TRUTH_REVIEW
+                # A choice and its effect are one write: no other choice comes between them.
+                with self.mutation_gate.hold():
+                    if resolves:
+                        try:
+                            self.panel_state.record_feature_input_resolution(
+                                case.case_token, neutral_receipt.model_dump(mode="json")
+                            )
+                        except ValueError as error:
+                            if (
+                                chosen is not None
+                                or str(error) != "feature_input.resolution_conflict:receipt"
+                            ):
+                                raise
+                            # Another choice was saved while the rule decided: that one stands.
+                            answered = True
+                            continue
+                    self.feature_input.record_policy_execution(
+                        candidate_manifest_revision=governance.manifest.revision_sha256,
+                        execution=execution,
+                        observed_at=observed_at,
+                        effective_session=request.target_market_session,
                     )
-                self.feature_input.record_policy_execution(
-                    candidate_manifest_revision=governance.manifest.revision_sha256,
-                    execution=execution,
-                    observed_at=observed_at,
-                    effective_session=request.target_market_session,
-                )
-                if execution.status is not FeatureInputExecutionStatus.DATA_TRUTH_REVIEW:
-                    self.mutation_gate.run(
-                        self.panel_state.record_feature_input_effect,
-                        case.case_token,
-                        TypeAdapter(type(execution)).dump_python(execution, mode="json"),
-                    )
+                    if resolves:
+                        self.panel_state.record_feature_input_effect(
+                            case.case_token,
+                            TypeAdapter(type(execution)).dump_python(execution, mode="json"),
+                        )
                 executions.append(execution)
         except Exception as exc:
             failure_code, explanation = remediation_failure_reason(exc)
@@ -3219,7 +3231,7 @@ class WorkspaceMaintenanceCoordinator:
                 max(deferred_times),
                 "data.remediation_wait",
             )
-        if any(
+        if answered or any(
             item.status
             in {
                 FeatureInputExecutionStatus.QUARANTINE_READY,

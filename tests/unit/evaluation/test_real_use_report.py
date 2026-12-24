@@ -1110,7 +1110,7 @@ def test_a_model_refusal_is_a_stumble():
 
 def test_each_claude_code_stumble_names_its_step_and_its_specialist(tmp_path):
     """requirement: each row, a specialist's included, names its step, the later call of the same
-    command that succeeded, never one still pending, and whether the step fork can start there."""
+    command that succeeded, and never one still pending."""
     lead = [
         person(0, "Review the book"),
         assistant(5, tool_use("u1", RAN)) | {"uuid": "row-1"},
@@ -1145,8 +1145,7 @@ def test_each_claude_code_stumble_names_its_step_and_its_specialist(tmp_path):
         ("17:01:07", "alphalattice:alphalattice_cro", "agent-a1", 2, "c1", "row-c", None),
         ("17:01:10", "lead", SESSION, 2, "u2", "row-2", {"call": "u3", "seconds": 12.0}),
     ]
-    not_a_lead = {"refused": "step_fork.not_a_session_transcript"}
-    assert [row["fork"] for row in rows] == [{"at": "row-1"}, not_a_lead, {"at": "row-2"}]
+    assert all("fork" not in row for row in rows)
     surface = result["agent_observations"]["surface"]
     assert surface["refusals"] == {"book.not_ready": 2}
     assert surface["specialist_refusals"] == {"book.not_ready": 1}

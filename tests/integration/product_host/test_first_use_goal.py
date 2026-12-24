@@ -62,6 +62,7 @@ from alphalattice.control.product_host.data_preparation.application import (
     WorkspacePreparationApplication,
 )
 from alphalattice.control.product_host.publication.goals import (
+    ASKED,
     RESUMES,
     GoalStore,
     first_use_review_road,
@@ -353,7 +354,9 @@ def test_a_first_use_goal_lets_its_agent_take_the_first_steps_and_ends_with_them
     assert [q["code"] for q in records if q["state"] == "LEGACY_UNCODED"] == [None]
     for row in rows:
         for q in (row["payload"] or {}).get("subject", {}).get("person_questions", []):
-            assert set(q) == {"code", "catalog_hash", "state", "references"}
+            road = {} if q["state"] == "ASKED" else {"road": "conversation"}
+            assert set(q) == {"code", "catalog_hash", "state", "references", *road}
+            assert road.items() <= q.items()  # an answer names the road it came by, never who
             assert q["references"]["operation_ref"] == row["payload"]["operation_ref"]
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID")
     from alphalattice.interface.local_application import cli
@@ -719,6 +722,36 @@ def test_the_persons_own_record_wins_over_a_first_uses_delegation(
     assert _cli(live, "evidence-consent", "show")[1]["consent"]["actor"] == "REVOKED"
 
 
+@pytest.mark.proves("composition.a_first_uses_questions_are_issued_once")
+def test_the_openings_questions_are_issued_by_the_write_that_offers_them(
+    live: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nothing is issued before the goal admits its preparation, nor by a Host that stopped before
+    its offers were queued; the retry issues them by their own ids, and no later call does."""
+    monkeypatch.chdir(live.workspace.parent)  # isolate the Host's project discovery from dogfood
+    store = live.operations.goals.store
+    opening = Request(operation="GOAL_OPEN", goal_declaration=FIRST_USE, opening_asks=True)
+
+    def opened() -> dict[str, Any]:
+        answer: dict[str, Any] = live.operations.execute(opening, caller="HUMAN")
+        return answer
+
+    first = opened()
+    goal = UUID(first["goal_id"])
+    assert len(first["person_questions"]) == 3 and first["opening_asks"] is False
+    store.attribute(goal, {"operation": "WORKSPACE_PREPARE_CONFIRM", "task_id": "t-1"})
+    with monkeypatch.context() as stopping:
+        stopping.setattr(store.decisions, "ask_all", Mock(side_effect=SystemExit))
+        with pytest.raises(SystemExit):
+            opened()
+    assert not any(ASKED in entry for entry in store.attributed(goal))
+
+    issued = opened()
+    assert issued["opening_asks"] is True and opened()["opening_asks"] is False
+    (record,) = [entry[ASKED] for entry in store.attributed(goal) if ASKED in entry]
+    assert sorted(record) == sorted(q["question_id"] for q in issued["person_questions"])
+
+
 @pytest.mark.parametrize("network_yes", [True, False])
 def test_the_daily_yes_relayed_as_offered_outlives_the_first_use(
     live: Any,
@@ -735,7 +768,10 @@ def test_the_daily_yes_relayed_as_offered_outlives_the_first_use(
     )
     first = answer["data"]
     assert answer["workbench"]["launch_url"].startswith(live.url.rstrip("/") + "/launch?key=")
-    from alphalattice.interface.local_application.goals import first_use_asks
+    from alphalattice.interface.local_application.goals import (
+        FIRST_USE_ANALYST_MINUTES,
+        first_use_asks,
+    )
 
     body = first["first_use"]
     asked = body["person_questions"]
@@ -812,7 +848,10 @@ def test_the_daily_yes_relayed_as_offered_outlives_the_first_use(
     assert code == 0, accepted
     assert (accepted["analyst_reads"], accepted["answered_for"]) == (mode, 512)
     saved = evidence_review_bundles.analyst_reading_record(live.workspace)
-    assert saved["estimated_minutes"] == asked[1]["analyst_reads_estimated_minutes"]
+    assert saved["estimated_minutes"] == FIRST_USE_ANALYST_MINUTES
+    # regression (12-23, a run with no question tool): the agent told the person the ceiling of
+    # the answer, "about 512 bundles and roughly 220 minutes"; it reads neither number now.
+    assert not {"analyst_reads_bundles", "analyst_reads_estimated_minutes"} & asked[1].keys()
     # regression (12-23): the opening told a new person "up to 220 minutes", its answer's ceiling;
     # the choice read back names none either.
     assert not re.search(r"\d", evidence_review_bundles.analyst_standing_words(saved))
@@ -1484,6 +1523,9 @@ def test_a_first_use_delegates_only_its_steps_for_its_hours_and_is_never_revised
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """First-use authority expires, while every caller keeps its open immutable date cap."""
+    from alphalattice.control.data_platform.data_decision_rule import DataDecisionRule
+    from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
+
     monkeypatch.chdir(live.workspace.parent)
     caller = "EXTERNAL_AUTOMATION"
     now = [datetime(2026, 10, 2, tzinfo=UTC)]
@@ -1587,6 +1629,15 @@ def test_a_first_use_delegates_only_its_steps_for_its_hours_and_is_never_revised
         run_id=str(UUID(int=9)),
         case_token=fixture_digest("data issue case"),
         evidence_hash=fixture_digest("data issue evidence"),
+        manifest_revision=fixture_digest("data issue universe"),
+        listing_ids=(),
+    )
+    # The rule itself would exclude the listing, so only its ended authority escalates the case.
+    for read in ("feature_input_case_documents", "feature_input_decisions"):
+        monkeypatch.setattr(PanelStateRepository, read, lambda *_: ())
+    monkeypatch.setattr(PanelStateRepository, "active_listing_quarantines", lambda *_, **__: ())
+    monkeypatch.setattr(
+        DataDecisionRule, "ruling", lambda *_: ("recoverable_quarantine", "DECIDED_BY_RULE")
     )
     with monkeypatch.context() as ended:
         ended.setattr(app.store, "head", lambda _: goal.model_copy(update={"state": "ABANDONED"}))

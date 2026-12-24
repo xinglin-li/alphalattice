@@ -27,7 +27,6 @@ from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.project_layout import bundle_route_command
-from alphalattice.control.data_platform.data_decision_rule import KeptListing, KeptObservations
 from alphalattice.control.product_host.composition.committee_answer import (
     answer_replay,
     file_answer,
@@ -78,6 +77,7 @@ from alphalattice.control.product_host.composition.committee_words import (
     PASSED,
     PASSED_SILENT,
     RELAY_WORD,
+    REPAIR_WORDS,
     ROUTE_END,
     ROUTE_STANCE,
     RULE_OWED,
@@ -123,6 +123,8 @@ from alphalattice.interface.local_application.questions import person_question
 from alphalattice.interface.local_application.report_lines import (
     RISK_LINE,
     STANCE_LINES,
+    fields_ask,
+    is_fields_ask,
     is_line_ask,
     line_ask,
     short_line,
@@ -200,11 +202,7 @@ class Floor:
     messages: list[dict[str, Any]]
     filed: frozenset[str]
     author_session: str | None = field(default=None, compare=False)
-    rule_cases: frozenset[str] = field(default=frozenset(), compare=False)
-    rule_audits: tuple[tuple[str, str], ...] = field(default=(), compare=False)
-    rule_held: frozenset[str] = field(default=frozenset(), compare=False)
-    rule_kept: tuple[KeptListing, ...] = field(default=(), compare=False)
-    rule_retained: tuple[KeptObservations, ...] = field(default=(), compare=False)
+    rules: tuple[dict[str, object], ...] = field(default=(), compare=False)
 
     def key(self, role: str) -> str:
         """Derive the member's key on this floor from the seed the Host keeps outside records."""
@@ -788,11 +786,7 @@ def thread_of(store: GoalStore, thread: str) -> Floor | None:
         found[0],
         found[1:],
         frozenset(rows),
-        rule_cases=store.rule_cases(thread, entries),
-        rule_audits=store.rule_audits(thread, entries),
-        rule_held=store.rule_held(thread, entries),
-        rule_kept=store.rule_kept(thread, entries),
-        rule_retained=store.rule_retained(thread, entries),
+        rules=tuple(e for e in entries if e.get("decided_by") == "RULE"),
     )
 
 
@@ -951,6 +945,7 @@ def operate(
             )
         return answer
     task, role = str(request.update_task_id), request.committee_role
+    found = None
     try:
         if request.operation == "COMMITTEE_SUBMIT":
             assert role is not None and request.committee_message is not None
@@ -1015,7 +1010,8 @@ def operate(
         refused = {"status": "REFUSED", "failure_code": code, "refused": code, **explain(code)}
         if code == "committee.not_open":
             return refused | _elsewhere(store, request, now)
-        return refused | _corrected(store, request, code.rpartition(":")[2], now)
+        judged = error.floor if isinstance(error, _FloorRefused) else found
+        return refused | _corrected(judged, request, code.rpartition(":")[2], now)
     with suppress(ValueError, OSError):  # a time box's reveal reaches the Team page on read
         file_floor()
     read = state(found, role, request.committee_seen or 0, now)
@@ -1234,6 +1230,14 @@ def _turn_open(floor: Floor, role: str | None, now: datetime) -> bool:
     return open_ and not floor.discussion_over(now)
 
 
+class _FloorRefused(ValueError):
+    """A rule refusal holds the floor snapshot the submission inspected."""
+
+    def __init__(self, rule: str, floor: Floor) -> None:
+        super().__init__(f"committee.message_refused:{rule}")
+        self.floor = floor
+
+
 def submit(
     store: GoalStore,
     task: str,
@@ -1263,8 +1267,6 @@ def submit(
         ruled = _ruled(floor, message)
         spoken = sum(m["kind"] not in {"STANCE", "PASS"} for m in mine)
         named = _aliases_named(message)
-        agenda_points = _agenda_points(floor, role, message)
-        typed = _holds_figure(ALIAS.sub("", message.text))
         for rule, broken in (
             ("ROLE", role not in senders),
             (stage, stage not in stages),
@@ -1278,14 +1280,11 @@ def submit(
             ("TARGET", any(t not in known for t in named)),
             ("SHAPE", misshapen(message)),
             ("REPLY_TO", answers is not None and (not fits or ruled is not None)),
-            ("UNRULED", _holds_verdict(floor, message, now)),
-            # A stance or reply keeps its author's prose, including figures.
-            ("NUMBER", message.kind not in {"PERSON_ANSWER", "STANCE", "REPLY"} and typed),
-            ("FACTS", _unsourced(floor, role, message)),
-            ("AGENDA", bool(_off_agenda(message, named, agenda_points))),
         ):
             if broken:
-                raise ValueError(f"committee.message_refused:{rule}")
+                raise _FloorRefused(rule, floor)
+        if content := _content_rule(floor, role, message, now, named):
+            raise _FloorRefused(content, floor)
         number = f"M{len(floor.messages) + 1}"
         entry = {
             "update_task_id": task,
@@ -1298,6 +1297,23 @@ def submit(
             floor.goal_id, {"committee_message": {**entry, **message.model_dump(mode="json")}}
         )
         return number
+
+
+def _content_rule(
+    floor: Floor, role: str, message: CommitteeMessage, now: datetime, named: Sequence[str]
+) -> str | None:
+    """The checks after shape and reply-to, also required of a whole repair."""
+    if _holds_verdict(floor, message, now):
+        return "UNRULED"
+    if message.kind not in {"PERSON_ANSWER", "STANCE", "REPLY"} and _holds_figure(
+        ALIAS.sub("", message.text)
+    ):
+        return "NUMBER"
+    if _unsourced(floor, role, message):
+        return "FACTS"
+    if _off_agenda(message, named, _agenda_points(floor, role, message)):
+        return "AGENDA"
+    return None
 
 
 def _turn_refused(mine: Sequence[dict[str, Any]], message: CommitteeMessage) -> bool:
@@ -1344,12 +1360,19 @@ def _agenda_points(floor: Floor, role: str | None, message: CommitteeMessage) ->
     return allowed
 
 
+def _member_fact_aliases(floor: Floor, role: str | None) -> list[str]:
+    """The fact and named absence aliases beside this member's questions."""
+    questions = QUESTIONS.get(role, {}) if role is not None else {}
+    return [f["alias"] for f in floor.opened.get("facts", ()) if f["question"] in questions]
+
+
 def _unsourced(floor: Floor, role: str, message: CommitteeMessage) -> bool:
     """A RESERVE that cites none of the floor's facts while the member's questions hold some."""
-    facts = floor.opened.get("facts") or ()
-    cited = {f["alias"] for f in facts} & set(ALIAS.findall(message.text))
-    asked = any(f["question"] in QUESTIONS.get(role, {}) for f in facts)
-    return "RESERVE" in message.positions.values() and asked and not cited
+    if "RESERVE" not in message.positions.values() or not _member_fact_aliases(floor, role):
+        return False
+    return not {f["alias"] for f in floor.opened.get("facts", ())}.intersection(
+        ALIAS.findall(message.text)
+    )
 
 
 def _after_window_rows(
@@ -1642,8 +1665,11 @@ def _rule_words(
         if rule == "AGENDA" and floor is not None and message is not None
         else []
     )
-    subject = ", ".join(off) if rule == "AGENDA" else ", ".join(_typed(floor, message)[0])
+    facts = _member_fact_aliases(floor, role) if rule == "FACTS" and floor is not None else []
+    subject = ", ".join(off or facts or _typed(floor, message)[0])
     words: dict[str, Any] = {"detail": RULE_WORDS[rule].replace("{subject}", subject), "rule": rule}
+    if rule == "FACTS":
+        words |= {"fact_aliases": facts, "author_revision_fields": ["committee_message.text"]}
     if rule == "AGENDA":
         bounded = agenda_view(floor)["agenda"] if floor else {"aliases": [], "raised": []}
         points = [*bounded["aliases"], *bounded["raised"]]  # named in the words: no floor read
@@ -1671,50 +1697,78 @@ def _may_send(floor: Floor | None, rule: str, role: str | None, now: datetime) -
 
 
 def _corrected(
-    store: GoalStore, request: PortfolioResearchOperationRequest, rule: str, now: datetime
+    floor: Floor | None, request: PortfolioResearchOperationRequest, rule: str, now: datetime
 ) -> dict[str, Any]:
-    """A refused message's own rule in its words and, where only its shape is wrong, the same
-    message corrected: once for each message its kind may answer and each outcome it takes."""
+    """Answer the refusal from the same floor that judged it."""
     if rule not in RULE_WORDS:
         return {}
-    # A rule no field fixes: the member's own read of the floor, where its stage and aliases are.
     member = _read_fields(request, rule)
-    floor_read = {"floor": {"operation": "COMMITTEE_READ", **member}}
-    message, floor = request.committee_message, floor_of(store, str(request.update_task_id))
+    message = request.committee_message
     owed = _owed(floor, request, member, rule, now)
     words = _rule_words(floor, message, rule, "corrected" in owed, request.committee_role)
     words |= _may_send(floor, rule, request.committee_role, now)
+    if rule in {"SHAPE", "REPLY_TO"} and message is not None and floor is not None:
+        return (
+            words
+            | {"next_action": "REVISE_THE_MESSAGE"}
+            | _shape_repair(floor, message, member, rule, now)
+        )
+    if rule == "FACTS":
+        return words | {"next_action": "REVISE_THE_MESSAGE"}
     lead = {"MEMBER": "START_THE_MEMBER", "CLOSED": "EXPORT_THE_REPORT"}.get(
         rule, "SEND_THE_CORRECTED_MESSAGE" if "corrected" in owed else "READ_THE_FLOOR"
     )
-    words |= {"next_action": lead, "next_requests": floor_read | owed}
-    if (ruling := _ruled(floor, message)) is not None:
-        # The challenge is ruled already: the ruling stands, and no correction changes it.
-        return words | {"ruled_by": ruling["id"]}
-    if rule not in {"SHAPE", "REPLY_TO"} or message is None or floor is None:
-        return words
-    answers, sent = RULES[message.kind][2], message.model_dump(mode="json")
+    return words | {
+        "next_action": lead,
+        "next_requests": {"floor": {"operation": "COMMITTEE_READ", **member}, **owed},
+    }
+
+
+def _shape_repair(
+    floor: Floor, message: CommitteeMessage, member: dict[str, Any], rule: str, now: datetime
+) -> dict[str, Any]:
+    """The one whole message the floor and the author's words determine, else what is still the
+    author's: the message it answers, its outcome, or another rule its text breaks."""
+
+    def ends(repair: str, subject: str = "") -> dict[str, Any]:
+        ending = REPAIR_WORDS[repair].replace("{subject}", subject)
+        return {"detail": RULE_WORDS[rule].replace("{subject}", ending)}
+
+    if (ruling := _ruled(floor, message)) is not None:  # it stands, and no correction changes it
+        return ends("none") | {"ruled_by": ruling["id"]}
+    answers, outcomes = RULES[message.kind][2], OUTCOMES.get(message.kind)
     ruled = {m["reply_to"] for m in floor.messages if m["kind"] == "RULING"}
-    open_to = [
+    eligible = [
         m["id"]
         for m in floor.messages
         if answers in {"ANY", m["kind"], m.get("outcome")}
         and not (message.kind == "RULING" and m["id"] in ruled)
     ]
-    outcomes: list[str | None] = [*sorted(OUTCOMES.get(message.kind, ()))] or [None]
-    taken = [message.outcome] if message.outcome in outcomes else outcomes
-    answered: list[str | None] = [None] if answers is None else list(open_to)
-    request_of = {"operation": "COMMITTEE_SUBMIT", **member}
-    words["next_action"] = "SEND_THE_CORRECTED_MESSAGE"
-    words["next_requests"] = {
-        ":".join(("corrected", *(str(part) for part in (to, outcome) if part))): {
-            **request_of,
-            "committee_message": {**sent, "reply_to": to, "outcome": outcome},
-        }
-        for to in answered
-        for outcome in taken
+    if answers is not None and not eligible:
+        return ends("none")
+    sent = message.model_dump(mode="json")
+    if answers is None:
+        sent["reply_to"] = None
+    elif message.reply_to not in eligible:
+        sent["reply_to"] = eligible[0] if len(eligible) == 1 else None
+    if outcomes is None:
+        sent["outcome"] = None
+    missing = []
+    if answers is not None and sent["reply_to"] is None:
+        missing.append(f"reply_to: {', '.join(eligible)}")
+    if outcomes is not None and message.outcome not in outcomes:
+        missing.append(f"outcome: {', '.join(sorted(outcomes))}")
+    if missing:
+        return ends("choose", " / ".join(missing))
+    role = member["committee_role"]
+    if broken := _content_rule(floor, role, message, now, _aliases_named(message)):
+        return ends("revise", broken)
+    return ends("send") | {
+        "next_action": "SEND_THE_CORRECTED_MESSAGE",
+        "next_templates": {
+            "corrected": {"operation": "COMMITTEE_SUBMIT", **member, "committee_message": sent}
+        },
     }
-    return words
 
 
 def bundle_agent_type(role: str) -> str:
@@ -2544,11 +2598,16 @@ def bundle_parts(
         lines = route(role, floor, now, directory, workspace=workspace, render=render, said=said)
     if lines is None:
         return view, None
-    # A bundle held from before the ask is read as it was written.
-    earlier = [line for line in lines if not is_line_ask(line)]
+    head = written_in(said)
+    if not held:
+        return view, (BundleRoute(lines, head=head),)
+    # A bundle held from before an ask is read as it was written: before the ask by field, then
+    # before the ask for short lines and the language at the head.
+    unasked = tuple(line for line in lines if not is_fields_ask(line))
+    earlier = [line for line in unasked if not is_line_ask(line)]
     for current, old in previous.items():
         earlier = [line.replace(current, old) for line in earlier]
-    return view, (BundleRoute(lines, tuple(earlier) if held else None, written_in(said)),)
+    return view, (BundleRoute(lines, ((BundleRoute(unasked, head=head),), tuple(earlier)), head),)
 
 
 def route(
@@ -2700,6 +2759,7 @@ def review_route(
         "## Your route",
         f"You submit your own answer: `{render(submit)}`.{reminder}",
         *((line_ask(RISK_LINE, said),) if role == "CRO" else ()),
+        *filter(None, (fields_ask(role, said),)),
         "Its answer is the Host's verdict. CORRECT names the items to fix: fix or remove only "
         "those in the same answer file and run the same command again. ACCEPTED or DONE ends "
         "your work whatever the command's exit code, which follows the review's Task: return its "
@@ -2766,7 +2826,7 @@ def _admit_member(
             same["author_session"],
             floor.opened["session"][1],
         }:
-            raise ValueError("committee.message_refused:MEMBER")
+            raise _FloorRefused("MEMBER", floor)
         return replace(floor, author_session=same.get("author_session"))
     if rule is None and ended:
         rule = "ENDED"
@@ -2774,7 +2834,7 @@ def _admit_member(
     if rule is None and (key is None or not sender or (role == "PM" and sender != parent)):
         rule = "MEMBER"
     if rule is not None:
-        raise ValueError(f"committee.message_refused:{rule}")
+        raise _FloorRefused(rule, floor)
     return replace(floor, author_session=sender)
 
 

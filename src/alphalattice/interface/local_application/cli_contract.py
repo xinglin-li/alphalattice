@@ -329,6 +329,8 @@ class RequestProvenance:
     relayed: bool = False
     analyst_dispatch: bool = False
     analyst_read_limit: AnalystReadLimit | None = None
+    answers: str | None = None
+    """The asked question, by its id, whose answer this request carries to its owner."""
 
     def subject(self) -> dict[str, str]:
         """The references an activity row records for this request."""
@@ -405,6 +407,10 @@ REQUEST_LANGUAGE: ContextVar[Literal["en", "zh"]] = ContextVar(
 )
 """The language of the command whose request the Host's boundary is running: set by `web.py` from
 `LANGUAGE_HEADER` around one external request's handler, read where the Host writes a page."""
+BROWSER_LANGUAGE: ContextVar[Literal["en", "zh"] | None] = ContextVar(
+    "browser_display_language", default=None
+)
+"""The Workbench viewer's preference, which applies only to presentation."""
 
 BOUND_WORKSPACE: ContextVar[Path | None] = ContextVar("alphalattice_bound_workspace", default=None)
 """The workspace this command's agent session is bound to (`session bind`), resolved; None when
@@ -2352,6 +2358,8 @@ def worded(detail: str | None) -> str | None:
 
 def _chinese(detail: str) -> str:
     """Read a sentence or subject part through the same Chinese keys."""
+    if (registered := catalog_words().get(detail)) is not None:
+        return registered["zh-CN"]
     table = _zh()
     if detail in table:
         return table[detail]
@@ -2934,6 +2942,7 @@ def with_read_commands(body: dict[str, Any], prefix: tuple[str, ...]) -> dict[st
 
 __all__ = [
     "ANSWER_LANGUAGE",
+    "BROWSER_LANGUAGE",
     "CLIENT_HEADER",
     "EXIT_CODES",
     "INSTANCE_HEADER",

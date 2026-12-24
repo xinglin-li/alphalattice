@@ -38,6 +38,7 @@ function environment(transport) {
   async function fetchMock(url, init={}) {
     const endpoint = String(url), route = endpoint.split('?')[0];
     const row = {url:endpoint, path:route, method:init.method || 'GET', signal:init.signal,
+      language:init.headers?.['X-Alphalattice-Language'],
       aborted:false, abortCount:0, textReads:0};
     requests.push(row);
     const held = gates.get(endpoint);
@@ -341,6 +342,25 @@ async function sharedWireSubscribers() {
     assert.equal(e.requests.length,2);
   }
 }
+async function viewerLocaleOnTheWire() {
+  const e=environment(), url='/api/fixture/positions';
+  await e.data.connect();
+  const en=e.hold(url,{locale:'en'}), pendingEnglish=e.data.readShared(url);
+  await entered(en);
+  assert.equal(en.request.language,'en','the Workbench sends its selected locale');
+  e.c.I18N.zh=true;
+  const zh=e.hold(url,{locale:'zh'}), pendingChinese=e.data.readShared(url);
+  await entered(zh);
+  assert.deepEqual([en.request.language,zh.request.language],['en','zh']);
+  zh.release();
+  en.release();
+  assert.equal((await pendingChinese).locale,'zh');
+  assert.equal((await pendingEnglish).locale,'en');
+  e.answer('/api/research/delivery',{status:'RESEARCH_DELIVERY_EXPORTED'});
+  await e.data.postDocument('/api/research/delivery',{});
+  assert.equal(e.requests.at(-1).method,'POST');
+  assert.equal(e.requests.at(-1).language,'zh');
+}
 async function independentWireInterpretation() {
   for(const strictFirst of [true,false]) for(const problem of [false,true]) {
     const e=environment(),url='/api/fixture/unavailable';
@@ -523,6 +543,7 @@ async function servedWire(launch) {
   await selectedInternalReads();
   await sharedInternalReads();
   await sharedWireSubscribers();
+  await viewerLocaleOnTheWire();
   await independentWireInterpretation();
   await lastWireSubscriber();
   await revisitWireCleanup();

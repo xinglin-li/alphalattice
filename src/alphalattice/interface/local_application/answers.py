@@ -334,6 +334,17 @@ class Decision(_Answer):
     the person, including advice it reports."""
 
 
+class Standing(_Answer):
+    """Something that stands and asks nothing, with the request that would act on it."""
+
+    kind: str
+    """What stands: `INPUT_VERSION` for prices past the newest research input."""
+    detail: str
+    """What it is, in words."""
+    next_requests: dict[str, Any]
+    """The request that would act on it, ready to send when someone wants it."""
+
+
 class PendingDecisionsAnswer(_Answer):
     """What waits on a person, and what the agent carries, in one read."""
 
@@ -341,10 +352,18 @@ class PendingDecisionsAnswer(_Answer):
     """The answer's status."""
     decisions: list[Decision]
     """Each decision that waits, with the requests that take it."""
+    standing: list[Standing]
+    """What stands and waits on nobody: it is no decision and is not counted."""
     counts: dict[str, int]
     """How many decisions wait, by kind."""
     detail: str
-    """How many decisions wait on a person, in one line; the agent's are not counted."""
+    """How many decisions wait on a person, in one line; the agent's are not counted. Of one
+    question, its answer or what it waits for."""
+    answered: dict[str, str] | None = None
+    """Of one question, the person's answer: its `choice`, its `road` (`page` or
+    `conversation`) and `answered_at`."""
+    workbench_open: bool | None = None
+    """Of one open question, whether the Workbench is open, where the person can answer it."""
 
 
 class RefusalCount(_Answer):

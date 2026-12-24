@@ -370,6 +370,15 @@ def test_data_issue_readback_refuses_one_missing_case_manifest_without_hiding_he
             refused_case.case_token,
             "feature_input.case_manifest_unavailable",
         )
+
+    # A list of pending choices says nothing waits only of a store it can read.
+    with WorkspaceApplicationSession.acquire(tmp_path / "unprepared") as session:
+        application = WorkspaceDataIssueApplication(session, lambda: NOW)
+        batch = session.task_control_registry.record_collection()
+        assert application.offered_choices(batch) == {}
+        duckdb.connect(str(application.market.path)).close()
+        with pytest.raises(ValueError, match=r"feature_input\.case_store_unavailable"):
+            application.offered_choices(batch)
         assert "manifest" in refusal["detail"].lower()
         assert refusal["next_requests"]["issues"] == {
             "operation": "DATA_ISSUES",

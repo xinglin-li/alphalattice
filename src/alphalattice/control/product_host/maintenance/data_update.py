@@ -855,6 +855,12 @@ class WorkspaceDataUpdateApplication:
         bounds = (plan.before.data_through, plan.before.adjusted_through, plan.before.panel_through)
         return tuple(cls._bound_covers(day, plan.request.target_market_session) for day in bounds)
 
+    def members(self, plan: WorkspaceDataUpdatePlan) -> frozenset[str]:
+        """The listings of the membership this plan was made on."""
+        market = MarketDataRepository(self.session.workspace)
+        manifest = market.load_universe_manifest_revision(plan.before.manifest_revision)
+        return frozenset(item.listing_id for item in manifest.listings)
+
     def _candidate_source_covers(self, plan: WorkspaceDataUpdatePlan) -> bool:
         """A Feature retry's captured parent can need data beyond the held child."""
         scope = plan.request.candidate_recheck
@@ -2473,6 +2479,13 @@ class WorkspaceDataUpdateApplication:
     ) -> StageExecutionResult:
         """Share maintenance; keep telemetry and rule decisions on their exact owning Task."""
         self._require_plan(plan)
+        rule_task = decision_task or (bound_to[0].task_id if bound_to else None)
+        # Read before the step holds the workspace: a scheduled day's owner answers behind a lock.
+        diagnose = (
+            self.data_rule(rule_task)
+            if self.data_rule and rule_task and stage == _STAGES[1]
+            else None
+        )
         scope = (
             nullcontext()
             if stage == _STAGES[0]
@@ -2486,12 +2499,6 @@ class WorkspaceDataUpdateApplication:
             else MarketDataRepository(self.session.workspace).writing()
         )
         with scope, update:
-            rule_task = decision_task or (bound_to[0].task_id if bound_to else None)
-            diagnose = (
-                self.data_rule(rule_task)
-                if self.data_rule and rule_task and stage == _STAGES[1]
-                else None
-            )
             return self._step(plan, stage, cancelled, bound_to, diagnose, rule_task)
 
     def _step(

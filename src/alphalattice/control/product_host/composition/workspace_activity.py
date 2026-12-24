@@ -537,12 +537,21 @@ class WorkspaceActivity:
     ) -> None:
         asked = asked_questions(span.operation, body.get("person_questions"))
         confirmation = span.confirmation
+        clicked = span.operation == "DECISION_ANSWER" and body.get("question_code")
+        carries = REQUEST_PROVENANCE.get()  # a click's own request to its setting's owner
         answered = outcome_of(dict(body)) == "OK" and (
             confirmation is not None
-            or (span.caller == "HUMAN" and span.operation == "NETWORK_ACCESS_SET")
+            or bool(clicked)
+            or (
+                span.caller == "HUMAN"
+                and span.operation == "NETWORK_ACCESS_SET"
+                and (carries is None or carries.answers is None)
+            )
         )
         if asked or answered:
             code = confirmation.question_code if confirmation else "network.workspace_access"
+            code = str(clicked) if clicked else code
+            road = {"road": "page" if confirmation is None else "conversation"} if not asked else {}
             definitions = asked or [person_question(code) if code else {}]
             refs = safe_references(
                 {
@@ -559,6 +568,7 @@ class WorkspaceActivity:
                     "catalog_hash": definition.get("catalog_hash"),
                     "state": "ASKED" if asked else "ANSWERED" if definition else "LEGACY_UNCODED",
                     "references": refs,
+                    **road,
                 }
                 for definition in definitions
             ]

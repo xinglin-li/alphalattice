@@ -1449,7 +1449,7 @@
       "consumers": [
         "cli:decision answer"
       ],
-      "description": "Records the person's choice for a pending plugin activation.",
+      "description": "Records the person's answer to a question an agent asked or to a pending plugin activation.",
       "implementations": [
         "alphalattice.control.product_host.composition.portfolio_research_operations:route_host"
       ],
@@ -3527,7 +3527,8 @@
           "allowed": [
             "change_reason",
             "goal_declaration",
-            "goal_id"
+            "goal_id",
+            "opening_asks"
           ],
           "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
           "required": [
@@ -3976,7 +3977,10 @@
       "schema": {
         "answer": "alphalattice.interface.local_application.answers.PendingDecisionsAnswer",
         "request": {
-          "allowed": [],
+          "allowed": [
+            "decision_id",
+            "wait_seconds"
+          ],
           "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
           "required": []
         }

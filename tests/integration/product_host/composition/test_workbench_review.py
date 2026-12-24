@@ -15,6 +15,7 @@ from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
     PortfolioEvidenceReviewError,
 )
 from tests._support.identity_fixtures import fixture_digest
+from tests._support.listed_company import CHINESE, ENGLISH, reviewer
 
 TEST_SOURCE = "src/alphalattice/control/product_host/composition/workbench_review.py"
 NOW = datetime(2026, 12, 22, tzinfo=UTC)
@@ -98,7 +99,7 @@ def _host(listed, opened, decided=None, floor=None):
         )
 
     schedule = SimpleNamespace(entry_open_at=NOW + timedelta(hours=1))
-    review = SimpleNamespace(
+    review = reviewer(
         review_publications=SimpleNamespace(read=read),
         _selector_for_dossier=lambda _dossier: _selector("mon"),
     )
@@ -140,11 +141,14 @@ def composed(monkeypatch):
         seen.append(closed)
 
     monkeypatch.setattr(workbench_review, "review_reading", reading)
-    monkeypatch.setattr(workbench_review, "company_names", lambda _workspace: {})
+    monkeypatch.setattr(workbench_review, "company_names", lambda _workspace: ENGLISH)
     verdict = {"word": "passed_limited", "slots": {}, "tone": "good"}
-    monkeypatch.setattr(
-        workbench_review, "review_page", lambda _review, _reading: {"verdict": verdict}
-    )
+    page = {
+        "verdict": verdict,
+        "holdings": [{"ticker": ticker, "name": name} for ticker, name in ENGLISH.items()],
+        "risks": [{"tickers": [*ENGLISH], "names": [*ENGLISH.values()]}],
+    }
+    monkeypatch.setattr(workbench_review, "review_page", lambda _review, _reading: page)
     monkeypatch.setattr(committee, "published_floor", lambda *_: None)
     return seen
 
@@ -237,6 +241,9 @@ def test_an_open_committee_is_named_and_not_read(composed, monkeypatch, decided)
     for language, words in (("zh", "通过"), ("en", "Passed"), ("zh", "通过")):
         answer = read_workbench_review(host, {"language": [language]})
         assert answer["verdict"]["words"].startswith(words)
+        names = [*(CHINESE if language == "zh" else ENGLISH).values()]
+        assert [row["name"] for row in answer["holdings"]] == names
+        assert [risk["names"] for risk in answer["risks"]] == [names]
     assert composed == [None if decided is None else (floor, decided)], "read once for all three"
     assert answer["committee"] == {
         "update_task_id": "mon",

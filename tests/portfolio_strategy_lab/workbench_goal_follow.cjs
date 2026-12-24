@@ -16,7 +16,7 @@ const phase=name=>fixture.checkpoints.find(v=>v.phase===name);
 const scope='goal:'+fixture.goal_id;
 const hash='a'.repeat(64);
 function element(){return {dataset:{},style:{setProperty(){}},classList:{add(){},remove(){},toggle(){},contains(){return false;}},innerHTML:'',childElementCount:1,open:false,hidden:false,querySelector:()=>null,querySelectorAll:()=>[],addEventListener(){},removeEventListener(){},contains:()=>false,setAttribute(){},focus(){},matches:()=>false,close(){this.open=false;},showModal(){this.open=true;}};}
-function context(initial,{address='#page=overview&follow='+scope,typing=false,dialogOpen=false,narrative=null,decisions=null}={}){
+function context(initial,{address='#page=overview&follow='+scope,typing=false,dialogOpen=false,narrative=null,decisions=null,standing=[],mode,day={status:'NO_BOOK',date:null}}={}){
   let checkpoint=clone(initial),overrideNarrative=narrative,overrideDecisions=decisions;
   const requests=[],moves=[],toasts=[],renders=[],gates=new Map(),storage=new Map(),main=element(),dialog=element(),live=element(),inspector=element();
   dialog.open=dialogOpen;
@@ -38,13 +38,14 @@ function context(initial,{address='#page=overview&follow='+scope,typing=false,di
     const at=clone(checkpoint),atNarrative=clone(overrideNarrative||at.narrative),atDecisions=clone(overrideDecisions??(at.phase==='review'?[]:at.decisions));
     let value;
     switch(url.pathname){
-      case '/api/session':value={session_token:'fixture-only',workspace_id:'qa-goal-follow',routes:library.hostRoutes(),research_context:{inputs:{inputs:[]},tasks:{tasks:at.tasks}}};break;
+      case '/api/session':value={session_token:'fixture-only',workspace_id:'qa-goal-follow',execution_mode:mode,routes:library.hostRoutes(),research_context:{inputs:{inputs:[]},tasks:{tasks:at.tasks}}};break;
       case '/api/research-history':value={entries:at.phase==='review'?[reviewEntry()]:[],next_cursor:null};break;
       case '/api/experiments':value={experiments:listing()};break;
       case '/api/goals':value=at.listing;break;
       case '/api/goals/narrative':value=atNarrative;break;
-      case '/api/decisions':value={decisions:atDecisions};break;
+      case '/api/decisions':value={decisions:atDecisions,standing};break;
       case '/api/tasks':value={tasks:at.tasks};break;
+      case '/api/workbench/today':value=day;break;
       case '/api/tasks/recovery':value=at.recoveries[q.get('task_id')];assert.ok(value,'producer supplied the exact Task recovery view');break;
       case '/api/status':
         if(q.has('wait_seconds'))return new Promise(()=>{}); // bounded host wait is held, never fabricated as a move
@@ -98,7 +99,7 @@ function context(initial,{address='#page=overview&follow='+scope,typing=false,di
     setNarrative:value=>{overrideNarrative=value;},setDecisions:value=>{overrideDecisions=value;},
     hold:route=>{let release;const held={promise:new Promise(r=>{release=r;}),entered:false,release:()=>release()};gates.set(route,held);return held;},
     connect:async()=>{await p.Data.connect();assert.equal(p.Data.workspaceStatus,'ready',p.Data.workspaceError);await settle();},
-    boot:()=>{c.window.ALPHA_ENTRY={page:'history'};for(const owner of [p.Window,p.Geometry,p.Events,p.LiveViews,p.LiveTasks,p.LiveWorkspace])owner.bind=()=>{};script('boot.js').runInContext(c);}};
+    boot:()=>{for(const owner of [p.Window,p.Geometry,p.Events,p.LiveViews,p.LiveTasks,p.LiveWorkspace])owner.bind=()=>{};script('boot.js').runInContext(c);}};
 }
 function q(ctx){return new URLSearchParams(ctx.c.location.hash.slice(1));}
 function followed(ctx){assert.equal(q(ctx).get('follow'),scope,'the exact Goal remains followed');assert.equal(ctx.p.LiveActivity.state().following,scope);}
@@ -181,30 +182,6 @@ async function check(name,fn){await fn();checks.push(name);}
     const legacyCtx=context(checkpoint,{narrative:none,decisions:[legacy]});await legacyCtx.connect();legacyCtx.feed('decision');
     await until(()=>legacyCtx.shown.by?.[1]===fixture.blocked,'an exact legacy decision with no waits_on is person-facing');
   });
-  await check('successive same-Goal input-version decisions retain their exact family and cutoffs',async()=>{
-    // Labelled owner-shaped transport decisions; the intervening Portfolio checkpoint is real.
-    const first={kind:'INPUT_VERSION',waits_on:'PERSON',goal_ids:[fixture.goal_id],research_input_id:'qa-follow-fixture',input_through:'2024-08-12',data_through:'2024-08-13'};
-    const ctx=context(phase('factor'),{decisions:[first]});let inputTransitions=0;
-    const push=ctx.c.history.pushState.bind(ctx.c.history);
-    ctx.c.history.pushState=(state,title,address)=>{
-      const before=q(ctx).get('page'),value=push(state,title,address);
-      if(before!=='inputs'&&q(ctx).get('page')==='inputs')inputTransitions++;
-      return value;
-    };
-    await ctx.connect();
-    await until(()=>ctx.p.app.page==='inputs','the first input-version decision opens its offered page');
-    // objectEntry preserves the old address in History without navigating to it again.
-    const inputOpens=()=>inputTransitions;
-    const firstOpens=inputOpens();assert.equal(firstOpens,1);
-    ctx.feed('factor');await settle();assert.equal(inputOpens(),firstOpens,'an unchanged input decision opens once');
-    ctx.setDecisions([]);ctx.checkpoint('portfolio');ctx.feed('portfolio');
-    await until(()=>ctx.p.app.page==='portfolio'&&ctx.p.app.book===fixture.portfolio,'clearing the first decision releases the actual Portfolio result');await settle();
-    const second={...first,input_through:first.data_through,data_through:'2024-08-14'};
-    ctx.setDecisions([second]);ctx.checkpoint('decision');ctx.feed('decision');
-    await until(()=>ctx.p.app.page==='inputs','a newer same-Goal input decision opens even without Task, plan, publication or case identifiers');
-    assert.equal(inputOpens(),firstOpens+1);followed(ctx);
-    ctx.feed('decision');await settle();assert.equal(inputOpens(),firstOpens+1,'repeating the accepted new cutoff does not reopen it');
-  });
   await check('a delayed exact person decision opens on the existing cadence without a new Goal or Task event',async()=>{
     const checkpoint=phase('decision'),none=clone(checkpoint.narrative);none.record.tasks=[];
     const person=checkpoint.decisions.find(v=>v.case_token===fixture.case_token);
@@ -221,6 +198,35 @@ async function check(name,fn){await fn();checks.push(name);}
     assert.equal(ctx.requests.filter(v=>v.startsWith('/api/goals/narrative')).length,reads,'no narrative event was needed');
     assert.ok(ctx.p.Data.decisions().some(v=>v.case_token===person.case_token&&v.goal_ids.includes(fixture.goal_id)));followed(ctx);
     const moves=ctx.moves.length;ctx.feed('decision');await settle();assert.equal(ctx.moves.length,moves,'an unchanged accepted decision opens once');
+  });
+  await check('prices past the newest research input stand beside the decisions: they open nothing, and nobody is asked',async()=>{
+    // the dates of one kept real use on each host: Claude Code on 2026-12-10, Codex on 2026-12-15
+    for(const [input_through,data_through] of [['2026-12-08','2026-12-09'],['2026-12-07','2026-12-15']]){
+      const standing=[{kind:'INPUT_VERSION',goal_ids:[fixture.goal_id],research_input_id:'factor-development',input_through,data_through}];
+      const ctx=context(phase('portfolio'),{decisions:[],standing});await ctx.connect();ctx.feed('portfolio');
+      await until(()=>ctx.p.app.page==='portfolio'&&ctx.p.app.book===fixture.portfolio,'the followed work goes on to its result');await settle();followed(ctx);
+      assert.equal(ctx.p.LiveViews.needs(),0);assert.ok(!ctx.moves.some(v=>String(v).includes('page=inputs')));
+    }
+  });
+  await check('a Daily is paused by the update its own schedule names, never by one a person started',async()=>{
+    // both run one operation and stop on one code: only the schedule's own record tells them apart
+    const ctx=context(phase('running'));await ctx.connect();const kind='portfolio_public_watermark_advancement',judged='data.truth_review_required';
+    const stopped=(task_id,more={})=>({task_id,task_kind:kind,lifecycle:'BLOCKED',latest_failure_code:judged,attention:{unresolved:true,resolution:'STOPPED'},...more});
+    const schedule=(task_id,status='ENABLED_SERVICE_LIFETIME')=>({value:{status,last_attempt_in_service:task_id?{strategy_package_id:'PACKAGE',outcome:{status:'ADMITTED',task_id}}:null},refused:''});
+    const held=(daily,...tasks)=>{ctx.p.Data.setTasks(tasks);return ctx.p.Data.dailyHeld(daily);};
+    assert.equal(held(schedule('own'),stopped('own'),stopped('by-hand')),true,'the schedule names the stopped update');
+    for(const [why,daily,...tasks] of [
+      ['a person started the stopped one',schedule('own'),{...stopped('own'),lifecycle:'SUCCEEDED',latest_failure_code:'',attention:{unresolved:false}},stopped('by-hand')],
+      ['the schedule has run nothing',schedule(''),stopped('by-hand')],['the schedule is off',schedule('own','DISABLED'),stopped('own')],
+      ['it stopped for another reason',schedule('own'),stopped('own',{latest_failure_code:'research_update.inputs_incomplete'})],
+      ['it is settled since',schedule('own'),stopped('own',{attention:{unresolved:false,resolution:'SUPERSEDED'}})],
+    ])assert.equal(held(daily,...tasks),false,why);
+    for(const [why,daily] of [['not read yet',{value:null,refused:''}],['refused',{value:null,refused:'store.lost'}],['refused after it had answered',{...schedule('own'),refused:'store.lost'}]])assert.equal(held(daily,stopped('own')),null,why);
+  });
+  await check('a finished reading of filings opens nothing: the review it is for opens once, as it is published',async()=>{
+    const read=clone(phase('factor').narrative);read.record.tasks=[{task_id:fixture.factor,kind:'alternative_evidence.document_intelligence',state:'SUCCEEDED'}];
+    const ctx=context(phase('factor'),{narrative:read,decisions:[]});await ctx.connect();ctx.feed('factor');await settle();
+    assert.equal(ctx.p.app.page,'overview');assert.equal(ctx.shown.opens,0);assert.equal(ctx.moves.length,0);followed(ctx);
   });
   await check('legacy un-attributed Tasks are not guessed from the activity feed',async()=>{
     const none=clone(phase('factor').narrative);none.record.tasks=[];
@@ -321,6 +327,63 @@ async function check(name,fn){await fn();checks.push(name);}
     await until(()=>ctx.shown.by?.[1]===fixture.factor,'new real Task events release the empty heartbeat and open their attributed Task');
     assert.equal(ctx.shown.mode,'task');assert.equal(ctx.p.LiveActivity.state().following,'latest');assert.equal(q(ctx).get('follow'),'latest');
     const opens=ctx.shown.opens;ctx.feed('running');await settle();assert.equal(ctx.shown.opens,opens,'the newly followed state opens once');
+  });
+  await check('a visit that names no page opens the entry last left, after what the workspace waits for',async()=>{
+    const empty=clone(phase('running'));empty.listing={goals:[]};empty.tasks=[];empty.decisions=[];empty.activity={...empty.activity,items:[],tasks:{}};
+    const visit=async(left,mode)=>{const ctx=context(empty,{address:'',mode});if(left)vm.runInContext(`savePreference('entry',${JSON.stringify(left)})`,ctx.c);
+      ctx.boot();const first=ctx.renders[0];await until(()=>ctx.p.Data.workspaceStatus==='ready','the visit connects');await settle();return [first,ctx.p.app.page,q(ctx).get('list')||''];};
+    assert.deepEqual(await visit(''),['overview','overview','']);assert.deepEqual(await visit('today'),['overview','overview','']);
+    assert.deepEqual(await visit('holdings'),['portfolio','portfolio','']);assert.deepEqual(await visit('changes'),['portfolio','portfolio','changes']);
+    assert.deepEqual(await visit('review'),['overview','overview',''],'Review waits on Today, which says why, while no day is read');
+    assert.deepEqual((await visit('changes','UPGRADE')).slice(1),['upgrade',''],'an upgrade that waits comes before the entry');
+  });
+  await check('Review asked for before the day is read opens that day\'s review, never another',async()=>{
+    const selector={position_basis:'CONDITIONAL_ESTIMATE',update_task_id:'task-of-the-day',update_publication_hash:'blake3:'+hash};
+    const opened=async day=>{const ctx=context(phase('running'),{address:'#page=overview&open=review',day});await ctx.connect();
+      const depth=ctx.moves.length;ctx.p.Data.today();assert.equal(ctx.p.app.page,'overview','the page that reads the day holds the place');await settle();
+      assert.equal(ctx.moves.length,depth,'the review takes the place of the wait, so Back passes it');return [ctx.p.app.page,q(ctx)];};
+    const said={status:'TODAY',date:'2026-12-14',selector},reviewed={at:'2026-12-14T12:00:00Z',publication:'blake3:'+'b'.repeat(64)};
+    for(const [day,page,names] of [
+      [{...said,reviewed},'evidence',{review_publication:reviewed.publication,review_selector:JSON.stringify(selector)}],
+      [{...said,reviewed,committee:{native_session_id:'desk',update_task_id:selector.update_task_id}},'team-committee',{team:'desk',committee:selector.update_task_id}],
+      [said,'evidence',{review_selector:JSON.stringify(selector),review_publication:null}],
+      [{status:'NO_BOOK',date:null},'overview',{open:'review'}],
+    ]){const [at,address]=await opened(day);assert.equal(at,page);for(const [key,value] of Object.entries(names))assert.equal(address.get(key),value,page+' '+key);}
+  });
+  const DAY={position_basis:'CONDITIONAL_ESTIMATE',update_task_id:'task-of-the-day',update_publication_hash:'blake3:'+hash},REVIEW='blake3:'+'c'.repeat(64);
+  await check('the report asked for before the day is read opens that day\'s report, reviewed or not',async()=>{
+    for(const reviewed of [null,{at:'2026-12-14T12:00:00Z',publication:REVIEW}]){
+      const ctx=context(phase('running'),{address:'#page=overview&open=report',day:{status:'TODAY',date:'2026-12-14',selector:DAY,reviewed}});await ctx.connect();ctx.p.Data.today();await settle();
+      assert.equal(ctx.p.app.page,'report');assert.deepEqual(JSON.parse(q(ctx).get('review_selector')),DAY);assert.equal(q(ctx).get('review_publication'),reviewed?REVIEW:null);}
+  });
+  // The Goal's own record once it completed: its references name the review over one update's positions.
+  const finished=()=>{const at=clone(phase('review'));at.narrative.goal.state='COMPLETE';
+    at.narrative.goal.references=[{reference_id:'positions',request:{operation:'RESEARCH_UPDATE_READBACK',task_id:DAY.update_task_id}},{reference_id:'review',request:{operation:'EVIDENCE_CRO_EXPORT',...DAY,review_publication_hash:REVIEW}}];return at;};
+  const reported=ctx=>{assert.equal(ctx.p.app.page,'report');assert.deepEqual(JSON.parse(q(ctx).get('review_selector')),DAY);assert.equal(q(ctx).get('review_publication'),REVIEW);assert.equal(ctx.p.LiveActivity.reportReady(),false);};
+  await check('a completed Goal opens its report on the page its link follows, once',async()=>{
+    const ctx=context(finished());await ctx.connect();await settle();reported(ctx);followed(ctx);
+    await ctx.p.dispatchAction('go','overview');await settle();const depth=ctx.moves.length;ctx.feed('review');await settle();
+    assert.equal(ctx.p.app.page,'overview');assert.equal(ctx.moves.length,depth,'a report once opened brings nobody back');
+  });
+  await check('a completed Goal tells a reader who went elsewhere that its report is ready, and moves nobody',async()=>{
+    for(const does of [ctx=>ctx.p.dispatchAction('go','history'),ctx=>ctx.p.LiveActivity.acted()]){
+      const ctx=context(phase('running'));await ctx.connect();await settle();ctx.p.LiveTasks.close();await does(ctx);await settle();const page=ctx.p.app.page,address=ctx.c.location.hash;
+      assert.equal(ctx.p.LiveActivity.reportReady(),false);ctx.stand(finished());ctx.feed('review');await settle();
+      assert.equal(ctx.p.app.page,page);assert.equal(ctx.c.location.hash,address);assert.equal(ctx.p.LiveActivity.reportReady(),true,'the top row says the report is ready');
+      await ctx.p.dispatchAction('day-report-ready','');await settle();reported(ctx);
+    }
+  });
+  await check('the latest follow opens the report of the Goal whose work moved the page, never of one that had finished',async()=>{
+    const old=context(finished(),{address:'#page=overview&follow=latest'});await old.connect();old.feed('review');await settle();stayed(old,'yesterday\'s report is Home\'s to offer');assert.equal(old.p.LiveActivity.reportReady(),false);
+    const ctx=latest('running');await ctx.connect();await until(()=>ctx.shown.by?.[1]===fixture.factor,'its running Task opens');ctx.p.LiveTasks.close();
+    ctx.stand(finished());ctx.feed('review');await until(()=>ctx.p.app.page==='report','then its report');reported(ctx);
+  });
+  await check('a day\'s row in History opens that day\'s report; the same record elsewhere keeps its page',async()=>{
+    const rows=[{entry_id:'update:'+DAY.update_publication_hash,kind:'CONTINUOUS_UPDATE',status:'SUCCEEDED',task_id:DAY.update_task_id,recorded_at:'2026-12-14T04:00:00Z',final_delivery:true,positions_session:'2026-12-14',book:DAY}];
+    const ctx=context(phase('factor'),{address:'#page=history'});await ctx.connect();
+    const known=ctx.p.Data.history;ctx.p.Data.history=()=>rows.map(raw=>({id:raw.entry_id,raw}));
+    await ctx.p.dispatchAction('history-open',rows[0].entry_id);await settle();ctx.p.Data.history=known;
+    assert.equal(ctx.p.app.page,'report');assert.deepEqual(JSON.parse(q(ctx).get('review_selector')),DAY);
   });
   async function transportTask(kind){
     const ctx=context(phase('factor'),{address:'#page=overview&follow='+scope+'&follow_paused=1'});await ctx.connect();

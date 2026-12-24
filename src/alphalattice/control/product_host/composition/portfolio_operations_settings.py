@@ -473,7 +473,7 @@ class PortfolioOperationsSettings(_PortfolioOperationsCore):
                         qid, question = pending
                         reading["pending_analyst_reads"] = (
                             evidence_review_bundles.analyst_reads_offer(
-                                {**question, "question_id": qid}
+                                {**question, "question_id": qid}, on_the_page=self.page_open()
                             )
                         )
                 return reading
@@ -490,7 +490,7 @@ class PortfolioOperationsSettings(_PortfolioOperationsCore):
                 relayed_by=f"{provenance.vendor}:{provenance.session}"
                 if relayed and provenance
                 else None,
-                issued=provenance.analyst_read_limit if relayed and provenance else None,
+                issued=provenance.analyst_read_limit if provenance else None,
             )
         if operation == "SESSION_USAGE_READ":
             # Optional reading: a missing reader or a failed read never refuses research.

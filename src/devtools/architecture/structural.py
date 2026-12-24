@@ -4096,11 +4096,11 @@ def content_store_absence_violations(sources: Mapping[str, str]) -> tuple[str, .
 
 def evaluation_imports(sources: Mapping[str, str], entry: str) -> list[tuple[str, int, str]]:
     """Evaluation imports past its forms, stdlib, YAML, Inspect AI (the release gates' runner,
-    adopted 2026-11-09), the Claude Agent SDK (the step fork's host, adopted 2026-12-18), the
+    adopted 2026-11-09), the
     kernel's files owner, the observation digest's pure aggregation seam, the product's process-tree
     owner (`spawn` from the domain contracts, which reaps a child's whole tree), the digest door's
-    change digest (`change_xxh3_128_hex`, the step fork's folder manifest), the open-file integrity
-    check (`whole_digest`), the replay receipt checksum and the `module:name` entry. Dynamic
+    change digest (`change_xxh3_128_hex`), the open-file integrity check (`whole_digest`), and
+    the `module:name` entry. Dynamic
     imports are also refused."""
     (module, _, name), failures = entry.partition(":"), []
     for path, text in sources.items():
@@ -4129,7 +4129,6 @@ def evaluation_imports(sources: Mapping[str, str], entry: str) -> list[tuple[str
                             in {
                                 "change_xxh3_128_hex",
                                 "identity_blake3",
-                                "integrity_sha256_replay_receipt",
                                 "tagged_blake3",
                                 "whole_digest",
                             }
@@ -4140,7 +4139,7 @@ def evaluation_imports(sources: Mapping[str, str], entry: str) -> list[tuple[str
                 if not allowed:
                     names = [node.module or ""]
             for imported in names:
-                libraries = {"yaml", "inspect_ai", "claude_agent_sdk"}
+                libraries = {"yaml", "inspect_ai"}
                 if not (
                     imported.split(".")[0] in sys.stdlib_module_names | libraries
                     or imported.startswith("devtools.evaluation.")

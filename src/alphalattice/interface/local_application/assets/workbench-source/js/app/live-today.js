@@ -29,6 +29,7 @@ const LiveToday = (() => {
     const [year, month, date] = [at.getUTCFullYear(), at.getUTCMonth() + 1, at.getUTCDate()];
     return I18N.zh ? [`${year} 年 `, `${month} 月 ${date} 日 ${weekday}`, ''] : [`${weekday}, `, `${at.toLocaleDateString('en-US', {month: 'short', timeZone: 'UTC'})} ${date}`, `, ${year}`];
   }
+  const dayOnly = (iso) => (iso ? dayWords(String(iso).slice(0, 10))[1].replace(/ 周\S+$/, '') : ''); // the day alone, without its weekday
   function dayPicker(v) {
     const shown = v?.date || Data.todayAsked();
     if (!shown) return '';
@@ -45,13 +46,45 @@ const LiveToday = (() => {
     const passed = (what) => v.late.find((one) => one.what === what);
     return !passed('open_passed') && passed('expired') ? {words: passed('expired').words, tone: 'warn'} : v.verdict;
   }
+  /* What the page on screen names of a day: a review's pages the update reviewed and that review, a committee's the update
+   * it met on, Today and the portfolio's group what their address says. Every other page names none. */
+  function dayNamed() {
+    const q = hashParams(), said = (key) => q.get(key) || '', day = {date: '', book: '', forward_update: ''};
+    if (app.page === 'team-committee') return {...day, forward_update: said('committee')};
+    if (app.page === 'overview' || DATA_PAGES.has(app.page)) return {date: said('date'), book: said('performance') === 'forward' ? said('book') : '', forward_update: said('forward_update')};
+    if (!LiveReview.pages.has(app.page)) return day;
+    const report = DayReport.subject();
+    let selector = null;
+    try { selector = JSON.parse(q.get('review_selector') || 'null') || (LiveVerdict.shows() ? LiveVerdict.shown() : null); } catch { return day; }
+    if (!selector) return day;
+    const hash = selector.update_publication_hash;
+    return {...day, date: hash && Data.history().find((x) => x.raw?.book?.update_publication_hash === hash && x.raw.positions_session)?.raw.positions_session || '', forward_update: selector.update_task_id || '', selector, publication: report?.publication || said('review_publication')};
+  }
+  /* Where a day's verdict is read: its committee, else its review. */
+  function reviewAt(v) {
+    if (v?.committee) return {page: 'team-committee', extra: {team: v.committee.native_session_id, committee: v.committee.update_task_id}};
+    return v ? {page: 'evidence', extra: {review_selector: JSON.stringify(v.selector), review_publication: v.reviewed?.publication || ''}} : {page: 'overview', extra: {open: 'review'}};
+  }
+  /* The day's report, reviewed or not: the page itself says what it still waits for. */
+  const reportAt = (v) => DayReport.at(v.selector, v.reviewed?.publication || '');
+  /* The review or the report asked for before a day was read waits on Today, and takes its place once the day has answered. */
+  function land(v) {
+    const way = {review: reviewAt, report: reportAt}[hashParams().get('open')];
+    if (!way || v?.status !== 'TODAY') return false;
+    const to = way(v);
+    navigate(to.page, to.extra, {replace: true});
+    return true;
+  }
   function verdict(v) {
     if (v?.status !== 'TODAY') return '';
     if (!v.verdict) return html`<span class="today-verdict is-open">${icon('clock')}<span>${unfinished(v.review)}</span></span>`;
-    const to = v.committee ? {page: 'team-committee', extra: {team: v.committee.native_session_id, committee: v.committee.update_task_id}}
-      : {page: 'evidence', extra: {review_selector: JSON.stringify(v.selector), review_publication: v.reviewed.publication}};
     const {words, tone} = verdictOf(v);
-    return at(to, html`${icon('approve')}<span>${words}</span>`, `text-btn today-verdict is-${tone}`);
+    return at(reviewAt(v), html`${icon('approve')}<span>${words}</span>`, `text-btn today-verdict is-${tone}`);
+  }
+  /* The day's whole report, one press from its first screen. */
+  function whole(v) {
+    if (v?.status !== 'TODAY') return '';
+    return at(reportAt(v), html`${icon('file')}<span class="today-wide">${say('whole')}</span>`, 'text-btn today-whole');
   }
   /* The day's other states and dates, and what the report tells its reader of the review, for the facts panel. */
   function facts(v) {
@@ -185,9 +218,10 @@ const LiveToday = (() => {
     if (v?.status === 'NO_BOOK') return v.date ? emptyState(say('no_book', {date: day(v.date)}), link(say('latest'), 'overview', 'button primary', {date: ''}), 'page-empty') : unprepared ? '' : waiting(goal);
     return loading ? html`<div class="today is-reading" aria-busy="true"><p class="today-notes" role="status">${say('reading')}</p>${skeleton('head')}${skeleton('rows', ROWS)}</div>` : '';
   }
-  function order(value) { S.order = value; S.way = -1; patchMain(); }
+  function order(value) { arrange(value); patchMain(); }
   /* What the lists stand in order of and which way: a head pressed again turns it round; names run from A. */
   const ordering = () => [S.order, S.way];
+  const arrange = (key) => { S.order = key; S.way = -1; };
   function sort(key) {
     S.way = S.order === key ? -S.way : ['company', 'sector'].includes(key) ? 1 : -1;
     S.order = key;
@@ -213,5 +247,5 @@ const LiveToday = (() => {
     Tip.show(next);
     return true;
   }
-  return {answer, days, dayWords, dayFace, dayPicker, verdict, facts, needs, holding, detail, order, ordering, sort, show, search, keys, positionsAt, say, points, shareCell, tallest, counts, move, company, found, searchField, refused};
+  return {answer, days, dayWords, dayOnly, dayFace, dayPicker, verdict, reviewAt, dayNamed, land, whole, facts, needs, holding, detail, order, ordering, arrange, sort, show, search, keys, positionsAt, say, points, shareCell, tallest, counts, move, company, found, searchField, refused};
 })();

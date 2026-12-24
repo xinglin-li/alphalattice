@@ -406,7 +406,7 @@ function toggleMenu(pop, trigger, {root = trigger?.parentElement, at = null, sta
     document.removeEventListener('click', away, true); document.removeEventListener('keydown', keys, true); document.removeEventListener('scroll', scrolled, true);
     leave(pop, () => lowerMenu(pop));
   };
-  const away = (e) => { if (!root.contains(e.target) || (!stay && e.target.closest('.menu [data-action]:not([data-stay])'))) close(); };
+  const away = (e) => { if (!root.contains(e.target) || (!stay && e.target.closest('.menu :is([data-action], a[href]):not([data-stay])'))) close(); };
   const keys = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); trigger.focus(); } };
   const scrolled = (e) => { if (e?.target instanceof Node && pop.contains(e.target)) return; close(); }; // the page's scroll moves the trigger away; the menu's own does not
   if (!pop.hidden && !pop.dataset.leaving && !at) return close();
@@ -1409,6 +1409,13 @@ const measureStrip = (figures, label, cls = '') => html`<div class="es-measures-
  * bar's two ends -- the one rendering of a count, for the data preparation's steps and the Evidence
  * preparation's stages (contract 10.10). */
 const workCount = (n, total, unit) => ({count: html`<span class="tp-number">${Number(n).toLocaleString('en-US')}</span><span class="tp-denom"> / ${Number(total).toLocaleString('en-US')} ${unit}</span>`, bar: [Number(n), Number(total)]});
+/* A page's quiet rows: a name, a line under it, what it comes to at the end. A row opens a page (`to`) or its
+ * own content in place (`body`), folded until asked. */
+function plainRow({name, line = '', end = '', to = null, id = '', open = false, body = ''}) {
+  const face = html`<span class="plain-name">${name}${line ? html`<small>${line}</small>` : ''}</span>${end === '' ? '' : html`<span class="plain-end">${end}</span>`}`;
+  return to ? link(html`${face}${icon('chevron')}`, to, 'plain-row') : html`<details class="reveal-details plain-fold"${id ? html` id="${id}"` : ''}${open ? ' open' : ''}><summary class="plain-row">${face}${icon('chevron')}</summary>${body}</details>`;
+}
+const plainRows = (title, rows) => html`<section class="plain-rows"${title ? html` aria-label="${title}"` : ''}>${title ? html`<h2>${title}</h2>` : ''}${rows}</section>`;
 /* ---- end of the Evidence library ---- */
 /* A record's properties: icon + label + value pairs in a two-column grid, the value a
  * link where the row names a route (`to`) or an action (`action`); `note` a second line under the
@@ -1581,14 +1588,6 @@ function followWaypoint(way) {
   place.scrollIntoView({block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
   if (place.tabIndex >= 0) place.focus({preventScroll: true});
 }
-/* The navigation's tree goes on past an edge: the rows fade there (`.side-tree[data-edge]`). */
-function markTreeEdges() {
-  const el = document.querySelector('#side .side-tree');
-  if (!el) return;
-  const mark = () => { const edge = [el.scrollTop > 1 ? 'above' : '', el.scrollTop + el.clientHeight < el.scrollHeight - 1 ? 'below' : ''].filter(Boolean).join(' '); if (edge) el.dataset.edge = edge; else delete el.dataset.edge; };
-  mark();
-  if (!el.dataset.edgeBound) { el.dataset.edgeBound = 'true'; el.addEventListener('scroll', mark, {passive: true}); }
-}
 function markScrollEdges(root = document) {
   fitTabs(root); // a strip too long for its column shows More first (the same moments: a paint, a patch, a resize)
   placeEmpty(root);
@@ -1606,7 +1605,7 @@ function markScrollEdges(root = document) {
   if (!markScrollEdges.resizing) {
     markScrollEdges.resizing = true;
     let settle = 0, frame = 0;
-    addEventListener('resize', () => { clearTimeout(settle); settle = setTimeout(() => { markScrollEdges(); markTreeEdges(); }, 150); }, {passive: true});
+    addEventListener('resize', () => { clearTimeout(settle); settle = setTimeout(() => { markScrollEdges(); }, 150); }, {passive: true});
     // a waypoint follows the reader's scroll, once a frame (any scroller: the capture sees them all)
     addEventListener('scroll', () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => markWaypoints()); }, {passive: true, capture: true});
   }
@@ -2530,12 +2529,13 @@ const Tip = (() => {
     const near = param('space-2');
     let top = r.bottom + gap; if (top + h > vh - near) top = r.top - gap - h;
     let left = Math.max(near, Math.min(vw - w - near, r.left + r.width / 2 - w / 2));
-    // a tip in the dock stands beside it, over the lane, level with its row: under a row it covered
-    // the next (the user, 2026-09-25); where the lane has no room it falls back under the row
+    // a tip in the rail stands beside it, over the lane, level with its row: under a row it covered
+    // the next (the user, 2026-09-25); the tabs of a narrow window have no lane beside them, so there
+    // it stands under its tab
     const side = target.closest('#side');
     if (side) {
-      const d = layoutRect(side), beside = document.documentElement.dataset.dock === 'right' ? d.left - gap - w : d.right + gap;
-      if (beside >= near && beside + w <= vw - near) { left = beside; top = Math.max(near, Math.min(vh - h - near, r.top + r.height / 2 - h / 2)); }
+      const beside = layoutRect(side).left - gap - w;
+      if (beside >= near) { left = beside; top = Math.max(near, Math.min(vh - h - near, r.top + r.height / 2 - h / 2)); }
     }
     tip.style.top = top + 'px'; tip.style.left = left + 'px';
   }

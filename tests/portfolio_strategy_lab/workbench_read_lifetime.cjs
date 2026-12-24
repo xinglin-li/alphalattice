@@ -38,6 +38,7 @@ function fixture(owners = {}, initial = '#page=history', search = '') {
     Window: {render() {}, inspectorMode: () => '', closeInspector() {}},
     Inspect: {resetWindow() {}, selectObservation() {}, reopenFromAddress() {}},
     LiveReview: {pages: new Set(), routeContext: () => ({})},
+    LiveToday: {land: () => false},
     LiveStudy: {pages: new Set(), routeContext: () => ({}), open: async (...args) => { opens.push(args); }},
     LiveResearch: {ready() {}, routeContext: () => ({})},
     LiveViews: {studyFacts: () => ({}), inputState: () => ({})},

@@ -34,6 +34,7 @@ from alphalattice.control.data_platform.data_decision_rule import ADJUSTED_PRECI
 from alphalattice.control.product_host.composition import (
     committee,
     committee_materials,
+    company_name_display,
     review_operations,
 )
 from alphalattice.control.product_host.composition import goals as composition
@@ -64,6 +65,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
 )
 from alphalattice.control.product_host.composition.workspace_activity import WorkspaceActivity
 from alphalattice.control.product_host.publication.goals import (
+    SCHEDULE,
     GoalStore,
     session_work_declaration,
 )
@@ -87,14 +89,24 @@ from alphalattice.interface.local_application.cli_contract import (
     worded,
     worded_refusal,
 )
-from alphalattice.interface.local_application.client import compact_display
+from alphalattice.interface.local_application.client import (
+    compact_display,
+    report_page,
+    saved_answer_json,
+)
 from alphalattice.interface.local_application.portfolio_research import CommitteeMessage
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest as Request,
 )
-from alphalattice.interface.local_application.report_lines import is_line_ask
+from alphalattice.interface.local_application.report_lines import is_fields_ask, is_line_ask
 from alphalattice.interface.local_application.request_offers import join
 from alphalattice.interface.local_application.review_page import AGAINST
+from alphalattice.interface.local_application.web import (
+    SESSION_COOKIE,
+    SESSION_HEADER,
+    AdmittedRequest,
+    LocalWebApplication,
+)
 from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
     ADVANCEMENT_TASK_KIND,
 )
@@ -103,7 +115,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.decision_updates
     portfolio_update_positions,
 )
 from alphalattice.investment.risk_research.surfaces.returns import RiskReturnSurfaceError
-from alphalattice.kernel.identity import blake3_filename
+from alphalattice.kernel.identity import blake3_digest, blake3_filename
 from alphalattice.oversight.chief_risk_officer.decision.portfolio_review import (
     IssuerConclusion,
     PortfolioReviewDossierIssuer,
@@ -115,11 +127,15 @@ from alphalattice.protocols.actor_execution.answers import (
     answer_slot,
     answer_view,
 )
-from alphalattice.protocols.actor_execution.bundles import BUNDLE_INDEX, compose_bundle
+from alphalattice.protocols.actor_execution.bundles import (
+    BUNDLE_INDEX,
+    compose_bundle,
+)
 from alphalattice.protocols.research_authoring.contracts import AuthoringError
 from devtools.evaluation.committee import _expected_suggestions, fact_findings, thread_findings
 from tests._support.committee_fixtures import committee_readback
 from tests._support.identity_fixtures import fixture_digest
+from tests._support.listed_company import BY_LISTING, CHINESE, ENGLISH, ROWS, reviewer
 from tests._support.person_report import disputes_shown, label
 from tests._support.workspace_reporting import assert_tryout_page, report_workspace
 from tests.portfolio_strategy_lab.local_web_support import _manifest, _resolved, _Resolver
@@ -488,7 +504,7 @@ def _trial_floor_inputs() -> tuple[dict[str, Any], dict[str, Any]]:
 
 
 def _floor(
-    tmp_path: Path, readback: dict[str, Any], *, one_pass: bool = False
+    tmp_path: Path, readback: dict[str, Any], *, host: str = "claude-code", one_pass: bool = False
 ) -> tuple[GoalStore, list[datetime]]:
     """A floor opened in a research goal's ledger, the clock the test moves."""
     now = [NOW]
@@ -522,7 +538,7 @@ def _floor(
             app.store,
             UUID(int=7),
             *material,
-            session=("claude-code", "s-1"),
+            session=(host, "s-1"),
             now=NOW,
             one_pass=one_pass,
         )
@@ -876,6 +892,128 @@ def _stances(store: GoalStore, now: list[datetime]) -> None:
         _say(store, now, role, "STANCE")
 
 
+@pytest.mark.proves("product_host.a_refused_floor_message_offers_its_repair")
+@pytest.mark.parametrize(
+    ("vendor", "language"),
+    [
+        pytest.param("codex", "en", id="codex-en"),
+        pytest.param("codex", "zh", id="codex-zh"),
+        pytest.param("claude-code", "en", id="claude-en"),
+        pytest.param("claude-code", "zh", id="claude-zh"),
+    ],
+)
+def test_a_refused_floor_message_carries_its_repair(tmp_path, readback, vendor, language):
+    """Replay the journey's six refusal shapes with the floor and credentials of a test book."""
+    from alphalattice.interface.local_application.answers import answer_problem
+
+    store, now = _floor(tmp_path, readback, host=vendor)
+    floor = committee.floor_of(store, TASK)
+    assert floor is not None
+
+    def request(role, kind, text, **fields):
+        return {
+            "operation": "COMMITTEE_SUBMIT",
+            "update_task_id": TASK,
+            "committee_role": role,
+            "committee_key": floor.key(role),
+            "committee_message": {"kind": kind, "text": text, **fields},
+        }
+
+    def send(document):
+        role = document["committee_role"]
+        provenance = RequestProvenance(
+            vendor=vendor, session="s-1" if role == "PM" else f"child-{role.lower()}"
+        )
+        return committee.operate(
+            store,
+            Request(**document),
+            now[0],
+            provenance=provenance,
+            dated=lambda: None,
+            file_floor=lambda: None,
+        )
+
+    def refused(document, rule):
+        with patch.object(committee, "floor_of", wraps=committee.floor_of) as read:
+            answer = send(document)
+        assert answer["failure_code"] == f"committee.message_refused:{rule}", answer
+        read.assert_called_once_with(store, TASK)
+        assert answer_problem("COMMITTEE_SUBMIT", answer) is None
+        token = cli_contract.ANSWER_LANGUAGE.set(language)
+        try:
+            detail = worded(answer["detail"])
+        finally:
+            cli_contract.ANSWER_LANGUAGE.reset(token)
+        assert detail is not None
+        assert any("一" <= c <= "鿿" for c in detail.split(":")[0]) == (language == "zh")
+        return answer, detail
+
+    role = next(
+        role
+        for role in committee.ROLES
+        if any(
+            fact["question"] in committee.QUESTIONS.get(role, {}) for fact in floor.opened["facts"]
+        )
+    )
+    aliases = [
+        fact["alias"]
+        for fact in floor.opened["facts"]
+        if fact["question"] in committee.QUESTIONS.get(role, {})
+    ]
+    stance = request(role, "STANCE", "A reservation.", positions={"H1": "RESERVE"})
+    answer, detail = refused(stance, "FACTS")
+    assert answer["fact_aliases"] == aliases and "committee_message.text" in detail
+    stance["committee_message"]["text"] += f" {aliases[0]}"
+    assert send(stance)["status"] == "COMMITTEE_MESSAGE_ACCEPTED"
+    for other in committee.ROLES:
+        if other != role:
+            _say(store, now, other, "STANCE")
+
+    challenge = request("CRO", "CHALLENGE", "Look again at H1.", reply_to="M1", targets=["H1"])
+    answer, detail = refused(challenge, "SHAPE")
+    assert "next_templates" in detail
+    repair = answer["next_templates"]["corrected"]
+    assert repair["committee_message"] == challenge["committee_message"] | {
+        "reply_to": None,
+        "outcome": None,
+        "positions": {},
+    }
+    challenge_id = send(repair)["message_id"]
+
+    ruling = request(
+        "PM",
+        "RULING",
+        "预期降至6.2%。头寸降至4%。",
+        reply_to=challenge_id,
+        outcome="ADOPT",
+    )
+    answer, detail = refused(ruling, "NUMBER")
+    assert "6.2%, 4%" in detail and "预期降至" not in detail
+    assert "next_templates" not in answer
+
+    ruling["committee_message"].update(reply_to="M1", text="Keep the position at H1.")
+    answer, _ = refused(ruling, "REPLY_TO")
+    repair = answer["next_templates"]["corrected"]
+    assert repair["committee_message"]["reply_to"] == challenge_id
+    assert repair["committee_message"]["text"] == ruling["committee_message"]["text"]
+    assert send(repair)["status"] == "COMMITTEE_MESSAGE_ACCEPTED"
+
+    for rule, fields in (("SHAPE", {}), ("REPLY_TO", {"reply_to": challenge_id})):
+        answer, detail = refused(request("PM", "PERSON_ANSWER", "Proceed.", **fields), rule)
+        assert "next_templates" not in answer and "next_requests" not in answer
+        assert ("未提供更正" if language == "zh" else "no correction is offered") in detail
+
+    # What stays the author's is named: the challenge, the outcome, then the rule its text breaks.
+    unruled = [_say(store, now, role, "CHALLENGE", targets=["H1"]) for role in ("CRO", "RISK")]
+    answer, detail = refused(request("PM", "RULING", "Keep H1."), "SHAPE")
+    assert "next_templates" not in answer
+    assert f"reply_to: {', '.join(unruled)} / outcome: ADOPT, FOR_THE_PERSON, REJECT" in detail
+    _say(store, now, "PM", "RULING", reply_to=unruled[0], outcome="ADOPT")
+    typed = request("PM", "RULING", "头寸降至4%。", reply_to="M1", outcome="ADOPT")
+    answer, detail = refused(typed, "REPLY_TO")
+    assert "next_templates" not in answer and "NUMBER" in detail
+
+
 @pytest.mark.proves("product_host.a_short_line_stays_with_its_first_admitted_stance")
 def test_the_stances_stay_blind_until_all_four_are_in(
     tmp_path: Path, readback: dict[str, Any]
@@ -952,8 +1090,18 @@ def test_every_author_is_told_the_persons_language_at_its_head(
             assert told == ([] if head is None else lines[3:4]), "one line, under the reading rule"
             heads += told
             asks += [line for line in part.current if is_line_ask(line)]
-            before = compose_bundle(("# Bundle", *part.previous), ()).text(BUNDLE_INDEX)
+            fields = [line for line in part.current if is_fields_ask(line)]
+            assert len(fields) == (subject is None and example != "New export limits")
+            unasked, before = (
+                compose_bundle(("# Bundle", *lines), ()).text(BUNDLE_INDEX)
+                for lines in part.previous
+            )
+            assert [line for line in unasked.splitlines() if line in told] == told
+            assert "The person reads these" not in unasked + before
             assert "Write every line" not in before, "an earlier bundle is read as it was written"
+            taken = compose_bundle(("# Bundle", part), ()).previous_indexes
+            for was in {unasked, before} - {"\n".join(lines) + "\n"}:
+                assert blake3_digest(was.encode("utf-8")) in {digest for digest, _ in taken}
     finally:
         REQUEST_PROVENANCE.reset(token)
     opened = committee.operate(
@@ -1142,11 +1290,10 @@ def test_the_floor_answers_a_member_only_with_its_own_key(
 
 
 def test_a_review_member_answers_its_own_bundle_on_its_thread(
-    tmp_path: Path, readback: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, readback: dict[str, Any]
 ) -> None:
     """Keyed review corrections and acceptance preserve the author and keyless receipt reread."""
     store, now = _floor(tmp_path, readback)
-    _assert_readme_routes(tmp_path, readback, monkeypatch, store, now[0])
     directory = str(tmp_path / "analyst-u01")
     lead = RequestProvenance(vendor="codex", session="s-1", goal_id=str(UUID(int=7)))
     token = REQUEST_PROVENANCE.set(lead)
@@ -1162,8 +1309,8 @@ def test_a_review_member_answers_its_own_bundle_on_its_thread(
             "CRO", None, store, now[0], directory, workspace=tmp_path, held=True
         )
         assert [line for line in cro.current if is_line_ask(line)]
-        assert len(cro.previous) == len(cro.current) - 1  # a held bundle was never asked
-        assert not any(is_line_ask(line) for line in (*cro.previous, *route))
+        assert len(cro.previous[-1]) == len(cro.current) - 1  # a held bundle was never asked
+        assert not any(is_line_ask(line) for line in (*cro.previous[-1], *route))
         reference = committee.bundle_slot(directory)
         ready = {"status": "AGENT_BUNDLE_READY", "agent_role": "ANALYST", "task_id": "T-1"}
         committee.issued(store, {**ready, "bundle_reference": reference}, now[0], file)
@@ -1243,17 +1390,33 @@ def test_a_review_member_answers_its_own_bundle_on_its_thread(
     assert rows[-1]["subject"]["answer_reference"] == "a" * 64 and len(filed) == 3
 
 
-def _assert_readme_routes(
+@pytest.mark.proves("product_host.a_bundles_copied_line_runs_from_a_fresh_shell")
+@pytest.mark.parametrize(
+    ("mode", "role", "on_floor", "on_goal"),
+    [
+        ("uvx", "CRO", True, True),
+        ("uvx", "ANALYST", False, True),
+        ("source", "CRO", False, False),
+        ("pinned", "CRO", True, True),
+        ("source", "CRO", True, True),
+    ],
+    ids=["uvx-floor", "uvx-review", "source-no-goal", "pinned-floor", "source-floor"],
+)
+def test_the_line_a_bundle_gives_runs_from_a_fresh_shell(
     tmp_path: Path,
     readback: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
-    store: GoalStore,
-    now: datetime,
+    mode: str,
+    role: str,
+    on_floor: bool,
+    on_goal: bool,
 ) -> None:
     """The copied line names the Host, its workspace and the applicable goal on its own."""
     from alphalattice.interface.local_application import client, native_setup, request_offers
     from alphalattice.interface.local_application.cli_contract import entry
 
+    store, clock = _floor(tmp_path, readback)
+    now = clock[0]
     quoting = "powershell" if os.name == "nt" else "posix"
     monkeypatch.setattr(request_offers, "environment", lambda: {"ALPHALATTICE_SHELL": quoting})
     launch_root = tmp_path / "release files"
@@ -1415,154 +1578,144 @@ def _assert_readme_routes(
     )
     goal = str(UUID(int=7))
     analyst_directory = workspace / "uvx ANALYST review bundle"
-    cases = (
-        ("uvx", "CRO", UUID(TASK), goal, "COMMITTEE_SUBMIT"),
-        ("uvx", "ANALYST", None, goal, "AGENT_ANSWER_SUBMIT"),
-        ("source", "CRO", None, None, "AGENT_ANSWER_SUBMIT"),
-        ("pinned", "CRO", UUID(TASK), goal, "COMMITTEE_SUBMIT"),
-        ("source", "CRO", UUID(TASK), goal, "COMMITTEE_SUBMIT"),
-    )
+    task_id, goal_id = UUID(TASK) if on_floor else None, goal if on_goal else None
+    operation = "COMMITTEE_SUBMIT" if on_floor else "AGENT_ANSWER_SUBMIT"
     with data_history.own_root(data_root), host:
-        for mode, role, task_id, goal_id, operation in cases:
-            installed = (str(tool),) if mode == "pinned" else ("alphalattice",)
-            launch = (tool.as_posix(),)
-            monkeypatch.setattr(
-                project_layout,
-                "own_launch",
-                lambda captured=mode: uvx if captured == "uvx" else None,
-            )
-            monkeypatch.setattr(project_layout, "tool_command", lambda: (str(stale),))
-            directory = workspace / f"{mode} {role} {'floor' if task_id else 'review'} bundle"
-            request = Request(
-                operation="AGENT_BUNDLE_PREPARE",
-                agent_role=role,
-                bundle_directory=str(directory),
-                task_id=task_id,
-            )
-            prepare = partial(
-                review_operations.execute,
-                preparation,
-                request,
-                caller="EXTERNAL_AUTOMATION",
-                read_files=None,
-                agent_run=None,
-                accepted_bundle=None,
-            )
-            output = directory / "README.md"
-            scope = REQUEST_PROVENANCE.set(RequestProvenance(goal_id=goal_id))
+        installed = (str(tool),) if mode == "pinned" else ("alphalattice",)
+        launch = (tool.as_posix(),)
+        monkeypatch.setattr(
+            project_layout,
+            "own_launch",
+            lambda captured=mode: uvx if captured == "uvx" else None,
+        )
+        monkeypatch.setattr(project_layout, "tool_command", lambda: (str(stale),))
+        directory = workspace / f"{mode} {role} {'floor' if task_id else 'review'} bundle"
+        request = Request(
+            operation="AGENT_BUNDLE_PREPARE",
+            agent_role=role,
+            bundle_directory=str(directory),
+            task_id=task_id,
+        )
+        prepare = partial(
+            review_operations.execute,
+            preparation,
+            request,
+            caller="EXTERNAL_AUTOMATION",
+            read_files=None,
+            agent_run=None,
+            accepted_bundle=None,
+        )
+        output = directory / "README.md"
+        scope = REQUEST_PROVENANCE.set(RequestProvenance(goal_id=goal_id))
+        try:
+            if mode == "uvx":
+                legacy_layout = True
+                with monkeypatch.context() as legacy:
+                    legacy.setattr(committee, "bundle_command", legacy_command)
+                    previous = prepare()
+                legacy_layout = False
+                client._write_bundle(directory, previous, workspace, prefix=entry(workspace))
+                held = output.read_bytes()
+            current = prepare()
             try:
-                if mode == "uvx":
-                    legacy_layout = True
-                    with monkeypatch.context() as legacy:
-                        legacy.setattr(committee, "bundle_command", legacy_command)
-                        previous = prepare()
-                    legacy_layout = False
-                    client._write_bundle(directory, previous, workspace, prefix=entry(workspace))
-                    held = output.read_bytes()
-                current = prepare()
-                try:
-                    client._write_bundle(directory, current, workspace, prefix=entry(workspace))
-                except client.LocalResearchClientError as error:
-                    if str(error) == "local_client.bundle_directory_exists":
-                        raise AssertionError("The held README must be reused") from error
-                    raise
-                if mode == "uvx":
-                    assert current["bundle_reference"] == previous["bundle_reference"]
-                    assert output.read_bytes() == held
-                    assert current["files"][0]["text"].encode("utf-8") != held
-            finally:
-                REQUEST_PROVENANCE.reset(scope)
-            (directory / "answer.json").write_text('{"findings":[]}', encoding="utf-8")
-            (directory / "message.yaml").write_text("kind: STANCE\ntext: Read.\n", encoding="utf-8")
-            readme = current["files"][0]["text"]
-            offered = re.search(r"`([^`]+ (?:bundle|committee) submit [^`]+)`", readme)
-            assert offered is not None, role
-            line = offered[1]
-            assert "--data-root" not in line
-            if task_id:
-                assert current["agent_type"] == "alphalattice_committee_cro"
-            else:
-                assert "agent_type" not in current
-            agent_type = current.get("agent_type", committee.REVIEWERS[role])
-            card = role_cards / f"{agent_type}.md"
-            relative = card.relative_to(project).as_posix()
-            profile = native_setup.claude_profile()
-            render = native_setup._installed_command_renderer(installed, profile)
-            roles = {relative: render(card.read_bytes(), relative)}
-            bundle_launch = native_setup.bundle_tool_command()
-            permissions = native_setup._project_role_tools(
-                installed, (bundle_launch,), roles, profile.markdown_setup
-            )[bundle_launch][relative]
-            frontmatter = permissions.decode("utf-8").split("---\n", 2)[1]
-            tools = yaml.safe_load(frontmatter)["tools"]
-            allowed = re.findall(r"Bash\(([^()]+):\*\)", tools)
-            action = ("committee", "submit") if task_id else ("bundle", "submit")
-            key = re.search(r"--key ([0-9a-f]{32})", line)
-            expected = (operation, goal_id, key[1] if key else None)
-            assert shlex.split(line)[: len(launch) + 2] == [*launch, *action], (mode, role)
-            commands = [[bash, "-c", line]]
-            if os.name == "nt" and mode in {"uvx", "pinned"}:
-                script = base64.b64encode((line + "\nexit $LASTEXITCODE").encode("utf-16-le"))
-                commands.append(
-                    [
-                        "powershell.exe",
-                        "-NoProfile",
-                        "-NonInteractive",
-                        "-EncodedCommand",
-                        script.decode("ascii"),
-                    ]
-                )
-            checked = []
-            for command in commands:
-                result = spawn.run(
-                    command,
-                    cwd=elsewhere,
-                    env=environment,
-                    capture_output=True,
-                    encoding="utf-8",
-                    errors="replace",
-                    timeout=45,
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                )
-                checked.append((result.returncode, result.stderr))
-                if directory == analyst_directory:
-                    receipt = json.loads(result.stdout)["data"]["receipt"]
-                    reference = current["bundle_reference"]
-                    assert (
-                        receipt["agent_role"],
-                        receipt["verdict"],
-                        receipt["answer_reference"],
-                    ) == ("ANALYST", "ACCEPTED", answer_slot(reference, 1))
-            assert all(code == 0 for code, _ in checked), (mode, role, checked)
-            if directory == analyst_directory:
-                thread = committee.thread_of(store, committee.thread_id(reference))
-                assert thread is not None
-                accepted = [
-                    message for message in thread.messages if message["kind"] == "ACCEPTANCE"
+                client._write_bundle(directory, current, workspace, prefix=entry(workspace))
+            except client.LocalResearchClientError as error:
+                if str(error) == "local_client.bundle_directory_exists":
+                    raise AssertionError("The held README must be reused") from error
+                raise
+            if mode == "uvx":
+                assert current["bundle_reference"] == previous["bundle_reference"]
+                assert output.read_bytes() == held
+                assert current["files"][0]["text"].encode("utf-8") != held
+        finally:
+            REQUEST_PROVENANCE.reset(scope)
+        (directory / "answer.json").write_text('{"findings":[]}', encoding="utf-8")
+        (directory / "message.yaml").write_text("kind: STANCE\ntext: Read.\n", encoding="utf-8")
+        readme = current["files"][0]["text"]
+        offered = re.search(r"`([^`]+ (?:bundle|committee) submit [^`]+)`", readme)
+        assert offered is not None, role
+        line = offered[1]
+        assert "--data-root" not in line
+        if task_id:
+            assert current["agent_type"] == "alphalattice_committee_cro"
+        else:
+            assert "agent_type" not in current
+        agent_type = current.get("agent_type", committee.REVIEWERS[role])
+        card = role_cards / f"{agent_type}.md"
+        relative = card.relative_to(project).as_posix()
+        profile = native_setup.claude_profile()
+        render = native_setup._installed_command_renderer(installed, profile)
+        roles = {relative: render(card.read_bytes(), relative)}
+        bundle_launch = native_setup.bundle_tool_command()
+        permissions = native_setup._project_role_tools(
+            installed, (bundle_launch,), roles, profile.markdown_setup
+        )[bundle_launch][relative]
+        frontmatter = permissions.decode("utf-8").split("---\n", 2)[1]
+        tools = yaml.safe_load(frontmatter)["tools"]
+        allowed = re.findall(r"Bash\(([^()]+):\*\)", tools)
+        action = ("committee", "submit") if task_id else ("bundle", "submit")
+        key = re.search(r"--key ([0-9a-f]{32})", line)
+        expected = (operation, goal_id, key[1] if key else None)
+        assert shlex.split(line)[: len(launch) + 2] == [*launch, *action], (mode, role)
+        commands = [[bash, "-c", line]]
+        if os.name == "nt" and mode in {"uvx", "pinned"}:
+            script = base64.b64encode((line + "\nexit $LASTEXITCODE").encode("utf-16-le"))
+            commands.append(
+                [
+                    "powershell.exe",
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-EncodedCommand",
+                    script.decode("ascii"),
                 ]
-                assert [message["answer_reference"] for message in accepted] == [
-                    receipt["answer_reference"]
-                ]
-                print(f"Keyed Analyst receipt ACCEPTED {receipt['answer_reference']}")
-            assert received[-len(commands) :] == [expected] * len(commands)
-            assert (key is not None) == (goal_id is not None)
-            projected = {
-                tuple(shlex.split(value))
-                for value in allowed
-                if value.endswith((" bundle submit", " committee submit", " committee wait"))
-            }
-            actions = (
-                [("committee", "submit"), ("committee", "wait")]
-                if task_id
-                else [("bundle", "submit")]
             )
-            assert projected == {(*launch, *verb) for verb in actions}
-            assert (join([*installed, "session", "unbind"], "posix") in allowed) == (not task_id)
-            if task_id:
-                wait = re.search(r"`([^`]+ committee wait [^`]+)`", readme)
-                assert wait is not None
-                assert shlex.split(wait[1])[: len(launch) + 2] == [*launch, "committee", "wait"]
-    assert len(received) == len(cases) + (3 if os.name == "nt" else 0)
+        checked = []
+        for command in commands:
+            result = spawn.run(
+                command,
+                cwd=elsewhere,
+                env=environment,
+                capture_output=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=45,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            checked.append((result.returncode, result.stderr))
+            if directory == analyst_directory:
+                receipt = json.loads(result.stdout)["data"]["receipt"]
+                reference = current["bundle_reference"]
+                assert (
+                    receipt["agent_role"],
+                    receipt["verdict"],
+                    receipt["answer_reference"],
+                ) == ("ANALYST", "ACCEPTED", answer_slot(reference, 1))
+        assert all(code == 0 for code, _ in checked), (mode, role, checked)
+        if directory == analyst_directory:
+            thread = committee.thread_of(store, committee.thread_id(reference))
+            assert thread is not None
+            accepted = [message for message in thread.messages if message["kind"] == "ACCEPTANCE"]
+            assert [message["answer_reference"] for message in accepted] == [
+                receipt["answer_reference"]
+            ]
+            print(f"Keyed Analyst receipt ACCEPTED {receipt['answer_reference']}")
+        assert received[-len(commands) :] == [expected] * len(commands)
+        assert (key is not None) == (goal_id is not None)
+        projected = {
+            tuple(shlex.split(value))
+            for value in allowed
+            if value.endswith((" bundle submit", " committee submit", " committee wait"))
+        }
+        actions = (
+            [("committee", "submit"), ("committee", "wait")] if task_id else [("bundle", "submit")]
+        )
+        assert projected == {(*launch, *verb) for verb in actions}
+        assert (join([*installed, "session", "unbind"], "posix") in allowed) == (not task_id)
+        if task_id:
+            wait = re.search(r"`([^`]+ committee wait [^`]+)`", readme)
+            assert wait is not None
+            assert shlex.split(wait[1])[: len(launch) + 2] == [*launch, "committee", "wait"]
+    assert len(received) == len(commands)
 
 
 ACCEPTED_BODY = {"status": "ACCEPTED", "answer_reference": "a" * 64, "task_id": "T-2"}
@@ -2416,6 +2569,7 @@ def _assert_update_road_answer(
     app._file_floor = lambda *_: None
     app._read_review_update = lambda *_, **__: dict(readback)
     app._delivery_parts = partial(host._delivery_parts, app)
+    app._update_export = partial(host._update_export, app)
     app._positions = lambda body, **_: body
     app.data_issues = SimpleNamespace(rule_decisions=lambda **_: {})
     exported = {"status": "EXPORTED"}
@@ -3329,6 +3483,98 @@ def test_the_risk_member_reads_the_dates_predicted_risk(tmp_path: Path, readback
     assert any(p["kind"] == "RISK_GAP" and absent["reason"] in p["text"] for p in gap)
 
 
+@pytest.mark.proves("product_host.a_chinese_viewer_reads_company_names_beside_the_record")
+def test_a_chinese_viewer_reads_company_names_beside_the_same_records(
+    tmp_path: Path, readback: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The viewer's language names companies beside a delivery or a book, never in its record."""
+    positions = portfolio_update_positions(
+        PortfolioUpdatePublication.model_validate(readback["publication"])
+    )
+    share = {"basis": "estimate", "weight": "50%", "change": "1"}
+    parts = {
+        "request": Request(
+            operation="EXPERIMENT_DELIVERY_EXPORT",
+            update_task_id=UUID(TASK),
+            update_publication_hash=readback["review_selector"]["update_publication_hash"],
+            position_basis="CONDITIONAL_ESTIMATE",
+        ),
+        "readback": {
+            **readback,
+            "html": readback["html"].replace("<body>", "<title>Positions</title><body>", 1),
+            "schedule": positions.schedule.model_dump(mode="json"),
+            "position_rows": [row | share for row in ROWS],
+            "date_risk": {"state": "NOT_EVALUATED", "reason": "risk.not_recorded"},
+        },
+        "committee": None,
+        "companies": ENGLISH,
+        "workspace": report_workspace(tmp_path),
+    }
+    recorded = export_update_delivery(**parts, review=None)
+    monkeypatch.setattr(company_name_display, "company_names", lambda _workspace: ENGLISH)
+    held = [{"listing_id": row["listing_id"], "ticker": row["name"], "name": None} for row in ROWS]
+    host = "127.0.0.1:9000"
+    web = LocalWebApplication(allowed_hosts=frozenset({host}))
+
+    @web.route("POST", "/api/research/delivery", mutates=True)
+    def _delivery(_query: Any, _payload: Any) -> object:
+        # Its review only maps a listing to its issuer here: the delivery names no publication.
+        return export_update_delivery(**parts, review=reviewer())
+
+    @web.route("GET", "/api/workbench/portfolio")
+    def _book(_query: Any, _payload: Any) -> object:
+        return company_name_display.show_portfolio_holdings(
+            {"holdings": held}, lambda: tmp_path, reviewer
+        )
+
+    def browser(method: str, path: str, language: str) -> dict[str, Any]:
+        sent = b"{}" if method == "POST" else b""
+        headers = {
+            "Host": host,
+            "Origin": f"http://{host}",
+            "Content-Type": "application/json",
+            "Content-Length": str(len(sent)),
+            cli_contract.LANGUAGE_HEADER: language,
+            SESSION_HEADER: web.session_token,
+            "Cookie": f"{SESSION_COOKIE}={web.session_token}",
+        }
+        admitted = web.preflight(method=method, target=path, headers=headers)
+        assert isinstance(admitted, AdmittedRequest)
+        received = web.dispatch(admitted, sent)
+        assert received.status == 200, received.body
+        answer: dict[str, Any] = json.loads(received.body)
+        return answer
+
+    english, chinese = (browser("POST", "/api/research/delivery", at) for at in ("en", "zh"))
+    kept = json.loads(saved_answer_json(chinese, json.dumps(chinese).encode("utf-8")))
+    shown = chinese.pop("presentation")
+    assert english == chinese == kept == json.loads(json.dumps(recorded, default=str))
+    assert shown["companies"] == BY_LISTING
+    assert CHINESE["AAPL"] in shown["html"] and ENGLISH["AAPL"] not in shown["html"]
+    assert ENGLISH["TWO"] in shown["html"], "a company with no Chinese name keeps its own"
+    asked = {"operation": "EXPERIMENT_DELIVERY_EXPORT", "update_publication_hash": "named"}
+    page = report_page(tmp_path, asked, {**chinese, "presentation": shown})
+    assert Path(page["report_page"]["file"]).read_text("utf-8") == shown["html"]
+
+    english, chinese = (browser("GET", "/api/workbench/portfolio", at) for at in ("en", "zh"))
+    assert chinese.pop("presentation") == {"companies": BY_LISTING}
+    assert chinese == english == {"holdings": held}
+
+
+@pytest.mark.proves("product_host.a_chinese_viewer_reads_company_names_beside_the_record")
+def test_an_ordinary_read_opens_no_review_to_name_a_company() -> None:
+    """A command that asks in Chinese keeps the book's and the preview's records as they are."""
+    book, preview = {"holdings": ROWS}, {"market": {"listings": ROWS}}
+    token = REQUEST_LANGUAGE.set("zh")
+    try:
+        cold = partial(pytest.fail, "the ordinary read opened the review")
+        assert company_name_display.show_portfolio_holdings(book, cold, cold) is book
+        company_name_display.show_preparation(preview, "HUMAN", cold)
+    finally:
+        REQUEST_LANGUAGE.reset(token)
+    assert preview == {"market": {"listings": ROWS}}
+
+
 def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
     tmp_path: Path, readback: dict[str, Any]
 ) -> None:
@@ -3417,7 +3663,9 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
             readback={**readback, **facts, "committee_context": context},
             review=None,
             committee=[{**objection, "lines": {"H1": line}}, *said[1:]],
-            goal_store=SimpleNamespace(persons_words={UUID(int=7): sentence}.get),
+            goal_store=SimpleNamespace(
+                persons_words={UUID(int=7): sentence}.get, attributed=lambda _: ()
+            ),
             workspace=report_workspace(tmp_path),
         )
         assert f'<html lang="{language}' in spoken["html"] and line in spoken["html"]
@@ -3465,7 +3713,13 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
         _file_floor=lambda *_: None,
         workspace_session=SimpleNamespace(workspace=tmp_path, task_control_registry=registry),
     )
-    for name in ("_read_review_update", "_advancement_readback", "_positions", "_delivery_parts"):
+    for name in (
+        "_read_review_update",
+        "_advancement_readback",
+        "_positions",
+        "_delivery_parts",
+        "_update_export",
+    ):
         setattr(app, name, partial(getattr(host, name), app))
     names = (publication.get("publication_hash"), publication["content_hash"])
     assert names[0] == request.update_publication_hash and names[1] != names[0]
@@ -3475,6 +3729,20 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
             host._delivery_export(app, replace(request, update_publication_hash=name), "HUMAN")
             for name in names
         ]
+        # What the schedule said of itself as it admitted a day is in that session's report alone.
+        admitted = {"authority": SCHEDULE, "operation": "RESEARCH_UPDATE_RUN"}
+        told = {"notices": {"schedule_decides": {"cases": 10, "share": "2%"}}}
+        store.attribute(UUID(TASK), {**admitted, **told, "session": "2026-01-02"})
+        assert host._delivery_export(app, request, "HUMAN") == exports[0]
+        store.attribute(
+            UUID(TASK), {**admitted, **told, "session": publication["observed_through"]}
+        )
+        scheduled = [
+            host._delivery_export(app, replace(request, update_publication_hash=name), "HUMAN")
+            for name in names
+        ]
+    assert scheduled[0] == scheduled[1] and scheduled[0]["export_hash"] != exports[0]["export_hash"]
+    assert scheduled[0]["schedule_notices"]["schedule_decides"]["cases"] == 10
     assert exports[0] == exports[1] and exports[0]["commentary"] == said
     # Its summary carries the person's digest, read from the export's own positions and verdict.
     value, verdict = exports[0]["sections"]["positions"]["value"], context["verdict"]

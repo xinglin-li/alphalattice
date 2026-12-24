@@ -274,13 +274,12 @@ const Controls = (() => {
     {group: 'General', keys: '?', single: '?', words: 'Keyboard shortcuts', run: () => Inspect.openShortcuts()},
     {group: 'General', keys: '/', single: '/', words: 'Search this page', run: () => focusSearch()},
     {group: 'General', keys: 'Esc', words: 'Back one layer'},
-    {group: 'General', keys: 'Ctrl \\', words: 'Show or hide the navigation'},
+    {group: 'General', keys: 'Ctrl \\', words: 'workbench.nav.every_page'},
     {group: 'General', keys: 'Ctrl ]', words: 'Show or hide the inspector'},
     {group: 'General', keys: 'Ctrl =', words: 'Larger text'},
     {group: 'General', keys: 'Ctrl −', words: 'Smaller text'},
     {group: 'General', keys: 'Ctrl 0', words: 'Reset text size'},
     {group: 'General', keys: 'Ctrl Enter', words: 'Save the goal'}, // the composer's own (live-goals)
-    {group: 'General', keys: '← / →', words: 'Resize the navigation from its focused edge'}, // the edge's own (Window.keyResize)
     // one chord for each list a reader returns to, named by the dock's word (the sheet composes
     // `Go to <word>`); the letters kept where the place kept its meaning. The dock's other rows are a
     // press or Ctrl K away: thirty-six letters would be none
@@ -372,7 +371,6 @@ const Controls = (() => {
     if (e.key !== 'Escape' || $('#dialog')?.open) return false;
     if (Inspect.peekOpen()) { e.preventDefault(); Inspect.closePeek(); return true; }
     if (Window.detailOpen()) { e.preventDefault(); Window.closeDetail(); return true; } // The inspector and reading pane share one detail layer.
-    if (!Window.docked() && Window.sideOpen()) { e.preventDefault(); Window.closeSideOverlay(); return true; } // the side's overlay
     if (Inspect.focus) { e.preventDefault(); Inspect.toggleFocus(); return true; }
     return false;
   }

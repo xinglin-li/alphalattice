@@ -207,6 +207,7 @@ PUBLIC_SEAMS = frozenset(
         "execute",
         "session_projection",
         "today",
+        "day_report",
         "token_urlsafe",
         "workbench_history",
         "workbench_review",
@@ -353,6 +354,15 @@ def registered_route_probes(live: Any) -> tuple[RouteProbe, ...]:
             ("GET", "/"): ({}, "page_frame", None),
             ("GET", "/workbench.html"): ({}, "page_frame", None),
             ("GET", "/report"): ({"result_hash": HASH}, "open_html", None),
+            ("GET", "/report/day"): (
+                {
+                    "update_task_id": TASK,
+                    "update_publication_hash": HASH,
+                    "position_basis": "CONDITIONAL_ESTIMATE",
+                },
+                "day_report",
+                None,
+            ),
             ("GET", "/api/client/report"): ({"result_hash": HASH}, "open_html", None),
             ("POST", "/api/experiments/declaration"): (
                 {"experiment_yaml": "{}"},
@@ -429,7 +439,7 @@ def public_seam(live: Any, seam: str) -> tuple[Any, str, Any | None]:
         from alphalattice.control.product_host.composition import workbench_review
 
         return workbench_review, seam, None
-    if seam in {"execute", "session_projection", "today"}:
+    if seam in {"execute", "session_projection", "today", "day_report"}:
         owner = live.operations
     elif seam == "open_html":
         owner = live.service

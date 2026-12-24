@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 from collections import Counter
 from collections.abc import Iterator
@@ -18,6 +19,8 @@ from functools import partial
 from pathlib import Path
 from typing import Any, BinaryIO, Literal
 from uuid import UUID
+
+from devtools.evaluation.critical_path import EXECUTABLE, PYTHON, shell_commands
 
 RAW_BODIES = "OTEL_LOG_RAW_API_BODIES"
 LEAD_SOURCE = "sdk"
@@ -35,10 +38,148 @@ ROLLOUT_RECORDS = {
 }
 WIRE_FIELDS = {"request", "request_body", "raw_request", "body_ref", "http_request"}
 RUN_NOT_OWNED = "native_leg.run_not_owned: name an active run from tools/run_dir.py"
+LAUNCHERS = frozenset({"cd", "set-location", "pwd"})  # commands that run nothing of their own
+MOVES = frozenset({"cd", "set-location"})  # those that move the folder a path is read from
+DRIVE = re.compile(r"^/([A-Za-z])(?=/|$)")  # /d/x, Git Bash's spelling of d:/x
+VALUED = frozenset({"--from", "--with", "--with-requirements", "--overrides", "--python", "-p"})
+REDIRECT = re.compile(r"[\d*]*[<>]{1,2}\S*")  # >, 2>&1, 2>/dev/null, *>&1
+MODULE = re.compile(r"alphalattice(?:\.\w+)*")
+VERB_WORD = re.compile(r"[a-z][\w-]*")
+PS_QUOTED = re.compile(
+    r"""@(?P<here>['"])|<#[\s\S]*?#>|(?<![^\s;{}|&])#[^\r\n]*|`[^\r\n]|"""
+    r"""'(?:''|[^'])*'|"(?:`[\s\S]|""|[^"`])*["]"""
+)
+PS_HERE_LINE = re.compile(r"[ \t]*\r?\n")
 
 
 class CaptureError(ValueError):
     """A named refusal safe to report without the contents of a capture."""
+
+
+def _product(words: list[str]) -> tuple[str, list[str]] | None:
+    """The product's name and the words after it, run as its executable or as python -m."""
+    if words and EXECUTABLE.search(words[0]):
+        return "alphalattice", words[1:]
+    if (
+        len(words) > 2
+        and PYTHON.search(words[0])
+        and words[1] == "-m"
+        and MODULE.fullmatch(words[2])
+    ):
+        return words[2], words[3:]
+    return None
+
+
+def _through_launcher(words: list[str]) -> tuple[str, list[str]] | None:
+    """The product run by uvx or uv run, past the launcher's options (a PowerShell splat,
+    @name, among them)."""
+    rest = words[1:] if words[0] == "uvx" else words[2:]
+    while rest and rest[0].startswith(("-", "@")):
+        rest = rest[2:] if rest[0] in VALUED else rest[1:]
+    return _product(rest)
+
+
+def recorded_command(command: str, *, powershell: bool, folder: str) -> tuple[str, tuple[str, ...]]:
+    """Read the command and arguments of an archived request from its recorded folder."""
+    here: str | None = _path(folder, None)
+    tool = "PowerShell" if powershell else "Bash"
+    literals: dict[str, str] = {}
+    if powershell:
+        command, literals = _powershell_here_strings(command)
+    first: tuple[str, tuple[str, ...]] | None = None
+    for words, _, _ in shell_commands(command, powershell=powershell):
+        if words[0] in literals:
+            continue  # a standalone here-string is a value, not a command
+        words = [literals.get(word, word) for word in words]
+        places = [word for word in words[1:] if not word.startswith("-")]
+        if words[0].lower() in MOVES and places:  # cd moves where paths are read from
+            moved = _path(places[-1], None)
+            absolute = re.match(r"[a-z]:(/|$)|/", moved)
+            here = moved if absolute else (f"{here}/{moved}" if here else None)
+        if words[0].lower() in LAUNCHERS or words[0].lower().startswith("$env:"):
+            continue
+        launched = words[0] == "uvx" or words[:2] == ["uv", "run"]
+        found = _through_launcher(words) if launched else _product(words)
+        if found is None:
+            first = first or (words[0], _arguments(words[1:], here))
+            continue
+        name, product = found
+        options: list[str] = []
+        while product and product[0].startswith("-"):  # a global option takes a value
+            take = 1 if "=" in product[0] else 2
+            options, product = options + product[:take], product[take:]
+        verb: list[str] = []
+        for word in product[:2]:
+            if not VERB_WORD.fullmatch(word):
+                break
+            verb.append(word)
+        return f"{tool}:" + " ".join([name, *verb]), _arguments(
+            options + product[len(verb) :], here
+        )
+    verb, args = first or ("", ())
+    return f"{tool}:{verb}", args
+
+
+def _powershell_here_strings(command: str) -> tuple[str, dict[str, str]]:
+    """Give the command splitter one word per literal while keeping its exact body."""
+    marker = "\x01"
+    while marker in command:
+        marker += "\x01"
+    chunks: list[str] = []
+    literals = {}
+    copied = scanned = 0
+    while (token := PS_QUOTED.search(command, scanned)) is not None:
+        scanned = token.end()
+        if not (quote := token["here"]):
+            continue
+        opening = PS_HERE_LINE.match(command, scanned)
+        if opening is None:
+            raise CaptureError(
+                "request_capture.unreadable: a here-string opening mark must end the line"
+            )
+        closing = re.compile(
+            r"(?m)^" + re.escape(quote + "@") + r"(?=$|[ \t\r\n;&|,.)\]}<>])"
+        ).search(command, opening.end())
+        if closing is None:
+            raise CaptureError(
+                "request_capture.unreadable: a here-string closing mark must start the line"
+            )
+        key = f"{marker}{len(literals)}{marker}"
+        body = command[opening.end() : closing.start()]
+        literals[key] = body.removesuffix("\n").removesuffix("\r")
+        chunks.extend((command[copied : token.start()], f"'{key}'"))
+        copied = scanned = closing.end()
+    chunks.append(command[copied:])
+    return "".join(chunks), literals
+
+
+def _path(value: str, here: str | None) -> str:
+    """A path in one form: / for \\, a drive as d:/, and relative to ``here`` when under it."""
+    found = DRIVE.sub(lambda drive: f"{drive[1]}:", value.replace("\\", "/"))
+    found = found[0].lower() + found[1:] if re.match(r"[A-Za-z]:(/|$)", found) else found
+    base = here.rstrip("/") + "/" if here else None
+    found = found[len(base) :] if base and found.casefold().startswith(base.casefold()) else found
+    while found.startswith("./"):
+        found = found[2:]
+    return found
+
+
+def _arguments(tokens: list[str], here: str | None = None) -> tuple[str, ...]:
+    """Arguments as one form: --flag=v for --flag v, each value a path in one form (see _path),
+    redirections left out."""
+    found: list[str] = []
+    rest = list(tokens)
+    while rest:
+        token, rest = rest[0], rest[1:]
+        if REDIRECT.fullmatch(token):
+            rest = rest[1:] if token[-1] in "<>" else rest  # its target goes with it
+            continue
+        valued = rest and not rest[0].startswith("-") and not REDIRECT.fullmatch(rest[0])
+        if token.startswith("--") and "=" not in token and valued:
+            token, rest = f"{token}={rest[0]}", rest[1:]
+        flag, equals, value = token.partition("=") if token.startswith("-") else ("", "", token)
+        found.append(flag + equals + _path(value, here) if value else token)
+    return tuple(found)
 
 
 def workshop_run_root(path: Path) -> Path:

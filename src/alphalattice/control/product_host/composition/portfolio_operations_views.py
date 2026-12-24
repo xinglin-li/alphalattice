@@ -59,6 +59,10 @@ def _named(selector: dict[str, str]) -> tuple[str, str]:
     return selector["update_task_id"], selector["update_publication_hash"]
 
 
+_Stands = tuple[dict[str, Any], str, dict[str, Any] | None]
+"""A computed book as History lists it, how it stands and its review."""
+
+
 class PortfolioOperationsViews(_PortfolioOperationsCore):
     """The workspace's context, the Session projection, controls and their offers."""
 
@@ -327,7 +331,11 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
         }
 
     def today(
-        self, day: str | None, language: Language, book: str | None = None
+        self,
+        day: str | None,
+        language: Language,
+        book: str | None = None,
+        update: str | None = None,
     ) -> dict[str, object]:
         """What Home shows of a date: the latest delivered one, or the day named.
 
@@ -339,10 +347,12 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             day: The holding day, or None for the latest delivered.
             language: The language of the page's own words; an author's stay as written.
             book: The saved book whose own updates alone are read; every one's when None.
+            update: The update Task whose own day is read, whatever else ran on it.
 
         Returns:
-            The date's first screen (`FirstScreen.answer`) and the days its saved book has run
-            (`days`), or NO_BOOK when no positions answer.
+            The date's first screen (`FirstScreen.answer`), the days its saved book has run
+            (`days`) and whether an ask that names nothing answers this same update (`latest`),
+            or NO_BOOK when no positions answer.
 
         Raises:
             ValueError: A record that could have been the date's cannot be read.
@@ -370,19 +380,18 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             computed = [
                 e for e in listed if e["kind"] == "CONTINUOUS_UPDATE" and e["final_delivery"]
             ]
-            if book is not None:
-                computed = [e for e in computed if extends(e) == book]
             # the latest holding day first, whenever each was computed; a day's newest book first
-            books = sorted(
-                (e for e in computed if day in (None, e["positions_session"])),
-                key=lambda e: str(e["positions_session"]),
-                reverse=True,
-            )
+            dated = sorted(computed, key=lambda e: str(e["positions_session"]), reverse=True)
+            books = [
+                e
+                for e in dated
+                if day in (None, e["positions_session"])
+                and update in (None, e["book"]["update_task_id"])
+                and (book is None or extends(e) == book)
+            ]
             if not books:
                 refuse_unread(listing, "update")
                 return {"status": "NO_BOOK", "date": day}
-            if day is None:  # a later update that cannot be read may hold the latest day
-                refuse_unread(listing, "update", after=str(books[0]["recorded_at"]))
             reviews: dict[str, dict[str, Any]] = {}
             for entry in listed:
                 if entry["kind"] == "CRO_REVIEW":
@@ -398,14 +407,24 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                 waits = stood is not None and committee.verdict(stood, now) is None
                 return "COMMITTEE_OPEN" if waits else "DELIVERED"
 
-            reads = (
-                (book, standing(book, review), review)
-                for book in books
-                for review in [reviews.get(book["book"]["update_publication_hash"])]
-            )
-            chosen = newest = next(reads)
-            if day is None and newest[1] != "DELIVERED":
-                chosen = next((read for read in reads if read[1] == "DELIVERED"), newest)
+            def stands(book: dict[str, Any]) -> _Stands:
+                review = reviews.get(book["book"]["update_publication_hash"])
+                return book, standing(book, review), review
+
+            def newest_and_latest(books: list[dict[str, Any]]) -> tuple[_Stands, _Stands]:
+                """The newest of these books, and the newest delivered of them, else that one."""
+                # a later update that cannot be read may hold the latest day
+                refuse_unread(listing, "update", after=str(books[0]["recorded_at"]))
+                reads = map(stands, books)
+                newest = next(reads)
+                if newest[1] == "DELIVERED":
+                    return newest, newest
+                return newest, next((read for read in reads if read[1] == "DELIVERED"), newest)
+
+            if day is None and update is None:
+                newest, chosen = newest_and_latest(books)
+            else:
+                newest = chosen = stands(books[0])
             answer = self._first_screen(*chosen, language, now, floor)
             # the book's page shows its last computed day, when none is later; else name the update
             shown, package = chosen[0], chosen[0]["strategy_package_id"]
@@ -418,6 +437,10 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             answer["days"] = days
             if shown is not own[0] or shown["positions_session"] < days[0]:
                 answer["earlier_update"] = shown["book"]["update_task_id"]
+            try:  # a record the unnamed ask cannot read leaves the day standing under its own name
+                answer["latest"] = shown is newest_and_latest(dated)[1][0]
+            except ValueError:
+                answer["latest"] = False
             if chosen is not newest:
                 answer["newer"] = {"date": newest[0]["positions_session"], "review": newest[1]}
             return answer
@@ -436,6 +459,7 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
         from ....oversight.chief_risk_officer.decision import (  # lazy: saved book selector
             book_evidence,
         )
+        from .company_name_display import page_companies, position_names  # lazy: on a day's read
         from .portfolio_result_context import position_rows  # lazy: positions read
         from .research_delivery import update_delivery  # lazy: numpy, for a delivery only
 
@@ -462,7 +486,10 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                     parts |= {"committee": None, "floor": None}
                 snapshot, reading = update_delivery(**parts)
                 ahead = [at for at in _moments(snapshot) if at > now]
-                shown = first_screen(snapshot, replace(reading, language=language)).answer()
+                rows = position_names(parts["readback"])
+                names = page_companies(rows, parts["review"], reading.companies, language)
+                reading = replace(reading, language=language, companies=names)
+                shown = first_screen(snapshot, reading).answer()
                 # the saved book this day extends, as its own reading names it
                 shown["book_task_id"] = parts["readback"]["realized_performance"][
                     "source_book_task_id"

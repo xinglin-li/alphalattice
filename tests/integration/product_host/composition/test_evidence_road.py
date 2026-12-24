@@ -1237,8 +1237,10 @@ def test_a_bundle_the_road_prepares_opens_its_committee_thread_for_the_lead(
     host: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], walks: _Walks
 ) -> None:
     """A road's walk prepares each bundle under its lead's Session and goal, so each opens its
-    thread, and the member's keyed answer is the road's once that thread accepts it."""
+    thread, and the member's keyed answer is the road's once that thread accepts it. A Chinese
+    review sealed in two parts opens part by part, though its words today would make three."""
     from alphalattice.control.product_host.composition import committee, evidence_review_bundles
+    from alphalattice.protocols.actor_execution import bundles
     from alphalattice.protocols.actor_execution.bundles import bundle_slot
 
     # The real Analyst offer is needed even for the fixture's single bundle.
@@ -1248,6 +1250,8 @@ def test_a_bundle_the_road_prepares_opens_its_committee_thread_for_the_lead(
     monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
     monkeypatch.setenv("CODEX_THREAD_ID", "lead-thread")
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+    fields_ask = committee.fields_ask
+    monkeypatch.setattr(committee, "fields_ask", lambda *_: None)  # 0.2.16's words, sealed first
     service = host()
     operations = service.session.operations
     store = operations.goals.store
@@ -1265,7 +1269,7 @@ def test_a_bundle_the_road_prepares_opens_its_committee_thread_for_the_lead(
     )
     declaration = {
         "title": "Review",
-        "objective": "The book's Evidence, reviewed.",
+        "objective": "复核这本账的证据。",
         "kind": "RESEARCH",
         "criteria": [{"criterion_id": "review", "text": "The review is published."}],
     }
@@ -1428,6 +1432,21 @@ def test_a_bundle_the_road_prepares_opens_its_committee_thread_for_the_lead(
         assert thread is not None, bundle  # red before: the wake thread's prepare had no Session
         assert thread.opened["session"] == ["codex", "lead-thread"], thread.opened
         assert [m["kind"] for m in thread.messages] == ["ISSUE"], thread.messages
+    parent = Path(briefs[0]["bundle_directory"]).parent
+    monkeypatch.setattr(committee, "fields_ask", fields_ask)
+    # The larger part just fitted as sealed; its words today do not, and a new split cuts it again.
+    sealed = max(
+        sum(
+            bundles.estimate_cl100k_proxy_tokens(file.read_text("utf-8"))
+            for file in Path(bundle["bundle_directory"]).glob("*.md")
+        )
+        for bundle in briefs
+    )
+    with monkeypatch.context() as fitted:
+        fitted.setattr(
+            bundles, "ANALYST_PROMPT_LIMIT", bundles.ANALYST_PROMPT_RESERVE + int(sealed) + 1
+        )
+        _parts_open_as_written(service, parent, road_id, goal["goal_id"], len(briefs))
     folder, *others = _answer_the_briefs(service, answer["checkpoint"])
 
     def as_lead() -> dict[str, Any]:  # the lead's keyless send of the folder's answer
@@ -1491,8 +1510,10 @@ def test_a_briefed_preparations_keyed_answer_is_held_never_admitted_and_refused_
     serve_linked: bool,
 ) -> None:
     """A briefed preparation's brief is a part, so its member's keyed answer is held for the
-    road to file and admits no analysis; once no road holds its folder, it is refused."""
+    road to file and admits no analysis; once no road holds its folder, it is refused. A part
+    written in Chinese before the ask by field opens again as it was written."""
 
+    from alphalattice.control.product_host.composition import committee
     from alphalattice.control.product_host.composition.evidence_review_application import (
         EvidenceReviewApplication,
     )
@@ -1517,7 +1538,7 @@ def test_a_briefed_preparations_keyed_answer_is_held_never_admitted_and_refused_
     _sub_agents_read(service)
     declaration = {
         "title": "Review",
-        "objective": "The book's Evidence, reviewed.",
+        "objective": "复核这本账的证据。",
         "kind": "RESEARCH",
         "criteria": [{"criterion_id": "review", "text": "The review is published."}],
     }
@@ -1525,7 +1546,9 @@ def test_a_briefed_preparations_keyed_answer_is_held_never_admitted_and_refused_
     try:
         goal = _execute(service, "GOAL_OPEN", goal_declaration=declaration, change_reason="Review")
         assert goal["status"] == "GOAL_SAVED", goal
-        answer = _run(service, **_inputs(service, "briefed-analysts"))
+        with monkeypatch.context() as earlier:  # 0.2.16 named the language at the head alone
+            earlier.setattr(committee, "fields_ask", lambda *_: None)
+            answer = _run(service, **_inputs(service, "briefed-analysts"))
     finally:
         REQUEST_PROVENANCE.reset(token)
     assert (answer["status"], answer["step"]) == ("JUDGEMENT", "briefs"), answer
@@ -1535,6 +1558,7 @@ def test_a_briefed_preparations_keyed_answer_is_held_never_admitted_and_refused_
         Path(bundle["bundle_directory"]).parent == parent
         for bundle, parent in zip(briefs, parents, strict=True)
     ), briefs
+    _parts_open_as_written(service, parents[0], answer["road_id"], goal["goal_id"], 1)
     folder, *_ = _answer_the_briefs(service, answer["checkpoint"])
     roads = service.session.operations.roads
     with monkeypatch.context() as patch:  # the road read again elsewhere: nothing holds it
@@ -1577,6 +1601,41 @@ def test_a_briefed_preparations_keyed_answer_is_held_never_admitted_and_refused_
     )
     assert list(published) == []  # held for the road's filing, no analysis admitted
     assert walks.held == [answer["road_id"]]  # the road files it on its own walk
+
+
+def _parts_open_as_written(
+    service: Any, parent: Path, road_id: str, goal_id: str, count: int
+) -> None:
+    """The road prepares its written parts again: the files stay, whatever the route asks now."""
+    from alphalattice.control.product_host.composition.evidence_review_bundles import (
+        EvidenceReviewBundles,
+    )
+    from alphalattice.control.product_host.composition.roads import ROAD_STEP, RoadStepContext
+    from alphalattice.interface.local_application import client
+    from alphalattice.interface.local_application.cli_contract import entry
+
+    bundle = EvidenceReviewBundles(service.review).agent_bundle(str(parent))
+    assert bundle is not None
+    prepare = {"agent_role": "ANALYST", "bundle_directory": str(parent), **bundle.submission}
+    del prepare["operation"], prepare["analysis_context_hash"]
+    provenance = REQUEST_PROVENANCE.set(RequestProvenance("codex", "lead-thread", goal_id=goal_id))
+    step = ROAD_STEP.set(RoadStepContext(road_id, None))
+    try:
+        answer = _execute(service, "AGENT_BUNDLE_PREPARE", **prepare)
+    finally:
+        ROAD_STEP.reset(step)
+        REQUEST_PROVENANCE.reset(provenance)
+    assert answer["status"] == "AGENT_BUNDLE_READY", answer
+    assert len(answer["parts"]) == count
+    workspace = service.session.workspace
+    asked = "reads these in Chinese"
+    for part in answer["parts"]:
+        readme = Path(part["bundle_directory"]) / "README.md"
+        written = readme.read_text("utf-8")
+        assert "in Chinese" in written
+        assert asked in part["files"][0]["text"] and asked not in written
+        client._write_bundle(readme.parent, part, workspace, prefix=tuple(entry(workspace)))
+        assert readme.read_text("utf-8") == written
 
 
 def _part_bounds(service: Any, folder: Path) -> None:

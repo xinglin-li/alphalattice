@@ -186,9 +186,7 @@ body[data-page] .menu-row .menu-segments [data-control="segment"] { min-height: 
 .toast {
   animation: ui-crossfade var(--dur-1) var(--curve-move);
 }
-html[data-dock=right] .toast {
-  right: calc(var(--lead) + var(--space-6));
-}
+.window .toast { right: calc(var(--lead) + var(--space-6)); }
 .toast[data-leaving] {
   animation: ui-fade-out var(--dur-1) var(--curve-move) forwards;
 }
@@ -440,10 +438,6 @@ dialog.sheet {
     font-size: var(--style-footnote-size);
     line-height: var(--style-footnote-leading);
     letter-spacing: var(--style-footnote-tracking);
-  }
-html[data-dock=right] .toast {
-    width: calc(var(--vw) - var(--lead) - 2 * var(--viewport-inset));
-    right: calc(var(--lead) + var(--space-4));
   }
 .dialog-body .diff-values {
     font-size: var(--style-footnote-size);

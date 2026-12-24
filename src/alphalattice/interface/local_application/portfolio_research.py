@@ -215,6 +215,7 @@ class PortfolioResearchOperationRequest:
     goal_statement: dict[str, Any] | None = None
     goal_submission: dict[str, Any] | None = None
     change_reason: str | None = None
+    opening_asks: bool | None = None
     history_limit: int | None = None
     history_cursor: str | None = None
     history_entry_id: str | None = None
@@ -379,7 +380,7 @@ class PortfolioResearchOperationRequest:
     declared_capital_usd: float | None = None
     network_enabled: bool | None = None
     decision_id: UUID | None = None
-    decision_answer: Literal["approve", "decline"] | None = None
+    decision_answer: Literal["approve", "decline", "SUBAGENTS", "IN_SESSION"] | None = None
     evidence_documents_per_issuer: int | None = None
     evidence_total_documents: int | None = None
     evidence_total_bytes: int | None = None
@@ -445,6 +446,8 @@ class PortfolioResearchOperationRequest:
             if self.decision_answer is not None and self.decision_answer not in (
                 "approve",
                 "decline",
+                "SUBAGENTS",
+                "IN_SESSION",
             ):
                 raise LocalApplicationError("door.decision_answer_invalid")
         if (self.recovery_task_id is None) != (self.recovery_task_hash is None):

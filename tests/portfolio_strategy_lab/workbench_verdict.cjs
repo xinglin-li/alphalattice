@@ -147,7 +147,56 @@ run('workbench_verdict',async()=>{
   await check('the menu opens the desk on this book, and exports the publication on screen',async()=>{
     for(const [way,page,desk,publication] of [['again','evidence','1',null],['runs','evidence','1',null],['hand','handoff',null,null],['export','report',null,'review-late']]){
       const r=reader();await r.open();await r.p.PRODUCT_ACTIONS['verdict-desk'](way);
-      assert.deepEqual([r.p.app.page,q(r.c).get('desk'),q(r.c).get('review_publication'),q(r.c).get('review_selector')],[page,desk,publication,JSON.stringify(BOOK)],way);
+      assert.deepEqual([r.p.app.page,q(r.c).get('desk'),q(r.c).get('review_publication'),q(r.c).get('review_selector')],[page,desk,publication,JSON.stringify(BOOK)],way);assert.equal(q(r.c).get('parts'),way==='export'?'1':null,'Export opens the export page, not the day\'s report');
+    }
+  });
+  /* The navigation as it is painted on one page, where Today last read the newest day. */
+  const NEWEST={status:'TODAY',date:'2026-12-21',selector:BOOK,book_task_id:'strategy',earlier_update:'',reviewed:{publication:'review-late'},counts:{held:5}};
+  const at=(page,book,publication='')=>`#page=${page}&review_selector=${encodeURIComponent(JSON.stringify(book))}${publication?'&review_publication='+publication:''}`;
+  const swap=(r,nodes)=>{const known=r.c.document.querySelector;r.c.document.querySelector=s=>nodes[s]||known(s);return r;};
+  /* Every page by every entry: an entry carries what the address on the screen names of a day, and leaves the rest to the
+   * Host's own default. What Today read before never changes one. */
+  const LATE='review-first',NAMED={date:'2026-12-14',forward_update:'book-early',performance:'forward'},OWN={performance:'forward',book:'strategy',date:'2026-12-14',forward_update:'book-early'};
+  const entries=(address,kept)=>{const r=reader({hash:'#'+new URLSearchParams(address),answer:()=>SEATED}),side={innerHTML:'',querySelector:()=>null};
+    swap(r,{'#side':side});r.p.Data.today=()=>({value:kept});r.p.Window.renderSide();
+    return Object.fromEntries(markupNodes(side.innerHTML).filter(n=>n.attrs['data-entry']).map(n=>[n.attrs['data-entry'],Object.fromEntries(new URLSearchParams(n.attrs.href.split('#')[1]))]));};
+  const review=(selector,publication)=>({review_selector:JSON.stringify(selector),review_publication:publication}),TRIAL={experiment_task_id:'trial',experiment_receipt_hash:'receipt',portfolio_session:'2024-08-12'};
+  const waits=day=>({page:'overview',...day,open:'review'}),list=day=>({page:'portfolio',...day});
+  const TABLE=[
+    ...['report','evidence','evidence-stream','evidence-reading','handoff'].map(page=>[page+' of a day',{page,...review(EARLY,'review-early')},NAMED,{page:'evidence',...review(EARLY,'review-early')}]),
+    ['an earlier review of the newest day',{page:'report',...review(BOOK,LATE)},{date:'2026-12-21',forward_update:'book-late',performance:'forward'},{page:'evidence',...review(BOOK,LATE)}],
+    ['the review of an experiment, which has no day',{page:'evidence-reading',...review(TRIAL,'review-trial')},{},{page:'evidence',...review(TRIAL,'review-trial')}],
+    ['a committee\'s talk',{page:'team-committee',team:'session',committee:'book-early'},{forward_update:'book-early',performance:'forward'}],
+    ['Today',{page:'overview'},{}],
+    ['Today on a day',{page:'overview',date:'2026-12-14'},{date:'2026-12-14',performance:'forward'}],
+    ['Today on one book\'s day',{page:'overview',...OWN},OWN],
+    ['Holdings',{page:'portfolio'},{}],
+    ['Holdings on one book\'s day',{page:'portfolio',...OWN},OWN],
+    ['Performance on one book\'s day',{page:'performance',...OWN},OWN],
+    ['Holdings of a saved book, a replay',{page:'portfolio',book:'saved'},{},undefined,{book:'saved'}],
+    ['Settings, reached from a saved book',{page:'settings',book:'saved'},{}],
+  ];
+  const KEPT={'nothing read yet':undefined,'the same day, with a committee':{status:'TODAY',date:'2026-12-14',selector:EARLY,book_task_id:'strategy',counts:{held:5},earlier_update:'book-early',reviewed:{publication:'review-other'},committee:{native_session_id:'session',update_task_id:'book-early'}},
+    'another strategy\'s book of that day':{status:'TODAY',date:'2026-12-14',selector:{...EARLY,update_task_id:'book-other',update_publication_hash:'positions-other'},book_task_id:'other',counts:{held:7},earlier_update:null,reviewed:null,committee:null}};
+  await check('every page by every entry: what the address names is carried, and what Today read before is never taken for it',async()=>{
+    for(const [name,address,day,to=waits(day),own=day] of TABLE)for(const [before,kept] of Object.entries(KEPT))
+      assert.deepEqual(entries(address,kept),{today:{page:'overview',...day},holdings:list(own),changes:{...list(own),list:'changes'},review:to},name+', '+before);
+  });
+  /* One day's report in its frame: what was asked of the Host, and the files it saved. */
+  const report=()=>{const r=reader({hash:at('report',EARLY,'review-early')}),frames=[],asked=[],files=[],waits=[],host={hidden:true,firstElementChild:null,replaceChildren(){this.firstElementChild=null;},append(v){this.firstElementChild=v;frames.push(v);}};
+    swap(r,{'#report':host,'#lane':{hidden:false}});r.c.document.createElement=()=>({setAttribute(){},addEventListener(_kind,done){this.loaded=done;},contentDocument:null});
+    r.p.Data.readDocument=async src=>{asked.push(src);return {};};r.p.Data.postDocument=(_road,query)=>new Promise(done=>waits.push({query,done}));r.c.download=(_body,name)=>files.push(name);
+    return {...r,frames,asked,files,waits,own:vm.runInContext('DayReport',r.c)};};
+  await check('a report that did not come says so, and is asked for again only by its reader',async()=>{
+    const r=report();r.own.sync();assert.equal(r.frames.length,1);await r.frames[0].loaded();await settle();
+    assert.deepEqual([r.asked.length,r.frames.length],[0,1],'one press composes the day once');assert.match(text(r.page()),/The report was not read .*Read again/);
+    r.own.sync();assert.equal(r.frames.length,1,'a repaint asks nothing');r.own.again();r.own.sync();assert.equal(r.frames.length,2,'Read again asks once more');
+  });
+  await check('a saved file carries the day it holds, whichever day its reader has gone on to',async()=>{
+    for(const [what,name] of [['page','AlphaLattice-report-2026-12-14.html'],['delivery','AlphaLattice-delivery-2026-12-14.json']]){
+      const r=report(),saving=r.own.exported(what);r.c.setRoute(at('report',BOOK,'review-late'));r.own.sync();
+      r.waits[0].done({text:'{}',value:{html:'<!doctype html><title>Research report 2026-12-14</title><main><header>2026-12-21</header></main>'}});await saving;
+      assert.deepEqual([r.waits[0].query.update_task_id,r.files],[EARLY.update_task_id,[name]]);
     }
   });
 });

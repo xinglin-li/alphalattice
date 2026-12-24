@@ -18,6 +18,7 @@ from alphalattice.evidence.alternative_evidence.publication.contracts import (
     AlternativeEvidenceAnalysisPublication,
 )
 from alphalattice.interface.local_application.portfolio_research import (
+    PortfolioResearchOperationRequest,
     PortfolioResearchRequestDocument,
 )
 from alphalattice.investment.portfolio_strategy_lab.policies.installed_strategies import (
@@ -161,6 +162,24 @@ def test_a_stages_altered_file_refuses_where_the_day_is_proved_and_not_on_a_page
 
 
 @pytest.mark.proves("product_host.a_page_opens_a_day_from_its_published_files")
+def test_a_days_report_proves_its_review_whole(day):
+    """A report names no day a page opened: it proves the review's every stage as it is made, so a
+    stage's altered file that no page reads refuses it."""
+    asked = PortfolioResearchOperationRequest(
+        operation="EXPERIMENT_DELIVERY_EXPORT",
+        **{**day.selector, "update_task_id": day.task},
+        review_publication_hash=day.review,
+    )
+    with altered(_file(day, "issuers")), pytest.raises(ValueError, match="identity_invalid"):
+        _unopened(day)._delivery_export(asked, "HUMAN")
+    evidence = _unopened(day)._delivery_export(asked, "HUMAN")["sections"]["evidence_cro"]
+    assert evidence["status"] == "PRESENT"
+    export = urlencode({**day.selector, "review_publication_hash": day.review})
+    proved = day.service.get(f"/api/evidence-cro/export?{export}")
+    assert evidence["value"]["review"] == proved["review"]
+
+
+@pytest.mark.proves("product_host.a_page_opens_a_day_from_its_published_files")
 def test_the_next_page_of_an_open_day_checks_its_files_again(day):
     """A file altered after Home opened the day refuses on the review pages: no page answers with
     what another one read. So does a filing's quoted text, changed by one letter."""
@@ -223,14 +242,13 @@ def test_a_days_damaged_committee_record_refuses_on_the_page(own_day):
     )
     records = (store.content.root / "attribution" / str(goal)).glob("*.json")
     [record] = [path for path in records if b"committee_open" in path.read_bytes()]
-    original = record.read_bytes()
-    record.write_bytes(original[: len(original) // 2])
+    record.write_bytes(record.read_bytes()[: record.stat().st_size // 2])
     try:
         for page in (_home, _review_pages):
             with pytest.raises(ValueError, match=r"goal\.attribution_invalid"):
                 page(own_day)
     finally:
-        record.write_bytes(original)
+        record.unlink()  # the day the other cases share is again one no committee saw
 
 
 @pytest.mark.proves("product_host.a_page_opens_a_day_from_its_published_files")

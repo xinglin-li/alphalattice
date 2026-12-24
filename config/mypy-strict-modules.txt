@@ -227,6 +227,7 @@ src/alphalattice/investment/risk_research/experiments/series.py
 src/alphalattice/control/product_host/research_authoring/risk_reports.py
 src/alphalattice/control/product_host/research_authoring/comparison.py
 src/alphalattice/control/product_host/composition/research_delivery.py
+src/alphalattice/control/product_host/composition/company_name_display.py
 src/alphalattice/control/product_host/composition/goals.py
 src/alphalattice/control/product_host/composition/goal_check.py
 src/alphalattice/control/product_host/composition/goal_case_routes.py

@@ -1,7 +1,5 @@
 {
 "entries": {
-"evaluation.fork_held_out": {"owner": "devtools.evaluation", "category": "PERMISSION_DENIED", "classification_note": "Pass --held-out to plan or read held-out replay rows."},
-"evaluation.fork_transcript_seals_invalid": {"owner": "devtools.evaluation", "category": "INVALID_ARGUMENT", "classification_note": "Regenerate the indexed plan so every recorded transcript has its BLAKE3 seal."},
 "road.road_required": {"owner": "product_host", "category": "INVALID_ARGUMENT", "classification_note": "Name the road to approve with its inputs, or an approved road's id."},
 "road.unknown": {"owner": "product_host", "category": "NOT_FOUND", "classification_note": "Name a registered road (road propose) or an approval's id in this workspace."},
 "road.inputs_invalid": {"owner": "product_host", "category": "INVALID_ARGUMENT", "classification_note": "Give only the inputs the road declares; road propose lists them."},
@@ -172,11 +170,6 @@
 "native_leg.journey_not_owned": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "Use the original person folder recorded for this run allocation."},
 "native_leg.run_not_owned": {"owner": "devtools.evaluation", "category": "PERMISSION_DENIED", "classification_note": "Use an active run allocated by tools/run_dir.py and its own physical folder."},
 "request_capture.person_folder": {"owner": "devtools.evaluation", "category": "PERMISSION_DENIED", "classification_note": "Remove request-body capture from the environment of the named person folder."},
-"step_fork.change_absent": {"owner": "devtools.evaluation", "category": "INVALID_ARGUMENT", "classification_note": "Name a changed text whose original appears in the step's recorded result."},
-"step_fork.subagent_transcript": {"owner": "devtools.evaluation", "category": "INVALID_ARGUMENT", "classification_note": "A subagent's transcript does not resume; fork a step of its lead session."},
-"step_fork.codex_fork_unnamed": {"owner": "devtools.evaluation", "category": "INVALID_ARGUMENT", "classification_note": "Name the command that forks a Codex step, last, as --codex-fork COMMAND ARG..."},
-"step_fork.opening_unread": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "The rollout does not hold the first turn's opening; choose a step of a later turn."},
-"step_fork.output_not_rebuilt": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "The step's recorded output has a form the changed text cannot be written into; choose another step."},
 "request_capture.data_unproved": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "Use an admitted, run-owned evaluation dataset before enabling native request capture."},
 "request_capture.outside_run": {"owner": "devtools.evaluation", "category": "INVALID_ARGUMENT", "classification_note": "Use the named leg's physical requests directory and files within it."},
 "request_capture.missing": {"owner": "devtools.evaluation", "category": "NOT_FOUND", "classification_note": "Name an existing native capture file owned by this run."},

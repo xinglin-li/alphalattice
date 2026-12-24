@@ -52,15 +52,25 @@ def offered_requests(
 
     def walk(value: Any, place: str | None, depth: int) -> None:
         if isinstance(value, dict):
-            offered = value.get("next_requests")
-            if isinstance(offered, dict):
+            for field in ("next_requests", "next_templates"):
+                offered = value.get(field)
+                if not isinstance(offered, dict):
+                    continue
                 named = next((str(value[f]) for f in _ITEM_IDENTIFIERS if value.get(f)), None)
                 for name, request in offered.items():
+                    if not isinstance(request, dict) or (
+                        field == "next_templates" and not request.get("operation")
+                    ):
+                        continue  # CLI-only templates describe a command and choices, not a request
                     key = json.dumps((name, request), sort_keys=True, default=str)
-                    if isinstance(request, dict) and key not in seen:
+                    if key not in seen:
                         seen.add(key)
                         found.append((name, named, place, request))
-            parts = [(key, inner) for key, inner in value.items() if key != "next_requests"]
+            parts = [
+                (key, inner)
+                for key, inner in value.items()
+                if key not in {"next_requests", "next_templates"}
+            ]
         elif isinstance(value, list):
             parts = [(str(index), inner) for index, inner in enumerate(value)]
         else:

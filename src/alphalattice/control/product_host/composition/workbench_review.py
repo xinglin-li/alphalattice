@@ -9,15 +9,18 @@ from typing import TYPE_CHECKING, Any, Final, cast
 from uuid import UUID
 
 from alphalattice.control.product_host.composition import committee
+from alphalattice.control.product_host.composition.company_name_display import (
+    company_names,
+    page_companies,
+)
 from alphalattice.control.product_host.composition.evidence_review_delivery import (
     require_review_of_book,
 )
 from alphalattice.control.product_host.composition.local_web_query import _optional, language_of
-from alphalattice.control.product_host.composition.research_delivery import (
-    company_names,
-    filing_address,
+from alphalattice.control.product_host.composition.research_delivery import filing_address
+from alphalattice.evidence.alternative_evidence.documents.contracts import (
+    DocumentRejectionCode,
 )
-from alphalattice.evidence.alternative_evidence.documents.contracts import DocumentRejectionCode
 from alphalattice.interface.local_application.person_report import Language
 from alphalattice.interface.local_application.review_page import (
     Filing,
@@ -137,6 +140,8 @@ def workbench_review(
             held = operations.readbacks.read(key, compose)
             operations.todays[key] = held
         shown = cast(dict[str, Any], held["shown"])
+        if language == "zh":
+            shown = _named_in_chinese(shown, application)
         opens = cast(datetime | None, held["opens"])
         return {
             "status": "REVIEW",
@@ -154,6 +159,26 @@ def workbench_review(
             **shown,
             "verdict": verdict_words(shown["verdict"], language),
         }
+
+
+def _named_in_chinese(
+    shown: dict[str, Any], application: EvidenceReviewApplication
+) -> dict[str, Any]:
+    """The pages' value with each company by the name a Chinese reader knows it by."""
+    holdings, risks = shown["holdings"], shown["risks"]
+    names = {row["ticker"]: row["name"] for row in holdings}
+    names |= {t: n for risk in risks for t, n in zip(risk["tickers"], risk["names"], strict=True)}
+    authority = application.listing_authority
+    listed = {} if authority is None else authority.ticker_by_listing
+    rows = [
+        {"listing_id": one, "name": ticker} for one, ticker in listed.items() if ticker in names
+    ]
+    names = page_companies(rows, application, names, "zh")
+    return {
+        **shown,
+        "holdings": [{**row, "name": names[row["ticker"]]} for row in holdings],
+        "risks": [{**risk, "names": [names[t] for t in risk["tickers"]]} for risk in risks],
+    }
 
 
 def _floor(operations: PortfolioResearchOperations, view: PortfolioReviewView) -> Floor | None:

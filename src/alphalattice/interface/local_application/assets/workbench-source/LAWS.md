@@ -181,7 +181,7 @@ borders, body text, controls, links or unsigned numbers.
 **CO2. Colour on marks.**
 
 *Source:* borrowed: GitHub Primer Counter\
-*Adapted:* tile() marks and state dots; badges pair a dot with a text-ink word on tone tint; faint-wash dock counts or solid warning counts.
+*Adapted:* tile() marks and state dots; badges pair a dot with a text-ink word on tone tint; faint-wash counts or solid warning counts.
 
 Colour belongs to a row's mark. Only code colours words.
 
@@ -446,8 +446,8 @@ create them. A section or box shows only its line.
 *Adapted:* Person decisions alone feed attention; exact successors clear stops.\
 *Why:* Resolved work or stops without a decision must not require clearance.
 
-Home owns `LiveViews.needs`; its dock count and Data share precede neutral counts, Tasks
-counts actual Task decisions, the rail uses its declared counter geometry, and the document
+Home owns `LiveViews.needs`; its count stands on Today, the Data share
+and actual Task decisions on their rows in More, before neutral counts, and the document
 title begins `(n) `. No event or read marker persists attention after the owner clears it.
 Agent-waiting items are excluded; absent owner attribution retains the person default.
 Activity retains attention only for the same canonical Task version. Background Task endings
@@ -500,7 +500,9 @@ decisions retry on the existing cadence without another Task event; exact input 
 cutoff generation distinguish a state. Typing, unsaved drafts and dialogs hold movement, and
 late answers cannot override newer choices. Manual navigation pauses across Reload and
 Back/Forward with one `Follow again` control. Existing activity and object readers serve
-following, never another polling or execution path.
+following, never another polling or execution path. A completed Goal's dated report opens by itself
+once, on the page that follows that Goal; a reader who went elsewhere, scrolled or typed stays, and
+the top row says that it is ready.
 
 *Held by:* `test_workbench_goal_follow.py` (Task records through events into the real readers, state
 changes and controlled latency), `test_launch_and_answer_links_follow_the_session_goal_through_the_real_browser` and
@@ -610,19 +612,23 @@ of the plot. Crosshair and hover give the readings; inline meters remain part of
 **PG1. The frame.**
 
 *Source:* ours\
-*Adapted:* `role.frame` owns the panel, dock, rail and drawer.\
-*Why:* The approved Workbench picture of 2026-12-21 lays the page as one raised panel with the navigation beside it.
+*Adapted:* `role.frame` owns the sheet's and the navigation's measures; `ENTRIES` and `MORE_GROUPS` in `js/app/window.js` its rows.\
+*Why:* The approved drawing of 2026-12-23 keeps the page one raised sheet, beside a conversation in the host's in-app browser, with four things to open.
 
-The page is one panel: its top row, then the lane, which scrolls inside it while the window stays
-still. The dock beside it holds Today, then every group open with every page a reader meets, a row
-each, never object data; it scrolls by itself, remembers a folded group, keeps the current row in
-view, and folds to its icons by the panel button or below the `rail` width. The top row holds path,
-adjacent page menu and at most one quiet glyph-and-word verb; every page is titled there, under a
-quiet path that folds first. The workshop's page adds its own row while it is open. Content starts
-with views/search/filters/display, and the page never scrolls sideways.
+The page is one sheet: its top row, then the lane, which scrolls inside it while the window stays still.
+The navigation holds four entries -- Today, Holdings, Changes, Review, each on the day in view -- then
+More, whose panel lists every other place by its group, never object data; an object's own pages are
+its tabs, reached from its list. It stands at the sheet's right
+from the `pane` width up, with the search above it and the workspace at its foot, and is the page's tabs
+below it, where More holds the search and the product's menu the workspace; nothing folds, resizes or
+moves it. Review asked for before a day is read waits on Today, then opens that day's review and no other.
+A page opened with no address starts at the entry last left. The top row holds path, adjacent page menu and at most one quiet glyph-and-word verb; every page
+is titled there, an entry's page by its entry, any other under a quiet path that folds first. Content
+starts with views/search/filters/display, and the page never scrolls sideways.
 
-*Held by:* `role.frame`, `places_probe`, `tabs_probe` (the dock's rows), `overflow_probe`,
-`KEYMAP` in `js/app/controls.js` (the dock shortcut), `onKeydown` in `js/app/actions.js`.
+*Held by:* `role.frame`, `places_probe`, `tabs_probe` (the entries and More's rows), `workbench_dom.cjs`
+(every route has an entry, a row or its list's row), `overflow_probe`, `KEYMAP` in `js/app/controls.js` (More's
+shortcut), `onKeydown` in `js/app/actions.js`.
 
 **PG2. Every place has an address.**
 
@@ -636,7 +642,7 @@ open their named object. Appearance and language stay local. A missing required 
 and addresses the owner default, or its collection when none exists. No page displays an
 unaddressed object. Every offered collection row opens its object, every route kind has a
 page reader, tabs retain object addresses and recovery promises survive Reload. Browser
-Back/Forward owns page history; path and dock provide ascent and traversal. Only detail levels
+Back/Forward owns page history; path and navigation provide ascent and traversal. Only detail levels
 have an internal upward control (LS5).
 
 *Held by:* the browser test in `test_workbench_readback.py` (history entries, exact
@@ -661,7 +667,7 @@ control replaces a lede.
 *Source:* classic: Nielsen's consistency and standards\
 *Adapted:* `dockWord(page)` owns a page's name; `ROUTES[page][1]` is its short word, a tab's.
 
-Dock, path, Quick Open and document title use one spelling, whole enough to be understood in a
+Navigation, path, Quick Open and document title use one spelling, whole enough to be understood in a
 list of every page; a tab, read beside its object, takes the short word. Object pages are headed by
 object name rather than page kind.
 
@@ -694,11 +700,11 @@ tabs never move.
 **PG7. Tabs.**
 
 *Source:* borrowed: GitHub UnderlineNav, Vercel and Sentry tabs\
-*Adapted:* `component.tabs` owns the remembered, single-level tab strip.
+*Adapted:* `component.tabs` owns the single-level tab strip.
 
 Page views and object folders use one underline-tab level, with current indicator, muted
-alternatives and More for overflow instead of wrapping. The last tab is remembered, `⌘K` opens
-each and tabs never nest.
+alternatives and More for overflow instead of wrapping. `⌘K` opens each and tabs never
+nest.
 
 *Held by:* `component.tabs`, `tabs_probe`.
 
@@ -729,10 +735,10 @@ notice and properties to context or Properties, with nothing stacked below conte
 
 *Source:* ours\
 *Adapted:* Desktop application panes define narrow width.\
-*Why:* Phone width would test a different use from the desktop split pane; the approved Workbench picture of 2026-12-21 draws the pane at 560.
+*Why:* Phone width would test a different use from the desktop split pane; the approved drawing of 2026-12-23 draws the pane at 600 to 1100.
 
-Design at the 800-1100 CSS px split width, with full width its extension and 560 its narrowest,
-where the navigation keeps its words beside the sheet. Narrow never means phone width: walk at 900,
+Design at 1000 and 640 CSS px first, the in-app browser's widths, with full width their extension and
+560 the narrowest; the navigation is the page's tabs below 900. Narrow never means phone width: walk at 900,
 and at 1100 for a dense page. QA viewport widths lie in 560-1673 CSS px. Container queries use the breakpoint ladder at component width; dense lists drop a
 property before truncation.
 
@@ -771,10 +777,14 @@ named beside an earlier. No page waits for the decisions: until they
 come their place says they are being read, then holds what came at the same height, and an
 unread answer counts nothing. Research deliveries, positions and reports
 appear once; intermediate Tasks belong in Tasks and History. Authorization or retained
-Sessions do not establish running work.
+Sessions do not establish running work. A day's whole report opens in the Workbench as the page its
+export gives, in a frame that runs no script and fills the sheet: from Today, from a day's row in
+History and from the Goal it completed, with Today lit. Save gives that day's export, and the menu
+the review it rests on, that review's parts and their exports.
 
-*Held by:* review, `workbench_portfolio_layout.cjs`, `workbench_home_recent.cjs` and
-`workbench_handoffs.cjs` (the person's decisions).
+*Held by:* review, `workbench_portfolio_layout.cjs`, `workbench_home_recent.cjs`,
+`workbench_handoffs.cjs` (the person's decisions), `workbench_goal_follow.cjs` (the ways to a report)
+and `test_a_days_report_shows_in_the_workbenchs_own_frame_alone`.
 
 **PG13. Creation controls.**
 
@@ -896,7 +906,7 @@ neutral `PM` inset, never resolving an objection by display.
 *Adapted:* Recorded references and native parentage determine membership independently of usage and identity.\
 *Why:* Identity, usage and contribution require distinct evidence.
 
-One Sessions dock row serves role entry. Lobby Roles names specialists and filters by them;
+One Sessions row in More serves role entry. Lobby Roles names specialists and filters by them;
 the common Main PM is not a filter and two card names for one role stay one role. Facts links
 only sessions whose declared references name the exact study, book, Evidence review or
 analysis, with specialists; missing relationships are stated, never guessed. Native parentage
@@ -947,9 +957,8 @@ See LY1.
 *Source:* classic: Nielsen user control and freedom\
 *Adapted:* Decision modals use half opaque dim and 10 px --backdrop-blur; read-only sheets have no scrim and close on outside press; details frost their background, and ST5 dims slow rereads.
 
-Resting content is never dimmed, masked or covered, and a page's scroller edges never fade; the
-dock's tree alone fades where its rows go on, as the approved picture draws it. Hover actions take
-their own slot.
+Resting content is never dimmed, masked or covered, and a page's scroller edges never fade.
+Hover actions take their own slot.
 
 *Held by:* `role.depth`, `reading_switches_probe`.
 
@@ -966,21 +975,20 @@ stating what it admits. Keep its exact request folded inside.
 **LY6. Shared tooltips.**
 
 *Source:* borrowed: WCAG 2.2 Content on Hover or Focus\
-*Adapted:* Existing dismissible, focus-triggered tips; Workbench timing, placement and dock geometry.
+*Adapted:* Existing dismissible, focus-triggered tips; Workbench timing and placement.
 
 The shared glass tooltip appears after 400 ms, or immediately within 300 ms of another tooltip
 or on focus, closes on leave, blur, Escape, press or scroll, is at most 320 px wide and uses
-layout coordinates. It does not repeat visible words: dock rows reveal their shortcut in
-place and a tip only where the column cuts their word, icon tips sit level beside the dock, and the
-dock opens at 216 px, 190 below 1180, and resizes to 180 px.
+layout coordinates. It does not repeat visible words: a page's row in More
+reveals its shortcut in place.
 
 *Held by:* `workbench_dom.cjs` (a tip on focus,
-gone on Escape), `dock_tips_probe`.
+gone on Escape).
 
 **LY7. Action and Task notifications.**
 
 *Source:* classic: Nielsen visibility of system status\
-*Adapted:* Person-action confirmations last 3.5–8 s inside the window, clear of a right dock; Task endings announce name/state once with an opening action.
+*Adapted:* Person-action confirmations last 3.5–8 s inside the window, clear of the navigation; Task endings announce name/state once with an opening action.
 
 A followed Task announces its own ending. Agent events are unseen counts, never toasts.
 

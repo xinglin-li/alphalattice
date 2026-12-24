@@ -7,7 +7,7 @@ import json
 import os
 from hashlib import sha256
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 
 import pytest
 
@@ -261,14 +261,18 @@ def test_bundle_routes_use_the_serving_installations_launcher(tmp_path, monkeypa
     """A wheel Host emits its own executable beside a stale discovered tool."""
     from alphalattice.kernel.config import Change, override
 
-    script = "alphalattice.exe" if os.name == "nt" else "alphalattice"
+    # No .exe on any OS: a held new one can be missing from the installation's file list.
+    script = "alphalattice"
+    system = ModuleType("os")
+    vars(system).update(vars(os), name="posix")
+    monkeypatch.setattr(layout, "os", system)
     tools = tmp_path / "old-tool"
     scripts = tmp_path / "release" / "Scripts"
     tools.mkdir()
     scripts.mkdir(parents=True)
     stale = tools / script
     release = scripts / script
-    python = scripts / ("python.exe" if os.name == "nt" else "python")
+    python = scripts / "python"
     for file in (stale, python):
         file.touch()
         file.chmod(0o755)

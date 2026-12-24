@@ -3860,6 +3860,12 @@ class FeatureStateRepository(WorkspaceRepository):
         return due
 
 
+def _actor(receipt: object) -> object:
+    """Who gave a resolution receipt, `HUMAN` or `HOST_FALLBACK`; None where there is none."""
+    submission = receipt.get("actor_submission") if isinstance(receipt, Mapping) else None
+    return submission.get("actor_kind") if isinstance(submission, Mapping) else None
+
+
 def _retrieved_at(observation: Mapping[str, object], observed_at: datetime) -> datetime:
     """When a Sector observation was retrieved: its own time, else the caller's now."""
     own = observation.get("retrieved_at")
@@ -5339,6 +5345,16 @@ class PanelStateRepository(WorkspaceRepository):
                 ):
                     payload.setdefault("prior_decisions", []).append(
                         {"receipt": payload.pop("receipt"), "effect": payload.pop("effect")}
+                    )
+                elif (
+                    field == "receipt"
+                    and _actor(value) == "HUMAN"
+                    and _actor(payload.get("receipt")) == "HOST_FALLBACK"
+                    and "effect" not in payload
+                ):
+                    # The person's own choice stands over the Host rule's that is not in effect.
+                    payload.setdefault("prior_decisions", []).append(
+                        {"receipt": payload.pop("receipt")}
                     )
                 if field in payload and payload[field] != value:
                     raise ValueError("feature_input.resolution_conflict:" + field)

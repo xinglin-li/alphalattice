@@ -37,13 +37,8 @@ RULE_WORDS: Final = {
     f"holdings, messages and facts `aliases` lists (`{COMMAND} committee show` shows them). A "
     "member's role is never a target: answer its message by M alias. A point typed by its kind, "
     "a holding by its name or a role named as a target is offered corrected.",
-    "REPLY_TO": "The message named in reply_to cannot be answered by this kind: a REPLY answers "
-    "any message, a RULING a challenge not yet ruled, a PERSON_ANSWER an item handed to the "
-    "person. Send the corrected message the answer offers.",
-    "SHAPE": "This kind's shape does not fit: reply_to is only for a REPLY, RULING or "
-    "PERSON_ANSWER, naming the message it answers, so drop it from a STANCE, CHALLENGE or PASS; "
-    "an outcome is only for a RULING or the VERDICT, which each require one. Send the corrected "
-    "message the answer offers.",
+    "REPLY_TO": catalog_words()["committee.reply_to.detail"]["en"],
+    "SHAPE": catalog_words()["committee.shape.detail"]["en"],
     "UNRULED": "A verdict closes the floor, so the PM rules on every challenge first and one "
     "stands unruled; read it, send its ruling in your own words, then the verdict.",
     "MEMBER": "This bundle's member submits from its own session with its key: run the command "
@@ -54,11 +49,8 @@ RULE_WORDS: Final = {
     "with the command its route names.",
     "ENDED": "This bundle's answer is accepted and its key has ended; only that answer reads its "
     "receipt again. Return the receipt it gave to your lead.",
-    "FACTS": "A RESERVE rests on the floor's facts: cite by S alias the facts, or the named "
-    f"absences, that `{COMMAND} committee show` lists under this member's questions; resubmit.",
-    "NUMBER": "A digit is typed outside an alias ({subject}), and the Host renders every number: "
-    "every figure is written as its floor alias, which `aliases` lists: resubmit the same message "
-    "with each typed figure or reference replaced by its alias on the floor.",
+    "FACTS": catalog_words()["committee.facts.detail"]["en"],
+    "NUMBER": catalog_words()["committee.number.detail"]["en"],
     "LATE": "This member's window has passed: a stance after the blind round's window, or a "
     "turn after the discussion window, is not recorded, and a silent turn counts as passed. "
     "Nothing more is taken from this member; return to your lead what you would have said, so "
@@ -66,6 +58,13 @@ RULE_WORDS: Final = {
     "AGENDA": catalog_words()["committee.agenda.detail"]["en"],
 }
 """Each floor rule's own words, as its refusal says them."""
+
+REPAIR_WORDS: Final = {
+    name: catalog_words()[f"committee.repair.{name}"]["en"]
+    for name in ("send", "choose", "none", "revise")
+}
+"""How a SHAPE or REPLY_TO refusal ends: the corrected message to send, the author's own choice,
+nothing it can answer, or another rule its text breaks."""
 
 VERDICT_RULE: Final = (
     "not an approval or advice. PROCEED_WITH_NOTES by default, members' reservations carried as "

@@ -17,6 +17,7 @@ import urllib.request
 from collections import Counter
 from contextlib import ExitStack, closing, nullcontext, suppress
 from datetime import UTC, date, datetime, timedelta
+from http import HTTPStatus
 from http.client import HTTPConnection, HTTPException, HTTPMessage
 from io import BytesIO
 from pathlib import Path
@@ -58,7 +59,12 @@ from alphalattice.foundation.data_layer.log import COMMIT_TIMER, HostLog
 from alphalattice.foundation.data_layer.upgrade import Family, UpgradeRunner
 from alphalattice.interface.local_application import client, native_bridge, workbench_assets
 from alphalattice.interface.local_application.answers import continuation_problem
-from alphalattice.interface.local_application.cli_contract import join, refusal_words, shell
+from alphalattice.interface.local_application.cli_contract import (
+    RequestProvenance,
+    join,
+    refusal_words,
+    shell,
+)
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchRequestDocument as PortfolioResearchAgentRequest,
@@ -66,11 +72,15 @@ from alphalattice.interface.local_application.portfolio_research import (
 from alphalattice.interface.local_application.web import (
     BROWSER_REFUSED_PORTS,
     CONTENT_SECURITY_POLICY,
+    OPEN_THE_REPORT,
+    OPEN_THE_WORKBENCH,
     SESSION_COOKIE,
     SESSION_HEADER,
     LocalWebApplication,
+    LocalWebResponse,
     LocalWebService,
     bind_browser_safe,
+    report_policy,
     session_cookie_name,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
@@ -95,6 +105,7 @@ from tests.portfolio_strategy_lab.local_web_support import (
     _Resolver,
     _run_to_completion,
 )
+from tests.portfolio_strategy_lab.node_runner import run_node
 from tests.researcher_methodology_surface.factor_web_support import _session
 from tests.researcher_methodology_surface.real_workspace import (
     build_real_risk_workspace,
@@ -310,6 +321,140 @@ def test_only_the_launch_url_gives_a_browser_the_session(
     assert "HttpOnly" in headers["Set-Cookie"] and "SameSite=Strict" in headers["Set-Cookie"]
     status, _headers, body = _request(read_only_live, "/api/session", cookie="valid")
     assert status == 200 and json.loads(body)["session_token"] == token
+
+
+_REVIEWED: dict[str, object] = {
+    "review_publication_hash": "blake3:review",
+    "update_task_id": "day",
+    "update_publication_hash": "blake3:positions",
+    "position_basis": "CONDITIONAL_ESTIMATE",
+}
+
+
+@pytest.mark.proves("local_application.a_days_report_opens_in_the_workbench")
+def test_a_used_link_opens_again_only_in_the_browser_already_signed_in(
+    read_only_live: LocalPortfolioWebSession,
+) -> None:
+    """A link the Host offered signs one browser in. Pressed again it opens the page there, and
+    gives nobody a session: not another browser, not a stale one, and no unknown key."""
+    offer = read_only_live.web.application.workbench_link({}, {})["workbench"]
+    opened = urlsplit(offer["launch_url"])
+    link = f"{opened.path}?{opened.query}"
+    status, headers, _body = _request(read_only_live, link, cookie=None)
+    assert status == 303 and "Set-Cookie" in headers
+    for cookie in (None, "stale"):
+        status, headers, body = _request(read_only_live, link, cookie=cookie)
+        assert status == 403 and "Set-Cookie" not in headers, cookie
+        assert json.loads(body)["refused"] == "local_web.launch_key_invalid"
+    status, headers, _body = _request(read_only_live, link, cookie="valid")
+    assert (status, headers["Location"]) == (303, "/workbench.html")
+    assert "Set-Cookie" not in headers
+    status, _headers, _body = _request(read_only_live, "/launch?key=guess", cookie="valid")
+    assert status == 403
+
+
+@pytest.mark.proves("local_application.a_days_report_opens_in_the_workbench")
+@pytest.mark.parametrize(
+    ("references", "ends_on_a_report"),
+    [
+        ([("REPORT", {"result_hash": "blake3:study"})], False),
+        ([("RESEARCH_UPDATE_READBACK", {"task_id": "day"})], False),
+        ([("REPORT", {"result_hash": "blake3:study"}), ("EVIDENCE_CRO_EXPORT", _REVIEWED)], True),
+        ([("EVIDENCE_CRO_EXPORT", {**_REVIEWED, "review_publication_hash": None})], False),
+    ],
+    ids=["a study's result", "an unreviewed day", "a reviewed day", "a day with no review named"],
+)
+def test_only_a_completion_that_names_a_reviewed_day_ends_the_reply_on_its_report(
+    references: list[tuple[str, dict[str, object]]], ends_on_a_report: bool
+) -> None:
+    """A closed Goal's link says that a report opens there only where its page will open one."""
+    web = LocalWebApplication(allowed_hosts=frozenset({"127.0.0.1:4100"}))
+    rows = [{"reference": {"request": {"operation": o, **q}}} for o, q in references]
+    closed = {"status": "COMPLETE", "goal_id": "g", "goal_hash": "blake3:g"}
+    sent = RequestProvenance(vendor="codex", session="fixture")
+    offer = web._offer_workbench(
+        {**closed, "report": {"references": rows}}, sent, operation="GOAL_SUBMIT"
+    )["workbench"]
+    assert offer["launch_url"].endswith("#follow=goal%3Ag")
+    assert offer["words"] == (OPEN_THE_REPORT if ends_on_a_report else OPEN_THE_WORKBENCH)
+    unread = web._offer_workbench(closed, sent, operation="GOAL_SUBMIT")["workbench"]
+    assert unread["words"] == OPEN_THE_WORKBENCH
+
+
+_FRAMED = """
+const assert=require('node:assert/strict'),{chromium}=require('playwright-core');
+(async()=>{
+ const [launch,foreign]=process.argv.slice(1),origin=new URL(launch).origin;
+ const browser=await chromium.launch({headless:true});
+ try {
+  const context=await browser.newContext(),page=await context.newPage();
+  const unsigned=await page.goto(origin+'/report/day');
+  assert.equal(unsigned.status(),403);
+  assert.ok((await page.content()).includes('local_web.session_token_absent'));
+  await page.goto(launch);
+  const inside=async url=>{await page.goto(url);
+   const frame=await (await page.waitForSelector('iframe')).contentFrame();
+   await frame.waitForLoadState();
+   return frame.evaluate(()=>({said:document.querySelector('p')?.textContent||'',
+    ran:document.documentElement.dataset.ran||'',
+    styled:document.querySelector('p')?getComputedStyle(document.querySelector('p')).color:'',
+    kept:document.querySelector('pre')?getComputedStyle(document.querySelector('pre')).whiteSpace
+     :''})).catch(()=>null);};
+  const read={said:'The day',ran:'',styled:'rgb(1, 2, 3)',kept:'pre-wrap'};
+  assert.deepEqual(await inside(origin+'/workbench.html'),read);
+  assert.notEqual((await inside(foreign+'/workbench.html'))?.said,'The day');
+  await page.goto(origin+'/report/day');
+  assert.equal(await page.evaluate(()=>document.documentElement.dataset.ran||''),'');
+ } finally {await browser.close();}
+})().catch(error=>{console.error(error);process.exitCode=1;});
+"""
+
+
+@pytest.mark.proves("local_application.a_days_report_opens_in_the_workbench")
+def test_a_days_report_shows_in_the_workbenchs_own_frame_alone():
+    """A real browser: the signed-in Workbench frames the page with its own styles; a page of
+    another origin is refused it, a browser without the session too, and a script in it never
+    runs, framed or not."""
+    page = (
+        "<!doctype html><html><style>p{color:rgb(1,2,3)}</style><p>The day</p>"
+        '<pre style="white-space:pre-wrap">A note</pre>'
+        "<script>document.documentElement.dataset.ran='script'</script>"
+        "<img src=/none.png onerror=\"document.documentElement.dataset.ran='handler'\"></html>"
+    )
+
+    def serving(address):
+        web = LocalWebApplication()
+        frame = f'<!doctype html><iframe src="{address}/report/day"></iframe>'
+        web.add_asset("/workbench.html", frame.encode(), "text/html")
+
+        @web.route("GET", "/report/day", session=True)
+        def report(_query, _payload):
+            return LocalWebResponse(
+                HTTPStatus.OK,
+                page.encode(),
+                "text/html; charset=utf-8",
+                content_security_policy=report_policy(page, framed=True),
+                framed=True,
+            )
+
+        return LocalWebService(web, port=0)
+
+    own = serving("")
+    own.start()
+    foreign = serving(own.url.rstrip("/"))
+    foreign.start()
+    try:
+        run_node(
+            ["-e", _FRAMED, own.launch_url, foreign.url.rstrip("/")],
+            required=True,
+            check=True,
+            text=True,
+            timeout=90,
+            pinned_browser=True,
+        )
+    finally:
+        foreign.stop()
+        own.stop()
 
 
 def test_browser_session_cookies_are_port_scoped_and_restart_replaces_only_its_own():

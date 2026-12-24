@@ -54,6 +54,7 @@ from .client import (
     _bundle_directory,
     attached,
     compact_display,
+    delivery_record,
     report_page,
     saved_answer_bytes,
     saved_answer_json,
@@ -485,7 +486,7 @@ class _Resources:
 
 
 def _tool_result(reply: _OwnerReply, resources: _Resources) -> types.CallToolResult:
-    answer = reply.answer
+    answer = delivery_record(reply.answer)
     code = refusal_code(answer)
     if code:
         words = refusal_words(code)

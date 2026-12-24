@@ -19,7 +19,13 @@ from alphalattice.interface.local_application.client import (
     answer_part,
     compact_display,
 )
-from alphalattice.interface.local_application.goals import FIRST_USE_LAUNCH, first_use_asks
+from alphalattice.interface.local_application.goals import (
+    FIRST_USE_ASK_NOW,
+    FIRST_USE_LAUNCH,
+    FIRST_USE_ON_HOME,
+    first_use_analyst_question,
+    first_use_asks,
+)
 from alphalattice.interface.local_application.questions import person_question
 from alphalattice.interface.local_application.read_views import summary_display
 
@@ -409,13 +415,47 @@ def _assert_opening_questions_print_whole(vendor, capsys):
     token = client._PRINT.set(allowance)
     try:
         client._write_progress({"preview": "p" * 4_000})
-        client._write_progress(client._opening_questions("first_use", asks))
+        client._write_progress(client._opening_questions("first_use", asks, vendor))
         for _ in range(100):
             client._write_progress({"task_id": identity, "state": ["RUNNING", 1, 5]})
         remaining = client.answer_budget()
     finally:
         client._PRINT.reset(token)
-    printed = json.loads(capsys.readouterr().err.splitlines()[1])
+    line = capsys.readouterr().err.splitlines()[1]
+    printed = json.loads(line)
     assert [ask["kind"] for ask in printed["ask_now"]] == codes
-    assert printed["ask_now"] == asks["ask_now"] and "prompt" not in allowance.withheld
+    asked = printed["ask_now"]
+    if vendor == "claude-code":
+        # regression (12-23): it shows the first and last 5,000 characters of a command that exits
+        # 3; the relays came first, and an agent read the saved answer to find the questions.
+        assert line.index('"relays_are"') < 4_800
+        asked = [{**ask, "relay": printed["relays"][ask["kind"]]} for ask in asked]
+    assert asked == asks["ask_now"] and "prompt" not in allowance.withheld
     assert remaining == client.BOUNDED_READ_BYTES
+    opening = {**first_use_analyst_question(), "question_id": identity}
+    (read,) = first_use_asks(prefix, (), [opening], vendor=vendor)["person_questions"]
+    assert (read == opening) is (vendor == "codex")
+    assert ("analyst_reads_estimated_minutes" in read) is (vendor == "codex")
+
+
+@pytest.mark.proves("local_application.an_open_workbench_asks_the_opening")
+def test_an_open_workbench_asks_the_opening_and_the_agent_only_points_there():
+    """The first use's prompts stay for an answer given in the conversation. A review that waits
+    for the reading choice offers Home's wait, or the prompt again once the page is closed."""
+    codes = ["network.daily_updates", "review.analyst_reads", "committee.daily"]
+    asked = [{**person_question(code), "question_id": str(UUID(int=1))} for code in codes]
+    shown = first_use_asks(("alphalattice",), (), [{**q, "on_the_page": True} for q in asked])
+    closed = first_use_asks(("alphalattice",), (), asked)
+    assert shown["ask_now"] == [] and shown["if_answered_here"] == closed["ask_now"]
+    assert shown["before_first_use"][1] == FIRST_USE_ON_HOME
+    assert "if_answered_here" not in closed
+    assert closed["before_first_use"][1] == FIRST_USE_ASK_NOW[0]
+    opening = {"person_questions": [{**asked[1], "on_the_page": True}]}
+    assert client._shown_question(opening, "GOAL_OPEN") is None
+    for on_home in (True, False):
+        answer = {"person_questions": [{"question_id": "sized", "on_the_page": on_home}]}
+        first_use = dict(shown)
+        client._held_first_use_analyst(answer, first_use, asked[1])
+        waits = client._shown_question(answer, None)
+        assert waits == (asked[1]["question_id"] if on_home else None)
+        assert [ask["kind"] for ask in first_use["ask_now"]] == ([] if on_home else codes[1:2])

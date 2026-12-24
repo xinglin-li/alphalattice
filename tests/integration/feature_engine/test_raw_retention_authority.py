@@ -9,12 +9,23 @@ from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from uuid import UUID
 
 import pytest
 from pydantic import TypeAdapter
 
 from alphalattice.control.data_platform.contracts import DataRemediationExecutionReceipt
+from alphalattice.control.data_platform.maintenance.contracts import (
+    MaintenanceTrigger,
+    WorkspaceMaintenanceRequest,
+)
+from alphalattice.control.data_platform.maintenance.coordinator import (
+    WorkspaceMaintenanceCoordinator,
+)
+from alphalattice.control.data_platform.maintenance.registry import (
+    DuckDbWorkspaceMaintenanceRegistry,
+)
 from alphalattice.control.data_platform.remediation_case import (
     raw_retention_decision_proofs,
     seal_validated_data_remediation_execution,
@@ -25,8 +36,10 @@ from alphalattice.control.product_host.composition.application_session import (
 from alphalattice.control.product_host.data_preparation.remediation import (
     WorkspaceDataIssueApplication,
 )
+from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
 from alphalattice.foundation.feature_engine.contracts import canonical_hash
 from alphalattice.foundation.feature_engine.inputs.gateway import (
+    FeatureInputAgentCase,
     FeatureInputAssessment,
     FeatureInputGateway,
     FeatureInputGovernanceService,
@@ -41,6 +54,7 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRep
 from alphalattice.protocols.actor_execution import ActorKind
 from tests._support.identity_fixtures import fixture_digest
 from tests.feature_input_gateway.gateway_support import (
+    AS_OF,
     NOW,
     _evidence,
     _manifest,
@@ -328,3 +342,210 @@ def test_a_rules_retention_is_proved_only_by_the_goal_that_delegated_it(
                 actor_id="host-rule:foreign",
             )
         )
+
+
+class _RuledDays:
+    """One workspace's failures governed day by day under an open Goal's data rule: the real case
+    store, gateway, Goal ledger and governance step, over evidence each day states."""
+
+    def __init__(self, session: Any, manifest: Any) -> None:
+        self.manifest, market = manifest, MarketDataRepository(session.workspace)
+        self.market, self.panel = market, PanelStateRepository(market.database, market_data=market)
+        self.service = FeatureInputGovernanceService(
+            market, self.panel, session.mutation_gate, FeatureInputGateway()
+        )
+        mark_building(market, manifest, NOW)
+        rule_retention_confirmations(session, None, manifest, (), ())  # opens the Goal
+        self.goals = rule_goals(session.workspace)
+        self.session, self.impact = session, _panel_impact(manifest, _sectors(manifest))
+        self.service.assess_and_record(  # the clean day before, whose write makes the case store
+            candidate_manifest=manifest,
+            evidence=_evidence(manifest),
+            sector_by_listing_id=_sectors(manifest),
+            temporal_boundary=_temporal(),
+            panel_impact=self.impact,
+            observed_at=NOW,
+        )
+        self.owner = WorkspaceMaintenanceCoordinator(
+            market_data=market,
+            panel_state=self.panel,
+            manifest=manifest,
+            feature_state=SimpleNamespace(),
+            provider=SimpleNamespace(name="fixture"),
+            mutation_gate=session.mutation_gate,
+            readiness_gate=SimpleNamespace(),
+            feature_foundation=SimpleNamespace(catalog=FeatureCatalog.load()),
+            registry=DuckDbWorkspaceMaintenanceRegistry(market.path, gate=session.mutation_gate),
+            feature_input=self.service,
+            diagnose=self.goals.data_rule(UUID(int=9)),
+            recorded_data_confirmation=self.goals.recorded_data_confirmation,
+        )
+        self.owner._bind_derived_manifest_evidence = lambda *_args, **_kwargs: True
+        self.owner._bind_manifest = lambda *_args, **_kwargs: None
+
+    def assess(self, evidence: Any, sectors: Any, entrants: Any, at: Any) -> SimpleNamespace:
+        impact = None if entrants else self.impact
+        result = self.service.assess_and_record(
+            candidate_manifest=self.manifest,
+            evidence=evidence,
+            sector_by_listing_id=sectors,
+            temporal_boundary=_temporal(),
+            panel_impact=impact,
+            observed_at=at,
+            sector_unknown_listing_ids=entrants or frozenset(),
+            raw_retention_proofs=raw_retention_decision_proofs(
+                self.panel, self.market, historical_authority=self.goals.recorded_data_confirmation
+            ),
+        )
+        return SimpleNamespace(
+            manifest=self.manifest,
+            result=result,
+            evidence=evidence,
+            panel_impact=impact,
+            sector_source=self.manifest if entrants else None,
+        )
+
+    def govern(self, evidence: Any, sectors: Any, entrants: Any, at: Any) -> Any:
+        """The day's governance, as the maintenance cycle runs it."""
+        self.owner._govern_quality = lambda *_, **__: self.assess(evidence, sectors, entrants, at)
+        self.owner._failed_members = lambda _: {
+            item.listing_id
+            for item in evidence
+            if item.failure_code not in (None, "data.unexplained_raw_move")
+        }
+        request = WorkspaceMaintenanceRequest.create(
+            market_profile_id=self.manifest.profile.market_profile_id,
+            target_market_session=AS_OF,
+            knowledge_cutoff_at=None,
+            requested_at=NOW,
+            trigger=MaintenanceTrigger.USER_REQUEST,
+            membership_revision=self.manifest.revision_sha256,
+            data_policy_hash="d" * 64,
+            feature_policy_hash=self.service.gateway.policy.policy_hash,
+        )
+        return self.owner._handle_governance_result(
+            self.owner._govern_quality(),
+            maintenance_id="day",
+            request=request,
+            observed_at=at,
+            observed_workers=1,
+        )
+
+    def person_sets_aside(self, evidence: Any, sectors: Any, listing: str, at: Any) -> None:
+        """The person answers one re-raised case themselves, before the rule comes to it."""
+        cases = self.assess(evidence, sectors, None, at).result.agent_cases
+        case = next(case for case in cases if case.listing_ids == (listing,))
+        option = next(v for v in case.options if v.option_id == "recoverable_quarantine")
+        answered = WorkspaceDataIssueApplication(self.session, lambda: at).confirm(
+            case_token=case.case_token,
+            evidence_hash=case.evidence_hash,
+            option_id=option.option_id,
+            option_hash=option.option_hash,
+            caller="HUMAN",
+        )
+        assert answered["status"] == "CONFIRMED_PENDING_REVALIDATION"
+
+    def waiting(self) -> tuple[str, ...]:
+        """The stocks whose case still waits for the person."""
+        cases = map(
+            FeatureInputAgentCase.read_document,
+            self.panel.feature_input_case_documents(self.manifest.revision_sha256),
+        )
+        return tuple(
+            sorted(
+                case.listing_ids[0]
+                for case in cases
+                if self.panel.feature_input_resolution(case.case_token) is None
+            )
+        )
+
+    def entries(self, status: str) -> list[dict[str, Any]]:
+        """The Goal's own record of what the rule did with a case."""
+        (goal,) = self.goals.store.goal_ids()
+        return [e for e in self.goals.store.attributed(goal) if e.get("status") == status]
+
+
+SETTLED, FAILED = ("listing-000", "listing-010", "listing-020", "listing-030"), "listing-001"
+
+
+@pytest.mark.proves("product_host.a_scheduled_day_settles_what_its_rule_knows")
+@pytest.mark.parametrize(
+    ("changed", "beside", "partial", "asked", "stop"),
+    [
+        pytest.param((), True, True, (FAILED,), "data.truth_review_required", id="day-two"),
+        pytest.param((), False, True, (), None, id="only-settled"),
+        pytest.param(
+            ("moved",), False, True, SETTLED[:1], "data.truth_review_required", id="moved"
+        ),
+        pytest.param(("no",), False, True, SETTLED[:1], "data.truth_review_required", id="own-no"),
+        pytest.param((), False, False, (), None, id="no-recheck"),
+    ],
+)
+def test_a_day_with_partial_sector_evidence_asks_nothing_its_rule_settled(
+    tmp_path: Path,
+    changed: tuple[str, ...],
+    beside: bool,
+    partial: bool,
+    asked: tuple[str, ...],
+    stop: str | None,
+) -> None:
+    """A day that rechecks entrants governs its failures before their Sector is known. The rule
+    then holds a case it settled on the same anomaly, and decides none: a value that moved, the
+    person's own later choice and a new failure are theirs."""
+    manifest = _manifest(40, market_profile_id="us-current-index-research")
+    sectors = _sectors(manifest)
+    entrants = frozenset(item.listing_id for item in manifest.listings[35:]) if partial else None
+    known = {k: v for k, v in sectors.items() if k not in (entrants or ())}
+    settled = SETTLED if beside else SETTLED[:2]
+    signatures = {name: fixture_digest(name) for name in settled}
+
+    def day(number: int, moves: dict[str, str], failed: str | None = None) -> tuple[Any, ...]:
+        return tuple(
+            replace(
+                item,
+                range_end=item.range_end + timedelta(days=number),
+                evidence_hash=canonical_hash([item.listing_id, number]),
+                anomaly_signature_hash=moves.get(item.listing_id),
+                **(
+                    {"failure_code": "data.action_audit_invalid", "retry_exhausted": True}
+                    | {"reason_codes": ("DATA_ACTION_AUDIT_INVALID",)}
+                    if item.listing_id == failed
+                    else {}
+                ),
+            )
+            for item in _evidence(
+                manifest,
+                failed={int(name[-3:]) for name in moves},
+                failure_code="data.unexplained_raw_move",
+                extreme=True,
+                unexplained_sessions=(NOW.date(),),
+            )
+        )
+
+    with WorkspaceApplicationSession.acquire(tmp_path / "workspace") as session:
+        world = _RuledDays(session, manifest)
+        assert world.govern(day(0, signatures), sectors, None, NOW) is None
+        first = {
+            entry["listing_ids"][0]: entry["case_token"]
+            for entry in world.entries("DECIDED_BY_RULE")
+        }
+        assert set(first) == set(settled)
+        later = NOW + timedelta(days=1)
+        if "no" in changed:
+            world.person_sets_aside(day(1, signatures), sectors, SETTLED[0], later)
+            later += timedelta(days=1)
+        if "moved" in changed:
+            signatures = {**signatures, SETTLED[0]: fixture_digest("one close revised")}
+        evidence = day(2, signatures, FAILED if beside else None)
+        outcome = world.govern(evidence, known, entrants, later)
+        assert (outcome and outcome[2]) == stop
+        assert world.waiting() == asked
+        held = {entry["listing_ids"][0]: entry for entry in world.entries("HELD_BY_RULE")}
+        assert set(held) == set(settled) - set(asked)
+        assert {entry["case_count"] for entry in held.values()} == {len(asked)}
+        # Its first decision and that day, where a recheck holds it; an ordinary day as before.
+        assert {name: entry.get("held_from") for name, entry in held.items()} == {
+            name: {"case_token": first[name], "session": AS_OF.isoformat()} if partial else None
+            for name in held
+        }
+        assert len(world.entries("DECIDED_BY_RULE")) == len(settled)

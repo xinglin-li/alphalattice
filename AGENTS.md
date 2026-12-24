@@ -91,7 +91,8 @@ references, findings and unresolved work. Its
 completion offer binds inline references and returns the `report`, sealed ids/hashes
 and `workbench.launch_url` together: fill it and submit once; use its returned artifacts without repeating
 Goal reads or exports. Repair a returned `report_error` with its offered export,
-without resubmission. Keep the experience-recording action and link the
+without resubmission. Keep the experience-recording action. Where `workbench.words` say the
+report opens there, open that link, end with it, name no file; any other goal links the
 **Timeline**, **Conversation**, **Results** and each result's `local_web_url`.
 State supported claims, time, coverage and open issues; promise no profit,
 independent validation or trades.
@@ -234,7 +235,8 @@ order. Only retry with `--new-research` when the person asks for separate resear
 
 Use their exact sentence, untranslated, and date (default today). On Claude Code, run first use,
 continuations and waits in the foreground (`--max-wait 540`, Bash `timeout` 600000).
-At the cap, run the printed continuation with its fresh `--output`.
+A new one answers first with its questions: ask, relay, then run its continuation. At the
+cap, run it with its fresh `--output`.
 On Codex, add `--notify codex-queue` if no goal is active. With a goal, use the Codex wait below.
 
 ```powershell
@@ -253,26 +255,28 @@ line. Use the offered locked retrieval setup (checkout lock or wheel requirement
 Give `disclosure` in one line even with an empty cache. Ask for permission outside
 the lock, then rerun the same command.
 
-It then opens the workspace's one `FIRST_USE` goal, prepares the data under the
-goal's delegation and follows each Task. The goal is this session's; the same sentence and
+It then opens the workspace's one `FIRST_USE` goal, prepares the data under its
+delegation and follows each Task. The goal is this session's; the same sentence and
 date reuse it from another session, and a shell with no agent session puts
 `--goal <goal_id>` before each later step's command. Tell the person first how the product reads the
 date, from `first_use.date`: the positions are entered on its `entry_session`,
 decided at the `formation_session` close, and a date that is not a session says
-so. Asked during the US session for the next session's positions, the usual case,
+so. Asked during the US session for the next one's positions, the usual case,
 `information_available` is false: give the person `reading` in one line (ready after
 about 18:00 ET, in their time too; it finishes itself). Everything before the update runs now; the Host holds the update and runs
 it once then (`held_until` on the activation's answer), and your goal wait
 wakes when it ends. They correct the date with one note. `first_use.road` is the whole first use, one
-command per step, each answer names its next action, and `first_use.setup` names
-anything this session's setup still lacks, with its way on. Tell the person the
-delegated steps in `before_first_use`. Send the returned `ask_now` prompts for daily
-network access, Analyst reading and the daily committee in one native question call.
-The Analyst subagent choice stands for the workspace within both limits shown: its bundle
-count and estimated reading time. A later review, a Daily's included, reads it and names it
-as `standing_choice`; ask again only when the Host names a limit the prepared offer exceeds.
+command a step; each answer names the next, and `first_use.setup` names what this
+session's setup lacks, with its way on. Tell the person the
+delegated steps in `before_first_use`. While the Workbench is open, Home asks its
+three questions and `ask_now` is empty: point the person there and go on.
+Otherwise send the `ask_now` prompts in one native question call.
+The Analyst subagent choice stands for the workspace within recorded limits, its bundle count
+and reading time. A later review, a Daily's included, names it as `standing_choice`;
+ask again only when the Host names a limit the prepared offer exceeds.
 Use each answer's own offered relay, including no, with the person's exact words.
-At `RELAY_FIRST_USE_ANSWERS`, use that opening ask and resume with the offered command.
+At `RELAY_FIRST_USE_ANSWERS`, use that ask, or the offered wait while Home shows it, then the
+offered command.
 On each step whose answer carries `network_use`, say its `words` in one line. A relayed
 daily network yes stands until the person tells you to stop.
 

@@ -5,16 +5,28 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
+from threading import Thread
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
+import duckdb
 import pytest
 
+from alphalattice.control.data_platform.data_decision_rule import (
+    ESCALATE,
+    QUARANTINE,
+    DataDecisionRule,
+    rule_actor_id,
+)
 from alphalattice.control.product_host.composition import portfolio_operations_results
 from alphalattice.control.product_host.composition import research_update_automation as daily
-from alphalattice.control.product_host.composition.decision_advancement import PLAN_FIELDS
+from alphalattice.control.product_host.composition.decision_advancement import (
+    PLAN_FIELDS,
+)
+from alphalattice.control.product_host.composition.goals import GoalApplication
 from alphalattice.control.product_host.composition.portfolio_research_operations import (
     PortfolioResearchOperations,
 )
@@ -25,12 +37,27 @@ from alphalattice.control.product_host.composition.research_update_automation im
 from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceExperimentInput,
     ResearchWorkspaceManifest,
+    publish_research_workspace_manifest,
 )
+from alphalattice.control.product_host.composition.task_kinds import DECISION_ADVANCEMENT_SCHEMA
+from alphalattice.control.product_host.data_preparation.remediation import (
+    WorkspaceDataIssueApplication,
+    stopped_days,
+)
+from alphalattice.control.product_host.publication.goals import GoalStore
+from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.control.workspace_runtime.content_store import (
     CommittedIndex,
     ContentAddressedStore,
 )
+from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
+from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.interface.local_application.portfolio_research import (
+    PortfolioResearchOperationRequest as Request,
+)
+from alphalattice.interface.local_application.portfolio_research import decision_hash
 from alphalattice.kernel.identity import canonical_hash
+from alphalattice.protocols.actor_execution import ActorKind
 from tests._support.identity_fixtures import fixture_digest
 from tests._support.scheduled_workspaces import (
     BOOK,
@@ -48,6 +75,7 @@ from tests._support.scheduled_workspaces import (
     score,
     workspace,
 )
+from tests.feature_engine.panel_workspace import fixture_manifest
 from tests.portfolio_strategy_lab.host_requests import _json
 
 TEST_SOURCE = "src/alphalattice/control/product_host/composition/research_update_automation.py"
@@ -197,9 +225,11 @@ class _Hosts:
 
     def __init__(self, root: Path) -> None:
         self.index = CommittedIndex(root, ContentAddressedStore(root, uri_prefix="test://daily"))
+        self.ledger = GoalStore(root / "goals", "scheduled")
         self.now = datetime(2026, 9, 9, 22, 30, tzinfo=UTC)
         self.asked: list[tuple[str, str | None]] = []
         self.answer: Callable[[str], dict[str, object]] = lambda _: {"status": "NOTHING_DUE"}
+        self.published: list[UUID] = []
 
     def host(self, manifest: ResearchWorkspaceManifest) -> ResearchUpdateAutomation:
         def execute(request: Any) -> dict[str, object]:
@@ -209,9 +239,11 @@ class _Hosts:
         return ResearchUpdateAutomation(
             index=self.index,
             manifest=manifest,
+            ledger=self.ledger,
             installed_package_ids=(BOOK, DRAFTED),
             clock=lambda: self.now,
             execute=execute,
+            published=lambda _: reversed(self.published),
         )
 
     def next_day(self, automation: ResearchUpdateAutomation) -> list[str | None]:
@@ -264,7 +296,13 @@ def test_an_automatic_daily_outlives_another_strategys_installation(
     assert _json(live, path)["status"] == status
 
 
-def _saved_by_0_2_15_2(hosts: _Hosts, manifest: ResearchWorkspaceManifest, *, on: bool) -> None:
+def _saved_by_0_2_15_2(
+    hosts: _Hosts,
+    manifest: ResearchWorkspaceManifest,
+    *,
+    on: bool,
+    chosen_by: str = "INSTALLED_AGENT",
+) -> None:
     """The settings entry as that release wrote it: sealed over the whole manifest's hash."""
     payload: dict[str, object] = {
         "workspace_manifest_hash": manifest.manifest_hash,
@@ -272,7 +310,7 @@ def _saved_by_0_2_15_2(hosts: _Hosts, manifest: ResearchWorkspaceManifest, *, on
         "enabled": on,
         "package_ids": [BOOK] if on else [],
         "capital_usd_by_package": {BOOK: 2_500_000.0},
-        "chosen_by": "INSTALLED_AGENT",
+        "chosen_by": chosen_by,
     }
     payload["content_hash"] = canonical_hash(payload)
     key = canonical_hash(["SETTINGS", None])
@@ -426,3 +464,447 @@ def test_a_day_whose_manifest_moves_under_its_cycle_is_planned_again_at_once(
         running._cycle()
     assert [operation for operation, _ in hosts.asked] == asked
     assert running.readback()["status"] == status
+
+
+DECIDES = pytest.mark.proves("product_host.a_scheduled_day_settles_what_its_rule_knows")
+"""The person's setting is the scheduled day's own authority for the data rule."""
+DAY, OTHER_DAY = UUID(int=8), UUID(int=9)
+DAILY = "portfolio_public_watermark_advancement"
+
+
+def _scheduled_day(
+    tmp_path: Path, chosen_by: Literal["HUMAN", "INSTALLED_AGENT"] = "HUMAN"
+) -> tuple[_Hosts, ResearchUpdateAutomation, GoalApplication]:
+    """A schedule on for one strategy that has run its day, and the goals that read it."""
+    hosts = _Hosts(tmp_path)
+    automation = hosts.host(BOTH)
+    goals = GoalApplication(
+        hosts.ledger,
+        lambda: hosts.now,
+        lambda *_: {},
+        lambda _: hosts.now,
+        {day: (DAILY, "RUNNING", None) for day in (DAY, OTHER_DAY)}.get,
+        workspace=tmp_path,
+        schedule=lambda: automation,
+    )
+    publish_research_workspace_manifest(tmp_path, ResearchWorkspaceManifest.research_only("day"))
+    hosts.answer = lambda _: {"status": "ADMITTED", "task_id": str(DAY)}
+    automation.configure(enabled=True, package_ids=(BOOK,), chosen_by=chosen_by)
+    settings = automation.settings()
+    assert settings is not None
+    automation._run(BOOK, {"update_plan_hash": "a" * 64}, settings)
+    return hosts, automation, goals
+
+
+def _admitted(day: UUID, _operation: str) -> dict[str, object]:
+    return {"status": "ADMITTED", "task_id": str(day)}
+
+
+def _opened_goal(goals: GoalApplication) -> UUID:
+    """An agent's open goal, as a session keeps its work under."""
+    declaration = {
+        "title": "The day",
+        "objective": "Run the day",
+        "kind": "RESEARCH",
+        "criteria": [{"criterion_id": "done", "text": "The day is published"}],
+    }
+    opened = goals.operate(
+        Request(operation="GOAL_OPEN", goal_declaration=declaration, change_reason="Daily use"),
+        "EXTERNAL_AUTOMATION",
+    )
+    return UUID(str(opened["goal_id"]))
+
+
+def _approves(decide: Any, listing: str, population: int = 1000) -> bool:
+    """Whether the rule approves a listing's full-history audit now."""
+    return decide.audit({listing: listing}, population, lambda rule: rule) is not None
+
+
+@DECIDES
+@pytest.mark.parametrize(
+    ("change", "stands"),
+    [
+        pytest.param(lambda day: None, True, id="nothing"),
+        pytest.param(lambda day: day.set_capital(BOOK, 2_500_000.0), True, id="its-capital"),
+        pytest.param(
+            lambda day: day.configure(enabled=True, package_ids=(BOOK, DRAFTED), chosen_by="HUMAN"),
+            True,
+            id="another-strategy-added",
+        ),
+        pytest.param(
+            lambda day: day.configure(enabled=False, package_ids=(), chosen_by="HUMAN"),
+            False,
+            id="turned-off",
+        ),
+        pytest.param(
+            lambda day: day.configure(enabled=True, package_ids=(DRAFTED,), chosen_by="HUMAN"),
+            False,
+            id="its-strategy-dropped",
+        ),
+        pytest.param(
+            lambda day: setattr(day, "manifest", RETIRED), False, id="its-own-strategy-changed"
+        ),
+    ],
+)
+def test_the_rule_decides_a_scheduled_day_while_the_persons_setting_stands(
+    tmp_path: Path, change: Callable[[ResearchUpdateAutomation], object], stands: bool
+) -> None:
+    """A change in the middle of the day ends or keeps what comes after it, never what came
+    before: that stays in the day's own ledger."""
+    _hosts, automation, goals = _scheduled_day(tmp_path)
+    decide = goals.data_rule(DAY)
+    assert _approves(decide, "L1")
+    change(automation)
+    assert _approves(decide, "L2") is stands
+    kept = goals.store.attributed(DAY)
+    assert [e["listing_ids"] for e in kept if e.get("decided_by") == "RULE"] == [["L1"]] + [
+        ["L2"]
+    ] * stands
+    assert {e["authority"] for e in kept} == {"daily-schedule"}
+    assert goals.data_rule(OTHER_DAY) is None  # a day the schedule did not run
+
+
+def _turned_off(automation: ResearchUpdateAutomation) -> None:
+    automation.configure(enabled=False, package_ids=(), chosen_by="HUMAN")
+
+
+def _case_decision(goals: GoalApplication, monkeypatch: pytest.MonkeyPatch, reads: Any) -> str:
+    """The rule's option for one case, whose stored cases are read as `reads` runs."""
+    monkeypatch.setattr(
+        PanelStateRepository, "feature_input_case_documents", lambda *_: (reads(), ())[1]
+    )
+    monkeypatch.setattr(PanelStateRepository, "active_listing_quarantines", lambda *_, **__: ())
+    monkeypatch.setattr(PanelStateRepository, "feature_input_decisions", lambda *_: ())
+    monkeypatch.setattr(DataDecisionRule, "ruling", lambda *_: (QUARANTINE, "DECIDED_BY_RULE"))
+    monkeypatch.setattr(
+        DataDecisionRule, "submission", lambda _rule, _case, option, *_, **__: option
+    )
+    case = SimpleNamespace(case_token="case", listing_ids=("L1",), manifest_revision="m")
+    decide: Any = goals.data_rule(DAY)
+    return str(decide(case, [SimpleNamespace(listing_id="L1")], object(), None))
+
+
+@DECIDES
+@pytest.mark.parametrize("kind", ["a-case", "an-audit"])
+def test_a_schedule_turned_off_while_its_day_reads_decides_nothing_after(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    """The person's switch has returned before the entry is written, so none is."""
+    _hosts, automation, goals = _scheduled_day(tmp_path)
+    if kind == "a-case":
+        chose = _case_decision(goals, monkeypatch, lambda: _turned_off(automation))
+        assert chose == ESCALATE
+    else:
+        decide, read = goals.data_rule(DAY), goals.store.attributed
+        monkeypatch.setattr(
+            goals.store, "attributed", lambda goal: (read(goal), _turned_off(automation))[0]
+        )
+        assert not _approves(decide, "L1")
+        monkeypatch.undo()
+    assert not [e for e in goals.store.attributed(DAY) if e.get("decided_by") == "RULE"]
+
+
+@DECIDES
+@pytest.mark.parametrize("ends", ["the-schedule", "the-goal"])
+def test_ending_the_authority_waits_for_the_decision_being_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ends: str
+) -> None:
+    """A schedule turned off, or a Goal closed, during the write returns only after it."""
+    _hosts, automation, goals = _scheduled_day(tmp_path)
+    end: Callable[[], object] = partial(_turned_off, automation)
+    if ends == "the-goal":
+        goal = _opened_goal(goals)
+        goals.store.attribute(goal, {"task_id": str(DAY), "operation": RUN})
+        left = Request(operation="GOAL_ABANDON", goal_id=goal, change_reason="Left")
+        end = partial(goals.operate, left, "EXTERNAL_AUTOMATION")
+    decide, write, seen = goals.data_rule(DAY), goals.store.attribute, list[Any]()
+    ended = Thread(target=lambda: (end(), seen.append("ended")))
+
+    def writing(ledger: UUID, entry: Any) -> None:
+        if entry.get("decided_by") == "RULE":
+            ended.start()
+            ended.join(0.3)
+            seen.append(entry["listing_ids"])
+        write(ledger, entry)
+
+    monkeypatch.setattr(goals.store, "attribute", writing)
+    assert _approves(decide, "L1")
+    ended.join(20)
+    assert seen == [["L1"], "ended"]
+
+
+@DECIDES
+def test_a_decision_never_waits_for_the_schedules_own_cycle(tmp_path: Path) -> None:
+    """A cycle admits a day under its lock and may wait there for the deciding day's writer."""
+    _hosts, automation, goals = _scheduled_day(tmp_path)
+    decide = goals.data_rule(DAY)
+    deciding = Thread(target=_approves, args=(decide, "L1"), daemon=True)
+    with automation._lock:
+        deciding.start()
+        deciding.join(20)
+        assert not deciding.is_alive()
+
+
+@DECIDES
+def test_no_schedule_a_person_did_not_turn_on_decides(tmp_path: Path) -> None:
+    _hosts, _automation, goals = _scheduled_day(tmp_path, chosen_by="INSTALLED_AGENT")
+    assert not _approves(goals.data_rule(DAY), "L1")
+
+
+@DECIDES
+def test_an_open_goal_comes_first_and_a_day_past_its_bound_stays_past_it(tmp_path: Path) -> None:
+    _hosts, _automation, goals = _scheduled_day(tmp_path)
+    goal = _opened_goal(goals)
+    goals.store.attribute(goal, {"task_id": str(DAY), "operation": RUN})
+    assert _approves(goals.data_rule(DAY), "L1")
+    assert not _approves(goals.data_rule(DAY), "L2", population=1)  # past the bound
+    assert [e["authority"] for e in goals.store.attributed(goal) if "authority" in e] == [
+        "workspace-rule-goal"
+    ] * 2
+    goals.operate(
+        Request(operation="GOAL_ABANDON", goal_id=goal, change_reason="Left to the schedule"),
+        "EXTERNAL_AUTOMATION",
+    )
+    assert not _approves(goals.data_rule(DAY), "L3", population=10**6)
+
+
+@DECIDES
+@pytest.mark.parametrize(
+    ("spoiled", "verified"),
+    [
+        pytest.param({}, True, id="its-own-entry"),
+        pytest.param({"case_token": "another"}, False, id="another-case"),
+        pytest.param({"option_id": "another"}, False, id="another-option"),
+        pytest.param({"settings_hash": "blake3:" + "0" * 64}, False, id="no-such-yes"),
+        pytest.param({"recorded_at": "2026-09-09T00:00:00+00:00"}, False, id="before-the-yes"),
+        pytest.param({"decided_by": "PERSON"}, False, id="not-the-rule"),
+    ],
+)
+def test_a_decision_is_verified_by_its_one_entry_after_the_schedule_is_turned_off(
+    tmp_path: Path, spoiled: dict[str, str], verified: bool
+) -> None:
+    hosts, automation, goals = _scheduled_day(tmp_path)
+    rule, standing = DataDecisionRule().rule_hash, automation.standing(BOOK)
+    assert standing is not None
+    delegation = f"daily-schedule:{DAY}"
+    entry = {
+        "recorded_at": hosts.now.isoformat(),
+        "operation": "DATA_ISSUE_CONFIRM",
+        "decided_by": "RULE",
+        "status": "DECIDED_BY_RULE",
+        "task_id": str(DAY),
+        "delegation": delegation,
+        "authority": "daily-schedule",
+        "case_token": "case",
+        "option_id": "option",
+        "rule_hash": rule,
+        **standing,
+    }
+    goals.store.attribute(DAY, {**entry, **spoiled})
+    automation.configure(enabled=False, package_ids=(), chosen_by="HUMAN")
+    receipt: Any = SimpleNamespace(
+        actor_submission=SimpleNamespace(
+            actor_kind=ActorKind.HOST_FALLBACK, actor_id=rule_actor_id(rule)
+        ),
+        submission=SimpleNamespace(
+            proposal=SimpleNamespace(
+                case_token="case", option_id="option", rationale=f"{delegation}; rule:{rule}"
+            )
+        ),
+    )
+    assert goals.recorded_data_confirmation(receipt) is verified
+
+
+@DECIDES
+@pytest.mark.parametrize(
+    ("upgraded_on", "chosen_by", "relayed", "kept"),
+    [
+        pytest.param(ONE, "HUMAN", {"words": "yes"}, {"words": "yes"}, id="relayed-by-an-agent"),
+        pytest.param(BOTH, "HUMAN", None, None, id="by-the-pages-switch-and-stopped"),
+        pytest.param(
+            BOTH, "INSTALLED_AGENT", {"words": "yes"}, None, id="by-an-agent-alone-and-stopped"
+        ),
+    ],
+)
+def test_an_older_schedule_keeps_the_yes_it_was_given_and_its_first_day_says_so_once(
+    tmp_path: Path,
+    upgraded_on: ResearchWorkspaceManifest,
+    chosen_by: str,
+    relayed: dict[str, str] | None,
+    kept: dict[str, str] | None,
+) -> None:
+    """The record holds what the person said then and nothing of ours, and no yes where only an
+    agent turned it on; the first day it runs says what the rule may now settle."""
+    hosts = _Hosts(tmp_path)
+    _saved_by_0_2_15_2(hosts, ONE, on=True, chosen_by=chosen_by)
+    goals = GoalApplication(
+        hosts.ledger,
+        lambda: hosts.now,
+        lambda *_: {},
+        lambda _: hosts.now,
+        lambda _: None,
+        workspace=tmp_path,
+    )
+    configure = "RESEARCH_UPDATE_AUTOMATION_CONFIGURE"
+    asked = {"operation": configure, "automation_enabled": True, "automation_package_ids": [BOOK]}
+    if relayed is not None:
+        said = {**relayed, "decision_hash": decision_hash(asked)}
+        goals.store.attribute(_opened_goal(goals), {"operation": configure, "relayed": said})
+    stopped = upgraded_on is BOTH
+    assert hosts.next_start(upgraded_on) == (ON, not stopped)
+    automation = hosts.host(upgraded_on)
+    settings = automation.settings()
+    assert settings is not None
+    by_person = chosen_by == "HUMAN"
+    assert (settings.approval is not None) == by_person == (automation.standing(BOOK) is not None)
+    if settings.approval is not None:
+        assert (settings.approval.earlier_release, settings.approval.relayed) == (True, kept)
+    rule = DataDecisionRule()
+    told = {"cases": rule.max_cases, "share": f"{rule.max_population_share:.0%}"}
+    owed = {"schedule_goes_on_again": {}} if stopped else {}
+    owed |= {"schedule_decides": told} if by_person else {}
+    hosts.published.append(UUID(int=7))  # a day an agent ran before the upgrade
+    third = UUID(int=9)
+    for session, day in (("2026-09-10", DAY), ("2026-09-11", OTHER_DAY), ("2026-09-14", third)):
+        hosts.answer = partial(_admitted, day)
+        automation._run(BOOK, {"update_plan_hash": "a" * 64, "target_session": session}, settings)
+        hosts.published += [day] * (day != DAY)  # the first stopped, so no report has said it
+
+    def says(day: UUID, session: str) -> dict[str, dict[str, object]]:
+        return hosts.ledger.schedule_notices(hosts.ledger.attributed(day), session)
+
+    assert [says(DAY, "2026-09-10"), says(OTHER_DAY, "2026-09-11")] == [owed, owed]
+    assert says(third, "2026-09-14") == says(UUID(int=7), "2026-09-09") == {}
+    assert says(OTHER_DAY, "2026-09-10") == {}  # another session its Task shows is not that day
+    automation.configure(enabled=False, package_ids=(), chosen_by="HUMAN")
+    automation.configure(enabled=True, package_ids=(BOOK,), chosen_by="HUMAN")
+    now = automation.settings()
+    assert now is not None and (now.approval, now.resumed_from) != (settings.approval, None)
+    hosts.answer = partial(_admitted, DAY)  # the stopped day, taken up again under a new yes
+    automation._run(BOOK, {"update_plan_hash": "a" * 64, "target_session": "2026-09-10"}, now)
+    assert says(DAY, "2026-09-10") == owed
+    automation.configure(enabled=False, package_ids=(), chosen_by="HUMAN")
+    assert says(OTHER_DAY, "2026-09-11") == owed  # the seal of a published day never moves
+
+
+CHANGED = "workspace_data_update.membership_changed_review_required"
+
+
+@DECIDES
+@pytest.mark.parametrize(
+    ("set_aside_by", "own_plan", "stops", "runs"),
+    [
+        pytest.param("RULE", True, 1, [DAY, OTHER_DAY], id="its-rules-quarantine"),
+        pytest.param("RULE", True, 2, [DAY, OTHER_DAY], id="a-second-stop-ends-the-day"),
+        pytest.param("RULE", False, 1, [DAY], id="a-plan-that-differs-otherwise"),
+        pytest.param("PERSON", True, 1, [DAY], id="a-persons-quarantine"),
+    ],
+)
+def test_a_day_its_rule_stopped_by_a_quarantine_is_planned_once_more(
+    tmp_path: Path, set_aside_by: str, own_plan: bool, stops: int, runs: list[UUID]
+) -> None:
+    """One more plan, only where it is the stopped day's own but for the rule's own quarantine."""
+    hosts, days, ran = _Hosts(tmp_path), [DAY, OTHER_DAY], []
+    asked: list[tuple[UUID, frozenset[str]]] = []
+    automation = hosts.host(ONE)
+
+    def continues(stopped: UUID, _plan: str, listings: Any) -> bool:
+        asked.append((stopped, frozenset(listings)))
+        return own_plan
+
+    def answer(operation: str) -> dict[str, object]:
+        if operation == PLAN:
+            return {"status": "PLANNED", "update_plan_hash": "a" * 64}
+        if operation == RUN:
+            day = days[len(ran)]
+            ran.append(day)
+            quarantine = {"option_id": "recoverable_quarantine", "listing_ids": ["L1"]}
+            hosts.ledger.attribute(day, {"decided_by": set_aside_by, **quarantine})
+            return {"status": "ADMITTED", "task_id": str(day)}
+        stopped = len(ran) <= stops
+        return {"status": "BLOCKED", "failure_code": CHANGED} if stopped else {"status": "DONE"}
+
+    automation._continues, hosts.answer = continues, answer
+    automation.configure(enabled=True, package_ids=(BOOK,), chosen_by="HUMAN")
+    for _ in range(5):
+        automation._cycle()
+    assert ran == runs
+    assert asked == [(DAY, frozenset({"L1"}))] * (set_aside_by == "RULE")
+    again = [e.get("continues") for e in hosts.ledger.attributed(OTHER_DAY) if "authority" in e]
+    assert again == [str(DAY)] * (len(runs) - 1)
+
+
+@DECIDES
+@pytest.mark.parametrize(
+    ("lifecycles", "said"),
+    [
+        pytest.param([("BLOCKED", DAY)], (12, 14), id="stopped-past-it"),
+        pytest.param([("BLOCKED", OTHER_DAY)], None, id="stopped-within-it"),
+        pytest.param([("BLOCKED", DAY), ("SUCCEEDED", OTHER_DAY)], None, id="a-later-day-done"),
+        pytest.param([], None, id="a-data-only-workspace"),
+    ],
+)
+def test_a_stopped_day_past_the_rules_bound_names_what_it_passed(
+    tmp_path: Path, lifecycles: list[tuple[str, UUID]], said: tuple[int, int] | None
+) -> None:
+    """Data issues says it of a strategy's latest day only, by the counts its ledger kept."""
+    if lifecycles:
+        research = ResearchWorkspaceManifest.research_only("day")
+        publish_research_workspace_manifest(tmp_path, research)
+    store = GoalStore(tmp_path / "artifacts", "day")
+    passed = {"case_count": 12, "affected_listing_count": 14, "population_count": 470}
+    rule = {"rule_hash": DataDecisionRule().rule_hash, "operation": "DATA_ISSUE_CONFIRM"}
+    store.attribute(DAY, {**rule, **passed, "escalation_reason": "RULE_BOUND_EXCEEDED"})
+    store.attribute(OTHER_DAY, {**rule, **passed, "escalation_reason": None})
+    days: Any = [
+        SimpleNamespace(
+            task_id=day,
+            lifecycle=TaskLifecycle(lifecycle),
+            input=SimpleNamespace(
+                input_schema_id=DECISION_ADVANCEMENT_SCHEMA, payload={"plan": {"package_id": BOOK}}
+            ),
+        )
+        for lifecycle, day in lifecycles
+    ]
+    issues: Any = SimpleNamespace(session=SimpleNamespace(workspace=tmp_path))
+    case: Any = SimpleNamespace(case_token="case", listing_ids=("L1",))
+    universe: Any = SimpleNamespace(listings=range(470))
+    escalated = WorkspaceDataIssueApplication._escalation(
+        issues, None, universe, (case,), set(), stopped_days(days)
+    ).get("escalated_by_rule")
+    counts = escalated and (escalated["case_count"], escalated["listing_count"])
+    assert counts == said
+
+
+@DECIDES
+@pytest.mark.parametrize("first", ["HUMAN", "HOST_FALLBACK"])
+def test_a_case_keeps_the_persons_choice_over_the_rules_until_one_takes_effect(
+    tmp_path: Path, first: str
+) -> None:
+    """The person's stands whichever was saved first; once one is in effect another is refused."""
+    market = MarketDataRepository(tmp_path / "workspace")
+    panel = PanelStateRepository(market.database, market_data=market)
+    market.bootstrap(fixture_manifest())
+    with duckdb.connect(str(market.path)) as connection:
+        connection.execute(
+            """INSERT INTO feature_input_agent_case (
+                   case_token, manifest_revision, case_kind, failure_code, evidence_hash,
+                   listing_ids_json, option_catalog_hash, rediagnosis_count, lifecycle,
+                   created_at, case_json, case_record_hash
+               ) VALUES ('c', 'm', 'LISTING', 'f', 'e', '[]', 'o', 0, 'OPEN', ?, '{}', 'h')""",
+            [datetime(2026, 9, 9)],
+        )
+    person, rule = ({"actor_submission": {"actor_kind": k}} for k in ("HUMAN", "HOST_FALLBACK"))
+    refusal = r"^feature_input\.resolution_conflict:receipt$"
+    if first == "HUMAN":
+        panel.record_feature_input_resolution("c", person)
+        with pytest.raises(ValueError, match=refusal):
+            panel.record_feature_input_resolution("c", rule)
+    else:
+        panel.record_feature_input_resolution("c", rule)
+        panel.record_feature_input_resolution("c", person)
+    replaced = {"prior_decisions": [{"receipt": rule}]} if first == "HOST_FALLBACK" else {}
+    assert panel.feature_input_resolution("c") == {"receipt": person, **replaced}
+    panel.record_feature_input_effect("c", {"status": "quarantine_ready"})
+    with pytest.raises(ValueError, match=refusal):
+        panel.record_feature_input_resolution("c", rule)

@@ -95,7 +95,8 @@ Terminal-attached Hosts also trim by default and continue serving.
 ## Open the Workbench
 
 On a serving Host, run `alphalattice --workspace <workspace> workbench link`.
-Open the answer's `workbench.launch_url` in a browser. Each link opens once.
+Open the answer's `workbench.launch_url` in a browser. Each link opens once, and again in
+the browser where the Workbench is already open.
 Run the command again to get another link. If your Session is already bound,
 you can omit `--workspace`. The offer appears in the displayed answer and
 stays out of the file written by `--output`.
@@ -352,6 +353,22 @@ the same way. In a terminal the command asks about each one itself, and its answ
 `missing_workspaces` says what each question came to. Unconfirmed, a workspace keeps its results
 and backups. See [storage and workspace care](data-and-care.md#storage).
 
+## Questions the person can answer on the page
+
+An open Workbench shows each question an agent asked, with its choices as buttons, on Home
+under Needs a decision. The agent points the person there instead of asking the same
+thing again; an answer given in the conversation still counts. The first answer stands, and the
+other is refused with the first one's choice, place and time. The record says which place an
+answer came from, not who gave it. A no to the network stands until the person
+changes the setting or raises it; relay a no given in the conversation with
+`alphalattice decision answer --decision <id> --answer decline --person-said "NO_AS_SAID" --asked "QUESTION_AS_ASKED"`.
+
+While the Workbench is open, the answer that asks also offers
+`alphalattice decision wait --decision <id>`. It returns at the person's answer from
+either place, or after two minutes. An agent whose turn has ended runs it again when the person
+says to go on. With the Workbench closed it returns at once, and the question is asked in the
+conversation.
+
 ## Dates and network permission
 
 ```powershell
@@ -366,6 +383,9 @@ The first-use opening puts daily network access, who reads the Analyst bundles, 
 the daily committee choice in one `ask_now` list, with each question's `relay` first.
 The compact view gives the whole list priority over the continuation. If the list alone
 cannot fit, its marker names the saved answer or `--view full` to read the whole list.
+While the Workbench is open its Home shows these questions, so `ask_now` is empty: the agent
+points the person there in one sentence and goes on, and `if_answered_here` keeps the same
+prompts and relays for an answer given in the conversation. With the Workbench closed:
 Make one native question call with a
 `questions` list built from each entry's `prompt` or `prompt_zh` for the person's language.
 Keep each question's `kind` and `relay` with the lead. Relay only the person's
@@ -436,8 +456,10 @@ or a standalone bundle for that update offers the open road. With no holding roa
 it reads an ended road's terminal result. If that road published a review, the
 command reads that exact review and gives its next steps.
 
-The first-use batch shows the Analyst subagent bundle ceiling and the estimated reading time at that ceiling.
-A review that reaches `RELAY_FIRST_USE_ANSWERS` waits for the opening's answer.
+The first-use Analyst question names no count and no time: its relay records the bundle ceiling the
+answer covers.
+A review that reaches `RELAY_FIRST_USE_ANSWERS` waits for the opening's answer; while Home shows
+the question, the answer offers its `decision wait`.
 In-session reading fits up to 300,000 combined bytes. If the person chose it and
 their first-use review exceeds that size, give them the reason for the stop and
 keep their choice. A standalone review that needs a reading decision gives the
@@ -490,7 +512,9 @@ its end; `strategy-book review`, `review continue` and `road run` wait for the r
 next checkpoint. On Claude Code, run a wait or an agent verb in the foreground with
 `--max-wait 540` (the Bash call's `timeout` at 600000) and act on its printed answer, which
 leads with its step. At the first-use cap, run the continuation the answer prints with its fresh
-`--output`. On Codex, the agent verbs accept
+`--output`. On Claude Code, a new first use answers once as soon as its preparation is admitted,
+with `ASK_THE_PERSON_THEN_RUN_THE_CONTINUATION`: the agent asks you its opening questions, and
+runs the printed continuation after your reply. The Host prepares the data meanwhile. On Codex, the agent verbs accept
 `--notify codex-queue` to return at once while the Host keeps its notification; a notice
 names the continuation when the Task ends, needs a decision or is deferred, for `strategy
 build` also when its Risk study first offers the Strategy controls, and for the

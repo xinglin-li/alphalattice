@@ -71,7 +71,7 @@ const LiveVerdict = (() => {
   function desk(way) {
     const [page] = DESK[way], to = context();
     if (way === 'runs') LiveReview.showRuns();
-    navigate(page, {...to, review_publication: way === 'export' ? to.review_publication : '', desk: page === 'evidence' ? '1' : ''});
+    navigate(page, {...to, review_publication: way === 'export' ? to.review_publication : '', desk: page === 'evidence' ? '1' : '', parts: way === 'export' ? '1' : ''});
   }
 
   /* ---- Verdict: the word beside what limits it, how much was read, the risks ---- */
@@ -264,5 +264,6 @@ const LiveVerdict = (() => {
     show: (list) => { S.risks = list; patchMain(); }, find: (kind) => { S.found = kind; patchMain(); },
     reach: (kind) => { S.query = ''; S.found = 'with'; replaceHash({reach: kind}); patchMain(); },
     again: () => { S.again++; patchMain(); },
+    shown: () => S.value?.selector || null,
     context: () => ({selector: S.value?.selector || null, review_publication_hash: S.value?.publication || null, pinned: Boolean(hashParams().get('review_publication'))})};
 })();

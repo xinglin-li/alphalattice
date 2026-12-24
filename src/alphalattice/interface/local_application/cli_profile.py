@@ -22,6 +22,8 @@ class LocalCommand(NamedTuple):
     offline: bool = False
     agent: str = ""
     fields: tuple[tuple[str, str], ...] = ()
+    follows: bool = True
+    """Whether an agent's step follows Tasks, so it takes their timer and wake options."""
 
 
 LOCAL_COMMANDS = (
@@ -64,6 +66,14 @@ LOCAL_COMMANDS = (
             ("--key", "committee_key"),
             ("--seen", "committee_seen"),
         ),
+    ),
+    LocalCommand(
+        ("decision", "wait"),
+        "Wait at most two minutes for the person's answer to one question you asked, given on "
+        "the open Workbench or relayed; it returns at the answer.",
+        agent="decision-wait",
+        fields=(("--decision", "decision_id"),),
+        follows=False,
     ),
     LocalCommand(
         ("tryout", "run"),

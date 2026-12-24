@@ -149,10 +149,6 @@
   "width-md",
   "control-xl",
   "row-regular",
-  "side-min",
-  "side-max",
-  "side-fold",
-  "side-default",
   "space-4",
   "chart-width",
   "chart-width-narrow",
@@ -395,6 +391,16 @@
     },
     "quiet-leading": {
      "base": "16px"
+    },
+    "side-name-size": {
+     "root": "17px",
+     "below-pane": "16px",
+     "about": "the product's name in the navigation"
+    },
+    "side-row-size": {
+     "root": "14px",
+     "below-pane": "13px",
+     "about": "an entry's word"
     }
    }
   },
@@ -516,88 +522,56 @@
     },
     "panel-gap": {
      "root": "10px",
-     "below-pane": "6px",
+     "below-pane": "8px",
      "about": "the window's ground shown around the page's panel"
     },
     "panel-radius": {
      "root": "18px",
-     "below-pane": "14px",
+     "below-pane": "16px",
      "about": "the panel's corners"
+    },
+    "side-width": {
+     "base": "clamp(170px, calc(var(--vw) * .178), 216px)",
+     "about": "The navigation beside the page: between 170 px and 216 px of the window. The approved drawing's value (2026-12-23)."
+    },
+    "side-pad": {
+     "root": "12px",
+     "below-pane": "7px",
+     "about": "the navigation's side inset"
+    },
+    "side-gap": {
+     "root": "17px",
+     "below-pane": "14px",
+     "about": "between the navigation's name, its search, its entries and its foot"
+    },
+    "side-icon-gap": {
+     "root": "11px",
+     "below-pane": "6px",
+     "about": "between an entry's icon and its word"
+    },
+    "side-tabs-height": {
+     "base": "53px",
+     "about": "the navigation's height where it is the page's tabs"
+    },
+    "more-width": {
+     "base": "720px",
+     "about": "the panel that holds every other page"
+    },
+    "more-column": {
+     "base": "200px",
+     "about": "one group's column in it; two stand in a window of 600 px, three from 720"
+    },
+    "more-row": {
+     "base": "30px",
+     "about": "one page's row in it"
     },
     "viewport-inset": {
      "base": "16px",
      "about": "Minimum distance between an overlay and the viewport edge, replacing independently selected offsets of 28, 32, 36, 40 and 22 px."
     },
-    "side-min": {
-     "base": "180px",
-     "about": "Minimum sidebar width during resizing. The earlier 236 px minimum provided insufficient adjustment below the default (2026-09-25). At reduced widths, labels shortened by shortcut chords remain available in tooltips beside the dock."
-    },
-    "side-max": {
-     "base": "400px",
-     "about": "the side's widest dragged width"
-    },
-    "side-fold": {
-     "base": "160px",
-     "about": "a drag under this width folds the side to the rail"
-    },
-    "side-default": {
-     "base": "216px",
-     "about": "The navigation's width before a reader drags it, on a window of 1180 px or more. --side-room is what a narrower window gives."
-    },
-    "side-narrow": {
-     "base": "172px",
-     "zh": "132px",
-     "about": "the navigation in a window below 900 px: 132 px holds the longest Chinese row, 172 the longest English one with the current place's dot"
-    },
-    "side-mid": {
-     "base": "204px",
-     "zh": "190px",
-     "about": "the navigation in a window of 900 to 1180 px: 204 px holds the longest English row with the current place's dot"
-    },
-    "side-rest": {
-     "root": "var(--side-default)",
-     "below-dock": "var(--side-mid)",
-     "below-pane": "var(--side-narrow)",
-     "about": "the navigation's width at this window's width until a reader drags its edge"
-    },
-    "side-cap": {
-     "root": "var(--side-max)",
-     "below-pane": "200px",
-     "about": "the widest a dragged navigation stands, so a narrow window keeps its page"
-    },
-    "side-rail": {
-     "root": "72px",
-     "below-pane": "64px",
-     "about": "the navigation folded to its icons"
-    },
-    "side-pad": {
-     "root": "14px",
-     "below-dock": "9px",
-     "below-pane": "8px",
-     "about": "the navigation's own inset"
-    },
-    "side-gap": {
-     "root": "16px",
-     "below-pane": "10px",
-     "about": "between the navigation's name, its search, its rows and its foot"
-    },
-    "side-indent": {
-     "root": "42px",
-     "below-pane": "28px",
-     "about": "a page's word stands under its group's word"
-    },
-    "side-icon-gap": {
-     "root": "12px",
-     "below-pane": "7px",
-     "about": "between a row's icon and its word"
-    },
     "lane-foot": {
      "base": "112px",
      "about": "Bottom clearance after the final page box, preventing overlap with toast notifications."
-    },
-    "resize-grip": {
-     "base": "6px",
-     "about": "the sidebar's drag edge"
     },
     "toast-offset": {
      "base": "var(--space-16)",
@@ -1661,22 +1635,6 @@
      "base": "6px",
      "about": "Inline padding for dock counters, maintaining pill proportions for two-digit counts."
     },
-    "counter-rail-height": {
-     "base": "15px",
-     "about": "Height of an attention counter at the top-right corner of an 18 px rail glyph. The earlier 16 px counter and ring matched the glyph's visual prominence; the counter is smaller to preserve that hierarchy (2026-09-25)."
-    },
-    "counter-rail-pad": {
-     "base": "3px",
-     "about": "a rail counter's inline padding"
-    },
-    "counter-rail-mask": {
-     "base": "radial-gradient(circle at calc(100% + var(--counter-cut)) calc(0% - var(--counter-cut)), transparent calc(var(--counter-rail-height) / 2 + var(--counter-cut)), #000 calc(var(--counter-rail-height) / 2 + var(--counter-cut) + .5px))",
-     "about": "Shared mask around a rail counter: a transparent disc uses the counter radius plus clearance; the remaining glyph is opaque, with an antialiased half-pixel boundary."
-    },
-    "counter-cut": {
-     "base": "2px",
-     "about": "Clearance cut from the rail glyph around its counter, exposing the current background. This avoids a fixed-ground ring disrupting the selected fill; the counter extends beyond the glyph corner by the same distance."
-    },
     "toast-button-size": {
      "base": "var(--control-xs)"
     },
@@ -1864,35 +1822,23 @@
      "base": "-0.035em"
     },
     "side-head-height": {
-     "root": "60px",
-     "below-pane": "56px",
-     "about": "the product's name"
+     "root": "62px",
+     "below-pane": "48px"
     },
     "side-mark-size": {
-     "root": "30px",
+     "root": "27px",
      "below-pane": "24px"
     },
     "side-find-height": {
-     "base": "34px"
-    },
-    "side-item-height": {
-     "base": "36px",
-     "about": "Today, the one row above the groups"
+     "base": "35px"
     },
     "side-row-height": {
-     "base": "32px",
-     "about": "a group's head and a page's row"
+     "root": "38px",
+     "below-pane": "32px",
+     "about": "one entry, beside the page and as a tab"
     },
     "side-foot-height": {
      "base": "40px"
-    },
-    "rail-item-height": {
-     "base": "41px",
-     "about": "an icon of the folded navigation"
-    },
-    "side-fade": {
-     "base": "28px",
-     "about": "the navigation's lower edge where its rows go on"
     },
     "side-dot": {
      "base": "6px",
@@ -2300,9 +2246,14 @@
     "relief-break-small": {
      "base": "11px"
     },
-    "today-track": {"base": "color-mix(in srgb,currentColor 48%,transparent)", "about": "a row's move, from the share before to the share now"},
-     "today-glow": {"base": "0 0 0 var(--space-05) color-mix(in srgb,var(--warning) 22%,transparent)"},
-     "relief-hatch": {
+    "today-track": {
+     "base": "color-mix(in srgb,currentColor 48%,transparent)",
+     "about": "a row's move, from the share before to the share now"
+    },
+    "today-glow": {
+     "base": "0 0 0 var(--space-05) color-mix(in srgb,var(--warning) 22%,transparent)"
+    },
+    "relief-hatch": {
      "base": "5px"
     },
     "relief-rest": {
@@ -2338,8 +2289,11 @@
      "light": "rgba(24,24,18,.36)",
      "dark": "rgba(0,0,0,.52)"
     },
-    "relief-hatching": {"base": "repeating-linear-gradient(135deg,color-mix(in srgb,var(--danger) 72%,transparent) 0 1px,color-mix(in srgb,var(--danger) 12%,transparent) 1px var(--relief-hatch))", "about": "what was taken away"},
-     "relief-floor": {
+    "relief-hatching": {
+     "base": "repeating-linear-gradient(135deg,color-mix(in srgb,var(--danger) 72%,transparent) 0 1px,color-mix(in srgb,var(--danger) 12%,transparent) 1px var(--relief-hatch))",
+     "about": "what was taken away"
+    },
+    "relief-floor": {
      "light": "rgba(65,52,33,.16)",
      "dark": "rgba(0,0,0,.4)",
      "about": "the shadow the columns stand in"
@@ -2612,6 +2566,44 @@
     }
    }
   },
+  "component.plain": {
+   "about": "A page's quiet rows and what it says above them (the approved picture of 2026-12-23): Data, Settings and Upgrade.",
+   "tokens": {
+    "answer-size": {
+     "base": "22px"
+    },
+    "answer-leading": {
+     "base": "30px"
+    },
+    "answer-weight": {
+     "base": "560"
+    },
+    "plain-press": {
+     "base": "44px",
+     "about": "the least height of a press on a phone"
+    },
+    "plain-wide": {
+     "base": "720px",
+     "about": "the lane of a page's quiet rows"
+    },
+    "plain-row": {
+     "base": "52px"
+    },
+    "data-ask": {
+     "light": "#f7efe4",
+     "dark": "#3a3123",
+     "about": "a price that waits for the person"
+    },
+    "answer-good": {
+     "light": "#2f8f6f",
+     "dark": "#79c6aa"
+    },
+    "answer-stopped": {
+     "light": "#c0533a",
+     "dark": "#e08a72"
+    }
+   }
+  },
   "component.kit": {
    "about": "The workshop page's own layout (#page=kit, law 106): the least width of a specimen card.",
    "tokens": {
@@ -2634,9 +2626,9 @@
   "move-span": "how long a row's move is on its scale (live-today.js)",
   "move-was": "a share before, on its row's scale (live-today.js)",
   "move-now": "a share now, on its row's scale (live-today.js)",
+  "sheet-pad": "the page's side padding, given to the framed report (day-report.js)",
   "zoom": "the text-size scale; `applyZoom` (window.js) and the prelude set it on the root",
   "empty-shift": "a page's empty state's move down to `--empty-center` (components.js, `placeEmpty`)",
-  "side-width": "the sidebar's dragged width (window.js)",
   "picker-top": "a picker's position (components.js)",
   "picker-left": "a picker's position (components.js)",
   "picker-width": "a picker's width (components.js)",

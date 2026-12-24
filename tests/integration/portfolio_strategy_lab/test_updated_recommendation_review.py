@@ -529,6 +529,20 @@ def test_updated_book_uses_exact_source_not_the_default_result(updated, monkeypa
     assert delivery["html"].index("All holdings") < delivery["html"].index("Full record")
     shares = [row["weight"] for row in readback["position_rows"]]
     assert all(f"<b>{share}</b>" in delivery["html"] for share in shares)
+    # The Workbench shows the page this export gives, byte for byte, and files nothing to show it.
+    application, asked = service.session.web.application, parse_qs(urlencode(export_selector))
+    route = application.routes[("GET", "/report/day")]
+    with monkeypatch.context() as reading:
+        for writes in ("unfiled", "delivery_completed"):
+            reading.setattr(committee, writes, _raise_interruption)
+        shown = application.dispatch(
+            AdmittedRequest(
+                route=route, asset=None, query=asked, content_length=0, issues_session=False
+            ),
+            b"",
+        )
+    assert (shown.status, shown.framed) == (200, True)
+    assert shown.body.decode("utf-8") == delivery["html"]
     # Its review published, the date still waits for the committee opened on it.
     today = service.get("/api/workbench/today")
     assert (today["review"], today["verdict"]) == ("COMMITTEE_OPEN", None)

@@ -22,6 +22,7 @@ FIELD_OWNER: dict[str, RequestFamily] = {
     "goal_statement": "goals",
     "goal_submission": "goals",
     "change_reason": "goals",
+    "opening_asks": "goals",
     "history_limit": "research",
     "history_cursor": "data",
     "history_entry_id": "research",

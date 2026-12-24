@@ -1,8 +1,42 @@
-"""The Host's declared data-decision rule's bounds, on their own."""
+"""The Host's declared data-decision rule on its own: its bounds, its choices and what it holds."""
+
+import json
+from dataclasses import replace
+from datetime import UTC, date, datetime
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
+from pydantic import create_model
 
-from alphalattice.control.data_platform.data_decision_rule import DataDecisionRule
+from alphalattice.control.data_platform.data_decision_rule import (
+    ESCALATE,
+    FULL_HISTORY,
+    QUARANTINE,
+    RETAIN,
+    DataDecisionRule,
+    Held,
+    held_decisions,
+    same_day,
+)
+from alphalattice.control.data_platform.maintenance.contracts import (
+    MaintenanceTrigger,
+    WorkspaceDataUpdatePlan,
+    WorkspaceMaintenanceRequest,
+)
+from alphalattice.foundation.feature_engine.inputs.gateway import FeatureInputGateway
+from alphalattice.foundation.market_data_ops.runtime.remediation import canonical_hash
+from alphalattice.kernel.identity import blake3_hex
+from alphalattice.protocols.actor_execution import ActorKind
+from tests._support.identity_fixtures import fixture_digest
+from tests.feature_input_gateway.gateway_support import (
+    NOW,
+    _evidence,
+    _manifest,
+    _panel_impact,
+    _sectors,
+    _temporal,
+)
 
 TEST_SOURCE = "src/alphalattice/control/data_platform/data_decision_rule.py"
 
@@ -15,3 +49,195 @@ def test_the_case_count_and_listing_share_have_independent_bounds() -> None:
     assert rule.capped(11, 1000, affected_listings=1)
     assert rule.capped(1, 100, affected_listings=3)
     assert not rule.capped(1, 100, affected_listings=2)
+
+
+@pytest.mark.proves("data_platform.a_decision_rule_holds_what_it_settled")
+@pytest.mark.parametrize(
+    ("failed", "code", "sessions", "chosen"),
+    [
+        ({0}, "data.unexplained_raw_move", 1, RETAIN),
+        ({0}, "data.unexplained_raw_move", 2, QUARANTINE),
+        ({0}, "data.provider_timeout", 0, QUARANTINE),
+        ({0, 1, 2}, "data.unexplained_raw_move", 1, ESCALATE),
+    ],
+    ids=("isolated-move", "repeated-move", "provider-timeout", "past-cap"),
+)
+def test_the_rule_retains_an_isolated_move_quarantines_the_rest_and_escalates_past_its_cap(
+    failed: set[int], code: str, sessions: int, chosen: str
+) -> None:
+    """Control: Data rules bind decisions, escalation caps and corrections to recorded
+    evidence."""
+    manifest = _manifest(100)
+    moved = tuple(date(2026, 6, day) for day in range(1, sessions + 1))
+    anomaly_signature = fixture_digest("isolated-move")
+    evidence = tuple(
+        replace(item, unexplained_sessions=moved, anomaly_signature_hash=anomaly_signature)
+        if item.failure_code
+        else item
+        for item in _evidence(
+            manifest, failed=failed, failure_code=code, extreme=code.endswith("raw_move")
+        )
+    )
+    sectors = _sectors(manifest)
+    cases = (
+        FeatureInputGateway()
+        .assess(
+            candidate_manifest=manifest,
+            evidence=evidence,
+            sector_by_listing_id=sectors,
+            temporal_boundary=_temporal(),
+            observed_at=NOW,
+            panel_impact=_panel_impact(manifest, sectors),
+        )
+        .agent_cases
+    )
+    rule = DataDecisionRule()
+    capped = rule.capped(len(cases), len(manifest.listings), affected_listings=len(failed))
+    assert [ESCALATE if capped else rule.choose(case, evidence) for case in cases] == [
+        chosen
+    ] * len(failed)
+    # Audits keep their own bound: two approved earlier never push these cases past theirs.
+    audited = {
+        "operation": FULL_HISTORY,
+        "decided_by": "RULE",
+        "status": "DECIDED_BY_RULE",
+        "rule_hash": rule.rule_hash,
+        "listing_ids": ["A1", "A2"],
+    }
+    assert rule.scope(cases, len(manifest.listings), [audited])["capped"] == capped
+    assert not rule.audits_capped(2, 100) and rule.audits_capped(3, 100)
+    # Re-raised, each case this rule already decided on the same anomaly holds that decision
+    # and counts toward no bound, however many there are.
+    decided = {
+        (item.listing_id, item.anomaly_signature_hash): rule.choose(case, evidence)
+        for case in cases
+        for item in case.evidence
+        if item.listing_id in case.listing_ids
+    }
+    held = rule.scope(cases, len(manifest.listings), (), decided)
+    assert held["case_count"] == 0 and not held["capped"]
+    assert [rule.ruling(case, evidence, held, decided) for case in cases] == [
+        (rule.choose(case, evidence), "HELD_BY_RULE") for case in cases
+    ]
+    if chosen != RETAIN:
+        return
+    # A provider correction since: the rule would quarantine now, so the held retain gives way
+    # to a new decision that counts toward the bound and reads as changed.
+    case = cases[0]
+    corrected = replace(
+        case,
+        evidence=tuple(replace(item, provider_correction_observed=True) for item in case.evidence),
+    )
+    fresh = rule.scope((corrected,), len(manifest.listings), (), decided)
+    assert fresh["case_count"] == 1
+    assert rule.ruling(corrected, corrected.evidence, fresh, decided) == (
+        QUARANTINE,
+        "CHANGED_BY_RULE",
+    )
+    # The newest decision on an anomaly wins: the person's later choice ends the rule's hold,
+    # and a quarantine since released holds nothing.
+    document, key = json.dumps(case.document()), (case.listing_ids[0], anomaly_signature)
+
+    def receipt(option: str, kind: str, actor: str) -> dict:
+        proposal = {
+            "option_id": option,
+            "rationale": f"workspace-rule-goal:g; rule:{rule.rule_hash}",
+        }
+        return {
+            "receipt": {
+                "actor_submission": {"actor_kind": kind, "actor_id": actor},
+                "submission": {"proposal": proposal},
+            },
+            "effect": {"status": "APPLIED"},
+        }
+
+    rule_actor = f"host-rule:{blake3_hex(rule.rule_hash)[:16]}"
+    ruled = receipt(RETAIN, "HOST_FALLBACK", rule_actor)
+    person = receipt(QUARANTINE, "HUMAN", "person")
+    first = Held(RETAIN, case.case_token, case.evidence[0].range_end.isoformat())
+    assert held_decisions([(document, ruled)], rule.rule_hash) == {key: first}
+    # Held again on a later day, it is still that first decision and its day.
+    next_day = tuple(
+        replace(item, range_end=NOW.date(), evidence_hash=canonical_hash([item.listing_id, 1]))
+        for item in evidence
+    )
+    (later,) = (
+        FeatureInputGateway()
+        .assess(
+            candidate_manifest=manifest,
+            evidence=next_day,
+            sector_by_listing_id=sectors,
+            temporal_boundary=_temporal(),
+            observed_at=NOW,
+            panel_impact=_panel_impact(manifest, sectors),
+        )
+        .agent_cases
+    )
+    assert later.case_token != case.case_token
+    again = [(document, ruled), (json.dumps(later.document()), ruled)]
+    assert held_decisions(again, rule.rule_hash) == {key: first}
+    assert held_decisions([(document, ruled), (document, person)], rule.rule_hash) == {}
+    set_aside = receipt(QUARANTINE, "HOST_FALLBACK", rule_actor)
+    assert held_decisions([(document, set_aside)], rule.rule_hash) == {}
+    assert held_decisions([(document, set_aside)], rule.rule_hash, {key[0]}) == {
+        key: replace(first, option=QUARANTINE)
+    }
+    signed = rule.submission(cases[0], chosen, "goal-1")
+    assert signed.actor_kind is ActorKind.HOST_FALLBACK
+    assert signed.actor_id == rule_actor
+    assert signed.submission.proposal.rationale == f"first-use-goal:goal-1; rule:{rule.rule_hash}"
+    # The cap is the rule's identity: a changed number is another rule, with its own hash.
+    assert DataDecisionRule(max_cases=3).rule_hash != rule.rule_hash
+
+
+_Day: Any = create_model(
+    "_Day",
+    book=(str, ...),
+    target=(date, ...),
+    checkpoint_hash=(str, ...),
+    data_plan=(WorkspaceDataUpdatePlan, ...),
+)
+"""A dated update's plan, by the fields its own second plan is compared by."""
+
+
+def _sealed_day(revision: str, day: int = 10, policy: str = "p", book: str = "b") -> Any:
+    """A day's plan, by the fields its own second plan is compared by."""
+    target = date(2026, 9, day)
+    request = WorkspaceMaintenanceRequest.create(
+        market_profile_id="us",
+        target_market_session=target,
+        knowledge_cutoff_at=None,
+        trigger=MaintenanceTrigger.USER_REQUEST,
+        membership_revision=revision,
+        data_policy_hash=fixture_digest(policy),
+        feature_policy_hash=fixture_digest("features"),
+        requested_at=datetime(2026, 9, 10, 22, len(revision), tzinfo=UTC),
+    )
+    before: Any = SimpleNamespace(manifest_revision=revision)
+    data_plan = WorkspaceDataUpdatePlan.model_construct(before=before, request=request)
+    return _Day.model_construct(
+        book=book, target=target, checkpoint_hash=revision, data_plan=data_plan
+    )
+
+
+@pytest.mark.proves("data_platform.a_second_plan_is_the_days_own_but_for_its_rules_stock")
+@pytest.mark.parametrize(
+    ("again", "own"),
+    [
+        pytest.param(_sealed_day("AC"), True, id="without-the-stock-set-aside"),
+        pytest.param(_sealed_day("A"), False, id="without-another-too"),
+        pytest.param(_sealed_day("ABC"), False, id="with-every-stock-still"),
+        pytest.param(_sealed_day("ACD"), False, id="with-one-that-joined"),
+        pytest.param(_sealed_day("AC", 11), False, id="another-day"),
+        pytest.param(_sealed_day("AC", policy="another"), False, id="another-data-policy"),
+        pytest.param(_sealed_day("AC", book="another"), False, id="another-book"),
+    ],
+)
+def test_a_second_plan_is_the_days_own_only_without_the_stock_its_rule_set_aside(
+    again: Any, own: bool
+) -> None:
+    """Each universe here is named by its members, a letter each; the rule set B aside."""
+    assert (
+        same_day(_sealed_day("ABC"), again, lambda plan: plan.before.manifest_revision, {"B"})
+        is own
+    )

@@ -2342,7 +2342,7 @@
  "committee.message_refused": {
   "stop_detail": "Committee rules: ROLE/MEMBER/KEY, own role/session/key; STANCES/DEBATE/CLOSED/LATE, stage or time; ENDED, changed work after end; STANCE_IN, one stance; CAP, three challenges/replies; TARGET/REPLY_TO, valid alias/message; SHAPE, permitted fields; NUMBER, aliases only; AGENDA, raise one below-line point per PM reply first. Read `alphalattice committee show`, then correct the message and replace typed figures with floor aliases. Rule:{subject}",
   "detail": "The committee's floor refused this by its rule {subject}: ROLE, a member who does not send it or a key not that member's own; STANCES, DEBATE or CLOSED, a stage that does not take it; STANCE_IN, one stance each; LATE, a specialist's stance after its window or its turn after the discussion window; CAP, three challenges or replies after the stance; TARGET, an alias the floor lacks; REPLY_TO, nothing it can answer; SHAPE, an outcome or reply its kind does not take; NUMBER, a digit typed outside an alias; AGENDA, an unraised below-line point or more than one point raised by a PM reply. For review and committee members: MEMBER, a missing own session or bundle key; KEY, another member's key; ENDED, changed work after the thread ends. Read the floor with `alphalattice committee show`. For NUMBER, resubmit the same message with each typed figure or reference replaced by its alias shown on the floor.",
-  "next_action": "READ_THE_FLOOR"
+  "next_action": "REVISE_THE_MESSAGE"
  },
  "committee.session_required": {
   "detail": "A committee is opened from an agent session, whose goal holds its floor; open it from the lead's own session.",

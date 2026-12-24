@@ -105,6 +105,8 @@ class RequestFields(RequestFieldModel):
     """The completion document claiming the goal is met, naming its evidence."""
     change_reason: str | None = None
     """Why the goal changes, kept in its record beside the change."""
+    opening_asks: bool | None = Field(default=None, strict=True)
+    """true asks for a first use's opening questions to put to the person now; granted once."""
     page_size: int | None = Field(default=None, ge=1, le=50, strict=True)
     """How many whole Goal rows to read with token pagination (25 when only a token is given).
     Use token pagination or history_limit/history_cursor on a request."""

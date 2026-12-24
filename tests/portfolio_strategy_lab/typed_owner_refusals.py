@@ -273,6 +273,9 @@ def make_owner_exception(cls: type[Exception]) -> tuple[Exception, str]:
         return cls(day, state), cls.failure_code
     if name == "TrialFetchInterrupted":
         return cls(), "tryout.fetch_incomplete"
+    if name == "_FloorRefused":
+        # Handlers read only the code; the floor is the committee's own, for the repair it offers.
+        return cls("SHAPE", object()), "committee.message_refused:SHAPE"
     if name == "DataTargetSessionLag":
         day = date(2026, 1, 2)
         return cls(target=day, reaching=0, total=1, minimum=1, latest=day), cls.failure_code

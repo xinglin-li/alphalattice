@@ -29,6 +29,7 @@ from alphalattice.control.product_host.composition.task_kinds import (
     STRATEGY_SCORE_TASK_KIND,
 )
 from alphalattice.control.workspace_runtime.content_store import ContentAddressedStoreError
+from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE
 from alphalattice.interface.local_application.failure_codes import (
     located_failure,
     public_failure,
@@ -108,11 +109,22 @@ def execute(
                 or request.strategy_package_id is not None
             ):
                 raise ValueError("research_update.automation_fields_invalid")
+            said, provenance = request.person_confirmation, REQUEST_PROVENANCE.get()
             return operations._automation_answer(
                 automation.configure(
                     enabled=request.automation_enabled,
                     package_ids=request.automation_package_ids,
                     chosen_by=caller,
+                    relayed=None
+                    if said is None or provenance is None
+                    else {
+                        "question": said.question,
+                        "shown": said.shown,
+                        "words": said.words,
+                        "relayed_at": operations.dispatcher.clock().isoformat(),
+                        "agent_vendor": provenance.vendor,
+                        "agent_session": provenance.session,
+                    },
                 )
             )
         case "RESEARCH_UPDATE_PLAN" | "RESEARCH_UPDATE_RUN" | "RESEARCH_UPDATE_READBACK":

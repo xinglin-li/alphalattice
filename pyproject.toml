@@ -244,12 +244,6 @@ docs = [
 mutation = [
     "mutmut>=3,<4",
 ]
-# The step evaluator (devtools.evaluation.step_fork) forks recorded Claude Code steps through
-# Claude Code's Agent SDK on the person's own sign-in. The SDK bundles its CLI (about 300 MB),
-# so it stays out of the default group; a run that forks asks for it with --group flywheel.
-flywheel = [
-    "claude-agent-sdk==0.2.199",
-]
 
 [tool.deptry.per_rule_ignores]
 # Retrieval has its own pinned, isolated environment; torch is an optional device probe.
@@ -260,7 +254,7 @@ DEP001 = ["tokenizers", "fastembed", "torch"]
 DEP002 = ["python-dotenv", "duckdb-extension-ducklake", "duckdb-extension-sqlite-scanner", "exchange-calendars", "tzdata", "pytz", "clarabel", "optuna", "onnxruntime", "sentencepiece", "tokenizers"]
 # These imports are in src/devtools, which is not included in the product wheel;
 # they are correctly declared in the development dependency group.
-DEP004 = ["inspect_ai", "pytest", "xdist", "pytest_socket", "_pytest", "packaging", "griffe", "claude_agent_sdk"]
+DEP004 = ["inspect_ai", "pytest", "xdist", "pytest_socket", "_pytest", "packaging", "griffe"]
 
 [tool.uv]
 package = true

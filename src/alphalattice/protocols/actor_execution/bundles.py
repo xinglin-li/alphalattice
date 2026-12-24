@@ -20,6 +20,7 @@ import re
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from itertools import chain
 from pathlib import Path
 from typing import Final, Literal, Self
 
@@ -268,11 +269,11 @@ class BundleFile:
 
 @dataclass(frozen=True, slots=True)
 class BundleRoute:
-    """Two spellings of one held bundle's instructions, and what the current one says at the
-    index's head, under its reading rule."""
+    """The spellings of one held bundle's instructions, each earlier one as the index lines it
+    was, and what the current one says at the index's head, under its reading rule."""
 
     current: tuple[str, ...]
-    previous: tuple[str, ...] | None
+    previous: tuple[tuple[str | BundleRoute, ...], ...] = ()
     head: str | None = None
 
 
@@ -283,8 +284,8 @@ class AgentBundle:
     files: tuple[tuple[str, str], ...]
     read_through: int | None = None
     """For a ranged read, the inclusive last line of the first read."""
-    previous_index: tuple[str, int | None] | None = None
-    """BLAKE3 digest and first read limit of the complete previous index spelling."""
+    previous_indexes: tuple[tuple[str, int | None], ...] = ()
+    """BLAKE3 digest and first read limit of each complete earlier index spelling."""
     required_tokens: int | None = field(default=None, compare=False)
     """The tokens of every file but `BUNDLE_ON_REQUEST`, as its renderer measured them, so a
     prepare that sizes, splits and packs the brief encodes its text once."""
@@ -616,18 +617,15 @@ def compose_bundle(
 ) -> AgentBundle:
     """Compose the task and packed material as one document."""
     bundle = _compose_index(index_lines, files)
-    if not any(isinstance(part, BundleRoute) and part.previous is not None for part in index_lines):
-        return bundle
-    previous = tuple(
-        line
-        for part in index_lines
-        for line in ((part.previous or part.current) if isinstance(part, BundleRoute) else (part,))
-    )
-    held = _compose_index(previous, files)
-    if held == bundle:
-        return bundle
-    digest = blake3_digest(held.text(BUNDLE_INDEX).encode("utf-8"))
-    return replace(bundle, previous_index=(digest, held.read_through))
+    earlier = []
+    for route in index_lines:
+        for lines in route.previous if isinstance(route, BundleRoute) else ():
+            spelled = (lines if line is route else (line,) for line in index_lines)
+            held = _compose_index(tuple(chain.from_iterable(spelled)), files)
+            if held != bundle:
+                digest = blake3_digest(held.text(BUNDLE_INDEX).encode("utf-8"))
+                earlier.append((digest, held.read_through))
+    return replace(bundle, previous_indexes=tuple(earlier)) if earlier else bundle
 
 
 def _compose_index(

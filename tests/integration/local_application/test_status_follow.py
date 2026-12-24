@@ -18,10 +18,10 @@ import sys
 from contextlib import chdir, nullcontext
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from typing import Any, ClassVar, cast
 from unittest import mock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -1284,7 +1284,10 @@ def test_a_bundles_submit_command_is_quoted_for_the_shell_in_use(
         **body,
         "read_through": 40,
         "files": [{"name": "README.md", "text": "Read the new route.\n"}],
-        "previous_index": {"digest": blake3_digest(held), "read_through": 12},
+        "previous_indexes": [
+            {"digest": blake3_digest(b"A spelling between them.\n"), "read_through": 30},
+            {"digest": blake3_digest(held), "read_through": 12},
+        ],
     }
     try:
         continued = client_module._write_bundle(folder, new, tmp_path, prefix=prefix)
@@ -1293,7 +1296,7 @@ def test_a_bundles_submit_command_is_quoted_for_the_shell_in_use(
             raise AssertionError("The held README digest must match") from error
         raise
     assert continued["read_through"] == 12 and continued["files"][0]["bytes"] == len(held)
-    assert "previous_index" not in continued
+    assert "previous_indexes" not in continued
     assert (readme.read_bytes(), answer.read_bytes()) == (held, b"{}")
     readme.write_bytes(held + b"Changed evidence.\n")
     with pytest.raises(
@@ -2848,6 +2851,205 @@ class _RoadHost(_FirstUseHost):
         return answer
 
 
+class _AskingHost(_RoadHost):
+    """A first use's Host whose preparation runs 700 s of its own clock, which only a wait moves,
+    and whose opening asks the questions the person has not answered."""
+
+    PREPARES: ClassVar[float] = 700.0
+
+    def __init__(self, workspace: Path) -> None:
+        super().__init__(workspace)
+        self.stopped = []
+        self.now = 0.0
+        self.admitted: list[str] = []
+        self.ends_at = 0.0
+        self.answered: set[str] = set()
+        self.replies_at: float | None = None  # the person answers while the command runs
+        self.dies_at: str | None = None  # the step at which the command is lost
+        self.workbench_open = False
+
+    def answer_all(self) -> None:
+        self.answered = {"network.daily_updates", "review.analyst_reads", "committee.daily"}
+
+    def request(self, document: dict[str, Any], timeout: float | None = None) -> dict[str, Any]:
+        operation, task = document["operation"], document.get("task_id")
+        step = "ISSUE" if document.get("opening_asks") else operation
+        if step == self.dies_at:
+            self.dies_at = None
+            raise KeyboardInterrupt
+        # The Host prepares by itself: its clock ends the preparation, whoever waits.
+        self.prepared = bool(self.admitted) and self.now >= self.ends_at
+        if operation == "WORKSPACE_PREPARE_PLAN" and self.admitted and not self.prepared:
+            return {"status": "RUNNING", "lifecycle": "RUNNING", "task_id": self.admitted[-1]}
+        if operation == "WORKSPACE_PREPARE_CONFIRM":
+            self.admitted.append(f"t-prepare-{len(self.admitted)}")
+            self.ends_at = self.now + self.PREPARES
+            goal, admitted = self.goals.first_use(), {"task_id": self.admitted[-1]}
+            assert goal is not None
+            self.goals.store.attribute(goal.goal_id, {"operation": operation, **admitted})
+            return {"status": "ADMITTED", "lifecycle": "QUEUED", **admitted}
+        if operation == "STATUS" and task in self.admitted:
+            self.now = min(self.now + document.get("wait_seconds", 0.0), self.ends_at)
+            if self.replies_at is not None and self.now >= self.replies_at:
+                self.answer_all()
+            self.prepared = self.now >= self.ends_at
+            return {"lifecycle": "SUCCEEDED" if self.prepared else "RUNNING", "task_id": task}
+        self.asks_analysts = "review.analyst_reads" not in self.answered
+        answer = super().request(document, timeout)
+        if operation == "GOAL_OPEN" and (asked := answer.get("person_questions")):
+            left = [
+                {**question, "question_id": f"q-{question['code']}"}
+                | ({"on_the_page": True} if self.workbench_open else {})
+                for question in asked
+                if question["code"] not in self.answered
+            ]
+            answer = {**answer, "person_questions": left}
+            if left and document.get("opening_asks"):  # as the dispatcher, past its offers' write
+                ids = [question["question_id"] for question in left]
+                goal = UUID(answer["goal_id"])
+                answer["opening_asks"] = self.goals.store.issue_opening(goal, ids, "now")
+        return answer
+
+
+def _printed(host: _AskingHost, words: list[str], capsys: pytest.CaptureFixture[str]) -> Any:
+    """What one typed command prints, as its agent reads it."""
+    capsys.readouterr()
+    main(["--workspace", str(host.workspace), *words], serve=lambda _: pytest.fail("no serve"))
+    return json.loads(capsys.readouterr().out)
+
+
+@pytest.fixture
+def asking(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _AskingHost:
+    host = _AskingHost(tmp_path / "workspace")
+    host.workspace.mkdir()
+    monkeypatch.setattr(client_module, "attached", lambda *a, **k: host)
+    monkeypatch.setattr(client_module, "LocalResearchClient", lambda *a, **k: host)
+    monkeypatch.setattr(native_bridge, "first_use_setup", lambda *_: ({}, None))
+    monkeypatch.setattr(client_module.time, "monotonic", lambda: host.now)
+    monkeypatch.setattr(client_module, "spaced", lambda *_: None)
+    monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "session-1")
+    monkeypatch.chdir(tmp_path)
+    return host
+
+
+_FIRST_USE_WORDS = [
+    *("first-use", "prepare", "--sentence", "Positions for Monday.", "--date", "2026-10-12"),
+    *("--max-wait", "540"),
+]
+_ASK = "ASK_THE_PERSON_THEN_RUN_THE_CONTINUATION"
+_CODES = ["network.daily_updates", "review.analyst_reads", "committee.daily"]
+
+
+def _onward(answer: dict[str, Any], verb: str = "first-use") -> list[str]:
+    """The words of the one command an answer says to run next, which holds the call."""
+    assert "run_in_background" not in json.dumps(answer)
+    words = shlex.split(answer["next_command"])
+    return words[words.index(verb) :]
+
+
+@pytest.mark.parametrize("reply", [300.0, 900.0, None], ids=["before", "after", "never"])
+@pytest.mark.proves("local_application.first_use_ends_once_to_ask")
+def test_a_literal_follower_asks_then_goes_on_to_the_review(
+    asking: _AskingHost,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    reply: float | None,
+) -> None:
+    """One step at a time: the first call answers with the questions, the agent asks, and the
+    reply, before the preparation ends or after it, is what it goes on from. The Host prepares
+    meanwhile, so a late reply finds the data ready and nothing is waited for."""
+    answer = _printed(asking, _FIRST_USE_WORDS, capsys)
+    first = answer["data"]
+    assert (answer["outcome"], first["status"], asking.now) == ("PENDING", "STILL_RUNNING", 0.0)
+    assert first["next_action"] == _ASK and "AskUserQuestion" in first["detail"]
+    assert [item["kind"] for item in first["first_use"]["ask_now"]] == _CODES
+    onward = _onward(answer)
+    assert float(onward[onward.index("--max-wait") + 1]) == 540.0
+
+    # Another session, on a Host started since: the goal still says its questions were issued.
+    asking.goals = _FirstUseHost(asking.workspace).goals
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "session-2")
+    if reply is not None:
+        asking.now = reply  # the person's own time, in which no command runs
+        asking.answer_all()
+    while (answer := _printed(asking, onward, capsys))["status"] == "STILL_RUNNING":
+        assert answer["next_action"] != _ASK
+        onward = _onward(answer)
+
+    assert asking.admitted == ["t-prepare-0"]
+    assert asking.now == max(asking.PREPARES, reply or 0.0)
+    if reply is not None:
+        assert answer["status"] == "JUDGEMENT"
+        return
+    # Repeated without a reply, it goes as far as the review, which waits for the one it needs.
+    assert answer["next_action"] == "RELAY_FIRST_USE_ANSWERS"
+    asking.answer_all()
+    assert _printed(asking, _onward(answer, "road"), capsys)["status"] == "JUDGEMENT"
+
+
+@pytest.mark.proves("local_application.first_use_ends_once_to_ask")
+def test_an_open_workbench_asks_and_the_first_use_goes_on(
+    asking: _AskingHost, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Home shows the questions, so the early answer points there and its command needs no
+    reply; the person answers on the page while it runs."""
+    asking.workbench_open = True
+    answer = _printed(asking, _FIRST_USE_WORDS, capsys)
+    first = answer["data"]
+    assert (first["status"], asking.now) == ("STILL_RUNNING", 0.0)
+    assert first["next_action"] != _ASK and first["first_use"]["ask_now"] == []
+    assert "on Home" in first["detail"] and "needs no reply" in first["detail"]
+
+    asking.replies_at = 600.0
+    onward = _onward(answer)
+    while (answer := _printed(asking, onward, capsys))["status"] == "STILL_RUNNING":
+        assert "on Home" not in str(answer.get("detail"))  # said once
+        onward = _onward(answer)
+    assert answer["status"] == "JUDGEMENT" and asking.now == asking.PREPARES
+
+
+@pytest.mark.proves("local_application.first_use_ends_once_to_ask")
+def test_codex_reads_the_questions_as_it_runs_and_waits_as_before(
+    asking: _AskingHost, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID")
+    monkeypatch.setenv("CODEX_THREAD_ID", "thread-1")
+    first = _printed(asking, _FIRST_USE_WORDS, capsys)["data"]
+    assert (first["status"], asking.now) == ("STILL_RUNNING", 540.0)
+    assert first["next_action"] != _ASK
+    assert [item["kind"] for item in first["first_use"]["ask_now"]] == _CODES
+    assert not any("opening_asks" in sent for sent in asking.sent)
+
+
+@pytest.mark.parametrize("case", ["prepared-at-once", "lost-after-its-admission", "lost-unissued"])
+@pytest.mark.proves("local_application.first_use_ends_once_to_ask")
+def test_the_questions_are_asked_once_whatever_came_of_the_first_call(
+    asking: _AskingHost, capsys: pytest.CaptureFixture[str], case: str
+) -> None:
+    """A preparation that ended at once is no reason to go on into the strategy and the book
+    unasked, and a call lost before the Host issued the questions asked nothing: the next one
+    does, once."""
+    if case == "prepared-at-once":
+        asking.PREPARES = 0.0
+    else:
+        asking.dies_at = "STATUS" if case == "lost-after-its-admission" else "ISSUE"
+        with pytest.raises(KeyboardInterrupt):
+            _printed(asking, _FIRST_USE_WORDS, capsys)
+        assert asking.admitted == ["t-prepare-0"]
+        asking.goals = _FirstUseHost(asking.workspace).goals
+
+    first = _printed(asking, _FIRST_USE_WORDS, capsys)
+
+    assert (first["outcome"], first["data"]["next_action"], asking.now) == ("PENDING", _ASK, 0.0)
+    ended = case == "prepared-at-once"
+    assert first["data"]["lifecycle"] == ("SUCCEEDED" if ended else "RUNNING")
+    assert len(first["data"]["first_use"]["ask_now"]) == 3
+    assert not any(sent["operation"] == "RUN" for sent in asking.sent)  # no book ran unasked
+    again = _printed(asking, _FIRST_USE_WORDS, capsys)
+    assert again.get("next_action") != _ASK and asking.admitted == ["t-prepare-0"]
+
+
 _EVIDENCE_INSTALL = {"operation": "EVIDENCE_INSTALL", "evidence_setup": "--acquire-sec --install"}
 _EVIDENCE_MISSING = {
     "status": "EVIDENCE_PREREQUISITES_MISSING",
@@ -3461,13 +3663,19 @@ def _exercise_first_use_launcher(
     """The release uses its wheel RECORD, and ordinary setup still reads the shell's launcher."""
     scripts = tmp_path / "archive-v0" / "environment" / ("Scripts" if os.name == "nt" else "bin")
     scripts.mkdir(parents=True)
-    launcher = scripts / ("alphalattice.exe" if os.name == "nt" else "alphalattice")
-    interpreter = scripts / ("python.exe" if os.name == "nt" else "python")
+    # No .exe on any OS: Windows can hold a new one back from the reads this case drives.
+    system = ModuleType("os")
+    vars(system).update(vars(os), name="posix")
+    monkeypatch.setattr(project_layout, "os", system)
+    launcher, interpreter = scripts / "alphalattice", scripts / "python"
     interpreter.touch()
+    shell_name = "alphalattice.cmd" if os.name == "nt" else "alphalattice"
     expected = b"registered launcher\n"
     if reason != "LAUNCHER_MISSING":
         launcher.write_bytes(b"!" + expected[1:] if reason == "LAUNCHER_MISMATCH" else expected)
         launcher.chmod(0o755)
+    if os.name == "nt":  # what a Windows shell finds on its PATH
+        (scripts / shell_name).touch()
     info = scripts.parent / "alphalattice-1.dist-info"
     info.mkdir()
     digest = "lXKRawDyVj8Lp4aM2oiNti85R0953MZGPfLLCQfWuGM"  # RECORD SHA-256 of expected
@@ -3499,7 +3707,7 @@ def _exercise_first_use_launcher(
     path.mkdir()
     if reason and state == "release":
         # A discovered tool can never stand in for this release's recorded file.
-        stale = path / launcher.name
+        stale = path / shell_name
         stale.touch()
         stale.chmod(0o755)
     monkeypatch.setenv("PATH", str(scripts if state == "checkout" and reason is None else path))

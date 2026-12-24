@@ -2,6 +2,7 @@
 
 import json
 from collections import Counter
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from threading import get_ident
@@ -26,6 +27,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.decision_updates
 )
 from alphalattice.investment.portfolio_strategy_lab.reporting.static import format_book_weight
 from tests._support.identity_fixtures import fixture_digest
+from tests._support.listed_company import CHINESE, ENGLISH, ROWS, reviewer
 from tests.integration.portfolio_strategy_lab.test_updated_recommendation_review import (
     seed_update,
 )
@@ -62,7 +64,7 @@ def _lost(kind, admitted=None, ended=None):
 LOST_REVIEW, UPDATE = _lost("CRO_REVIEW"), "portfolio_public_watermark_advancement"
 
 
-def _asked(books, reviewed, still_open, day, monkeypatch, of=None):
+def _asked(books, reviewed, still_open, day, monkeypatch, of=None, update=None):
     """Ask for a day over what History lists; the first screen is its book's."""
     lost = [book for book in books if "failure_code" in book]
     books = [book for book in books if "failure_code" not in book]
@@ -97,7 +99,7 @@ def _asked(books, reviewed, still_open, day, monkeypatch, of=None):
             "reviewed": review is not None,
         },
     )
-    answer = PortfolioOperationsViews.today(host, day, "en", of)
+    answer = PortfolioOperationsViews.today(host, day, "en", of, update)
     assert asked == [None], "History is asked once, for every entry"
     assert len(read) == len(set(read)), "and each committee once"
     return answer
@@ -254,6 +256,52 @@ def test_a_saved_books_day_is_its_own_whatever_else_ran_on_it(
 
 
 @pytest.mark.proves("product_host.today_is_the_latest_delivered_day")
+@pytest.mark.parametrize(
+    ("books", "reviewed", "asked", "shown", "latest"),
+    [
+        (TWO_BOOKS, "all", {}, "new-wed", True),
+        (TWO_BOOKS, "all", {"update": "old-tue"}, "old-tue", False),
+        (TWO_BOOKS, "all", {"update": "new-tue"}, "new-tue", False),
+        (TWO_BOOKS, "all", {"day": TUE}, "new-tue", False),
+        (TWO_BOOKS, "all", {"update": "new-wed"}, "new-wed", True),
+        (TWO_BOOKS, "all", {"day": WED}, "new-wed", True),
+        (TWO_BOOKS, "all", {"of": "old"}, "old-tue", False),
+        (TWO_BOOKS, "new-tue", {"day": WED}, "new-wed", False),
+        (TWO_BOOKS, "new-tue", {"day": TUE}, "new-tue", True),
+        (TWO_BOOKS, "all", {"update": "old-tue", "day": MON}, None, None),
+        ([*TWO_DAYS, _lost(UPDATE, WED)], "tue mon", {"day": TUE}, "tue", False),
+        ([*TWO_DAYS, LOST_REVIEW], "mon", {"day": MON}, "mon", False),
+    ],
+    ids=[
+        "nothing named",
+        "an update beside another book's of that day",
+        "that other one",
+        "that day alone, which is the newest book's",
+        "the latest one by its update",
+        "the latest one by its day",
+        "a book whose own latest is not the workspace's",
+        "a newer day not delivered yet",
+        "the delivered day before it",
+        "an update that is not of the day named",
+        "a later update that cannot be read",
+        "a later day's review that cannot be read",
+    ],
+)
+def test_a_day_says_whether_it_is_the_one_an_unnamed_ask_answers(
+    books, reviewed, asked, shown, latest, monkeypatch
+):
+    """An address keeps the day it names unless the unnamed one opens that same update."""
+    names = [str(b["book"]["update_task_id"]) for b in books if "book" in b]
+    reviews = names if reviewed == "all" else reviewed.split()
+    day = asked.get("day")
+    answer = _asked(books, reviews, [], day, monkeypatch, asked.get("of"), asked.get("update"))
+    if shown is None:
+        assert answer == {"status": "NO_BOOK", "date": day}
+        return
+    assert (answer["book"], answer["latest"]) == (shown, latest)
+
+
+@pytest.mark.proves("product_host.today_is_the_latest_delivered_day")
 def test_a_day_is_composed_once_until_its_words_change(monkeypatch):
     """Its digests hold it, a language at a time, until its entry opens; a day whose committee
     still talks is composed without what the members have said."""
@@ -265,14 +313,16 @@ def test_a_day_is_composed_once_until_its_words_change(monkeypatch):
 
     def compose(**parts):
         composed.append(parts)
-        return snapshot, READING
+        return snapshot, replace(READING, companies=ENGLISH)
 
     views = portfolio_operations_views
     monkeypatch.setattr(research_delivery, "update_delivery", compose)
     monkeypatch.setattr(
         views,
         "first_screen",
-        lambda _, reading: SimpleNamespace(answer=lambda: {"verdict": reading.language}),
+        lambda _, reading: SimpleNamespace(
+            answer=lambda: {"verdict": reading.language, "names": reading.companies}
+        ),
     )
     host = SimpleNamespace(
         todays={},
@@ -282,7 +332,8 @@ def test_a_day_is_composed_once_until_its_words_change(monkeypatch):
             "day": day,
             "committee": ["a word"],
             "floor": said,
-            "readback": {"realized_performance": realized},
+            "readback": {"realized_performance": realized, "position_rows": ROWS},
+            "review": reviewer(),
         },
     )
     entry = {**_book("tue", TUE), "strategy_package_id": "BOOK"}
@@ -303,6 +354,7 @@ def test_a_day_is_composed_once_until_its_words_change(monkeypatch):
         "zh",
         "en",
     ]
+    assert [ask("DELIVERED", tongue)["names"] for tongue in ("en", "zh")] == [ENGLISH, CHINESE]
     assert [parts["floor"] is said for parts in composed] == [True, True], "once a language"
     assert {parts["day"] for parts in composed} == {str(UUID(int=1))}, "read as published"
     assert ask("COMMITTEE_OPEN", "en")["verdict"] is None
@@ -343,7 +395,8 @@ const assert=require('node:assert/strict');const {chromium}=require('playwright-
     day+': each share before and now is the one its own sealed update records');
    if (way<3) continue;
    // The group's own rows keep the day, so its next page never shows another.
-   await page.locator('#side a[href*="page=performance"]').click();
+   await page.locator('#side [data-action="more-menu"]').click();
+   await page.locator('#side .more-menu a[data-page="performance"]').click();
    await page.waitForSelector('.performance-page:not([aria-busy])');
    const kept=await page.evaluate(()=>[window.AlphaLattice.data.today().value.date,
     window.AlphaLattice.data.raw().forward_holdings.entry_session]);
@@ -427,9 +480,10 @@ def test_each_of_todays_links_opens_an_unreviewed_days_own_shares(tmp_path, monk
         ({"day": ["2026-12-14"]}, "workbench.query_field_unknown"),
         ({"date": ["yesterday"]}, "local_web.query_parameter_invalid:date"),
         ({"book": ["mine"]}, "local_web.query_parameter_invalid:book"),
+        ({"update": ["mine"]}, "local_web.query_parameter_invalid:update"),
         ({"language": ["fr"]}, "local_web.query_parameter_invalid:language"),
     ],
-    ids=["an unknown field", "no date", "no saved book", "an unknown language"],
+    ids=["an unknown field", "no date", "no saved book", "no update", "an unknown language"],
 )
 def test_a_day_or_language_it_cannot_read_is_refused_by_name(query, refused):
     with pytest.raises(LocalWebError, match=refused):

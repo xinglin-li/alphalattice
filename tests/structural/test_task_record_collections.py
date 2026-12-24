@@ -33,7 +33,8 @@ STRICT_READERS = {
     COMPOSITION + "local_web_session.py": ("LocalPortfolioWebSession", "_recovery_commands"),
     COMPOSITION + "portfolio_operations_core.py": (
         "_PortfolioOperationsCore",
-        "__post_init__",
+        # A day's admission asks which days the schedule published, from complete authority.
+        "__post_init__ _published_days",
     ),
     COMPOSITION + "portfolio_operations_installs.py": (
         "PortfolioOperationsInstalls",

@@ -29,6 +29,7 @@ from alphalattice.control.product_host.composition.answer_turns import (
     finish_observation,
     name_gate_holder,
 )
+from alphalattice.control.product_host.composition.company_name_display import company_names
 from alphalattice.control.product_host.composition.goal_check import goal_refusal
 from alphalattice.control.product_host.composition.plain_refusals import (
     explain,
@@ -125,6 +126,7 @@ from alphalattice.interface.local_application.questions import (
     offered_question,
 )
 from alphalattice.kernel.door import AnsweredQuestion, DoorRefusal, question_key
+from alphalattice.kernel.execution import EVENTS
 from alphalattice.protocols.actor_execution.answers import (
     AgentRun,
 )
@@ -184,8 +186,11 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 "ANALYST_READS_SET",
                 "COMMITTEE_DAILY_ASK",
                 "COMMITTEE_DAILY_SET",
+                "DECISION_ANSWER",
+                "NETWORK_ACCESS_SET",
             }:
-                # A new offer can replace the pending question only after its relay settles.
+                # A new offer can replace the pending question only after its answer settles, and
+                # a waiting agent reads the answer only once its owner has written it.
                 with self.goals.store.lock:
                     return self._deliver_questions(request, run(), caller)
             if request.operation == "AGENT_ANSWER_SUBMIT" and request.committee_key is not None:
@@ -205,6 +210,12 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         proposed = answer.get("person_questions")
         if not proposed:
             return answer
+        if request.operation != "COMMITTEE_DAILY_ASK" and isinstance(proposed, list):
+            from .person_answers import unanswered  # lazy: only an answer that asks the person
+
+            answer = unanswered(cast(Any, self), proposed, answer)
+            if not (proposed := answer.get("person_questions")):
+                return answer
         provenance = REQUEST_PROVENANCE.get()
         # Interactive CLI and loopback requests can ask without an agent session.
         attended = caller != "SERVICE_AUTOMATION"
@@ -220,7 +231,9 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             attributed = answer.get("attributed_goal_id") or (
                 answer.get("goal_id") if request.operation == "GOAL_OPEN" else None
             )
-            kept = {**question, "road_id": road_id} if road_id else question
+            kept = {**question, **({"road_id": road_id} if road_id else {})}
+            if provenance is not None and provenance.vendor:
+                kept["vendor"] = provenance.vendor  # the asker is a vendor's session, not an id
             key = question_key(
                 question["code"],
                 str(attributed) if attributed else (provenance.goal_id or "") if provenance else "",
@@ -241,7 +254,8 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 return refused("person_confirmation.session_required")
             ((_, question, _),) = queued
             issued_id = self.goals.ask_daily(question, provenance.session)
-            return {**answer, "person_questions": [offered_question(question, issued_id)]}
+            asked = offered_question(question, issued_id, on_the_page=self.page_open())
+            return {**answer, "person_questions": [asked]}
         try:  # one request's questions, in one write
             offered = self.goals.store.decisions.ask_all("question", queued, attended=attended)
         except DoorRefusal as error:
@@ -250,6 +264,9 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             if refusal_code(answer) is None:
                 raise
             return answer
+        on_page = provenance is not None and provenance.session is not None and self.page_open()
+        # A first use goes on under its delegation; any other question stops its asker.
+        goes_on = request.operation == "GOAL_OPEN"
         for (_, question, _), decision in zip(queued, offered, strict=True):
             if question["code"] == ANALYST_READS_QUESTION and not question.get(
                 "first_use_analyst_question"
@@ -258,7 +275,9 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
 
                 return {
                     **answer,
-                    **analyst_reads_offer({**question, "question_id": str(decision.id)}),
+                    **analyst_reads_offer(
+                        {**question, "question_id": str(decision.id)}, on_the_page=on_page
+                    ),
                 }
         # The opening's relay names the issued question even if a sized offer appears later.
         issued = {
@@ -266,10 +285,15 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         }
         if not issued or not isinstance(proposed, list):
             return answer
+        if request.opening_asks:  # only past the write above: a stop before it asked nothing
+            store, now = self.goals.store, self.goals.clock().isoformat()
+            opening = UUID(str(answer["goal_id"]))
+            issues = store.issue_opening(opening, tuple(issued.values()), now)
+            answer = {**answer, "opening_asks": issues}
         return {
             **answer,
             "person_questions": [
-                offered_question(item, issued[item["code"]])
+                offered_question(item, issued[item["code"]], on_the_page=on_page, goes_on=goes_on)
                 if isinstance(item, dict) and item.get("code") in issued
                 else item
                 for item in proposed
@@ -425,6 +449,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                     if isinstance(analyst_question, Mapping)
                     else None
                 ),
+                answers=cast(str | None, relayed.get("question_id")) if relayed else None,
             )
         )
         body: dict[str, object] = {"refused": "person_confirmation.refused"}
@@ -462,10 +487,11 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                         str(key),
                         request.operation,
                         confirmation.words,
+                        at=str(relayed["relayed_at"]),
                         asked=str(relayed["question"])  # its registered words, however asked
                         if request.operation == "ANALYST_READS_SET"
                         else None,
-                        choice=request.analyst_reads_mode if road_id else None,
+                        choice=request.analyst_reads_mode,
                     )
                     if (
                         current is not None
@@ -488,6 +514,8 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             if relayed is not None and refusal_code(body) is not None:
                 # A refused decision did not use the person's yes, nor settle its question.
                 self.goals.store.release_relay(str(relayed["key"]), _claimed(relayed, confirmation))
+            elif question_id:
+                EVENTS.publish(("question", str(question_id)))
         if goal is not None:
             self._observe(
                 lambda: self.goals.attribute(
@@ -705,19 +733,12 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
     ) -> dict[str, object]:
         """Export dated sealed disclosures."""
         from . import committee  # lazy: this operation reads the committee
-        from .research_delivery import (  # lazy: numpy, for an export only
-            export_research_delivery,
-            export_update_delivery,
-        )
+        from .research_delivery import export_research_delivery  # lazy: numpy, for an export only
 
         if request.update_task_id is not None:
             task, now = str(request.update_task_id), self.dispatcher.clock()
             self._file_floor(task, now)
-            exported = export_update_delivery(
-                workspace=self.workspace_session.workspace,
-                **self._delivery_parts(request, now),
-                read_data_decisions=self.data_issues.rule_decisions,
-            )
+            exported = self._update_export(request, now)
             return committee.delivery_completed(self.goals, task, exported, caller)
         return export_research_delivery(
             workspace=self.workspace_session.workspace,
@@ -726,6 +747,26 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             review=self.review,
             caller=caller,
         )
+
+    def _update_export(
+        self, request: PortfolioResearchOperationRequest, now: datetime
+    ) -> dict[str, object]:
+        """A date's published positions as their delivery, composed from what is sealed."""
+        from .research_delivery import export_update_delivery  # lazy: numpy, for an export only
+
+        return export_update_delivery(
+            workspace=self.workspace_session.workspace,
+            **self._delivery_parts(request, now),
+            read_data_decisions=self.data_issues.rule_decisions,
+        )
+
+    def day_report(self, request: PortfolioResearchOperationRequest) -> str:
+        """The page an export of a date gives now, for the Workbench to show.
+
+        A read: it files no floor and completes no goal, as the export does beside its page.
+        """
+        with self.dispatcher.serving_request(), verified_evidence_records():
+            return str(self._update_export(request, self.dispatcher.clock())["html"])
 
     def _research_history(self) -> ResearchHistory:
         """The workspace's History over its present owners."""
@@ -754,7 +795,6 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         takes its positions alone (`position_rows`), since its first screen reads no Risk, carries
         the floors it has read (`floor`), and reads the date as it was published (`day`)."""
         from . import committee  # lazy: this operation reads the committee
-        from .research_delivery import company_names  # lazy: numpy, for a delivery only
 
         assert request.update_task_id is not None
         task, named = str(request.update_task_id), str(request.update_publication_hash)
@@ -911,6 +951,11 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
     ) -> dict[str, object]:
         """Serve operations owned by the Host itself."""
         if request.operation == "PENDING_DECISIONS":
+            if request.decision_id is not None:
+                from .person_answers import question_read  # lazy: only an agent's wait reads one
+
+                read: dict[str, object] = question_read(cast(Any, self), request, caller)
+                return read
             return self.pending_decisions(caller=caller)
         if request.operation == "DECISION_ANSWER":
             assert request.decision_id is not None and request.decision_answer is not None
@@ -919,7 +964,10 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             decisions = self.goals.store.decisions
             pending = decisions.pending_plugin_activations(request.decision_id)
             if not pending:
-                return refused("door.decision_not_pending")
+                from .person_answers import answer  # lazy: only the person's own click
+
+                taken: dict[str, object] = answer(cast(Any, self), request)
+                return taken
             question = pending[0]
             said = request.person_confirmation
             if said is not None and self._relay(said) and said.question != question.words:
@@ -954,7 +1002,11 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 until=None if delegated is None else self.goals.delegation_ends(delegated),
                 **self._relay(request.person_confirmation),
             ).body()
-            if delegated is not None and request.network_enabled:
+            if delegated is None:
+                from .person_answers import network_set  # lazy: only the person sets it
+
+                network_set(cast(Any, self), enabled=request.network_enabled)
+            elif request.network_enabled:
                 # Recall's models, fetched beside the data preparation, never on its path.
                 self.start_first_use_packs(delegated.goal_id)
             self._source_consent()  # the daily yes answers for the SEC budget its question names

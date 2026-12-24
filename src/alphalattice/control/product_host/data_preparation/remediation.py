@@ -22,12 +22,14 @@ from alphalattice.control.data_platform.data_decision_rule import (
     ADJUSTMENT_SEGMENTS,
     AUDIT,
     KEPT,
+    PANEL_CELLS,
     QUARANTINE,
     RAW_REBASES,
     RETAIN,
     DataDecisionRule,
     KeptListing,
     KeptObservations,
+    KeptPanel,
     rule_receipt,
 )
 from alphalattice.control.data_platform.delegation import DataIssueDelegation
@@ -38,6 +40,8 @@ from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceManifest,
     read_research_workspace_manifest,
 )
+from alphalattice.control.product_host.composition.strategy_tasks import latest_by_strategy
+from alphalattice.control.product_host.composition.task_kinds import DECISION_ADVANCEMENT_SCHEMA
 from alphalattice.foundation.feature_engine.inputs.contracts import ListingQuarantine
 from alphalattice.foundation.feature_engine.inputs.gateway import (
     FeatureInputAgentCase,
@@ -88,6 +92,14 @@ from alphalattice.control.data_platform.remediation_case import (
 )
 from alphalattice.control.task_control.contracts import TaskLifecycle, WorkItemLifecycle
 from alphalattice.kernel.identity import is_blake3
+
+
+def stopped_days(tasks: Iterable[TaskRecord]) -> list[TaskRecord]:
+    """Each strategy's latest dated update among these, where it waits or stopped."""
+    latest = latest_by_strategy(
+        (t for t in tasks if t.input.input_schema_id == DECISION_ADVANCEMENT_SCHEMA), "package_id"
+    )
+    return [t for t in latest.values() if t.lifecycle.value in {"DEFERRED", "BLOCKED"}]
 
 
 def superseded_preparations(
@@ -187,6 +199,11 @@ _RULE_CAVEATS: Final = {
     KEPT: "Its provider re-sent stored adjusted closes within the rule's precision; they stand.",
 }
 """What each choice of the Host's rule means for the research, said beside the listing."""
+_PANEL_CAVEAT: Final = (
+    "Some of its stored Feature values stand in place of recomputed ones that differed only "
+    "within the rule's agreement."
+)
+"""The caveat beside a listing's stored Feature values kept, with how many."""
 _FACTOR_CAVEAT: Final = (
     "Its provider back-adjusted its history; the stored closes were scaled by its factors, "
     "so their returns stand."
@@ -492,6 +509,8 @@ class WorkspaceDataIssueApplication:
         held: Collection[str] | None = None,
         kept: Sequence[KeptListing] = (),
         retained: Sequence[KeptObservations] = (),
+        panel: Sequence[KeptPanel] = (),
+        days: Sequence[TaskRecord] = (),
     ) -> dict[str, Any] | None:
         """The data issues the Host's rule decided, in one line.
 
@@ -542,7 +561,7 @@ class WorkspaceDataIssueApplication:
             decided += self._rule_rows(case, choice, symbols, active, seen)
         configured = self._configured()
         audit_rows, audit_rules, held, unreadable = self._audit_rows(
-            choices, (audits, held, kept), symbols, configured
+            choices, (audits, held, kept, panel), symbols, configured, days
         )
         decided, rules = decided + audit_rows, rules | audit_rules
         if not (decided or unreadable):  # a split's kept observations come with its kept row
@@ -574,30 +593,40 @@ class WorkspaceDataIssueApplication:
             Sequence[tuple[str, str]] | None,
             Collection[str] | None,
             Sequence[KeptListing],
+            Sequence[KeptPanel],
         ],
         symbols: dict[str, str],
         configured: ResearchWorkspaceManifest | None,
+        days: Sequence[TaskRecord],
     ) -> tuple[list[dict[str, Any]], set[str], Collection[str], list[dict[str, str]]]:
         """The rule's approved audits as disclosed rows, the rules that approved them, the cases
         that held its decision, and any Goal whose record could not be read: as given (a dated
         update's own Goal), else read from the Goals that hold the rule's decisions."""
-        audits, held, unreadable, kept = (
-            self._rule_audits(choices, configured)
+        audits, held, unreadable, kept, panel = (
+            self._rule_audits(choices, configured, days)
             if given[0] is None
-            else (given[0], given[1] or (), [], given[2])
+            else (given[0], given[1] or (), [], *given[2:])
         )
-        rows = [
-            {"listing_id": item, "symbol": symbols.get(item), "option_id": AUDIT}
-            | {"caveat": _RULE_CAVEATS[AUDIT]}
-            for item, _rule in audits
-        ] + [
-            {"listing_id": item, "symbol": symbols.get(item), "option_id": KEPT}
-            | {"largest_relative_difference": largest, "caveat": _RULE_CAVEATS[KEPT]}
-            | ({ADJUSTMENT_SEGMENTS: segments, "caveat": _FACTOR_CAVEAT} if segments else {})
-            | ({RAW_REBASES: rebases, "caveat": _REBASE_CAVEAT} if rebases else {})
-            for item, _rule, largest, segments, rebases in kept
-        ]
-        rules = {rule for _item, rule in audits} | {item[1] for item in kept}
+        rows = (
+            [
+                {"listing_id": item, "symbol": symbols.get(item), "option_id": AUDIT}
+                | {"caveat": _RULE_CAVEATS[AUDIT]}
+                for item, _rule in audits
+            ]
+            + [
+                {"listing_id": item, "symbol": symbols.get(item), "option_id": KEPT}
+                | {"largest_relative_difference": largest, "caveat": _RULE_CAVEATS[KEPT]}
+                | ({ADJUSTMENT_SEGMENTS: segments, "caveat": _FACTOR_CAVEAT} if segments else {})
+                | ({RAW_REBASES: rebases, "caveat": _REBASE_CAVEAT} if rebases else {})
+                for item, _rule, largest, segments, rebases in kept
+            ]
+            + [
+                {"listing_id": item, "symbol": symbols.get(item), "option_id": PANEL_CELLS}
+                | {"kept_cells": cells, "caveat": _PANEL_CAVEAT}
+                for item, _rule, cells in panel
+            ]
+        )
+        rules = {rule for _item, rule in audits} | {item[1] for item in (*kept, *panel)}
         return rows, rules, held, unreadable
 
     @staticmethod
@@ -667,20 +696,25 @@ class WorkspaceDataIssueApplication:
         return whose, rows
 
     def _rule_audits(
-        self, choices: Any, configured: ResearchWorkspaceManifest | None
+        self,
+        choices: Any,
+        configured: ResearchWorkspaceManifest | None,
+        stopped: Sequence[TaskRecord],
     ) -> tuple[
         tuple[tuple[str, str], ...],
         frozenset[str],
         list[dict[str, str]],
         tuple[KeptListing, ...],
+        tuple[KeptPanel, ...],
     ]:
         """The full-history audits the rule approved, the cases that held its decision and the
-        listings whose stored closes stood under its precision, read once from the Goals that
-        hold its decisions: those its signed choices name, and the open ones."""
+        listings whose stored closes or Feature values stood, read once from the ledgers that
+        hold its decisions: the Goals its signed choices name and the open ones, and the
+        scheduled days its choices name and those still stopped."""
         from alphalattice.control.product_host.publication.goals import GoalStore
 
         if configured is None:
-            return (), frozenset(), [], ()
+            return (), frozenset(), [], (), ()
         store = GoalStore(self.session.workspace / "artifacts", configured.workspace_id)
         named = {
             saved["receipt"]["submission"]["proposal"]["rationale"]
@@ -692,18 +726,30 @@ class WorkspaceDataIssueApplication:
         pairs: set[tuple[str, str]] = set()
         held: set[str] = set()
         stood: set[KeptListing] = set()
+        panel: set[KeptPanel] = set()
         unreadable = []
-        for goal in store.goal_ids():
+        goals = [str(goal) for goal in store.goal_ids()]
+        days = {str(task.task_id) for task in stopped} | named - set(goals)
+        for ledger in (*goals, *sorted(days)):
             try:
-                if str(goal) in named or getattr(store.head(goal), "state", None) == "OPEN":
-                    entries = store.attributed(goal)
+                if ledger in named | days or (
+                    getattr(store.head(UUID(ledger)), "state", None) == "OPEN"
+                ):
+                    entries = store.attributed(UUID(ledger))
                     pairs |= set(store.rule_audits(None, entries))
                     held |= store.rule_held(None, entries)
                     stood |= set(store.rule_kept(None, entries))
+                    panel |= set(store.rule_panel(None, entries))
             except ValueError as error:
                 failure = public_failure(error, "goal.attribution_invalid")
-                unreadable.append({"goal_id": str(goal), "failure_code": failure})
-        return tuple(sorted(pairs)), frozenset(held), unreadable, tuple(sorted(stood))
+                unreadable.append({"goal_id": ledger, "failure_code": failure})
+        return (
+            tuple(sorted(pairs)),
+            frozenset(held),
+            unreadable,
+            tuple(sorted(stood)),
+            tuple(sorted(panel)),
+        )
 
     def _escalation(
         self,
@@ -711,20 +757,30 @@ class WorkspaceDataIssueApplication:
         manifest: UniverseManifest | None,
         every: tuple[FeatureInputAgentCase, ...],
         task_ids: set[str],
+        days: Sequence[TaskRecord],
     ) -> dict[str, object]:
-        """Why the Host's rule left a first use's issues to its agent: past its cap (jidoka)."""
-        if delegated_by is None or manifest is None or not every:
-            return {}
+        """Why the Host's rule left the issues of a first use, or of a day the person's schedule
+        ran, to their reader: past its cap (jidoka)."""
+        if manifest is None or not every or (delegated_by is None and not days):
+            return {}  # a data-only workspace has neither, and no research manifest to read
         from alphalattice.control.product_host.publication.goals import GoalStore
 
         configured = read_research_workspace_manifest(self.session.workspace)
         rule = configured.data_decision_rule or DataDecisionRule()
-        records = GoalStore(
-            self.session.workspace / "artifacts", configured.workspace_id
-        ).attributed(UUID(delegated_by.removeprefix("first-use-goal:")))
-        scope = rule.scope(
-            every, len(manifest.listings), (r for r in records if r.get("task_id") in task_ids)
-        )
+        store = GoalStore(self.session.workspace / "artifacts", configured.workspace_id)
+        if delegated_by is not None:
+            entries = store.attributed(UUID(delegated_by.removeprefix("first-use-goal:")))
+            records = [r for r in entries if r.get("task_id") in task_ids]
+        else:  # each stopped day of the schedule's keeps the bound it passed in its own ledger
+            records = [
+                entry
+                for task in days
+                for entry in store.attributed(task.task_id)
+                if entry.get("escalation_reason") == "RULE_BOUND_EXCEEDED"
+            ]
+            if not records:
+                return {}
+        scope = rule.scope(every, len(manifest.listings), records)
         if not scope["capped"]:
             return {}
         case_count, listing_count = scope["case_count"], scope["affected_listing_count"]
@@ -999,8 +1055,11 @@ class WorkspaceDataIssueApplication:
             Each preview and delegation request by the name `readback` offers it under.
         """
         revision = self._active_revision() if manifest is None else manifest.revision_sha256
-        cases = () if revision is None else self._cases(manifest_revision=revision)
-        if revision is None or not cases:
+        if revision is None:
+            self.panel.feature_input_decisions()  # a store that cannot be read refuses by name
+            return {}
+        cases = self._cases(manifest_revision=revision)
+        if not cases:
             return {}
         active = manifest or self.market.load_universe_manifest_revision(revision)
         now = self.clock()
@@ -1079,6 +1138,7 @@ class WorkspaceDataIssueApplication:
         now = self.clock()
         batch = self.session.task_control_registry.record_collection()
         tasks = self._waiting_tasks(batch)
+        days = stopped_days(batch.records if not batch.refused_task_ids else ())
         continuations, next_requests = self._continuations(tasks)
         issues = []
         refused_cases: list[dict[str, object]] = []
@@ -1240,9 +1300,11 @@ class WorkspaceDataIssueApplication:
             "issues": issues,
             **case_index,
             "continuations": continuations,
-            "decided_by_rule": self.rule_decisions(active_manifest, every, choices=choices),
+            "decided_by_rule": self.rule_decisions(
+                active_manifest, every, choices=choices, days=days
+            ),
             **self._escalation(
-                delegated_by, active_manifest, every, {str(t.task_id) for t in tasks}
+                delegated_by, active_manifest, every, {str(t.task_id) for t in tasks}, days
             ),
             "next_cursor": following,
             "recorded_decisions": history,

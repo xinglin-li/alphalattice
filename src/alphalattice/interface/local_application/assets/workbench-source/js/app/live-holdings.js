@@ -27,7 +27,7 @@ const LiveHoldings = (() => {
   }
 
   /* The update a link names for the day: the book as that update left it, though a later one stands for the day now. */
-  const named = () => asked() && app.book ? hashParams().get('forward_update') || '' : '';
+  const named = () => asked() ? hashParams().get('forward_update') || '' : '';
   /* The day's own value, where it is of the update in view. */
   function current() {
     const v = running();
@@ -89,11 +89,11 @@ const LiveHoldings = (() => {
   /* ---- every holding of the day in one list, and the day's exits at its end ---- */
   /* A day the Host composes no value for, in that value's shape: each figure, move and count as its own read gives it. */
   function recorded() {
-    const basis = dated(), names = new Map((Data.today().value?.holdings || []).map((row) => [row.ticker, row.name]));
+    const basis = dated(), names = new Map((Data.today().value?.holdings || []).map((row) => [row.ticker, row.name])), companies = I18N.zh && book()?.presentation?.companies || {};
     const share = (part) => part == null ? null : fmt(100 * part) + '%';
     const holdings = rowsRead().map((row) => {
       const before = share(row.preceding_weight), now = share(row.current_weight);
-      return {id: row.listing_id, ticker: row.ticker || row.listing_id, name: row.name || names.get(row.ticker) || '', before, now, was: 100 * (row.preceding_weight || 0), held: 100 * (row.current_weight || 0), points: 100 * (row.weight_change || 0), move: row.move, why: ''};
+      return {id: row.listing_id, ticker: row.ticker || row.listing_id, name: companies[row.listing_id] || row.name || names.get(row.ticker) || '', before, now, was: 100 * (row.preceding_weight || 0), held: 100 * (row.current_weight || 0), points: 100 * (row.weight_change || 0), move: row.move, why: ''};
     }).sort((a, b) => b.held - a.held || b.was - a.was || a.ticker.localeCompare(b.ticker));
     const from = basis?.preceding_formation_session;
     return {date: (ran() ? basis?.entry_session : basis?.formation_session) || Data.subject()?.session || '', compared: holdings.some((row) => row.before !== null) ? {session: from ? day(from) : say('before')} : null, counts: basis?.counts || {}, holdings};
@@ -108,12 +108,19 @@ const LiveHoldings = (() => {
     const key = 'workbench.sector.' + String(name || '').toLowerCase().replace(/\W+/g, '_'), word = name ? t(key) : '';
     return word === key ? name : word;
   }
-  const ORDERS = {company: (row) => row.name || row.ticker, change: (row) => row.points, before: (row) => row.was, now: (row) => row.held};
+  const ORDERS = {company: (row) => row.name || row.ticker, change: (row) => row.points, moved: (row) => Math.abs(row.points), before: (row) => row.was, now: (row) => row.held};
+  /* The list has two entries: by share, and by what changed most. Each opens in its own order; a head pressed after that holds. */
+  const byChange = () => hashParams().get('list') === 'changes';
+  function enter() {
+    if (S.byChange === byChange()) return;
+    S.byChange = byChange();
+    LiveToday.arrange(S.byChange ? 'moved' : 'now');
+  }
   function arranged(v, sectors) {
     const [key, way] = LiveToday.ordering(), of = key === 'sector' ? (row) => sectorWord(sectors.get(keyOf(row))) : ORDERS[key];
     const order = (a, b) => { const [x, y] = [of(a), of(b)]; return way * (typeof x === 'string' ? x.localeCompare(y) : x - y) || b.held - a.held || b.was - a.was || a.ticker.localeCompare(b.ticker); };
     const rows = v.holdings.filter((row) => LiveToday.found(row) && (!S.marked || row.why)).sort(order);
-    return [rows.filter((row) => row.move !== 'exited'), rows.filter((row) => row.move === 'exited')];
+    return key === 'moved' ? [rows, []] : [rows.filter((row) => row.move !== 'exited'), rows.filter((row) => row.move === 'exited')]; // by what changed most, an exit stands where its change does
   }
   function line(v, row, peak, sectors) {
     const why = row.why ? html`<span class="hold-why"><i class="today-gem" aria-hidden="true"></i>${row.line}</span>` : '';
@@ -164,7 +171,8 @@ const LiveHoldings = (() => {
   }
   function page() {
     queueMicrotask(() => { ensure(); followHolding(); });
-    const {error} = Data.today(), v = shown(), named = head('workbench.page.holdings_holdings');
+    enter();
+    const {error} = Data.today(), v = shown(), named = head(placeWord());
     if (!v) return html`${named}${error ? LiveToday.refused(error) : skeleton('rows')}`;
     const risk = ran() ? dated()?.date_risk : null, marked = v.holdings.filter((row) => row.why).length;
     const only = marked ? btnAttrs(html`<i class="today-gem" aria-hidden="true"></i>${LiveToday.say('watch')} <b class="num">${count(marked)}</b>`, 'holdings-marked', '', 'text-btn', html`aria-pressed="${S.marked ? 'true' : 'false'}"`) : '';
@@ -258,5 +266,5 @@ const LiveHoldings = (() => {
   const sort = (key) => { LiveToday.sort(key); patchMain(); };
   const onlyMarked = () => { S.marked = !S.marked; patchMain(); };
   const toRisk = () => document.getElementById('holdingsRisk')?.scrollIntoView({block: 'start'});
-  return {page, noneRuns, scope, performance, compare, holding, sort, onlyMarked, toRisk, paintList, choose, step, switcher, standing, showReplay, showChecks, facts, sectorWord};
+  return {byChange, page, noneRuns, scope, performance, compare, holding, sort, onlyMarked, toRisk, paintList, choose, step, switcher, standing, showReplay, showChecks, facts, sectorWord};
 })();

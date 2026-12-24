@@ -47,14 +47,15 @@ async function screenshot(page, name) {
 }
 
 async function badgeCount(page, expected) {
-  // At 900px the default dock is its rail; the public navigation toggle reveals its counts.
-  if (await page.locator('#side.side-folded').count())
-    await page.locator('#top [data-action="side-toggle"]').click();
+  // Tasks stands in More, whose open panel follows its counts.
+  if (!await page.locator('#side .more-menu:visible').count())
+    await page.locator('#side [data-action="more-menu"]').click();
   try {
     await page.waitForFunction(n => {
-      const badge = document.querySelector('#side [data-page="requests"] .side-badge');
+      const badge = document.querySelector('#side .more-menu [data-page="tasks"] .side-badge');
       return n ? badge?.textContent.trim() === String(n) : !badge;
     }, expected, {timeout: 15000});
+    await page.keyboard.press('Escape');
   } catch (error) {
     const diagnostic = await page.evaluate(() => ({
       tasks: window.AlphaLattice.data.tasks(), decisions: window.AlphaLattice.data.decisions(),
@@ -155,7 +156,7 @@ async function groupedPair(page, place) {
       assert.equal(peerDecision?.waits_on, 'AGENT');
       assert.ok(!decisions.decisions.some(row => row.task_id === ids.rebuilt));
       const needs = page.locator('#main .home-groups .group-head').filter({hasText: 'Needs a decision'});
-      assert.equal(await needs.count(), 0, 'nothing in this fixture waits on the person');
+      assert.equal(await needs.locator('.num').innerText(), '1', 'a new workspace waits to be prepared, and no stop waits on the person');
       assert.equal(await page.locator(`#main .home-groups [data-key="${ids.peer}"]`).count(), 0);
       assert.equal(await page.locator(`#main .home-groups [data-key="${ids.rebuilt}"]`).count(), 0);
     }

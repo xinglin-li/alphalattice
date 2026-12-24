@@ -11,15 +11,18 @@ from datetime import UTC, datetime
 from pathlib import Path
 from secrets import token_hex
 from threading import RLock
-from typing import Final, cast
+from typing import Final, NamedTuple, cast
 from uuid import UUID
 
 from alphalattice.control.data_platform.data_decision_rule import (
+    QUARANTINE,
     KeptListing,
     KeptObservations,
+    KeptPanel,
     approved_audits,
     kept_listings,
     kept_observations,
+    kept_panel,
 )
 from alphalattice.control.workspace_runtime.content_store import (
     ContentAddressedStore,
@@ -156,6 +159,8 @@ def _metadata(value: Goal) -> dict[str, object]:
 
 RESUMES: Final = "resumes_first_use"
 """The entry of a first-use goal that names the ended one it resumes."""
+ASKED: Final = "opening_asked"
+"""The entry of a first-use goal whose opening questions were issued to be asked, by their ids."""
 
 
 def first_use_review_road(entries: tuple[dict[str, object], ...]) -> str | None:
@@ -245,6 +250,22 @@ that keeps it says nothing of the language they write."""
 BODIES = "bodies"
 """Each small record body once, by its digest: every event receipt and session binding that
 holds those bytes names it (`ContentAddressedStore.publish_named`)."""
+
+
+SCHEDULE = "daily-schedule"
+"""The authority of a day the person's daily schedule ran. Its ledger is the Task's own, kept
+under the Task's id beside the Goals' and never one of them."""
+
+
+class RuledDay(NamedTuple):
+    """What the Host's rule recorded of one dated Task, as its delivery discloses it."""
+
+    case_tokens: frozenset[str] = frozenset()
+    audits: tuple[tuple[str, str], ...] = ()
+    held: frozenset[str] = frozenset()
+    kept: tuple[KeptListing, ...] = ()
+    retained: tuple[KeptObservations, ...] = ()
+    panel: tuple[KeptPanel, ...] = ()
 
 
 class GoalStore:
@@ -632,6 +653,20 @@ class GoalStore:
                 earlier = self._resumed(earlier)
             self.attribute(goal_id, {RESUMES: str(ended)})
 
+    def issue_opening(self, goal_id: UUID, decisions: Sequence[str], at: str) -> bool:
+        """Whether a first use's opening questions, queued under `decisions`, are issued now to be
+        asked: once for the goal, after it admitted its preparation, and recorded by those ids."""
+        with self.lock:
+            entries = self.attributed(goal_id)
+            admitted = any(
+                e.get("operation") == "WORKSPACE_PREPARE_CONFIRM" and e.get("task_id")
+                for e in entries
+            )
+            if not admitted or any(ASKED in entry for entry in entries):
+                return False
+            self.attribute(goal_id, {ASKED: list(decisions), "recorded_at": at})
+            return True
+
     def attributed(self, goal_id: UUID) -> tuple[dict[str, object], ...]:
         """Every request and event recorded under a goal, oldest first."""
         folder = self.content.root / "attribution" / str(goal_id)
@@ -749,12 +784,81 @@ class GoalStore:
         )
 
     @staticmethod
+    def scheduled(entries: Iterable[Mapping[str, object]]) -> str | None:
+        """The strategy whose day the person's schedule ran, from its Task's ledger, if it did."""
+        return next(
+            (
+                str(entry["strategy_package_id"])
+                for entry in entries
+                if entry.get("authority") == SCHEDULE
+                and entry.get("operation") == "RESEARCH_UPDATE_RUN"
+            ),
+            None,
+        )
+
+    @staticmethod
+    def schedule_admission(
+        entries: Iterable[Mapping[str, object]], session: object
+    ) -> Mapping[str, object] | None:
+        """The schedule's first admission of one session of a Task; a stopped day it takes up
+        again is the same day."""
+        return next(
+            (
+                entry
+                for entry in entries
+                if entry.get("authority") == SCHEDULE and entry.get("session") == session
+            ),
+            None,
+        )
+
+    @staticmethod
+    def schedule_notices(
+        entries: Iterable[Mapping[str, object]], session: str
+    ) -> dict[str, dict[str, object]]:
+        """What the person's schedule says of itself in one day's report, by message.
+
+        It is decided once, as the schedule first admits the day, and read from that entry alone;
+        a Task the schedule did not run, or another session of its Task, says nothing.
+        """
+        admitted = GoalStore.schedule_admission(entries, session) or {}
+        return cast(dict[str, dict[str, object]], admitted.get("notices") or {})
+
+    @staticmethod
+    def set_aside(entries: Iterable[Mapping[str, object]]) -> frozenset[str]:
+        """The listings the rule's choices in these entries quarantined."""
+        return frozenset(
+            listing
+            for entry in entries
+            if entry.get("decided_by") == "RULE" and entry.get("option_id") == QUARANTINE
+            for listing in cast(Sequence[str], entry["listing_ids"])
+        )
+
+    @staticmethod
     def _ruled(task: str | None, entry: Mapping[str, object]) -> bool:
         """A rule's entry for this dated Task (any, for None), plus its Goal's first-use scope."""
         return entry.get("decided_by") == "RULE" and (
             task in (None, entry.get("task_id"))
             or str(entry.get("delegation", "")).startswith("first-use-goal:")
         )
+
+    @staticmethod
+    def ruled(task: str, entries: Sequence[Mapping[str, object]]) -> RuledDay:
+        """The rule's records of this dated Task, among its Goal's entries and its own ledger's."""
+        return RuledDay(
+            GoalStore.rule_cases(task, entries),
+            GoalStore.rule_audits(task, entries),
+            GoalStore.rule_held(task, entries),
+            GoalStore.rule_kept(task, entries),
+            GoalStore.rule_retained(task, entries),
+            GoalStore.rule_panel(task, entries),
+        )
+
+    @staticmethod
+    def rule_panel(
+        task: str | None, entries: Iterable[Mapping[str, object]]
+    ) -> tuple[KeptPanel, ...]:
+        """Each listing's stored Feature values kept under the rule's agreement."""
+        return kept_panel(entry for entry in entries if GoalStore._ruled(task, entry))
 
     @staticmethod
     def rule_cases(task: str, entries: Sequence[Mapping[str, object]]) -> frozenset[str]:

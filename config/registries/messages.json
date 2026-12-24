@@ -234,6 +234,7 @@
     "first_use.watch_in_workbench": {"owner":"alphalattice.interface.local_application","kind":"MESSAGE","arguments":["command"],"words":{"en":"Run `{command}` to get a fresh Workbench link.","zh-CN":"运行 `{command}` 获取新的工作台链接。"}},
     "first_use.analyst_reads_ask": {"owner":"alphalattice.interface.local_application","kind":"MESSAGE","arguments":[],"words":{"en":"May up to three Analyst subagents read the SEC filings side by side, for this review and later ones in this workspace? A later review that is far larger asks again, and you can change this answer at any time. You can also choose in-session reading when offered.","zh-CN":"这次审核和此工作区以后的审核，可以让最多三个分析师子代理同时阅读 SEC 文件吗？以后的审核如果大得多，会再次询问；你也可以随时更改这个答复。如果提供本会话阅读，你也可以选择在本会话中逐份阅读。"}},
     "first_use.ask_now_delegated": {"owner":"alphalattice.interface.local_application","kind":"MESSAGE","arguments":[],"words":{"en":"Unless this workspace's Evidence is set up already, the review of the date's positions acquires recent SEC filings within the default budget under the first use's delegation, and downloads the retrieval model at the size its setup states; the agent also installs the locked retrieval packages under this consent without another question. Once the book is activated, the Host starts the review and prepares the book's Evidence while the dated update runs. Tell the person this in one line. Make one question tool call with a questions list built from each ask_now entry's prompt or prompt_zh for the person's language. Keep each question's kind and relay with you. Use that relay for the person's exact answer, including no.","zh-CN":"除非此工作区的证据已经设置好，否则对该日期持仓的复核会在首次使用的委托下按默认额度获取近期的 SEC 文件，并按设置所述的大小下载检索模型；智能体还会在此次同意范围内安装已锁定的检索依赖包，无需再次询问。组合激活后，Host 会启动复核，并在该日期的更新运行期间准备组合证据。请现在用一句话告知用户。按用户的语言，从 ask_now 的每一项取出 prompt 或 prompt_zh，组成 questions 列表，一次提交给提问工具。保留每道问题的 kind 和 relay。用对应的 relay 逐字转达用户的每项答复，包括否定答复。"}},
+    "first_use.on_home": {"owner":"alphalattice.interface.local_application","kind":"MESSAGE","arguments":[],"words":{"en":"Unless this workspace's Evidence is set up already, the review of the date's positions acquires recent SEC filings within the default budget under the first use's delegation, and downloads the retrieval model at the size its setup states; the agent also installs the locked retrieval packages under this consent without another question. Once the book is activated, the Host starts the review and prepares the book's Evidence while the dated update runs. Tell the person this in one line. The Workbench is open and shows this first use's questions on Home, under Needs a decision. Say one sentence that points the person there. Do not ask them here and do not wait for the answers: go on with the next step. Only if the person answers here, use that question's relay in if_answered_here for their exact answer, including no.","zh-CN":"除非此工作区的证据已经设置好，否则对该日期持仓的复核会在首次使用的委托下按默认额度获取近期的 SEC 文件，并按设置所述的大小下载检索模型；智能体还会在此次同意范围内安装已锁定的检索依赖包，无需再次询问。组合激活后，Host 会启动复核，并在该日期的更新运行期间准备组合证据。请现在用一句话告知用户。工作台已打开，首页的“需要决定”里已显示首次使用的问题。用一句话请本人到那里回答。不要在这里再问，也不要等待回答，直接继续下一步。只有本人在这里回答时，才用 if_answered_here 中该问题的 relay 逐字转达，包括否定答复。"}},
     "factor_research.unknown_factor_choice": {"owner":"alphalattice.control.product_host","kind":"MESSAGE","arguments":[],"words":{"en":"A declared factor is missing from this input's inventory. Read the study controls and choose from the factors they list.","zh-CN":"此输入的清单中没有声明的一项因子。请查看研究控件，从列出的因子中选择。"}},
     "factor_research.long_horizon_next": {"owner":"alphalattice.control.product_host","kind":"MESSAGE","arguments":[],"words":{"en":"Continue this Factor declaration as a new draft.","zh-CN":"基于此因子声明继续创建新草稿。"}},
     "factor_research.prediction_horizon_label": {"owner":"alphalattice.control.product_host","kind":"MESSAGE","arguments":[],"words":{"en":"Prediction horizon (sessions)","zh-CN":"预测周期（交易时段数）"}},
@@ -751,6 +752,7 @@
     "workbench.home.daily_waits": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The automatic daily update waits for an earlier day", "zh-CN": "每日自动更新在等待较早的一天"}},
     "workbench.home.daily_waits_why": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["date"], "words": {"en": "The {date} day is still open: finish or cancel it, and the newest day runs by itself", "zh-CN": "{date} 这一天仍未结束：完成或取消它后，最新的一天会自动运行"}},
     "workbench.settings.daily_update_changed": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["what"], "words": {"en": "{what} changed since this was turned on: turn it on again", "zh-CN": "{what}在开启后已改变：请重新开启"}},
+    "workbench.settings.daily_update_hint": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Each day it runs the strategies that run forward, while this service runs; a person activates a reviewed book first. While it is on, the data rule settles a day's data issues within its bound; past it, the day waits for you.", "zh-CN": "在本服务运行期间，它每天运行那些向前运行的策略；需先由人激活一个已复核的账本。开启期间，数据规则会在其限度内处理当天的数据问题；超出限度时，当天会等你决定。"}},
     "workbench.settings.daily_update_unproved": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "An earlier version saved this, and nothing shows that what it runs is still the same: turn it on again", "zh-CN": "此设置由较早版本保存，目前无法证明它所运行的内容未变：请重新开启"}},
     "workbench.settings.declared_book_capital": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Declared book capital", "zh-CN": "已声明的组合资金"}},
     "workbench.control_state.chosen": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Chosen", "zh-CN": "已选"}},
@@ -761,12 +763,55 @@
     "workbench.control_state.rest": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "At rest", "zh-CN": "静止"}},
     "workbench.control_state.title": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Every control in its states", "zh-CN": "每个控件的各种状态"}},
     "workbench.group.system": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "System", "zh-CN": "系统"}},
-    "workbench.navigation.follow.detail": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Its words from 500 wide, its icons below", "zh-CN": "500 及更宽时显示文字，更窄时只留图标"}},
+    "workbench.nav.changes": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Changes", "zh-CN": "持仓变化"}},
+    "workbench.nav.more": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "More", "zh-CN": "更多"}},
+    "workbench.nav.every_page": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Every other page", "zh-CN": "其他所有页面"}},
+    "workbench.nav.search": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Quick Open, Control or Command K", "zh-CN": "快速打开，Control 或 Command K"}},
+    "workbench.nav.workspace": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["name"], "words": {"en": "Workspace: {name}", "zh-CN": "工作区：{name}"}},
+    "workbench.report.save": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Save", "zh-CN": "保存"}},
+    "workbench.report.print": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Print", "zh-CN": "打印"}},
+    "workbench.report.unread": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The report was not read", "zh-CN": "报告没有读出来"}},
+    "workbench.report.ready": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The report is ready", "zh-CN": "报告好了"}},
+    "workbench.report.review": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Open the review", "zh-CN": "打开复核"}},
+    "workbench.report.review_why": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The review this report rests on, where it is worked on", "zh-CN": "这份报告所依据的复核，在那里处理"}},
+    "workbench.report.parts": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The review's parts", "zh-CN": "复核的各部分"}},
+    "workbench.report.parts_why": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Its scope, companies, changes and publications", "zh-CN": "它的范围、公司、变化和各次发布"}},
     "workbench.page.advanced": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Governance", "zh-CN": "治理与验证"}},
     "workbench.page.alpha": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Alpha modeling", "zh-CN": "选股建模"}},
     "workbench.page.alpha_compare": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Compare models", "zh-CN": "模型对比"}},
     "workbench.page.books": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Books", "zh-CN": "组合簿"}},
     "workbench.page.compare": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Compare", "zh-CN": "组合对比"}},
+    "workbench.page.data": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Data", "zh-CN": "数据"}},
+    "workbench.page.data_checks": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Checks", "zh-CN": "检查"}},
+    "workbench.page.data_checks_failed": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["m", "n"], "words": {"en": "{n} of {m} checks did not pass", "zh-CN": "{m} 项检查里有 {n} 项没通过"}},
+    "workbench.page.data_companies": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "{n} companies", "zh-CN": "{n} 家公司"}},
+    "workbench.page.data_companies_one": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "{n} company", "zh-CN": "{n} 家公司"}},
+    "workbench.page.data_daily_held": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n", "names"], "words": {"en": "The Daily is paused: {n} prices wait for you, {names}", "zh-CN": "每日更新已暂停，{n} 个价格待确认：{names}"}},
+    "workbench.page.data_daily_held_one": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["names"], "words": {"en": "The Daily is paused: the price of {names} waits for you", "zh-CN": "每日更新已暂停，{names} 的价格待确认"}},
+    "workbench.page.data_fell": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["change", "day", "name"], "words": {"en": "{name} fell {change} on {day}.", "zh-CN": "{name} 在 {day}下跌 {change}。"}},
+    "workbench.page.data_issues": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Price issues", "zh-CN": "价格问题"}},
+    "workbench.page.data_issues_open": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "{n} open", "zh-CN": "{n} 个待处理"}},
+    "workbench.page.data_issues_settled": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "{n} settled", "zh-CN": "{n} 个已处理"}},
+    "workbench.page.data_more_asks": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "{n} more are under Price issues.", "zh-CN": "还有 {n} 个，在「价格问题」里。"}},
+    "workbench.page.data_newer": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["day"], "words": {"en": "A new study can use prices to {day}", "zh-CN": "新研究可用到 {day}"}},
+    "workbench.page.data_none_published": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Not published yet", "zh-CN": "还没有发布"}},
+    "workbench.page.data_not_ready": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The prices are not ready", "zh-CN": "行情还不能用"}},
+    "workbench.page.data_passed": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "{n} passed", "zh-CN": "{n} 项通过"}},
+    "workbench.page.data_published": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["day"], "words": {"en": "Published to {day}", "zh-CN": "已发布至 {day}"}},
+    "workbench.page.data_ready": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Prices are ready for the Daily", "zh-CN": "行情可用于每日更新"}},
+    "workbench.page.data_records": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Records", "zh-CN": "记录"}},
+    "workbench.page.data_research": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Research data", "zh-CN": "研究数据"}},
+    "workbench.page.data_rose": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["change", "day", "name"], "words": {"en": "{name} rose {change} on {day}.", "zh-CN": "{name} 在 {day}上涨 {change}。"}},
+    "workbench.page.data_sources": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Sources", "zh-CN": "来源"}},
+    "workbench.page.data_stopped": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The price update stopped", "zh-CN": "行情更新停住了"}},
+    "workbench.page.data_through": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["day"], "words": {"en": "To {day}", "zh-CN": "截至 {day}"}},
+    "workbench.page.data_unexplained": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "No corporate action explains it.", "zh-CN": "查不到对应的公司行动。"}},
+    "workbench.page.data_update": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Update prices", "zh-CN": "更新行情"}},
+    "workbench.page.data_updates": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Updates", "zh-CN": "更新记录"}},
+    "workbench.page.data_updating": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Updating the prices", "zh-CN": "正在更新行情"}},
+    "workbench.page.data_waits": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n", "names"], "words": {"en": "{n} prices wait for you, {names}", "zh-CN": "{n} 个价格待确认：{names}"}},
+    "workbench.page.data_waits_one": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["names"], "words": {"en": "The price of {names} waits for you", "zh-CN": "{names} 的价格待确认"}},
+    "workbench.page.data_why": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "See the evidence", "zh-CN": "看依据"}},
     "workbench.page.evidence": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Verdict", "zh-CN": "复核结论"}},
     "workbench.page.evidence_reading": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Review again", "zh-CN": "重新复核"}},
     "workbench.page.evidence_stream": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Sources", "zh-CN": "复核资料"}},
@@ -920,12 +965,35 @@
     "workbench.page.review_not_read": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The review was not read", "zh-CN": "复核没有读到"}},
     "workbench.page.review_reading": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Reading the review", "zh-CN": "正在读取复核"}},
     "workbench.page.risk": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Risk modeling", "zh-CN": "风险建模"}},
+    "workbench.page.settings_daily": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Daily update", "zh-CN": "每日更新"}},
+    "workbench.page.settings_impact_again": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "{n} results must run again to continue", "zh-CN": "{n} 项结果要重新运行才能接着做"}},
+    "workbench.page.settings_impact_again_one": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "{n} result must run again to continue", "zh-CN": "{n} 项结果要重新运行才能接着做"}},
+    "workbench.page.settings_impact_broken": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "{n} records do not read", "zh-CN": "{n} 项记录读不出来"}},
+    "workbench.page.settings_impact_broken_one": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "{n} record does not read", "zh-CN": "{n} 项记录读不出来"}},
+    "workbench.page.settings_impact_held": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "{n} tasks cannot resume", "zh-CN": "{n} 项任务不能接着做"}},
+    "workbench.page.settings_impact_held_one": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "{n} task cannot resume", "zh-CN": "{n} 项任务不能接着做"}},
+    "workbench.page.settings_impact_none": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Everything stands as it did", "zh-CN": "一切照旧"}},
+    "workbench.page.settings_impact_reads": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The old results still read back.", "zh-CN": "旧结果仍可查看。"}},
+    "workbench.page.settings_interface": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Interface", "zh-CN": "界面与操作"}},
+    "workbench.page.settings_more": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "More", "zh-CN": "更多"}},
+    "workbench.page.settings_network_held": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "This process may not reach the network, and nothing here can turn it on.", "zh-CN": "当前进程禁止联网，无法在此开启。"}},
+    "workbench.page.settings_network_locked": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Offline · Locked", "zh-CN": "已锁定 · 离线"}},
+    "workbench.page.settings_resources": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Resources", "zh-CN": "运行资源"}},
+    "workbench.page.settings_resources_line": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Processor, work at once", "zh-CN": "处理器、同时运行的任务"}},
+    "workbench.page.settings_sight": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Easier to see", "zh-CN": "看得更清楚"}},
+    "workbench.page.settings_storage": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Storage and backups", "zh-CN": "存储与备份"}},
+    "workbench.page.settings_storage_open": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "What is kept, and backups", "zh-CN": "占用、清理与备份"}},
+    "workbench.page.settings_to_confirm": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "To confirm", "zh-CN": "待确认"}},
+    "workbench.page.settings_version": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Version and upgrade", "zh-CN": "版本与升级"}},
+    "workbench.page.settings_version_open": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "What the upgrade changed", "zh-CN": "升级带来的变化"}},
+    "workbench.page.settings_workspace": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "This workspace", "zh-CN": "这个工作区"}},
     "workbench.page.storage": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Storage", "zh-CN": "存储与清理"}},
     "workbench.page.team": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Team discussion", "zh-CN": "团队讨论"}},
     "workbench.page.team_committee": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Committee", "zh-CN": "委员会"}},
     "workbench.page.team_outputs": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Team outputs", "zh-CN": "团队成果"}},
     "workbench.page.today": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Today", "zh-CN": "今日"}},
     "workbench.page.today_reading": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Reading the day's positions", "zh-CN": "正在读取这一天的持仓"}},
+    "workbench.page.today_whole": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Whole report", "zh-CN": "完整报告"}},
     "workbench.page.today_day": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Holding day", "zh-CN": "持仓日"}},
     "workbench.page.today_watch": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "To watch", "zh-CN": "需留意"}},
     "workbench.page.today_as_written": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Shown as it was written", "zh-CN": "原话照录"}},
@@ -944,7 +1012,7 @@
     "workbench.page.today_needs": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "{n} wait for you", "zh-CN": "{n} 项等你决定"}},
     "workbench.page.today_unread_one": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "{n} record not read", "zh-CN": "{n} 条记录没有读到"}},
     "workbench.page.today_unread": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "{n} records not read", "zh-CN": "{n} 条记录没有读到"}},
-    "workbench.page.holdings_holdings": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Holdings", "zh-CN": "持仓明细"}},
+    "workbench.page.holdings_holdings": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Holdings", "zh-CN": "持仓"}},
     "workbench.page.holdings_performance": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Performance", "zh-CN": "持仓表现"}},
     "workbench.page.holdings_sector": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Sector", "zh-CN": "行业"}},
     "workbench.page.holdings_change": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Change", "zh-CN": "变化"}},
@@ -1203,6 +1271,38 @@
         "en": "This message names {subject}, which the agenda does not hold; it holds {points}. Use agenda point aliases (T<number>) or holding aliases (H<number>) as keys in committee_message.positions. Cite fact aliases (S<number>) in the text. The PM may raise one below-line point through a REPLY's positions; other messages name only agenda or raised points, which `agenda_points` lists. Send the offered correction, or revise the named text field.",
         "zh-CN": "此消息指明了议程中没有的 {subject}；议程包含 {points}。`committee_message.positions` 的键应使用议题别名 T<number> 或持仓别名 H<number>。事实别名 S<number> 在正文中引用。PM 可在一条 REPLY 的立场中提请讨论一个议程线以下的议题。其他消息只能指明 `agenda_points` 所列的议题或已提请的议题。请发送提供的更正，或修改所指明的文本字段。"
       }
+    },
+    "committee.facts.detail": {
+      "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": ["subject"],
+      "words": {"en": "A RESERVE needs a fact or a named absence cited in committee_message.text. Put an S alias directly in the message text. This member may cite {subject}.", "zh-CN": "RESERVE 必须在 committee_message.text 中引用事实或已注明的缺失。请直接在正文中写入 S 别名。此成员可引用 {subject}。"}
+    },
+    "committee.number.detail": {
+      "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": ["subject"],
+      "words": {"en": "Figures outside floor aliases: {subject}. Replace each figure or reference with its floor alias from `aliases` and send the message again.", "zh-CN": "讨论别名之外的数字：{subject}。请在 `aliases` 中找到各数字或引用对应的讨论别名，替换后重新发送。"}
+    },
+    "committee.reply_to.detail": {
+      "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": ["subject"],
+      "words": {"en": "This kind cannot answer the message in reply_to. A REPLY answers any message, a RULING an unruled challenge, and a PERSON_ANSWER an item handed to the person. {subject}", "zh-CN": "此类消息不能回应 reply_to 指定的消息。REPLY 可以回应任何消息，RULING 只能裁定尚未裁定的质询，PERSON_ANSWER 只能回应交给本人的事项。{subject}"}
+    },
+    "committee.shape.detail": {
+      "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": ["subject"],
+      "words": {"en": "Use reply_to only in a REPLY, RULING or PERSON_ANSWER. A RULING or VERDICT requires an outcome. Other kinds take none. {subject}", "zh-CN": "只有 REPLY、RULING 和 PERSON_ANSWER 使用 reply_to。RULING 和 VERDICT 必须给出 outcome，其他类型不接受 outcome。{subject}"}
+    },
+    "committee.repair.send": {
+      "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "Use the committee_message from next_templates.corrected as the message file in your `committee submit` command.", "zh-CN": "请将 next_templates.corrected 中的 committee_message 作为消息文件，用于你的 `committee submit` 命令。"}
+    },
+    "committee.repair.choose": {
+      "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": ["subject"],
+      "words": {"en": "Choose what is missing yourself ({subject}), then send the message again.", "zh-CN": "请自行选定缺少的内容（{subject}），然后重新发送此消息。"}
+    },
+    "committee.repair.none": {
+      "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "No message on the floor can take this answer now, so no correction is offered.", "zh-CN": "讨论中目前没有可由此消息回应的消息，因此未提供更正。"}
+    },
+    "committee.repair.revise": {
+      "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": ["subject"],
+      "words": {"en": "The message also breaks the floor's rule {subject}, so no correction is offered. Repair both, then send it again.", "zh-CN": "此消息还违反讨论规则 {subject}，因此未提供更正。请一并改正后重新发送。"}
     },
     "committee.daily": {
       "owner": "alphalattice.interface.local_application",
@@ -2042,8 +2142,8 @@
         "zh-CN": "本工作区的网络控制；不授予来源同意，也不解除离线限制。"
       },
       "way_on": {
-        "en": "Ask the person this question as written. On a yes, send `network set --enabled true` with --person-said, --asked, --question-code network.workspace_access and the --question-id this offer names; on a no, leave the network off. `network show` reads what decides it.",
-        "zh-CN": "按原文向本人提出此问题。若回答是，发送 `network set --enabled true`，并携带 --person-said、--asked、--question-code network.workspace_access 以及此提问所给的 --question-id；若回答否，保持网络关闭。`network show` 可查看决定网络状态的依据。"
+        "en": "Ask the person this question as written. On a yes, send `network set --enabled true` with --person-said, --asked, --question-code network.workspace_access and the --question-id this offer names; on a no, leave the network off and send `decision answer --answer decline` with that ID as --decision, --person-said and --asked, so nobody asks again. `network show` reads what decides it.",
+        "zh-CN": "按原文向本人提出此问题。若回答是，发送 `network set --enabled true`，并携带 --person-said、--asked、--question-code network.workspace_access 以及此提问所给的 --question-id；若回答否，保持网络关闭，并发送 `decision answer --answer decline`，用该 ID 作 --decision，携带 --person-said 和 --asked，以后不再询问。`network show` 可查看决定网络状态的依据。"
       },
       "operations": [
         "NETWORK_ACCESS_SET"
@@ -2595,6 +2695,133 @@
         "zh-CN": "主机未在此目标与会话下发出该代码的问题，因此不接受此答复，设置保持原值。只能用主机提供的命令，转达本人对主机所提问题的答复。"
       }
     },
+    "person_answer.stands": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["choice", "road", "at"],
+      "words": {
+        "en": "The person already answered this question at {at} UTC {road}: {choice}. That answer stands, and nothing was changed.",
+        "zh-CN": "本人已在 {at}（UTC）{road}回答过这个问题：{choice}。以那次回答为准，没有任何改动。"
+      }
+    },
+    "person_answer.on_the_page": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "in the Workbench",
+        "zh-CN": "在工作台中"
+      }
+    },
+    "person_answer.relayed": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "in the conversation",
+        "zh-CN": "在对话中"
+      }
+    },
+    "person_answer.choice.approve": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "yes",
+        "zh-CN": "是"
+      }
+    },
+    "person_answer.choice.decline": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "no",
+        "zh-CN": "否"
+      }
+    },
+    "person_answer.choice.subagents": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "subagents read the filings",
+        "zh-CN": "由子代理阅读申报文件"
+      }
+    },
+    "person_answer.choice.in_session": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "this session reads the filings",
+        "zh-CN": "由当前会话阅读申报文件"
+      }
+    },
+    "person_answer.until_changed": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Do not ask it again. It holds until they change the setting in Settings or bring it up themselves; then relay their words with `network set`.",
+        "zh-CN": "不要再问。在本人到设置中更改，或自己再提起之前，这个回答一直有效；本人提起时，用 `network set` 转达原话。"
+      }
+    },
+    "person_question.on_the_page_goes_on": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The Workbench is open and already shows this question on Home, under Needs a decision. Do not ask it here and do not wait for its answer: say in one sentence that it waits for the person there, and go on. What follows is for a closed Workbench, or for an answer they give here.",
+        "zh-CN": "工作台已打开，首页的“需要决定”里已显示这个问题。不要在这里再问，也不要等待回答：用一句话告诉本人问题在那里，然后继续。以下内容只用于工作台已关闭，或本人在这里回答的情况。"
+      }
+    },
+    "person_question.on_the_page": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["question_id"],
+      "words": {
+        "en": "The Workbench is open and already shows this question on Home, under Needs a decision. Do not ask it here: tell the person it waits for them there, then run `decision wait --decision {question_id}`, which returns at their answer or after two minutes. What follows is for a closed Workbench, or for an answer they give here.",
+        "zh-CN": "工作台已打开，首页的“需要决定”里已显示这个问题。不要在这里再问：告诉本人问题在那里等待回答，然后运行 `decision wait --decision {question_id}`；本人一回答它就返回，最多等两分钟。以下内容只用于工作台已关闭，或本人在这里回答的情况。"
+      }
+    },
+    "person_answer.given": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["choice", "road", "at"],
+      "words": {
+        "en": "The person answered at {at} UTC {road}: {choice}. Go on by that answer; do not ask again.",
+        "zh-CN": "本人已在 {at}（UTC）{road}回答：{choice}。请按这个回答继续，不要再问。"
+      }
+    },
+    "person_answer.waits": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The question is still open in the Workbench. Wait once more, or end your turn: the answer is kept, and `decision wait` reads it when the person tells you to go on.",
+        "zh-CN": "这个问题仍在工作台中等待回答。可以再等一次，也可以结束本轮：回答会保留，等本人让你继续时，用 `decision wait` 读取。"
+      }
+    },
+    "person_answer.workbench_closed": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The Workbench is not open, so the answer comes in the conversation. Ask the person there and relay their words.",
+        "zh-CN": "工作台没有打开，因此回答会出现在对话中。请在对话中提问，并转达本人的原话。"
+      }
+    },
+    "person_answer.asked_by_agent": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Your agent asks. Answer here or in the conversation; the first answer counts.", "zh-CN": "你的智能体在问。可以在这里回答，也可以在对话中回答；以先回答的为准。"}},
+    "person_answer.button.yes": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Yes", "zh-CN": "是"}},
+    "person_answer.button.no": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "No", "zh-CN": "否"}},
+    "person_answer.button.subagents": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Subagents", "zh-CN": "子代理"}},
+    "person_answer.button.in_session": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "This session", "zh-CN": "当前会话"}},
+    "person_answer.agent_goes_on": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Recorded. Your agent goes on.", "zh-CN": "已记录，智能体会继续。"}},
+    "person_answer.recorded": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Recorded. Tell your agent to go on.", "zh-CN": "已记录。请告诉智能体继续。"}},
+    "person_answer.tell_agent": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["words"], "words": {"en": "No agent is waiting for it now. Send it: {words}", "zh-CN": "现在没有智能体在等这个回答。请发送给它：{words}"}},
+    "person_answer.go_on": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Go on: I answered in the Workbench.", "zh-CN": "继续吧，我已在工作台中回答。"}},
+    "person_answer.copy_words": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Copy", "zh-CN": "复制"}},
     "person_confirmation.retry_question_id": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
@@ -2764,6 +2991,7 @@
       },
       "description": "Explains the ordered agent-panel and person-terminal recovery routes without claiming the Host can inspect agent tools."
     },
+    "host.open_the_report": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The goal is closed, and its report opens in the Workbench by itself. Open this launch link in your coding app's built-in browser, as at the start, and end your last message with the same link and one sentence in the person's language: the report is open there. Name no file and no other page. A host with no built-in browser gives the person the link alone.", "zh-CN": "目标已完成，它的报告会在工作台中自动打开。像开始时一样，在编码应用自带的浏览器中打开这个启动链接，并用同一个链接和一句话结束最后一条消息，用对方的语言说明报告已在那里打开。不要给出文件或其他页面。没有自带浏览器的宿主只把这个链接交给对方。"}},
     "host.open_the_workbench": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Next action OPEN_THE_WORKBENCH: open the Workbench's launch link once, visibly, in your coding app's built-in browser, never a separate system browser: in Claude Code's desktop app, load its browser pane's tools and open it with `preview_start` (url), which shows the person a card in the chat, never `navigate` or a background tab; in Codex, its built-in browser. Then tell the person in one line that the Workbench is open there. A launch link opens once: for the person to open the Workbench elsewhere, run `workbench link` for a fresh one and give them that. Only a host with no built-in browser (a terminal CLI) gives the person the launch link alone, unopened, never the Host's bare address or a page's link.", "zh-CN": "下一步 OPEN_THE_WORKBENCH：在编码应用自带的浏览器中可见地打开工作台的启动链接一次，绝不使用单独的系统浏览器：在 Claude Code 桌面应用中，先加载其浏览器面板的工具，再用 `preview_start` 打开该链接，它会在对话中向对方显示一张卡片，绝不使用 `navigate` 或后台标签页；在 Codex 中，用其自带的浏览器。然后用一行话告诉对方工作台已在那里打开。启动链接只能打开一次：若对方要在别处打开工作台，运行 `workbench link` 取得新的链接再交给对方。只有没有自带浏览器的宿主（终端 CLI）才把未打开过的启动链接单独交给对方，绝不给宿主的裸地址或某个页面的链接。"}},
     "host.serving": {
       "owner": "alphalattice.control.product_host.composition",
@@ -4105,6 +4333,15 @@
         "zh-CN": "来源重发了收盘价，差别在规则允许的精度内；沿用原值。"
       }
     },
+    "data.decision.panel_kept": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Some of its stored Feature values stand in place of recomputed ones that differed only within the rule's agreement.",
+        "zh-CN": "它的部分已存特征值与重算值的差异仅在规则允许范围内，因此沿用已存值。"
+      }
+    },
     "data.decision.history_scaled": {
       "owner": "alphalattice.control.product_host",
       "kind": "MESSAGE",
@@ -4436,6 +4673,24 @@
       "words": {
         "en": "Read as of {date} (expired)",
         "zh-CN": "截至 {date} 的查阅（已过期）"
+      }
+    },
+    "report.schedule_goes_on_again": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Your automatic daily run had stopped when another strategy was added. It goes on again from this day.",
+        "zh-CN": "添加另一个策略曾使你的每日自动运行停止。从这一天起，它已恢复运行。"
+      }
+    },
+    "report.schedule_decides": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["cases", "share"],
+      "words": {
+        "en": "From this day, your automatic daily run settles data issues by the data rule, up to {cases} cases and {share} of the stocks a day; past that, the day waits for you. Turn off Daily research update in Settings to end this.",
+        "zh-CN": "从这一天起，每日自动运行会按数据规则处理数据问题，每天最多 {cases} 个、涉及 {share} 的股票；超出时，当天会等你决定。在设置中关闭“每日研究更新”即可停用。"
       }
     },
     "report.quote_unconfirmed": {

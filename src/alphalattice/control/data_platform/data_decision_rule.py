@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from contextlib import AbstractContextManager
 from functools import partial
 from typing import Any, Literal, cast
 
@@ -23,6 +25,11 @@ from alphalattice.foundation.market_data_ops.storage.action_audit import ADJUSTM
 from alphalattice.foundation.market_data_ops.storage.rebase import RAW_REBASES
 from alphalattice.kernel.identity import blake3_hex, is_blake3
 from alphalattice.protocols.actor_execution.contracts import ActorKind
+
+Authority = Callable[[], AbstractContextManager[Mapping[str, str] | None]]
+"""What a Task's rule decides under: entered, it yields the revision that holds now, by its name
+in the ledger, or None once it has ended. A decision is recorded inside, so nothing that ends
+the authority returns while one is still being written under it."""
 
 SHIPPED_PRECISION = 1e-6
 """The shipped `adjusted_precision`, outside a rule's identity: the release before it had none."""
@@ -305,6 +312,8 @@ ADJUSTED_PRECISION = "ADJUSTED_PRECISION_KEPT"
 """The Goal entry recording listings whose stored adjusted closes stood under the precision."""
 OBSERVATIONS_KEPT = "OBSERVATIONS_KEPT"
 """The Goal entry naming the observation rows and blocks an update kept as stored."""
+PANEL_CELLS = "panel_cells_kept"
+"""Stored Feature values kept in place of recomputed ones, as their disclosed row names them."""
 PANEL_KEPT = "PANEL_CELLS_KEPT"
 """The Goal entry naming the count and agreement of Panel cells kept outside rewritten spans."""
 
@@ -330,17 +339,26 @@ def rule_receipt(saved: Mapping[str, Any]) -> tuple[str, str] | None:
     return (proposal["option_id"], rule) if signed else None
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class Held:
+    """The option a rule holds for one anomaly, and the case and session it first took it in."""
+
+    option: str
+    case_token: str
+    session: str
+
+
 def held_decisions(
     choices: Iterable[tuple[Any, Mapping[str, Any]]],
     rule_hash: str,
     quarantined: Collection[str] = (),
-) -> dict[tuple[str, str | None], str]:
+) -> dict[tuple[str, str | None], Held]:
     """Each (listing, anomaly signature) whose newest decision is this rule's, with its option.
 
     The decisions read oldest first: a later one on the same anomaly by anyone else (the
     person's choice) ends the rule's hold, and a quarantine since released holds nothing.
     """
-    held: dict[tuple[str, str | None], str] = {}
+    held: dict[tuple[str, str | None], Held] = {}
     for document, saved in choices:
         signed = rule_receipt(saved)
         case = FeatureInputAgentCase.read_document(document)
@@ -348,11 +366,15 @@ def held_decisions(
             if item.listing_id not in case.listing_ids or not item.anomaly_signature_hash:
                 continue
             key = (item.listing_id, item.anomaly_signature_hash)
-            held.pop(key, None)
+            before = held.pop(key, None)
             if signed is not None and signed[1] == rule_hash:
-                held[key] = signed[0]
+                held[key] = (
+                    before
+                    if before is not None and before.option == signed[0]
+                    else Held(signed[0], case.case_token, item.range_end.isoformat())
+                )
     return {
-        key: option for key, option in held.items() if option != QUARANTINE or key[0] in quarantined
+        key: one for key, one in held.items() if one.option != QUARANTINE or key[0] in quarantined
     }
 
 
@@ -370,6 +392,9 @@ relative difference), the frozen blocks kept and the agreement."""
 KeptListing = tuple[str, str, float, Segments, Rebases]
 """A listing whose closes stood: its id, the rule's hash, the largest difference, its adjusted
 segments and its raw rebases."""
+
+KeptPanel = tuple[str, str, int]
+"""A listing whose stored Feature values stood: its id, the rule's hash and how many."""
 
 
 _REBASE_KEYS = (
@@ -425,6 +450,16 @@ def kept_observations(entries: Iterable[Mapping[str, Any]]) -> tuple[KeptObserva
     return tuple(found[key] for key in sorted(found))
 
 
+def kept_panel(entries: Iterable[Mapping[str, Any]]) -> tuple[KeptPanel, ...]:
+    """Each listing's stored Feature values kept in place of recomputed ones, latest first."""
+    found = {
+        str(e["listing_id"]): (str(e["listing_id"]), str(e["rule_hash"]), int(e["kept_cells"]))
+        for e in entries
+        if e.get("operation") == PANEL_KEPT and e.get("decided_by") == "RULE"
+    }
+    return tuple(found[key] for key in sorted(found))
+
+
 def approved_audits(entries: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     """The rule's audit approvals among these entries, less any its cycle did not admit."""
     last: dict[Any, Mapping[str, Any]] = {}
@@ -436,55 +471,59 @@ def approved_audits(entries: Iterable[Mapping[str, Any]]) -> list[Mapping[str, A
 
 def attach(
     decide: Any,
+    holds: Callable[[Any, Any], bool],
     rule: DataDecisionRule,
-    live: Callable[[], Any],
+    authority: Authority,
     entries: Callable[[], Iterable[Mapping[str, Any]]],
     record: Callable[[dict[str, Any]], None],
     task: str,
 ) -> Callable[..., Any]:
-    """Give a Task's decide its audits, precision and records of what the rule kept.
+    """Give a Task's decide its holds, audits, precision and records of what the rule kept.
 
     The records name the closes that stood and the observations an update kept as stored.
     """
 
     def panel_kept(listing_id: str, count: int) -> None:
-        """Disclose the cells kept outside rewritten spans, under the Goal's live rule."""
-        if (goal := live()) is not None and count:
-            record({
-                "operation": PANEL_KEPT, "status": "KEPT_BY_RULE", "decided_by": "RULE",
-                "listing_id": listing_id, "kept_cells": count,
-                "panel_agreement": list(rule.panel_agreement),
-                "rule_hash": rule.rule_hash, "goal_hash": goal.goal_hash,
-            })  # fmt: skip
+        """Disclose the cells kept outside rewritten spans, under the rule's live authority."""
+        with authority() as held:
+            if held is not None and count:
+                record({
+                    "operation": PANEL_KEPT, "status": "KEPT_BY_RULE", "decided_by": "RULE",
+                    "listing_id": listing_id, "kept_cells": count,
+                    "panel_agreement": list(rule.panel_agreement),
+                    "rule_hash": rule.rule_hash, **held,
+                })  # fmt: skip
 
     granted: list[Any] = []
-    decide.audit = partial(audit, rule, live, entries, record, task)
-    decide.precision = partial(precision, rule, live, granted)
-    decide.agreement = partial(agreement, rule, live)
-    decide.panel_agreement = partial(agreement, rule, live, panel=True)
+    decide.holds = holds
+    decide.audit = partial(audit, rule, authority, entries, record, task)
+    decide.precision = partial(precision, rule, authority, granted)
+    decide.agreement = partial(agreement, rule, authority)
+    decide.panel_agreement = partial(agreement, rule, authority, panel=True)
     decide.panel_kept = panel_kept
     decide.kept = partial(kept, rule, granted, record)
-    decide.retained = partial(retained, rule, live, record)
+    decide.retained = partial(retained, rule, authority, record)
     return cast(Callable[..., Any], decide)
 
 
-def precision(rule: DataDecisionRule, live: Callable[[], Any], granted: list[Any]) -> float:
+def precision(rule: DataDecisionRule, authority: Authority, granted: list[Any]) -> float:
     """The precision a maintenance cycle may keep stored closes under.
 
-    The rule's while its Goal's authority holds, which then records the cycle's keeps; else
-    none, and the series restates.
+    The rule's while its authority holds, which then records the cycle's keeps; else none, and
+    the series restates.
     """
-    goal = live()
-    granted[:] = [] if goal is None else [goal]
-    return 0.0 if goal is None else rule.adjusted_precision
+    with authority() as held:
+        granted[:] = [] if held is None else [held]
+    return rule.adjusted_precision if granted else 0.0
 
 
 def agreement(
-    rule: DataDecisionRule, live: Callable[[], Any], *, panel: bool = False
+    rule: DataDecisionRule, authority: Authority, *, panel: bool = False
 ) -> tuple[float, float]:
-    """The live Goal's Feature or Panel agreement; no authority keeps no numerical gap."""
+    """The live rule's Feature or Panel agreement; no authority keeps no numerical gap."""
     bound = rule.panel_agreement if panel else rule.rebase_agreement
-    return bound if live() is not None else (0.0, 0.0)
+    with authority() as held:
+        return bound if held is not None else (0.0, 0.0)
 
 
 def kept(
@@ -513,9 +552,9 @@ def kept(
     }
     if not listings:
         return
-    if not granted:  # a keep needs a precision, which only a live Goal grants
+    if not granted:  # a keep needs a precision, which only a live authority grants
         raise ValueError("workspace_maintenance.precision_kept_without_authority")
-    goal, ordered = granted[0], sorted(listings)
+    held, ordered = granted[0], sorted(listings)
     record(
         {
             "operation": ADJUSTED_PRECISION,
@@ -529,18 +568,18 @@ def kept(
             "adjusted_precision": rule.adjusted_precision,
             "rebase_agreement": list(rule.rebase_agreement),
             "rule_hash": rule.rule_hash,
-            "goal_hash": goal.goal_hash,
+            **held,
         }
     )
 
 
 def retained(
     rule: DataDecisionRule,
-    live: Callable[[], Any],
+    authority: Authority,
     record: Callable[[dict[str, Any]], None],
     snapshot: Any,
 ) -> None:
-    """Record on the live Goal the observations an update's frozen snapshot kept as stored.
+    """Record under the live authority the observations an update's frozen snapshot kept.
 
     Each rebased listing's rows whose recomputed values differed within the rule's agreement,
     with the largest difference, and the frozen blocks kept so; nothing when it kept none.
@@ -550,26 +589,29 @@ def retained(
         for item in snapshot.rebases
         if item.kept_within
     ]
-    if not (rows or snapshot.kept_blocks) or (goal := live()) is None:
+    if not (rows or snapshot.kept_blocks):
         return
-    record(
-        {
-            "operation": OBSERVATIONS_KEPT,
-            "decided_by": "RULE",
-            "status": "KEPT_BY_RULE",
-            "observation_snapshot_hash": snapshot.snapshot_hash,
-            "kept_rows": rows,
-            "kept_blocks": list(snapshot.kept_blocks),
-            "rebase_agreement": list(snapshot.kept_agreement or rule.rebase_agreement),
-            "rule_hash": rule.rule_hash,
-            "goal_hash": goal.goal_hash,
-        }
-    )
+    with authority() as held:
+        if held is None:
+            return
+        record(
+            {
+                "operation": OBSERVATIONS_KEPT,
+                "decided_by": "RULE",
+                "status": "KEPT_BY_RULE",
+                "observation_snapshot_hash": snapshot.snapshot_hash,
+                "kept_rows": rows,
+                "kept_blocks": list(snapshot.kept_blocks),
+                "rebase_agreement": list(snapshot.kept_agreement or rule.rebase_agreement),
+                "rule_hash": rule.rule_hash,
+                **held,
+            }
+        )
 
 
 def audit(
     rule: DataDecisionRule,
-    live: Callable[[], Any],
+    authority: Authority,
     entries: Callable[[], Iterable[Mapping[str, Any]]],
     record: Callable[[dict[str, Any]], None],
     task: str,
@@ -582,15 +624,15 @@ def audit(
     A provider's back-adjustment after a dividend asks for one on ordinary days. The bound
     counts the listings the rule already audited for this Task against the share of names,
     apart from its data cases. Past it the refusal is recorded, so the Task's audits stay
-    escalated; outside the Goal's authority the stop stays the person's or the agent's confirm.
+    escalated; without its authority the stop stays the person's or the agent's confirm.
     The decision is recorded before the cycle admits it, and an admission that fails records
     that it did not.
 
     Args:
         rule: The workspace's declared rule, or the shipped default.
-        live: The owning Goal while its authority holds, else None.
-        entries: The owning Goal's recorded entries.
-        record: Writes one decision into the owning Goal.
+        authority: The Task's authority, held while the approval is recorded.
+        entries: The entries the Task's ledger holds.
+        record: Writes one decision into that ledger.
         task: The Task whose cycle stopped.
         listings: The listings whose whole history the cycle must audit, with their symbols.
         population: The listings in the research population.
@@ -599,7 +641,6 @@ def audit(
     Returns:
         What `admit` returned, or None when the stop stands.
     """
-    goal = live()
     own = [
         e
         for e in entries()
@@ -613,24 +654,53 @@ def audit(
     escalated = any(
         e.get("operation") == FULL_HISTORY and e.get("status") == "ESCALATED" for e in own
     )
-    if goal is None or not new or escalated:
+    if not new or escalated:
         return None
-    row = {
-        "operation": FULL_HISTORY,
-        "decided_by": "RULE",
-        "listing_ids": new,
-        "symbols": [listings[item] for item in new],
-        "rule_hash": rule.rule_hash,
-        "goal_hash": goal.goal_hash,
-        "audit_id": canonical_hash([task, new, rule.rule_hash]),
-        **counts,
-    }
-    if rule.audits_capped(counts["audit_count"], population):
-        record({**row, "status": "ESCALATED", "escalation_reason": "RULE_BOUND_EXCEEDED"})
-        return None
-    record({**row, "status": "DECIDED_BY_RULE"})
+    with authority() as held:
+        if held is None:
+            return None
+        row = {
+            "operation": FULL_HISTORY,
+            "decided_by": "RULE",
+            "listing_ids": new,
+            "symbols": [listings[item] for item in new],
+            "rule_hash": rule.rule_hash,
+            **held,
+            "audit_id": canonical_hash([task, new, rule.rule_hash]),
+            **counts,
+        }
+        if rule.audits_capped(counts["audit_count"], population):
+            record({**row, "status": "ESCALATED", "escalation_reason": "RULE_BOUND_EXCEEDED"})
+            return None
+        record({**row, "status": "DECIDED_BY_RULE"})
     try:
         return admit(rule.rule_hash)
     except Exception:
         record({**row, "status": "NOT_ADMITTED"})
         raise
+
+
+def same_day(
+    old: Any, new: Any, members: Callable[[Any], Collection[str]], set_aside: Collection[str]
+) -> bool:
+    """Whether a day's new plan is its earlier one again, but for the listings the rule set aside.
+
+    Args:
+        old: The sealed plan of the day that stopped, with its own data plan.
+        new: The plan made since.
+        members: The listings a data plan's membership holds.
+        set_aside: The listings the rule quarantined under the stopped day.
+
+    Returns:
+        True when both plans name the same day of the same book under the same owners and the
+        new one's members are the old one's without exactly these listings.
+    """
+    same = {"content_hash", "checkpoint_hash", "data_plan"}
+    if old.model_dump(exclude=same) != new.model_dump(exclude=same):
+        return False
+    clocks = {"membership_revision", "request_hash", "knowledge_cutoff_at", "requested_at"}
+    data = {"content_hash": True, "before": True, "request": clocks}
+    if old.data_plan.model_dump(exclude=data) != new.data_plan.model_dump(exclude=data):
+        return False
+    before, after = set(members(old.data_plan)), set(members(new.data_plan))
+    return after < before and before - after == set(set_aside)

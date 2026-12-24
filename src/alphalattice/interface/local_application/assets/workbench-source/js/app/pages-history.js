@@ -60,6 +60,9 @@ const History = (() => {
     const listed = Lobby.listed('history').map((x) => x.id);
     const keys = shown.includes(id) ? shown : listed.includes(id) ? listed : filtered().map((x) => x.id);
     app.listContext = keys.includes(id) ? {list: shown.includes(id) ? app.page : 'history', keys, index: keys.indexOf(id), from: routeObjectId(), at: ''} : null; // `from`/`at`: the record it opens (keepListContext)
+    // a day's row in History opens that day's report; the same record reached elsewhere opens where it is worked on
+    const day = app.page === 'history' ? Data.history().find((x) => x.id === id)?.raw : null;
+    if (day?.book?.update_publication_hash && ['CONTINUOUS_UPDATE', 'CRO_REVIEW'].includes(day.kind)) return DayReport.open(day.book, day.review_publication_hash || '');
     return Data.openEntry(id);
   }
   return {page, routeFilters, openItem, filtered};

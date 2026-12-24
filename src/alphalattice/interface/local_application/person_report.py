@@ -758,7 +758,8 @@ class _Page:
             later = f' <span class="tag late">{self.word(key)}</span>'
         if address is None:
             return f'<span class="filing">{words}</span>{later}'
-        return f'<a class="filing" href="{html.escape(address, quote=True)}">{words}</a>{later}'
+        way = f'href="{html.escape(address, quote=True)}" target="_blank" rel="noreferrer"'
+        return f'<a class="filing" {way}>{words}</a>{later}'
 
     def _risk(self, issue: Mapping[str, Any], why: str, fold: str) -> str:
         tickers, spans = issue["affected_entities"], self._cited(issue["cited_finding_handles"])
@@ -1127,6 +1128,13 @@ class _Page:
             + "</li>"
         )
 
+    def _schedule(self) -> str:
+        """What the daily schedule tells the person once, in this report."""
+        return "".join(
+            f"<p>{self.word(name, **slots)}</p>"
+            for name, slots in (self.snapshot.get("schedule_notices") or {}).items()
+        )
+
     def _data(self) -> str:
         """What the Host's rule decided about the data: its words, once, with the names."""
         decided: dict[str, list[str]] = {}
@@ -1159,7 +1167,7 @@ class _Page:
             + self._largest()
             + self._everything()
             + self._findings()
-            + f"<footer>{self._data()}<p>{self.word('claim')}</p></footer></main>"
+            + f"<footer>{self._schedule()}{self._data()}<p>{self.word('claim')}</p></footer></main>"
             f'<details class="record"><summary>{self.word("record")}</summary>'
             f'<div lang="en">{_body(record)}</div></details>'
             "</body></html>"
@@ -1227,6 +1235,15 @@ def _without_facts(text: str) -> str:
     return re.sub(r" ?\(the records?\)", "", text)
 
 
+_DARK: Final = """
+ --ground:#161715;--ground-light:#1a1b19;--paper:#232422;
+ --ink:#f1f1ed;--body:#cecec6;--muted:#b0b0a8;--soft:#979b94;--line:#fffff020;--hair:#fffff010;
+ --amber:#f2b762;--up:#79c6aa;--down:#e99b82;--wash:#ffffee09;
+ --edge:inset 0 1px 0 #ffffff12,inset 0 0 0 1px #ffffff05,0 0 0 1px #0004,0 2px 4px #0003,0 12px
+  36px #0003;
+ --light:radial-gradient(ellipse 86% 74% at 8% -6%,#353632 0,transparent 75%),
+  linear-gradient(140deg,#262724,#232422 75%)
+"""
 _STYLE: Final = """
 :root{
  color-scheme:light dark;
@@ -1237,17 +1254,10 @@ _STYLE: Final = """
  --light:linear-gradient(170deg,#fff,#fdfcfb 70%);
  --gap:clamp(28px,5vw,70px);--pad:clamp(24px,4.15vw,58px)
 }
-@media screen and (prefers-color-scheme:dark){
- :root{
- --ground:#161715;--ground-light:#1a1b19;--paper:#232422;
- --ink:#f1f1ed;--body:#cecec6;--muted:#b0b0a8;--soft:#979b94;--line:#fffff020;--hair:#fffff010;
- --amber:#f2b762;--up:#79c6aa;--down:#e99b82;--wash:#ffffee09;
- --edge:inset 0 1px 0 #ffffff12,inset 0 0 0 1px #ffffff05,0 0 0 1px #0004,0 2px 4px #0003,0 12px
-  36px #0003;
- --light:radial-gradient(ellipse 86% 74% at 8% -6%,#353632 0,transparent 75%),
-  linear-gradient(140deg,#262724,#232422 75%)
- }
-}
+/* The reader's system chooses, unless the page around a framed report says (`data-theme`). */
+:root[data-theme=light]{color-scheme:light}
+@media screen and (prefers-color-scheme:dark){:root:not([data-theme=light]){DARK}}
+@media screen{:root[data-theme=dark]{color-scheme:dark;DARK}}
 *{box-sizing:border-box}
 body{margin:0;padding:clamp(12px,1.65vw,26px);font:400 15px/1.55 -apple-system,BlinkMacSystemFont,
  "Segoe UI Variable Text","Segoe UI","PingFang SC","Microsoft YaHei UI","Microsoft YaHei",Arial,
@@ -1257,6 +1267,21 @@ main{max-width:1176px;margin:auto;padding:35px var(--pad) 42px;background-color:
  background-image:var(--light);background-repeat:no-repeat;background-size:100% 1040px;
  box-shadow:var(--edge);border-radius:20px;display:grid;grid-template-columns:minmax(0,1fr) auto;
  column-gap:18px}
+/* On the Workbench's sheet the page is that sheet: its paper shows through, its side padding holds
+   the text and its thin bar scrolls it. */
+@media screen{
+ [data-framed]{--paper:#f9f8f5}
+ :root[data-framed]{--pad:var(--sheet-pad)}
+ [data-framed] body{padding:0;background:none}
+ [data-framed] main{margin:0;padding-top:20px;background:none;box-shadow:none;border-radius:0}
+ [data-framed]::-webkit-scrollbar{width:10px}
+ [data-framed]::-webkit-scrollbar-button{display:none}
+ [data-framed]::-webkit-scrollbar-track{margin-block:14px;background:transparent}
+ [data-framed]::-webkit-scrollbar-thumb{border:solid transparent;border-width:0 4px 0 0;
+  border-radius:6px;background:color-mix(in srgb,var(--muted) 28%,transparent) padding-box}
+ [data-framed]::-webkit-scrollbar-thumb:hover{
+  background-color:color-mix(in srgb,var(--muted) 65%,transparent)}
+}
 main>*{grid-column:1/-1;min-width:0}
 /* The review's groups do not stand in every report. */
 main>.two:not(.answers){grid-row:7}
@@ -1687,4 +1712,4 @@ article blockquote+blockquote{margin-top:12px}
  .record:not([open]){display:none}
  .mark,.answers h2::before,.key.pin{print-color-adjust:exact;-webkit-print-color-adjust:exact}
 }
-"""
+""".replace("DARK", _DARK)

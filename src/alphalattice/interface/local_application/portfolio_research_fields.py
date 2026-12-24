@@ -24,7 +24,7 @@ requirements = {
     ),
     "GOAL_OPEN": (
         frozenset({"goal_declaration"}),
-        frozenset({"goal_id", "goal_declaration", "change_reason"}),
+        frozenset({"goal_id", "goal_declaration", "change_reason", "opening_asks"}),
     ),
     # Bound sessions default to their Goal.
     "GOAL_REVISE": (
@@ -213,6 +213,7 @@ requirements = {
     "EXPERIMENT_PROMOTE": (frozenset({"task_id"}), frozenset({"task_id"})),
     "EXPERIMENT_CONTINUE": (frozenset({"task_id"}), frozenset({"task_id"})),
     "ACTIVITY_REFUSALS": (frozenset(), frozenset({"view_last_days"})),
+    "PENDING_DECISIONS": (frozenset(), frozenset({"decision_id", "wait_seconds"})),
     "DECISION_ANSWER": (
         frozenset({"decision_id", "decision_answer"}),
         frozenset({"decision_id", "decision_answer"}),
