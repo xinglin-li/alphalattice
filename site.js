@@ -14,7 +14,7 @@ const zh={
   hostTitle:'Codex 或 Claude Code',browser:'内置浏览器',sent:'我把报告打开了。',
   demoNote:"网页演示。0.2.16 的工作台界面不同。",
   skip:"跳到主要内容",reportNav:"复核示例",historyTitle:"看看评审的不同意见。",processNav:"工作原理",startNav:"开始使用",docs:"文档",kicker:"开源软件",
-  tagline:"给 AI agent 的量化实验室。",pitch:"你说想法，它做实验。\nAlphaLattice 保证它没糊弄你。",again:"重播演示",runTitle:"本次研究",runNav:"报告",origin:"在 Codex 或 Claude Code 中提出的请求",why:"持仓有何变化？",viewAll:"查看全部持仓",distribution:"持仓占比",
+  tagline:"智能体量化研究室",pitch:"你说想法，它做实验。\nAlphaLattice 保证它没糊弄你。",again:"重播演示",runTitle:"本次研究",runNav:"报告",origin:"在 Codex 或 Claude Code 中提出的请求",why:"持仓有何变化？",viewAll:"查看全部持仓",distribution:"持仓占比",
   explore:"查看示例报告",
   notice:"这是软件为 2026-12-23 生成的真实报告，仅作示例，不构成投资建议，也不是当前持仓。",
   sampleNote:"示例 · 2026 年 12 月 23 日",portfolio:"研究回放",date:"2026 年 12 月 23 日",full:"查看报告",
@@ -288,7 +288,7 @@ function feature(i,animate=true){
 function locale(){
   chooseExample();current=0;hot=-1;
   html.lang=chinese?'zh-CN':'en';
-  document.title=tr('AlphaLattice — A quant lab for your AI agent','AlphaLattice — 给 AI agent 的量化实验室');
+  document.title=tr('AlphaLattice — A quant lab for your AI agent','AlphaLattice — 智能体量化研究室');
   $$('[data-t]').forEach(e=>{e.textContent=chinese?zh[e.dataset.t]:original.get(e.dataset.t)});
   $('#newIn').innerHTML=tr('New in <span class="num">0.2.16</span>','<span class="num">0.2.16</span> 新版');
   $('#lang').textContent=tr('中文','EN');$('#lang').lang=tr('zh-CN','en');
