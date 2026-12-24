@@ -28,6 +28,7 @@ from alphalattice.interface.local_application.goals import (
 )
 from alphalattice.interface.local_application.questions import person_question
 from alphalattice.interface.local_application.read_views import summary_display
+from alphalattice.interface.local_application.request_offers import join
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/read_views.py"
 
@@ -436,6 +437,40 @@ def _assert_opening_questions_print_whole(vendor, capsys):
     (read,) = first_use_asks(prefix, (), [opening], vendor=vendor)["person_questions"]
     assert (read == opening) is (vendor == "codex")
     assert ("analyst_reads_estimated_minutes" in read) is (vendor == "codex")
+
+
+@pytest.mark.proves("local_application.a_summary_names_each_part_it_leaves_out")
+@pytest.mark.parametrize("quoting", ["posix", "powershell"])
+def test_an_offered_line_prints_whole_or_leaves_what_does_not_fit(
+    monkeypatch: pytest.MonkeyPatch, quoting: str
+) -> None:
+    """The line stays while the print holds it. Once the progress has taken its room, a first
+    use's keeps every other control and leaves its sentence out, and another command's is left to
+    `--section`; an answer the line alone does not carry past the bound keeps it."""
+    monkeypatch.setenv("ALPHALATTICE_SHELL", quoting)
+    sentence = 'What does "today" hold?\n' + "\u4e66" * 2300
+    words = ["alphalattice", "first-use", "prepare", "--sentence"]
+    line = join([*words, sentence, "--date", "2026-10-02"], quoting, native=True)
+    first_use = argparse.Namespace(command="first-use", objective=sentence)
+    other = argparse.Namespace(command="task")
+    answer = {"failure_code": "local_client.delivery_lost", "next_command": line}
+    allowance = client._PrintAllowance(first_use=True)
+    token = client._PRINT.set(allowance)
+    try:
+        assert client._within_print(answer, first_use) == answer
+        allowance.spent = 20_000
+        held = client._within_print(answer, first_use)
+        left = client._within_print(answer, other)
+        crowded = {**answer, "next_command": "alphalattice status", "data": "d" * 20_000}
+        assert client._within_print(crowded, other) == crowded
+    finally:
+        client._PRINT.reset(token)
+
+    template = held.pop("next_templates")["first_use"]
+    assert held == {"failure_code": answer["failure_code"]}
+    assert "--date" in template and "2026-10-02" in template
+    assert '"<sentence>"' in template and "\u4e66" not in template
+    assert left == held | {"omitted_sections": ["next_command"]}
 
 
 @pytest.mark.proves("local_application.an_open_workbench_asks_the_opening")

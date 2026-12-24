@@ -111,7 +111,7 @@ from alphalattice.interface.local_application.questions import person_question
 from alphalattice.interface.local_application.read_views import emit_owner
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.config import current as process_config
-from alphalattice.kernel.resources import logical_cpu_count, open_file_limit
+from alphalattice.kernel.resources import bundled_openmp, logical_cpu_count, open_file_limit
 
 if TYPE_CHECKING:
     from alphalattice.protocols.plugin_contract.agent_host import HostProfile, HostSetupRules
@@ -392,7 +392,8 @@ HOST_DEPENDENCIES = {
 
 
 SYSTEM_LIBRARIES: dict[str, dict[str, Any]] = {
-    # The libraries a locked package loads that no lock can ship: the person installs them once.
+    # The libraries a locked package loads and does not ship. The person installs once what no
+    # other locked package brings (`bundled`).
     "darwin": {
         "install": "brew install",
         "libraries": (
@@ -400,6 +401,7 @@ SYSTEM_LIBRARIES: dict[str, dict[str, Any]] = {
                 "package": "libomp",
                 "without_it": "LightGBM cannot load, so no model trains or scores",
                 "names": ("omp",),
+                "bundled": bundled_openmp,
                 "paths": (
                     "/opt/homebrew/opt/libomp/lib/libomp.dylib",
                     "/usr/local/opt/libomp/lib/libomp.dylib",
@@ -428,7 +430,7 @@ SYSTEM_LIBRARIES: dict[str, dict[str, Any]] = {
 
 
 def _system_library() -> dict[str, Any]:
-    """This OS's libraries that the lock cannot ship, found or not; nothing is installed here."""
+    """This OS's libraries the locked packages load, found or not; nothing is installed here."""
     need = next((v for k, v in SYSTEM_LIBRARIES.items() if sys.platform.startswith(k)), None)
     if need is None:
         return {"present": True, "needed": False}
@@ -437,6 +439,8 @@ def _system_library() -> dict[str, Any]:
         path = next((p for p in library["paths"] if Path(p).is_file()), None) or next(
             filter(None, map(find_library, library["names"])), None
         )
+        if path is None and (bundled := library.get("bundled", lambda: None)()) is not None:
+            path = str(bundled)
         if path:
             found[library["package"]] = path
         else:

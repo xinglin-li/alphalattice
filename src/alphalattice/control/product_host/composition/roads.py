@@ -55,6 +55,7 @@ from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     command,
     reflection_offer,
+    worded,
 )
 from alphalattice.interface.local_application.review_evidence import (
     REVIEW_DETAIL,
@@ -2257,7 +2258,11 @@ def _awaited_folders(
         str(each)
         for each in (held[3] or {}).get("answer_folders") or ()
         if (key := _folder_key(str(each))) not in state.accepted
-        and ((now := folder_answer(str(each))) is None or state.inbox.get(key) != now[1])
+        and (
+            key not in state.inbox
+            or (now := folder_answer(str(each))) is None
+            or state.inbox[key] != now[1]
+        )
     ]
 
 
@@ -2298,7 +2303,8 @@ def _next_requests(
     state: RoadState,
     held_at: tuple[int, str, str, dict[str, Any] | None],
     spec: RoadSpec | None,
-    missing: bool = False,
+    awaited: list[str],
+    missing: bool,
 ) -> dict[str, Any]:
     """The step `_NEXT_MOVER` names the checkpoint's mover owes, then the run that reads past it.
     ANSWERS are its readers' to send, each by its bundle's own route, which the road receives as
@@ -2311,9 +2317,8 @@ def _next_requests(
     run: dict[str, Any] = {"operation": "ROAD_RUN", "road_id": state.road_id}
     owed: dict[str, Any] = {}
     mover, step = _NEXT_MOVER[kind]
-    answers = spec is not None and _resumes_at(spec, held_at) is not None
-    if mover == "CALLER" and step == "ANSWERS" and answers and missing:
-        for at, folder in enumerate(_awaited_folders(state, held_at), start=1):
+    if mover == "CALLER" and step == "ANSWERS" and missing:
+        for at, folder in enumerate(awaited, start=1):
             owed[f"answer_{at}"] = {
                 "operation": "AGENT_ANSWER_SUBMIT",
                 "bundle_directory": folder,
@@ -2392,6 +2397,12 @@ def _answer(
     checkpoint = refs or {}
     if kind == "JUDGEMENT":
         checkpoint = _analyst_checkpoint(checkpoint)
+    awaited = (
+        _awaited_folders(state, held_at)
+        if spec is not None and _resumes_at(spec, held_at) is not None
+        else []
+    )
+    requests = _next_requests(state, held_at, spec, awaited, missing)
     answer: dict[str, Any] = {
         "status": kind,
         **_checkpoint_offer(checkpoint),
@@ -2400,8 +2411,15 @@ def _answer(
         "step": step,
         "checkpoint_seq": seq,
         "checkpoint": checkpoint,
-        "next_requests": _next_requests(state, held_at, spec, missing),
+        "next_requests": requests,
     }
+    if awaited:
+        answer["next_templates"] = {
+            "run": {
+                "request": requests.pop("run"),
+                "condition": worded("road.run_after_receipts"),
+            }
+        }
     if kind == "REFUSED":
         answer["failure_code"] = (refs or {}).get("failure_code") or "road.step_stopped"
         if answer["failure_code"] == "road.step_stopped":  # no answer named a code of its own

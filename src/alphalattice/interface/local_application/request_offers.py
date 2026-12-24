@@ -149,6 +149,18 @@ def join(parts: list[str], quoting: str, *, native: bool = False) -> str:
 _STAND_IN = re.compile(r"<[^<>]+>")
 
 
+def stand_in(line: str, part: str, name: str, quoting: str) -> str | None:
+    """A line `join` made with one argument left as `<name>`, for its caller to put back; None
+    when the line does not hold that argument."""
+    forms = (
+        (_powershell(part), _powershell_native_argument(part))
+        if quoting == "powershell"
+        else (shlex.quote(part),)
+    )
+    held = next((form for form in forms if form in line), None)
+    return None if held is None else line.replace(held, f'"<{name}>"', 1)
+
+
 _BUNDLE_PATH_FLAGS = frozenset(
     {
         WORKSPACE_OPTION,

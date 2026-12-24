@@ -13,7 +13,7 @@ from pathlib import Path
 from threading import Lock, RLock
 from uuid import UUID
 
-from alphalattice.kernel.config import Change, declare_native_startup
+from alphalattice.kernel.config import Change, declare, declare_native_startup
 from alphalattice.kernel.config import current as process_config
 
 from .caches import CacheBound, CacheRow, cache_bound, cache_register
@@ -38,10 +38,13 @@ from .cpu_budget import (
     write_cpu_budget,
 )
 from .numerical import (
+    OPENMP_SEARCH,
     SINGLE_THREAD_NUMERICAL_WIDTH,
+    bundled_openmp,
     limit_numerical_threads,
     numerical_thread_counts,
     numerical_thread_pools,
+    openmp_search,
 )
 from .port import ResourceAmounts, ResourceLease, ResourcesPort
 
@@ -51,6 +54,7 @@ __all__ = [
     "EXECUTION_DIRECTORY",
     "MAXIMUM_CPU_BUDGET",
     "NATIVE_THREAD_VARIABLES",
+    "OPENMP_SEARCH",
     "SINGLE_THREAD_NUMERICAL_WIDTH",
     "CacheBound",
     "CacheRow",
@@ -67,6 +71,7 @@ __all__ = [
     "bound_native_fold_threads",
     "bound_native_threads",
     "budget_cores",
+    "bundled_openmp",
     "cache_bound",
     "cache_register",
     "carry_resource_lease",
@@ -86,6 +91,7 @@ __all__ = [
     "numerical_thread_limit",
     "numerical_thread_pools",
     "open_file_limit",
+    "openmp_search_is_late",
     "parse_cpu_budget",
     "raise_open_file_limit",
     "read_cpu_budget",
@@ -440,8 +446,20 @@ def native_thread_ceiling() -> int | None:
     return _NATIVE_CEILING[-1] if _NATIVE_CEILING else None
 
 
+LATE_OPENMP: list[str] = []
+"""The OpenMP folder this process published after it had started, so only its children have it."""
+
+
+def openmp_search_is_late() -> bool:
+    """Whether this process itself started without the OpenMP folder it published
+    (`bound_native_threads`): what it starts loads LightGBM, and it cannot."""
+    return bool(LATE_OPENMP)
+
+
 def bound_native_threads(requested: int) -> None:
-    """Publish thread ceilings and the Arrow pool before native libraries load."""
+    """Publish thread ceilings, the Arrow pool and the OpenMP folder before native libraries load.
+
+    macOS reads the folder as a process starts, so it reaches the processes this one starts."""
     ceiling = cpu_width(requested)
     _NATIVE_CEILING[:] = [ceiling]
     widths = {}
@@ -452,6 +470,10 @@ def bound_native_threads(requested: int) -> None:
     declare_native_startup(Change("native-thread-budget", widths))
     arrow_pool = process_config().child_environment().get("ARROW_DEFAULT_MEMORY_POOL") or "system"
     declare_native_startup(Change("native-memory-pool", {"ARROW_DEFAULT_MEMORY_POOL": arrow_pool}))
+    search = openmp_search(process_config().child_environment().get(OPENMP_SEARCH))
+    if search is not None:
+        declare(Change("native-openmp-search", {OPENMP_SEARCH: search}), native=True)
+        LATE_OPENMP[:] = [search]
 
 
 def worker_resource_lease(threads: int | None) -> ResourceLease | None:

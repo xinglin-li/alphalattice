@@ -475,7 +475,7 @@
       "seconds": 1
     },
     "alternative_evidence.task_leases_reserve_the_host_tree_budget": {
-      "description": "An ordinary Task whose tree reservation does not fit the Host tree's budget beside the admitted Tasks' waits for a release, its wait recorded, though cores are free.",
+      "description": "An ordinary Task whose tree reservation does not fit the Host tree's budget beside the admitted Tasks' and their buffers', each counted once, waits for a release, its wait recorded, though cores are free.",
       "owner": "alphalattice.evidence.alternative_evidence",
       "layer": "unit",
       "seconds": 1
@@ -1170,6 +1170,19 @@
       "layer": "integration",
       "seconds": 10
     },
+    "data_layer.a_kept_body_is_used_where_it_stands": {
+      "description": "A kept body is used under the name its lookup found, then once in its settled place, and with both gone the research input is refused by name.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "data_layer.a_kept_input_is_read_while_its_commit_places_it": {
+      "description": "A reader that found a just-kept research-input file under its staged name reads it in its place once the commit has moved it, and refuses the binding by name when both are gone.",
+      "lower_layer": "The move is the log's own commit; only a real log and data root run it between a lookup and a read.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 5
+    },
     "data_layer.a_kept_surface_chunk_is_proved_once": {
       "description": "If a surface chunk a 0.2.10 workspace keeps were proved again under each name, or admitted after its rows changed, an upgrade would repay proofs or carry unnamed rows.",
       "owner": "alphalattice.foundation.data_layer",
@@ -1196,6 +1209,12 @@
       "layer": "integration",
       "lower_layer": "The known time is derived by StorePort's catalog SQL in a real DuckLake commit and read back through the as-of macro.",
       "seconds": 10
+    },
+    "data_layer.a_legacy_part_is_read_while_its_commit_places_it": {
+      "description": "A legacy Panel part opened while it is staged for its commit is read there, and in its settled place once the commit has moved it.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
     },
     "data_layer.a_note_closes_what_it_reviews": {
       "description": "If a review's note did not close its trial or task with its run's aggregates in one unit, a reader could see a verdict without the usage and cost it rests on.",
@@ -3653,10 +3672,10 @@
       "seconds": 1
     },
     "local_application.a_days_report_opens_in_the_workbench": {
-      "description": "A day's report opens in the Workbench as the page its export gives: the signed-in Workbench alone may frame it, no script runs in it, and a completed goal opens it only on the page that follows that goal.",
+      "description": "A day's report opens in the Workbench as the page its export gives: its link signs in one browser alone, and a completed goal opens the report only on the page that follows that goal.",
       "owner": "alphalattice.interface.local_application",
       "layer": "integration",
-      "lower_layer": "Framing, sandboxing and the session cookie are a real browser's over two served origins.",
+      "lower_layer": "The link and the session cookie are given by the served Host's own web application.",
       "seconds": 4
     },
     "local_application.a_disconnected_waiter_reports_the_task_continues": {
@@ -3696,6 +3715,13 @@
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
+    },
+    "local_application.a_foreground_host_finds_the_bundled_openmp": {
+      "description": "A Host served in the foreground of a Mac with no OpenMP runtime starts again in place with the bundled one's folder, and stops as any other does.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The foreground start decides it after its checks of the workspace and the data root, which load the data layer a unit test may not."
     },
     "local_application.a_goal_is_found_by_its_declaration_hash": {
       "description": "A reopened goal is found by its declaration's typed binary hash with its opener and encoding version, never by JSON text.",
@@ -3810,6 +3836,19 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.a_session_reads_its_own_subagent_tool": {
+      "description": "A guess in place of the tool Codex gave the session would take our roles from a session that has them, or offer one it refuses.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The session's rollout file, the native host's registered format and the role card the release ships meet only here."
+    },
+    "local_application.a_session_without_our_roles_starts_plain_agents": {
+      "description": "The Codex session that installs the plugin lists none of our roles, so its first review would stop before the first reader; a session that lists them must be answered exactly as before.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.a_short_line_is_read_at_its_bound": {
       "description": "A short line for the person is kept as written and never refused, read at 12 words or 20 characters with Chinese, and is no part of the answer it came with.",
       "owner": "alphalattice.interface.local_application",
@@ -3836,6 +3875,12 @@
     },
     "local_application.a_trials_retry_goes_on_to_its_prices": {
       "description": "If a trial stopped after its network opened gave its agent only a preview, the agent would wait on a Task that nobody started.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.a_usage_reading_is_named_by_its_bundles_key": {
+      "description": "If a reading were named by its agent's type, a specialist started as a plain agent would be recorded as no one, and what each seat cost would be lost.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
@@ -4023,6 +4068,12 @@
       "seconds": 10,
       "lower_layer": "The preparation is the client's requests against a scripted Host answering as each owner does, with the packs' real installer child; no unit owns a request sequence."
     },
+    "local_application.doctor_asks_only_for_what_no_package_brings": {
+      "description": "If the doctor asked a Mac for libomp although scikit-learn's package brings it, a person would install Homebrew and a library for nothing; if it did not ask where nothing brings it, training would fail after the download.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.doctor_names_windows_long_path_setting": {
       "description": "The doctor and no-Host refusal identify authenticated project Hosts; the Windows doctor reports long-path support and a packaged shell's potentially redirected model store.",
       "owner": "alphalattice.interface.local_application",
@@ -4189,6 +4240,13 @@
       "layer": "integration",
       "seconds": 1,
       "lower_layer": "The real local client imports process and Host facilities that the unit layer cannot load."
+    },
+    "local_application.only_the_workbench_frames_a_days_report": {
+      "description": "The signed-in Workbench alone may show a day's report in a frame, and no script in the report runs, framed or opened by itself.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "lower_layer": "Framing, sandboxing and the session cookie are a real browser's over two served origins.",
+      "seconds": 4
     },
     "local_application.pages_refuse_an_unproved_purpose": {
       "description": "Report writers refuse a missing or altered workspace purpose before producing a page.",
@@ -4378,6 +4436,13 @@
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
+    },
+    "local_application.words_are_drawn_on_one_scale": {
+      "description": "If a page drew its words in a weight or a size of its own, the Workbench would stop reading as one design and its Chinese titles would blur.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "It reads the shipped sheets against the shipped parameters, which are files."
     },
     "local_application.workbench_host_timers_are_bounded": {
       "description": "A repeating Workbench timer that reads Host state needs a named allowance with its reason, and a one-off interaction can still schedule a read.",
@@ -5592,7 +5657,7 @@
       "layer": "integration",
       "seconds": 1,
       "lower_layer": "Only the browser's own request through the web application shows the language reaching the delivery and the saved page together, while the record stays the same."
-      },
+    },
     "product_host.a_close_names_what_it_lacks_before_reading_evidence": {
       "description": "A goal's close names every item it lacks as written with no evidence read, then each cited reference its owner cannot verify and each trial criterion its evidence does not prove.",
       "owner": "alphalattice.control.product_host",
@@ -5613,6 +5678,13 @@
       "layer": "integration",
       "lower_layer": "The rulings are read off a floor the committee's own submit accepted, and the unit layer may not import product_host.composition.",
       "seconds": 2
+    },
+    "product_host.a_copied_workspace_starts_no_host": {
+      "description": "If a copied folder opened as its original does, a Daily there would publish into the original's data with nothing said to the person.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 8,
+      "lower_layer": "Whether a folder is a copy is the log's row, which the unit layer's contract refuses (sqlite3)."
     },
     "product_host.a_daily_continues_what_runs_forward": {
       "description": "Whichever book a person activated, workspace show names what runs forward, an update planned with no package continues it, and another package's update, an unnamed update with several or none, and a repeated activation each name the way on.",
@@ -5682,6 +5754,21 @@
       "layer": "integration",
       "seconds": 5,
       "lower_layer": "It opens a real floor in a goal's ledger and files a stance from another thread, which needs the goal store's files and its events together."
+    },
+    "product_host.a_foreground_launch_trains_lightgbm": {
+      "description": "If the Host a person starts in their own terminal could not load LightGBM, a new Mac would install, prepare its data and then fail at the first model, though each part passes its own check.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 600,
+      "lower_layer": "The library loads or fails in the process the documented command starts, after it starts itself again; an in-process Host never takes that path.",
+      "exception": {
+        "kinds": [
+          "large",
+          "over_budget"
+        ],
+        "why": "It serves the curated Factor workspace with a person's own foreground command and trains one small LightGBM study through it: 237 s on the Windows workshop host, not yet measured on a Mac.",
+        "decided": "2026-12-24: granted by the test manager: one Large nightly-only journey, bound to macOS, since only a Host that a Mac's own command starts again in place meets this load; its seconds fall to twice the first hosted reading."
+      }
     },
     "product_host.a_held_file_leaves_an_activation_its_first_use": {
       "description": "If an activation another program's open file stopped offered only its cancel, a first use would end one step before positions.",
@@ -6207,7 +6294,7 @@
       "lower_layer": "The holder exercises the composed shutdown and the ordinary external stop route."
     },
     "product_host.input_status_is_read_whole_once_per_stage": {
-      "description": "A stage's carried input status is read whole once; its rechecks read the recorded revisions, and a writer moving one makes the next recheck read whole and refuse by the whole read's code.",
+      "description": "The process reads a workspace's input status whole once; every later request, Task or thread rechecks its recorded revisions, and a writer moving one makes the next recheck read whole and refuse by the whole read's code.",
       "owner": "alphalattice.control.product_host",
       "layer": "integration",
       "seconds": 20,
@@ -6501,6 +6588,19 @@
       "layer": "integration",
       "seconds": 30,
       "lower_layer": "The real resolver reads the workspace's bound research data when it checks authority."
+    },
+    "resources.a_mac_needs_no_openmp_of_its_own": {
+      "description": "If the processes AlphaLattice starts on a Mac did not look in scikit-learn's folder, LightGBM could not load there until the person installed Homebrew's libomp, and no model would train on a new Mac.",
+      "owner": "alphalattice.kernel.resources",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "resources.a_mac_trains_with_the_bundled_openmp": {
+      "description": "If macOS stopped reading the folder a process is started with, or scikit-learn moved its runtime, a first use on a new Mac would fail only once training starts, after the download.",
+      "owner": "alphalattice.kernel.resources",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "macOS reads the folder as a real process starts, and the installed LightGBM and scikit-learn wheels decide whether the library is found; a unit test sees neither."
     },
     "resources.arrow_returns_what_it_frees": {
       "description": "If Arrow kept the bundled pool, every Host process would keep the pages Arrow freed and its tree would grow toward its memory budget; an operator's own choice of pool is kept.",
@@ -6932,6 +7032,12 @@
       "layer": "integration",
       "seconds": 30,
       "lower_layer": "Each kind's process is started the way its owner starts it and read by the operating system's memory counters, which a unit test may not do."
+    },
+    "testing.a_failed_shared_build_is_its_readers_red": {
+      "description": "A shared input that fails to build as collection ends fails only the tests that ask for it, with the build's trace, and never ends the whole run with no verdict.",
+      "owner": "devtools.testing",
+      "layer": "unit",
+      "seconds": 1
     },
     "testing.a_golden_builds_only_where_declared": {
       "description": "If a golden a session reads were built inside a test, its build would spend that test's bound, as f120's FACTOR_SCALE build killed its setup on a loaded night.",
@@ -7449,7 +7555,7 @@
       "seconds": 1
     },
     "workspace_runtime.feature_panel_chunk_refuses_another_kind": {
-      "description": "A descriptor of another artifact kind resolves as no feature panel chunk, so a feature input's file is never served as a Panel chunk.",
+      "description": "The address of another artifact kind opens no feature panel chunk, so a feature input's file is never served as a Panel chunk.",
       "owner": "alphalattice.control.workspace_runtime",
       "layer": "unit",
       "seconds": 1

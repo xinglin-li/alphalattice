@@ -1174,7 +1174,8 @@ def test_a_refused_detached_start_reaps_the_child_and_closes_its_pipe(monkeypatc
 
 
 def _assert_windows_live_admission(budget, members, monkeypatch):
-    """A Windows Host can admit a buffer after its Job has released memory."""
+    """A Host's buffer reads its one reading: refused while it would pass the budget, admitted
+    once the tree holds less, and unprovable, told apart from refused, while it cannot be read."""
     peak, released = members
     live = peak
     readable = True
@@ -1203,16 +1204,19 @@ def _assert_windows_live_admission(budget, members, monkeypatch):
         use_resource_lease(lease),
         task_resource_lifetime(strict=True),
     ):
-        assert execution_spawn.reserve_host_tree_memory(24, on_close=lambda: None) is None
+        memory.read_bytes = lambda: live if readable else None
+        refused = execution_spawn.reserve_host_tree_memory(24, on_close=lambda: None)
+        assert refused == ("refused", None)
         live = released
         assert job._job_peak() == peak
-        reservation = execution_spawn.reserve_host_tree_memory(
+        outcome, reservation = execution_spawn.reserve_host_tree_memory(
             24, on_close=lambda: returned.append(True)
         )
-        assert reservation is not None
+        assert outcome == "admitted" and reservation is not None
         reservation.close()
         readable = False
-        assert execution_spawn.reserve_host_tree_memory(24, on_close=lambda: None) is None
+        unread = execution_spawn.reserve_host_tree_memory(24, on_close=lambda: None)
+        assert unread == ("unprovable", None)
     assert returned == [True]
 
 

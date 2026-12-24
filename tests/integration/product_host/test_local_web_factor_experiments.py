@@ -17,6 +17,7 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
+from scripts.release import wheel_smoke
 from threadpoolctl import threadpool_limits
 
 from alphalattice.capabilities.domain_contracts import spawn
@@ -59,6 +60,7 @@ from tests.portfolio_strategy_lab.local_web_support import (
     _Resolver,
 )
 from tests.portfolio_strategy_lab.process_death import crash
+from tests.pytest_environment import served_root
 from tests.researcher_methodology_surface.factor_web_support import (
     _alpha_payload,
     _drain_trial,
@@ -1108,6 +1110,75 @@ def _plan_declared_model(live, alpha_case, handle, parameters):
         == plan
     )
     return payload, plan, count
+
+
+@pytest.mark.skipif(
+    sys.platform != "darwin", reason="only a Mac starts the Host again for its OpenMP folder"
+)
+@pytest.mark.proves("product_host.a_foreground_launch_trains_lightgbm")
+def test_a_foreground_launch_trains_and_publishes_a_lightgbm_study(
+    alpha_seed, alpha_case, tmp_path
+):
+    """The Host a person's own command starts in the foreground fits every fold with LightGBM.
+
+    The installed-wheel check gives the documented command as `ALPHALATTICE_TEST_LAUNCH`."""
+    root, binding, factor_task, decision, _original = alpha_case
+    entry = "alphalattice.control.product_host.composition.entry"
+    launch = json.loads(os.environ.get("ALPHALATTICE_TEST_LAUNCH") or "null")
+    launch = launch or [sys.executable, "-m", entry]
+    restore_seed(alpha_seed[0], served_root(root))
+    data = {"ALPHALATTICE_DATA_ROOT": str(served_root(root))}
+    # A new workspace installs no strategy; the seed's manifest names one whose files it lacks.
+    manifest = read_research_workspace_manifest(root)
+    alone = ResearchWorkspaceManifest.create(
+        workspace_id=manifest.workspace_id,
+        default_strategy_package_id=None,
+        default_score_source_mode=None,
+        strategy_artifacts=(),
+        strategy_installation="NOT_INSTALLED",
+        experiment_inputs=manifest.experiment_inputs,
+        data_root=data["ALPHALATTICE_DATA_ROOT"],
+    )
+    (root / "research-workspace.json").write_text(alone.model_dump_json(), encoding="utf-8")
+    light = _lightgbm_parameters() | {"num_leaves": 7, "max_depth": 3, "fixed_iterations": 5}
+    declaration = tmp_path / "study.json"
+    declaration.write_text(
+        json.dumps(_alpha_payload(alpha_case, light, "capability-2")["experiment_document"]),
+        encoding="utf-8",
+    )
+
+    def study(*words: str) -> dict:
+        done = spawn.run(
+            [*launch, "--workspace", str(root), "--view", "full", "study", *words],
+            cwd=root.parent,
+            env=os.environ | data | {"PYTHONPATH": ""},
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=600,
+        )
+        answer = json.loads(done.stdout)
+        assert done.returncode == 0, answer
+        return answer["data"]
+
+    def train() -> None:
+        source = ("--factor-study", factor_task, "--receipt", decision, "--file", str(declaration))
+        bound = ("--binding", binding.binding_hash, "--input", binding.input_id)
+        plan = study("plan", *source, *bound)
+        assert plan["execution_preview"]["model_adapter_id"] == "dynamic_panel_lightgbm", plan
+        ran = study("run", "--plan", plan["plan_hash"], "--wait")
+        body = study("show", ran["task_id"])
+        assert body["status"] == "EXPERIMENT_PUBLISHED", body
+        assert body["result"]["fit_call_count"] == plan["execution_preview"]["fold_count"] > 0
+
+    served = wheel_smoke.smoke(
+        launch,
+        cwd=root.parent,
+        install_environment=data,
+        launch_workspace=str(root),
+        while_serving=train,
+    )
+    assert served["host_stop_exit"] == 0
 
 
 @pytest.mark.parametrize(

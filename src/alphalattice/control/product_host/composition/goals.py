@@ -41,7 +41,6 @@ from alphalattice.control.data_platform.data_decision_rule import attach as atta
 from alphalattice.control.product_host.composition.first_use_road import (
     daily_road,
     first_use_again,
-    first_use_command,
     first_use_update_road,
     record_first_use,
     record_open_first_use,
@@ -82,6 +81,7 @@ from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     RequestProvenance,
     join,
+    outcome_of,
     reflection_offer,
     refusal_words,
     shell,
@@ -110,6 +110,7 @@ from alphalattice.interface.local_application.goals import (
     GoalTaskFact,
     asks_for_a_trial,
     declaration_hash,
+    first_use_command,
     goal_delegation,
     is_first_use,
     one_answer_requests,
@@ -252,6 +253,7 @@ _USAGE_FIELDS = (
     "model",
     "efforts",
     "pin_differs",
+    "spawned",
     *_USAGE_COUNTS,
     "last_at",
     "source_kind",
@@ -412,7 +414,13 @@ def session_usage(entries: Sequence[Mapping[str, object]]) -> list[dict[str, Any
         )
         participant = held["participants"].setdefault(
             agent,
-            {"agent_id": agent, "role": entry.get("role"), "models": [], "pin_differs": []},
+            {
+                "agent_id": agent,
+                "role": entry.get("role"),
+                **({"spawned": entry["spawned"]} if entry.get("spawned") else {}),
+                "models": [],
+                "pin_differs": [],
+            },
         )
         participant["models"].append(
             {
@@ -873,6 +881,31 @@ class GoalApplication:
             return {}
         command = first_use_again(self.workspace, goal)
         return {"flow": "FIRST_USE", "status": "OPEN", "next_command": command}
+
+    def offer_first_use_recovery(
+        self, answer: dict[str, object], *, goal: Goal | None = None, goal_id: str | None = None
+    ) -> None:
+        """Offer the open first use where a Task or book run has no command of its own."""
+        if any(
+            answer.get(key)
+            for key in ("next_command", "next_commands", "next_requests", "next_templates")
+        ):
+            return
+        if isinstance(answer.get("task_id"), str) and outcome_of(answer) == "PENDING":
+            return  # The client already offers its Task wait.
+        unattributed = goal is None and goal_id is None
+        if goal is None:
+            try:
+                goal = self.first_use() if goal_id is None else self.store.head(UUID(goal_id))
+            except (OSError, RecursionError, ValueError):
+                return
+        if goal is None or not self.first_use_open(goal):
+            return
+        answer["next_command"] = first_use_again(self.workspace, goal)
+        if unattributed:
+            note = worded("local_client.workspace_first_use_resume")
+            detail = answer.get("detail")
+            answer["detail"] = f"{detail} {note}" if isinstance(detail, str) and detail else note
 
     def first_use_delegation(self, goal: Goal) -> dict[str, Any]:
         """A first use's or a trial's delegation: its authority and readable deadline."""

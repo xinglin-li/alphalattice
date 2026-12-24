@@ -15,7 +15,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from sysconfig import get_path
-from typing import Any, Final, Literal
+from typing import Any, Final, Literal, NamedTuple
 from urllib.parse import urlsplit
 
 from alphalattice.capabilities.domain_contracts.identity import populated_identity
@@ -65,6 +65,11 @@ INSTALLATION_SETTING: Final = "ALPHALATTICE_INSTALLATION"
 DATA_ROOT_OPTION: Final = "--data-root"
 """The console entry applies this explicit override before anything reads the data root."""
 RESEARCH_WORKSPACE_MANIFEST_NAME: Final = "research-workspace.json"
+_RESTORED: Final = "held-state/generation.json"
+"""What every restore writes, of each release."""
+_ONCE_OPENED: Final = ".alphalattice-writer.lock"
+"""What the first writer of a workspace leaves in it, a Host's start included, in every release;
+no backup holds a lock file, so a restore never writes one."""
 _UV_PROGRAMS: Final = frozenset({"uv", "uvx"})
 _UV_FILE_OPTIONS: Final = frozenset(
     {"--from", "--with-requirements", "--overrides", "--constraints"}
@@ -234,11 +239,16 @@ def launch_prefix(
 def own_launch() -> tuple[str, ...] | None:
     """This process's uvx launch (`launch_prefix`), read once from its parent processes under
     an ephemeral uvx environment, else the one the launch that started it handed on
-    (`LAUNCH_SETTING`, as `serve --detach` gives its Host, whose launcher has gone); None for
-    any other installation, or where neither can be read."""
+    (`LAUNCH_SETTING`, as `serve --detach` gives its Host, whose launcher has gone), else the
+    environment's own verified launcher, as a plugin starts it by its full path; None for any
+    other installation, or where none can be read or verified."""
     if installation() != "uvx":
         return None
-    return launch_from_parents() or _forwarded_launch(process_config().public.get(LAUNCH_SETTING))
+    found = launch_from_parents() or _forwarded_launch(process_config().public.get(LAUNCH_SETTING))
+    if found is None:
+        with contextlib.suppress(BundleLauncherUnavailable):
+            found = bundle_tool_command()
+    return found
 
 
 def launch_from_parents() -> tuple[str, ...] | None:
@@ -299,13 +309,16 @@ class WorkspaceDataRootRefusal(DataRootInvalid):
         detail: str = "",
         next_action: str = "",
         offered_data_root: str | None = None,
+        copied: tuple[Path, Path] | None = None,
     ) -> None:
-        """Carry the refusal name and the exact recorded root, when readable."""
+        """Carry the refusal name and the exact recorded root, when readable; for a copied folder
+        (`copied`), that folder and the workspace it was copied from."""
         self.failure_code = code
         self.recorded = recorded
         self.offered_data_root = offered_data_root
         self.detail = detail
         self.next_action = next_action
+        self.copied = copied
         super().__init__(code)
 
 
@@ -341,12 +354,19 @@ def read_workspace_purpose(workspace: Path) -> WorkspacePurpose:
     return "TRYOUT" if purpose == "TRYOUT" else "RESEARCH"
 
 
-def recorded_data_root(workspace: Path, *, for_first_use: bool = False) -> str | None:
-    """Read the launch location from an existing manifest."""
+class RecordedWorkspace(NamedTuple):
+    """What a manifest says of a launch: its data root, and the id its folder holds."""
+
+    data_root: str | None = None
+    workspace_id: str | None = None
+
+
+def recorded_workspace(workspace: Path, *, for_first_use: bool = False) -> RecordedWorkspace:
+    """Read the launch location and the id from an existing manifest, in one read."""
     try:
         document = read_research_workspace_document(workspace)
     except FileNotFoundError:
-        return None
+        return RecordedWorkspace()
     except (OSError, ValueError) as error:
         raise WorkspaceDataRootRefusal("research_workspace.manifest_unreadable", None) from error
     if not isinstance(document, dict):
@@ -356,7 +376,13 @@ def recorded_data_root(workspace: Path, *, for_first_use: bool = False) -> str |
     root = document.get("data_root")
     if root is not None and not isinstance(root, str):
         raise WorkspaceDataRootRefusal("research_workspace.manifest_unreadable", None)
-    return root
+    named = document.get("workspace_id")
+    return RecordedWorkspace(root, named if isinstance(named, str) else None)
+
+
+def recorded_data_root(workspace: Path, *, for_first_use: bool = False) -> str | None:
+    """The launch location alone (`recorded_workspace`)."""
+    return recorded_workspace(workspace, for_first_use=for_first_use).data_root
 
 
 def absolute_recorded_data_root(value: str) -> str:
@@ -366,6 +392,26 @@ def absolute_recorded_data_root(value: str) -> str:
     ):
         raise WorkspaceDataRootRefusal("research_workspace.manifest_unreadable", None)
     return value
+
+
+def restored_and_unopened(workspace: Path) -> bool:
+    """Whether a restore wrote this folder and nothing opened it to write yet: its first open is
+    the one the person's restore asked for.
+
+    Two folders are taken for the other kind. A copy of an opened restore, made by a tool that
+    left the lock file out, reads as unopened. A restore whose first open failed after it took
+    the lock reads as opened, so its next open asks whether it is a copy."""
+    return (workspace / _RESTORED).is_file() and not (workspace / _ONCE_OPENED).exists()
+
+
+def manifest_workspace_id(workspace: Path) -> str | None:
+    """The id a folder's manifest names, or None where none can be read."""
+    try:
+        document = read_research_workspace_document(workspace)
+    except (OSError, ValueError):
+        return None
+    named = document.get("workspace_id") if isinstance(document, dict) else None
+    return named if isinstance(named, str) else None
 
 
 def _refuse_redirected_appdata() -> None:
@@ -523,8 +569,9 @@ def resolve_workspace_data_root(
 ) -> tuple[Path, bool]:
     """Resolve the process override and the workspace's recorded root before using either.
 
-    Return the chosen folder and whether relocation must be recorded by the manifest owner.
-    A workspace command can use the recorded folder over an inherited machine default.
+    Return the chosen folder and whether relocation must be recorded by the manifest owner. An
+    override that differs from a recorded folder still there is refused, or with
+    `require_matching_override` off gives way to it.
     """
     override = process_config().public.get(DATA_ROOT_ENV)
     chosen = (

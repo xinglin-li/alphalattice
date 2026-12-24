@@ -8,13 +8,16 @@ import sys
 from pathlib import Path
 from typing import Any, cast
 
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 from blake3 import blake3
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceConflictError
 from alphalattice.capabilities.domain_contracts.persistence import DURABLE_REPLACE_DELAYS
-from alphalattice.foundation.data_layer import chain, inputs
+from alphalattice.control.workspace_runtime.artifacts import artifact_metadata_hash
+from alphalattice.foundation.data_layer import chain, inputs, panel_storage
 from alphalattice.kernel import files as kernel_files
 from alphalattice.kernel.identity import (
     blake3_digest,
@@ -249,3 +252,79 @@ def test_a_carried_binding_takes_its_selection_only_from_its_own_files(tmp_path:
         with pytest.raises(DataError, match=refusal) as refused:
             inputs._sealed_selection(held, files)
         assert refused.value.failure.code == "data_layer.input_invalid"
+
+
+@pytest.mark.proves("data_layer.a_kept_body_is_used_where_it_stands")
+@pytest.mark.parametrize(
+    ("found", "standing", "used"),
+    [
+        (".a1.77.staging", {".a1.77.staging"}, ".a1.77.staging"),  # no commit yet
+        (".a1.77.staging", {"a1"}, "a1"),  # its commit moved it after the lookup
+        ("a1", {"a1"}, "a1"),
+        (".a1.77.staging", set(), None),
+        ("a1", set(), None),
+    ],
+    ids=["staged", "placed-since", "placed", "staged-and-gone", "gone"],
+)
+def test_a_kept_body_is_used_where_it_stands(
+    tmp_path: Path, found: str, standing: set[str], used: str | None
+) -> None:
+    """The name a lookup found, then the settled place, each once, then the named refusal."""
+    for name in standing:
+        (tmp_path / name).write_text(name)
+    tried = []
+
+    def read(body: Path) -> str:
+        tried.append(body.name)
+        return body.read_text()
+
+    if used is None:
+        with pytest.raises(DataError, match="research input b1 is gone") as refused:
+            inputs._use_body("b1", tmp_path / found, read)
+        assert refused.value.failure.code == "data_layer.input_missing"
+    else:
+        assert inputs._use_body("b1", tmp_path / found, read) == used
+    assert tried == ([found] if found in (used, "a1") else [found, "a1"])
+    (tmp_path / found).write_text(found)
+    with pytest.raises(FileNotFoundError, match="other"):  # a miss of the use's own is its own
+        inputs._use_body("b1", tmp_path / found, lambda _body: (tmp_path / "other").read_text())
+
+
+@pytest.mark.proves("data_layer.a_legacy_part_is_read_while_its_commit_places_it")
+@pytest.mark.parametrize("kept", [True, False], ids=["kept", "never-kept"])
+def test_a_legacy_part_is_read_before_and_after_its_commit_places_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kept: bool
+) -> None:
+    """A part opened at its staged name reads its rows, digest and size there and, once its commit
+    has moved it, in its place, with no workspace left to read it from; a part never kept reads
+    the workspace body it is bound to."""
+    logical = canonical_hash("part")
+    stamped = {
+        b"alphalattice.snapshot_kind": b"FeaturePanelChunk",
+        b"alphalattice.chunk_hash": logical.encode(),
+    }
+    rows = pa.table({"factor": [1.0, None]}).replace_schema_metadata(stamped)
+    place = tmp_path / "blobs" / "a1"
+    staged = place.with_name(".a1.77.staging")
+    own = panel_storage.PanelArtifactResolver(tmp_path / "w" / "artifacts")
+    body = staged if kept else own._feature_panel_chunk_path(logical)
+    body.parent.mkdir(parents=True)
+    pq.write_table(rows, body)
+    if kept:
+        monkeypatch.setitem(inputs._unplaced, place, staged)
+
+    def read(sql: str, _args: tuple[Any, ...]) -> list[tuple[Any, ...]]:
+        if "SELECT folder" in sql:
+            return [] if kept else [(str(tmp_path / "w"),)]
+        if "body_state" in sql:
+            return [("a1", "present", None)] if kept else []
+        return [(1,)]
+
+    digest, size = integrity_blake3_path(body), body.stat().st_size
+    proof = (logical, artifact_metadata_hash(stamped), digest, None)
+    part = panel_storage.open_legacy_input_part(tmp_path, read, "b1", "w", proof)
+    for placed in (False, True):
+        if placed and kept:
+            staged.rename(place)
+        assert part.rows().equals(rows, check_metadata=True)
+        assert (part.raw_digest, part.byte_count) == (digest, size)

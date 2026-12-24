@@ -8,6 +8,8 @@ import threading
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from functools import cache
+from importlib.util import find_spec
+from pathlib import Path
 from typing import Any
 
 from alphalattice.kernel.config import Change, native_override
@@ -17,6 +19,35 @@ from .cpu_budget import BLAS_THREAD_CAP, BLAS_THREAD_VARIABLES
 SINGLE_THREAD_NUMERICAL_WIDTH = 1
 """The width requested by recipes that seal single-threaded arithmetic."""
 _SNAPSHOT_ATTEMPTS = 16
+OPENMP_SEARCH = "DYLD_FALLBACK_LIBRARY_PATH"
+"""The folders macOS looks in last for a library, read once as a process starts."""
+INSTALLED_OPENMP = (
+    "/opt/homebrew/opt/libomp/lib/libomp.dylib",
+    "/opt/local/lib/libomp/libomp.dylib",
+)
+"""Where LightGBM's own package looks: Homebrew's runtime and MacPorts'."""
+_OPENMP_SEARCH_DEFAULT = os.pathsep.join(("/usr/local/lib", "/usr/lib"))
+
+
+def bundled_openmp() -> Path | None:
+    """The OpenMP runtime scikit-learn's macOS wheel ships; LightGBM's needs one and ships none."""
+    if sys.platform != "darwin":
+        return None
+    package = find_spec("sklearn")
+    if package is None or package.origin is None:
+        return None
+    runtime = Path(package.origin).with_name(".dylibs") / "libomp.dylib"
+    return runtime if runtime.is_file() else None
+
+
+def openmp_search(inherited: str | None) -> str | None:
+    """The library folders a process starts with, so LightGBM finds the bundled OpenMP runtime;
+    None when nothing changes: where the person installed a runtime, that one loads as before."""
+    runtime = bundled_openmp()
+    if runtime is None or any(Path(path).is_file() for path in INSTALLED_OPENMP):
+        return None
+    folder, searched = str(runtime.parent), inherited or _OPENMP_SEARCH_DEFAULT
+    return None if folder in searched.split(os.pathsep) else searched + os.pathsep + folder
 
 
 def numerical_thread_counts() -> tuple[tuple[str, int], ...]:

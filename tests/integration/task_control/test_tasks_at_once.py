@@ -399,11 +399,10 @@ def test_the_host_runs_two_studies_at_once_within_the_budget(
         reserved = {_Study.command_kind: 2 * 1024**3}
         reserve = reserved.get
         monkeypatch.setattr(application_session, "tree_reservation", lambda k, _c: reserve(k, 0))
-        monkeypatch.setattr(
-            application_session.spawn,
-            "tree_memory",
-            lambda _kind: SimpleNamespace(budget_bytes=10_000_000_000),
-        )
+        # The tree a serving Host owns, whose ledger its session binds.
+        memory = application_session.spawn.TreeMemory("host", 10_000_000_000, "observe")
+        monkeypatch.setattr(application_session.spawn, "tree_memory", lambda _kind: memory)
+        monkeypatch.setattr(application_session.spawn, "host_tree_memory", lambda: memory)
     _places(tmp_path / "runtime", "2")
     execution.CpuBudgetStore(tmp_path / "runtime").write(4, chosen_by="HUMAN", chosen_at=NOW)
     both, leased, order = Barrier(2, timeout=60), [], []

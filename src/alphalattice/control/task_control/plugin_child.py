@@ -47,7 +47,7 @@ from alphalattice.control.task_control import plugin_guard
 from alphalattice.control.task_control.plugin_staging import StagingRefused
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.execution import carry_cancellation, child_process, stop_reason
-from alphalattice.kernel.resources import native_worker_thread_settings
+from alphalattice.kernel.resources import OPENMP_SEARCH, native_worker_thread_settings
 from alphalattice.protocols.plugin_contract import (
     ActionInvocation,
     ActionReceipt,
@@ -60,7 +60,7 @@ ANSWER_BYTES = 1 << 16
 _STREAM_SECONDS = 5.0
 """How long a run's stream threads may take once its tree has ended: its pipes end with it."""
 _DETAIL_CHARACTERS = 300
-_SYSTEM = ("SYSTEMROOT", "WINDIR", "PATH", "LANG", "LC_ALL")
+_SYSTEM = ("SYSTEMROOT", "WINDIR", "PATH", "LANG", "LC_ALL", OPENMP_SEARCH)
 _NEXT = {
     "task_control.plugin_network_refused": (
         "remove the network call, or declare network in the plugin's lease"

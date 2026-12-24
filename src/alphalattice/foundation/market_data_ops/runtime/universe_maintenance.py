@@ -986,13 +986,16 @@ class CurrentUniverseMaintenance:
 
         receipts: dict[int, tuple[ActionAuditReceipt, dict[str, int]]] = {}
         if connection is not None and audits:
-            with span("verify", "listing_action_audit"):
-                audited = self._mutate(
-                    self.store.complete_action_audit,
-                    self.manifest,
-                    *(audit.observation for audit in audits.values()),
-                    _connection=connection,
-                )
+            try:
+                with span("verify", "listing_action_audit"):
+                    audited = self._mutate(
+                        self.store.complete_action_audit,
+                        self.manifest,
+                        *(audit.observation for audit in audits.values()),
+                        _connection=connection,
+                    )
+            except ActionAuditScopeInsufficient as error:  # each applies alone, on its commits
+                raise _Refused(*error.listings) from error
             receipts = dict(zip(audits, audited, strict=True))
         for index, audit in audits.items() if connection is None else ():
             try:

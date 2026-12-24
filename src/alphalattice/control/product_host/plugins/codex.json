@@ -130,7 +130,10 @@
         "thread_spawn"
       ],
       "parent_key": "parent_thread_id",
-      "role_key": "agent_role"
+      "role_key": "agent_role",
+      "tools_kind": "additional_tools",
+      "message_kind": "message",
+      "spawn_tool": "spawn_agent"
     },
     "queue_reach": {
       "scratch_prefix": ".codex-thread-probe-",

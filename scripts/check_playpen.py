@@ -832,7 +832,11 @@ def _maintainer_entries_without_roots(root: Path) -> list[Path]:
         sys.path.pop(0)
     # These reports only read and write their named source and report files. They also run
     # on a bare interpreter while bootstrapping a checkout.
-    file_only = {"check_ui_parameters.py", "count_ui_laws.py", "test_durations.py"}
+    file_only = {
+        "check_ui_parameters.py",
+        "count_ui_laws.py",
+        "test_durations.py",
+    }
     paths = tuple((root / "scripts").iterdir())
     release = root / "scripts/release"
     if release in paths:  # The published checkout can omit the release tools.

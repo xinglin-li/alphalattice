@@ -103,6 +103,85 @@ def test_a_binding_is_kept_once_held_by_its_workspace_and_read_back_as_its_folde
     assert refused.value.failure.code == "data_layer.input_missing"
 
 
+@pytest.mark.proves("data_layer.a_kept_input_is_read_while_its_commit_places_it")
+@pytest.mark.parametrize("gone", [False, True], ids=["placed", "gone"])
+@pytest.mark.parametrize(
+    ("reader", "lookup", "at"),
+    [
+        ("hold", "_body", 1),  # the commit falls between the member list's lookup and its read
+        ("hold", "_listed", 1),  # and between each member's lookup and the document's read
+        ("carry", "_listed", 1),
+        ("carry without links", "_listed", 1),
+        ("view", "_listed", 1),
+        ("view through a carried door", "_body", 3),  # the first member's, before its proof
+        ("prove", "_body", 1),
+    ],
+)
+def test_a_kept_input_is_read_while_its_commit_places_it(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+    reader: str,
+    lookup: str,
+    at: int,
+    gone: bool,
+) -> None:
+    """A body just kept waits under a staged name for its commit, which another thread may run
+    once a reader has looked that name up: the reader then uses the body in its place, and with
+    neither there the binding is refused by name."""
+    log, root, binding = history.held(), history.data_root(), fixture_digest("a")
+    name = blake3_filename(binding)
+    files = {f"{name}/manifest.json": b"{}", f"{name}/market-data.duckdb": b"db"}
+    folder = _binding(tmp_path / "a", files)
+    laid_out = [(relative, folder / relative) for relative in files]
+    door, blobs = None, root / "blobs"
+    if "door" in reader:  # a workspace on another volume keeps the bodies in its own folder
+        monkeypatch.setattr(inputs, "on_another_volume", lambda folder, root: True)
+        history.open_history("w", "w", tmp_path / "w")
+        request.addfinalizer(history.close_history)
+        log, door = history.held(), tmp_path / "w" / inputs.DOOR
+        blobs = door / "blobs"
+    holder = None if reader == "hold" else "w"
+    inputs.keep_binding(root, log, binding, laid_out, workspace=holder, durable=False)
+    looked_up, waited = getattr(inputs, lookup), []
+
+    def then_placed(*args: Any, **kwargs: Any) -> Any:
+        found = looked_up(*args, **kwargs)
+        waited.append(len(list(blobs.glob(f".*{inputs.STAGED}"))))
+        if len(waited) == at:
+            log.flush()
+        if gone and len(waited) == at:
+            for body in blobs.iterdir():
+                body.unlink()
+        return found
+
+    def no_links(_source: Path, _target: Path) -> None:
+        raise OSError(errno.ENOTSUP, "hard links are unavailable")
+
+    def read() -> dict[str, bytes] | set[bytes] | bool:
+        if reader == "hold":
+            inputs.hold(root, log, binding, "w")
+            return _holders(log, binding) == [("workspace", "w")]
+        if reader.startswith("carry"):
+            inputs.carry(log.read, root, "w", tmp_path / "copy")
+            return {b"{}", b"db"} <= set(_tree(tmp_path / "copy" / inputs.CARRIED).values())
+        if reader == "prove":
+            return inputs.manifest_held(root, log.read, binding, b"{}")
+        reads = "w" if door is None else "-"
+        return _tree(inputs.view(root, log.read, binding, reads, door=door)) == files
+
+    monkeypatch.setattr(inputs, lookup, then_placed)
+    if reader == "carry without links":
+        monkeypatch.setattr(inputs.os, "link", no_links)
+    if gone:
+        with pytest.raises(DataError, match=binding) as refused:
+            read()
+        assert refused.value.failure.code == "data_layer.input_missing"
+    else:
+        assert read()
+    assert waited[at - 1] == 3  # two files and their list were staged at that lookup
+
+
 @pytest.mark.proves("data_layer.research_input_held_by_each_workspace_binding_it")
 @pytest.mark.parametrize("volume", ["the data root's", "another"])
 def test_a_second_workspace_binding_a_kept_input_holds_it_too(

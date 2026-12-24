@@ -1,0 +1,153 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:f31baad3b709e6fda4f103bd9bda4e712ae4295c889f36f652846e5e3ea7feec",
+   "successor": "blake3:34b869f1acfb94fa36f5587e1273a0d2a942d0cc0920b85cb8a2f6d604c08821",
+   "change": "A first use and a daily update no longer repeat checks they have already made",
+   "reason": "Model sets, sealed observations, panel rows and the workspace's input status are checked once by the process that wrote or read them, and that check is kept by the content it covers. Every score, book and published byte stays the same."
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:cdb1e52f013ac5b5a13b804e89f736593caec60e047d4e5f7dfa5efb885ccfee",
+   "successor": "blake3:e67c4b9f5a6d8e164b3d56c6f7db5d120a46e853cea1df235a6105946fbc354c",
+   "change": "A first use and a daily update no longer repeat checks they have already made",
+   "reason": "Model sets, sealed observations, panel rows and the workspace's input status are checked once by the process that wrote or read them, and that check is kept by the content it covers. Every score, book and published byte stays the same."
+  },
+  {
+   "role": "factor_research.review_decision_policy",
+   "predecessor": "blake3:ada3f0e82bfbd97a48e1fc8b99ff1077c3d291fc1a68ac30f065eb07a638b9cd",
+   "successor": "blake3:f4e0542e359dff54ff01ed2df570b4e9287aac372ab45a4a49f6bfcc72328266",
+   "change": "A first use and a daily update no longer repeat checks they have already made",
+   "reason": "Model sets, sealed observations, panel rows and the workspace's input status are checked once by the process that wrote or read them, and that check is kept by the content it covers. Every score, book and published byte stays the same."
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:135a89cfc3077ddbb2dce447b0e832a284726df8ba1cfdf1b5c9206d1572d123",
+   "successor": "blake3:892b1c464a78ec6dc83b47cb19f6cdebf5afab568842a0c5273bd294694c04ce",
+   "change": "A first use and a daily update no longer repeat checks they have already made",
+   "reason": "Model sets, sealed observations, panel rows and the workspace's input status are checked once by the process that wrote or read them, and that check is kept by the content it covers. Every score, book and published byte stays the same."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:ddf922dddc0b4fc94884bb9721136e018adc7f0b52cc1a845b60b33067dd6c7a",
+   "successor": "blake3:8b05ac2b9c5d37dfde68c00943e1454c631fde172be89116dca6274b041e0176",
+   "change": "A first use and a daily update no longer repeat checks they have already made",
+   "reason": "Model sets, sealed observations, panel rows and the workspace's input status are checked once by the process that wrote or read them, and that check is kept by the content it covers. Every score, book and published byte stays the same."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:799330afa43b8ec60056ffb825bb6cac0c30d068ef08c68f5eb129b373d0eec7",
+   "successor": "blake3:0676a4c9ad220d78fefa9974ce56fed976020c47c942573f1be45296a995bbee",
+   "change": "A first use and a daily update no longer repeat checks they have already made",
+   "reason": "Model sets, sealed observations, panel rows and the workspace's input status are checked once by the process that wrote or read them, and that check is kept by the content it covers. Every score, book and published byte stays the same."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:af2b07d8120cebf8064d33b2f3a0dea040b05da388882e6634e6899ee47aabc5",
+   "successor": "blake3:78a5835655f69540118dee9b690b24be7a91d073f5ff7284f9e3adbfa1b05dc3",
+   "change": "A first use and a daily update no longer repeat checks they have already made",
+   "reason": "Model sets, sealed observations, panel rows and the workspace's input status are checked once by the process that wrote or read them, and that check is kept by the content it covers. Every score, book and published byte stays the same."
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:2bbec0435511db3eecbad2c43c08d17fd5ea6ba31f2184d292bad763f444cb8a",
+   "successor": "blake3:ab95db1a5260de8b47ab24b6f5b4ded3bdeec3554b4342b344f3dd8d8cc800ed",
+   "change": "A first use and a daily update no longer repeat checks they have already made",
+   "reason": "Model sets, sealed observations, panel rows and the workspace's input status are checked once by the process that wrote or read them, and that check is kept by the content it covers. Every score, book and published byte stays the same."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:cd38706732b9b0c9cfd06ed1a4a5a3354a867306d8ed71d2b21d4bb3388ca0fb",
+   "successor": "blake3:6ae4f9dfd5fc9b00e0439c5fc703a2bd0a5e9dfa44a1145a176b1e6fcf0292e3",
+   "change": "A first use and a daily update no longer repeat checks they have already made",
+   "reason": "Model sets, sealed observations, panel rows and the workspace's input status are checked once by the process that wrote or read them, and that check is kept by the content it covers. Every score, book and published byte stays the same."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:b075c2dff56da8d007f1c9c832ac8bc3ee854daa6fdea35fcc5d37d099b9c986",
+   "successor": "blake3:35e9a4b8c78aaeb5a682cb9fd2e928cbce6ec199e406c47b7a27f02ad58a3530",
+   "change": "A first use and a daily update no longer repeat checks they have already made",
+   "reason": "Model sets, sealed observations, panel rows and the workspace's input status are checked once by the process that wrote or read them, and that check is kept by the content it covers. Every score, book and published byte stays the same."
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:567aa32d496d32841e9a201e4fc6d13379034b41ab01cecb4691e6cf27974cf3",
+   "successor": "blake3:e0e8532f23a858cbae8c26e697618bdbb1475d92a8239b3848e5cf0095bbb07d",
+   "change": "A first use and a daily update no longer repeat checks they have already made",
+   "reason": "Model sets, sealed observations, panel rows and the workspace's input status are checked once by the process that wrote or read them, and that check is kept by the content it covers. Every score, book and published byte stays the same."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:c271290b30d9baf138da2bd82f27ffd5316d15785d4e7a95555525c996bc4533",
+   "successor": "blake3:cc17bae197c300c9b23dfbfef976de666a759be8f3a624b7b3779adc3799f752",
+   "change": "A first use and a daily update no longer repeat checks they have already made",
+   "reason": "Model sets, sealed observations, panel rows and the workspace's input status are checked once by the process that wrote or read them, and that check is kept by the content it covers. Every score, book and published byte stays the same."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:9241584b4764ee7d9879d71db5899c18b18822847a1aeafbb2d6769d4f84cdef",
+   "successor": "blake3:7d8b1a253aebaa960d6d73b620fbc5e6b7a2689218fd15cd0c93c32fb0ced6f5",
+   "change": "A first use and a daily update no longer repeat checks they have already made",
+   "reason": "Model sets, sealed observations, panel rows and the workspace's input status are checked once by the process that wrote or read them, and that check is kept by the content it covers. Every score, book and published byte stays the same."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:a014ecc924e6a1bb9d770e5eee8566ca490a509001615cf886be12bbcea383f5",
+   "successor": "blake3:4e20084979fcd00b3b24dec69774a64234051a0c63e978d83d68c2ddaf893206",
+   "change": "A first use and a daily update no longer repeat checks they have already made",
+   "reason": "Model sets, sealed observations, panel rows and the workspace's input status are checked once by the process that wrote or read them, and that check is kept by the content it covers. Every score, book and published byte stays the same."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:50346c0f1223f877e31a5d4a80f7eedbe9f3a29dc36366caacb6b1d370917cb4",
+   "successor": "blake3:9dd168301f656bbb3ea06ce94a2026c62eb90f4a228cef811f025bf5b930b2a6",
+   "change": "A first use and a daily update no longer repeat checks they have already made",
+   "reason": "Model sets, sealed observations, panel rows and the workspace's input status are checked once by the process that wrote or read them, and that check is kept by the content it covers. Every score, book and published byte stays the same."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:6dd0160deecf89a6ee14e04c1213e24cae471ba49a63a572f7aecf227bff3ecd",
+   "successor": "blake3:1969c99872cf583d0990acfa8d40f702ef83e4e6c2f73aa8c1934e66611574ca",
+   "change": "A first use and a daily update no longer repeat checks they have already made",
+   "reason": "Model sets, sealed observations, panel rows and the workspace's input status are checked once by the process that wrote or read them, and that check is kept by the content it covers. Every score, book and published byte stays the same."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:6dd0160deecf89a6ee14e04c1213e24cae471ba49a63a572f7aecf227bff3ecd",
+   "successor": "blake3:1969c99872cf583d0990acfa8d40f702ef83e4e6c2f73aa8c1934e66611574ca",
+   "change": "A first use and a daily update no longer repeat checks they have already made",
+   "reason": "Model sets, sealed observations, panel rows and the workspace's input status are checked once by the process that wrote or read them, and that check is kept by the content it covers. Every score, book and published byte stays the same."
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:3f59d70f96e6e2b13f3cf3e5692845f42df7e675f1449c1db79de7f3fb8e518e",
+   "successor": "blake3:8f757554735fee49afe812cc5c6a02b01e912041265838a4e528b7da8f2dce88",
+   "change": "A first use and a daily update no longer repeat checks they have already made",
+   "reason": "Model sets, sealed observations, panel rows and the workspace's input status are checked once by the process that wrote or read them, and that check is kept by the content it covers. Every score, book and published byte stays the same."
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:da83264d86d09d76ab455098b856cb4fb2b191fd4ab115a1fc76a3810e6a78c8",
+   "successor": "blake3:d7db6b3ab12e4cd65becdbad07db122be111c80c5bb42829c92eb4a4616c3f32",
+   "change": "A first use and a daily update no longer repeat checks they have already made",
+   "reason": "Model sets, sealed observations, panel rows and the workspace's input status are checked once by the process that wrote or read them, and that check is kept by the content it covers. Every score, book and published byte stays the same."
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:2e2f6cdcd8968994a704af6d079833b093261469aedabc556244885cc4e25644",
+   "successor": "blake3:317abe773ecd5537c602458d367e5499947458496c4abb9bc83acc66590e76d6",
+   "change": "A first use and a daily update no longer repeat checks they have already made",
+   "reason": "Model sets, sealed observations, panel rows and the workspace's input status are checked once by the process that wrote or read them, and that check is kept by the content it covers. Every score, book and published byte stays the same."
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:18c97d6101f33fe76d36c0d3468725272ac7634f87ae631f382dcf52f8fa3b00",
+   "successor": "blake3:37d466d625223dfb5e0dac84607da7c022e456b94da136cb06eb1ec9beb3f0c5",
+   "change": "A first use and a daily update no longer repeat checks they have already made",
+   "reason": "Model sets, sealed observations, panel rows and the workspace's input status are checked once by the process that wrote or read them, and that check is kept by the content it covers. Every score, book and published byte stays the same."
+  }
+ ]
+}

@@ -1898,10 +1898,10 @@
       "defined_by": [
         "src/alphalattice/foundation/feature_engine/panels/reader.py::_VALUES_VERIFIED"
       ],
-      "definition_line": 23,
-      "key": "whole Parquet byte SHA-256",
-      "dependency_coverage": "Partial: row_hash_factor_ids validator argument omitted from set key",
-      "invalidation_rule": "new file bytes; process end",
+      "definition_line": 31,
+      "key": "the body's catalog seal or settled file version, the row claim (schema, binding, year, part, row count, factors) and the chunk hash",
+      "dependency_coverage": "Every argument the check compares",
+      "invalidation_rule": "another body seal or file version; a full proof reads a writer's claim back",
       "size_bound": "unbounded",
       "bound_scope": "unbounded",
       "eviction": "none",
@@ -1911,7 +1911,7 @@
         "path_expression": "In-memory _VALUES_VERIFIED in its module, instance, or call namespace"
       },
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
-      "description": "Caches successful panel row-value proofs by whole-file byte hash, checking changed bytes again and rebuilding after LRU eviction or capacity reconfiguration."
+      "description": "Keeps each Panel body this process proved to hold its rows and chunk hash, by its writer or by reading it back; changed bytes are proved again."
     },
     "src/alphalattice/foundation/feature_engine/panels/artifacts.py::PanelCompositionSession.__init__.self._identity_by_session::panel-composition-identity-cross-section-indexes": {
       "owner": "alphalattice.foundation.feature_engine",
@@ -4454,25 +4454,25 @@
       },
       "description": "Keeps verified Evidence bodies scoped to the file proof that admitted them."
     },
-    "src/alphalattice/control/product_host/maintenance/data_update.py::<module>._CARRIED_INPUTS::task-execution-input-statuses": {
+    "src/alphalattice/control/product_host/maintenance/data_update.py::<module>._KEPT_INPUTS::workspace-input-statuses": {
       "owner": "alphalattice.control.product_host",
       "defined_by": [
-        "src/alphalattice/control/product_host/maintenance/data_update.py::_CARRIED_INPUTS"
+        "src/alphalattice/control/product_host/maintenance/data_update.py::_KEPT_INPUTS"
       ],
-      "definition_line": 164,
-      "key": "confined workspace root, data update binding and transition flag",
+      "definition_line": 165,
+      "key": "confined workspace root and data update binding",
       "dependency_coverage": "Each later read rechecks the held status by its recorded revisions (InputStatus.recheck) and reads it whole when one moved",
-      "invalidation_rule": "a moved readiness record, data revision, active Panel or readiness input; the end of the Task execution's resource lifetime",
+      "invalidation_rule": "a moved readiness record, data revision, active Panel, readiness input or research foundation",
       "size_bound": "4 entries",
-      "bound_scope": "one Task execution",
-      "eviction": "LRU at the bound; released when its execution's resource lifetime ends, whatever ends it",
+      "bound_scope": "process",
+      "eviction": "LRU at the bound",
       "safe_to_drop": "Yes",
       "location": {
         "scope": "process",
-        "path_expression": "In-memory holder the advancement keeps for its one current Task execution, bound to _CARRIED_INPUTS"
+        "path_expression": "In-memory _KEPT_INPUTS; inside a full proof, that proof's own values"
       },
       "source_commit": "0aa95337f5c5c30427664dd33f9e2f4cc0075325",
-      "description": "Carries each input status a Task execution read whole to its later stages, which recheck it instead of reading it whole again."
+      "description": "Keeps the input status the process last read whole for a workspace; a later request, Task or thread rechecks it instead of reading it whole again."
     }
   }
 }

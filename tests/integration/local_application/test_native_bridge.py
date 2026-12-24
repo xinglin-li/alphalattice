@@ -319,9 +319,9 @@ def test_configuration_and_detach_preserve_unrelated_settings(tmp_path, monkeypa
         assert card["model"] and card["model_reasoning_effort"]
         models.add(card["model"])
         efforts.add(card["model_reasoning_effort"])
-        # Every specialist writes: a stage card runs its path and saves the answers it
-        # continues from, the two evidence specialists their answer file.
-        assert (card["sandbox_mode"], card["approval_policy"]) == ("workspace-write", "never")
+        # A specialist writes in the sandbox its session has, and Codex gives a card no other: a
+        # card that named one would claim a setting that does nothing.
+        assert "sandbox_mode" not in card and card["approval_policy"] == "never"
     assert len(models) == 1, f"the specialists' cards name different models: {sorted(models)}"
     assert len(efforts) == 1, f"the specialists' cards name different efforts: {sorted(efforts)}"
     assert "hooks" not in config  # the shipped declaration registers no product hook

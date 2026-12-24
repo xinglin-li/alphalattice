@@ -1504,11 +1504,12 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
             for forwarded in (False, True):
                 with history.own_root(tmp_path / "conflicting"):
                     plain = [*chinese[:-2], "schema", "show", "WORKSPACE_SHOW"]
-                    assert invoke(plain, forwarded=forwarded) == 0
-                    capsys.readouterr()
+                    assert invoke(plain, forwarded=forwarded) == 2  # inherited, as named
+                    inherited = json.loads(capsys.readouterr().out)
                     wrong = ["--data-root", str(tmp_path / "conflicting"), *chinese]
                     assert invoke(wrong, forwarded=forwarded) == 2
                 refused = json.loads(capsys.readouterr().out)
+                assert inherited["failure_code"] == refused["failure_code"]
                 assert refused["failure_code"] == conflict
                 assert refused["recorded_data_root"] == str(replacement)
                 assert "required_options" not in refused
@@ -1678,6 +1679,7 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
             with monkeypatch.context() as codex_start:
                 codex_start.setenv("CODEX_THREAD_ID", "test-codex-session")
                 codex_start.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+                codex_start.delenv(DATA_ROOT_ENV)  # the shell names no root beside the recorded one
                 codex_start.setattr(entry, "serve", web_launcher.main)
                 codex_start.setattr(subprocess, "run", implicit_launch)
                 selected.mkdir(exist_ok=True)
@@ -1836,6 +1838,37 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
         words = runtime_json("config/registries/messages.json")["entries"][answer["message_id"]]
         assert answer["detail"] == words["words"]["zh-CN" if lang == "zh" else "en"]
         assert "private" not in json.dumps(answer)
+
+
+@pytest.mark.proves("local_application.a_foreground_host_finds_the_bundled_openmp")
+@pytest.mark.parametrize(
+    ("late", "options", "served"),
+    [(True, [], "again"), (True, ["--detach"], "here"), (False, [], "here")],
+    ids=["a-mac-with-none", "detached", "found"],
+)
+def test_a_foreground_host_starts_again_only_where_it_missed_the_openmp_folder(
+    late, options, served, tmp_path, monkeypatch
+):
+    """A Mac reads the folder as a process starts: the Host a person's terminal holds then starts
+    again in place, so its Ctrl-C reaches no parent; a detached Host started with it already."""
+    from alphalattice.control.product_host import serving as web_launcher
+    from alphalattice.control.product_host.composition import entry
+    from alphalattice.interface.local_application import retrieval_environment
+
+    ran = []
+    monkeypatch.setattr(retrieval_environment, "interpreter_path", lambda: tmp_path / "none")
+    monkeypatch.setattr(web_launcher, "openmp_search_is_late", lambda: late)
+    monkeypatch.setattr(
+        web_launcher, "started_again", lambda command, env: ran.append(("again", command)) or 7
+    )
+    monkeypatch.setattr(
+        web_launcher, "main", lambda arguments, **_: ran.append(("here", arguments)) or 7
+    )
+    given = ["--workspace", str(tmp_path / "new"), "--no-browser", *options]
+    assert entry.serve(given) == 7
+    ((where, command),) = ran
+    assert where == served and command[-len(given) :] == given
+    assert served == "here" or command[0] == sys.executable
 
 
 def test_the_launchers_module_loads_no_numerical_library() -> None:

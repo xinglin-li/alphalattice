@@ -7324,6 +7324,11 @@
 "category": "FAILED_PRECONDITION",
 "classification_note": "An artifact body a live reference holds is never collected."
 },
+"data_layer.log_unavailable": {
+"owner": "data_layer",
+"category": "FAILED_PRECONDITION",
+"classification_note": "A data root's log did not open; its own message names the root and the last backup."
+},
 "data_layer.host_running": {
 "owner": "data_layer",
 "category": "FAILED_PRECONDITION",
@@ -16807,6 +16812,10 @@
 "research_workspace.manifest_field_unknown": {
 "owner": "research_workspace",
 "category": "INVALID_ARGUMENT"
+},
+"research_workspace.copy_of_an_open_workspace": {
+  "owner": "research_workspace",
+  "category": "FAILED_PRECONDITION"
 },
 "research_workspace.data_root_conflict": {
   "owner": "research_workspace",

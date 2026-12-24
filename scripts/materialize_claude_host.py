@@ -47,13 +47,9 @@ SKILL_SOURCE = SKILLS / SKILL_NAME
 CLAUDE = ROOT / ".claude"
 CLAUDE_MODEL = "haiku"
 CLAUDE_EFFORT = "medium"
-CLAUDE_TOOLS = {
-    # No Agent tool for any card, so a specialist cannot delegate.
-    "read-only": "Read, Grep, Glob",
-    # A stage card runs its commands and writes its declarations and saved answers in the
-    # workspace, as its Codex card's workspace-write sandbox allows (V384).
-    "workspace-write": "Read, Grep, Glob, Edit, Write, Bash",
-}
+# No Agent tool for any card, so a specialist cannot delegate. A stage card runs its commands and
+# writes its declarations and saved answers in the workspace (V384).
+STAGE_TOOLS = "Read, Grep, Glob, Edit, Write, Bash"
 COMMAND = " ".join(command_prefix(portable=True))  # installed projects render this template
 SPECIALIST_COMMAND = runtime_json("config/registries/messages.json")["entries"][
     "setup.tool.specialists"
@@ -901,8 +897,6 @@ def role_cards() -> list[dict[str, str]]:
                 raise MaterializationError(f"role_card.{key}_missing:{path.name}")
         if card["name"] != path.stem:
             raise MaterializationError(f"role_card.name_mismatch:{path.name}")
-        if card.get("sandbox_mode") not in CLAUDE_TOOLS:
-            raise MaterializationError(f"role_card.sandbox_mode_unknown:{path.name}")
         cards.append(card)
     if not cards:
         raise MaterializationError("role_cards.missing")
@@ -924,7 +918,7 @@ def agent_markdown(card: dict[str, str]) -> str:
             if name == CRO_COMMITTEE_AGENT
             else BUNDLE_TOOLS
             if name in BUNDLE_ROLES
-            else CLAUDE_TOOLS[card["sandbox_mode"]]
+            else STAGE_TOOLS
         ),
         "---",
         f"<!-- Derived from .codex/agents/{card['name']}.toml"

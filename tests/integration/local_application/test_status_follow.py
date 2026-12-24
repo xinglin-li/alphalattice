@@ -2541,8 +2541,16 @@ def _assert_first_use_continues_on_the_same_task(
     monkeypatch.setattr(native_bridge, "first_use_setup", lambda *_: ({}, None))
     monkeypatch.setattr(client_module.time, "monotonic", lambda: now)
     powershell = view == "powershell"
-    saved = view not in {"stdout", "oversize-stdout"}
-    oversized = view in {"oversize-saved", "oversize-stdout"}
+    summary = view == "oversize-claude-summary"
+    saved = view not in {
+        "stdout",
+        "oversize-stdout",
+        "oversize-claude-stdout",
+    }
+    oversized = view.startswith("oversize-")
+    if view.startswith("oversize-claude-"):
+        monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", str(uuid4()))
     long_continuation = view == "long-continuation"
     if oversized:
         launcher = "C:/proof/" + "\u79d1" * 190 + "/alphalattice.exe"
@@ -2566,6 +2574,7 @@ def _assert_first_use_continues_on_the_same_task(
     prefix = ["--workspace", str(tmp_path)]
     argv = [
         *prefix,
+        *(["--view", "summary"] if summary else []),
         "first-use",
         "prepare",
         "--sentence",
@@ -2585,13 +2594,20 @@ def _assert_first_use_continues_on_the_same_task(
     saved_body = json.loads(saved_path.read_text(encoding="utf-8")) if saved else {}
     saved_first_use = saved_body.get("first_use", {})
     if oversized:
-        assert asks == {
-            "_omitted": "collection",
-            "item_count": 3,
-            "full_answer": {"file": str(saved_path)} if saved else {"view": "full"},
-        }
+        assert isinstance(asks, list), asks  # the questions stay, never a mark in their place
+        assert len(asks) == 3 and len({ask["kind"] for ask in asks}) == 3
+        prompt = "question" if view.startswith("oversize-claude-") else "title"
+        assert all(ask["prompt"][prompt] and ask["prompt_zh"][prompt] for ask in asks)
+        assert all("relay" not in ask for ask in asks)
         data = answer["data"]
         first = data["first_use"]
+        if summary:
+            assert answer["representation"] == "alphalattice.read-summary.v1"
+            assert answer["full_answer"] == {"file": str(saved_path)}
+        else:
+            assert first["full_answer"] == (
+                {"file": str(saved_path)} if saved else {"view": "full"}
+            )
         omissions = set(answer["omitted_sections"])
         assert first["date"]["entry_session"] == "2026-10-12"
         assert {"first_use.ask_now", "first_use.road"} <= omissions
@@ -3500,6 +3516,8 @@ def test_a_delegated_preparation_takes_each_evidence_step_the_host_offers_once(
         "long-continuation",
         "oversize-saved",
         "oversize-stdout",
+        "oversize-claude-stdout",
+        "oversize-claude-summary",
         pytest.param(
             "powershell",
             marks=pytest.mark.skipif(sys.platform != "win32", reason="Needs Windows PowerShell"),
@@ -4075,6 +4093,8 @@ class _BuildHost:
                 return {"status": "WAKE_REGISTERED", "task_id": document["task_id"]}
             case "RESEARCH_STRATEGY_PREPARE":
                 read = {"operation": "RESEARCH_STRATEGY_READBACK", "task_id": "t-strategy"}
+                if "t-strategy" in self.unfinished:  # met running: its own readback, no next step
+                    return {"status": "RUNNING", "task_id": "t-strategy", "next_requests": {}}
                 assert not self.return_timing or self.return_ready
                 return {
                     **self.admit("t-strategy", exclusive=not self.return_timing),
@@ -4310,6 +4330,7 @@ def test_a_line_no_host_took_is_printed_to_send_again_beside_the_start(
         "notify-deadline",
         "terminal-deadline",
         "all-carried",
+        "strategy-running",
         "wake-unreachable",
         *_ROAD_DELIVERY_CASES,
     ],
@@ -4364,6 +4385,13 @@ def test_a_strategy_build_takes_each_offered_step_as_its_owner_admits_it_and_ins
         assert chain.wake is None
         refused = [s["outcome"] for s in chain.steps if s["sent"] == "WAKE_REGISTER"]
         assert refused == ["REFUSED"]
+        return
+    if case == "strategy-running":  # sent again after a killed Host, beside its own preparation
+        done = {"t-train-G2", "t-train-G6", "t-alpha-G6", "t-risk", "t-alpha-G2"}
+        host = _BuildHost(tmp_path / "workspace", done=frozenset(done))
+        host.unfinished.add("t-strategy")
+        assert _build(host)["status"] == "STRATEGY_INSTALLED"
+        assert host.admitted == []
         return
     if case == "all-carried":  # a wake's last rerun: each study ran in a turn before, as carried
         done = {"t-train-G2", "t-train-G6", "t-alpha-G6", "t-risk", "t-alpha-G2"}

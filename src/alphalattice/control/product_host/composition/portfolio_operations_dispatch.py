@@ -80,6 +80,7 @@ from alphalattice.control.workspace_runtime.mutation_gate import (
 )
 from alphalattice.control.workspace_runtime.network_access import (
     network_access,
+    standing_access,
 )
 from alphalattice.evidence.alternative_evidence.publication.artifacts import (
     verified_evidence_records,
@@ -300,6 +301,41 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             ],
         }
 
+    def _standing_consent(
+        self, request: PortfolioResearchOperationRequest, current: EvidenceSourceConsent
+    ) -> dict[str, object] | None:
+        """Read back only the person's budget whose requested fields still match."""
+        if (
+            current.actor != "HUMAN"
+            or request.evidence_documents_per_issuer != current.documents_per_issuer
+            or request.evidence_total_documents not in (None, current.total_documents)
+            or request.evidence_total_bytes not in (None, current.total_bytes)
+        ):
+            return None
+        return {
+            **self._evidence_consent(current),
+            "detail": worded("evidence_review.consent_in_force"),
+        }
+
+    def _standing_answer(
+        self, request: PortfolioResearchOperationRequest
+    ) -> dict[str, object] | None:
+        """The person's own setting where it already is what this repeated yes asks for: read
+        back, with nothing recorded again. None where it differs or the request sets no setting."""
+        workspace = self.workspace_session.workspace
+        if request.operation == "EVIDENCE_CONSENT_SET":
+            return self._standing_consent(request, evidence_source_consent(workspace))
+        if request.operation == "NETWORK_ACCESS_SET":
+            access = standing_access(**self._network(), enabled=request.network_enabled)
+            answer = None if access is None else access.body()
+        elif request.operation == "COMMITTEE_DAILY_SET":
+            from . import committee  # lazy: this answer reads the committee's setting
+
+            answer = committee.standing_daily(workspace, enabled=request.committee_daily_enabled)
+        else:
+            return None
+        return answer and {**answer, "detail": worded("person_confirmation.already_stands")}
+
     def _relay_refusal(self, error: ValueError) -> dict[str, object]:
         """Word a relay refusal, including the Goal owner's offered continuation."""
         code = public_failure(error, "person_confirmation.refused")
@@ -409,6 +445,10 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 request, caller, completed or goal, provenance, self.roads.asks
             )
         except ValueError as error:
+            if str(error).startswith("person_confirmation.already_used:"):
+                standing = self._standing_answer(request)
+                if standing is not None:
+                    return standing
             return self._relay_refusal(error)
         if daily and goal is not None and (caller == "HUMAN" or relayed is not None):
             # A Daily reply can name a Session's Goal only after its authority is checked.
@@ -423,6 +463,13 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 ),
                 **self._network(),
             )
+            if request.operation == "RUN":
+                self.goals.offer_first_use_recovery(answered, goal=completed)
+            elif request.operation == "STATUS" and "submitted_by" in answered:
+                submitter = answered["submitted_by"]
+                goal_id = submitter.get("goal_id") if isinstance(submitter, Mapping) else None
+                if goal_id is None or isinstance(goal_id, str):
+                    self.goals.offer_first_use_recovery(answered, goal_id=goal_id)
             if request.operation.startswith("GOAL_"):
                 # After a goal's own operation, so the bound fact is filed under it.
                 held = None
@@ -527,7 +574,10 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 goal, request, body, lambda r: self.execute(r, caller=caller)
             )
             body = {**body, "attributed_goal_id": str(goal.goal_id)}
-        return worded_refusal(_carried(body, request), **self._network())
+        answer = worded_refusal(_carried(body, request), **self._network())
+        if request.operation == "RUN":
+            self.goals.offer_first_use_recovery(answer, goal=goal or completed)
+        return answer
 
     def _execute_observed(
         self,
@@ -1028,23 +1078,18 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             byte_budget = request.evidence_total_bytes
             total_bytes = current.total_bytes if byte_budget is None else byte_budget
             if caller != "HUMAN":
-                if current.actor != "HUMAN" or (per_issuer, total_documents, total_bytes) != (
-                    current.documents_per_issuer,
-                    current.total_documents,
-                    current.total_bytes,
-                ):
+                standing = self._standing_consent(request, current)
+                if standing is None:
                     return refused("evidence_review.consent_human_only")
-                answer = self._evidence_consent(current)
-                answer["detail"] = worded("evidence_review.consent_in_force")
                 review = self.review
                 if review is not None and (installs := review.offered_installs()):
-                    answer["next_requests"] = {
+                    standing["next_requests"] = {
                         "install": {
                             "operation": "EVIDENCE_INSTALL",
                             "evidence_setup": shlex.join(installs[0]),
                         }
                     }
-                return answer
+                return standing
             delegated = self._delegating_goal()
             assert per_issuer is not None
             try:
@@ -1062,9 +1107,11 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             given = consent if delegated is None else delegated_consent(current, consent)
             if given is None:
                 return refused("evidence_review.consent_beyond_delegation")
-            return self._evidence_consent(
-                given if given is current else record_evidence_source_consent(workspace, given)
-            )
+            saved = given if given is current else record_evidence_source_consent(workspace, given)
+            return {
+                **self._evidence_consent(saved),
+                "detail": worded("evidence_review.consent_recorded"),
+            }
         if request.operation in {"UPGRADE_OVERVIEW", "UPGRADE_ACKNOWLEDGE"}:
             return self.upgrade(request)
         if request.operation == "RESEARCH_HISTORY":

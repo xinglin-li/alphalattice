@@ -46,7 +46,9 @@ def market_upgrade_family(identify: Callable[[Path], str | None]) -> Family:
                         " WHERE database_name = current_database() AND schema_name = 'main'"
                     )
                 )
-                if not set(tables or ()) >= set(world.TABLES):
+                if not tables:
+                    return False  # the Host making it was stopped before its first table
+                if not set(tables) >= set(world.TABLES):
                     raise DataError(
                         "Restore the older workspace's complete market tables before upgrading.",
                         code="upgrade.refused",

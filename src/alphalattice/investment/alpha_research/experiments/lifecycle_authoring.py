@@ -37,7 +37,7 @@ from alphalattice.investment.alpha_research.scores.model_renewal import (
     prepare_alpha_refit,
     publish_lifecycle_projection,
     read_lifecycle_projection,
-    read_training_prices,
+    read_training_axes,
     refit_formula_ids,
     reuse_refit_child,
     verified_lifecycle_admissions,
@@ -272,7 +272,7 @@ class AlphaLifecycleExperiment:
             "content_hash",
             AlphaTrainingObservations,
         )
-        source = read_training_prices(self.store, observations.observation_hash)
+        source = read_training_axes(self.store, observations.observation_hash)
         if authority.training_snapshot_hash != observations.content_hash:
             raise AuthoringError("alpha_research.lifecycle_source_authority_mismatch")
         if authority.ordered_listing_ids != source.ordered_listing_ids or not set(
@@ -633,6 +633,7 @@ def verify_lifecycle_research(
         program=program, evidence=evidence, output_workspace=output_workspace
     )
     store = AlphaDevelopmentArtifactStore(output_workspace / "alpha-lifecycle")
+    proved: set[str] = set()  # one set serves every formation of the same live vintages
     for day, identity, projection_hash, array_hash in zip(
         receipt.formation_sessions,
         receipt.model_sets,
@@ -655,5 +656,7 @@ def verify_lifecycle_research(
             or projection.model_identity_hashes != tuple(c.estimator_hash for c in value.children)
         ):
             raise AuthoringError("alpha_research.lifecycle_model_set_binding_invalid")
-        verify_model_set(store, value)
+        if identity not in proved:
+            verify_model_set(store, value)
+            proved.add(identity)
     return str(lifecycle_program_scheme(program, receipt))

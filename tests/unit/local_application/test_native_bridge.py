@@ -117,3 +117,36 @@ def test_the_first_use_setup_refusal_names_the_installation_kind(
     monkeypatch.setattr(native_bridge.cli_invocation, "environment", lambda: settings)
     words = native_bridge.setup_missing_words()
     assert words.startswith(opening) and "lacks setup" in words
+
+
+@pytest.mark.proves("local_application.a_usage_reading_is_named_by_its_bundles_key")
+@pytest.mark.parametrize(
+    ("spoke", "named"),
+    [
+        (["alphalattice_risk"], "alphalattice_risk"),
+        (["alphalattice_risk", "alphalattice_cro"], None),
+        ([], None),
+    ],
+    ids=("one-seat", "two-seats", "no-seat"),
+)
+@pytest.mark.parametrize(
+    "seen", [{"spawned": "PLAIN_AGENT"}, {"observed_role": "alphalattice_factor"}], ids=str
+)
+def test_a_usage_reading_takes_the_role_its_bundles_key_proved(spoke, named, seen):
+    """An agent started plain is recorded as the role it answered for, and one whose type names
+    another role still as the role its key proved; a reading of no one seat names none."""
+    usage = {"agent_session": "lead", "agent_id": "child", "model": "small", **seen}
+    accepted = [
+        {
+            "agent_session": "lead",
+            "agent_id": "child",
+            "role": role,
+            "authorship_basis": "HOST_ACCEPTED",
+        }
+        for role in spoke
+    ]
+    lead = {"agent_session": "lead", "agent_id": "lead", "model": "large"}
+    said = {**lead, "role": "PM", "authorship_basis": "HOST_ACCEPTED", "model": None}
+    rows = native_bridge.joined_members([usage, *accepted, lead, said])
+    assert rows[0] == ({**usage, "role": named} if named else usage)
+    assert rows[-2] == lead

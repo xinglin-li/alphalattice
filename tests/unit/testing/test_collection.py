@@ -1,9 +1,12 @@
+import traceback
 from contextlib import nullcontext
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
 from devtools.testing import collection
+from tests import pytest_environment as environment
 
 TEST_SOURCE = "src/devtools/testing/collection.py"
 
@@ -190,3 +193,35 @@ def test_a_wider_fixtures_fill_has_the_hang_guard_to_itself_and_its_case_has_it_
         assert fill("module") == [] and events == []  # a unit case's fixtures fill nothing
     finally:
         collection.ARMED.clear()
+
+
+@pytest.mark.proves("testing.a_failed_shared_build_is_its_readers_red")
+@pytest.mark.parametrize(
+    ("asked", "param", "red"),
+    [
+        pytest.param("book", None, True, id="its-reader"),
+        pytest.param("seed", "deep", True, id="its-variants-reader"),
+        pytest.param("seed", "plain", False, id="another-variants-reader"),
+        pytest.param("tmp_path", None, False, id="another-test"),
+    ],
+)
+def test_a_failed_shared_build_reaches_only_the_tests_that_read_it(
+    monkeypatch: pytest.MonkeyPatch, asked: str, param: str | None, red: bool
+) -> None:
+    """The error that ended the nightly of 2026-12-24 with no test run is held for the tests that
+    ask for the input, with its trace; the setup of every other fixture goes on."""
+    trace = "in sealed_book: blobs/.artifact.14524.staging"
+    monkeypatch.setattr(traceback, "format_exc", lambda: trace)  # the real one reads source files
+    session: Any = SimpleNamespace(stash=pytest.Stash())
+    with environment.built_for(session, "book", "seed[deep]"):
+        raise FileNotFoundError
+    setup = environment.pytest_fixture_setup(
+        SimpleNamespace(argname=asked, scope="session"),
+        SimpleNamespace(session=session, param=param),
+    )
+    if red:
+        with pytest.raises(pytest.fail.Exception, match=f"was not built:\n{trace}"):
+            next(setup)
+    else:
+        next(setup)
+        setup.close()

@@ -20,17 +20,17 @@ Borrowed sources identify provenance, not wholesale adoption or a claim of
 standards conformance. Dimensions and timing thresholds in adaptations are
 Workbench choices unless explicitly attributed to a standard.
 
-The Workbench is a desktop research workstation. Its visual system uses warm paper
+The Workbench is a desktop research workstation. Its visual system uses cool light
 grounds, readable typography, semantic colour and one material for floating
 surfaces. Owners supply research facts and state; the interface does not infer them.
 
 ## MA. Material and ground
 
-**MA1. Warm grounds and appearances.**
+**MA1. Cool grounds and appearances.**
 
 *Source:* ours\
 *Adapted:* Host-following appearances use role.ground; the window and the page's panel each carry one slow wash (`ground-window`, `ground-sheet`); group heads rise above the ground, recessed wells below it.\
-*Why:* The approved Workbench picture of 2026-12-21 lights the page as one sheet of paper on a table.
+*Why:* The approved look of 2026-12-24 sets one white sheet on a pale cool ground, near black in dark, with one hue of grey through both.
 
 Each page has one ground. Its wash is the ground's own colour, a little lighter where the light
 falls; Opaque controls and increased contrast take the plain colour. No other surface of a page
@@ -99,12 +99,12 @@ Roles select the shared radius; pages never adjust it.
 **TY1. One text ladder.**
 
 *Source:* borrowed: Apple HIG\
-*Adapted:* scale.type pairs size and leading by role, in Inter for Latin and digits and Noto Sans SC, else the system's face, for Chinese; Chinese increases leading and removes tracking.
+*Adapted:* scale.type pairs size and leading by role, in Inter for Latin and digits and Noto Sans SC for Chinese, both shipped (a character outside the common 3,755 takes the system's face); Chinese increases leading and removes tracking.
 
-Every text run uses one shared style: a section's label is 16 px and a row's name 15, one step
-smaller in a narrow window. Nothing is uppercase. Two pages' answers alone stand above the ladder:
-Today's two, a share now at 62 px, 46 or 30 as the sheet narrows, the share before at .62 of it,
-and what the book has come to on Performance, at 60 px; each percent sign at half its figure.
+Every text run uses one shared style of five sizes: 12, 13, 15, 24 and 38 px. A row's name and a
+section's label are 15, the page's name 24 (15 in a narrow window). Nothing is uppercase. A page's
+answer alone is 38, or 24 where the sheet is narrow; on Today the share before is .62 of it and
+each percent sign half its figure.
 
 *Held by:* `scale.type`, `component.today`, `component.holdings`, `pages_walk` R5,
 `ink_census`.
@@ -112,7 +112,7 @@ and what the book has come to on Performance, at 60 px; each percent sign at hal
 **TY2. Weight by role.**
 
 *Source:* classic: typographic hierarchy\
-*Adapted:* --weight-* assigns 400 body, 500 labels, 600 report subheads and alert titles, 620 the page's name, 555 a section's label, 435 a row's name (410 on a dark sheet, where light ink draws heavier), 420 an identifier or a time and 410 the path; Windows Chinese titles use Bold because YaHei has no Medium.
+*Adapted:* --weight-* assigns three weights, in Chinese and Latin alike: 400 for text, a row's name and a large figure, 500 for a label and the share now, 600 for a title.
 
 Apply semantic weights consistently. Bold is not an extra emphasis style.
 
@@ -219,7 +219,7 @@ Paint beneath the textarea, retaining it as the editor.
 **CO6. A colour is a meaning.**
 
 *Source:* ours\
-*Adapted:* role.meaning/TONE: failure red, attention amber, decision purple, done green, active the deep ink, stopped grey dot, rest uncoloured.\
+*Adapted:* role.meaning/TONE: failure red, attention amber, decision purple, done green, active the deep ink, stopped grey dot, rest uncoloured. The accent is our own line and the chosen thing. Money made is green and lost red; a change of weight is neither, so more is ink and less a hatched grey.\
 *Why:* A valid stop needing attention differs from failed execution.
 
 Callers name meanings, not colours. Red is failed work, read, render or check; blocked/refused

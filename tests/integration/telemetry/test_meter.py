@@ -112,14 +112,36 @@ _WAIT = (
     "while not os.path.exists(sys.argv[1]):\n"
     "    time.sleep(0.05)\n"
 )
-_HOST = (
-    "import json\n"
-    "import psutil\n"
-    "from alphalattice.capabilities.domain_contracts import spawn\n"
-    "from alphalattice.kernel.telemetry import tree_reading\n"
-    "with spawn.current_tree('host'):\n"
-    "    print(json.dumps(tree_reading(psutil)['kinds']))\n"
-)
+_HOST = """
+import json, os, subprocess, sys
+import psutil
+from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.kernel.telemetry import meter, tree_reading
+stay = "import os, sys; print(os.getpid(), flush=True); sys.stdin.read()"
+leave = "import subprocess, sys; subprocess.Popen([sys.executable, '-c', sys.argv[1]], "
+leave += "stdin=sys.stdin, stdout=sys.stdout, creationflags=subprocess.CREATE_NO_WINDOW)"
+with spawn.current_tree('host'):
+    own, member, older = spawn.host_tree_memory().parents, None, None
+    if own is not None:  # a member of the Windows Job whose parent has ended
+        parent = subprocess.Popen(
+            [sys.executable, '-c', leave, stay],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+        member = int(parent.stdout.readline())
+        parent.wait(30)
+    read = tree_reading(psutil, own and own())
+    if own is not None:  # one whose parent's pid names a later process; each start read once
+        listed = {os.getpid(): 0, member: 0, os.getppid(): member}
+        starts, read_start = [], meter.process_start
+        meter.process_start = lambda pid: starts.append(pid) or read_start(pid)
+        counted = {x['pid'] for x in tree_reading(psutil, listed)['unlabelled']}
+        older = counted == {member, os.getppid()} and sorted(starts) == sorted(listed)
+        parent.stdin.close()  # the member's input ends, and it with it
+others = [x['pid'] for x in read['unlabelled']]
+print(json.dumps([read['kinds'], read['unread'], others, member, older]))
+"""
 
 
 def _read(kind: str) -> dict:
@@ -141,8 +163,13 @@ def test_each_registered_kind_is_read_under_its_kind(
     environment = {**os.environ, "ALPHALATTICE_PROCESS_MEMORY_MODE": "observe"}
     launch = _LAUNCH.get(kind or "", "run")
     if launch == "current_tree":  # the Host labels itself as it takes its tree
-        out = spawn.run([sys.executable, "-c", _HOST], env=environment, capture_output=True)
-        assert json.loads(out.stdout.decode().splitlines()[-1])["host"] > 0, out.stderr
+        out = spawn.run(
+            [sys.executable, "-c", _HOST], env=environment, capture_output=True, timeout=60
+        )
+        kinds, unread, others, member, older = json.loads(out.stdout.decode().splitlines()[-1])
+        assert kinds["host"] > 0 and unread == [], out.stderr
+        if sys.platform == "win32":  # only the Job lists its members
+            assert member in others and older, out.stderr
         return
     if launch == "piped":
         reader = child_process.start_piped([sys.executable, "-c", "import sys; sys.stdin.read()"])

@@ -10,16 +10,11 @@ from typing import Any, cast
 import pyarrow as pa
 import pyarrow.compute as pc
 
-from alphalattice.capabilities.domain_contracts.bounded_memo import (
-    BoundedMemo,
-    open_stage_digests,
-    open_task_digests,
-)
+from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
 from alphalattice.capabilities.domain_contracts.spans import spanned
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.verified_facts import full_proof
 from alphalattice.foundation.data_layer.panel_storage import (
-    PanelCatalogChunk,
     PanelPart,
     PanelPartRead,
     PanelValueProof,
@@ -33,10 +28,10 @@ from alphalattice.foundation.feature_engine.panels.identity import (
     panel_schema_hash,
 )
 
-_VALUES_VERIFIED: BoundedMemo[tuple[PanelValueProof, str, tuple[str, ...] | None], bool] = (
-    BoundedMemo()
-)
-"""Panel value proofs for settled file versions and their expected row identities."""
+_VALUES_VERIFIED: BoundedMemo[tuple[PanelValueProof, PanelRowClaim, str], bool] = BoundedMemo()
+"""Each body this process proved to hold a claim's rows and chunk hash, by its catalog seal or
+settled file version: True once the rows were read back, False by the writer that hashed them
+(`hold_written_panel_rows`), which every read but a full proof takes."""
 
 
 def configure_panel_proof_memo(*, capacity: int | None = None) -> None:
@@ -58,25 +53,10 @@ class PanelRowClaim:
 
 
 def hold_written_panel_rows(chunk: PublishedPanelChunk, claim: PanelRowClaim) -> None:
-    """Carry the composition writer's proof to readers in the same publication stage, and in
-    the later stages of its Task (`open_task_digests`), keyed by the exact body it wrote."""
-    if chunk.writer_body_proof is None:
-        return
-    for holder in (open_stage_digests(), open_task_digests()):
-        if holder is not None:
-            holder["panel-written-rows", chunk.writer_body_proof, chunk.storage] = (
-                claim,
-                chunk.content_hash,
-            )
-
-
-def _written_rows_claim(proof: object, binding: object) -> tuple[object, str] | None:
-    """The writer's claim on this exact body, held by this stage or by an earlier stage of its
-    Task (`hold_written_panel_rows`); None when no writer in this Task proved it."""
-    for holder in (open_stage_digests(), open_task_digests()):
-        if holder is not None and (held := holder.get(("panel-written-rows", proof, binding))):
-            return held
-    return None
+    """Keep the composition writer's proof for this process's readers, keyed by the exact body
+    it wrote."""
+    if chunk.writer_body_proof is not None:
+        _VALUES_VERIFIED[chunk.writer_body_proof, claim, chunk.content_hash] = False
 
 
 def _validate_manifest_chunk(part: PanelPart, manifest: dict[str, object], item: dict) -> None:
@@ -556,23 +536,18 @@ class FeaturePanelReader:
     ) -> None:
         if panel_schema_hash(body.schema) != expected_schema_hash:
             raise ValueError("feature panel chunk schema hash mismatch")
+        claim = PanelRowClaim(
+            expected_schema_hash,
+            panel_binding_hash,
+            year,
+            part,
+            expected_row_count,
+            row_hash_factor_ids,
+        )
         with body.value_reader() as (proof, read):
-            if (
-                isinstance(body, PanelCatalogChunk)
-                and not full_proof()
-                and _written_rows_claim(proof, body.binding)
-                == (
-                    PanelRowClaim(
-                        expected_schema_hash,
-                        panel_binding_hash,
-                        year,
-                        part,
-                        expected_row_count,
-                        row_hash_factor_ids,
-                    ),
-                    expected_chunk_hash,
-                )
-            ):
+            key = (proof, claim, expected_chunk_hash) if proof is not None else None
+            held = _VALUES_VERIFIED.get(key) if key is not None else None
+            if held is not None and not full_proof():
                 return
             identity = read(["row_hash"])
             if identity.num_rows != expected_row_count:
@@ -586,8 +561,7 @@ class FeaturePanelReader:
             )
             if actual != expected_chunk_hash:
                 raise ValueError("feature panel chunk logical content hash mismatch")
-            key = (proof, expected_chunk_hash, row_hash_factor_ids) if proof is not None else None
-            if key is not None and key in _VALUES_VERIFIED:
+            if held:
                 return
             if not panel_rows_match_their_hashes(
                 read(None), row_hash_factor_ids=row_hash_factor_ids

@@ -2,7 +2,6 @@ name = "alphalattice_committee_cro"
 description = "Serve the CRO seat on an AlphaLattice committee using its dated bundle and keyed floor commands."
 model = "gpt-6-luna"
 model_reasoning_effort = "high"
-sandbox_mode = "workspace-write"
 approval_policy = "never"
 developer_instructions = """
 # Role

@@ -919,13 +919,15 @@ def pytest_collection_finish(session: pytest.Session) -> None:
                 base = base.parent
             with environment.project_scope(base, base):
                 if fresh_panel:
-                    builder.session_fresh_seed(factory, builder.DEVELOPMENT_SYMBOLS)
+                    with environment.built_for(session, "fresh_workspace"):
+                        builder.session_fresh_seed(factory, builder.DEVELOPMENT_SYMBOLS)
                 if factor_development:
                     from tests._support.researcher_methodology_surface_fixtures import (
                         session_factor_input_seed,
                     )
 
-                    session_factor_input_seed(factory, "development")
+                    with environment.built_for(session, "input_seed[development]"):
+                        session_factor_input_seed(factory, "development")
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:

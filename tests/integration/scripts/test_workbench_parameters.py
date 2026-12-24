@@ -155,6 +155,36 @@ def test_a_literal_whose_rule_moved_to_another_breakpoint_is_not_new(planted):
     assert gate.problems() == []
 
 
+@pytest.mark.proves("local_application.words_are_drawn_on_one_scale")
+def test_words_are_drawn_in_three_weights_and_five_sizes():
+    """A page's look is one scale: a role that would need another takes the nearest."""
+    source = json.loads(gate.PARAMETERS.read_text(encoding="utf-8"))
+    tokens = {n: t for g in source["groups"].values() for n, t in g["tokens"].items()}
+    sheets = "\n".join(p.read_text(encoding="utf-8") for p in (gate.SRC / "css").glob("*.css"))
+    scales = {
+        "font-size": {"12px", "13px", "15px", "24px", "38px"},
+        "font-weight": {"400", "500", "600"},
+    }
+    drawn = [
+        (selector.strip(), kind, name)
+        for selector, body in re.findall(r"([^{}]+)\{([^{}]*)\}", sheets)
+        for kind in scales
+        for value in re.findall(rf"(?<![\w-]){kind}:([^;]*)", body)
+        for name in re.findall(r"var\(--([\w-]+)\)", value)
+    ]
+    off = {
+        (selector, name)
+        for selector, kind, name in drawn
+        for mode, value in tokens[name].items()
+        if mode != "about" and value not in scales[kind] and not value.startswith("var(")
+    }
+    assert {name for _, name in off} == {"today-was-scale", "today-percent"}
+    assert all(".today-figures > " in selector for selector, _ in off), "Today's own figure alone"
+    for face, first in {"font-ui": '"Inter"', "font-mono": '"Geist Mono"'}.items():
+        shipped = f'{first},"Noto Sans SC",'
+        assert tokens[face]["base"].startswith(shipped), "a machine's face stands after the shipped"
+
+
 def test_red_is_failure_alone():
     """Red indicates failure and no other standing."""
 

@@ -276,6 +276,34 @@ def network_access(
         raise TypeError("network_access reads a workspace control on the caller's clock: pass now")
     else:
         control, set_by, persons = _control(workspace, now)
+    return _effective(control, set_by, persons, environment)
+
+
+def standing_access(
+    workspace: Path,
+    *,
+    enabled: bool | None,
+    now: datetime,
+    environment: Mapping[str, str] | None = None,
+) -> NetworkAccess | None:
+    """What decides network access where the person's own setting already is ``enabled``.
+
+    One read of the control serves the comparison and the answer. The setting is compared past an
+    offline hold, which the answer still names. None where the setting differs or is not theirs.
+    """
+    control, set_by, persons = _control(workspace, now)
+    if not persons or control is not enabled:
+        return None
+    return _effective(control, set_by, persons, environment)
+
+
+def _effective(
+    control: bool | None,
+    set_by: dict[str, str] | None,
+    persons: bool,
+    environment: Mapping[str, str] | None,
+) -> NetworkAccess:
+    """The access one reading of the control gives under the offline holds."""
     goal = (set_by or {}).get("delegation")
     held = (set_by, persons, bool(control and goal and not a_trials(goal)))
     if running_held_offline():
@@ -335,4 +363,5 @@ __all__ = [
     "network_access",
     "persons_stop",
     "set_network_access",
+    "standing_access",
 ]

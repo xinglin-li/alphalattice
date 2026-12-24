@@ -101,7 +101,11 @@ APP_FILES = [
     "js/app/actions.js",
     "js/app/boot.js",
 ]
-FONT_FILES = ["fonts/inter-latin.woff2", "fonts/geist-mono-latin.woff2"]
+ZH_FONT = "fonts/noto-sans-sc.woff2"
+FIRST_FONTS = ["fonts/inter-latin.woff2", "fonts/geist-mono-latin.woff2"]
+"""The fonts every page draws with, fetched before the style sheet asks; the prelude fetches the
+Chinese one for a Chinese reader."""
+FONT_FILES = [*FIRST_FONTS, ZH_FONT]
 MANIFEST = "workbench-manifest.json"
 
 
@@ -289,7 +293,11 @@ def render_outputs(
 
     for name, data in list(outputs.items()):
         manifest[name] = hashed(name, data)
-    prelude = read("js/app/prelude.js").replace("{{zh_src}}", manifest["workbench.zh.js"])
+    prelude = (
+        read("js/app/prelude.js")
+        .replace("{{zh_src}}", manifest["workbench.zh.js"])
+        .replace("{{zh_font}}", manifest[ZH_FONT])
+    )
     outputs["workbench-prelude.js"] = prelude.encode("utf-8")
     manifest["workbench-prelude.js"] = hashed(
         "workbench-prelude.js", outputs["workbench-prelude.js"]
@@ -299,7 +307,7 @@ def render_outputs(
         [f'<script src="{manifest["workbench-prelude.js"]}"></script>']
         + [
             f'<link rel="preload" href="{manifest[rel]}" as="font" type="font/woff2" crossorigin>'
-            for rel in FONT_FILES
+            for rel in FIRST_FONTS
         ]
         + [f'<link rel="stylesheet" href="{manifest["workbench.css"]}">']
     )
@@ -360,6 +368,7 @@ def check():
         + "\n})();"
     )
     prelude = read("js/app/prelude.js").replace("{{zh_src}}", "/workbench.zh.js")
+    prelude = prelude.replace("{{zh_font}}", f"/{ZH_FONT}")
     zh = dictionary(read("js/data/zh.js"))
     with TemporaryDirectory(prefix="ui-syntax-") as directory:
         for label, code in [("engines", engines), ("app", app), ("prelude", prelude), ("zh", zh)]:

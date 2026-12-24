@@ -50,6 +50,7 @@ from alphalattice.foundation.data_layer import (
     history,
     history_runtime,
     history_startup,
+    inputs,
     kept_files,
     recall,
 )
@@ -936,6 +937,7 @@ def _check_carried_legacy_panel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     from alphalattice.foundation.data_layer.panel_storage import (
         PanelArtifactResolver,
         bind_panel_input,
+        open_legacy_input_part,
         open_panel_manifest_part,
     )
 
@@ -988,8 +990,19 @@ def _check_carried_legacy_panel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
 
     assert history.carry_research_inputs(consumer, copy, root=source) == 1
     monkeypatch.setenv(history.DATA_ROOT_ENV, str(target))
+    keep, staged = inputs.keep_binding, []
+
+    def keep_then_read(root, log, *args, **kwargs):
+        keep(root, log, *args, **kwargs)
+        staged.append(open_legacy_input_part(root, log.read, binding, holder, proofs[0]))
+        assert staged[0].rows().equals(expected, check_metadata=True)
+
+    monkeypatch.setattr(inputs, "keep_binding", keep_then_read)
     try:
         history.move_carried(copy, "copy")
+        assert staged[0].path.name.endswith(inputs.STAGED) and not staged[0].path.exists()
+        assert staged[0].rows().equals(expected, check_metadata=True)  # where its commit put it
+        assert staged[0].raw_digest == proofs[0][2]
         assert not history.held().read("SELECT 1 FROM workspace WHERE workspace_id = ?", (holder,))
         view = history.research_input_root(binding, copy) / blake3_filename(binding) / "source"
         worker = PanelArtifactResolver(view / "artifacts")

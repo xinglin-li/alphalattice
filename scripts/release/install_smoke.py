@@ -66,6 +66,16 @@ FIRST_USE_NODE = (
     "test_a_first_use_decides_its_own_preparations_data_issue_and_its_preparation_goes_on"
 )
 
+MODEL_NODE = (
+    "tests/integration/product_host/test_local_web_factor_experiments.py::"
+    "test_a_foreground_launch_trains_and_publishes_a_lightgbm_study"
+)
+WITHOUT_OPENMP = """(version 1)(allow default)(deny file-read* (subpath "/opt/homebrew/opt/libomp")
+(subpath "/opt/homebrew/Cellar/libomp") (subpath "/usr/local/opt/libomp")
+(subpath "/usr/local/Cellar/libomp") (subpath "/opt/local"))"""
+"""A Mac with no OpenMP runtime installed, for one process and what it starts: the folders one is
+installed in cannot be read. The machine's own installation is left as it is."""
+
 
 def write_sidecars(wheel: Path, output: Path, *, lock_root: Path | None = None) -> None:
     """Extract release files and record their hashes with the wheel's hash."""
@@ -751,6 +761,40 @@ raise SystemExit(pytest.main(sys.argv[2:]))
             raise SystemExit(1)
 
 
+def train_model(wheel: Path) -> dict[str, object]:
+    """Train LightGBM in the Host the documented command starts in the foreground: on a Mac, with
+    every installed OpenMP runtime hidden from that command alone."""
+    command, _ = documented_launcher(wheel=wheel)
+    with owned_root() as tmp:
+        folder = Path(tmp)
+        write_sidecars(wheel, folder)
+        files = [wheel.as_uri(), *((folder / f"alphalattice-{n}").as_uri() for n in SIDECARS)]
+        launch = wheel_launcher(command, wheel, *files)[:-4]
+        hidden = sys.platform == "darwin"
+        if hidden:
+            launch = ["/usr/bin/sandbox-exec", "-p", WITHOUT_OPENMP, *launch]
+            bare = run([*launch[:-1], "python", "-c", "import lightgbm"], folder, check=False)
+            if not bare.returncode or "libomp.dylib" not in bare.stderr:
+                raise ValueError("install_smoke.openmp_not_hidden: LightGBM loaded a runtime")
+        given = {
+            "ALPHALATTICE_TEST_LAUNCH": json.dumps(launch),
+            "ALPHALATTICE_TEST_LANE": "nightly",
+        }
+        trained = spawn.run(
+            [sys.executable, "-m", "pytest", "-q", MODEL_NODE, "--basetemp", str(folder / "t")],
+            cwd=ROOT,
+            env=os.environ | given,
+            check=True,
+            text=True,
+            capture_output=True,
+            stdin=subprocess.DEVNULL,
+            timeout=1500,
+        )
+        if not re.search(r"^1 passed\b", trained.stdout, re.MULTILINE):
+            raise ValueError(f"install_smoke.model_not_trained: {trained.stdout[-300:]}")
+    return {"wheel": wheel.name, "trained": "dynamic_panel_lightgbm", "openmp_hidden": hidden}
+
+
 def plugin(folder: Path, claude: str, wheel: Path) -> dict[str, object]:
     """Install the marketplace in an isolated Claude home and open its release server."""
     archive = folder / "marketplace.zip"
@@ -1147,6 +1191,9 @@ def main() -> None:
     modes.add_argument(
         "--prepare-first-use", action="store_true", help="Cache the trial's locked dependencies."
     )
+    modes.add_argument(
+        "--train-model", action="store_true", help="Train LightGBM from the documented launch."
+    )
     parser.add_argument("--claude")
     args = parser.parse_args()
     try:
@@ -1164,6 +1211,8 @@ def main() -> None:
             return
         if args.index_rehearsal:
             result = index_rehearsal(args.wheel.resolve(), args.out.resolve())
+        elif args.train_model:
+            result = train_model(args.wheel.resolve())
         elif not args.claude:
             parser.error("--claude is required for the install check")
         else:

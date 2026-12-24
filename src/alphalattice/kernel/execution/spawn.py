@@ -31,7 +31,7 @@ from functools import partial
 from multiprocessing.context import BaseContext
 from pathlib import Path
 from sys import _getframe
-from typing import TYPE_CHECKING, Any, Protocol, Self
+from typing import TYPE_CHECKING, Any, Literal, Protocol, Self
 
 from alphalattice.kernel.files import replace_with_retry
 from alphalattice.kernel.resources import (
@@ -50,7 +50,6 @@ from .linux_scope import LinuxScope, enable_child_subreaper, is_host_observer
 from .linux_scope import attach as attach_linux_scope
 from .linux_scope import available as linux_scope_available
 from .linux_scope import own_group as linux_scope_group
-from .linux_scope import own_memory_bytes as linux_memory_bytes
 from .linux_scope import release_limit as release_linux_limit
 from .linux_scope import start as start_linux_scope
 from .linux_scope import worker_scope as linux_worker_scope
@@ -92,6 +91,55 @@ class TreeRun[T](subprocess.CompletedProcess[T]):
         self.capped = memory is not None and memory.capped
 
 
+type TreeReading = tuple[int, int] | str | None
+"""What a tree holds and its budget, in bytes; None with no budget; else why it was not read."""
+
+
+def held_within(budget: int | None, read: Callable[[], int | str | None] | None) -> TreeReading:
+    """One reading of a tree against its budget: `read` answers the bytes it holds, why they
+    are incomplete, or None when it could not be read."""
+    if budget is None:
+        return None
+    try:
+        held = None if read is None else read()
+    except (OSError, RuntimeError, ValueError):
+        held = None
+    if held is None:
+        return f"the Host's tree could not be read against its {budget} bytes"
+    return held if isinstance(held, str) else (held, budget)
+
+
+ReservationOutcome = Literal["admitted", "refused", "unprovable"]
+"""How the serving tree's one ledger answered a reservation (`TreeMemory.reserve`)."""
+
+
+class TreeReservation:
+    """One charge against the serving tree's budget: admitted, holding its bytes in the tree's one
+    ledger until it is released; refused or unprovable, holding nothing, with why (`why`; None
+    when the tree has no budget)."""
+
+    def __init__(
+        self,
+        memory: TreeMemory | None,
+        outcome: ReservationOutcome,
+        why: str | None = None,
+    ) -> None:
+        """Bind the ledger that holds an admitted charge, and how it was answered."""
+        self._memory = memory
+        self.outcome: ReservationOutcome = outcome
+        self.why = why
+
+    def release(self) -> None:
+        """Return an admitted charge once, then tell the ledger's watchers, outside its lock."""
+        memory, self._memory = self._memory, None
+        if memory is None:
+            return
+        with memory._reserve_lock:
+            memory._reservations.pop(self, None)
+        for notify in tuple(memory._watchers):
+            notify()
+
+
 class TreeMemory:
     """Track one owned tree's aggregate peak and apply its declared policy."""
 
@@ -104,8 +152,14 @@ class TreeMemory:
         self.breached = False
         self.unproved: str | None = None
         self._reserve_lock = threading.Lock()
-        self._reserved_bytes = 0
-        self.read_bytes: Callable[[], int | None] | None = None
+        self._reservations: dict[TreeReservation, int] = {}
+        """The one ledger: each unreleased reservation, a buffer or a study, and its bytes."""
+        self._base = 0
+        """What the tree held when the ledger last took its first reservation."""
+        self._watchers: set[Callable[[], None]] = set()
+        self.read_bytes: Callable[[], int | str | None] | None = None
+        """The Host's one reading of what its tree holds, its private bytes, as its owner binds
+        it (`memory_reading`), or why it is incomplete; None while it cannot be read."""
         self.source: str | None = None
         """Which reading its peak is, set by the owner that observes it: the Windows Job's
         lifetime peak (``windows_job_peak``); else a sample, so a short rise between two reads
@@ -119,6 +173,9 @@ class TreeMemory:
         self.ended: tuple[Path, dict[str, str]] | None = None
         """Where an enforced breach is recorded, with the owner's fields, before the tree ends:
         a tree that holds its own process (the Host's) can answer nothing once ended."""
+        self.parents: Callable[[], dict[int, int]] | None = None
+        """The tree's processes and their parents, where its owner can list them (the Windows
+        Job's), so its reading takes no snapshot of the whole system (`tree_reading`)."""
         self.members: Callable[[], list[dict[str, object]]] | None = None
         """The tree's members as its owner reads them: each one's commit and resident bytes,
         largest commit first. A breach records them, so an ended tree names its holders: the
@@ -132,14 +189,16 @@ class TreeMemory:
 
     def __getstate__(self) -> dict[str, object]:
         """The copy a spawned observer receives (the Linux Host's): its budget and policy, never
-        the serving process's admission lock, live reader or reservations, which stay here."""
+        the serving process's admission lock, reservations or their watchers, which stay here."""
         state = dict(self.__dict__)
         del state["_reserve_lock"]
         return state | {
             "read_bytes": None,
+            "parents": None,
             "members": None,
             "end_members": None,
-            "_reserved_bytes": 0,
+            "_reservations": {},
+            "_watchers": set(),
         }
 
     def __setstate__(self, state: dict[str, object]) -> None:
@@ -153,26 +212,33 @@ class TreeMemory:
         return self.mode == "enforce" and self.budget_bytes is not None
 
     def reserve(
-        self, additional_bytes: int, *, on_close: Callable[[], None]
-    ) -> TaskResource | None:
-        """Admit a disposable Task buffer against its serving tree's budget."""
-        if not active_task_resources() or self.read_bytes is None or self.budget_bytes is None:
-            return None
+        self, amount: int | Callable[[TreeReading], int], *, force: bool = False
+    ) -> TreeReservation:
+        """Charge bytes to the one ledger while the tree stays within its budget, or, by `force`,
+        past it. What is reserved may not be used yet, so the tree may still reach what it held
+        at the first unreleased reservation plus every one, or what it holds now if that is more,
+        and these bytes beside: a reservation already used is in the reading, and counts once.
+        Growth nobody reserved shows only once it passes what the reservations still promise.
+        One reading decides, and a callable `amount` is taken from it under the ledger's lock.
+        Unprovable, charging nothing, with no budget or no whole reading."""
         with self._reserve_lock:
-            try:
-                held = self.read_bytes()
-            except (OSError, RuntimeError, ValueError):
-                return None
-            if held is None or held + self._reserved_bytes + additional_bytes > self.budget_bytes:
-                return None
-            self._reserved_bytes += additional_bytes
+            reading = held_within(self.budget_bytes, self.read_bytes)
+            additional = amount(reading) if callable(amount) else amount
+            if not isinstance(reading, tuple):
+                return TreeReservation(None, "unprovable", reading)
+            held, budget = reading
+            base = self._base if self._reservations else held
+            reach = max(held, base + sum(self._reservations.values())) + additional
+            if reach > budget and not force:
+                why = f"the Host's tree may reach {reach} of its {budget} bytes"
+                return TreeReservation(None, "refused", why)
+            reservation, self._base = TreeReservation(self, "admitted"), base
+            self._reservations[reservation] = additional
+        return reservation
 
-        def returned() -> None:
-            on_close()
-            with self._reserve_lock:
-                self._reserved_bytes -= additional_bytes
-
-        return register_task_resource("host-tree-memory", returned, settle_on_success=returned)
+    def watch(self, notify: Callable[[], None]) -> None:
+        """Call `notify` after each release, outside the ledger's lock."""
+        self._watchers.add(notify)
 
     def unprove(self, reason: str) -> None:
         """Observe a budget whose native enforcement could not be proved, naming why."""
@@ -1364,13 +1430,29 @@ def held_memory() -> dict[str, object] | None:
     return {"mode": _HELD[-1].mode, "unproved": _HELD[-1].unproved} if _HELD else None
 
 
+def host_tree_memory() -> TreeMemory | None:
+    """The serving Host's tree, whose one ledger its Tasks and their buffers reserve against."""
+    return _HELD[-1] if _HELD and _HELD[-1].kind == "host" else None
+
+
 def reserve_host_tree_memory(
     additional_bytes: int, *, on_close: Callable[[], None]
-) -> TaskResource | None:
-    """Admit an optional buffer through the serving Host's own tree."""
-    if _HELD and _HELD[-1].kind == "host":
-        return _HELD[-1].reserve(additional_bytes, on_close=on_close)
-    return None
+) -> tuple[ReservationOutcome, TaskResource | None]:
+    """Admit an optional Task buffer through the serving Host's one ledger: admitted with the
+    Task resource that returns it, else refused, or unprovable outside a Task or a Host tree."""
+    memory = host_tree_memory()
+    if memory is None or not active_task_resources():
+        return "unprovable", None
+    reservation = memory.reserve(additional_bytes)
+    if reservation.outcome != "admitted":
+        return reservation.outcome, None
+
+    def returned() -> None:
+        on_close()
+        reservation.release()
+
+    resource = register_task_resource("host-tree-memory", returned, settle_on_success=returned)
+    return "admitted", resource
 
 
 def _cgroup_admits() -> bool:
@@ -1393,8 +1475,8 @@ def current_tree(processes: ProcessObservations, memory: TreeMemory) -> Iterator
             except BaseException:
                 job.close()
                 raise
+            memory.parents = job.parents
             try:
-                memory.read_bytes = job._job_memory
                 yield
             finally:
                 job.finish_memory()
@@ -1408,6 +1490,7 @@ def current_tree(processes: ProcessObservations, memory: TreeMemory) -> Iterator
                 yield
     finally:
         memory.read_bytes = None
+        memory.parents = None
         memory.members = None
         memory.end_members = None
         _HELD.remove(memory)
@@ -1439,7 +1522,6 @@ def _observed_host(processes: ProcessObservations, memory: TreeMemory) -> Iterat
         _LOG.warning("spawn.host_observer_unavailable: kind=%s phase=start", memory.kind)
         yield
         return
-    memory.read_bytes = watch._sample
     memory.end_members = watch.end_members
     try:
         yield
@@ -1507,7 +1589,6 @@ def _supervised_linux_host(processes: ProcessObservations, memory: TreeMemory) -
                 if owner.poll(_OBSERVER_READY_SECONDS):
                     answer = owner.recv_bytes()
             if answer == b"ready":
-                memory.read_bytes = linux_memory_bytes
                 memory.end_members = partial(
                     _end_children, processes, os.getpid(), own=observer.pid
                 )
@@ -2189,13 +2270,6 @@ class _ExtendedLimits(ctypes.Structure):
     ]
 
 
-class _JobMemoryUsage(ctypes.Structure):
-    _fields_ = [
-        ("JobMemory", ctypes.c_uint64),
-        ("PeakJobMemoryUsed", ctypes.c_uint64),
-    ]
-
-
 class _Accounting(ctypes.Structure):
     _fields_ = [
         ("TotalUserTime", ctypes.c_longlong),
@@ -2404,13 +2478,28 @@ class ChildJob:
         if reserve is not None:
             self.kernel.VirtualFree(reserve, 0, 0x8000)  # MEM_RELEASE
 
-    def _job_memory(self) -> int:
-        value = _JobMemoryUsage()
-        if not self.kernel.QueryInformationJobObject(
-            self.handle, 28, ctypes.byref(value), ctypes.sizeof(value), None
-        ):  # JobObjectMemoryUsageInformation
-            raise OSError("spawn.job_memory_unavailable: read current")
-        return int(value.JobMemory)
+    def parents(self) -> dict[int, int]:
+        """Each process the Job holds, and its parent; one that cannot be opened has this process
+        as its parent, so a reading names it unread or finds it gone."""
+        for room in (64, 1024, 16384):  # refused with more processes than it has room for
+            # Two 32-bit counts, assigned and listed, then the listed pids.
+            held = (ctypes.c_size_t * (1 + room))()
+            if self.kernel.QueryInformationJobObject(
+                self.handle, 3, ctypes.byref(held), ctypes.sizeof(held), None
+            ):  # JobObjectBasicProcessIdList
+                break
+        else:
+            raise OSError("spawn.job_memory_unavailable: list its processes")
+        query = ctypes.WinDLL("ntdll").NtQueryInformationProcess
+        found: dict[int, int] = {}
+        for pid in held[1 : 1 + (held[0] >> 32)]:
+            basic = (ctypes.c_size_t * 6)()  # PROCESS_BASIC_INFORMATION; its last is the parent
+            process = self.kernel.OpenProcess(0x1000, False, pid)
+            if process:
+                read = query(wintypes.HANDLE(process), 0, basic, ctypes.sizeof(basic), None) == 0
+                self.kernel.CloseHandle(wintypes.HANDLE(process))
+            found[pid] = basic[5] if process and read else os.getpid()
+        return found
 
     def _job_peak(self) -> int:
         value = _ExtendedLimits()

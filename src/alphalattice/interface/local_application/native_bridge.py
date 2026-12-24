@@ -726,6 +726,8 @@ def _usage_content(
         subject["specialist_verified"] = str(usage["specialist_verified"]).lower()
         if usage["role"] and not usage["specialist_verified"]:
             subject["observed_role"] = usage["role"]
+        if usage["host"] == HOST_CODEX and usage["role"] in {None, "default"}:
+            subject["spawned"] = "PLAIN_AGENT"  # its bundle's key names its role (`joined_members`)
     if usage["pin_differs"]:
         subject["pin_differs"] = ",".join(usage["pin_differs"])
     if usage["last_at"] is not None:
@@ -785,7 +787,8 @@ def joined_members(
     reference). Each such message, and the rows answering it, read as that subagent's, the lead
     kept as ``declared_agent_id`` and ``declared_recipient_id``; every other row stays as filed.
     A row without ``recipient_role`` takes it as the protocol addresses it: a reply, from the
-    row it answers; an issue, from the row that answers it.
+    row it answers; an issue, from the row that answers it. A usage reading that names no role
+    takes the one its own agent spoke as under a bundle's key, never its agent's type.
 
     Args:
         rows: A goal's entries, or activity subjects with their own field names.
@@ -811,6 +814,10 @@ def joined_members(
             known[lead, ref, "reply", own] = row.get("reply_to")
             known.setdefault((lead, ref, "answered", row.get("reply_to")), row.get("role"))
             known[lead, ref, "accepted", row.get("answer_reference")] = row.get("reply_to")
+    spoken: dict[tuple[Any, ...], set[Any]] = {}
+    for row in rows:
+        if row.get("authorship_basis") == "HOST_ACCEPTED" and row.get(agent) != row.get(session):
+            spoken.setdefault((row.get(session), row.get(agent)), set()).add(row.get("role"))
     authors: dict[tuple[Any, ...], Any] = {}
     for (lead, role, thread, one), children in said.items():
         message = known.get((lead, thread, "accepted", one), one)  # an answer, by its acceptance
@@ -818,7 +825,23 @@ def joined_members(
             authors[lead, thread, message] = authors[
                 lead, thread, "by", known.get((lead, thread, "reply", message))
             ] = next(iter(children))
-    return tuple(_joined(row, authors, known, agent, session) for row in rows)
+    return tuple(
+        _joined(
+            _as_spoken(row, spoken.get((row.get(session), row.get(agent)), set())),
+            authors,
+            known,
+            agent,
+            session,
+        )
+        for row in rows
+    )
+
+
+def _as_spoken(row: Mapping[str, Any], roles: set[Any]) -> Mapping[str, Any]:
+    """A usage reading under the role its agent's bundle key proved, never the agent's type."""
+    if not row.get("model") or row.get("role") or len(roles) != 1:
+        return row
+    return {**row, "role": next(iter(roles))}
 
 
 def _joined(

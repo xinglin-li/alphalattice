@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from bisect import bisect_left
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import AbstractContextManager, closing, contextmanager
+from contextlib import AbstractContextManager, ExitStack, closing, contextmanager
 from dataclasses import dataclass, field
 from datetime import date
 from functools import partial
@@ -49,7 +49,11 @@ from alphalattice.control.workspace_runtime.verified_facts import (
     write_sealed_file,
 )
 from alphalattice.foundation.data_layer.arrays import write_parquet_file
-from alphalattice.foundation.data_layer.inputs import held_legacy_panel_body, manifest_held
+from alphalattice.foundation.data_layer.inputs import (
+    held_legacy_panel_body,
+    manifest_held,
+    use_kept_body,
+)
 from alphalattice.foundation.data_layer.panel_catalog import (
     BODY_ROWS,
     CLOSURE_KIND,
@@ -104,7 +108,9 @@ def _read_projection(body: MappedBody, stamp: Stamp | None, columns: list[str] |
 
 @dataclass(frozen=True, slots=True)
 class PanelChunkFile:
-    """A compatibility part admitted against its recorded kind and logical digest."""
+    """A compatibility part admitted against its recorded kind and logical digest. A part Data
+    keeps may be opened before its commit places it, so each read of `path` goes through
+    `use_kept_body`."""
 
     path: Path
     schema: pa.Schema
@@ -114,7 +120,8 @@ class PanelChunkFile:
     @contextmanager
     def _held_body(self) -> Iterator[tuple[MappedBody, Stamp | None]]:
         """Hold the mapping and the native stamp its admission proved."""
-        with mapped_body(self.path) as body:
+        with ExitStack() as held:
+            body = use_kept_body(self.path, lambda at: held.enter_context(mapped_body(at)))
             if self._admission is None:
                 yield body, None
                 return
@@ -222,9 +229,9 @@ class PanelChunkFile:
     def raw_digest(self) -> str:
         """The verified physical commitment, using the older file proof for a legacy body."""
         if self._admission is not None:
-            _require_panel_digest(self.path, self._admission)
+            use_kept_body(self.path, partial(_require_panel_digest, admission=self._admission))
             return self._admission.body_digest
-        return verified_file_digest(self.path)
+        return use_kept_body(self.path, verified_file_digest)
 
     @property
     def body_committed(self) -> bool:
@@ -239,7 +246,7 @@ class PanelChunkFile:
     @property
     def byte_count(self) -> int:
         """The size of the existing compatibility bytes."""
-        return self.path.stat().st_size
+        return use_kept_body(self.path, Path.stat).st_size
 
     @property
     def parquet_created_by(self) -> str:
@@ -737,8 +744,14 @@ class PanelCatalogChunk:
 
 
 @contextmanager
-def _verified_bodies(root: Path, parts: Sequence[PanelCatalogChunk]) -> Iterator[Any]:
-    """Hold one catalog transaction across every part's full seal and what reads them after."""
+def _verified_bodies(
+    root: Path,
+    parts: Sequence[PanelCatalogChunk],
+    *,
+    held_files: dict[Path, None] | None = None,
+) -> Iterator[Any]:
+    """Hold one catalog transaction across every part's full seal and what reads them after;
+    `held_files` takes the files they were checked in."""
     from duckdb import Error as DuckDBError  # lazy: only a catalog body needs this reader
 
     from alphalattice.foundation.data_layer import history_runtime  # lazy: live catalog owner
@@ -766,6 +779,8 @@ def _verified_bodies(root: Path, parts: Sequence[PanelCatalogChunk]) -> Iterator
                             admissions=admissions,
                         )
                         checked.append((artifact, files))
+                        if held_files is not None:
+                            held_files.update((path, None) for path, _stamp in files or ())
                 yield cursor
                 for artifact, files in checked:
                     require_panel_files(artifact, files)
@@ -1082,7 +1097,7 @@ def open_legacy_input_part(
             raise ValueError(f"feature_panel.chunk_unserved: input part {content}")
         resolver = ArtifactResolver(Path(rows[0][0]) / "artifacts")
         path = _legacy_panel_path(resolver, content)
-    return verify_legacy_input_file(path, proof)
+    return use_kept_body(path, partial(verify_legacy_input_file, proof=proof))
 
 
 def open_panel_part(
@@ -1218,12 +1233,44 @@ def open_panel_manifest_parts(
     return opened
 
 
+type PanelFileSizes = tuple[tuple[Path, int | None], ...]
+"""A Panel's files, each with its size, or None where the file was not yet in its place."""
+
+
+def _file_size(path: Path) -> int | None:
+    try:
+        return path.stat().st_size
+    except OSError:
+        return None
+
+
+def panel_files_stand(files: PanelFileSizes) -> bool:
+    """Whether each file is still there at its size: a stat a file, never a byte. False sends the
+    caller to the whole read, which names what is wrong."""
+    return all(size is not None and _file_size(path) == size for path, size in files)
+
+
+def verify_panel_manifest_files(
+    resolver: ArtifactResolver, snapshot_hash: str, chunks: Sequence[Mapping[str, object]]
+) -> PanelFileSizes:
+    """Verify a manifest's bodies as `verify_panel_manifest_parts` does, and name the files the
+    Panel lies in for a later `panel_files_stand`: the manifest's own and its bodies'."""
+    paths = {resolver._feature_panel_manifest_path(snapshot_hash): None}
+    parts = verify_panel_manifest_parts(resolver, chunks, held_files=paths)
+    paths |= {part.path: None for part in parts if isinstance(part, PanelChunkFile)}
+    return tuple((path, _file_size(path)) for path in paths)
+
+
 def verify_panel_manifest_parts(
-    resolver: ArtifactResolver, chunks: Sequence[Mapping[str, object]]
+    resolver: ArtifactResolver,
+    chunks: Sequence[Mapping[str, object]],
+    *,
+    held_files: dict[Path, None] | None = None,
 ) -> tuple[PanelPart, ...]:
     """Verify each admitted body before accepting a manifest without projecting rows.
 
     The bodies of one catalog are checked on one held snapshot of it, each against its own seal.
+    `held_files` takes the catalog files they were checked in.
     """
     with stage_digests(open_stage_digests()):
         parts = open_panel_manifest_parts(resolver, chunks)
@@ -1232,7 +1279,7 @@ def verify_panel_manifest_parts(
             if isinstance(part, PanelCatalogChunk):
                 held.setdefault(part.root, {}).setdefault(part.binding.artifact_id, part)
         for root, bodies in held.items():
-            with _verified_bodies(root, tuple(bodies.values())):
+            with _verified_bodies(root, tuple(bodies.values()), held_files=held_files):
                 pass
     return parts
 
@@ -1334,25 +1381,28 @@ def panel_storage_facts(
 
     sizes: dict[tuple[int, int] | Path, tuple[int, int]] = {}
     identities: dict[tuple[Path | None, str], tuple[int, int] | Path] = {}
+
+    def measured(path: Path, root: Path | None) -> tuple[int, int] | Path:
+        resolved = path.resolve(strict=True)
+        if root is not None and not resolved.is_relative_to(root):
+            raise ValueError("Panel body is outside the Data root")
+        facts = resolved.stat()
+        identity = (facts.st_dev, facts.st_ino) if facts.st_ino else resolved
+        if identity not in sizes:
+            footer = pq.read_metadata(resolved)
+            sizes[identity] = (
+                facts.st_size,
+                sum(
+                    footer.row_group(group).column(column).total_uncompressed_size
+                    for group in range(footer.num_row_groups)
+                    for column in range(footer.num_columns)
+                ),
+            )
+        return identity
+
     for root, name in {path for part_paths in paths.values() for path in part_paths}:
-        path = Path(name)
         try:
-            resolved = path.resolve(strict=True)
-            if root is not None and not resolved.is_relative_to(root):
-                raise ValueError("Panel body is outside the Data root")
-            facts = resolved.stat()
-            identity = (facts.st_dev, facts.st_ino) if facts.st_ino else resolved
-            identities[(root, name)] = identity
-            if identity not in sizes:
-                footer = pq.read_metadata(resolved)
-                sizes[identity] = (
-                    facts.st_size,
-                    sum(
-                        footer.row_group(group).column(column).total_uncompressed_size
-                        for group in range(footer.num_row_groups)
-                        for column in range(footer.num_columns)
-                    ),
-                )
+            identities[(root, name)] = use_kept_body(Path(name), partial(measured, root=root))
         except (OSError, ValueError, pa.ArrowException) as error:
             raise ValueError(
                 f"feature_panel.chunk_commitment_conflict: storage file {name}"
@@ -1711,13 +1761,3 @@ class PanelArtifactResolver(ArtifactResolver):
         )
         assert isinstance(part, PanelChunkFile)
         return part
-
-    def resolve_feature_panel_chunk(self, descriptor: ArtifactDescriptor) -> Path:
-        """Resolve the compatibility URI through the same admitted body check."""
-        if descriptor.kind != "feature-panel-chunk":
-            raise ValueError("artifact is not a feature panel chunk")
-        return self.open_feature_panel_chunk_ref(
-            uri=descriptor.uri,
-            content_hash=descriptor.content_hash,
-            metadata_hash=descriptor.metadata_hash,
-        ).path

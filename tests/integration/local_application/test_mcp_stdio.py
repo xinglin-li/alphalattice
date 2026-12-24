@@ -31,6 +31,7 @@ from scripts.release import release_boot
 from alphalattice.capabilities.domain_contracts.environment import package_versions
 from alphalattice.capabilities.domain_contracts.project_layout import (
     RESEARCH_WORKSPACE_MANIFEST_NAME,
+    RESEARCH_WORKSPACE_RECORD,
     record_research_workspace,
 )
 from alphalattice.capabilities.domain_contracts.telemetry_names import EVENT_ARTIFACT_VERIFIED
@@ -1354,8 +1355,42 @@ def test_a_full_connection_grant_still_runs_a_cancel_and_frees_a_waiting_exchang
     assert reached == [served, named]
 
     monkeypatch.chdir(tmp_path)
+    overview = tool_request("workspace_show", {})
+    unbound = mcp_stdio._request(None, bind, overview, can_serve=True).answer
+    assert unbound["failure_code"] == "local_client.workspace_unbound"
+    assert "serve_workspace" in unbound["detail"]
+    assert unbound["next_requests"]["serve"]["mcp_tool"]["name"] == "serve_workspace"
+
     record_research_workspace(tmp_path, named)
     (named / RESEARCH_WORKSPACE_MANIFEST_NAME).write_text("{}", encoding="utf-8")
+    (served / RESEARCH_WORKSPACE_MANIFEST_NAME).write_text("{}", encoding="utf-8")
+    for selection, read in (
+        (None, overview),
+        (None, tool_request("research_update_show", {})),
+        (served, overview),
+    ):
+        with pytest.raises(Reached):
+            mcp_stdio._request(selection, bind, read)
+    assert reached[-3:] == [named, named, served]
+
+    @contextmanager
+    def ended(chosen: Path):
+        """The later session's usual state: the Host ended with the session that started it."""
+        raise mcp_stdio.LocalResearchClientError("local_client.service_not_running")
+        yield
+
+    # The project's recorded workspace is offered to this server's own tool, where it has one. A
+    # workspace the session named keeps the launch line, as a client with no such tool does.
+    refused = mcp_stdio._request(None, ended, overview, can_serve=True).answer
+    assert refused["failure_code"] == "local_client.service_not_running"
+    assert refused["next_requests"]["serve"]["mcp_tool"] == {
+        "server": "alphalattice",
+        "name": "serve_workspace",
+        "arguments": {"workspace": str(named)},
+    }
+    for selection, can_serve in ((None, False), (served, True)):
+        launch = mcp_stdio._request(selection, ended, overview, can_serve=can_serve).answer
+        assert "serve" in launch["next_requests"]["serve"]["argv"], launch
     missing = tmp_path / "missing"
     cases = {
         "wait_task": {"task_id": str(uuid4()), "deadline_seconds": 17.25},
@@ -1381,4 +1416,10 @@ def test_a_full_connection_grant_still_runs_a_cancel_and_frees_a_waiting_exchang
         assert denied["next_requests"]["retry"]["mcp_tool"] == offered
         with pytest.raises(Reached):
             mcp_stdio._request(missing, bind, document, tool=(name, offered["arguments"]))
-    assert reached == [served, named, named, named]
+    assert reached == [served, named, named, named, served, named, named]
+
+    (tmp_path / RESEARCH_WORKSPACE_RECORD).write_text("{}", encoding="utf-8")
+    refused = mcp_stdio._request(None, bind, overview).answer
+    assert refused["failure_code"] == "local_client.research_workspace_record_unreadable"
+    assert str(tmp_path) in refused["detail"]
+    assert reached == [served, named, named, named, served, named, named]

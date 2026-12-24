@@ -30,7 +30,10 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     WorkspaceDataRootRefusal,
     held_serve_data_root,
     keep_release_files,
+    recorded_data_root,
     recorded_research_workspace,
+    resolve_workspace_data_root,
+    restored_and_unopened,
     workspace_in_project,
 )
 from alphalattice.kernel.execution import ThreadWork, execution_port
@@ -38,6 +41,7 @@ from alphalattice.kernel.execution import ThreadWork, execution_port
 from .cli import _workspace, workspace_data_root_refusal
 from .cli_contract import (
     CONTROL_OPERATIONS,
+    READ_OPERATIONS,
     client_failure,
     command,
     command_table,
@@ -244,8 +248,40 @@ def _local_refusal(
     document: dict[str, Any],
     workspace: Path | None,
     tool: tuple[str, dict[str, Any]] | None = None,
+    *,
+    can_serve: bool = False,
+    recorded_read: bool = False,
 ) -> dict[str, Any]:
     code = str(error)
+    # A later session finds the workspace the project recorded and no Host: it ended with the
+    # session that started it. Where this server can start one, its own tool is the way on.
+    ended = can_serve and recorded_read and code == "local_client.service_not_running"
+    if ended or (code == _UNBOUND and document["operation"] in READ_OPERATIONS):
+        return {
+            "status": "REFUSED",
+            "failure_code": code,
+            "next_action": "SERVE_THE_WORKSPACE",
+            "detail": worded(
+                "local_client.mcp_workspace_serve"
+                if can_serve
+                else "local_client.mcp_workspace_open"
+            ),
+            **(
+                {
+                    "next_requests": {
+                        "serve": {
+                            "mcp_tool": {
+                                "server": "alphalattice",
+                                "name": "serve_workspace",
+                                "arguments": {"workspace": str(workspace)} if ended else {},
+                            }
+                        }
+                    }
+                }
+                if can_serve
+                else {}
+            ),
+        }
     timeout = error.transport_timeout
     refusal, facts = client_failure(
         code,
@@ -350,6 +386,25 @@ class _OwnerReply(NamedTuple):
     workspace_key: str | None = None
 
 
+def _read_workspace(
+    named: Path | None, directory: Path | None = None, *, served: Path | None = None
+) -> tuple[Path, bool] | dict[str, Any]:
+    """Resolve a read as the CLI does, or read the server or project's own workspace record."""
+    try:
+        return _workspace(named, directory)[0], False
+    except LocalResearchClientError as error:
+        if str(error) != _UNBOUND:
+            raise
+        if served is not None:
+            return served, True
+        recorded = _recorded_workspace(Path.cwd())
+        if recorded is None:
+            raise
+        if isinstance(recorded, dict):
+            return recorded
+        return _workspace(recorded, directory)[0], True
+
+
 def _request(
     named: Path | None,
     bind: Callable[[Path], AbstractContextManager[None]],
@@ -360,14 +415,17 @@ def _request(
     approval_task_id: str | None = None,
     served: Path | None = None,
     tool: tuple[str, dict[str, Any]] | None = None,
+    can_serve: bool = False,
 ) -> _OwnerReply:
     """Open this invocation's Host contact and send its operation or bounded status reads.
 
     `served` is the workspace this server's own `serve_workspace` started or reused. A bounded
     wait whose Session has no binding at all waits there: a Codex turn's sandbox keeps its
     Session from binding, and the 12-14 Luna lead's `wait_task` was refused unbound on both days
-    and polled a CLI wait instead. Every other selection is the workspace owner's own."""
+    and polled a CLI wait instead. An unbound read uses the workspace this server served
+    or the one the project recorded, without starting a Host."""
     workspace: Path | None = None
+    recorded_read = False
     retry = tool[1].get("workspace") if tool is not None and tool[0] in _COMPOSED_RETRIES else None
     with one_command():
         try:
@@ -375,7 +433,13 @@ def _request(
             # workspace when no binding names one, and a binding that names another is refused.
             directory = _bundle_directory(document)
             try:
-                workspace, _, _ = _workspace(named, directory)
+                if document["operation"] in READ_OPERATIONS or deadline is not None:
+                    selected = _read_workspace(named, directory, served=served)
+                    if isinstance(selected, dict):
+                        return _OwnerReply(selected)
+                    workspace, recorded_read = selected
+                else:
+                    workspace = _workspace(named, directory)[0]
             except LocalResearchClientError as error:
                 if retry is not None and error.workspace_absence is not None:
                     _, offered = workspace_absence_recovery(
@@ -384,8 +448,6 @@ def _request(
                     if offered is None or str(offered) != retry:
                         raise
                     workspace, _, _ = _workspace(offered, directory)
-                elif served is not None and deadline is not None and str(error) == _UNBOUND:
-                    workspace = served
                 else:
                     raise
             if retry is not None and str(workspace.resolve()) != retry:
@@ -407,7 +469,11 @@ def _request(
                     )
                     raw = None  # the bounded digest fits inline and needs no saved-answer resource
                 else:
-                    client = attached(workspace)
+                    client = (
+                        LocalResearchClient(workspace, require_current_build=True)
+                        if recorded_read
+                        else attached(workspace)
+                    )
                     if approval_task_id is not None:
                         answer, raw = _issue_result(client, document, approval_task_id)
                     else:
@@ -423,7 +489,16 @@ def _request(
         except WorkspaceDataRootRefusal as error:
             return _OwnerReply(workspace_data_root_refusal(error))
         except LocalResearchClientError as error:
-            return _OwnerReply(_local_refusal(error, document, workspace, tool))
+            return _OwnerReply(
+                _local_refusal(
+                    error,
+                    document,
+                    workspace,
+                    tool,
+                    can_serve=can_serve,
+                    recorded_read=recorded_read,
+                )
+            )
 
 
 class _SavedResource(NamedTuple):
@@ -467,12 +542,15 @@ class _Resources:
                 self.issued.pop(next(iter(self.issued))).path.unlink(missing_ok=True)
         return uri
 
-    def read(self, uri: str, named: Path | None) -> bytes:
+    def read(self, uri: str, named: Path | None, *, served: Path | None = None) -> bytes:
         """Read an issued snapshot through the saved-answer owner in its original scope."""
         try:
-            workspace, _, _ = _workspace(named)
+            selected = _read_workspace(named, served=served)
         except (LocalResearchClientError, WorkspaceDataRootRefusal) as error:
             raise _resource_refusal("local_client.workspace_mismatch") from error
+        if isinstance(selected, dict):
+            raise _resource_refusal("local_client.workspace_mismatch")
+        workspace, _ = selected
         with self.lock:
             resource = self.issued.get(uri)
             if resource is None:
@@ -534,10 +612,10 @@ def serve_target(
     arguments: dict[str, Any], *, cwd: Path, installation: Path = _INSTALLATION
 ) -> tuple[Path, Path | None] | dict[str, Any]:
     """The workspace `serve_workspace` starts and the data root it gives a new one, or the
-    refusal: the agent names only a workspace, inside the folder it opened (``cwd``), or none,
-    which its launch reads as that project's own first use when no record names it; the root
-    is the workspace's recorded one, refused when missing, or for a new workspace the one the
-    data-root owner gives it (`held_serve_data_root`).
+    refusal: the agent names only a workspace, inside the folder it opened (``cwd``), or none or
+    that folder itself, which its launch reads as that project's own first use when no record
+    names it; the root is the workspace's recorded one, refused when missing, or for a new
+    workspace the one the data-root owner gives it (`held_serve_data_root`).
 
     An ``installation`` inside the opened folder is refused first: the turn can write that
     code, and the held start would run it with the person's own token."""
@@ -551,15 +629,14 @@ def serve_target(
             **words,
             "detail": str(words["detail"]).format(installation=installation, project=project),
         }
-    if "workspace" not in arguments:
+    workspace = (project / arguments.get("workspace", "")).resolve()
+    if workspace == project:
         recorded = _recorded_workspace(project)
         if isinstance(recorded, dict):
             return recorded
         if recorded is None:  # its launch takes the project's own first use, or refuses
             return project, None
         workspace = recorded
-    else:
-        workspace = (project / arguments["workspace"]).resolve()
     if not workspace_in_project(workspace, project):
         words = refusal_words(WORKSPACE_OUTSIDE_PROJECT)
         return {
@@ -570,6 +647,9 @@ def serve_target(
             "detail": str(words["detail"]).format(project=project),
         }
     try:
+        root = recorded_data_root(workspace)
+        if root is not None and not restored_and_unopened(workspace):
+            resolve_workspace_data_root(root)  # its launch drops an inherited root unsaid
         return workspace, held_serve_data_root(workspace, project)
     except WorkspaceDataRootRefusal as error:
         return workspace_data_root_refusal(error)
@@ -636,7 +716,14 @@ def serve_workspace(arguments: dict[str, Any], *, cwd: Path) -> dict[str, Any]:
         resident=arguments.get("resident", False),
         no_resident=arguments.get("no_resident", False),
     )
-    return served_answer(workspace, status, printed)
+    answer = served_answer(workspace, status, printed)
+    project = cwd.resolve()
+    if answer["status"] != "STARTED" or FIRST_USE_NOTICE in answer or _recorded_workspace(project):
+        return answer
+    from .goals import first_use_begins  # lazy: a project's first start
+
+    begins = first_use_begins(project, workspace)
+    return {**answer, **begins, "detail": f"{begins['detail']} {answer['detail']}"}
 
 
 _STARTED: Final = int(HostStartOutcome.READY)
@@ -798,7 +885,7 @@ def _server(
             uri = str(AnyUrl(params.uri))
         except ValidationError as error:
             raise MCPError(types.INVALID_PARAMS, "Invalid resource URI") from error
-        payload = await grant.run(resources.read, uri, named)
+        payload = await grant.run(resources.read, uri, named, served=served)
         content = types.TextResourceContents(
             uri=uri, mime_type="application/json", text=payload.decode("utf-8")
         )
@@ -809,8 +896,8 @@ def _server(
     ) -> types.CallToolResult:
         nonlocal served
         name, arguments = params.name, params.arguments or {}
-        offered = name != "serve_workspace" or serves_from_here(client(context))
-        document = tool_request(name if offered else "", arguments)
+        can_serve = serves_from_here(client(context))
+        document = tool_request(name if name != "serve_workspace" or can_serve else "", arguments)
         if name == "serve_workspace":
             answer = await grant.run(serve_workspace, arguments, cwd=Path.cwd())
             if answer.get("status") in _SERVING and isinstance(answer.get("workspace"), str):
@@ -861,6 +948,7 @@ def _server(
                         ),
                         served=served,
                         tool=(name, arguments),
+                        can_serve=can_serve,
                     )
                 finally:
                     active = False

@@ -2518,9 +2518,14 @@ def _oversized_analyst_dispatch(
     assert saved["data"]["value"] == checkpoint["analyst_packs"]
 
 
+def _offered_run(answer: dict[str, Any]) -> dict[str, Any]:
+    """The run offered now, or after the test has submitted the outstanding receipts."""
+    return answer["next_requests"].get("run") or answer["next_templates"]["run"]["request"]
+
+
 def _run_line(answer: dict[str, Any]) -> list[str]:
     """The answer's run request, as the command the skill has the lead run."""
-    run = answer["next_requests"]["run"]
+    run = _offered_run(answer)
     return [
         "road",
         "run",
@@ -2646,9 +2651,21 @@ def test_a_literal_follower_drives_a_first_day_review_to_its_publication(
                 answer = _sent(service, "ROAD_RUN", road)
                 assert answer["road_id"] != stopped[0], answer
                 continue
+            requests = dict(answer["next_requests"])
             if answer["status"] == "JUDGEMENT":
+                assert "run" not in requests
+                template = answer["next_templates"]["run"]
+                assert (
+                    template["condition"] == "Run this after all specialist answer receipts are in."
+                )
+                commands = client._next_commands(answer, service.session.workspace) or {}
+                templates = client._next_commands(answer, service.session.workspace, left=True)
+                assert "run" not in commands and templates is not None
+                assert templates["run"]["condition"] == template["condition"]
+                assert "--road-checkpoint" in templates["run"]["command"]
                 _sub_agents_answer(service, answer)
-            for request in dict(answer["next_requests"]).values():
+                requests["run"] = template["request"]
+            for request in requests.values():
                 fields = {k: v for k, v in request.items() if k != "operation"}
                 assert request["operation"] != "AGENT_ANSWER_SUBMIT", ("a resend", answer)
                 if (said := fields.get("person_confirmation")) is not None:  # the relay's template
@@ -3524,10 +3541,10 @@ def test_a_first_use_review_reads_its_book_beside_the_update_and_rereads_only_wh
         if held and "cro_bundle" in answer["checkpoint"]:  # as a road stored before it kept the
             refs = {**answer["checkpoint"], "book": {}}  # update's selector left it: read again
             seq = roads.ledger.checkpoint(answer["road_id"], answer["status"], answer["step"], refs)
-            run = {**answer["next_requests"]["run"], "road_checkpoint": seq}
+            run = {**_offered_run(answer), "road_checkpoint": seq}
             answer = {**answer, "checkpoint_seq": seq, "next_requests": {"run": run}}
         _read_and_send(roads, answer)
-        run = answer["next_requests"]["run"]
+        run = _offered_run(answer)
         answer = roads.run(
             road=None, given=None, road_id=run["road_id"], decision=None,
             checkpoint=run["road_checkpoint"], wake=None, wait_seconds=20,
@@ -3647,7 +3664,7 @@ def test_a_first_use_briefs_its_date_beside_its_book_and_reads_it_again_when_its
                     reads.clear()
         else:
             _read_and_send(roads, answer)
-        answer = _ran(roads, road, answer["next_requests"]["run"]["road_checkpoint"])
+        answer = _ran(roads, road, _offered_run(answer)["road_checkpoint"])
         if answer["status"] == "ENDED":
             break
         assert answer["status"] == "JUDGEMENT", answer
@@ -3802,6 +3819,7 @@ def test_a_dated_review_answers_from_its_cro_bundle(
     assert statuses == ([task, task] if carried else [])
     if expected == "JUDGEMENT":
         assert answer["next_action"] == "DISPATCH_CRO"
+        assert "run" in answer["next_requests"]  # this isolated spec has no following answers step
     if carried:
         assert answer["checkpoint"]["disposition"] == "REVIEW_CARRIED_FORWARD"
     date = (UUID(host.update), host.dated["update_publication_hash"])
@@ -3890,7 +3908,7 @@ def test_a_first_use_whose_book_preparation_was_replaced_briefs_beside_the_earli
         if answer["step"] == "briefs":  # the book files once its own are in: the date's first
             answer["checkpoint"]["analyst_bundles"].sort(key=lambda bundle: not bundle.get("date"))
         _read_and_send(roads, answer)
-        answer = _ran(roads, road, answer["next_requests"]["run"]["road_checkpoint"])
+        answer = _ran(roads, road, _offered_run(answer)["road_checkpoint"])
         if answer["status"] == "ENDED":
             break
         assert answer["status"] == "JUDGEMENT", answer
@@ -3921,7 +3939,7 @@ def test_a_replaced_round_keeps_its_folders_through_a_waited_task_that_ended_unw
     host.states[host.update] = "RUNNING"  # the date's step waits on its update again
     answer["checkpoint"]["analyst_bundles"].sort(key=lambda bundle: not bundle.get("date"))
     _read_and_send(roads, answer)
-    waited = _ran(roads, road, answer["next_requests"]["run"]["road_checkpoint"], wait_seconds=1)
+    waited = _ran(roads, road, _offered_run(answer)["road_checkpoint"], wait_seconds=1)
     assert waited["status"] == "STILL_RUNNING", waited
     host.states[host.update] = "BLOCKED"
     roads.task_moved(host.update)  # its end answers the step's stop

@@ -33,11 +33,12 @@ def test_a_published_chunk_resolves_to_its_stored_parquet_file(tmp_path: Path):
     descriptor = keep_legacy_panel_part(
         resolver, table=pa.table({"value": [1.0, 2.0]}), content_hash=HASH, metadata={}
     )
-    path = resolver.resolve_feature_panel_chunk(descriptor)
-    assert path == resolver.root / "feature-panel" / "chunks" / f"{blake3_filename(HASH)}.parquet"
-    assert resolver.open_feature_panel_chunk_ref(
+    part = resolver.open_feature_panel_chunk_ref(
         uri=descriptor.uri, content_hash=HASH, metadata_hash=descriptor.metadata_hash
-    ).rows().column("value").to_pylist() == [1.0, 2.0]
+    )
+    stored = resolver.root / "feature-panel" / "chunks" / f"{blake3_filename(HASH)}.parquet"
+    assert part.path == stored
+    assert part.rows().column("value").to_pylist() == [1.0, 2.0]
 
 
 def _old_feature_input(resolver, content_hash, kind):

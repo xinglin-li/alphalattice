@@ -37,7 +37,10 @@ ADJUSTMENT_SEGMENTS = "adjustment_segments"
 
 
 class ActionAuditScopeInsufficient(ValueError):
-    """A rolling action audit needs a wider provider observation to reconcile safely."""
+    """A rolling action audit needs a wider provider observation to reconcile safely, for these
+    `listings` when it established them."""
+
+    listings: tuple[str, ...] = ()
 
 
 def projection_refusal_listing(error: ValueError) -> str | None:

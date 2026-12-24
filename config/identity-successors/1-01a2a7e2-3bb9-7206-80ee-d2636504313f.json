@@ -1,0 +1,41 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alternative_evidence.canonicalization_binding",
+   "predecessor": "blake3:940f0f6377a3825907d8f2bb64a09f399f3eeab35079b7bbe17a2fc4558fc9c4",
+   "successor": "blake3:d663c6930b4e3e4039d37ecab919fc71283622ef7d11c48639e7b62640a7aa65",
+   "change": "A research experiment and an evidence read reserve this machine's memory in one record",
+   "reason": "An evidence read's buffer and an experiment's memory are counted together before either starts. Published bytes and the calculation paths stay the same."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:d7d4e3cfb729de3734181466e731d171a5bfebbc6bf3296ac0a7f3658cd5678d",
+   "successor": "blake3:ddf922dddc0b4fc94884bb9721136e018adc7f0b52cc1a845b60b33067dd6c7a",
+   "change": "A research experiment and an evidence read reserve this machine's memory in one record",
+   "reason": "An evidence read's buffer and an experiment's memory are counted together before either starts. Published bytes and the calculation paths stay the same."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:67884d4b3e1ac2a9fb161c50287b98c27ac107c346ca520990803294f3f835b2",
+   "successor": "blake3:b075c2dff56da8d007f1c9c832ac8bc3ee854daa6fdea35fcc5d37d099b9c986",
+   "change": "A research experiment and an evidence read reserve this machine's memory in one record",
+   "reason": "An evidence read's buffer and an experiment's memory are counted together before either starts. Published bytes and the calculation paths stay the same."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:293564a8549c70e77dfa4aa2a139b1d19c9665267de40c19dbc6e3b96978dd86",
+   "successor": "blake3:a014ecc924e6a1bb9d770e5eee8566ca490a509001615cf886be12bbcea383f5",
+   "change": "A research experiment and an evidence read reserve this machine's memory in one record",
+   "reason": "An evidence read's buffer and an experiment's memory are counted together before either starts. Published bytes and the calculation paths stay the same."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:3df328f00fbc2aa8f639a6cb55c9014483362be30fed44d6ad0661e24aa8401d",
+   "successor": "blake3:50346c0f1223f877e31a5d4a80f7eedbe9f3a29dc36366caacb6b1d370917cb4",
+   "change": "A research experiment and an evidence read reserve this machine's memory in one record",
+   "reason": "An evidence read's buffer and an experiment's memory are counted together before either starts. Published bytes and the calculation paths stay the same."
+  }
+ ]
+}

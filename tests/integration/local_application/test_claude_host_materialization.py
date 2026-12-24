@@ -64,7 +64,6 @@ def test_each_role_card_becomes_one_subagent_with_its_sandbox_tools(materialize)
         # their own answer file and run only its route's submit. The stage roles run their own
         # commands and write their declarations.
         evidence = name in {"alphalattice_evidence_analyst", "alphalattice_cro"}
-        assert card["sandbox_mode"] == "workspace-write"
         stage = {"Read", "Grep", "Glob", "Edit", "Write", "Bash"}
         routed = {
             "Read",

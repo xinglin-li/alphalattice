@@ -78,6 +78,7 @@ SQLITE_READERS = {
     "foundation/data_layer/root.py": {
         "enable_catalog_wal": {"connection"},
         "hold_catalog": {"held"},
+        "last_opened_folder": {"reader"},
         "require_log_schema": {"connection", "reader"},
     },
     "foundation/market_data_ops/storage/world.py": {

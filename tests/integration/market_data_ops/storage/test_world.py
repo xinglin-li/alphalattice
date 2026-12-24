@@ -8,7 +8,7 @@ import shutil
 import sqlite3
 from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import closing, contextmanager
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from importlib.metadata import version
@@ -34,6 +34,7 @@ from alphalattice.control.workspace_runtime.database import (
 )
 from alphalattice.control.workspace_runtime.verified_facts import full_content_proof
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.backup import relocate_catalog
 from alphalattice.foundation.data_layer.chain import digest as text_digest
 from alphalattice.foundation.data_layer.store import KNOWN
 from alphalattice.foundation.feature_engine.producers.reference_data import MarketReference
@@ -124,12 +125,21 @@ def bars(
     )
 
 
-@pytest.fixture
-def workspace(tmp_path: Path) -> Iterator[tuple[MarketDataRepository, UniverseManifest, Path]]:
+@contextmanager
+def _opened(folder: Path) -> Iterator[None]:
+    """A Host history open on the folder's workspace, on a data root of its own beside it."""
+    history.open_history("w1", "workspace", folder / "workspace", root=folder / "data")
+    try:
+        yield
+    finally:
+        history.release_history()
+
+
+def _written(folder: Path) -> tuple[MarketDataRepository, UniverseManifest]:
     """A workspace its own owner wrote: two listings' bars, AAPL's adjusted closes and a
-    dividend, and a Host history open on a data root of its own."""
+    dividend."""
     manifest = acquisition_manifest()
-    store = MarketDataRepository(tmp_path / "workspace")
+    store = MarketDataRepository(folder / "workspace")
     store.bootstrap(manifest)
     bars(store, manifest, DAYS, 101.0, 0)
     dividend = CorporateActionEvent("listing-aapl", "fixture", DAYS[2], "CASH_DIVIDEND", None, 0.5)
@@ -146,11 +156,37 @@ def workspace(tmp_path: Path) -> Iterator[tuple[MarketDataRepository, UniverseMa
         history_end=DAYS[-1],
         observed_at=NOW,
     )
-    history.open_history("w1", "workspace", tmp_path / "workspace", root=tmp_path / "data")
-    try:
+    return store, manifest
+
+
+@pytest.fixture(scope="module")
+def published_once(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The written workspace and its data root after one publish, closed: the cases copy it."""
+    folder = tmp_path_factory.mktemp("published")
+    store, _ = _written(folder)
+    with _opened(folder):
+        with store.database.transaction() as connection:
+            market_snapshots.install(connection)
+        world.publish_pending(store.path, "w1")
+    release_workspace_database(store.path)
+    return folder
+
+
+@pytest.fixture
+def workspace(
+    request: pytest.FixtureRequest, tmp_path: Path
+) -> Iterator[tuple[MarketDataRepository, UniverseManifest, Path]]:
+    """The written workspace, with a Host history open and nothing published yet; a case that
+    asks for it `published` has its own copy of the one published once."""
+    if getattr(request, "param", "written") == "published":
+        shutil.copytree(request.getfixturevalue("published_once"), tmp_path, dirs_exist_ok=True)
+        data = tmp_path / "data"
+        relocate_catalog(data / "machine" / "catalog.sqlite", data / "data")
+        store, manifest = MarketDataRepository(tmp_path / "workspace"), acquisition_manifest()
+    else:
+        store, manifest = _written(tmp_path)
+    with _opened(tmp_path):
         yield store, manifest, tmp_path / "workspace" / "market-data.duckdb"
-    finally:
-        history.release_history()
 
 
 @pytest.mark.proves("market_data_ops.manifest_retirement_batches_exact_receipts")
@@ -651,21 +687,25 @@ def test_a_mapping_reverted_after_an_admission_that_took_none_of_it_is_admitted_
 
 @pytest.mark.proves("market_data_ops.world_holds_the_workspace_market_tables")
 @pytest.mark.parametrize(
-    "focus",
-    (
-        "identity",
-        "workspace",
-        "lineage",
-        "providers",
-        "publication",
-        "absent-file",
-        "resent",
-        "delta",
-        "reference-same-parent",
-        "reference-later-membership",
-        "qualified-membership-returns",
-    ),
-    ids=lambda focus: focus,
+    ("focus", "workspace"),
+    [
+        pytest.param("identity", "written", id="identity"),
+        pytest.param("workspace", "written", id="workspace"),
+        pytest.param("lineage", "written", id="lineage"),
+        pytest.param("providers", "written", id="providers"),
+        pytest.param("publication", "written", id="publication"),
+        pytest.param("absent-file", "written", id="absent-file"),
+        pytest.param("resent", "written", id="resent"),
+        pytest.param("delta-between-reads", "written", id="delta-between-reads"),
+        pytest.param("reference-same-parent", "written", id="reference-same-parent"),
+        pytest.param("reference-later-membership", "written", id="reference-later-membership"),
+        pytest.param("qualified-membership-returns", "written", id="qualified-membership-returns"),
+        pytest.param("delta-revisions", "published", id="delta-revisions"),
+        pytest.param("delta-own-times", "published", id="delta-own-times"),
+        pytest.param("delta-bar", "published", id="delta-bar"),
+        pytest.param("delta-action", "published", id="delta-action"),
+    ],
+    indirect=["workspace"],
 )
 def test_a_workspace_open_admits_its_market_tables_once_and_a_correction_from_its_admission(
     workspace: tuple[MarketDataRepository, UniverseManifest, Path],
@@ -740,8 +780,19 @@ def test_a_workspace_open_admits_its_market_tables_once_and_a_correction_from_it
     if focus == "resent":
         _a_series_sent_again_unchanged_is_no_delta(store, manifest)
         return
-    if focus == "delta":
-        _a_publish_takes_its_exact_keys_each_known_at_its_own_time(store, manifest, monkeypatch)
+    if focus == "delta-between-reads":
+        _a_publish_between_a_watermarks_reads_changes_no_read(store, manifest, monkeypatch)
+        return
+    if focus in {"delta-bar", "delta-action"}:
+        _a_publish_copies_only_what_each_write_appended(
+            store, manifest, monkeypatch, focus.removeprefix("delta-")
+        )
+        return
+    if focus == "delta-own-times":
+        _writes_before_one_publish_are_each_known_at_their_own_time(store, manifest, monkeypatch)
+        return
+    if focus == "delta-revisions":
+        _each_write_of_one_update_moves_the_writers_revision(store, manifest, monkeypatch)
         return
     if focus == "publication":
         _universe_records_follow_their_rows(store, manifest, database, monkeypatch)
@@ -757,7 +808,10 @@ def test_a_workspace_open_admits_its_market_tables_once_and_a_correction_from_it
     if focus == "identity":
         from alphalattice.capabilities.data.errors import DataError
         from alphalattice.control.product_host.composition import first_start
-        from alphalattice.control.workspace_runtime.database import WorkspaceConnection
+        from alphalattice.control.workspace_runtime.database import (
+            WorkspaceConnection,
+            open_workspace_database,
+        )
 
         # The market family refuses an earlier release's market tables and holds nothing else.
         assert "market-data" in [make().name for make in first_start.FAMILIES]
@@ -770,6 +824,10 @@ def test_a_workspace_open_admits_its_market_tables_once_and_a_correction_from_it
                 lambda *_: pytest.fail("the format check opened a snapshot"),
             )
             assert not family.holds(store.workspace)
+        # A Host killed before its first table left the file alone, which no release wrote.
+        stopped = MarketDataRepository(tmp_path / "stopped")
+        open_workspace_database(stopped.path, read_only=False).close()
+        assert not family.holds(stopped.workspace)
         with store.database.transaction() as connection:
             connection.execute("COMMENT ON TABLE market_profile IS NULL")
         with pytest.raises(DataError, match="the release that wrote its market tables"):
@@ -2088,20 +2146,12 @@ def _a_batch_reads_its_own_listings(store: MarketDataRepository) -> None:
     assert found == [[1, 2, 3, 4], [], [0]]
 
 
-def _a_publish_takes_its_exact_keys_each_known_at_its_own_time(
+def _a_publish_between_a_watermarks_reads_changes_no_read(
     store: MarketDataRepository, manifest: UniverseManifest, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A stage's publish copies only what its writers appended, for each write sequence the journal
-    meets: a correction, the same correction sent again, its revert, and the correction repeated
-    after its revert, of a bar and of an action, copy their changed rows and only the revisions
-    their inserts added; corrections days apart leave the day between unread; and two reference
-    writes before one publish keep each row at its own write's time, never a later write's or
-    bar's, a new session at its own day's bars'. A workspace holding its bodies with no selection,
-    as an upgraded one does, selects them all at its open and keeps none itself, its reads
-    unchanged on any owner's connection. A Host's open with nothing pending opens the file
-    read-only."""
-    from alphalattice.foundation.market_data_ops.sources.manifest import ManifestListing
-
+    """A workspace holding its bodies with no selection, as an upgraded one does, selects them all
+    at its open and keeps none itself, its reads unchanged on any owner's connection. A Host's
+    open with nothing pending opens the file read-only."""
     bars_read = "SELECT * FROM raw_daily_bar_current ORDER BY ALL"
     with store._connect(read_only=True) as connection:
         before = connection.execute(bars_read).fetchall()
@@ -2162,8 +2212,15 @@ def _a_publish_takes_its_exact_keys_each_known_at_its_own_time(
     monkeypatch.setattr(world, "open_workspace_database", opening)
     assert world.publish_pending(store.path, "w1") is None  # the next open: nothing pending,
     assert opened == [True]  # found read-only, the file never opened writable
+
+
+def _staging(
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[dict[str, int], dict[str, list[dict[str, Any]]]]:
+    """What the next publish reads of each table's delta, and the rows it stages."""
     read: dict[str, int] = {}
-    port, staged = history.store(), {}
+    staged: dict[str, list[dict[str, Any]]] = {}
+    port = history.store()
     publish = port.publish
 
     def staging(table: str, provider: str, batch: Any, lag: Any, **named: Any) -> Any:
@@ -2177,6 +2234,19 @@ def _a_publish_takes_its_exact_keys_each_known_at_its_own_time(
         return publish(table, provider, batch, lag, **named)
 
     monkeypatch.setattr(port, "publish", staging)
+    return read, staged
+
+
+def _a_publish_copies_only_what_each_write_appended(
+    store: MarketDataRepository,
+    manifest: UniverseManifest,
+    monkeypatch: pytest.MonkeyPatch,
+    written: str,
+) -> None:
+    """For each write sequence the journal meets, a correction, the same correction sent again, its
+    revert, and the correction repeated after its revert, of a bar and of an action, a publish
+    copies the changed rows and only the revisions their inserts added."""
+    read, _ = _staging(monkeypatch)
 
     def appended(table: str) -> int:
         with store._connect(read_only=True) as connection:
@@ -2198,46 +2268,46 @@ def _a_publish_takes_its_exact_keys_each_known_at_its_own_time(
             observed_at=NOW + timedelta(days=offset),
         )
 
-    bar, act = (
-        ("raw_daily_bar_current", "bar_revision"),
-        (
+    current, revisions, sequences = {  # each write, the rows it changed, the revisions it added
+        "bar": (
+            "raw_daily_bar_current",
+            "bar_revision",
+            (
+                ("a correction", lambda: bars(store, manifest, DAYS[1:2], 102.0, 1.1), 2, 2),
+                ("sent again", lambda: bars(store, manifest, DAYS[1:2], 102.0, 1.2), 0, 0),
+                ("its revert", lambda: bars(store, manifest, DAYS[1:2], 101.0, 1.3), 2, 2),
+                ("repeated", lambda: bars(store, manifest, DAYS[1:2], 102.0, 1.4), 2, 0),
+            ),
+        ),
+        "action": (
             "corporate_action_current",
             "corporate_action_revision",
+            (
+                ("a correction", lambda: action(0.6, 1.5), 1, 1),
+                ("sent again", lambda: action(0.6, 1.6), 0, 0),
+                ("its revert", lambda: action(0.5, 1.7), 1, 1),
+                ("repeated", lambda: action(0.6, 1.8), 1, 0),
+            ),
         ),
-    )
-    sequences = (  # each write sequence: its tables, its write, the rows changed, revisions added
-        ("a bar correction", bar, lambda: bars(store, manifest, DAYS[1:2], 102.0, 1.1), 2, 2),
-        ("sent again", bar, lambda: bars(store, manifest, DAYS[1:2], 102.0, 1.2), 0, 0),
-        ("its revert", bar, lambda: bars(store, manifest, DAYS[1:2], 101.0, 1.3), 2, 2),
-        (
-            "repeated after its revert",
-            bar,
-            lambda: bars(store, manifest, DAYS[1:2], 102.0, 1.4),
-            2,
-            0,
-        ),
-        ("an action correction", act, lambda: action(0.6, 1.5), 1, 1),
-        ("sent again", act, lambda: action(0.6, 1.6), 0, 0),
-        ("its revert", act, lambda: action(0.5, 1.7), 1, 1),
-        ("repeated after its revert", act, lambda: action(0.6, 1.8), 1, 0),
-    )
+    }[written]
     source = store.execution_source_watermark(manifest, through=DAYS[-1])["watermark_hash"]
     profile = manifest.profile.market_profile_id
     revision = market_snapshots.writer_revision(store.database, profile)
     assert revision is not None
-    for name, (current, revisions), write, changed, added in sequences:
+    for name, write, changed, added in sequences:
         before = appended(revisions)
         read.clear()
         write()
         took = (read.get(current, 0), read.get(revisions, 0), appended(revisions) - before)
-        assert (name, current, *took) == (name, current, changed, added, added)  # copied: appended
+        assert (name, *took) == (name, changed, added, added)  # copied: appended
         after = store.execution_source_watermark(manifest, through=DAYS[-1])["watermark_hash"]
-        assert (after != source) is bool(changed), (name, current)
+        assert (after != source) is bool(changed), name
         wrote = market_snapshots.writer_revision(store.database, profile)
-        if current == "raw_daily_bar_current":
-            assert (wrote != revision) is bool(changed), (name, current)
+        if written == "bar":
+            assert (wrote != revision) is bool(changed), name
         source, revision = after, wrote
-
+    if written == "action":
+        return
     with store.database.read_transaction() as connection:
         corrections = connection.execute(
             "SELECT revision_id, listing_id, provider, session_date, prior_payload_hash,"
@@ -2248,7 +2318,17 @@ def _a_publish_takes_its_exact_keys_each_known_at_its_own_time(
         revision_id == canonical_hash(payload, ensure_ascii=False)
         for revision_id, *payload in corrections
     )
-    read.clear()
+
+
+def _writes_before_one_publish_are_each_known_at_their_own_time(
+    store: MarketDataRepository, manifest: UniverseManifest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Corrections days apart leave the day between unread, and two reference writes before one
+    publish keep each row at its own write's time, never a later write's or bar's, a new session
+    at its own day's bars'."""
+    from alphalattice.foundation.market_data_ops.sources.manifest import ManifestListing
+
+    read, staged = _staging(monkeypatch)
     nvda = ManifestListing(
         listing_id="listing-nvda", symbol="NVDA", mic="XNAS", provider_symbol="NVDA"
     )
@@ -2297,9 +2377,16 @@ def _a_publish_takes_its_exact_keys_each_known_at_its_own_time(
         NEW: us(NOW + timedelta(days=2)),  # its own bars', never the later corrections'
     }
 
+
+def _each_write_of_one_update_moves_the_writers_revision(
+    store: MarketDataRepository, manifest: UniverseManifest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two bar writes held for one publish each move the writer's revision and publish nothing
+    until the update ends; the watermark read before that publish is the one after it."""
+    read, _ = _staging(monkeypatch)
+    profile = manifest.profile.market_profile_id
     revision = market_snapshots.writer_revision(store.database, profile)
     with store.writing():
-        read.clear()
         bars(store, manifest, DAYS[:1], 107.0, 11.0)
         first = market_snapshots.writer_revision(store.database, profile)
         bars(store, manifest, DAYS[1:2], 108.0, 12.0)

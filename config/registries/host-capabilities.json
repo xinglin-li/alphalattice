@@ -4346,7 +4346,7 @@
       "capability": "specialist.tool_limits",
       "description": "Materializes role-specific Claude Code tool lists and command-scoped review tools so specialists receive their permitted working surface, without granting product authority or proving native enforcement.",
       "owner": "alphalattice.interface.local_application",
-      "defined_by": "scripts/materialize_claude_host.py::CLAUDE_TOOLS",
+      "defined_by": "scripts/materialize_claude_host.py::STAGE_TOOLS",
       "definition_line": 47,
       "supporting_definitions": [
         "scripts/materialize_claude_host.py::BUNDLE_TOOLS:56",
@@ -4354,7 +4354,7 @@
         "scripts/materialize_claude_host.py::agent_markdown:819"
       ],
       "conditions": [
-        "Role sandbox declarations select the installed Claude Code tools. Evidence/CRO bundle and committee routes receive their exact command-scoped tool list."
+        "Every stage role receives the same installed Claude Code tools. Evidence/CRO bundle and committee routes receive their exact command-scoped tool list."
       ],
       "limitations": [
         "This is installed guidance/tool scope, not product authority or native enforcement proof. Every submission still goes through the Host admission path; specialist delegation is not offered."

@@ -463,7 +463,10 @@ def test_each_road_status_waits_only_where_the_host_moves_it_next(
     assert seconds < 1, (row, seconds, first)
     assert (first["status"], first["checkpoint_seq"]) == (kind, seq), first
     if owed == "answer_1":  # its readers send it by their own routes; missing, the lead sends it
-        assert list(first["next_requests"]) == ["run"], first
+        assert first["next_requests"] == {}, first  # the run waits for them, so it is no request
+        waiting = first["next_templates"]["run"]
+        assert waiting["request"]["road_checkpoint"] == seq, first
+        assert waiting["condition"].endswith("receipts are in."), first
         missing = again["next_requests"][owed]
         assert (missing["operation"], missing["bundle_directory"]) == (
             "AGENT_ANSWER_SUBMIT",
@@ -604,7 +607,14 @@ def test_an_earlier_hosts_accepted_receipt_is_filed_or_refused_by_name(
 
         briefs = run(road="legacy", given={"x": "1"})
         road, seq, key = briefs["road_id"], briefs["checkpoint_seq"], os.path.normcase(folder)
+        expected = {"operation": "ROAD_RUN", "road_id": road, "road_checkpoint": seq}
+        assert "run" not in briefs["next_requests"]
+        assert briefs["next_templates"]["run"] == {
+            "request": expected,
+            "condition": "Run this after all specialist answer receipts are in.",
+        }
         (folder / "answer.json").write_text(json.dumps(accepted), encoding="utf-8")
+        assert "run" not in run(road_id=road)["next_requests"]
         roads.ledger.answered(road, key, _digest(accepted), {})  # as an earlier Host did
         rewritten = {"read": [], "findings": ["rewritten"]}
         (folder / "answer.json").write_text(json.dumps(rewritten), encoding="utf-8")

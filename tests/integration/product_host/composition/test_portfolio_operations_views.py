@@ -5,6 +5,7 @@ from collections import Counter
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
+from http import HTTPStatus
 from threading import get_ident
 from types import SimpleNamespace
 from uuid import UUID
@@ -21,7 +22,13 @@ from alphalattice.control.product_host.composition.portfolio_operations_views im
     PortfolioOperationsViews,
 )
 from alphalattice.interface.local_application.person_report import Reading
-from alphalattice.interface.local_application.web import LocalWebError
+from alphalattice.interface.local_application.web import (
+    LocalWebApplication,
+    LocalWebError,
+    LocalWebResponse,
+    LocalWebService,
+    report_policy,
+)
 from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
     portfolio_update_positions,
 )
@@ -488,3 +495,79 @@ def test_each_of_todays_links_opens_an_unreviewed_days_own_shares(tmp_path, monk
 def test_a_day_or_language_it_cannot_read_is_refused_by_name(query, refused):
     with pytest.raises(LocalWebError, match=refused):
         read_workbench_today(SimpleNamespace(), query)
+
+
+_FRAMED = """
+const assert=require('node:assert/strict'),{chromium}=require('playwright-core');
+(async()=>{
+ const [launch,foreign]=process.argv.slice(1),origin=new URL(launch).origin;
+ const browser=await chromium.launch({headless:true});
+ try {
+  const context=await browser.newContext(),page=await context.newPage();
+  const unsigned=await page.goto(origin+'/report/day');
+  assert.equal(unsigned.status(),403);
+  assert.ok((await page.content()).includes('local_web.session_token_absent'));
+  await page.goto(launch);
+  const inside=async url=>{await page.goto(url);
+   const frame=await (await page.waitForSelector('iframe')).contentFrame();
+   await frame.waitForLoadState();
+   return frame.evaluate(()=>({said:document.querySelector('p')?.textContent||'',
+    ran:document.documentElement.dataset.ran||'',
+    styled:document.querySelector('p')?getComputedStyle(document.querySelector('p')).color:'',
+    kept:document.querySelector('pre')?getComputedStyle(document.querySelector('pre')).whiteSpace
+     :''})).catch(()=>null);};
+  const read={said:'The day',ran:'',styled:'rgb(1, 2, 3)',kept:'pre-wrap'};
+  assert.deepEqual(await inside(origin+'/workbench.html'),read);
+  assert.notEqual((await inside(foreign+'/workbench.html'))?.said,'The day');
+  await page.goto(origin+'/report/day');
+  assert.equal(await page.evaluate(()=>document.documentElement.dataset.ran||''),'');
+ } finally {await browser.close();}
+})().catch(error=>{console.error(error);process.exitCode=1;});
+"""
+
+
+@pytest.mark.proves("local_application.only_the_workbench_frames_a_days_report")
+def test_a_days_report_shows_in_the_workbenchs_own_frame_alone():
+    """A real browser: the signed-in Workbench frames the page with its own styles; a page of
+    another origin is refused it, a browser without the session too, and a script in it never
+    runs, framed or not."""
+    page = (
+        "<!doctype html><html><style>p{color:rgb(1,2,3)}</style><p>The day</p>"
+        '<pre style="white-space:pre-wrap">A note</pre>'
+        "<script>document.documentElement.dataset.ran='script'</script>"
+        "<img src=/none.png onerror=\"document.documentElement.dataset.ran='handler'\"></html>"
+    )
+
+    def serving(address):
+        web = LocalWebApplication()
+        frame = f'<!doctype html><iframe src="{address}/report/day"></iframe>'
+        web.add_asset("/workbench.html", frame.encode(), "text/html")
+
+        @web.route("GET", "/report/day", session=True)
+        def report(_query, _payload):
+            return LocalWebResponse(
+                HTTPStatus.OK,
+                page.encode(),
+                "text/html; charset=utf-8",
+                content_security_policy=report_policy(page, framed=True),
+                framed=True,
+            )
+
+        return LocalWebService(web, port=0)
+
+    own = serving("")
+    own.start()
+    foreign = serving(own.url.rstrip("/"))
+    foreign.start()
+    try:
+        run_node(
+            ["-e", _FRAMED, own.launch_url, foreign.url.rstrip("/")],
+            required=True,
+            check=True,
+            text=True,
+            timeout=90,
+            pinned_browser=True,
+        )
+    finally:
+        foreign.stop()
+        own.stop()

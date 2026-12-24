@@ -749,12 +749,14 @@ def test_monthly_yaml_runs_and_replays_through_the_existing_workflow(
     from alphalattice.control.research_program.authoring.workflow import ResearchProgramWorkflow
     from alphalattice.control.task_control.child import child_calls
     from alphalattice.foundation.data_layer import history
+    from alphalattice.investment.alpha_research.experiments import lifecycle_authoring
     from alphalattice.investment.alpha_research.experiments.lifecycle_authoring import (
         AlphaLifecycleExperiment,
     )
     from alphalattice.investment.alpha_research.experiments.verification import (
         AlphaEvidenceVerifier,
     )
+    from alphalattice.investment.alpha_research.scores import model_renewal
     from alphalattice.investment.alpha_research.scores.heterogeneous_replay import (
         AlphaRuntimeHeterogeneousPredictionOwner,
     )
@@ -762,6 +764,7 @@ def test_monthly_yaml_runs_and_replays_through_the_existing_workflow(
         AlphaModelLifecycleAdmission,
         AlphaModelSetPublication,
         read_lifecycle_child,
+        verify_model_set,
     )
     from alphalattice.kernel.execution import KeptWorkerAdmission, execution_port
     from alphalattice.kernel.resources import ResourceAmounts, ResourceLease, use_resource_lease
@@ -832,7 +835,7 @@ alpha:
                 ),
                 universe_revision_sha256=canonical_hash(source.ordered_listing_ids),
                 ordered_listing_ids=source.ordered_listing_ids,
-                sessions=(date(2025, 7, 2), date(2025, 8, 1)),
+                sessions=(date(2025, 7, 2), date(2025, 7, 3), date(2025, 8, 1)),
                 source_watermark_hash=obs.snapshot_hash,
             )
 
@@ -852,7 +855,23 @@ alpha:
         ),
     )
     actor = {"actor_kind": ActorKind.HUMAN, "actor_id": "researcher"}
+    asked, load = [], AlphaCurrentArtifactStore.load_frozen_observation
+
+    def asked_formulas(self, identity, *, formula_ids=None):
+        asked.append(formula_ids)
+        return load(self, identity, formula_ids=formula_ids)
+
+    monkeypatch.setattr(AlphaCurrentArtifactStore, "load_frozen_observation", asked_formulas)
+    proved = []
+
+    def proving(target, value):
+        proved.append(value.content_hash)
+        return verify_model_set(target, value)
+
+    monkeypatch.setattr(model_renewal, "verify_model_set", proving)
+    monkeypatch.setattr(lifecycle_authoring, "verify_model_set", proving)
     sealed, binding = workflow.preflight(document, **actor)
+    assert asked == []  # the plans take the sealed axes: no value is read to resolve them
     denied = AlphaLifecycleExperiment(
         store,
         type(admission).create(
@@ -910,10 +929,12 @@ alpha:
         patch.setattr(execution_port(), "kept_worker_admission", lambda: worker_admission)
         evidence, _ = workflow.run_sealed(document, **actor)
     assert set(kept_call_widths) == ({2} if own else set())
+    assert asked and None not in asked  # each read of values names the formulas it uses
+    assert len(proved) == len(set(proved)) == 2  # one set serves both formations of July
     assert tuple(budget_scans.values()) == (1,), budget_scans
     assert evidence.program_hash == sealed.program_hash
-    # Three fit vintages, with July scored in both formations.
-    assert evidence.numerical_call_count == 7 * len(seeds)
+    # Three fit vintages, and two live in each of the three formations.
+    assert evidence.numerical_call_count == 9 * len(seeds)
     # Every session is counted; eight names are too few to rank, which is said and never a zero.
     ((reused, measures),) = ended
     read = {dims.get("sessions", name): value for name, dims, value in measures}
@@ -923,7 +944,9 @@ alpha:
     assert {dims["names"] for _, dims, _ in measures} == {"ranked"}  # it ranked every name
     assert written  # The counter observed the producer before checking replay.
     written.clear()
+    proved.clear()
     replay, _ = workflow.replay(document, **actor)
+    assert len(proved) == len(set(proved)) == 2  # the readback proves each set once too
     assert not written, (
         f"COUNT STOP op=replay_writable_open observed={dict(written)} budget=0 "
         "fixture=monthly-yaml wayon=reduce-work"
@@ -949,7 +972,7 @@ alpha:
         "lifecycle-model-sets", receipt.model_sets[0], "content_hash", AlphaModelSetPublication
     )
     next_set = output_store._load(
-        "lifecycle-model-sets", receipt.model_sets[1], "content_hash", AlphaModelSetPublication
+        "lifecycle-model-sets", receipt.model_sets[-1], "content_hash", AlphaModelSetPublication
     )
     shared_children = {child.content_hash for child in model_set.children} & {
         child.content_hash for child in next_set.children

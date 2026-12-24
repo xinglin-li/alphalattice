@@ -921,6 +921,7 @@
     "alphalattice.interface.local_application.native_setup": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.interface.local_application.native_usage": "Resolve the native host profile only after the receiver admits an export.",
     "alphalattice.interface.local_application.operations": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
+    "alphalattice.interface.local_application.plain_agents": "Read how a session starts a specialist only for an answer that hands one its bundle.",
     "alphalattice.interface.local_application.portfolio_research": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.interface.local_application.questions": "Load the registered person questions for a relayed or requested decision.",
     "alphalattice.interface.local_application.request_offers": "Quote the data-root repair option only on a conflicting workspace invocation.",

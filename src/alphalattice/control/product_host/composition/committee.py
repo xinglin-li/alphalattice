@@ -504,6 +504,15 @@ def daily_answer(workspace: Path) -> dict[str, object]:
     }
 
 
+def standing_daily(workspace: Path, *, enabled: bool | None) -> dict[str, object] | None:
+    """The answer where the setting already is ``enabled``, from one read; None where it differs."""
+    answer = daily_answer(workspace)
+    if enabled is None or answer["committee_daily"] != ("ON" if enabled else "OFF"):
+        return None
+    answer.pop("message_id", None)  # it names the words the caller replaces
+    return answer
+
+
 def set_daily(workspace: Path, *, enabled: bool, relayed_by: str | None) -> dict[str, object]:
     """Atomically write the person's answer with the session that relayed it, then read it back.
 

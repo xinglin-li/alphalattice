@@ -372,6 +372,15 @@
       "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "This answer was accepted, which ended its key, but its folder now holds another answer and the Host kept only the accepted answer's digest (`accepted_answers` names each folder and digest). Write the accepted answer back to the folder's answer.json, then run the road: it files that answer. Send no other answer: its key admits none.", "zh-CN": "这份答复已被接受，其密钥随之结束，但它的文件夹现在存放着另一份答复，而 Host 只保留了被接受答复的摘要（`accepted_answers` 列出每个文件夹及其摘要）。请把被接受的答复写回该文件夹的 answer.json，再运行路线：路线会归档这份答复。不要发送其他答复：其密钥不再接受任何答复。"}
     },
+    "road.run_after_receipts": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Run this after all specialist answer receipts are in.",
+        "zh-CN": "收到所有专家的答复回执后，再运行此命令。"
+      }
+    },
     "road.caller_step_owed": {
       "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "The road is still at the checkpoint this run names, waiting on your own step there; running it again moves nothing. Send the steps its next requests name (each answer that has not reached the road, sent from its folder once its reader wrote it, or the person's relayed answer), or act on the refusal `checkpoint` names, then run the road.", "zh-CN": "路线仍停在本次运行所指的检查点，等待你自己在此的步骤；再次运行不会推进它。请先发送其后续请求列出的步骤（尚未到达路线的每份答复，在其阅读者写好后从其文件夹发送，或转达的本人答复），或处理 `checkpoint` 所写明的拒绝，再运行路线。"}
@@ -589,6 +598,24 @@
       "words": {
         "en": "The Host is running, but its answer did not come inside this command's wait. Whether the request took effect is not known yet. Send the command this answer names next; it reads or resumes the same work.",
         "zh-CN": "Host 正在运行，但它的回答没有在本命令的等待时间内到达，请求是否已生效暂时未知。请发送本回答给出的下一条命令，它会读取或继续同一项工作。"
+      }
+    },
+    "local_client.first_use_resume_safe": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "You can send the offered first-use command again. It continues from the work the Host already accepted.",
+        "zh-CN": "可以再次发送回答中的首次使用命令。它会从 Host 已接受的工作继续。"
+      }
+    },
+    "local_client.workspace_first_use_resume": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "A first use is open in this workspace. Sending the offered command again continues the work already accepted.",
+        "zh-CN": "此工作区的首次使用尚未结束。再次发送回答中的命令即可继续已接受的工作。"
       }
     },
     "local_client.host_silent": {
@@ -2090,8 +2117,8 @@
       "kind": "MESSAGE",
       "arguments": ["command"],
       "words": {
-        "en": "AlphaLattice is set up. Pass the role as `agent_type` to Codex `spawn_agent` or `subagent_type` to Claude Code `Agent`. A role is absent only if the call refuses it or the subagent tool's own role list omits it. `ALL_TOOLS` lists exec tools only. On Codex, stop at the checkpoint without filing if it cannot start. On Claude Code, if absent, open a fresh session headlessly with `{command}`. Resume its session ID with the research handoff. If still absent, stop and report it.",
-        "zh-CN": "AlphaLattice 已设置完成。启动专家时，Codex 使用 `spawn_agent` 的 `agent_type`，Claude Code 使用 `Agent` 的 `subagent_type`。只有调用拒绝该角色，或子代理工具自己的角色列表里没有该角色，才算角色缺失。`ALL_TOOLS` 只列出 exec 工具。Codex 遇到角色缺失或启动失败时，请停在检查点，不要提交该专家的答案。Claude Code 遇到角色缺失时，请用 `{command}` 在无界面模式下打开新会话，再用返回的会话 ID 恢复会话并交接研究。如果角色仍然缺失，请停止并报告。"
+        "en": "AlphaLattice is set up. Pass the role as `agent_type` to Codex `spawn_agent` or `subagent_type` to Claude Code `Agent`. A role is absent only if the call refuses it or the subagent tool's own role list omits it. `ALL_TOOLS` lists exec tools only. On Codex, if absent, use the `next_command` of the answer that hands out its bundle; if none, stop at the checkpoint without filing. On Claude Code, if absent, open a fresh session headlessly with `{command}`. Resume its session ID with the research handoff. If still absent, stop and report it.",
+        "zh-CN": "AlphaLattice 已设置完成。启动专家时，Codex 使用 `spawn_agent` 的 `agent_type`，Claude Code 使用 `Agent` 的 `subagent_type`。只有调用拒绝该角色，或子代理工具自己的角色列表里没有该角色，才算角色缺失。`ALL_TOOLS` 只列出 exec 工具。Codex 遇到角色缺失时，请使用交出材料包的那条答复中的 `next_command`；如果没有该命令，请停在检查点，不要提交该专家的答案。Claude Code 遇到角色缺失时，请用 `{command}` 在无界面模式下打开新会话，再用返回的会话 ID 恢复会话并交接研究。如果角色仍然缺失，请停止并报告。"
       }
     },
     "native_setup.serve_agent": {
@@ -3042,6 +3069,30 @@
         "zh-CN": "此备份使用旧版格式。请用创建此备份的版本恢复。"
       }
     },
+    "research_workspace.copy_of_an_open_workspace.detail": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [
+        "copy",
+        "original"
+      ],
+      "words": {
+        "en": "{copy} holds a copy of the workspace this data root last had open in {original}, so nothing was opened or changed here. To work in the original, run `next_commands`.original. To make this folder the workspace instead, ask the person first; on their yes run `next_commands`.use_this_copy. A copy cannot become a separate workspace with its own data: back up the original (`alphalattice backup --help`) and restore that backup into a new folder.",
+        "zh-CN": "{copy} 是上次在 {original} 中打开的工作区的副本，因此这里没有打开或更改任何内容。要在原工作区继续，请运行 `next_commands`.original。要改用此文件夹作为工作区，请先征得本人同意，再运行 `next_commands`.use_this_copy。副本不能变成拥有独立数据的工作区：请先备份原工作区（`alphalattice backup --help`），再把该备份恢复到新文件夹。"
+      }
+    },
+    "cli.workspace_is_a_copy": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "copy",
+        "original"
+      ],
+      "words": {
+        "en": "Note: {copy} holds a copy of the workspace last opened in {original}. This command only reads; no Host starts here.",
+        "zh-CN": "注意：{copy} 是上次在 {original} 中打开的工作区的副本。本命令只读取内容；此处不会启动 Host。"
+      }
+    },
     "research_workspace.data_root_conflict.detail": {
       "owner": "alphalattice.control.product_host.composition",
       "kind": "MESSAGE",
@@ -3049,8 +3100,8 @@
         "root"
       ],
       "words": {
-        "en": "This workspace uses {root}. Retry the same command with `--data-root` and its value removed.",
-        "zh-CN": "此工作区使用的数据根目录为 {root}。请从原命令中去掉 `--data-root` 及其参数值，再重试。"
+        "en": "This workspace uses {root}, and this command names another data root. Retry it without `--data-root`, or with ALPHALATTICE_DATA_ROOT unset.",
+        "zh-CN": "此工作区使用的数据根目录为 {root}，而本命令指定了另一个数据根目录。请去掉 `--data-root` 及其参数值，或取消设置 ALPHALATTICE_DATA_ROOT，再重试。"
       }
     },
     "research_workspace.data_root_redirected.detail": {
@@ -3109,6 +3160,16 @@
         "zh-CN": "本项目 {date} 的首次使用在 {workspace} 中尚未完成；没有新开任何内容。请按顺序运行 `next_commands`：第一条在该工作区继续首次使用，并显示仍未回答的问题。完成后，在该工作区询问较晚的日期，即为它的每日更新；日期已知时，该日期的命令列在第二位。如果使用者想另做独立的新研究，请先用一句话询问，得到同意后加上 --new-research 再运行同一命令。"
       }
     },
+    "first_use.begins_here": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "A folder with no recorded research workspace is where a first use begins, and nothing is missing. A request for holdings or positions there is that first use, never a search for an older workspace or another folder: run `first-use prepare` with the person's exact sentence and the date they named. The review writes its answers in this folder, so a session that can only read cannot finish it: say so before you begin, ask for no change of permission, and where a step cannot go on, stop and name it.",
+        "zh-CN": "没有记录研究工作区的文件夹，就是首次使用开始的地方，并没有缺少什么。在那里要持仓，就是这次首次使用，绝不是去找旧的工作区或别的文件夹：用本人的原话和所说的日期运行 `first-use prepare`。复核要把答复写在这个文件夹里，所以只能读的会话无法完成它：开始前先说明这一点，不要请本人更改权限；哪一步无法继续，就停在那里并说明是哪一步。"
+      },
+      "description": "What a folder with no recorded research workspace means, for the server's answer and the research Skill."
+    },
     "local_client.research_workspace_unrecorded.detail": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
@@ -3116,8 +3177,8 @@
         "project"
       ],
       "words": {
-        "en": "No first use is recorded in {project}, the folder the agent opened, so no research workspace is recorded for this server to start. Name the workspace to start inside that folder, such as workspaces/my-research.",
-        "zh-CN": "{project}（代理打开的文件夹）中还没有记录首次使用，因此没有可供本服务器启动的研究工作区。请指定该文件夹内要启动的工作区，例如 workspaces/my-research。"
+        "en": "None is recorded in {project}, the folder the agent opened: start its workspace first, with the `mcp_tool` call, then fill the two blanks of `next_command` and run it.",
+        "zh-CN": "{project}（代理打开的文件夹）里还没有记录：先用 `mcp_tool` 的调用启动它的工作区，再填好 `next_command` 的两个空并运行。"
       }
     },
     "local_client.research_workspace_record_unreadable.detail": {
@@ -3631,6 +3692,24 @@
         "zh-CN": "另一个程序（病毒扫描程序、备份或同步客户端）在每次重试期间都占用着这项工作要写入的文件，因此该文件没有被替换；之前写入的内容保持不变。待该程序释放工作区的文件后，请从其读回继续同一项工作，读回会提供其继续操作（对于已停止的准备，使用 `preparation confirm`，用 --from 指定回读文件）。如果已完成的文件仍被占用，请运行 `alphalattice host stop`，再运行同一命令。"
       }
     },
+    "person_confirmation.already_stands": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The person already gave this answer and it still stands, so nothing changed. Do not ask them again.",
+        "zh-CN": "用户已经给过这个答复，并且仍然有效，因此没有任何改动。请不要再次询问。"
+      }
+    },
+    "evidence_review.consent_recorded": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The workspace's SEC consent was recorded at this budget.",
+        "zh-CN": "此工作区已按当前额度记录 SEC 资料获取许可。"
+      }
+    },
     "evidence_review.consent_in_force": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
@@ -4127,6 +4206,24 @@
       "words": {
         "en": "No folders were found under this project's workspaces/. Check the workspace path and retry.",
         "zh-CN": "在此项目的 workspaces/ 下未找到文件夹。请检查工作区路径并重试。"
+      }
+    },
+    "local_client.mcp_workspace_serve": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Call serve_workspace for this project, then retry the read.",
+        "zh-CN": "请为此项目调用 serve_workspace，然后重试读取。"
+      }
+    },
+    "local_client.mcp_workspace_open": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Open this project's workspace with alphalattice serve, then retry the read.",
+        "zh-CN": "请用 alphalattice serve 打开此项目的工作区，然后重试读取。"
       }
     },
     "local_client.workspace_unbound": {

@@ -1,12 +1,14 @@
 """Bounded Codex session-header authorization, and the usage publication value type.
 
-Only the first session_meta record is read for native binding authorization. Numerical
+Only the first session_meta record is read for native binding authorization, and the list of
+the session's own tools, written before its first message, for how it starts an agent. Numerical
 usage, model time and observed agent lineage now come from the Host's telemetry catalog;
 no conversation body, token record or member-key command is read here.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -22,6 +24,8 @@ if TYPE_CHECKING:
 HOST_CLAUDE_CODE = "claude-code"
 HOST_CODEX = "codex"
 FIRST_RECORD_BYTES = 1_048_576
+OPENING_RECORDS = 8
+"""The records a session writes before its first message: its header, its turn, its tools."""
 
 
 type NativeHostProfileReader = Callable[[str], HostProfile]
@@ -206,3 +210,54 @@ def codex_thread_spawn(thread_id: str, *, home: str | Path | None = None) -> Thr
     if spawn is None or (parent := spawn["parent_thread_id"]) is None:
         return None
     return ThreadSpawn(parent_thread_id=parent, agent_role=spawn["agent_role"])
+
+
+@dataclass(frozen=True, slots=True)
+class SpawnTool:
+    """How a session starts an agent: its own tool's words, and the arguments it takes."""
+
+    words: str
+    arguments: frozenset[str]
+
+    def lists(self, role: str) -> bool:
+        """Whether the tool names this role among those it can start."""
+        return re.search(rf"\b{re.escape(role)}\b", self.words) is not None
+
+
+def codex_spawn_tool(thread_id: str, *, home: str | Path | None = None) -> SpawnTool | None:
+    """The subagent tool a Codex session was given, as its own rollout lists it.
+
+    Codex writes the tools it offers before the first message. The read stops there: at most
+    `OPENING_RECORDS` records, each within `FIRST_RECORD_BYTES`, and only this tool leaves it.
+
+    Args:
+        thread_id: The session, by the id its rollout's name ends with.
+        home: The same owned home used for session discovery and admission.
+
+    Returns:
+        The tool; None where the session has no rollout, lists no tools or has no such tool.
+    """
+    profile = native_profile(HOST_CODEX)
+    path = _rollout_file(thread_id, profile, home)
+    if profile.rollout is None or path is None:
+        return None
+    try:
+        with path.open("rb") as stream:
+            for _ in range(OPENING_RECORDS):
+                record = stream.readline(FIRST_RECORD_BYTES + 1)
+                if not record or len(record) > FIRST_RECORD_BYTES:
+                    return None
+                ended, tool = profile.rollout.spawn_declaration(record)
+                if tool is not None:
+                    given = tool.get("parameters")
+                    named = given.get("properties") if isinstance(given, dict) else None
+                    held = named if isinstance(named, dict) else {}
+                    # The tool lists its roles in its own words or in those of an argument.
+                    said = (tool, *(each for each in held.values() if isinstance(each, dict)))
+                    words = "\n".join(str(each.get("description") or "") for each in said)
+                    return SpawnTool(words, frozenset(held))
+                if ended:
+                    return None
+    except OSError:
+        return None
+    return None

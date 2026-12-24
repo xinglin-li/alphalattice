@@ -42,7 +42,9 @@ The shipped [research Skill](../alphalattice-research/SKILL.md) reads its matchi
 Start the experience maintainer card (`alphalattice_maintainer`) with the mode and the nominated
 material: the goal or run summary, the person's corrections in their own words, the owner
 readbacks (`goal show`, `task show`) and the shipped file at issue. Tell the person its answer in
-one line: what was added, merged, promoted and deleted.
+one line: what was added, merged, promoted and deleted. In a Codex session that lists no such
+role, start a plain agent with the same material, told first to read
+`.codex/agents/alphalattice_maintainer.toml` whole and follow its `developer_instructions`.
 
 ## A memory
 

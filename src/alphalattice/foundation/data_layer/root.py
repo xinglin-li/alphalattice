@@ -38,6 +38,7 @@ from alphalattice.capabilities.domain_contracts.persistence import (
     fsync_directory,
     replace_with_retry,
 )
+from alphalattice.capabilities.domain_contracts.project_layout import installation
 from alphalattice.kernel import storage
 from alphalattice.kernel.config import DATA_ROOT_ENV as DATA_ROOT_ENV
 from alphalattice.kernel.config import data_root as data_root
@@ -208,6 +209,28 @@ def require_log_schema(
             "Open it with the original release, or start a fresh data root to use this version.",
             code="data_layer.schema_mismatch",
         )
+
+
+def last_opened_folder(root: Path, workspace_id: str) -> str | None:
+    """The folder this data root's log last saw a workspace open in; None where it names none.
+
+    Only the log's row is read, with no file made beside it: a log no process has open is read as
+    it stands.
+
+    Raises:
+        sqlite3.Error: The log cannot say.
+    """
+    log = root / "machine" / "log.sqlite"
+    if not log.is_file():
+        return None
+    uri = sqlite_read_only_uri(log.absolute())
+    if not log.with_name(log.name + "-wal").exists():
+        uri += "&immutable=1"
+    with closing(sqlite3.connect(uri, uri=True)) as reader:
+        row = reader.execute(
+            "SELECT folder FROM workspace WHERE workspace_id = ?", (workspace_id,)
+        ).fetchone()
+    return None if row is None else cast(str | None, row[0])
 
 
 def make_body_directory(path: Path) -> None:
@@ -650,9 +673,6 @@ def load_extensions(connection) -> None:
 
     from alphalattice.capabilities.domain_contracts.environment import (  # lazy: a lake
         ducklake_extensions,
-    )
-    from alphalattice.capabilities.domain_contracts.project_layout import (  # lazy: a lake
-        installation,
     )
 
     for name, quoted in ducklake_extensions():

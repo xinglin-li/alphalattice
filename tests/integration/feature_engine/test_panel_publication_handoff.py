@@ -935,7 +935,9 @@ def _check_a_catalog_part_requires_its_exact_hold(tmp_path, monkeypatch) -> None
         open_panel_manifest_part,
         open_panel_manifest_parts,
         open_panel_part,
+        panel_files_stand,
         panel_storage_facts,
+        verify_panel_manifest_files,
         verify_panel_manifest_parts,
     )
     from alphalattice.kernel.identity import blake3_filename, file_facts
@@ -1123,9 +1125,16 @@ def _check_a_catalog_part_requires_its_exact_hold(tmp_path, monkeypatch) -> None
                 store.read_panel_part(replaced.artifact_id, columns=["session_date"])
             assert refused.value.failure.code == "data_layer.panel_commitment_conflict"
 
+        manifest = resolver._feature_panel_manifest_path(digest)
+        manifest.parent.mkdir(parents=True, exist_ok=True)
+        manifest.write_text("{}", encoding="utf-8")
+        files = verify_panel_manifest_files(resolver, digest, [chunk, chunk])
+        assert {held.name for held, _ in files} == {manifest.name, path.name}
+        assert panel_files_stand(files)
         hidden = path.with_suffix(".withheld")
         path.rename(hidden)
         try:
+            assert not panel_files_stand(files)  # a missing body sends a recheck to the whole read
             for read in (
                 lambda: part.rows(["listing_id"]),
                 lambda: verify_panel_manifest_parts(resolver, [chunk, chunk]),

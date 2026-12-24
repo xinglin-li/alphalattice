@@ -29,6 +29,11 @@ if TYPE_CHECKING:
     from alphalattice.protocols.actor_execution.bundles import AgentBundleRecord
 
 from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
+from alphalattice.capabilities.domain_contracts.project_layout import (
+    WorkspaceDataRootRefusal,
+    bundle_workspace_location,
+    review_folder_requires_binding,
+)
 from alphalattice.capabilities.domain_contracts.waits import CEILING as WAIT_CEILING
 from alphalattice.capabilities.domain_contracts.waits import pause, spaced
 from alphalattice.interface.local_application import cli_invocation
@@ -99,6 +104,7 @@ from alphalattice.interface.local_application.failure_codes import (
     host_contact_error,
 )
 from alphalattice.interface.local_application.host_lookup import failure_with_hosts
+from alphalattice.interface.local_application.request_offers import stand_in
 from alphalattice.interface.local_application.review_evidence import (
     REVIEW_DETAIL,
     analyst_bundle_actions,
@@ -900,9 +906,6 @@ def _bundle_binding(
     reference: str | None = None,
 ) -> AgentBundleRecord | None:
     """Read the selected workspace's exact or relocated bundle slot."""
-    from alphalattice.capabilities.domain_contracts.project_layout import (  # lazy: bundle locator
-        bundle_workspace_location,
-    )
     from alphalattice.evidence.alternative_evidence.publication.artifacts import (  # lazy: slot
         AlternativeEvidenceArtifactStore,
     )
@@ -933,9 +936,6 @@ def _bundle_output_workspace(
     directory: Path, workspace: Path | None, reference: object
 ) -> Path | None:
     """Keep the locator of a reopened folder when the Host prepared its own sealed binding."""
-    from alphalattice.capabilities.domain_contracts.project_layout import (  # lazy: bundle locator
-        bundle_workspace_location,
-    )
 
     if workspace is None or not isinstance(reference, str):
         return workspace
@@ -1851,16 +1851,42 @@ def _capped(body: dict[str, Any]) -> dict[str, Any]:
     return {**body, **missing}
 
 
+def _print_room() -> int:
+    """What `PRINTED_BYTES` leaves this command's answer after its progress lines, their closing
+    count held back."""
+    allowance = _PRINT.get()
+    if allowance is None:
+        return PRINTED_BYTES
+    summary = allowance.summary()
+    reserved = len(summary) + 1 if summary is not None else 0
+    return PRINTED_BYTES - allowance.spent - reserved
+
+
+def _within_print(answer: dict[str, Any], args: argparse.Namespace) -> dict[str, Any]:
+    """The answer with its next command only where the answer's own bound and the whole print
+    hold it; `--view full` keeps it whole. A first use's own line too long for that is its
+    template, the sentence left for the caller to put back; any other is left to `--section`, as
+    every part that does not fit."""
+    line, full = answer.get("next_command"), getattr(args, "view", None) == "full"
+    over = _size(answer) + 1 - min(read_bound(args), _print_room())
+    if full or not isinstance(line, str) or not 0 < over <= _size(line):
+        return answer
+    shown = {key: value for key, value in answer.items() if key != "next_command"}
+    if args.command == "first-use" and (
+        template := stand_in(line, str(args.objective), "sentence", shell())
+    ):
+        templates = {**(answer.get("next_templates") or {}), "first_use": template}
+        return {**shown, "next_templates": templates}
+    return {**shown, "omitted_sections": [*answer.get("omitted_sections", ()), "next_command"]}
+
+
 def answer_budget() -> int:
     """A compact or summary answer's bound, its envelope, offers and data together: what
     `PRINTED_BYTES` leaves after this command's progress lines (at least `_ANSWER_FLOOR_BYTES`,
     which they never spend), at most `COMPACT_ANSWER_BYTES` and the command's own bound."""
     allowance = _PRINT.get()
-    if allowance is None:
-        return min(COMPACT_ANSWER_BYTES, PRINTED_BYTES)
-    summary = allowance.summary()
-    reserved = len(summary) + 1 if summary is not None else 0
-    return min(COMPACT_ANSWER_BYTES, allowance.bound, PRINTED_BYTES - allowance.spent - reserved)
+    bound = PRINTED_BYTES if allowance is None else allowance.bound
+    return min(COMPACT_ANSWER_BYTES, bound, _print_room())
 
 
 _MARK_BYTES = 192
@@ -2003,11 +2029,21 @@ def _compact_frame(data: Any, omissions: list[str]) -> dict[str, Any]:
 def _first_use_frame(
     asks: list[Any], budget: int, output_file: str | None = None
 ) -> dict[str, Any]:
-    """Reserve the intact relays, or the existing route to them if they cannot fit."""
+    """Keep questions and their relays where they fit, with a route to any omitted relays."""
     frame = _compact_frame({"first_use": {"ask_now": asks}}, ["first_use"])
     if _size(frame) <= budget:
         return frame
     route = {"file": output_file} if output_file else {"view": "full"}
+    prompts = [
+        {key: ask[key] for key in ("kind", "prompt", "prompt_zh") if key in ask}
+        for ask in asks
+        if isinstance(ask, dict)
+    ]
+    frame = _compact_frame(
+        {"first_use": {"ask_now": prompts, "full_answer": route}}, ["first_use.ask_now"]
+    )
+    if len(prompts) == len(asks) and _size(frame) <= budget:
+        return frame
     mark = {"_omitted": "collection", "item_count": len(asks), "full_answer": route}
     frame = _compact_frame({"first_use": {"ask_now": mark}}, ["first_use.ask_now"])
     if output_file and _size(frame) > budget:
@@ -2071,9 +2107,9 @@ def compact_display(
     if not section and first_use_has_asks(body):
         first_use = body["first_use"]
         relays = _first_use_frame(first_use["ask_now"], budget, output_file)
-        shown_asks = relays["data"]["first_use"]["ask_now"]
-        if isinstance(shown_asks, dict):
-            body["first_use"] = {**first_use, "ask_now": shown_asks}
+        first_use_display = relays["data"]["first_use"]
+        if first_use_display["ask_now"] is not first_use["ask_now"]:
+            body["first_use"] = {**first_use, **first_use_display}
             trimmed.extend(relays["omitted_sections"])
     limit = budget
     for _ in range(4):
@@ -2218,8 +2254,17 @@ def step_payload(
             continue
         part, left = body[key], []
         keep_asks = keep_first_use_asks and key == "first_use"
+        if key == "first_use" and not keep_asks and first_use_has_asks(body):
+            questions = _first_use_frame(part["ask_now"], room)
+            offer = questions["data"]["first_use"]
+            if isinstance(offer["ask_now"], list):
+                if offer["ask_now"] is not part["ask_now"]:
+                    left = questions["omitted_sections"]
+                part = {**part, **offer}
+                keep_asks = True
         if isinstance(part, Mapping) and (bulk := STEP_SECTIONS.get(key)) in part:
-            part, left = {k: v for k, v in part.items() if k != bulk}, [f"{key}.{bulk}"]
+            part = {k: v for k, v in part.items() if k != bulk}
+            left.append(f"{key}.{bulk}")
         sized: list[tuple[Any, list[str], int]]
         if key == "messages":
             addressed = set(body.get("for_you") or ())
@@ -2687,14 +2732,15 @@ def _next_commands(
     Every answer carries its top level's; ``--list-next`` (``listed``) lists the listed items'
     as well, where a pending decision carries its own, so the answer stays its size.
     A request that leaves a choice is never a runnable command: ``left`` gives those instead,
-    each a template with the fields to choose.
+    each a template with the fields to choose or the condition to wait for.
     """
     offered = offered_requests(body) if listed else body.get("next_requests")
-    if not isinstance(offered, dict) or not offered:
+    waiting = body.get("next_templates") if left else None
+    if not offered and not waiting:
         return None
     prefix = entry(workspace, options)
     found: dict[str, Any] = {}
-    for name, request in offered.items():
+    for name, request in offered.items() if isinstance(offered, dict) else ():
         if not isinstance(request, dict) or bool(choices(request)) != left:
             continue
         line = command(request, prefix=prefix)
@@ -2706,6 +2752,15 @@ def _next_commands(
             ):
                 line += " --wait"
             found[name] = {"command": line, "choose": choices(request)} if left else line
+    if isinstance(waiting, dict):
+        for name, template in waiting.items():
+            if (
+                isinstance(template, dict)
+                and isinstance(request := template.get("request"), dict)
+                and isinstance(condition := template.get("condition"), str)
+                and (line := command(request, prefix=prefix))
+            ):
+                found[name] = {"command": line, "condition": condition}
     return found or None
 
 
@@ -4106,10 +4161,6 @@ def _review_folder_request(folder: Path) -> dict[str, Any]:
 
 def _review_folder_needs_proof(workspace: Path, directory: Path) -> bool:
     """Keep workspace locators separate from authority to read answer files."""
-    from alphalattice.capabilities.domain_contracts.project_layout import (  # lazy: review routes
-        bundle_workspace_location,
-        review_folder_requires_binding,
-    )
 
     try:
         return review_folder_requires_binding(
@@ -4628,6 +4679,9 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
     from alphalattice.interface.local_application.native_bridge import (  # lazy: first use
         first_use_setup,
     )
+    from alphalattice.interface.local_application.plain_agents import (  # lazy: first use
+        session_tool,
+    )
 
     setup, refused = first_use_setup(client.workspace, args.agent_setup)  # setup first
     if refused:
@@ -4640,10 +4694,17 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
         if vendor == "codex" and session is not None
         else {}
     )
+    tool = session_tool(session)
+    plain = tool is not None and not all(tool.lists(r) for step in roles.values() for r in step)
 
     def opening_asks(prefix: tuple[str, ...]) -> dict[str, Any]:
         offered = first_use_asks(
-            prefix, _FIRST_USE_ROAD, chain.person_questions, roles=roles, vendor=vendor
+            prefix,
+            _FIRST_USE_ROAD,
+            chain.person_questions,
+            roles=roles,
+            vendor=vendor,
+            plain=plain,
         )
         offered["ask_now"] = [{"relay": item["relay"], **item} for item in offered["ask_now"]]
         return offered
@@ -5221,11 +5282,11 @@ def _built(chain: _Chain, studies: list[dict[str, Any]]) -> dict[str, Any]:
     prepared = chain.send("strategy", prepare)
     if (ended := chain.followed("strategy", prepared)) is not None:
         return ended
-    # A reused preparation answers as its readback; a new one offers the readback to send.
+    # A finished preparation answers as its readback. One followed to its end, new or met still
+    # running, answered before that end, so it is read now.
     readback = prepared
-    if chain.offered(prepared, "install_non_default") is None and (
-        read := chain.offered(prepared, "readback")
-    ):
+    if chain.offered(prepared, "install_non_default") is None and outcome_of(prepared) == "PENDING":
+        read = {"operation": "RESEARCH_STRATEGY_READBACK", "task_id": prepared["task_id"]}
         readback = chain.send("strategy_readback", read)
     install = chain.offered(readback, "install_non_default")
     if install is None:
@@ -5789,6 +5850,25 @@ _RECLAIM_FIELDS: Final = (
 """What the terminal shows of a plan before its question."""
 
 
+_HANDED_OUT: Final = {
+    "DISPATCH_ANALYSTS": ("alphalattice_evidence_analyst", "<pack assignment>"),
+    "DISPATCH_CRO": ("alphalattice_cro", "<bundle path and answer file>"),
+    "START_THE_MEMBERS_THEN_SEND_YOUR_STANCE": ("alphalattice_committee_cro", ""),
+}
+"""The role each step starts and what the lead assigns it: nothing where the step only names the
+agents, whose own bundle answers carry their calls."""
+
+
+def handed_out(body: Mapping[str, Any]) -> tuple[str, str] | None:
+    """The role an answer hands a bundle to, and what the lead assigns it."""
+    if step := _HANDED_OUT.get(str(body.get("next_action"))):
+        return step
+    if body.get("status") != "AGENT_BUNDLE_READY" or not (seat := body.get("agent_role")):
+        return None
+    card = "evidence_analyst" if seat == "ANALYST" else str(seat).lower()
+    return str(body.get("agent_type") or f"alphalattice_{card}"), "<bundle path and answer file>"
+
+
 def run(
     args: argparse.Namespace,
     *,
@@ -5874,6 +5954,18 @@ def run(
         templates = _next_commands(
             body, client.workspace, listed=listed, left=True, options=options
         )
+        recovery = (
+            body.get("failure_code") if args.command == "first-use" and not next_command else None
+        )
+        detail = None
+        if recovery == DELIVERY_LOST:
+            next_command = _rerun(_entry_of(client), args)
+            prior = body.get("detail") or client_refusal(DELIVERY_LOST).detail
+            detail = f"{worded(prior)} {worded('local_client.first_use_resume_safe')}"
+        elif recovery == "catalog.replace_blocked" and not (
+            body.get("next_commands") or body.get("next_requests") or commands or templates
+        ):
+            next_command = _rerun(_entry_of(client), args)
         repair = body.get("next_templates")  # the owner's own whole request, sent as printed
         repair = repair if isinstance(repair, dict) else {}
         told = {k: v for k, v in body.items() if k != "next_templates"} if repair else body
@@ -5888,6 +5980,7 @@ def run(
             outcome=outcome,
             body=body,
             elapsed_seconds=time.perf_counter() - started,
+            detail=detail,
             display=viewed or ({} if compact else None),
             next_commands=commands,
             next_templates=templates,
@@ -5995,7 +6088,7 @@ def run(
             compact and not viewed and first_use_has_asks(body)
         ):
             shown = {"data": shown["data"], **shown}
-        print(json.dumps(shown, default=_json_value))
+        print(json.dumps(_within_print(shown, args), default=_json_value))
         return EXIT_CODES[answer["outcome"]]
 
     sent_work = _SentWork()
@@ -6162,6 +6255,15 @@ def run(
         if getattr(args, "section", None):
             # Report an unavailable section beside the owner's outcome.
             selected.update(answer_part(body, str(args.section)))
+        if (step := handed_out(body)) is not None:
+            from alphalattice.interface.local_application.plain_agents import (  # lazy: a bundle
+                plain_dispatch,
+                session_tool,
+            )
+
+            # What --output saved stays the owner's; this session's own tool decides what it reads.
+            tool = session_tool(agent_session(cli_invocation.environment()))
+            body = plain_dispatch(body, step, tool)
         return answered(client, outcome_of(body))
     except LocalResearchClientError as error:
         code = str(error)
@@ -6244,32 +6346,40 @@ def run(
                         str(worded("local_client.host_silent")), Path(args.workspace)
                     ),
                 )
-        print(
-            answer_json(
-                envelope(
-                    operation=document.get("operation") or args.command,
-                    request=document,
-                    outcome=refusal.outcome,
-                    body=None,
-                    elapsed_seconds=time.perf_counter() - started,
-                    status="REFUSED",
-                    failure_code=code,
-                    detail=refusal.detail,
-                    next_action=refusal.next_action,
-                    next_requests=transport.pop("next_requests", None),
-                    next_commands=transport.pop("next_commands", error.next_commands),
-                    context=_context(
-                        args.workspace,
-                        getattr(args, "goal", None),
-                        purpose=None if client is None else client.workspace_purpose,
-                    ),
-                    **client_recovery_fields(error),
-                    **transport,
-                ),
-                default=_json_value,
+        elif (
+            code == DELIVERY_LOST
+            and client is not None
+            and args.command == "first-use"
+            and "next_requests" in transport
+        ):
+            transport["next_command"] = _rerun(_entry_of(client), args)
+            refusal = refusal._replace(
+                detail=f"{refusal.detail} {worded('local_client.first_use_resume_safe')}"
             )
+        failed_answer = envelope(
+            operation=document.get("operation") or args.command,
+            request=document,
+            outcome=refusal.outcome,
+            body=None,
+            elapsed_seconds=time.perf_counter() - started,
+            status="REFUSED",
+            failure_code=code,
+            detail=refusal.detail,
+            next_action=refusal.next_action,
+            next_requests=transport.pop("next_requests", None),
+            next_commands=transport.pop("next_commands", error.next_commands),
+            context=_context(
+                args.workspace,
+                getattr(args, "goal", None),
+                purpose=None if client is None else client.workspace_purpose,
+            ),
+            **client_recovery_fields(error),
+            **transport,
         )
+        print(answer_json(_within_print(failed_answer, args), default=_json_value))
         return EXIT_CODES[refusal.outcome]
+    except WorkspaceDataRootRefusal:
+        raise  # the entry that bound the root words it
     except ValueError:
         # Pydantic errors may contain the document; never echo it.
         code = "local_client.request_invalid"

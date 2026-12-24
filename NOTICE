@@ -9,6 +9,11 @@ It includes the following third-party material, each under its own license:
   version 4.001, the Latin subset Google Fonts serves), Copyright 2020 The Inter Project Authors
   (https://github.com/rsms/inter), licensed under the SIL Open Font License, Version 1.1, whose
   text is src/alphalattice/interface/local_application/assets/fonts/OFL-Inter.txt.
+- The Noto Sans SC font
+  (src/alphalattice/interface/local_application/assets/fonts/noto-sans-sc.woff2, a subset made by
+  scripts/subset_chinese_font.py), Copyright 2014-2021 Adobe (http://www.adobe.com/), with
+  Reserved Font Name 'Source', licensed under the SIL Open Font License, Version 1.1, whose text
+  is src/alphalattice/interface/local_application/assets/fonts/OFL-NotoSansSC.txt.
 - The Geist Mono font
   (src/alphalattice/interface/local_application/assets/fonts/geist-mono-latin.woff2), Copyright
   2024 The Geist Project Authors (https://github.com/vercel/geist-font.git), licensed under the

@@ -142,7 +142,9 @@ has opened, the tool named with no workspace serves the one that first use recor
 that first use is unfinished, starting a new workspace, here or with `serve`, starts the
 recorded one instead; the answer's `first_use` gives its date and the commands that resume
 it. Once it has completed, a start naming another is refused with the recorded workspace's
-start. `serve --new-research` starts separate research either way. A release folder's
+start. `serve --new-research` starts separate research either way. `serve --use-this-copy`
+makes a copied folder the workspace in place of the one it was copied from, only on the
+person's yes. A release folder's
 declaration names the sha256 of its wheel and two runtime files: the server starts with
 the session, before any install, only from verified copies of those files, and its first
 start downloads their locked set behind its first answers, as the plugin's does. With a

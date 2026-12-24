@@ -28,6 +28,11 @@
   // the dictionary, only for a zh reader, fetched now so the app does not wait for it (i18n.js's ensure)
   window.ALPHA_ASSETS = {zh: '{{zh_src}}'};
   if (zh) {
+    // the Chinese font too, or the first paint draws the page in another face
+    var f = document.createElement('link');
+    f.rel = 'preload'; f.as = 'font'; f.type = 'font/woff2'; f.crossOrigin = '';
+    f.href = '{{zh_font}}';
+    (document.head || html).appendChild(f);
     var s = document.createElement('script');
     s.src = window.ALPHA_ASSETS.zh;
     s.async = false;

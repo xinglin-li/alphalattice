@@ -224,34 +224,54 @@ def _older(processes: Any, pid: int, parent: int) -> bool:
 
 
 def _tree(
-    processes: Any, snapshot: dict[int, int], root: int
+    processes: Any, snapshot: dict[int, int], root: int, *, owned: bool = False
 ) -> tuple[dict[int, int | None], dict[int, int]]:
     """`root` and its descendants in one parent snapshot: each member's start (`process_start`, None
     when it cannot be read) and parent. A listed child that started before its parent names a
     reused pid and is left out, with its own descendants: by `process_start`, or by psutil's
     starts (`_older`) where it cannot read one of the two. A child whose start neither reads stays
-    in its branch. Each pid is visited once."""
+    in its branch. Each pid is visited, and its start read, once. An `owned` snapshot lists the
+    tree's own members, so each is one whatever became of its parent: one the walk does not
+    reach, its parent ended or its parent's pid reused, stands under `root` with its own
+    descendants."""
     children: dict[int, list[int]] = {}
     for pid, parent in snapshot.items():
         if pid != parent:
             children.setdefault(parent, []).append(pid)
-    started: dict[int, int | None] = {root: process_start(root) or 0}
-    parents: dict[int, int] = {}
-    waiting = [root]
-    while waiting:
-        parent = waiting.pop()
-        for pid in children.get(parent, ()):
-            began, before = process_start(pid), started[parent]
-            if pid in started:
-                continue
-            if (
-                _older(processes, pid, parent)
-                if began is None or before is None
-                else began < before
-            ):
-                continue  # its parent's pid was reused
-            started[pid], parents[pid] = began, parent
-            waiting.append(pid)
+    starts: dict[int, int | None] = {root: process_start(root) or 0}
+
+    def start(pid: int) -> int | None:
+        if pid not in starts:
+            starts[pid] = process_start(pid)
+        return starts[pid]
+
+    started, parents = dict(starts), dict[int, int]()
+
+    def walk(top: int) -> None:
+        waiting = [top]
+        while waiting:
+            parent = waiting.pop()
+            for pid in children.get(parent, ()):
+                if pid in started:
+                    continue
+                began, before = start(pid), started[parent]
+                if (
+                    _older(processes, pid, parent)
+                    if began is None or before is None
+                    else began < before
+                ):
+                    continue  # its parent's pid was reused
+                started[pid], parents[pid] = began, parent
+                waiting.append(pid)
+
+    walk(root)
+    if owned:
+        # The topmost first: its parent is no such member, else (two reused pids) the oldest.
+        left = snapshot.keys() - started.keys()
+        for pid in sorted(left, key=lambda pid: (snapshot[pid] in left, start(pid) or 0)):
+            if pid not in started:
+                started[pid], parents[pid] = start(pid), root
+                walk(pid)
     return started, parents
 
 
@@ -281,20 +301,22 @@ def memory_sample(pid: int) -> tuple[int, int] | None:
     return None
 
 
-def tree_reading(processes: Any) -> dict[str, Any]:
-    """This process and its live descendants, found in one parent snapshot that `processes`
-    (psutil) takes, each read once by `private_bytes`. `kinds` holds the bytes of each labelled
-    kind's tree: the labelled process and its descendants that carry no label of their own (a
-    venv launcher's interpreter, a worker's helper), as the kind's tree budget counts them. This
-    process counts under its own label alone. `unlabelled` names each other descendant by pid,
-    name and bytes; `unread`, each member whose start, name or bytes could not be read, by pid,
-    name (None when unread) and kind. Only a re-check that finds such a member gone, or its pid
-    reused, leaves it out. `private_bytes` is the sum of what was read."""
-    root = os.getpid()
-    # One snapshot of every parent, the one psutil's children() takes: Windows' ppid() takes a
-    # fresh snapshot per call, about 18 ms each.
-    snapshot = processes._ppid_map()
-    started, parents = _tree(processes, snapshot, root)
+def tree_reading(processes: Any, snapshot: dict[int, int] | None = None) -> dict[str, Any]:
+    """This process and its live descendants, found in one snapshot of parents by pid, each read
+    once by `private_bytes`: the serving tree's own (`TreeMemory.parents`), whose every live
+    process is read, else the whole system's, which `processes` (psutil) takes (27 ms on Windows
+    beside 790 processes).
+    `kinds` holds the bytes of each labelled kind's tree: the labelled process and its descendants
+    that carry no label of their own (a venv launcher's interpreter, a worker's helper), as the
+    kind's tree budget counts them. This process counts under its own label alone. `unlabelled`
+    names each other descendant by pid, name and bytes; `unread`, each member whose start, name or
+    bytes could not be read, by pid, name (None when unread) and kind. Only a re-check that finds
+    such a member gone, or its pid reused, leaves it out. `private_bytes` is the sum of what was
+    read."""
+    root, owned = os.getpid(), snapshot is not None
+    if snapshot is None:  # the one psutil's children() takes: Windows' ppid() takes one a call
+        snapshot = processes._ppid_map()
+    started, parents = _tree(processes, snapshot, root, owned=owned)
     with _KINDS_LOCK:
         for ended in [pid for pid in _KINDS if pid not in snapshot]:
             del _KINDS[ended]

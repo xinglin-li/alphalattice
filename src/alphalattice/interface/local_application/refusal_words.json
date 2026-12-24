@@ -1333,9 +1333,14 @@
   "detail": "The workspace's manifest does not read as its contract says (`{subject}`: each field refused and its rule), so nothing in it runs; restore the workspace from a backup that holds a readable manifest (`alphalattice backup list`, then the backup command's restore action with the new directory in --dir, the verified generation hash in --generation, the workspace ID in --workspace-id and the backup root in --root) and work there.",
   "next_action": "RESTORE_THE_WORKSPACE_FROM_A_BACKUP"
  },
+ "research_workspace.copy_of_an_open_workspace": {
+   "message_id": "research_workspace.copy_of_an_open_workspace.detail",
+   "detail": "{copy} holds a copy of the workspace this data root last had open in {original}, so nothing was opened or changed here. To work in the original, run `next_commands`.original. To make this folder the workspace instead, ask the person first; on their yes run `next_commands`.use_this_copy. A copy cannot become a separate workspace with its own data: back up the original (`alphalattice backup --help`) and restore that backup into a new folder.",
+   "next_action": "WORK_IN_THE_ORIGINAL_OR_ASK_THE_PERSON"
+ },
  "research_workspace.data_root_conflict": {
    "message_id": "research_workspace.data_root_conflict.detail",
-   "detail": "This workspace uses {root}. Retry the same command with `--data-root` and its value removed.",
+   "detail": "This workspace uses {root}, and this command names another data root. Retry it without `--data-root`, or with ALPHALATTICE_DATA_ROOT unset.",
    "next_action": "USE_THE_WORKSPACES_DATA_ROOT"
  },
  "research_workspace.data_root_redirected": {
@@ -1370,8 +1375,8 @@
  },
  "local_client.research_workspace_unrecorded": {
   "message_id": "local_client.research_workspace_unrecorded.detail",
-  "detail": "No first use is recorded in {project}, the folder the agent opened, so no research workspace is recorded for this server to start. Name the workspace to start inside that folder, such as workspaces/my-research.",
-  "next_action": "NAME_A_WORKSPACE_INSIDE_THE_OPENED_FOLDER"
+  "detail": "None is recorded in {project}, the folder the agent opened: start its workspace first, with the `mcp_tool` call, then fill the two blanks of `next_command` and run it.",
+  "next_action": "START_THE_FIRST_USE"
  },
  "local_client.research_workspace_record_unreadable": {
   "message_id": "local_client.research_workspace_record_unreadable.detail",

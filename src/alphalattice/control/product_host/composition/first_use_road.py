@@ -40,6 +40,7 @@ from alphalattice.interface.local_application.goals import (
     NEW_RESEARCH_SCOPE,
     Goal,
     GoalDeclaration,
+    first_use_command,
     is_first_use,
     target_sessions,
 )
@@ -300,15 +301,6 @@ def _road(selected: Path, workspace: Path, package: str, date: str | None) -> di
         "next_command": join(command, shell()),
         **({"next_requests": {"plan": plan}} if workspace == selected.resolve() else {}),
     }
-
-
-def first_use_command(
-    workspace: str | Path, objective: str, named: str, *, new_research: bool = False
-) -> str:
-    """The first use's command for a sentence and date, quoted through the shared CLI grammar."""
-    fields = ("first-use", "prepare", "--sentence", objective, "--date", named)
-    fields += ("--new-research",) if new_research else ()
-    return join([*entry(workspace, fields, full=True)], shell())
 
 
 def undated(workspace: Path, declaration: GoalDeclaration, now: datetime) -> dict[str, Any] | None:

@@ -741,7 +741,11 @@ def test_reader_validates_each_chunk_under_the_binding_that_wrote_it(
             "schema_hash": schema_hash,
         },
     )
-    chunk_path = resolver.resolve_feature_panel_chunk(descriptor)
+    chunk_path = resolver.open_feature_panel_chunk_ref(
+        uri=descriptor.uri,
+        content_hash=descriptor.content_hash,
+        metadata_hash=descriptor.metadata_hash,
+    ).path
     settled_ns = round((RACY_SECONDS + 1) * 1e9)
     monkeypatch.setattr(
         verified_facts, "wall_time_ns", lambda: max(file_stamp(chunk_path)[-2:]) + settled_ns
@@ -795,12 +799,13 @@ def test_reader_validates_each_chunk_under_the_binding_that_wrote_it(
 
 
 def _check_committed_panel_writer_proof(tmp_path: Path, monkeypatch, *, changed: bool) -> None:
-    """Use the writer's proved rows in its stage and in a later stage of its Task, prove them
-    again outside the Task, and refuse a value changed between the write and a later stage."""
+    """Use the writer's proved rows in its stage, a later one and another Task of the process,
+    read them back in a full proof, and refuse a value changed after the write."""
     from alphalattice.capabilities.domain_contracts.bounded_memo import (
         ScopedStageDigests,
         stage_digests,
     )
+    from alphalattice.control.workspace_runtime.verified_facts import full_content_proof
     from alphalattice.foundation.data_layer import history_runtime
     from alphalattice.foundation.data_layer.panel_catalog import PART_ROWS
     from alphalattice.foundation.feature_engine.panels import reader as owner
@@ -864,7 +869,11 @@ def _check_committed_panel_writer_proof(tmp_path: Path, monkeypatch, *, changed:
             return
         assert [part.row_count for part in reader._qualified_parts(manifest, request)] == [2]
         assert calls == []
-    # Another Task's stage holds no claim: the rows are proved again from their values.
+    # Another Task of the process takes it too; a full proof reads the rows back, once.
     with stage_digests(ScopedStageDigests(task=ScopedStageDigests())):
         assert [part.row_count for part in reader._qualified_parts(manifest, request)] == [2]
+        assert calls == []
+    for _ in range(2):
+        with full_content_proof():
+            assert [part.row_count for part in reader._qualified_parts(manifest, request)] == [2]
         assert calls == [2]

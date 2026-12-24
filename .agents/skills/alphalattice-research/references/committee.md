@@ -2,8 +2,8 @@
 
 Prepare each offered member bundle and start the agent named by its answer's
 `agent_type` in Codex `spawn_agent` or as `subagent_type` in Claude Code `Agent`.
-Give that agent its own bundle. If the named agent is unavailable, report its
-name and stop at the checkpoint. The lead speaks only for the PM.
+Give that agent its own bundle. If the named agent is unavailable, make the
+answer's `next_command` call; without one, report its name and stop at the checkpoint. The lead speaks only for the PM.
 
 A refused committee message answers `committee.message_refused:<RULE>` with the rule's words in
 `detail`, its `next_action` and, where only the message's shape or a typed name is wrong, the same

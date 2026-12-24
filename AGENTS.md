@@ -156,9 +156,9 @@ Pass the role as `agent_type` to Codex `spawn_agent` or `subagent_type` to Claud
 On Codex, pass `fork_turns="none"` to `spawn_agent`.
 A role is absent only if the call refuses it or the subagent tool's own role list omits it.
 `ALL_TOOLS` lists exec tools only.
-On Codex, stop at the checkpoint without filing if it cannot start.
+On Codex, if absent, use the answer's `next_command`; if none, stop without filing.
 On Claude Code, if absent, open a fresh session with `continue_here.open_session`.
-Resume its ID with the handoff. If still absent, stop and report.
+Resume its ID with the handoff; still absent, stop and report.
 
 Claude Code startup and network permission are separate. Declare a Terminal panel only as
 [operating](.agents/skills/alphalattice-research/references/operating.md) proves it, never from the host name.
@@ -383,7 +383,7 @@ On a date's published positions, you, the PM, convene the investment committee
 with Alpha, Risk and the CRO. `alphalattice committee open` offers each specialist's bundle: its
 view of the date's positions and its `submit` and `wait` on the floor. Prepare the
 three (ALPHA, RISK, CRO). In one turn start each bundle answer's `agent_type` in Codex
-`spawn_agent` or as Claude Code Agent's `subagent_type`. Use the role availability rule above.
+`spawn_agent` or as Claude Code Agent's `subagent_type`. The role rule above holds.
 Give each its bundle path and, on Claude Code, set `run_in_background`: a
 member started in the foreground holds your turn until the reveal, which waits for
 your stance. In that same turn send your stance from the open's template, argued from

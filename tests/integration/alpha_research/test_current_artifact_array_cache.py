@@ -864,6 +864,7 @@ def test_a_split_day_keeps_earlier_frozen_blocks_and_reads_the_rebase(tmp_path, 
     """requirement: a split day's frozen blocks stay the earlier ones' when only its rows as
     stored and rounding moved, of two as long the first by name, each read once."""
     from alphalattice.investment.alpha_research.publication.contracts import StoredRebase
+    from alphalattice.kernel.identity import file_facts
 
     store = AlphaCurrentArtifactStore(tmp_path)
     days = tuple(date(2026, 1, 1) + timedelta(days=n) for n in range(43))
@@ -930,6 +931,7 @@ def test_a_split_day_keeps_earlier_frozen_blocks_and_reads_the_rebase(tmp_path, 
         return values
 
     monkeypatch.setattr(published, "rebased", observed)
+    monkeypatch.setattr(file_facts, "RACY_SECONDS", 0)  # the bodies' stamps are settled
     axes = store.read_verified_observation_axes(after.snapshot_hash)
     assert axes.formation_sessions == full.formation_sessions
     assert axes.ordered_listing_ids == full.ordered_listing_ids
@@ -939,6 +941,19 @@ def test_a_split_day_keeps_earlier_frozen_blocks_and_reads_the_rebase(tmp_path, 
     volumes.clear()
     store.verify_frozen_observations(after.snapshot_hash)
     assert not prices and not volumes
+    load, asked = type(store).load_frozen_observation_snapshot, []
+    monkeypatch.setattr(
+        type(store),
+        "load_frozen_observation_snapshot",
+        lambda self, digest: asked.append(digest) or load(self, digest),
+    )
+    assert store.read_verified_observation_axes(after.snapshot_hash) == axes
+    assert asked == [after.snapshot_hash]  # the descriptor it proved is the one it returns
+    # Proved once, until a body changes: another store's link to the descriptor moves its stamp.
+    folder = store.root / "current/frozen-observation-snapshots"
+    os.link(folder / f"{blake3_filename(after.snapshot_hash)}.json", folder / "linked")
+    assert store.read_verified_observation_axes(after.snapshot_hash) == axes
+    assert not prices
 
     for trim, refusal in (
         (np.s_[:-1], "frozen_observation_columns_invalid"),

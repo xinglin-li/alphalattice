@@ -20,6 +20,17 @@ import pytest
 from alphalattice.capabilities.domain_contracts import spawn
 
 
+class NodeFailed(subprocess.CalledProcessError):
+    """A checked harness's crash: its message is what Node said, its error's own line first, since
+    a stage's summary keeps one line."""
+
+    def __str__(self) -> str:
+        said = self.stderr.strip()
+        error = re.search(r"(?m)^\w*Error\b.*", said)
+        named = error[0] if error else "no error named"
+        return f"node exited {self.returncode}: {named}\n{said[-4000:]}"
+
+
 def run_node(
     arguments: list[str] | None,
     *,
@@ -72,7 +83,7 @@ def run_node(
     if ran.returncode and re.search(r"(?m)^AssertionError\b", said):
         raise AssertionError(said[-4000:])
     if ran.returncode:
-        raise subprocess.CalledProcessError(ran.returncode, ran.args, ran.stdout, ran.stderr)
+        raise NodeFailed(ran.returncode, ran.args, ran.stdout, said)
     return ran
 
 

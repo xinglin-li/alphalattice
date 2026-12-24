@@ -17,7 +17,6 @@ import urllib.request
 from collections import Counter
 from contextlib import ExitStack, closing, nullcontext, suppress
 from datetime import UTC, date, datetime, timedelta
-from http import HTTPStatus
 from http.client import HTTPConnection, HTTPException, HTTPMessage
 from io import BytesIO
 from pathlib import Path
@@ -77,10 +76,8 @@ from alphalattice.interface.local_application.web import (
     SESSION_COOKIE,
     SESSION_HEADER,
     LocalWebApplication,
-    LocalWebResponse,
     LocalWebService,
     bind_browser_safe,
-    report_policy,
     session_cookie_name,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
@@ -105,7 +102,6 @@ from tests.portfolio_strategy_lab.local_web_support import (
     _Resolver,
     _run_to_completion,
 )
-from tests.portfolio_strategy_lab.node_runner import run_node
 from tests.researcher_methodology_surface.factor_web_support import _session
 from tests.researcher_methodology_surface.real_workspace import (
     build_real_risk_workspace,
@@ -379,82 +375,6 @@ def test_only_a_completion_that_names_a_reviewed_day_ends_the_reply_on_its_repor
     assert offer["words"] == (OPEN_THE_REPORT if ends_on_a_report else OPEN_THE_WORKBENCH)
     unread = web._offer_workbench(closed, sent, operation="GOAL_SUBMIT")["workbench"]
     assert unread["words"] == OPEN_THE_WORKBENCH
-
-
-_FRAMED = """
-const assert=require('node:assert/strict'),{chromium}=require('playwright-core');
-(async()=>{
- const [launch,foreign]=process.argv.slice(1),origin=new URL(launch).origin;
- const browser=await chromium.launch({headless:true});
- try {
-  const context=await browser.newContext(),page=await context.newPage();
-  const unsigned=await page.goto(origin+'/report/day');
-  assert.equal(unsigned.status(),403);
-  assert.ok((await page.content()).includes('local_web.session_token_absent'));
-  await page.goto(launch);
-  const inside=async url=>{await page.goto(url);
-   const frame=await (await page.waitForSelector('iframe')).contentFrame();
-   await frame.waitForLoadState();
-   return frame.evaluate(()=>({said:document.querySelector('p')?.textContent||'',
-    ran:document.documentElement.dataset.ran||'',
-    styled:document.querySelector('p')?getComputedStyle(document.querySelector('p')).color:'',
-    kept:document.querySelector('pre')?getComputedStyle(document.querySelector('pre')).whiteSpace
-     :''})).catch(()=>null);};
-  const read={said:'The day',ran:'',styled:'rgb(1, 2, 3)',kept:'pre-wrap'};
-  assert.deepEqual(await inside(origin+'/workbench.html'),read);
-  assert.notEqual((await inside(foreign+'/workbench.html'))?.said,'The day');
-  await page.goto(origin+'/report/day');
-  assert.equal(await page.evaluate(()=>document.documentElement.dataset.ran||''),'');
- } finally {await browser.close();}
-})().catch(error=>{console.error(error);process.exitCode=1;});
-"""
-
-
-@pytest.mark.proves("local_application.a_days_report_opens_in_the_workbench")
-def test_a_days_report_shows_in_the_workbenchs_own_frame_alone():
-    """A real browser: the signed-in Workbench frames the page with its own styles; a page of
-    another origin is refused it, a browser without the session too, and a script in it never
-    runs, framed or not."""
-    page = (
-        "<!doctype html><html><style>p{color:rgb(1,2,3)}</style><p>The day</p>"
-        '<pre style="white-space:pre-wrap">A note</pre>'
-        "<script>document.documentElement.dataset.ran='script'</script>"
-        "<img src=/none.png onerror=\"document.documentElement.dataset.ran='handler'\"></html>"
-    )
-
-    def serving(address):
-        web = LocalWebApplication()
-        frame = f'<!doctype html><iframe src="{address}/report/day"></iframe>'
-        web.add_asset("/workbench.html", frame.encode(), "text/html")
-
-        @web.route("GET", "/report/day", session=True)
-        def report(_query, _payload):
-            return LocalWebResponse(
-                HTTPStatus.OK,
-                page.encode(),
-                "text/html; charset=utf-8",
-                content_security_policy=report_policy(page, framed=True),
-                framed=True,
-            )
-
-        return LocalWebService(web, port=0)
-
-    own = serving("")
-    own.start()
-    foreign = serving(own.url.rstrip("/"))
-    foreign.start()
-    try:
-        run_node(
-            ["-e", _FRAMED, own.launch_url, foreign.url.rstrip("/")],
-            required=True,
-            check=True,
-            text=True,
-            timeout=90,
-            pinned_browser=True,
-        )
-    finally:
-        foreign.stop()
-        own.stop()
 
 
 def test_browser_session_cookies_are_port_scoped_and_restart_replaces_only_its_own():

@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Iterator
-from contextlib import contextmanager, nullcontext
-from contextvars import ContextVar
+from collections.abc import Callable, Iterable, Iterator, MutableMapping
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime
 from os.path import lexists
@@ -14,7 +13,7 @@ from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 import duckdb
 
-from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
+from alphalattice.capabilities.domain_contracts.bounded_memo import FULL_PROOF, BoundedMemo
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash, schema_structure
 from alphalattice.capabilities.domain_contracts.project_layout import resolve_playpen_root
 from alphalattice.control.data_platform.contracts import DataRemediationExecutionReceipt
@@ -103,8 +102,10 @@ from alphalattice.control.workspace_runtime.storage.readiness import WorkspaceRe
 from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
 from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
 from alphalattice.foundation.data_layer.panel_storage import (
+    PanelFileSizes,
     PanelPathEscape,
-    verify_panel_manifest_parts,
+    panel_files_stand,
+    verify_panel_manifest_files,
 )
 from alphalattice.foundation.factor_research.publication.artifacts import (
     FactorResearchArtifactStore,
@@ -134,7 +135,7 @@ from alphalattice.foundation.market_data_ops.sources.providers import (
     YFinanceMarketDataProvider,
     market_provider,
 )
-from alphalattice.foundation.market_data_ops.storage import market_snapshots
+from alphalattice.foundation.market_data_ops.storage import market_snapshots, world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     CurrentUniverseMaintenanceListing,
     ManifestTransitionRecord,
@@ -163,13 +164,11 @@ _STAGES = ("validate_update_request", "maintain_data_feature", "publish_update_r
 # provider that fetches locally advances its whole set in one cycle, which its runner applies
 # as one transaction where the memory meter admits it, else one chunk (universe_maintenance).
 _MAINTENANCE_CYCLE_LISTINGS = CurrentUniverseMaintenance.chunk_size
-type _CarriedInputs = BoundedMemo[tuple[Path, object, bool], InputStatus]
-_CARRIED_INPUTS: ContextVar[_CarriedInputs | None] = ContextVar(
-    "carried_input_status", default=None
+_KEPT_INPUTS: BoundedMemo[tuple[object, ...], InputStatus] = BoundedMemo(
+    capacity=4, owner_lifetime=True
 )
-_CARRIED_STATUSES = 4
-"""A Task execution reads one workspace's status under its binding, with and without a transition;
-an evicted one is only read whole again."""
+"""The input status this process last read whole for a workspace under a binding, rechecked by its
+revisions at each later read (`read_input_status`); an evicted one is only read whole again."""
 _MEMBERSHIP_REVIEW = "workspace_data_update.membership_changed_review_required"
 """A plan without a declared change met a changed membership; a new plan, not a retry."""
 _RECOVERABLE_BLOCKS = {
@@ -277,8 +276,9 @@ class InputStatus:
     (`read_input_status`), then rechecked by its recorded revisions (`recheck`), never read whole
     again while they hold. Every writer that can change what the status says moves one of them:
     the readiness record (status, active manifest, source checks), the data revision over the
-    manifest's listings, the active Panel, or what the readiness status reads beside them
-    (`_readiness_inputs`: the SPY reference, the Feature input gateway and its incidents)."""
+    manifest's listings, the active Panel, what the readiness status reads beside them
+    (`_readiness_inputs`: the SPY reference, the Feature input gateway and its incidents), or the
+    research foundation it names (`_research_foundation`)."""
 
     root: Path
     binding: WorkspaceDataUpdateBinding
@@ -288,6 +288,9 @@ class InputStatus:
     manifest: UniverseManifest
     listing_ids: tuple[str, ...]
     readiness_inputs: tuple[object, ...]
+    foundation: tuple[str | None, str | None, bool]
+    panel_files: PanelFileSizes
+    """The files the active Panel lies in: one that left the disk moves no revision."""
     source_hash: str | None
     """The status's score source identity, hashed once as it was read; None where the source
     owner refuses one (inputs not ready)."""
@@ -302,10 +305,14 @@ class InputStatus:
         return score_source_identity(self.status)
 
     def recheck(self) -> InputStatus:
-        """This status while the readiness record, the data revision, the active Panel and what
-        the readiness status reads beside them read as recorded; otherwise the status read whole,
-        which answers and refuses as any whole read."""
+        """This status while the readiness record, the data revision, the active Panel, what the
+        readiness status reads beside them and the research foundation read as recorded, and the
+        Panel's files stand; otherwise the status read whole, which answers and refuses as any
+        whole read. A research input's sealed copy never moves, so outside a full proof its
+        status answers as it was read."""
         market = MarketDataRepository(self.root)
+        if FULL_PROOF.get() is None and world_reads.binding(market.path) is not None:
+            return self
         profile = self.binding.market_profile_id
         with market.database.retain(read_only=True, proves_bytes=False):
             panels = PanelStateRepository(market.database, market_data=market)
@@ -318,6 +325,8 @@ class InputStatus:
                 and panel["snapshot_hash"] == self.status.panel_hash
                 and _readiness_inputs(market, panels, readiness, self.status.manifest_revision)
                 == self.readiness_inputs
+                and _research_foundation(self.root) == self.foundation
+                and panel_files_stand(self.panel_files)
             ):
                 revision = market_snapshots.writer_revision(market.database, profile)
                 if revision is not None and revision == self.writer_revision:
@@ -328,7 +337,9 @@ class InputStatus:
                     self.manifest, listing_ids=self.listing_ids
                 ) == self.status.data_revision_hash:
                     return self
-        return read_input_status(self.root, self.binding, allow_transition=self.allow_transition)
+        return _read_input_status_whole(
+            self.root, self.binding, allow_transition=self.allow_transition
+        )
 
 
 def _readiness_inputs(
@@ -361,8 +372,8 @@ def read_workspace_inputs(
     allow_transition: bool = False,
     through: date | None = None,
 ) -> WorkspaceInputStatus:
-    """Local metadata/immutable-manifest read; never instantiate maintenance. A stage or request
-    that reads the status again carries `read_input_status`'s handle and rechecks it instead."""
+    """Local metadata/immutable-manifest read; never instantiate maintenance. One this process
+    read before is rechecked by its revisions (`read_input_status`)."""
     return read_input_status(
         root, binding, allow_transition=allow_transition, through=through
     ).status
@@ -375,17 +386,46 @@ def read_input_status(
     allow_transition: bool = False,
     through: date | None = None,
 ) -> InputStatus:
-    """The input status read whole once, as the handle a stage or request carries: inside
-    `carrying_input_status`, a status its holder read before is rechecked by its revisions
-    (`InputStatus.recheck`) instead."""
+    """The input status, as the handle a stage or request carries: one this process read before
+    is rechecked by its revisions (`InputStatus.recheck`), whichever Task, request or thread read
+    it; otherwise it is read whole. A full proof rechecks only what it read itself, and a read
+    bounded `through` a date is whole."""
     root = _confined_workspace(root)
     if binding != installed_data_update_binding(root):
         raise ValueError("workspace_data_update.installed_binding_mismatch")
-    held, key = _CARRIED_INPUTS.get(), (root, binding, allow_transition)
-    if held is not None and through is None and key in held:
-        # Taken out first: a recheck that reads whole again finds none and carries its own read.
-        status = held[key] = held.pop(key).recheck()
-        return status
+    held: InputStatus | None = (
+        _kept_inputs().get(_inputs_key(root, binding)) if through is None else None
+    )
+    if held is not None:
+        # Only a Panel of another manifest needs the transition allowed (`_read_workspace_inputs`).
+        if held.allow_transition != allow_transition and (
+            allow_transition or held.status.panel_manifest_revision is None
+        ):
+            held = replace(held, allow_transition=allow_transition)
+        if held.allow_transition == allow_transition:
+            return held.recheck()
+    return _read_input_status_whole(
+        root, binding, allow_transition=allow_transition, through=through
+    )
+
+
+def _inputs_key(root: Path, binding: WorkspaceDataUpdateBinding) -> tuple[object, ...]:
+    return ("workspace-input-status", root, binding)
+
+
+def _kept_inputs() -> MutableMapping[tuple[object, ...], Any]:
+    """Where this read's statuses are kept: the open full proof's own values, else the process's."""
+    proof = FULL_PROOF.get()
+    return _KEPT_INPUTS if proof is None else proof
+
+
+def _read_input_status_whole(
+    root: Path,
+    binding: WorkspaceDataUpdateBinding,
+    *,
+    allow_transition: bool,
+    through: date | None = None,
+) -> InputStatus:
     market = MarketDataRepository(root)
     # Dozens of small reads over one database: one retained read-only instance serves them all;
     # a write inside is refused, not upgraded. Its byte proofs read the Panel's chunk files, never
@@ -411,25 +451,31 @@ def read_input_status(
             latest = max(physical[0], state.status.panel_through)
             if latest > through:
                 raise PreparationInputAfterDate(latest, state.status)
-        if held is not None and through is None:
-            held[key] = state
+        if through is None:
+            _kept_inputs()[_inputs_key(root, binding)] = state
         return state
 
 
-def carried_input_statuses() -> _CarriedInputs:
-    """A holder for `carrying_input_status`, kept by its owner across one Task execution."""
-    return BoundedMemo(capacity=_CARRIED_STATUSES, owner_lifetime=True)
-
-
-@contextmanager
-def carrying_input_status(held: _CarriedInputs) -> Iterator[None]:
-    """Within it, `read_input_status` carries each status it reads in `held`, as one stage or
-    request carries its handle, and rechecks it on a later read instead of reading it whole."""
-    token = _CARRIED_INPUTS.set(held)
+def _research_foundation(root: Path) -> tuple[str | None, str | None, bool]:
+    """The research foundation the workspace's desk names, its Panel, and whether it reads; none
+    is a foundation not yet published."""
+    store = FactorResearchArtifactStore(root / "artifacts")
     try:
-        yield
-    finally:
-        _CARRIED_INPUTS.reset(token)
+        projection = PreResearchDeskSafeProjection.model_validate(
+            store.pre_research_desk_projection()
+        )
+        foundation = ResearchFoundationBinding.model_validate(
+            store.load_research_foundation(
+                store.uri("research-desk/foundations", projection.foundation_hash)
+            )
+        )
+    except FileNotFoundError:
+        return None, None, True
+    except ValueError:
+        return None, None, False
+    if foundation.foundation_hash != projection.foundation_hash:
+        return None, None, False
+    return foundation.foundation_hash, foundation.feature_panel_snapshot_hash, True
 
 
 def read_archived_workspace_inputs(
@@ -498,6 +544,7 @@ class _AdmittedInputs:
     panels: PanelStateRepository
     snapshot: dict[str, Any]
     panel: dict[str, Any]
+    panel_files: PanelFileSizes
 
 
 def _admitted_inputs(
@@ -542,7 +589,9 @@ def _admitted_inputs(
     resolver = ArtifactResolver(root / "artifacts")
     panel = resolver.load_feature_panel_manifest(str(snapshot["manifest_uri"]))
     try:
-        verify_panel_manifest_parts(resolver, panel.get("chunks", []))
+        files = verify_panel_manifest_files(
+            resolver, str(snapshot["snapshot_hash"]), panel.get("chunks", [])
+        )
     except PanelPathEscape as error:
         raise ValueError("workspace_data_update.path_escapes_workspace") from error
     if (
@@ -559,7 +608,7 @@ def _admitted_inputs(
         )
     ):
         raise ValueError("workspace_data_update.panel_binding_mismatch")
-    return _AdmittedInputs(readiness, manifest, panels, snapshot, panel)
+    return _AdmittedInputs(readiness, manifest, panels, snapshot, panel, files)
 
 
 def _read_workspace_inputs(
@@ -588,31 +637,16 @@ def _read_workspace_inputs(
         input_status = "FEATURE_BUILDING"
     if has_incident:
         input_status = "DATA_REVIEW_PENDING"
-    foundation_hash = foundation_panel = None
-    disposition = "MISSING"
-    store = FactorResearchArtifactStore(root / "artifacts")
-    try:
-        projection = PreResearchDeskSafeProjection.model_validate(
-            store.pre_research_desk_projection()
-        )
-        foundation = ResearchFoundationBinding.model_validate(
-            store.load_research_foundation(
-                store.uri("research-desk/foundations", projection.foundation_hash)
-            )
-        )
-        if foundation.foundation_hash != projection.foundation_hash:
-            raise ValueError("foundation identity differs")
-        foundation_hash, foundation_panel = (
-            foundation.foundation_hash,
-            foundation.feature_panel_snapshot_hash,
-        )
-        disposition = (
-            "MATCHING_PANEL" if foundation_panel == snapshot["snapshot_hash"] else "PRIOR_INPUTS"
-        )
-    except FileNotFoundError:
-        pass
-    except ValueError:
-        disposition = "UNREADABLE"
+    foundation = foundation_hash, foundation_panel, reads = _research_foundation(root)
+    disposition = (
+        "UNREADABLE"
+        if not reads
+        else "MISSING"
+        if foundation_hash is None
+        else "MATCHING_PANEL"
+        if foundation_panel == snapshot["snapshot_hash"]
+        else "PRIOR_INPUTS"
+    )
     source_failed = source_verification_failed(
         readiness.last_checked_at, readiness.source_check_failed_at
     )
@@ -647,6 +681,8 @@ def _read_workspace_inputs(
         manifest,
         listing_ids,
         readiness_inputs,
+        foundation,
+        admitted.panel_files,
         _score_source(status),
     )
 

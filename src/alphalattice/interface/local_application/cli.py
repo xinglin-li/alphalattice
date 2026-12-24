@@ -448,6 +448,12 @@ NEW_RESEARCH_HELP = (
     "the project's first use is complete (its daily road is offered otherwise)."
 )
 """The one way past a completed first use's daily road, for `serve` and `first-use prepare`."""
+USE_THIS_COPY_HELP = (
+    "Only on the person's yes: work in this copied folder from now on, in place of the "
+    "workspace it was copied from."
+)
+"""The one way past a copied folder's refusal: the Host it starts records the folder as the
+workspace's own."""
 
 
 def _serve_options(start: argparse.ArgumentParser) -> None:
@@ -457,6 +463,7 @@ def _serve_options(start: argparse.ArgumentParser) -> None:
     add_residency_options(start)
     start.add_argument("--no-browser", action="store_true")
     start.add_argument("--new-research", action="store_true", help=NEW_RESEARCH_HELP)
+    start.add_argument("--use-this-copy", action="store_true", help=USE_THIS_COPY_HELP)
     start.add_argument("--port", type=int, default=0)
 
 
@@ -1737,7 +1744,7 @@ def main(
     restore: Callable[..., dict[str, Any]] | None = None,
     sandbox: Callable[..., dict[str, Any]] | None = None,
     plugin: Callable[..., dict[str, Any]] | None = None,
-    bind_data_root: Callable[[Path, bool], None] | None = None,
+    bind_data_root: Callable[..., Path | None] | None = None,
     open_tryout_workspace: Callable[[Path, Path | None], Path] | None = None,
     original_line: Sequence[str] | None = None,
 ) -> int:
@@ -1775,7 +1782,7 @@ def _command_line(
     restore: Callable[..., dict[str, Any]] | None,
     sandbox: Callable[..., dict[str, Any]] | None,
     plugin: Callable[..., dict[str, Any]] | None,
-    bind_data_root: Callable[[Path, bool], None] | None,
+    bind_data_root: Callable[..., Path | None] | None,
     open_tryout_workspace: Callable[[Path, Path | None], Path] | None,
     original_line: Sequence[str] | None,
 ) -> int:
@@ -1905,7 +1912,15 @@ def _command_line(
                 and not recovering_backup
                 and selected != ("tryout", "run")
             ):
-                bind_data_root(Path(args.workspace), selected == ("first-use", "prepare"))
+                reads = local is not None and local.offline
+                taken = getattr(args, "use_this_copy", False)
+                original = bind_data_root(
+                    Path(args.workspace),
+                    selected == ("first-use", "prepare"),
+                    copy="read" if reads else "take" if taken else "refuse",
+                )
+                if reads and original is not None:
+                    _note_a_copy(Path(args.workspace), original)
             call_span.at(Path(args.workspace))  # where the call's span ends
         bound_token = BOUND_WORKSPACE.set(bound)
         args.bound_workspace = bound
@@ -2372,6 +2387,12 @@ def delivery_lost(arguments: list[str], error: DeliveryLost) -> int:
         ANSWER_LANGUAGE.reset(language)
 
 
+def _note_a_copy(workspace: Path, original: Path) -> None:
+    """Say on standard error that a command reads a copied folder, which opens no Host."""
+    said = str(worded("cli.workspace_is_a_copy")).format(copy=workspace, original=original)
+    print(said, file=cli_invocation.stream(error=True))
+
+
 def workspace_data_root_refusal(error: WorkspaceDataRootRefusal) -> dict[str, object]:
     """Render the recorded root and its recovery in the current answer language."""
     words = refusal_words(error.failure_code)
@@ -2389,6 +2410,14 @@ def workspace_data_root_refusal(error: WorkspaceDataRootRefusal) -> dict[str, ob
         )
     if error.offered_data_root is not None:
         body["offered_data_root"] = error.offered_data_root
+    if error.copied is not None:
+        copy, original = error.copied
+        body["detail"] = detail.format(copy=copy, original=original)
+        here = [*entry(copy, full=True), "serve", "--no-browser", "--detach", "--use-this-copy"]
+        body["next_commands"] = {
+            "original": join([*entry(original, full=True), "workspace", "show"], shell()),
+            "use_this_copy": join(here, shell()),
+        }
     return body
 
 
@@ -2739,6 +2768,7 @@ def _command(
                         "resident",
                         "no_resident",
                         "new_research",
+                        "use_this_copy",
                     )
                     if getattr(args, switch)
                 ),

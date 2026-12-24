@@ -21,7 +21,7 @@ from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
 from typing import Any, cast
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -44,6 +44,7 @@ from alphalattice.control.product_host.composition.evidence_source_ways import (
     short_source_action,
     source_ways,
 )
+from alphalattice.control.product_host.composition.first_use_road import first_use_again
 from alphalattice.control.product_host.composition.goals import GoalApplication
 from alphalattice.control.product_host.composition.local_web_session import LocalPortfolioWebSession
 from alphalattice.control.product_host.composition.research_update_automation import (
@@ -70,8 +71,9 @@ from alphalattice.control.product_host.publication.goals import (
 from alphalattice.control.workspace_runtime.network_access import NetworkAccess, network_access
 from alphalattice.evidence.alternative_evidence.sources.admission import CONSENT
 from alphalattice.foundation.data_layer import history
-from alphalattice.interface.local_application import mcp_stdio
+from alphalattice.interface.local_application import cli, client, mcp_stdio
 from alphalattice.interface.local_application.cli_contract import (
+    DELIVERY_LOST,
     REQUEST_PROVENANCE,
     RequestProvenance,
     command,
@@ -614,8 +616,29 @@ def test_a_first_use_never_raises_the_persons_sec_consent(live: Any, tmp_path: P
         live, "evidence-consent", "set", "--per-issuer", "3", "--bytes", "3000000000", *RELAY
     )
     assert code == 0 and relayed["consent"]["total_bytes"] == 3_000_000_000, relayed
+    command = ("evidence-consent", "set", "--per-issuer", "3", "--bytes", "3000000000", *RELAY)
+    code, repeated = _cli(live, *command)
+    assert code == 0 and repeated["consent"] == relayed["consent"], repeated
+    assert (
+        repeated["detail"]
+        == "The person's standing SEC consent is already in force at this budget."
+    )
+    assert relayed["detail"] == "The workspace's SEC consent was recorded at this budget."
+    replacement = live.operations.execute(
+        Request(
+            operation="EVIDENCE_CONSENT_SET",
+            evidence_documents_per_issuer=3,
+            evidence_total_bytes=2_000_000_000,
+        ),
+        caller="HUMAN",
+    )
+    assert replacement["consent"]["total_bytes"] == 2_000_000_000, replacement
+    code, displaced = _cli(live, *command)
+    assert code == 2 and (_code(displaced) or "").partition(":")[0] == (
+        "person_confirmation.already_used"
+    ), displaced
     code, shown = _cli(live, "evidence-consent", "show")
-    assert code == 0 and shown["consent"]["actor"] == "HUMAN"
+    assert code == 0 and shown["consent"] == replacement["consent"]
 
 
 @pytest.mark.proves("local_application.daily_yes_gives_the_sec_budget_it_names")
@@ -1055,7 +1078,11 @@ def test_a_coded_answer_is_admitted_only_against_the_hosts_open_question(
     """A coded answer is admitted only against the Host's open question, the committee question
     of its session's completed first use included, and recorded with the words shown beside
     the registered words; any other is refused by name, the setting kept."""
-    from alphalattice.control.product_host.composition.committee import committee_daily, set_daily
+    from alphalattice.control.product_host.composition.committee import (
+        committee_daily,
+        set_daily,
+        standing_daily,
+    )
 
     monkeypatch.chdir(live.workspace.parent)  # isolate the Host's project discovery from dogfood
     monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
@@ -1097,8 +1124,17 @@ def test_a_coded_answer_is_admitted_only_against_the_hosts_open_question(
         expected = [(first_id, yes)]
         if case == "same_daily_words":
             exit_code, duplicate = daily(first_id, "true", yes)
+            assert (exit_code, duplicate["committee_daily"]) == (0, "ON"), duplicate
+            assert duplicate["detail"].endswith("Do not ask them again.")
+            with patch.object(
+                Path, "read_text", autospec=True, side_effect=Path.read_text
+            ) as reads:
+                assert standing_daily(live.workspace, enabled=True) is not None
+            assert reads.call_count == 1  # compared and answered from one read
+            set_daily(live.workspace, enabled=False, relayed_by=None)
+            exit_code, duplicate = daily(first_id, "true", yes)
             assert exit_code == 2 and str(_code(duplicate)).partition(":")[0] == refusal
-            assert committee_daily(live.workspace) is True
+            assert committee_daily(live.workspace) is False
         if case in {"change_daily_answer", "old_daily_question_id"}:
             second_id = ask_daily()
             assert second_id != first_id and ask_daily() == second_id
@@ -1462,9 +1498,8 @@ def test_each_offered_question_gives_its_id_in_its_directions(
 def test_a_persons_yes_relayed_whole_completes_their_decision_once(
     live: Any, tmp_path: Path
 ) -> None:
-    """requirement (OP23): their yes, relayed whole, completes their decision, recorded with the
-    session; the same command run again, or the yes carried to another decision, is refused,
-    and their next yes goes with the nonce the refusal named."""
+    """requirement (OP23): their yes, relayed whole, completes their decision once; sent again it
+    reads the standing setting back, and is refused once the setting differs."""
 
     # regression: words that say no person gave
     # them relay nothing, and nothing changes.
@@ -1482,6 +1517,13 @@ def test_a_persons_yes_relayed_whole_completes_their_decision_once(
         "Open it?",
     )
     assert origin["at"].endswith("+00:00") and origin["at_host_local"] and origin["scope"]
+    code, stands = _cli(live, *line)
+    assert code == 0, stands
+    assert stands["detail"].endswith("Do not ask them again.")
+    assert _cli(live, "network", "show")[1]["set_by"] == origin  # nothing was recorded again
+    live.operations.execute(
+        Request(operation="NETWORK_ACCESS_SET", network_enabled=False), caller="HUMAN"
+    )
     code, again = _cli(live, *line)
     used = str(_code(again))
     assert code == 2 and used.startswith("person_confirmation.already_used:"), again
@@ -1500,12 +1542,21 @@ def test_a_persons_yes_relayed_whole_completes_their_decision_once(
 
 
 def test_a_relayed_yes_is_held_once_and_only_from_an_agents_own_session(
-    live: Any, tmp_path: Path
+    live: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """regression (the review at 8c142c9c3): the yes was checked before its decision ran and
     recorded after, so two copies at once could both pass; one sent from no agent session
-    was not refused."""
+    was not refused. A copy that comes after the setting stands reads it back."""
+    from alphalattice.control.product_host.composition import portfolio_operations_dispatch
 
+    recorded: list[bool] = []
+    record = portfolio_operations_dispatch.set_workspace_network
+
+    def set_once(*args: Any, **fields: Any) -> Any:
+        recorded.append(fields["enabled"])
+        return record(*args, **fields)
+
+    monkeypatch.setattr(portfolio_operations_dispatch, "set_workspace_network", set_once)
     request = {"operation": "NETWORK_ACCESS_SET", "network_enabled": True}
     yes = {"question": "Open it?", "words": "Yes.", "decision_hash": decision_hash(request)}
     path = tmp_path / "relayed.json"
@@ -1515,7 +1566,9 @@ def test_a_relayed_yes_is_held_once_and_only_from_an_agents_own_session(
     assert "has no agent session" in alone["detail"]
     with ThreadPoolExecutor(2) as pool:
         codes = sorted(pool.map(lambda _: _cli(live, "request", "--file", str(path))[0], (1, 2)))
-    assert codes == [0, 2]
+    assert codes in ([0, 2], [0, 0]) and recorded == [True]
+    code, again = _cli(live, "request", "--file", str(path))
+    assert (code, recorded) == (0, [True]), again
 
 
 def test_a_first_use_delegates_only_its_steps_for_its_hours_and_is_never_revised(
@@ -3084,6 +3137,108 @@ def _ask(
     return opened
 
 
+TASK = {
+    **dict.fromkeys(
+        ("current_stage", "queued_next_task_id", "latest_failure_code", "submitted_by")
+    ),
+    **dict.fromkeys(("cancel_available", "cancel_pending"), False),
+    **dict.fromkeys(("verified_stage_count", "total_stage_count"), 1),
+    **{"task_id": str(UUID(int=7)), "task_kind": "factor_research", "lifecycle": "SUCCEEDED"},
+    **{
+        "goal_summary": "One study.",
+        "running_since": None,
+        "last_activity_at": "2026-10-02T15:00:00+00:00",
+    },
+}
+BOOK = {"disposition": "REUSED_EXACT", "command_kind": "portfolio_public_development_replay"}
+BOOK |= dict.fromkeys(("task_id", "refusal_detail", "lifecycle"))
+BOOK["result_hash"] = fixture_digest("a kept book")
+BRIEF, LONG, LONGEST = "Read today's book", "\U0001f4d6" * 1200, "\U0001f4d6" * 2400
+
+
+@pytest.mark.proves("product_host.an_unfinished_first_use_is_found_again")
+@pytest.mark.parametrize(
+    ("code", "exit_code", "read", "goes_on", "sentence"),
+    [
+        pytest.param(DELIVERY_LOST, 4, None, True, BRIEF, id="cut-as-it-was-sent"),
+        pytest.param(DELIVERY_LOST, 2, "STATUS", True, BRIEF, id="cut-as-it-followed"),
+        pytest.param("catalog.replace_blocked", 2, None, True, BRIEF, id="held-file"),
+        pytest.param(
+            "catalog.replace_blocked", 2, "STATUS", False, BRIEF, id="held-file-with-a-way-on"
+        ),
+        pytest.param(DELIVERY_LOST, 4, None, True, LONG, id="cut-as-a-long-one-was-sent"),
+        pytest.param(DELIVERY_LOST, 4, None, True, LONGEST, id="cut-as-the-longest-was-sent"),
+        pytest.param(DELIVERY_LOST, 2, "STATUS", True, LONGEST, id="cut-as-the-longest-followed"),
+    ],
+)
+def test_a_first_use_stopped_by_a_fault_prints_its_own_line(
+    tmp_path, monkeypatch, capsys, code, exit_code, read, goes_on, sentence
+):
+    """A cut connection or a held file leaves the same line to go on, unless a refusal offered its
+    own way. A sentence too long for the answer's bound is left for the caller to put back; the
+    full view prints it whole."""
+
+    def step(*_: Any) -> dict[str, Any]:
+        if exit_code == 4:
+            raise client.LocalResearchClientError(code) from ConnectionResetError()
+        offered = {"next_requests": {"read": {"operation": read, "task_id": TASK["task_id"]}}}
+        return {"status": "REFUSED", "failure_code": code, **(offered if read else {})}
+
+    served = SimpleNamespace(workspace=tmp_path, timeout=1.0, goal=None, workspace_purpose=None)
+    monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
+    monkeypatch.setattr(client, "attached", lambda *_, **__: served)
+    monkeypatch.setitem(client.AGENT_STEPS, "first-use", step)
+    line = ["first-use", "prepare", "--sentence", sentence, "--date", "2026-10-02"]
+    options = ["--workspace", str(tmp_path)]
+    assert cli.main([*options, *line], serve=lambda _: 99) == exit_code
+    printed = capsys.readouterr().out
+    assert len(printed) <= client.BOUNDED_READ_BYTES
+    if goes_on:
+        cli.main([*options, "--view", "full", *line], serve=lambda _: 99)
+        whole = json.loads(capsys.readouterr().out)["next_command"]
+        assert shlex.split(whole)[-len(line) :] == line
+    answer = json.loads(printed)
+    assert answer["failure_code"] == code and (not read or "read" in answer["next_commands"])
+    offered = answer.get("next_command")
+    if sentence != BRIEF:
+        assert offered is None
+        offered, line[3] = answer["next_templates"]["first_use"], "<sentence>"
+    sent = shlex.split(offered or "")
+    assert sent[-len(line) :] == (line if goes_on else [])
+
+
+@pytest.mark.proves("product_host.an_unfinished_first_use_is_found_again")
+def test_a_task_or_book_with_no_command_names_the_first_use_still_open(live, monkeypatch):
+    """Its answer keeps every field and adds the first use's own line, where it offers no way on,
+    until that first use's hours have passed; goals that cannot be read add nothing."""
+    operations, goals = live.operations, live.operations.goals
+    now = [datetime(2026, 10, 2, 15, tzinfo=UTC)]
+    monkeypatch.setattr(goals, "clock", lambda: now[0])
+    _ask(goals, "first", SESSION)
+    again = first_use_again(live.workspace, goals.first_use())
+    monkeypatch.setattr(type(operations), "status", lambda *_, **__: dict(TASK))
+    monkeypatch.setattr(type(operations), "run", lambda *_, **__: dict(BOOK))
+    for body, request in (
+        (TASK, Request(operation="STATUS", task_id=UUID(int=7))),
+        (BOOK, Request(operation="RUN", spec={"strategy_package_id": "book"})),
+    ):
+        answer = operations.execute(request)
+        assert {key: answer[key] for key in body} == body
+        assert answer["next_command"] == again
+
+    def left(answer: dict[str, Any]) -> bool:
+        before = dict(answer)
+        goals.offer_first_use_recovery(answer)
+        return answer == before
+
+    assert left({"next_requests": {"read": {"operation": "WORKSPACE_SHOW"}}})
+    with monkeypatch.context() as torn:
+        torn.setattr(goals.store, "first_use", lambda: UUID("not a goal's id"))
+        assert left({})
+    now[0] += timedelta(hours=FIRST_USE_HOURS)
+    assert left({})
+
+
 def _completed_outside(
     release: Path, monkeypatch: pytest.MonkeyPatch, *, bound: bool
 ) -> list[Path]:
@@ -3267,13 +3422,17 @@ def test_a_held_start_naming_no_workspace_takes_the_projects_own_first_use(
     monkeypatch.chdir(release)
     monkeypatch.setenv(serving.HOST_HELD_VARIABLE, "1")
     launched: list[list[str]] = []
+    asked: list[tuple[Path, Path]] = []
     monkeypatch.setattr(serving, "main", lambda arguments, **_: launched.append(arguments) or 0)
     monkeypatch.setattr(serving, "resolve_playpen_root", lambda _: tmp_path)
     monkeypatch.setattr(retrieval_environment, "load", lambda: True)
+    copied_from = f"{serve.__module__}.workspace_copied_from"
+    monkeypatch.setattr(copied_from, lambda *named: asked.append(named))
     status = serve(["--workspace", str(release), "--detach"])
     answer = mcp_stdio.served_answer(release, status, capsys.readouterr().out)
     if served:
         assert launched[0][-2:] == ["--workspace", str(first.workspace)]
+        assert asked == [(first.workspace, root)]  # a copied project's own is refused by name
         assert answer["workspace"] == str(first.workspace)
         assert answer["first_use"]["first_use_date"] == "2026-10-01"
         assert held == "open" or (tmp_path / "outside").resolve() not in read
@@ -3281,6 +3440,25 @@ def test_a_held_start_naming_no_workspace_takes_the_projects_own_first_use(
         assert launched == [] and status == 2
         assert answer["failure_code"] == "local_client.research_workspace_unrecorded"
         assert str(release) in answer["detail"]
+        # An agent that opened an empty folder is told the first use begins there, in the words
+        # its Skill opens with, and how: the start's own call, then the command.
+        begins = str(worded("first_use.begins_here"))
+        assert answer["detail"].startswith(begins) and "first-use prepare" in answer["next_command"]
+        for host in (".agents", ".claude"):
+            skill = (
+                Path(__file__).parents[3] / host / "skills" / "alphalattice-research" / "SKILL.md"
+            )
+            assert begins in skill.read_text(encoding="utf-8")
+        named = answer["mcp_tool"]["arguments"]
+        workspace, _root = mcp_stdio.serve_target(named, cwd=release)
+        assert str(workspace) in answer["next_command"]
+        # So does the first workspace started there, until a first use is recorded.
+        monkeypatch.setattr(mcp_stdio, "serve_held", lambda *_, **__: (0, "started"))
+        begun = mcp_stdio.serve_workspace(named, cwd=release)
+        assert begun["status"] == "STARTED" and begun["next_command"] == answer["next_command"]
+        assert begun["detail"].startswith(begins)
+        project_layout.record_research_workspace(release, workspace)
+        assert "next_command" not in mcp_stdio.serve_workspace(named, cwd=release)
 
 
 @pytest.mark.proves("product_host.an_unfinished_first_use_is_found_again")

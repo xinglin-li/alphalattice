@@ -1,6 +1,7 @@
 import logging
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from queue import Queue
 from threading import Event, Lock, Thread, current_thread
@@ -11,6 +12,7 @@ import psutil
 import pytest
 
 from alphalattice.evidence.alternative_evidence.runtime import execution
+from alphalattice.kernel.execution.spawn import TreeMemory
 from alphalattice.kernel.telemetry import meter
 
 TEST_SOURCE = "src/alphalattice/evidence/alternative_evidence/runtime/execution.py"
@@ -114,6 +116,7 @@ def test_resource_leases_keep_one_budget_and_reclaim_the_exact_holder(monkeypatc
             assert worker_width(4) == cpu_width(4) == 2
             assert worker_width(1) == cpu_width(1) == 1
             read = carry_resource_lease(current_resource_lease)
+        monkeypatch.setattr(resources, "openmp_search", lambda _: None)  # a Mac's own setting
         for name in resources.NATIVE_THREAD_VARIABLES:
             monkeypatch.setenv(name, "9")
         larger = ResourceLease("later", ResourceAmounts(cpu=8))
@@ -438,6 +441,15 @@ def _quiet_host() -> tuple:
     return CpuBudget(), quiet
 
 
+def _tree(held: list, leases=None) -> TreeMemory:
+    """A Host tree of 10 bytes that reads as holding `held`'s one entry, bound to `leases`."""
+    memory = TreeMemory("host", 10, "observe")
+    memory.read_bytes = lambda: held[0]
+    if leases is not None:
+        leases.bind_tree_memory(lambda: memory)
+    return memory
+
+
 def _waits(monkeypatch, leases) -> Queue:
     """Each wait in the lease's line, by the waiting thread's name, as it begins."""
     begun: Queue = Queue()
@@ -546,7 +558,7 @@ def test_a_task_whose_estimate_does_not_fit_waits_for_a_release(
     budget, quiet = _quiet_host()
     leases = TaskCpuLeases()
     unread = "the Host's tree could not be read against its 10 bytes"
-    leases.bind_tree_budget(lambda: unread if held is None else (held, 10))
+    _tree([held], leases)
     begun = _waits(monkeypatch, leases)
     first, second = UUID(int=1), UUID(int=2)
     order: list[str] = []
@@ -587,7 +599,7 @@ def test_a_waiter_reserves_from_the_tree_its_grant_reads(monkeypatch) -> None:
 
     budget, quiet = _quiet_host()
     leases, held = TaskCpuLeases(), [4]
-    leases.bind_tree_budget(lambda: (held[0], 10))
+    _tree(held, leases)
     begun = _waits(monkeypatch, leases)
     seen: list[tuple[object, int]] = []
 
@@ -609,6 +621,73 @@ def test_a_waiter_reserves_from_the_tree_its_grant_reads(monkeypatch) -> None:
     assert not run.is_alive()
     assert seen[0][0] == (4, 10) and seen[-2][0] == (6, 10) and seen[-1] == ("granted", 0)
     assert leases.memory_wait(UUID(int=2)) is None  # released with its lease
+
+
+@pytest.mark.proves("alternative_evidence.task_leases_reserve_the_host_tree_budget")
+@pytest.mark.parametrize("used", [False, True], ids=["not used yet", "used"])
+@pytest.mark.parametrize("first", ["buffer", "study"])
+def test_a_buffer_and_a_study_are_each_charged_once_in_one_ledger(
+    monkeypatch, first: str, used: bool
+) -> None:
+    """The tree holds 2 of its 10 bytes, a buffer takes 5 and a study 3: whichever comes second
+    fits exactly, one byte more does not, and the first counts once, used or not. A buffer alone
+    never holds back a first study, a refused one answers at once, and a release wakes a waiter."""
+    from alphalattice.evidence.alternative_evidence.runtime.execution import TaskCpuLeases
+
+    leases, held = TaskCpuLeases(), [2]
+    memory, refused, started, wait = _tree(held, leases), Queue(), [], leases._turn.wait
+    # A Condition waits only once its predicate has refused the waiter.
+    monkeypatch.setattr(
+        leases._turn, "wait", lambda left=None: refused.put(current_thread().name) or wait(left)
+    )
+
+    def study(task: int, reserve: int):
+        return leases.lease(UUID(int=task), 4, 3, policy=_quiet_host(), reserve=reserve)
+
+    def join() -> None:
+        with study(2, 4):
+            started.append(leases.memory_wait(UUID(int=2)))
+
+    if first == "study":
+        with study(1, 3):
+            held[0] += 3 * used
+            with ThreadPoolExecutor(1) as pool, leases._turn:  # it never waits for the line
+                assert pool.submit(memory.reserve, 6).result(5).outcome == "refused"
+            assert memory.reserve(5).outcome == "admitted"
+        return
+    buffer = memory.reserve(5)
+    held[0] += 5 * used
+    with study(1, 9):  # a first study starts past the budget, with only a buffer beside it
+        pass
+    with study(1, 0), study(3, 3):
+        assert leases.memory_wait(UUID(int=3)) is None
+    run = Thread(target=join, name="second")
+    with study(1, 0):
+        run.start()
+        assert refused.get(timeout=5) == "second" and started == []
+        held[0] = 2
+        buffer.release()  # its bytes come back: the waiting study fits
+        run.join(5)
+        assert started == ["the Host's tree may reach 11 of its 10 bytes beside 1 admitted Task(s)"]
+
+
+@pytest.mark.proves("alternative_evidence.task_leases_reserve_the_host_tree_budget")
+def test_the_ledger_takes_a_new_base_only_once_it_is_empty() -> None:
+    """What the tree held at the first reservation stands until the last of the group is released,
+    and an incomplete reading admits nothing, by its own reason."""
+    held: list = [6]
+    memory = _tree(held)
+    earlier, later = memory.reserve(1), memory.reserve(1)
+    held[0] = 2
+    earlier.release()
+    assert memory.reserve(4).outcome == "refused"  # 6 held at the first, 1 reserved, 4 more
+    last = memory.reserve(3)
+    assert last.outcome == "admitted"
+    later.release()
+    last.release()
+    assert memory.reserve(8).outcome == "admitted"  # a new group starts from the 2 held now
+    held[0] = "2 processes unread"
+    assert memory.reserve(1).why == held[0]
 
 
 @pytest.mark.proves("alternative_evidence.the_dailys_task_waits_at_most_one_stage_for_cores")

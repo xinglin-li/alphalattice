@@ -1407,7 +1407,9 @@ def workspace_absent(workspace: Path) -> bool:
     return False
 
 
-def invoke(argv: list[str], *, bind_data_root: Callable[[Path], None] | None = None) -> int | None:
+def invoke(
+    argv: list[str], *, bind_data_root: Callable[[Path], object] | None = None
+) -> int | None:
     """Print the Host's bytes and return its exit code, or select the full CLI. A uv-launched
     command is sent too: the Host names its command from the settings it carries
     (`project_layout.command_prefix`), as the full CLI would in the caller's shell."""

@@ -228,9 +228,10 @@ class Repeats:
         """Nothing sent and no Task named yet."""
         self._sent, self._named = Counter[str](), set[str]()
 
-    def loop(self, step: str) -> bool:
-        """Count one command the walk is about to send; whether it is sent once too often."""
-        if new := set(self.NAMED.findall(step)) - self._named:
+    def loop(self, step: str, task: str | None) -> bool:
+        """Count one command the walk is about to send, after an answer about `task`; whether it
+        is sent once too often."""
+        if new := {*self.NAMED.findall(step), *([task] if task else [])} - self._named:
             self._named |= new
             self._sent.clear()
         self._sent[step] += 1

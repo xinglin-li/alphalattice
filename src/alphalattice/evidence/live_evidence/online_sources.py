@@ -102,8 +102,11 @@ def admit_parse_memo[K: Hashable, V](
         if on_close is not None:
             on_close()
 
-    reservation = reserve_host_tree_memory(byte_capacity, on_close=discard)
-    return (memo, reservation) if reservation is not None else None
+    outcome, reservation = reserve_host_tree_memory(byte_capacity, on_close=discard)
+    if outcome == "admitted" and reservation is not None:
+        return memo, reservation
+    # refused (no room in the Host's budget) or unprovable (no Task, no budget): parse unheld
+    return None
 
 
 PARSE_MEMO_ENTRY_BYTES = 256

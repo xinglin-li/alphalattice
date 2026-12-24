@@ -494,8 +494,6 @@ class _PortfolioOperationsCore:
         init=False, default=None, repr=False, metadata={"owner": "review"}
     )
     _packages: dict[str, FrozenStrategyPackage] = field(init=False, repr=False)
-    _input_statuses: Any = field(init=False, default=None, repr=False)
-    """The input status the last readiness read kept (`_inputs_readiness`)."""
     _sweep: StudyVerificationSweep | None = field(
         init=False, default=None, repr=False, metadata={"owner": "sweep"}
     )

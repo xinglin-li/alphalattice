@@ -84,6 +84,9 @@ from alphalattice.investment.alpha_research.inputs.panel_feature_views import (
     PanelFeatureSourceArrays,
 )
 from alphalattice.investment.alpha_research.publication.artifacts import AlphaCurrentArtifactStore
+from alphalattice.investment.alpha_research.publication.contracts import (
+    FrozenScoreObservationSnapshot,
+)
 from alphalattice.investment.alpha_research.scores.frozen_inference import (
     AdmittedFrozenInference,
     ComponentFeatureHistory,
@@ -204,6 +207,16 @@ def read_training_prices(
     """Resolve immutable observation values without exposing current publication operations."""
     return AlphaCurrentArtifactStore(store.root.parent).load_frozen_observations(
         observation_hash, formula_ids=formula_ids
+    )
+
+
+def read_training_axes(
+    store: AlphaDevelopmentArtifactStore, observation_hash: str
+) -> FrozenScoreObservationSnapshot:
+    """The sessions and listings of immutable observations whose bodies are proved, with none
+    of their values read (`read_training_prices`)."""
+    return AlphaCurrentArtifactStore(store.root.parent).read_verified_observation_axes(
+        observation_hash
     )
 
 
@@ -2177,6 +2190,42 @@ class AdmittedRenewingInference:
             )
         return projection
 
+    def _live_set(
+        self, formation: date, budget: AlphaRefitBudget
+    ) -> tuple[AlphaModelSetPublication, tuple[HeterogeneousLiveModel, ...]]:
+        """The formation's published model set and its children as scoring models. One set serves
+        every formation of the same live vintages, so a Task or request builds, publishes and
+        proves it once (`lifecycle_read_memo`); a full proof holds none."""
+        authority, scope = self.authority, lifecycle_read_memo()
+        vintages = authority.lifecycle.vintages(formation)
+        key = ("live-set", self.store.root, authority.content_hash, vintages)
+        if scope is not None and key in scope and authority.supports(formation):
+            return cast(
+                tuple[AlphaModelSetPublication, tuple[HeterogeneousLiveModel, ...]], scope[key]
+            )
+        publication = authority.children_for(self.store, formation, budget=budget)
+        models = []
+        for child in publication.children:
+            prepared, estimator = read_lifecycle_child(
+                self.store, child, component=authority.component, copy_estimator=False
+            )
+            recipe = build_dynamic_panel_lightgbm_recipe(
+                authority.component.estimator_point.resolve(seed=child.seed)
+            )
+            models.append(
+                HeterogeneousLiveModel(
+                    vintage=child.vintage,
+                    seed=child.seed,
+                    recipe_hash=recipe.recipe_hash,
+                    lineage_hash=child.content_hash,
+                    training_binding_hash=prepared.training_binding_hash,
+                    estimator=estimator,
+                )
+            )
+        if scope is not None:
+            scope[key] = publication, tuple(models)
+        return publication, tuple(models)
+
     def prepare_score(
         self,
         *,
@@ -2201,32 +2250,10 @@ class AdmittedRenewingInference:
         budget = budget if budget is not None else authority.refit_budget(self.store)
         calls, numerical_calls = budget.calls, budget.numerical_calls
         with span("compute", "renew_children"):
-            publication = authority.children_for(
-                self.store,
-                formation,
-                budget=budget,
-            )
+            publication, models = self._live_set(formation, budget)
         self.fit_calls = budget.calls - calls
         self.fit_numerical_calls = budget.numerical_calls - numerical_calls
         self.model_set_publication_hash = publication.content_hash
-        models = []
-        for child in publication.children:
-            prepared, estimator = read_lifecycle_child(
-                self.store, child, component=authority.component, copy_estimator=False
-            )
-            recipe = build_dynamic_panel_lightgbm_recipe(
-                authority.component.estimator_point.resolve(seed=child.seed)
-            )
-            models.append(
-                HeterogeneousLiveModel(
-                    vintage=child.vintage,
-                    seed=child.seed,
-                    recipe_hash=recipe.recipe_hash,
-                    lineage_hash=child.content_hash,
-                    training_binding_hash=prepared.training_binding_hash,
-                    estimator=estimator,
-                )
-            )
         component, lifecycle = authority.component, authority.lifecycle
         view = _LifecycleScoringRecipe(
             component.component_id,
@@ -2248,7 +2275,7 @@ class AdmittedRenewingInference:
             decision_eligible=eligible,
             raw_12_1_momentum=raw_12_1_momentum,
             feature_surfaces=surfaces,
-            models=tuple(models),
+            models=models,
             model_set_manifest_hash=publication.content_hash,
         )
 

@@ -21,6 +21,7 @@ TYPES = {
     "workbench.zh.js": "text/javascript; charset=utf-8",
     "fonts/inter-latin.woff2": "font/woff2",
     "fonts/geist-mono-latin.woff2": "font/woff2",
+    "fonts/noto-sans-sc.woff2": "font/woff2",
 }
 
 

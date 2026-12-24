@@ -6531,9 +6531,14 @@ class MarketDataRepository(WorkspaceRepository):
         renewed_by_scope: dict[str, dict[int, str]] = {}
         stages: list[pa.Table] = []
         revisions: list[ProviderAdjustedSeriesRevision] = []
-        for refresh, points, scope, key, held in zip(
-            refreshes, ordered, scopes, keys, helds, strict=True
-        ):
+
+        def reconcile(
+            refresh: _AdjustedRefresh,
+            points: tuple[ProviderAdjustedClosePoint, ...],
+            scope: str,
+            key: tuple[str, str],
+            held: dict[int, str],
+        ) -> None:
             listing_id, provider = key
             scope_start, scope_end = refresh.scope_start, refresh.scope_end
             full_history = refresh.full_history
@@ -6619,7 +6624,7 @@ class MarketDataRepository(WorkspaceRepository):
                 + int(np.count_nonzero(prior.closes[old_at] != observed.closes[new_at]))
             )
             if full_history:
-                forgotten += [(scope, year) for year in prior_years]
+                forgotten.extend((scope, year) for year in prior_years)
             session_set_changed = bool(prior or held) and not np.array_equal(
                 prior.sessions, next_values.sessions
             )
@@ -6657,11 +6662,11 @@ class MarketDataRepository(WorkspaceRepository):
             # written year's fact it does not renew ends.
             renewed = closed_years(next_years, scope_end)
             renewed_by_scope[scope] = renewed
-            forgotten += [
+            forgotten.extend(
                 (scope, int(year))
                 for year in np.unique(pc.year(pa.array(observed.sessions, pa.date32())).to_numpy())
                 if year in facts.get(scope, {}) and year not in renewed
-            ]
+            )
             revision = ProviderAdjustedSeriesRevision(
                 receipt_hash="",
                 listing_id=listing_id,
@@ -6683,6 +6688,17 @@ class MarketDataRepository(WorkspaceRepository):
             if prior_hash != next_hash:
                 revisions.append(revision)
             made_all.append((revision, made))
+
+        insufficient: list[tuple[str, ActionAuditScopeInsufficient]] = []
+        for each in zip(refreshes, ordered, scopes, keys, helds, strict=True):
+            try:
+                reconcile(*each)
+            except ActionAuditScopeInsufficient as error:  # the others may name themselves too
+                insufficient.append((each[0].listing_id, error))
+        if insufficient:  # refused before the series' first write
+            refusal = insufficient[0][1]
+            refusal.listings = tuple(listing for listing, _error in insufficient)
+            raise refusal
         if stages:
             connection.register("provider_adjusted_close_stage", pa.concat_tables(stages))
             # Only a changed or new close is written, and journaled: one the provider sent again
@@ -7196,9 +7212,10 @@ class MarketDataRepository(WorkspaceRepository):
 
         Missing current actions are ``RETRACTED`` only inside each declared scope; adjusted closes
         stay audit evidence. Each read runs once for all the observations' listings, and each
-        receipt is the one its observation alone gets. A refusal refuses the call: the caller
-        rolls back and applies each observation alone. ``_connection`` is the caller's open
-        transaction, which the caller commits.
+        receipt is the one its observation alone gets. A refusal refuses the call, and an
+        ``ActionAuditScopeInsufficient`` names every listing it is for: the caller rolls back
+        and applies those alone. ``_connection`` is the caller's open transaction, which the
+        caller commits.
         """
         self._assert_manifest_scope(manifest, [item.listing_id for item in observations])
         if len({item.listing_id for item in observations}) != len(observations):

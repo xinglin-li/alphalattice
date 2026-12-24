@@ -9,17 +9,19 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from alphalattice.capabilities.domain_contracts.project_layout import (
     DataRootInvalid,
     WorkspaceDataRootRefusal,
     apply_data_root_option,
     hand_on_launch,
+    manifest_workspace_id,
     project_data_root,
-    recorded_data_root,
+    recorded_workspace,
     resolve_playpen_root,
     resolve_workspace_data_root,
+    restored_and_unopened,
 )
 from alphalattice.kernel import storage
 from alphalattice.kernel.config import DATA_ROOT_ENV, Change, declare, override
@@ -46,6 +48,7 @@ def serve(arguments: list[str]) -> int:
     return serve_profile(
         arguments,
         require_log_schema=_require_data_root_log_schema,
+        refuse_copied_workspace=workspace_copied_from,
         install_storage_driver=_install_storage_driver,
     )
 
@@ -109,13 +112,14 @@ def _install_storage_driver() -> None:
 
 
 def _bound_module(*names: str) -> None:
-    from alphalattice.interface.local_application.cli_profile import note_loaded  # lazy: full CLI
-
-    note_loaded(*names)
+    """Name them for the full CLI's profile. A thin command never loaded it, so it records none."""
+    profile = sys.modules.get("alphalattice.interface.local_application.cli_profile")
+    if profile is not None:
+        profile.note_loaded(*names)
 
 
 def _open_tryout_workspace(
-    cwd: Path, requested: Path | None, *, bind: Callable[[Path], None]
+    cwd: Path, requested: Path | None, *, bind: Callable[[Path], object]
 ) -> Path:
     """Open the selected workspace with the same data-root binding as serve."""
     from alphalattice.interface.local_application.failure_codes import (  # lazy: tryout command
@@ -197,11 +201,72 @@ def _require_data_root_log_schema(root: Path) -> None:
             ) from error
 
 
+def workspace_copied_from(
+    workspace: Path, root: Path, *, starts: bool = True, identity: str | None = None
+) -> Path | None:
+    """The workspace that `workspace` is a copied folder of: the folder this data root's log last
+    saw its id open in, when that is another folder, still there and still holding the id. None
+    for the workspace itself under any spelling, and for a renamed, moved or restored one.
+
+    A command that `starts` a Host is refused in a copy, and where the log cannot say. A caller
+    that read the manifest passes the `identity` it names, so a command reads it once."""
+    identity = identity or manifest_workspace_id(workspace)
+    if identity is None or restored_and_unopened(workspace):
+        return None
+    import sqlite3  # lazy: a command that names a workspace
+
+    from alphalattice.foundation.data_layer.root import last_opened_folder  # lazy: Host log
+
+    _bound_module(last_opened_folder.__module__)
+    try:
+        folder = last_opened_folder(root, identity)
+    except sqlite3.Error as error:
+        if not starts:
+            return None
+        with suppress(sqlite3.Error):
+            _require_data_root_log_schema(root)  # another release's log has its own refusal
+        raise WorkspaceDataRootRefusal(
+            "data_layer.log_unavailable",
+            detail=f"the log at {root} did not open ({error}); restore it from its last backup",
+            next_action="RESTORE_THE_DATA_ROOT_FROM_ITS_LAST_BACKUP",
+        ) from error
+    if folder is None:
+        return None
+    original = Path(folder)
+    try:
+        if original.samefile(workspace) or manifest_workspace_id(original) != identity:
+            return None
+    except OSError:  # its folder, or the drive that held it, is gone
+        return None
+    if starts:
+        raise WorkspaceDataRootRefusal(
+            "research_workspace.copy_of_an_open_workspace", copied=(workspace.resolve(), original)
+        )
+    return original
+
+
 def _bind_workspace_data_root(
-    workspace: Path, for_first_use: bool = False, *, require_matching_override: bool
-) -> None:
-    """Bind the same root for the caller, endpoint lookup and the Host it starts."""
-    recorded = recorded_data_root(workspace, for_first_use=for_first_use)
+    workspace: Path,
+    for_first_use: bool = False,
+    *,
+    named: bool,
+    copy: Literal["refuse", "read", "take"] = "refuse",
+) -> Path | None:
+    """Bind the same root for the caller, endpoint lookup and the Host it starts. A root that
+    differs from the recorded one is refused, `named` by the command or only inherited; one a
+    restored folder inherits gives way until the folder's first open.
+
+    A copied folder is refused before a relocation is written or a Host looked up. A command that
+    only reads one is given the workspace it was copied from, and writes nothing in the copy: a
+    moved root is bound for the read alone. One that takes the copy over, on the person's yes,
+    binds it as any workspace."""
+
+    def copied_from(root: Path) -> Path | None:
+        if copy == "take":
+            return None
+        return workspace_copied_from(workspace, root, starts=copy == "refuse", identity=identity)
+
+    recorded, identity = recorded_workspace(workspace, for_first_use=for_first_use)
     environ = process_config().public
     if recorded is None and os.name == "nt" and DATA_ROOT_ENV not in environ:
         # The normal root read stays on the thin client path.
@@ -213,14 +278,16 @@ def _bind_workspace_data_root(
         if session is not None and session[0] == "codex":
             local = project_data_root(workspace, Path.cwd())
             if local is not None:
+                original = copied_from(local)
                 declare(Change("workspace-data-root", {DATA_ROOT_ENV: str(local)}), native=True)
-                return
+                return original
     chosen, relocate = resolve_workspace_data_root(
-        recorded, require_matching_override=require_matching_override
+        recorded, require_matching_override=named or not restored_and_unopened(workspace)
     )
+    original = copied_from(chosen)
     if recorded is None:
-        return
-    if relocate:
+        return original
+    if relocate and original is None:
         from .research_workspace import relocate_workspace_data_root  # lazy: only relocation writes
 
         _bound_module(relocate_workspace_data_root.__module__)
@@ -234,15 +301,19 @@ def _bind_workspace_data_root(
             print(notice.format(before=before, after=after), file=sys.stderr)  # noqa: TID251
     if process_config().public.get(DATA_ROOT_ENV) != str(chosen):
         declare(Change("workspace-data-root", {DATA_ROOT_ENV: str(chosen)}), native=True)
+    return original
 
 
 @contextmanager
 def workspace_read_binding(workspace: Path) -> Iterator[None]:
     """Carry a workspace's root into one read and its Host launch without relocating it."""
-    recorded = recorded_data_root(workspace)
-    root, relocate = resolve_workspace_data_root(recorded, require_matching_override=False)
+    recorded, identity = recorded_workspace(workspace)
+    root, relocate = resolve_workspace_data_root(
+        recorded, require_matching_override=not restored_and_unopened(workspace)
+    )
     if relocate:
         raise WorkspaceDataRootRefusal("research_workspace.data_root_missing", recorded)
+    workspace_copied_from(workspace, root, identity=identity)
     with override(Change("workspace-data-root", {DATA_ROOT_ENV: str(root)})):
         yield
 
@@ -259,9 +330,7 @@ def _run(argv: list[str] | None) -> int:
         return refuse_usage(str(error))
     hand_on_launch()
     process_config()
-    bind_data_root = partial(
-        _bind_workspace_data_root, require_matching_override=len(arguments) != len(line)
-    )
+    bind_data_root = partial(_bind_workspace_data_root, named=len(arguments) != len(line))
     try:
         if argv is None:
             try:

@@ -21,11 +21,13 @@ your existing data root and workspace. From releases before 0.2.10,
 [start with a fresh data root and workspace](upgrading.md#start-with-fresh-data-on-0210).
 
 - **Windows:** nothing more.
-- **macOS:** libomp, which LightGBM loads to train and score models: `brew install libomp`.
+- **macOS:** releases up to and including 0.2.16 need libomp, which LightGBM loads to train and score models:
+  `brew install libomp`. Later releases need nothing more. They use the OpenMP runtime scikit-learn's package brings, or
+  Homebrew's `libomp` where that is installed.
 - **Linux:** libatomic1, which the locked Node loads to build the Workbench, and libgomp1, which LightGBM
   loads to train and score models: `sudo apt install libatomic1 libgomp1`, or your distribution's packages.
 
-These are system packages outside the lock. The doctor (`uv run python -m alphalattice.interface.local_application.native_setup doctor`, after the locked sync below)
+Linux's are system packages outside the lock. The doctor (`uv run python -m alphalattice.interface.local_application.native_setup doctor`, after the locked sync below)
 names any missing under `system_libraries`, and your agent asks you once before installing them.
 
 ## First run from a source checkout

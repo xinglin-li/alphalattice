@@ -13,6 +13,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from datetime import date, datetime, timedelta, tzinfo
 from functools import cache
 from importlib import import_module
+from pathlib import Path
 from typing import Any, Final, Literal, Self, cast
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -32,7 +33,7 @@ from alphalattice.capabilities.domain_contracts.sealing import (
     scoped_model_digest,
     seal_scoped_model,
 )
-from alphalattice.interface.local_application.cli_contract import join, shell
+from alphalattice.interface.local_application.cli_contract import entry, join, shell, worded
 from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.interface.local_application.portfolio_research import (
     PersonConfirmation,
@@ -351,6 +352,30 @@ FIRST_USE_ON_HOME_NOW: Final = (
 """The same early answer while the open Workbench shows the questions."""
 
 
+def first_use_command(
+    workspace: str | Path, objective: str, named: str, *, new_research: bool = False
+) -> str:
+    """The first use's command for a sentence and date, quoted through the shared CLI grammar."""
+    fields = ["first-use", "prepare", "--sentence", objective, "--date", named]
+    fields += ["--new-research"] if new_research else []
+    return join([*entry(workspace, tuple(fields), full=True)], shell())
+
+
+def first_use_begins(project: Path, workspace: Path | None = None) -> dict[str, str]:
+    """What a project with no recorded research workspace answers: its first use begins here.
+
+    Args:
+        project: The folder the agent opened.
+        workspace: The workspace just started in it, else the guide's own name for a first one.
+    """
+    started = workspace or project / "workspaces" / "my-research"
+    return {
+        "detail": str(worded("first_use.begins_here")),
+        "next_command": first_use_command(started, "<their exact sentence>", "<date>"),
+        "next_command_launch": FIRST_USE_LAUNCH,
+    }
+
+
 def _first_use_prompt(
     question: dict[str, Any], prefix: Sequence[str], vendor: str
 ) -> dict[str, Any]:
@@ -436,10 +461,12 @@ def first_use_asks(
     *,
     roles: Mapping[str, tuple[str, ...]] | None = None,
     vendor: str = "codex",
+    plain: bool = False,
 ) -> dict[str, Any]:
-    """Format the first-use road and the Host's questions, with any native role checks. The
-    questions an open Workbench shows on Home are not asked in the conversation too: their
-    prompts and relays serve only an answer the person gives there."""
+    """Format the first-use road and the Host's questions, with any native role checks, or with
+    the plain agents a session that lists no such roles starts. The questions an open Workbench
+    shows on Home are not asked in the conversation too: their prompts and relays serve only an
+    answer the person gives there."""
     selected_shell = shell()
     watch = WATCH_IN_WORKBENCH.format(command=join([*prefix, "workbench", "link"], selected_shell))
     questions = list(questions)
@@ -455,8 +482,16 @@ def first_use_asks(
                     {
                         "role_checkpoint": {
                             "required_roles": list(roles[step]),
-                            "on_unavailable": "STOP_BEFORE_ROLE",
+                            "on_unavailable": "START_A_PLAIN_AGENT"
+                            if plain
+                            else "STOP_BEFORE_ROLE",
                             "detail": (
+                                "This session's spawn_agent lists none of our roles: start each "
+                                "as a plain agent, with the call in the `next_command` of the "
+                                "answer that hands out its bundle."
+                            )
+                            if plain
+                            else (
                                 "Before dispatching a required role, check that spawn_agent "
                                 'offers it and start it with fork_turns="none". If it is missing '
                                 "or cannot start, stop here without filing its answer."

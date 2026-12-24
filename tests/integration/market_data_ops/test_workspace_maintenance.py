@@ -1803,20 +1803,22 @@ def _three_sessions(listing_id: str, start: date, end: date) -> HydrationEvidenc
 
 class _RecordingProvider:
     """A fixture provider of the sessions of `_CLOSES`, recording where each window starts; it
-    sends the `restated` listing's last held adjusted close changed."""
+    sends the `restated` listing's last held adjusted close changed, and the `unsent` ones not."""
 
     name = "fixture"
 
-    def __init__(self, restated: str = "") -> None:
+    def __init__(self, restated: str = "", unsent: tuple[str, ...] = ()) -> None:
         self.starts: list[date] = []
-        self.restated = restated
+        self.restated, self.unsent = restated, unsent
 
     def fetch_hydration(self, *, listing_id, provider_symbol, start, end):
         self.starts.append(start)
         answer = _three_sessions(listing_id, start, end)
-        if listing_id != self.restated:
+        if listing_id not in {self.restated, *self.unsent}:
             return answer
         *held, last, new = answer.adjusted_closes
+        if listing_id in self.unsent:
+            return replace(answer, adjusted_closes=(*held, new))
         return replace(answer, adjusted_closes=(*held, replace(last, adjusted_close=99.0), new))
 
 
@@ -3925,7 +3927,7 @@ def _maintenance_rows(market_data: MarketDataRepository) -> dict[str, list[tuple
         connection.close()
 
 
-@pytest.mark.parametrize("refused", ["", "approval", "full-history"])
+@pytest.mark.parametrize("refused", ["", "approval", "full-history", "audit-scope"])
 def test_a_listing_that_fails_inside_its_transaction_is_rolled_back_and_applied_again(
     tmp_path: Path, monkeypatch, refused: str
 ) -> None:
@@ -3933,13 +3935,16 @@ def test_a_listing_that_fails_inside_its_transaction_is_rolled_back_and_applied_
     each listing is applied again, each transaction naming the listings it reads. One that a
     listing refuses is applied again without it, and each gets what it gets alone."""
     transaction, last = market_snapshots.transaction, "listing-msft"
+    out = ("listing-ko", last) if refused == "audit-scope" else (last,) if refused else ()
 
     def run(root: Path, *, fault: bool) -> dict[str, list[tuple[object, ...]]]:
         if refused:
             manifest, market_data, days = _longer_than_a_window(
-                root, monkeypatch, ("AAPL", "KO", "MSFT")
+                root, monkeypatch, ("AAPL", "GE", "KO", "MSFT")
             )
             provider, as_of, step = _RecordingProvider(last), days[-1], "complete_action_audit"
+            if refused == "audit-scope":
+                provider, step = _RecordingProvider(unsent=out), "_apply_validated_batches"
         else:
             manifest, market_data, provider, as_of = _listings_one_session_due(root, dividend=True)
             step = "_complete_maintenance_listings"
@@ -3978,21 +3983,24 @@ def test_a_listing_that_fails_inside_its_transaction_is_rolled_back_and_applied_
             ),
         ).run(observed_at=NOW)
         every = sorted(item.listing_id for item in manifest.listings)
-        failed = [last] if refused == "approval" else []
+        failed = [] if refused == "full-history" else list(out)
         assert (outcome.status, outcome.updated, outcome.failed) == (
             CurrentUniverseMaintenanceStatus.COMPLETED,
             len(every) - len(failed),
             len(failed),
         )
-        again = [[each] for each in every] if fault else [every[:-1], [last]] if refused else []
+        kept = [each for each in every if each not in out]
+        again = [[each] for each in every] if fault else [kept, *([each] for each in out)]
+        again = again if fault or refused else []
         assert (named, faults) == ([every, every, *again], [step] if fault else [])
         units = market_data.current_universe_maintenance_listings(outcome.maintenance_id)
         assert [(u.listing_id, u.attempt_count) for u in units if u.state == "FAILED"] == [
             (each, 1) for each in failed
         ]
-        # A listing that waits for its approval keeps the history it had.
+        # A listing that waits for its approval keeps the history it had, and one its rolling
+        # audit refused its new bars too, as alone.
         waits = {each: market_data.raw_bar_sessions(each)[-1] < as_of for each in every}
-        assert waits == {each: each in failed for each in every}
+        assert waits == {each: each in failed and refused == "approval" for each in every}
         return _maintenance_rows(market_data)
 
     assert run(tmp_path / "faulted", fault=True) == run(tmp_path / "clean", fault=False)

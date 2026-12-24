@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import threading
 from contextlib import suppress
 from functools import partial
 from time import monotonic
@@ -75,9 +74,6 @@ from alphalattice.investment.portfolio_strategy_lab.application.task import (
     portfolio_research_task_input,
 )
 from alphalattice.kernel.execution import EVENTS, EventDeadline
-
-_INPUT_STATUS_LOCK = threading.Lock()
-"""Held while a readiness read uses the Host's kept input status (`_inputs_readiness`)."""
 
 
 class PortfolioOperationsPlans(_PortfolioOperationsCore):
@@ -554,26 +550,19 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
 
     def _inputs_readiness(self) -> str | None:
         """The readiness an update's plan is refused by, read once for its refusal and for the
-        offer of that plan; None where the inputs do not read. The Host keeps the status it read
-        and rechecks its revisions on the next."""
+        offer of that plan; None where the inputs do not read."""
         from ..maintenance.data_update import (  # lazy: input-readiness refusal
-            carried_input_statuses,
-            carrying_input_status,
             installed_data_update_binding,
             read_workspace_inputs,
         )
 
         workspace = self.workspace_session.workspace
-        with _INPUT_STATUS_LOCK:  # a recheck takes the kept status out while it reads
-            if self._input_statuses is None:
-                self._input_statuses = carried_input_statuses()
-            try:
-                with carrying_input_status(self._input_statuses):
-                    return read_workspace_inputs(
-                        workspace, installed_data_update_binding(workspace)
-                    ).readiness_status
-            except (ValueError, OSError):
-                return None
+        try:
+            return read_workspace_inputs(
+                workspace, installed_data_update_binding(workspace)
+            ).readiness_status
+        except (ValueError, OSError):
+            return None
 
     def _inputs_way(self, answer: dict[str, Any]) -> dict[str, Any]:
         """Name the input owner's update, its retry time or its data case."""
