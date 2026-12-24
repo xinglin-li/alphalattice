@@ -1109,6 +1109,11 @@ _TEMPORARY_CASES: dict[str, tuple[tuple[str, ...], int, bool]] = {
         1,
         False,
     ),
+    "renamed-to-a-name-of-the-file": (
+        ("CREATE TEMP TABLE other (x INTEGER)", "ALTER TABLE other RENAME TO unit"),
+        1,
+        True,
+    ),
     "rolled-back": (
         ("BEGIN TRANSACTION", _TEMPORARY_UNIT, "ROLLBACK", "DROP TABLE unit"),
         1,
@@ -1127,8 +1132,8 @@ table, three of them by a temporary one's name."""
 
 
 def _its_own_names_are_asked_once(writer: WorkspaceConnection) -> None:
-    """A connection that named its own asks what a name means once, and again when one of its
-    own is registered, made, dropped or ended by a rollback."""
+    """A connection asks what a name of its own means once, and again when one of its own is
+    registered, made, dropped or ended by a rollback. Every other name keeps the file's answer."""
 
     def reads() -> list[int]:
         named = tuple(writer.execute("SELECT * FROM pragma_table_info('unit')").fetchall())
@@ -1137,8 +1142,14 @@ def _its_own_names_are_asked_once(writer: WorkspaceConnection) -> None:
         return [row["count"] for row in ledger.rows() if row["detail"] == "workspace_catalog"]
 
     shadow = "CREATE TEMP VIEW unit AS SELECT 1 AS shadow"
-    assert reads() == [1]
-    writer.register("unit", pa.table({"registered": [1]}))
+    assert reads() == []
+    writer.register("stage", pa.table({"registered": [1]}))
+    writer.execute("BEGIN TRANSACTION")
+    assert reads() == []
+    writer.unregister("stage")
+    writer.execute("ROLLBACK")
+    assert reads() == []
+    writer.register("Unit", pa.table({"registered": [1]}))
     assert reads() == [1]
     writer.unregister("unit")
     assert reads() == [1]
@@ -1256,6 +1267,7 @@ def _temporary_beside_the_file(database: WorkspaceDatabase, case: str) -> None:
         "temporary-beside-a-table-of-the-file",
         "temporary-with-the-begin-in-one-call",
         "temporary-with-the-commit-in-one-call",
+        "temporary-renamed-to-a-name-of-the-file",
         "temporary-rolled-back",
         "temporary-dropped-twice",
         "temporary-renamed",

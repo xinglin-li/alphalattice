@@ -307,9 +307,9 @@ class WorkspaceConnection:
         "_ddl",
         "_guarded",
         "_instance",
-        "_names_its_own",
         "_on_use",
         "_own_answers",
+        "_own_names",
         "_owner",
         "_path",
         "_pinned",
@@ -362,9 +362,10 @@ class WorkspaceConnection:
         # The temporary tables this handle made since its last transaction statement or change of
         # the file's schema: a DROP of one leaves that schema as it is (`_only_temporary`).
         self._temporary: set[str] = set()
-        # This handle made a temporary object or registered a relation, which only it sees: a
-        # name alone may mean that one, so what a name means here is asked of this handle.
-        self._names_its_own = False
+        # The temporary objects this handle ever made and the relations it registered, which only
+        # it sees: such a name alone may mean that one, so what it means here is asked of this
+        # handle. None among them is one whose name was not read, so any name may be meant.
+        self._own_names: set[str | None] = set()
         # What it answered of them, by question and the file's schema revision, until one is
         # made, dropped or ended.
         self._own_answers: dict[tuple[object, int], Any] = {}
@@ -626,18 +627,26 @@ class WorkspaceConnection:
         if not kinds & _SCHEMA_STATEMENTS:
             return None
         self._own_answers.clear()
-        if any("temp" in statement.query.lower() for statement in statements):
-            self._names_its_own = True  # before any form is read, so none is missed
-        if duckdb.StatementType.TRANSACTION in kinds:
-            return None
-        made = set(self._temporary)
+        forms = []
         for statement in statements:
             if statement.type not in _SCHEMA_STATEMENTS:
                 continue
             found = _TEMPORARY_OBJECT.fullmatch(statement.query)
+            name = "" if found is None else _bare(found["name"])
+            forms.append((found, name))
+            if found is not None:
+                if not found["dropped"]:
+                    self._own_names.add(name)
+            elif "temp" in statement.query.lower() or (
+                self._own_names and statement.type == duckdb.StatementType.ALTER
+            ):
+                self._own_names.add(None)  # one of its own, of a name not read here
+        if duckdb.StatementType.TRANSACTION in kinds:
+            return None
+        made = set(self._temporary)
+        for found, name in forms:
             if found is None:
                 return None
-            name = found["name"].strip('"').lower()
             if found["table"]:
                 made.add(name)
             elif found["dropped"]:
@@ -645,6 +654,10 @@ class WorkspaceConnection:
                     return None
                 made.remove(name)
         return made
+
+    def _means_its_own(self, table: str) -> bool:
+        """Whether `table` alone may mean a relation only this handle sees."""
+        return bool(self._own_names) and not self._own_names.isdisjoint((None, _bare(table)))
 
     def _began(self, began: bool) -> None:
         """A guarded snapshot began on this handle, reading the file's catalog now, or ended."""
@@ -749,7 +762,8 @@ class WorkspaceConnection:
         elif name in {"begin", "commit", "rollback"}:
             kinds = {duckdb.StatementType.TRANSACTION}
         elif name in {"register", "unregister"}:
-            self._names_its_own = True
+            named = args[0] if args else kwargs.get("view_name")
+            self._own_names.add(_bare(named) if isinstance(named, str) else None)
             self._own_answers.clear()
         if self._guarded:
             refused = _REFUSED_METHODS.get(name)
@@ -1143,6 +1157,11 @@ _TEMPORARY_OBJECT: Final = re.compile(
     re.IGNORECASE | re.DOTALL | re.VERBOSE,
 )
 """A statement naming one temporary table or view, or one table to drop, by its bare name."""
+
+
+def _bare(name: str) -> str:
+    """A relation's name without its schema or quotes, in the engine's one case."""
+    return name.rpartition(".")[2].strip('"').lower()
 
 
 class GuardedRelation:
@@ -2048,11 +2067,11 @@ def _workspace_catalog_read[T](
     key: str | tuple[str, str],
     read: Callable[[], T],
     *,
-    by_name: bool = False,
+    named: str | None = None,
 ) -> T:
-    """Share reads of the latest committed workspace catalog at its schema revision. `by_name`: the
-    read names a relation without its database, so a connection's own temporary one may answer:
-    a connection that made any reads for itself alone, once while they stand."""
+    """Share reads of the latest committed workspace catalog at its schema revision. `named`: the
+    relation the read names without its database, so a connection's own temporary one may answer:
+    a connection that made one of that name reads for itself alone, once while it stands."""
     if not isinstance(connection, WorkspaceConnection):
         return read()
     with _STATE:
@@ -2062,7 +2081,7 @@ def _workspace_catalog_read[T](
     unsettled = (
         connection.in_transaction() and connection._since != revision
     ) or connection._view not in (None, revision)
-    private = unsettled or (by_name and connection._names_its_own)
+    private = unsettled or (named is not None and connection._means_its_own(named))
     catalog_input = (
         connection._path,
         key,
@@ -2091,13 +2110,13 @@ def catalog_answer[T](
     question: str,
     read: Callable[[], T],
     *,
-    by_name: bool = False,
+    named: str | None = None,
 ) -> T:
     """`read`'s answer about the connection's catalog, by its `question` name: a workspace
     file's is kept as `table_columns` keeps its columns, until a schema change moves its
-    revision. `by_name` when `read` names a relation without its database, so a connection
-    that made temporary ones is answered from its own."""
-    return _workspace_catalog_read(connection, ("question", question), read, by_name=by_name)
+    revision. `named` is the relation `read` names without its database, if any, so a
+    connection that made a temporary one of that name is answered from its own."""
+    return _workspace_catalog_read(connection, ("question", question), read, named=named)
 
 
 def table_info(
@@ -2108,7 +2127,7 @@ def table_info(
     def read() -> tuple[tuple[int, str, str, bool, str | None, bool], ...]:
         return tuple(connection.execute("SELECT * FROM pragma_table_info(?)", [table]).fetchall())
 
-    return _workspace_catalog_read(connection, ("table_info", table), read, by_name=True)
+    return _workspace_catalog_read(connection, ("table_info", table), read, named=table)
 
 
 def table_columns(connection: duckdb.DuckDBPyConnection, table: str) -> tuple[tuple[str, str], ...]:
