@@ -1,5 +1,5 @@
 @font-face{font-family:Inter;src:url("assets/inter.woff2") format("woff2");font-weight:100 900;font-display:swap}
-@font-face{font-family:Han;src:url("assets/han.woff2") format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:Han;src:url("assets/han.woff2?v=78f027068d") format("woff2");font-weight:100 900;font-display:swap}
 @font-face{font-family:GeistMono;src:url("assets/mono.woff2") format("woff2");font-weight:100 900;font-display:swap}
 :root{color-scheme:dark;--page:#171817;--text:#f2f2ec;--body:#bebfba;--dim:#a3a59f;--hair:#ffffff1c;--mint:#85cdb3;--gold:#f3bc72;--rust:#e69c85;--curve:var(--al-ease);--surface:#262724;--mono:var(--al-mono);--gut:clamp(32px,7.5vw,150px);--font:var(--al-font);--max:1240px}
 *{box-sizing:border-box}
