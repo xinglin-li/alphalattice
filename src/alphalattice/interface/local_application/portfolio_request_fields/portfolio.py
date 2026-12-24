@@ -50,6 +50,10 @@ class RequestFields(RequestFieldModel):
     before it."""
     formation_session: str | None = None
     """The session the scores are formed on, as YYYY-MM-DD."""
+    first_day: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    """The first day of the span a strategy's days are exported for, as YYYY-MM-DD."""
+    last_day: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    """The span's last day, as YYYY-MM-DD: at the latest a year before the last session held."""
     automation_enabled: bool | None = Field(default=None, strict=True)
     """true lets the daily research update run by itself; false stops it."""
     automation_package_ids: tuple[str, ...] | None = None

@@ -379,7 +379,10 @@ const LiveViews = (() => {
 
   function page() {
     if (!LiveTeam.pages.has(app.page) && !mapped.has(app.page) && !LiveWorkspace.pages.has(app.page)) return unwired();
-    if (Data.workspaceStatus === 'loading') return html`${skeleton('head')}${skeleton('rows')}`;
+    if (Data.workspaceStatus === 'loading') {
+      if (app.page === 'overview') Data.today(); // the day needs nothing of the workspace's read, so it does not wait for it
+      return html`${skeleton('head')}${skeleton('rows')}`;
+    }
     // U1: without the Host's session (opened outside its launch link, or a Host restarted since) a retry
     // cannot help; the way is the link the Host printed (ST6)
     if (Data.workspaceStatus === 'error' && Data.workspaceReopen) return banner(t('Open from the launch link'), t('The Host gives this page a session only through the link it printed when it started. Open the Workbench again from that link; a Host started again printed a new one.'), TONE.attention);

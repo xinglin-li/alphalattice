@@ -1029,9 +1029,11 @@ _KEPT: Final = (
     "lifecycle",
     "next_requests",
     "source_ways",
+    "failed_units",
 )
-"""What a checkpoint keeps of the review's own answer: its kind's words, the Task it names and
-the requests it offers next (a published review's committee or activation)."""
+"""What a checkpoint keeps of the review's own answer: its kind's words, the Task it names, each
+unit of its Evidence that failed with the owner's reason, and the requests it offers next (a
+published review's committee or activation)."""
 
 
 def _correction(correction: Mapping[str, Any]) -> dict[str, Any]:
@@ -1077,6 +1079,7 @@ def _refs(final: Mapping[str, Any]) -> dict[str, Any]:
                 "evidence_as_of",
                 "preparation_binding_hash",
                 "status",
+                "failed_units",
             )
             if key in evidence
         }

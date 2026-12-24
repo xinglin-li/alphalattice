@@ -6,7 +6,7 @@ import re
 from collections import defaultdict
 from collections.abc import Callable, Collection, Mapping, Sequence, Set
 from dataclasses import replace
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, cast
 from uuid import UUID
@@ -572,6 +572,15 @@ def _reading(
     )
 
 
+def _formed(readback: Mapping[str, Any]) -> dict[str, Any]:
+    """The session a date's positions were formed on, and what they sold and hold."""
+    return {
+        "session": date.fromisoformat(readback["schedule"]["formation_session"]),
+        "sold": {row["name"] for row in readback.get("exit_rows") or ()},
+        "held": {row["name"] for row in readback.get("position_rows") or ()},
+    }
+
+
 def export_update_delivery(*, workspace: Path, **parts: Any) -> dict[str, object]:
     """A date's published positions as the delivery: what `update_delivery` composes, drawn whole
     as its page, framed by the workspace's purpose, and bound by its hash. The page a person reads
@@ -597,6 +606,7 @@ def update_delivery(
     committee: list[dict[str, str]] | None,
     data_decisions: dict[str, Any] | None = None,
     read_data_decisions: Callable[..., dict[str, Any] | None] | None = None,
+    read_left_out: Callable[..., list[dict[str, Any]]] | None = None,
     goal_store: GoalStore | None = None,
     floor: Floor | None = None,
     companies: Mapping[str, str] | None = None,
@@ -609,7 +619,8 @@ def update_delivery(
     """A date's published positions, and what its page is read with.
 
     Its publication, the exact review it names and, once the committee closed, its floor as the
-    commentary, which the Host accepted; beside them, the data issues the Host's rule decided.
+    commentary, which the Host accepted; beside them, the companies a data fault kept from being
+    chosen, and in its record the data issues the Host's rule decided.
     Its page speaks the person's language (`GoalStore.persons_words`), else the one most of its
     short lines are written in, else the command's, and names each holding by its recorded name
     (`companies`) beside its share before (`before`), and each score by its own (`scores`). A
@@ -683,6 +694,7 @@ def update_delivery(
     evidence: dict[str, Any] = {"status": "PRESENT" if review_export else "NOT_SELECTED"}
     if review_export:
         evidence["value"] = review_export
+    left_out = [] if read_left_out is None else read_left_out(names=companies, **_formed(readback))
     snapshot: dict[str, object] = {
         "kind": "ResearchDeliveryExport",
         "status": "RESEARCH_DELIVERY_EXPORTED",
@@ -720,6 +732,7 @@ def update_delivery(
         },
         "commentary": committee or [],
         **({"committee_context": context} if context else {}),
+        **({"left_out": left_out} if left_out else {}),
         **({"data_decisions": data_decisions} if data_decisions else {}),
         **(
             {

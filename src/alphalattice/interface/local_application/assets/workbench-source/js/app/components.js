@@ -2096,6 +2096,7 @@ const CODE_WORDS = {
   STRATEGY_CALIBRATION_PLAN: "Calibration PLAN",
   STRATEGY_CALIBRATION_READBACK: "Read calibration",
   STRATEGY_CALIBRATION_RUN: "Run calibration",
+  STRATEGY_DAYS: "strategy_days.label.export",
   STRATEGY_DEACTIVATE: "Stop strategy forward",
   STRATEGY_SCORE_PLAN: "Scoring PLAN",
   STRATEGY_SCORE_READBACK: "Read scoring",

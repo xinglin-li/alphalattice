@@ -75,7 +75,9 @@ def test_a_lists_market_side_is_made_from_the_stores_own_rows(tmp_path):
     with pytest.MonkeyPatch.context() as watched:
         reads = store.market_reads
         watched.setattr(store, "market_reads", lambda *a, **k: opened.append(k) or reads(*a, **k))
-        market = read_list_market(store, members, first=DAYS[0], through=DAYS[-1])
+        market = read_list_market(
+            store, members.members, universe="two", first=DAYS[0], through=DAYS[-1]
+        )
     assert len(opened) == 1, "its bars, its actions and their revision are one snapshot"
     assert market.formation_sessions == DAYS[:8]
     assert market.ordered_listing_ids == NAMES
@@ -92,6 +94,8 @@ def test_a_lists_market_side_is_made_from_the_stores_own_rows(tmp_path):
             ingestion_id=f"list-book-{hour}",
             observed_at=datetime(2026, 8, 15, hour, tzinfo=UTC),
         )
-    again = read_list_market(store, members, first=DAYS[0], through=DAYS[-1])
+    again = read_list_market(
+        store, members.members, universe="two", first=DAYS[0], through=DAYS[-1]
+    )
     np.testing.assert_array_equal(again.close_moves, market.close_moves)
     assert again.content_hash != market.content_hash

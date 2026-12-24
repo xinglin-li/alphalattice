@@ -760,32 +760,39 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
 const {babelParse,traverse}=require(
  require('node:path').join(_project,'third_party/playwright/node_modules/playwright/lib/transform/babelBundle.js'));
 const dir=require('node:path').dirname(_appDir)+'/';
-const source=fs.readFileSync(dir+'app/live-workspace.js','utf8');let fn;
+const source=fs.readFileSync(dir+'app/live-workspace.js','utf8'),fns=[];
 traverse(babelParse(source,'live-workspace.js',false),{FunctionDeclaration(p){
- if(p.node.id?.name==='issuesSection')fn=source.slice(p.node.start,p.node.end);}});
-assert.ok(fn);
+ if(['askedOnly','leftOut','issueRecord','issuesSection'].includes(p.node.id?.name))fns.push(source.slice(p.node.start,p.node.end));}});
+assert.equal(fns.length,4);
 const c={window:{},document:{documentElement:{}},console,states:new Map(),
  count:String,html:(parts,...values)=>parts.map((s,i)=>s+(values[i]??'')).join(''),
- issues:b=>({current:b.issues.length,recorded:b.recorded_decisions.length}),
- panel:(title,caption,body)=>({title,caption,body}),
- noteLine:()=>({kind:'empty'}),notRead:()=>({kind:'refused'})};
+ issues:(b,record)=>`current=${b.issues.length} recorded=${b.recorded_decisions.length} kept=${record.recorded_decisions.length}`,
+ panel:(title,caption,body)=>`PANEL(${title}|${caption}|${body})`,detail:b=>`RECORD(${b.recorded_decisions.length})`,
+ noteLine:title=>`NOTE(${title})`,notRead:()=>'REFUSED'};
+c.MESSAGE_WORDS=require('../../src/alphalattice/interface/local_application/message_catalog.cjs')();
 library.context(c);vm.runInContext(fs.readFileSync(dir+'data/zh.js','utf8'),c);
 vm.runInContext(fs.readFileSync(dir+'app/i18n.js','utf8')+';globalThis.I18N=I18N;',c);
-c.t=c.I18N.t;vm.runInContext(fn+';globalThis.read=issuesSection;',c);
+c.t=c.I18N.t;vm.runInContext(fns.join('\n')+';globalThis.read=issuesSection;',c);
 for(const lang of ['en','zh']) {
  c.I18N.set(lang);
  for(const current of [0,3]) {
-  c.states.set('issues',{body:{issues:Array(current).fill({}),
-   recorded_decisions:Array(6).fill({})}});
+  // what a rule settled is no row and in no count; the record behind the section keeps it
+  c.states.set('issues',{body:{issues:[...Array(current).fill({}),{settled_by_rule:true}],
+   recorded_decisions:[...Array(6).fill({}),{settled_by_rule:true}]}});
   const read=c.read();
-  assert.ok(read.title.includes('>'+current+'</span>'),'the count is current, not retained');
-  assert.equal(read.caption,c.t('Current cases read'));
-  assert.deepEqual({...read.body},{current,recorded:6});
+  assert.ok(read.includes('>'+current+'</span>'),'the count is current, neither retained nor settled');
+  assert.ok(read.includes('|'+c.t('Current cases read')+'|'));
+  assert.ok(read.includes(`current=${current} recorded=6 kept=7`),read);
  }
+ // a day whose faults a rule settled says only the company it left out, once
+ const left={message:'data.left_out.not_chosen',why:'data.left_out.prices',companies:['PG&E Corporation']};
+ c.states.set('issues',{body:{issues:[{settled_by_rule:true}],recorded_decisions:Array(9).fill({settled_by_rule:true}),left_out:[left]}});
+ const said=lang==='en' ? 'Left out of the choice because the recorded prices could not be confirmed: PG&E Corporation.' : '因为记录的价格无法确认，没有参与挑选：PG&E Corporation。';
+ assert.equal(c.read(),`NOTE(${said})NOTE(${c.t('No open data issue')})RECORD(9)`);
  c.states.set('issues',{body:{issues:[],recorded_decisions:[]}});
- assert.equal(c.read().kind,'empty');
+ assert.equal(c.read(),`NOTE(${c.t('No open data issue')})`);
  c.states.set('issues',{error:'unreadable'});
- assert.equal(c.read().kind,'refused','an unread owner is never a zero count');
+ assert.equal(c.read(),'REFUSED','an unread owner is never a zero count');
 }
 assert.deepEqual(Array.from(c.I18N.untranslated()),[]);
 assert.equal(c.t('Current cases read'),'已读取的当前案例');

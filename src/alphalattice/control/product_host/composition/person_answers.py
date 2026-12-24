@@ -8,7 +8,7 @@ wins on either road. The record says which road carried it, never who was at the
 
 from __future__ import annotations
 
-from collections.abc import Mapping, MutableMapping
+from collections.abc import Iterable, Mapping, MutableMapping
 from contextlib import AbstractContextManager, nullcontext, suppress
 from datetime import UTC, datetime
 from time import monotonic
@@ -77,14 +77,23 @@ def _told(asked: AskedQuestion) -> bool:
     return {"choice", "road", "answered_at"} <= asked.request.keys()
 
 
-def held_answer(decisions: Decisions, code: str) -> AskedQuestion | None:
-    """The person's answer that still answers a question about a workspace setting: that same
-    question's, or a no to any question about the setting."""
-    about = SETTING_QUESTIONS.get(code, ())
-    held = decisions.standing(about) if about else None
-    if held is None or not (held.code == code or held.request["choice"] == "decline"):
-        return None
-    return held
+def held_answers(decisions: Decisions, codes: Iterable[str]) -> dict[str, AskedQuestion]:
+    """The person's answers that still answer these questions about workspace settings, by code,
+    from one read of the store: a setting's latest answer answers its own question, and a no
+    answers any question about the setting."""
+    about = {code: SETTING_QUESTIONS[code] for code in codes if code in SETTING_QUESTIONS}
+    if not about:
+        return {}
+    standing = decisions.standing(sorted({each for asks in about.values() for each in asks}))
+    latest = {
+        code: next((held for held in standing if held.code in asks), None)
+        for code, asks in about.items()
+    }
+    return {
+        code: held
+        for code, held in latest.items()
+        if held is not None and (held.code == code or held.request["choice"] == "decline")
+    }
 
 
 def _open(host: _Host) -> list[AskedQuestion]:
@@ -356,9 +365,10 @@ def unanswered(host: _Host, proposed: list[Any], answer: Mapping[str, object]) -
     kept: list[Any] = []
     asked: set[object] = set()
     told: list[str] = []
-    for question in proposed:
-        code = question.get("code") if isinstance(question, Mapping) else None
-        held = held_answer(host.goals.store.decisions, str(code))
+    codes = [str(q.get("code")) if isinstance(q, Mapping) else "" for q in proposed]
+    answers = held_answers(host.goals.store.decisions, codes)
+    for question, code in zip(proposed, codes, strict=True):
+        held = answers.get(code)
         if held is None:
             kept.append(question)
         else:

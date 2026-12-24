@@ -265,13 +265,11 @@ def test_a_second_workspace_binding_a_kept_input_holds_it_too(
         (outside / within / name / "extra.json").write_bytes(b"{}")
         (outside / "staged").mkdir()
         (outside / "staged" / "kept.json").write_bytes(b"{}")
-        staged = within / f".{name}.{os.getpid()}{inputs.STAGED}"
         kept_outside, linked = _tree(outside), []
         for part, target in (
             (inputs.DOOR, inputs.DOOR),  # the door itself, its bodies matching their seals
             (inputs.DOOR / "views", inputs.DOOR / "views"),
             (within / "databases", within / "databases"),  # the pooled paths
-            (staged, Path("staged")),  # the staging sibling
             (within / name / "nested", Path("staged")),  # a folder nested in the view's binding
         ):
             copy = shutil.copytree(unknown, tmp_path / f"linked-{len(linked)}")
@@ -287,6 +285,8 @@ def test_a_second_workspace_binding_a_kept_input_holds_it_too(
         # the door its folder carries, verified as an unknown copy's; a linked door is refused.
         known = shutil.copytree(unknown, tmp_path / "known")
         history.workspace_on_log(known, "known", "known")
+        shutil.rmtree(known / within / name)  # laid out again beside a link no stage is named as
+        _junction(outside / "staged", known / within / f".{name}.{os.getpid()}{inputs.STAGED}")
         assert history.research_input_kept(binding, known)
         seen = history.research_input_root(binding, known)
         assert seen.is_relative_to(known) and _tree(seen / name) == files

@@ -741,9 +741,11 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
         # The workspace's own state is its owners' answers, read in one boundary; a store a
         # writer holds leaves its part unread rather than read as empty. A workspace with an input
         # version asks how far its data goes; one with none asks whether it was ever prepared.
+        # The Tasks are read already and the gate keeps a Task's writers out, so the log stays free
+        # for the pages read beside this one.
         preparation = data_update = None
         with self.workspace_session.reads(
-            timeout_seconds=0.05, proves_market_bytes=False
+            timeout_seconds=0.05, task_log=False, proves_market_bytes=False
         ) as batched:
             inputs = self._owner_answer(
                 PortfolioResearchOperationRequest(operation="RESEARCH_INPUTS"), caller
@@ -778,11 +780,9 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
             goal_attribution=goal_attribution,
             attention=self.supervisor.attention(tasks),
             awaiting=awaiting,
-            data_issues={
-                "next_requests": self.data_issues.offered_choices(
-                    batch, (data_update or {}).get("manifest")
-                )
-            },
+            data_issues=self.data_issues.offered_choices(
+                batch, (data_update or {}).get("manifest")
+            ),
             overview=self._upgrade_overview(tasks, task_refusals),
             previews=[]
             if task_refusals

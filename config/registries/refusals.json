@@ -153,6 +153,20 @@
 "task_control.strategy_unanswered": {"owner": "alphalattice.control.task_control", "category": "UNAVAILABLE", "classification_note": "A strategy's process ended without its one answer, or wrote something that is not one answer to the day asked; nothing of it counts."},
 "task_control.strategy_memory_unheld": {"owner": "alphalattice.control.task_control", "category": "FAILED_PRECONDITION", "classification_note": "This Linux could not prove a native limit on a strategy's memory, so none of its file was given to the process; run it under a systemd user session."},
 "task_control.strategy_no_room": {"owner": "alphalattice.control.task_control", "category": "RESOURCE_EXHAUSTED", "classification_note": "The Host's own memory budget has no room for a strategy's process; nothing started; ask again when other work has finished."},
+"strategy_judge.another_try": {"owner": "alphalattice.investment.portfolio_strategy_lab", "category": "FAILED_PRECONDITION", "classification_note": "A judgement was asked for under a running try of another file, list or span; no day was shown to the file."},
+"strategy_judge.another_list": {"owner": "alphalattice.investment.portfolio_strategy_lab", "category": "FAILED_PRECONDITION", "classification_note": "A judgement's market or days are of another list than its try's, or of other members over the same sessions; no day was shown to the file."},
+"strategy_run.symbol_of_two_names": {"owner": "alphalattice.investment.portfolio_strategy_lab", "category": "FAILED_PRECONDITION", "classification_note": "A part holds a listing that left the list, and another listing on the day's list goes by the symbol it was last called, so an answer could not say which it means; the file was not shown the day."},
+"strategy_days.workspace_not_prepared": {"owner": "alphalattice.foundation.feature_engine", "category": "FAILED_PRECONDITION", "classification_note": "The workspace holds no prepared list of names, so no day can be read."},
+"strategy_days.not_a_closed_session": {"owner": "alphalattice.foundation.feature_engine", "category": "INVALID_ARGUMENT", "classification_note": "A day asked for is no session, or had not closed at the moment it is read at."},
+"strategy_days.no_factor_values": {"owner": "alphalattice.foundation.feature_engine", "category": "FAILED_PRECONDITION", "classification_note": "No name on the list has a factor value on the day: it lies before the factors' first session."},
+"strategy_days.symbol_not_known": {"owner": "alphalattice.foundation.feature_engine", "category": "FAILED_PRECONDITION", "classification_note": "At the moment the day is read at, the machine's history held no symbol for a name on its list."},
+"strategy_days.sector_not_kept": {"owner": "alphalattice.foundation.feature_engine", "category": "FAILED_PRECONDITION", "classification_note": "A sector change learned after the day kept no earlier sector, so the day cannot be given back."},
+"strategy_days.history_not_open": {"owner": "alphalattice.foundation.feature_engine", "category": "UNAVAILABLE", "classification_note": "The machine's market history or its log is not open in this process, so no day can be read as it was known, nor an export marked."},
+"strategy_days.year_kept_shut": {"owner": "alphalattice.foundation.feature_engine", "category": "INVALID_ARGUMENT", "classification_note": "A span reached the last year, which judges a strategy's file once and is never handed out for research."},
+"strategy_days.span_empty": {"owner": "alphalattice.foundation.feature_engine", "category": "INVALID_ARGUMENT", "classification_note": "No session lies between the two days, or they are in the wrong order."},
+"strategy_days.day_invalid": {"owner": "alphalattice.control.product_host.composition", "category": "INVALID_ARGUMENT", "classification_note": "A day of the span is no date of the calendar."},
+"strategy_days.export_failed": {"owner": "alphalattice.control.product_host.composition", "category": "INTERNAL", "classification_note": "An export stopped for a cause its owner did not name; nothing is left under its name."},
+"feature.past_row_unavailable": {"owner": "alphalattice.foundation.feature_engine", "category": "FAILED_PRECONDITION", "classification_note": "A factor row written since the moment asked for cannot be computed again from the inputs its receipt names, so the day it belongs to is refused."},
 "strategy_day.shape_invalid": {"owner": "alphalattice.control.task_control", "category": "INTERNAL", "classification_note": "A day's table does not match its own names and columns, so it is never sent; the day's maker is at fault, not the strategy."},
 "strategy_file.invalid": {"owner": "alphalattice.control.task_control", "category": "INVALID_ARGUMENT", "classification_note": "A strategy's file is no Python, lacks one of its plain values or positions(day), or gives a value outside its range; it was read and never run."},
 "strategy_file.not_checked": {"owner": "alphalattice.control.task_control", "category": "FAILED_PRECONDITION", "classification_note": "No check kept a strategy's bytes under this hash, or the kept copy changed; check the file again."},
@@ -200,6 +214,14 @@
 "request_capture.rollout_format_unproved": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "Inspect the named rollout and its format before claiming an exact request."},
 "request_capture.rollout_session_mismatch": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "Use the rollout that belongs to the named session."},
 "real_use.date_unsettled": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "No market session has settled for a leg's date; pass --date with a settled session."},
+"forward_days.unstarted": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "The run holds no day to go on from; run its first day first."},
+"forward_days.recorded": {"owner": "devtools.evaluation", "category": "ALREADY_EXISTS", "classification_note": "The run's list already holds this session; name the next one, or answer its person's question."},
+"forward_days.out_of_turn": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "A finished real use takes only its next session whose entry is still ahead, which the refusal names."},
+"forward_days.unsettled": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "The session's decision data does not stand yet; ask again at the time the refusal names."},
+"forward_days.unanswerable": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "Only the run's last day, once begun, can go on with its person's answer."},
+"real_use.next_day_unscripted": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "The run's scenario has no next-day words; go on with a run whose scenario has them."},
+"real_use.wheel_unproved": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "Leave in the person's folder the one wheel its next day runs on, with its two runtime files, then ask for the day again."},
+"real_use.log_unproved": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "The journey does not hold one log of one workspace; read its data root before listing its days."},
 "real_use.as_of_unsettled": {"owner": "devtools.evaluation", "category": "FAILED_PRECONDITION", "classification_note": "A dated real use's Daily has not settled; pass a date whose next session has, as the refusal names."},
 "causal_outcomes.upgrade_path_invalid": {"owner": "alphalattice.foundation.causal_outcomes", "category": "FAILED_PRECONDITION", "classification_note": "The old outcome path leaves its backed-up workspace."},
 "causal_outcomes.upgrade_chunk_invalid": {"owner": "alphalattice.foundation.causal_outcomes", "category": "FAILED_PRECONDITION", "classification_note": "The old outcome chunk does not match its recorded identity."},
@@ -14145,6 +14167,16 @@
 "portfolio_strategy_lab.state_transition_proxy_carries_mark_authority": {
 "owner": "portfolio_strategy_lab",
 "category": "INVALID_ARGUMENT"
+},
+"portfolio_strategy_lab.strategy_book_parts_differ": {
+"owner": "portfolio_strategy_lab",
+"category": "INTERNAL",
+"classification_note": "The parts of a strategy's book do not add up to the book the engine holds; no number is given."
+},
+"portfolio_strategy_lab.strategy_book_walk_invalid": {
+"owner": "portfolio_strategy_lab",
+"category": "INTERNAL",
+"classification_note": "The engine asked a strategy's book for a hold or did not tell it what it filled, or the book was opened on one its market does not hold; no number is given."
 },
 "portfolio_strategy_lab.strategy_research_clock_invalid": {
 "owner": "portfolio_strategy_lab",

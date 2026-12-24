@@ -91,6 +91,21 @@ def test_the_guides_own_example_passes_its_check(tmp_path: Path) -> None:
     assert (answer["status"], answer["sample"]["names_held"]) == ("PASSED", 30), answer
 
 
+@pytest.mark.proves("task_control.a_part_may_be_left_alone_when_a_name_leaves_the_list")
+def test_a_file_that_leaves_its_part_alone_passes_its_check(tmp_path: Path) -> None:
+    """It buys the whole list once. Each third made-up day a name it holds leaves that list, and
+    what it holds is still its answer."""
+    top = STARTS["hold-the-list"].partition("def positions")[0]
+    path = tmp_path / "strategies" / "still.py"
+    path.parent.mkdir()
+    body = "def positions(day):\n    return day.held if len(day.held) else "
+    path.write_text(top + body + "dict.fromkeys(day.names, 0.01)\n", encoding="utf-8")
+
+    answer = _check(tmp_path, "still")
+
+    assert (answer["status"], answer["sample"]["names_held"]) == ("PASSED", 100), answer
+
+
 @pytest.mark.proves("task_control.a_new_strategy_passes_its_check_as_it_stands")
 @pytest.mark.parametrize(("parts", "days"), [(3, 12), (21, 22)], ids=["three", "one-a-month"])
 def test_each_part_is_asked_with_what_that_part_holds(
@@ -150,7 +165,7 @@ def test_the_trend_file_picks_as_half_of_the_shipped_strategy_does() -> None:
             top_k=35,
             exit_rank=70,
         )
-        held = checked_shares(child.shares(day, held), day.names)
+        held = checked_shares(child.shares(day, held), day.names, held)
         assert set(held) == {day.names[place] for place in shipped}
         assert set(held.values()) == {1 / 35}
 

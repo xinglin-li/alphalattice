@@ -32,7 +32,7 @@ import numpy as np
 
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceSecurityError
 from alphalattice.control.task_control.strategy_child import StrategyChild
-from alphalattice.control.task_control.strategy_day import DayTable, FloatArray
+from alphalattice.control.task_control.strategy_day import DayTable, FloatArray, sector_ranks
 from alphalattice.control.task_control.strategy_file import (
     ABSENT,
     REMEMBERS,
@@ -72,7 +72,9 @@ What it does not hand out stays cash. `day` gives:
     day.sector    each name's sector: day.sector[name]
     day.returns   the last 252 sessions' returns: a row for a session, a column for a name
     day.scores    the installed models' scores: day.scores["trend"], day.scores["rebound"]
-    day.held      what this part holds now, each held name's share of it: `name in day.held`
+    day.held      what this part holds now, each held name's share of it: `name in day.held`,
+                  and `return day.held` leaves it as it is. A name in it may have left the list:
+                  day.names no longer has it, and it can be kept or sold but not bought
 
 factors, ranks, returns and scores are pandas DataFrames; sector and held are Series by name. A
 value can be missing. Nothing else can be opened: no other file, no network, no other day. Keep
@@ -256,7 +258,7 @@ def _asked(
         for number, day in enumerate(days):
             due = number % strategy.parts
             given.append(held[due])
-            answers.append(_answer(first, day, held[due]))
+            answers.append(answer(first, day, held[due]))
             elsewhere = Counter[str]()
             for other in (*held[:due], *held[due + 1 :]):
                 elsewhere.update({n: share / strategy.parts for n, share in other.items()})
@@ -265,14 +267,15 @@ def _asked(
                 largest_name=strategy.largest_name,
                 part=1 / strategy.parts,
                 elsewhere=elsewhere,
+                departed=answers[-1].keys() - set(day.names),
             )
             cut += bool(part.cut)
             held[due] = part.shares
     with child(strategy.source, scratch) as again:
         differs = [
             day.day
-            for day, before, answer in reversed(list(zip(days, given, answers, strict=True)))
-            if _answer(again, day, before) != answer
+            for day, before, said in reversed(list(zip(days, given, answers, strict=True)))
+            if answer(again, day, before) != said
         ]
     if differs:
         refused = StrategyRefused(REMEMBERS, "it answers this day differently when asked again")
@@ -297,9 +300,10 @@ def _asked(
     return found
 
 
-def _answer(child: Asked, day: DayTable, held: Mapping[str, float]) -> dict[str, float]:
+def answer(child: Asked, day: DayTable, held: Mapping[str, float]) -> dict[str, float]:
+    """What a file's part holds from the next open, checked; a refusal says which day it was."""
     try:
-        return checked_shares(child.shares(day, held), day.names)
+        return checked_shares(child.shares(day, held), day.names, held)
     except StrategyRefused as refused:
         refused.day = day.day
         raise
@@ -328,7 +332,7 @@ def sample_days(factors: Collection[str], count: int = _DAYS) -> list[DayTable]:
                 sectors=tuple(sector),
                 factor_ids=tuple(factors),
                 factors=values,
-                ranks=_ranks(values, sector),
+                ranks=sector_ranks(values, sector),
                 sessions=tuple(sessions[number:until]),
                 returns=returns[number:until, first : first + _NAMES],
                 score_ids=SCORES,
@@ -346,18 +350,6 @@ def _values(rng: np.random.Generator, factor: str) -> FloatArray:
     return rng.uniform(low, high, size=_NAMES)
 
 
-def _ranks(factors: FloatArray, sector: Sequence[str | None]) -> FloatArray:
-    """Each value's place from 0 to 1 among its sector's, missing where it or its sector is."""
-    ranks = np.full(factors.shape, np.nan)
-    for named in {name for name in sector if name is not None}:
-        rows = np.flatnonzero([name == named for name in sector])
-        for column in range(factors.shape[1]):
-            known = rows[np.isfinite(factors[rows, column])]
-            order = np.argsort(np.argsort(factors[known, column]))
-            ranks[known, column] = order / max(1, len(known) - 1)
-    return ranks
-
-
 def _weekdays(day: date, count: int) -> list[date]:
     found: list[date] = []
     while len(found) < count:
@@ -371,4 +363,14 @@ def _shown(name: str) -> str:
     return f"{FOLDER}/{name}.py"
 
 
-__all__ = ["CHECKED", "FOLDER", "SCORES", "STARTS", "check_strategy", "new_strategy", "sample_days"]
+__all__ = [
+    "CHECKED",
+    "FOLDER",
+    "SCORES",
+    "STARTS",
+    "Asked",
+    "answer",
+    "check_strategy",
+    "new_strategy",
+    "sample_days",
+]

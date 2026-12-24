@@ -157,7 +157,10 @@ def _build(root: Path, actor: str) -> SimpleNamespace:
             cursor = page["next_cursor"]
         assert cursor is None and len(offered) >= len(cases)
         batch = held.session.task_control_registry.record_collection()
-        assert list(held.application.offered_choices(batch).items()) == list(offered.items())
+        choices = held.application.offered_choices(batch)
+        assert list(choices["next_requests"].items()) == list(offered.items())
+        # With no reader of the books, every case is the person's, its company named.
+        assert choices["on_holdings"].keys() == {case.case_token for case in cases}
         confirm = held.application.confirm
         if actor == "rule":
             confirm = rule_retention_confirmations(
@@ -242,7 +245,8 @@ def test_raw_retention_choice_continues_only_for_the_same_case_on_a_derived_mani
                 lambda revision: loads.append(revision) or load(revision),
             )
             for given in (None, child):  # a manifest its caller holds is not read again
-                assert held.application.offered_choices(batch, given) == {}, (
+                offered = held.application.offered_choices(batch, given)
+                assert offered == {"next_requests": {}, "on_holdings": {}}, (
                     "a continued decision asks nothing again"
                 )
         assert sorted(loads) == sorted(

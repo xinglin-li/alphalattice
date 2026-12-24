@@ -60,6 +60,41 @@
 "count": 1,
 "description": "Hold at most two MiB of original wires per Task stage, and per call, to reuse a digest by comparing the same bytes."
 },
+"src/alphalattice/investment/portfolio_strategy_lab/application/strategy_book.py::_NOTHING::1e-12": {
+"class": "EXECUTION",
+"count": 1,
+"description": "A share this small is what rounding leaves of a name that was sold."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/application/strategy_book.py::_SAME::1e-09": {
+"class": "METHOD",
+"count": 1,
+"description": "Two shares this close are one share: a file that hands back what it holds leaves its part alone."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/application/strategy_run.py::ASKED_AGAIN::64": {
+"class": "METHOD",
+"count": 1,
+"description": "Days of a run asked again in another order, which finds a file that answers one day in twenty differently 96 times in a hundred."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/application/strategy_judge.py::keep::4": {
+"class": "METHOD",
+"count": 1,
+"description": "A day's row for one name: its place on the axis, and what was held, asked and got."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_lead.py::TOGETHER::21": {
+"class": "METHOD",
+"count": 1,
+"description": "Sessions kept together in the error of a lead, the engine's own block; they cover books of 21 parts over ten years."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_lead.py::SPOKEN_FROM::504": {
+"class": "METHOD",
+"count": 1,
+"description": "The fewest sessions a word is spoken over: the shortest of the spans measured at which luck passes the first file's bar as often as is said."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_lead.py::_LUCK::0.05": {
+"class": "METHOD",
+"count": 1,
+"description": "The chance that luck alone gets any of the files tried called better."
+},
 "src/alphalattice/investment/portfolio_strategy_lab/evaluation/walk_forward.py::stop::21": {
 "class": "LIMIT",
 "count": 1,
@@ -249,6 +284,11 @@
 "class": "METHOD",
 "count": 1,
 "description": "The UTC Unix epoch for exact conversion of the selection cutoff to a decision time."
+},
+"src/alphalattice/foundation/market_data_ops/storage/world_reads.py::MOMENTS::32": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Moments one market read sees at once, each a bit of a row's mark; what each moment held is the same at any number."
 },
 "src/alphalattice/foundation/market_data_ops/storage/world_reads.py::cutoff::1970": {
 "class": "METHOD",
@@ -4593,6 +4633,56 @@
 "src/alphalattice/foundation/feature_engine/publication/persistence.py::_ADMITTED_WRITES::8": {
 "class": "EXECUTION",
 "count": 1
+},
+"src/alphalattice/foundation/feature_engine/runtime/strategy_day_export.py::_PART::64": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Days in one file of an exported table, and what an export holds at once; the rows are the same at any size."
+},
+"src/alphalattice/foundation/feature_engine/runtime/strategy_day_export.py::day::28": {
+"class": "METHOD",
+"count": 1,
+"description": "A leap day's year before ends its open span on 28 February."
+},
+"src/alphalattice/foundation/feature_engine/runtime/strategy_day_export.py::wider::2": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Doubles the room the export keeps for what each name's returns showed last."
+},
+"src/alphalattice/foundation/feature_engine/runtime/strategy_days.py::RETURNS::252": {
+"class": "METHOD",
+"count": 1,
+"description": "A strategy's day holds the last 252 scheduled sessions' returns, about one year."
+},
+"src/alphalattice/foundation/feature_engine/runtime/strategy_days.py::_BATCH::64": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Days whose factor rows are read at once; a day's bytes are the same at any size."
+},
+"src/alphalattice/foundation/feature_engine/runtime/strategy_days.py::days::14": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Calendar days read past a session to find the next one's open; the exchanges never close for so long."
+},
+"src/alphalattice/foundation/feature_engine/runtime/strategy_days.py::closed_sessions::2": {
+"class": "METHOD",
+"count": 1,
+"description": "A session counts once both listed exchanges, Nasdaq and the NYSE, have closed."
+},
+"src/alphalattice/foundation/feature_engine/runtime/strategy_days.py::days::2": {
+"class": "EXECUTION",
+"count": 2,
+"description": "With 3, calendar days for sessions: the days read back for 252 of them, and the longest stretch one read of factor rows spans; neither changes a value."
+},
+"src/alphalattice/foundation/feature_engine/runtime/strategy_days.py::days::3": {
+"class": "EXECUTION",
+"count": 2,
+"description": "With 2, calendar days for sessions: the days read back for 252 of them, and the longest stretch one read of factor rows spans; neither changes a value."
+},
+"src/alphalattice/foundation/feature_engine/runtime/strategy_days.py::days::30": {
+"class": "EXECUTION",
+"count": 1,
+"description": "With 3 over 2, the calendar days read back to be sure of 252 sessions; only the last 252 are used."
 },
 "src/alphalattice/foundation/feature_engine/runtime/service.py::PREPARATION_HOST_LISTINGS::17": {
 "class": "LIMIT",

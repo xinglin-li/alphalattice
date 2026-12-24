@@ -145,6 +145,8 @@ FIELD_OWNER: dict[str, RequestFamily] = {
     "observed_through": "portfolio",
     "positions_date": "portfolio",
     "formation_session": "portfolio",
+    "first_day": "portfolio",
+    "last_day": "portfolio",
     "automation_enabled": "portfolio",
     "network_enabled": "workspace",
     "decision_id": "workspace",

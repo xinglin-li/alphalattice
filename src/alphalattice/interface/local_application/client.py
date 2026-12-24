@@ -4804,9 +4804,9 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
                 offered = ("next_action", "next_requests")
                 return {**answer, **{key: ended[key] for key in offered if key in ended}}
             elif ended is not None:
-                prepared = {  # the prepared data's own version and rule disclosure stay read
+                prepared = {  # the prepared data's own version and left-out companies stay read
                     key: answer[key]
-                    for key in ("published_binding_hash", "data_decisions_by_rule")
+                    for key in ("published_binding_hash", "left_out")
                     if answer.get(key) is not None and ended.get(key) is None
                 }
                 answer = {

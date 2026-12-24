@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:9dd168301f656bbb3ea06ce94a2026c62eb90f4a228cef811f025bf5b930b2a6",
+   "successor": "blake3:84240af78b5d843683ddd5e6837b956f4945983e293107ea75075bb88e32e83e",
+   "change": "A stock with a data fault is said once, with the one rule that decides what happens to it",
+   "reason": "First use reads one rule for a data fault, from the goal, the daily schedule or the task itself, and says each fault once. A replay of a first use and its next day gave every value equal to before."
+  }
+ ]
+}

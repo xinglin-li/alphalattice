@@ -76,16 +76,11 @@ def log_failure(log: Path) -> str:
     )
 
 
-def timing(out: Path) -> dict[str, Any] | None:
-    """A leg's Host seconds against its model seconds, and its slowest stages. The profile's own
-    gaps are named: this table reads, where the budget's proof refuses a profile with gaps."""
-    try:
-        profile = json.loads((out / "profile.json").read_bytes())
-        coverage = profile["coverage"]
-    except (OSError, ValueError, KeyError):
-        return None
+def stream_totals(streams: Iterable[Path]) -> tuple[float, float, int]:
+    """The model's milliseconds, the dollars and the results that a session's turn streams, in
+    their order, report."""
     model = cost = turns = 0
-    for path in sorted(out.glob("native-*-stdout.jsonl")):  # each process counts from its start
+    for path in streams:  # each process counts from its start
         seen = dict(model=0, cost=0)
         for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
             if '"type": "result"' not in line and '"type":"result"' not in line:
@@ -100,6 +95,18 @@ def timing(out: Path) -> dict[str, Any] | None:
         # A resumed session may report its whole total, or only its own process's.
         model = seen["model"] if seen["model"] >= model else model + seen["model"]
         cost = seen["cost"] if seen["cost"] >= cost else cost + seen["cost"]
+    return model, cost, turns
+
+
+def timing(out: Path) -> dict[str, Any] | None:
+    """A leg's Host seconds against its model seconds, and its slowest stages. The profile's own
+    gaps are named: this table reads, where the budget's proof refuses a profile with gaps."""
+    try:
+        profile = json.loads((out / "profile.json").read_bytes())
+        coverage = profile["coverage"]
+    except (OSError, ValueError, KeyError):
+        return None
+    model, cost, turns = stream_totals(sorted(out.glob("native-*-stdout.jsonl")))
 
     def seconds(row: dict[str, Any]) -> float:  # a stage without a finite phase reads as a gap
         phases = (row.get("execute_seconds"), row.get("verify_seconds"))

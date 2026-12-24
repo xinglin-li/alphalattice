@@ -376,6 +376,8 @@ class PortfolioResearchOperationRequest:
     positions_date: str | None = None
     """The trade date whose positions an update is planned for; its as-of is the close before."""
     formation_session: str | None = None
+    first_day: str | None = None
+    last_day: str | None = None
     automation_enabled: bool | None = None
     declared_capital_usd: float | None = None
     network_enabled: bool | None = None

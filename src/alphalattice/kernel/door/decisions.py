@@ -556,14 +556,14 @@ class Decisions:
             "id = ?" if question_id else "answer IS NULL AND consumed = 0", (question_id,)
         )
 
-    def standing(self, codes: Sequence[str]) -> AskedQuestion | None:
-        """The person's latest answer that still stands for the setting these questions ask of."""
+    def standing(self, codes: Sequence[str]) -> list[AskedQuestion]:
+        """The person's answers to these questions that still stand, latest first."""
         found = self._asked(
             "json_extract(request, '$.stands') AND json_extract(request, '$.code') "
             "IN (SELECT value FROM json_each(?))",
             (json.dumps(list(codes)),),
         )
-        return max(found, key=lambda asked: str(asked.request["answered_at"]), default=None)
+        return sorted(found, key=lambda asked: str(asked.request["answered_at"]), reverse=True)
 
     def _asked(self, where: str, given: tuple[str | None, ...]) -> list[AskedQuestion]:
         from sqlite3 import Error, connect  # lazy: only a read of the issued questions

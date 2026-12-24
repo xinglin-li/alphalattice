@@ -139,6 +139,10 @@ if TYPE_CHECKING:
     from alphalattice.control.product_host.composition.research_history import ResearchHistory
 
 
+_ASKED_BY_THEIR_OWNER = frozenset({"COMMITTEE_DAILY_ASK", "GOAL_OPEN"})
+"""Operations whose owner puts only the questions no answer of the person's already covers."""
+
+
 class PortfolioOperationsDispatch(_PortfolioOperationsCore):
     """One request's execution: delivery, observation, memory and the Host's own operations."""
 
@@ -211,7 +215,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         proposed = answer.get("person_questions")
         if not proposed:
             return answer
-        if request.operation != "COMMITTEE_DAILY_ASK" and isinstance(proposed, list):
+        if request.operation not in _ASKED_BY_THEIR_OWNER and isinstance(proposed, list):
             from .person_answers import unanswered  # lazy: only an answer that asks the person
 
             answer = unanswered(cast(Any, self), proposed, answer)
@@ -479,11 +483,9 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 self._autobind(provenance, held)
                 self._name_goal(provenance, held)
             return answered
-        delegation = (
-            self.goals.delegation(goal, request.operation, caller)
-            if goal is not None and relayed is None
-            else None
-        )
+        # A person's exact grant is its own authority, so the goal's stands aside for it.
+        own = goal if relayed is None and request.data_issue_grant_hash is None else None
+        delegation = None if own is None else self.goals.delegation(own, request.operation, caller)
         analyst_question = relayed.get("analyst_question") if relayed else None
         scope = REQUEST_PROVENANCE.set(
             replace(
@@ -808,6 +810,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             workspace=self.workspace_session.workspace,
             **self._delivery_parts(request, now),
             read_data_decisions=self.data_issues.rule_decisions,
+            read_left_out=self.data_issues.left_out,
         )
 
     def day_report(self, request: PortfolioResearchOperationRequest) -> str:

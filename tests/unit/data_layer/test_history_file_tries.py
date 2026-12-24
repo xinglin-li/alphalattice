@@ -140,7 +140,9 @@ def test_a_run_with_no_open_entry_of_its_own_is_refused(changed):
     """Whatever sent the run, a recovered Task included, it names the open entry of its bytes, its
     judge and its costs."""
     run = {"file": ENTRY.file, "judge": ENTRY.judge, "costs": ENTRY.costs}
-    held = Entered("w1", "running", run | {"universe": "u"}, "s", "r", "2016-01-04", "2025-12-19")
+    held = Entered(
+        "w1", "running", run | {"universe": "u"}, "s", "r", "u", "2016-01-04", "2025-12-19"
+    )
     assert first_run(held, "w1", run, "t") is False
     assert first_run(replace(held, state="registered"), "w1", run, "t") is True
     entered = None
@@ -157,7 +159,7 @@ def test_only_a_start_gives_a_running_try():
     """A road that made its own would reach a day with no entry."""
     span = date(2016, 1, 4), date(2025, 12, 19)
     with pytest.raises(TypeError, match="given by start"):
-        RunningTry("t", ENTRY.file, "r", "s", *span, object())
+        RunningTry("t", ENTRY.file, "r", "s", "nasdaq-100", *span, object())
 
 
 @pytest.mark.proves("data_layer.no_day_runs_without_its_entry")

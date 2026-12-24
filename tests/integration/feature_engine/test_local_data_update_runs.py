@@ -18,10 +18,14 @@ from uuid import UUID
 import pyarrow as pa
 import pytest
 
+from alphalattice.control.data_platform.data_decision_rule import DataDecisionRule
 from alphalattice.control.data_platform.task_telemetry import TaskTelemetry
 from alphalattice.control.guanyin.data.workspace_maintenance import maintenance_words
 from alphalattice.control.product_host.composition.goals import GoalApplication
 from alphalattice.control.product_host.composition.local_web_session import LocalPortfolioWebSession
+from alphalattice.control.product_host.composition.research_workspace import (
+    publish_research_workspace_manifest,
+)
 from alphalattice.control.product_host.maintenance.data_update import (
     WorkspaceDataUpdateApplication,
     bind_existing_data_workspace,
@@ -945,23 +949,25 @@ def test_raw_move_review_reopens_and_resumes_the_same_data_task(qualified, tmp_p
         pytest.param("schedule", 1, id="schedule-1"),
         pytest.param("schedule", 2, id="schedule-2"),
         pytest.param("schedule", 0, id="schedule-answered-meanwhile"),
+        pytest.param("own", 1, id="own-1"),
     ],
 )
 def test_a_sessions_data_update_has_its_isolated_move_decided_by_the_rule_once(
     quarantine_scale_seed, tmp_path, monkeypatch, capsys, authority, payers
 ):
-    """Under the shipped rule a day that a session or the person's schedule ran needs no person: its
+    """Under the shipped rule a day that a session, a person or a schedule ran asks nobody: its
     re-raised move holds, a payer's audit is approved, and past the audits' bound it stops. A choice
     the person saved while the rule decided stands."""
     from alphalattice.interface.local_application.cli import main as client_main
 
     # One jump that persists: re-acquired a day later it is the same move.
     workspace, boot = _quarantine_review_workspace(
-        quarantine_scale_seed, tmp_path, monkeypatch, anomaly="level_shift"
+        quarantine_scale_seed, tmp_path, monkeypatch, anomaly="level_shift", ruled=True
     )
     if authority == "session":
         monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "daily-lead")
-    from alphalattice.control.data_platform.data_decision_rule import DataDecisionRule
+    else:
+        monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
     from alphalattice.foundation.market_data_ops.storage.duckdb import (
         ActionAuditScopeInsufficient,
     )
@@ -1006,9 +1012,9 @@ def test_a_sessions_data_update_has_its_isolated_move_decided_by_the_rule_once(
 
     def run(live):
         plan = cli("data-update", "plan")["plan_hash"]
-        if authority == "session":
-            return cli("data-update", "run", "--plan", plan)
-        return _run_by_schedule(live, monkeypatch, plan)
+        if authority == "schedule":
+            return _run_by_schedule(live, monkeypatch, plan)
+        return cli("data-update", "run", "--plan", plan)
 
     decided, tokens = GoalApplication.data_rule, []
 
@@ -1052,6 +1058,8 @@ def test_a_sessions_data_update_has_its_isolated_move_decided_by_the_rule_once(
                 len(live.session.task_control_registry.tasks()) == (at.date() - NOW.date()).days + 1
             )
             ruled = _json(live, "/api/workspace/data-issues")
+            assert all(row["settled_by_rule"] for row in ruled["recorded_decisions"])
+            assert ruled["left_out"] == [], "a kept move changed nobody's result"
             assert ruled["issues"] == [], ruled["issues"]
             disclosed = ruled["decided_by_rule"]
             assert disclosed["rules"] == [
@@ -1124,12 +1132,18 @@ def _run_by_schedule(live, monkeypatch, plan):
         return automation._run(BOOK, {"update_plan_hash": plan}, automation.settings())
 
 
-def _quarantine_review_workspace(seed, tmp_path, monkeypatch, *, anomaly="single_session"):
-    """Double one day's prices or keep the jump as a standing level shift."""
+def _quarantine_review_workspace(
+    seed, tmp_path, monkeypatch, *, anomaly="single_session", ruled=False
+):
+    """Double one day's prices or keep the jump as a standing level shift; unless `ruled`, the
+    workspace configures no rule, so each case asks for a choice."""
 
     workspace = tmp_path / "quarantine-workspace"
     admitted(shutil.copytree(seed, workspace))
     manifest = bind_existing_data_workspace(workspace)
+    if not ruled:
+        manifest = manifest.with_bindings(data_decision_rule=DataDecisionRule(max_cases=0))
+        publish_research_workspace_manifest(workspace, manifest)
     provider = development_universe.DevelopmentProvider(
         sessions=development_universe.calendar_sessions(),
         listings=QUARANTINE_LISTINGS,
@@ -1350,6 +1364,9 @@ def test_a_standing_quarantine_is_continued_across_an_unchanged_anomaly_and_not_
             assert current == ()
             assert payload["safe_summary"]["quality_governance"]["admitted_listing_count"] == 60
             return
+        # The one thing a person hears of it: the company is no part of the choice.
+        told = [(row["done"], row["symbols"]) for row in issues["left_out"]]
+        assert told == [("LEFT_OUT", [QUARANTINE_SYMBOLS[0]])]
         # Continued: a new quarantine over the new evidence, chained to the
         # original decision, due again a day later; no new decision recorded.
         assert len(current) == 1 and current[0].listing_id == listing_id

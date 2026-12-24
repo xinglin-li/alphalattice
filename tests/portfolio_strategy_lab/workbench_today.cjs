@@ -32,6 +32,12 @@ run('workbench_today',async()=>{
     assert.deepEqual(r.nodes().filter(n=>n.attrs['data-action']==='question-answer').map(n=>n.attrs['data-value']),['q-1:approve','q-1:decline'],'its choices are pressed where it stands');
     assert.ok(!r.pressed().some(([value])=>value==='needs'),'nothing else waits, so no press says that something does');
   });
+  await check('the day is asked while the workspace is still being read, and once',async()=>{
+    let asked=0;const r=reader({value:()=>(asked++,DAY)});
+    assert.equal(r.p.Data.workspaceStatus,'loading');r.page();await settle();
+    assert.equal(asked,1,'the first draw asks for the day');
+    assert.ok(words(await r.open()).startsWith('+0.2%'),'the workspace read, the day already stands');assert.equal(asked,1,'and is not asked again');
+  });
   await check('a day opens on two figures, one picture and three things to press, each with its count',async()=>{
     const r=reader(),markup=await r.open(),text=words(markup);
     assert.ok(text.startsWith('+0.2% S&P 500 \u22120.6% Changes 7 To watch 2 Holdings 12'),'the last day\'s result, the index\'s, then what can be pressed: '+text);

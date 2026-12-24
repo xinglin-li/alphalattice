@@ -16,6 +16,7 @@ import pytest
 
 from alphalattice.control.product_host.composition import portfolio_operations_dispatch
 from alphalattice.control.product_host.composition.committee import committee_daily
+from alphalattice.control.product_host.composition.person_answers import unanswered
 from alphalattice.control.workspace_runtime.network_access import NETWORK_SWITCH
 from alphalattice.evidence.alternative_evidence.sources.admission import (
     DEFAULT_SOURCE_CONSENT,
@@ -28,7 +29,7 @@ from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     RequestProvenance,
 )
-from alphalattice.interface.local_application.goals import decision_hash
+from alphalattice.interface.local_application.goals import SETTING_QUESTIONS, decision_hash
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest as Request,
 )
@@ -177,14 +178,40 @@ def test_a_no_stands_until_the_person_acts_on_the_network_again(live: Any, road:
     later = Agent(live).send(operation="NETWORK_ACCESS_SET", network_enabled=True)
     assert "person_questions" not in later and "Do not ask it again" in later["detail"], later
     assert not _asked(live) and not _network(live)
-    from alphalattice.control.product_host.composition.person_answers import unanswered
-
     stop = {"detail": "The update stops here.", "person_questions": [question]}
     kept = unanswered(live.operations, [question], stop)["detail"]
     assert str(kept).startswith("The update stops here. The person already answered"), kept
     for on in (True, False):  # their own act on the setting ends it
         _json(live, "/api/workspace/network", method="POST", payload={"network_enabled": on})
     assert Agent(live).ask_network()["question_id"] != question["question_id"]
+
+
+@pytest.mark.proves("product_host.a_persons_click_answers_the_asked_question")
+def test_an_answer_reads_the_standing_answers_once(
+    live: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """However many settings its questions ask of, an answer opens the store once to read what the
+    person said, and a first use's opening shares that one read."""
+    Agent(live).ask_network()  # the store is made at the first question
+    reads: list[str] = []
+    connect = sqlite3.connect
+
+    def counted(database: Any, *args: Any, **kwargs: Any) -> Any:
+        if "decisions.sqlite3?mode=ro" in str(database):
+            reads.append(str(database))
+        return connect(database, *args, **kwargs)
+
+    monkeypatch.setattr(sqlite3, "connect", counted)
+    network = [{"code": code, "words": code} for code in SETTING_QUESTIONS]
+    for count, questions in enumerate(([], network[:1], network[:2], [*network, network[0]])):
+        reads.clear()
+        stop = {"person_questions": questions}
+        assert unanswered(live.operations, questions, stop) == stop
+        assert len(reads) == min(count, 1), count
+    agent = Agent(live)
+    reads.clear()
+    assert "network.daily_updates" in _first_use(live, agent)
+    assert len(reads) == 1, reads
 
 
 @pytest.mark.proves("product_host.a_persons_click_answers_the_asked_question")

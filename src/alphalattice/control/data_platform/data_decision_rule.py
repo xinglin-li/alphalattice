@@ -296,8 +296,15 @@ RULED_RUNS = {
     "portfolio_public_watermark_advancement": "RESEARCH_UPDATE_RUN",
     "workspace_data_update": "DATA_UPDATE_RUN",
 }
-"""The Task kinds the workspace rule decides for the open Goal whose run admitted them: a dated
-book's update and a data update, so the same evidence gets the same decision."""
+"""The Task kinds the workspace rule decides, whoever ran them: a dated book's update and a data
+update, so the same evidence gets the same decision."""
+RULE_TASK = "workspace-rule-task"
+"""The authority of the rule's choices for a Task no open Goal owns, kept under that Task."""
+RULED_TASKS = frozenset({*RULED_RUNS, "workspace_preparation"})
+"""The Task kinds the rule decides for with no Goal: an update's, and a person's own preparation."""
+AGENT_CHOICE = "data-choice-goal"
+"""The authority of an agent's own choice, under its open Goal, on a case the rule left it whose
+companies no book holds; a choice on a held company is the person's."""
 
 
 _DECLARED = TypeAdapter(DataDecisionRule)

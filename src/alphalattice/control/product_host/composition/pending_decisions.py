@@ -48,8 +48,14 @@ WAITS_ON: Final[dict[str, str]] = {
     "REVIEW_CHANGED": AGENT,
     "CRO_RECOMMENDATION": AGENT,
 }
-"""Whom each kind waits on. A workspace's preparation and its data issues wait on the agent
-while a first-use goal delegates them, else on the person (`pending_decisions`)."""
+"""Whom each kind waits on. A workspace's preparation waits on the agent while a first-use goal
+delegates it, else on the person. A data issue the rule left waits on the agent, and on the person
+once its choice changes what they hold (`_data_issues`)."""
+_HOLDING_FAULT: Final = (
+    "The recorded prices of a company you hold could not be confirmed: {subject}. Choose what to "
+    "do; previewing an option shows what it changes."
+)
+"""What a person is asked about a data issue, its company named."""
 
 
 def _tasks(
@@ -88,8 +94,9 @@ def _held_days(held: Mapping[str, Mapping[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
-def _data_issues(readback: Mapping[str, Any]) -> list[dict[str, Any]]:
+def _data_issues(readback: Mapping[str, Any], *, delegated: bool) -> list[dict[str, Any]]:
     offered = readback.get("next_requests") or {}
+    held = {} if delegated else readback.get("on_holdings") or {}
     cases: dict[str, dict[str, Any]] = {}
     for name, request in offered.items():
         if name.startswith("preview:"):
@@ -98,7 +105,10 @@ def _data_issues(readback: Mapping[str, Any]) -> list[dict[str, Any]]:
         {
             "kind": "DATA_ISSUE",
             "case_token": case,
-            "detail": "A data issue offers options; preview one to see its consequences first.",
+            "waits_on": PERSON if case in held else AGENT,
+            "detail": _HOLDING_FAULT.replace("{subject}", held[case])
+            if case in held
+            else "A data issue offers options; preview one to see its consequences first.",
             "next_requests": requests,
         }
         for case, requests in sorted(cases.items())
@@ -327,7 +337,7 @@ def pending_decisions(
     Args:
         tasks: Retained task declarations.
         awaiting: Study decisions grouped by owner.
-        data_issues: Explicit data owner issues.
+        data_issues: The data owner's offered choices, and the cases on a company a book holds.
         overview: Explicit upgrade/review/recommendation overview.
         previews: Optional prepared decision previews.
         preparation: Optional workspace preparation state.
@@ -351,7 +361,7 @@ def pending_decisions(
         *_workspace(preparation or {}, inputs or {}),
         *_tasks(tasks, attention or {}),
         *_held_days(held_days or {}),
-        *_data_issues(data_issues),
+        *_data_issues(data_issues, delegated=delegated),
         *(plugin_activation_question(decision) for decision in plugin_activations),
         *_upgrade(overview),
         *_previews(previews),
@@ -377,7 +387,7 @@ def pending_decisions(
                     )
         item["goal_ids"] = sorted(goal_ids)
         counts[item["kind"]] = counts.get(item["kind"], 0) + 1
-        item["waits_on"] = WAITS_ON.get(item["kind"], AGENT if delegated else PERSON)
+        item.setdefault("waits_on", WAITS_ON.get(item["kind"], AGENT if delegated else PERSON))
     standing = _standing(inputs or {}, data_update or {})
     for item in standing:
         source = ("task_id", str(item.get("task_id")))

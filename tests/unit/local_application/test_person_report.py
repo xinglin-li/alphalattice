@@ -38,7 +38,9 @@ READING = Reading(
     filings={"0001193125-26-000001": FILING},
 )
 KEPT = "An unexplained one-day move is kept as reported; it may be a data error."
-ASIDE = "Set aside until its next recheck; the original inputs are kept."
+LEFT_OUT = (
+    "Left out of the choice because the recorded prices could not be confirmed: Globe Life, GL Two."
+)
 RECORD = (
     "<!doctype html><html><head><style>main{color:red}</style></head><body><main>"
     "<h1>Sealed positions</h1><p>update_publication_hash blake3:0a1b</p></main></body></html>"
@@ -133,8 +135,17 @@ def _snapshot():
         ],
         "committee_context": {"verdict": {"outcome": "PROCEED_WITH_NOTES"}},
         "data_decisions": {
-            "decided": [{"caveat": KEPT, "symbol": "MPC"}, {"caveat": ASIDE, "symbol": "GL"}]
+            "words": "Decided by the rule.",
+            "decided": [{"caveat": KEPT, "symbol": "MPC"}],
         },
+        "left_out": [
+            {
+                "words": LEFT_OUT,
+                "message": "data.left_out.not_chosen",
+                "why": "data.left_out.prices",
+                "companies": ["Globe Life", "GL Two"],
+            }
+        ],
     }
 
 
@@ -654,7 +665,6 @@ def test_a_trials_dated_page_says_so_once_and_keeps_the_persons_language(tmp_pat
     snapshot["sections"]["positions"]["value"]["html"] = RECORD.replace(
         "<head>", "<head><title>Positions</title>"
     )
-    snapshot["data_decisions"]["words"] = "Decided by the rule."
     page = render_research_delivery(
         snapshot, replace(READING, language="zh"), workspace=report_workspace(tmp_path, "TRYOUT")
     )
@@ -1353,18 +1363,16 @@ def test_a_cited_filing_opens_its_official_address():
 
 
 @pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")
-def test_each_data_decision_is_the_rules_own_sentence_and_its_names():
-    """Said once in the page's language, however many listings the rule decided alike."""
-    snapshot = _snapshot()
-    snapshot["data_decisions"]["decided"].append({"caveat": KEPT, "symbol": "P"})
-    footer = person_page(snapshot, RECORD, READING).partition("<footer>")[2]
-    assert f"<p>{KEPT} <b>Marathon Petroleum, Everpure</b></p><p>{ASIDE} <b>GL</b></p>" in footer
-    chinese = _text(person_page(snapshot, RECORD, Reading(language="zh", companies=NAMES)))
-    assert (
-        "按原值保留" in chinese
-        and "Marathon Petroleum、Everpure" in chinese
-        and KEPT not in chinese
-    )
+def test_only_a_company_a_data_fault_left_out_is_said():
+    """One sentence in the page's language; what the rule settled is no part of the page."""
+    page = person_page(_snapshot(), RECORD, READING)
+    assert f"<footer><p>{LEFT_OUT}</p>" in page
+    assert KEPT not in page
+    chinese = _text(person_page(_snapshot(), RECORD, Reading(language="zh", companies=NAMES)))
+    assert "因为记录的价格无法确认，没有参与挑选：Globe Life、GL Two。" in chinese  # noqa: RUF001
+    settled = _snapshot()
+    del settled["left_out"]
+    assert "<footer><p>" + KEPT not in person_page(settled, RECORD, READING)
 
 
 @pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")

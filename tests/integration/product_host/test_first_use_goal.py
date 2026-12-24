@@ -2983,13 +2983,22 @@ def test_a_first_use_decides_its_own_preparations_data_issue_and_its_preparation
         )
 
 
-def test_workspace_rule_requires_its_open_owned_dated_task_and_enabled_policy(tmp_path):
-    """A workspace rule authorizes its dated Task, never a closed or unrelated Goal; its audits
-    count against one bound with every approval for the Task and are recorded once admitted."""
+@pytest.mark.proves("product_host.the_rule_settles_every_update_and_its_owner_keeps_the_choice")
+def test_a_workspace_rule_decides_every_update_and_keeps_its_choices_with_the_owner(tmp_path):
+    """An update's choices stand under the one open Goal that admitted it, else under its own
+    Task, never a closed or unrelated Goal; its audits count against one bound with every approval
+    for the Task and are recorded once admitted."""
     from alphalattice.control.data_platform.data_decision_rule import (
         FULL_HISTORY,
         DataDecisionRule,
     )
+
+    def whose(decide):
+        """The authority a rule's record would name, read from one audit it approves."""
+        before = {record: len(app.store.attributed(record)) for record in (task, goal_id)}
+        assert decide.audit({f"W{sum(before.values())}": "W"}, 10**6, lambda _: True)
+        (record,) = [r for r, n in before.items() if len(app.store.attributed(r)) > n]
+        return record, app.store.attributed(record)[-1]["authority"]
 
     now, task = datetime(2026, 10, 2, tzinfo=UTC), UUID(int=8)
     update = UUID(int=10)
@@ -3014,9 +3023,9 @@ def test_workspace_rule_requires_its_open_owned_dated_task_and_enabled_policy(tm
     )
     goal_id = UUID(str(opened["goal_id"]))
     publish_research_workspace_manifest(tmp_path, ResearchWorkspaceManifest.research_only("daily"))
-    assert app.data_rule(task) is None
+    assert whose(app.data_rule(task)) == (task, "workspace-rule-task")
     app.store.attribute(goal_id, {"task_id": str(task), "operation": "STATUS"})
-    assert app.data_rule(task) is None
+    assert whose(app.data_rule(task)) == (task, "workspace-rule-task")
     app.store.attribute(goal_id, {"task_id": str(task), "operation": "RESEARCH_UPDATE_RUN"})
     decide = app.data_rule(task)
     assert decide is not None
@@ -3066,7 +3075,7 @@ def test_workspace_rule_requires_its_open_owned_dated_task_and_enabled_policy(tm
     first = app.data_rule(update)
     attribute = app.store.attribute
     app.store.attribute = lambda *_: (_ for _ in ()).throw(OSError("locked"))  # type: ignore[method-assign]
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, match="locked"):
         first.audit({"L6": "FFF"}, 100, admit)
     app.store.attribute = attribute  # type: ignore[method-assign]
     assert len(admitted) == 2 and first.audit({"L5": "EEE"}, 470, admit)
@@ -3100,8 +3109,9 @@ def test_workspace_rule_requires_its_open_owned_dated_task_and_enabled_policy(tm
         Request(operation="GOAL_ABANDON", goal_id=goal_id, change_reason="Finished elsewhere"),
         "EXTERNAL_AUTOMATION",
     )
-    assert app.data_rule(task) is None
-    assert decide.audit(("L6",), 1000, admit) is None  # its Goal's authority has ended
+    # Its Goal's authority has ended, and a Task past its bound stays past it in its own record.
+    for rule in (decide, app.data_rule(task)):
+        assert rule.audit({"L6": "FFF"}, 1000, admit) is None
 
 
 SENTENCES = {"first": ("The first sentence.", "2026-10-01"), "second": ("Another.", "2026-10-02")}

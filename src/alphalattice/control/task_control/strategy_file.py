@@ -225,9 +225,11 @@ def kept(folder: Path, strategy_hash: str) -> StrategyFile:
 
 
 def checked_shares(
-    answer: Iterable[tuple[object, object]], names: Collection[str]
+    answer: Iterable[tuple[object, object]], names: Collection[str], held: Mapping[str, float]
 ) -> dict[str, float]:
-    """An answer's shares, each name above zero, once every one is what an answer may be.
+    """An answer's shares, each name above zero, once every one is what an answer may be: a share
+    of a name on the day's list, or of one the part holds that has left it, which it may keep or
+    sell and not buy.
 
     Raises:
         StrategyRefused: `task_control.strategy_answer_invalid`, naming the first name or sum
@@ -235,7 +237,7 @@ def checked_shares(
     """
     shares: dict[str, float] = {}
     for name, share in answer:
-        if not isinstance(name, str) or name not in names:
+        if not isinstance(name, str) or (name not in names and name not in held):
             raise StrategyRefused(ANSWER, f"{name} is not on the list that day")
         if name in shares:
             raise StrategyRefused(ANSWER, f"{name} has two shares")
@@ -245,6 +247,8 @@ def checked_shares(
             raise StrategyRefused(ANSWER, f"{name}'s share is {share}, not a finite number")
         if share < 0:
             raise StrategyRefused(ANSWER, f"{name}'s share is {share:.4g}, below zero")
+        if name not in names and share > held[name] + _WHOLE:
+            raise StrategyRefused(ANSWER, f"{name} has left the list: keep it or sell it")
         shares[name] = share
     total = math.fsum(shares.values())
     if total > 1 + _WHOLE:
@@ -258,6 +262,8 @@ def within_limit(
     largest_name: float,
     part: float,
     elsewhere: Mapping[str, float],
+    departed: Collection[str] = (),
+    total: float | None = None,
 ) -> PartShares:
     """Hold a part's checked shares to the limit on one name across the whole book.
 
@@ -266,6 +272,8 @@ def within_limit(
         largest_name: The most one name may be of the whole book.
         part: How much of the whole book this part is.
         elsewhere: What the other parts hold of each name, as shares of the whole book.
+        departed: The names that have left the list: none may have more than its own share.
+        total: How much of the part all of them are to have together; their own sum when omitted.
 
     Returns:
         The part's shares. A name past its room keeps the room it has, and what it gave up goes
@@ -273,7 +281,13 @@ def within_limit(
         rest stays cash.
     """
     room = {n: max(0.0, largest_name - elsewhere.get(n, 0.0)) / part for n in shares}
-    total, full, held = math.fsum(shares.values()), set[str](), dict(shares)
+    room |= {n: min(room[n], shares[n]) for n in departed if n in shares}
+    full, held = set[str](), dict(shares)
+    if total is None:
+        total = math.fsum(shares.values())
+    else:
+        spread = total / (math.fsum(shares.values()) or 1.0)
+        held = {name: share * spread for name, share in shares.items()}
     while past := {name for name, share in held.items() if name not in full and share > room[name]}:
         full |= past  # each pass fills one more name, so it ends
         free = math.fsum(share for name, share in shares.items() if name not in full)

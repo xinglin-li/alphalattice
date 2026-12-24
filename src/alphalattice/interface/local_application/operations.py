@@ -161,7 +161,7 @@ GRAMMAR: Final[dict[str, Command]] = {
     "DATA_ISSUE_CONFIRM": Command(
         "issue",
         "confirm",
-        "Records a data issue's chosen option; from the CLI only under a person's grant.",
+        "Records a data issue's option; for a company the book holds, on a person's yes or grant.",
         "data_issue_case_token",
     ),
     "DATA_ISSUE_DELEGATE": Command(
@@ -898,6 +898,12 @@ GRAMMAR: Final[dict[str, Command]] = {
         "Queues the strategy activation and returns the Task that owns it.",
         "task_id",
         internal_consumers=("client:first-use prepare", "workbench:live-activation"),
+    ),
+    "STRATEGY_DAYS": Command(
+        "strategy",
+        "days",
+        "Writes what a strategy's file is given on each day of a span to a folder of Parquet "
+        "files, for your own research; it ends a year before the last session.",
     ),
     "STRATEGY_DEACTIVATE": Command(
         "strategy",

@@ -561,7 +561,9 @@ def test_the_rule_decides_a_scheduled_day_while_the_persons_setting_stands(
         ["L2"]
     ] * stands
     assert {e["authority"] for e in kept} == {"daily-schedule"}
-    assert goals.data_rule(OTHER_DAY) is None  # a day the schedule did not run
+    # A day the schedule did not run is decided in its own record, whatever the setting.
+    assert _approves(goals.data_rule(OTHER_DAY), "L3")
+    assert goals.store.attributed(OTHER_DAY)[-1]["authority"] == "workspace-rule-task"
 
 
 def _turned_off(automation: ResearchUpdateAutomation) -> None:

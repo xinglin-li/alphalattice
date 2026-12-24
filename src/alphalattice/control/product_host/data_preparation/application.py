@@ -621,8 +621,9 @@ class WorkspacePreparationApplication:
 
     def _data_issue_view(
         self, latest: TaskRecord | None, successor: TaskRecord | None, inputs: object
-    ) -> tuple[dict[str, object], bool]:
-        """Read data once when a prepared input discloses it or a stopped Task owes a choice."""
+    ) -> tuple[list[dict[str, Any]] | None, bool]:
+        """The companies a data fault left out of a prepared input, in words, or none; and whether
+        a stopped Task still owes a data choice."""
         from .remediation import WorkspaceDataIssueApplication  # lazy: not at start
 
         stopped = bool(
@@ -632,14 +633,15 @@ class WorkspacePreparationApplication:
             and latest.failure_code == "data.truth_review_required"
         )
         if not inputs and not stopped:
-            return {"decided_by_rule": None, "decisions_complete": False}, False
-        view = WorkspaceDataIssueApplication(
+            return None, False
+        issues = WorkspaceDataIssueApplication(
             self.session,
             self.clock,
             recorded_data_confirmation=self.recorded_data_confirmation,
             preparation_current=self.binding_current,
-        ).readback()
-        return view, stopped and not bool(view["decisions_complete"])
+        )
+        left_out = issues.left_out() if inputs else None
+        return left_out or None, stopped and not issues.current_decisions_ready()
 
     def binding_current(self, task: TaskRecord) -> bool:
         """The preparation owner alone decides whether a sealed implementation can continue."""
@@ -710,7 +712,7 @@ class WorkspacePreparationApplication:
                 _implementation(),
             )
         )
-        issues_view, truth_review_pending = self._data_issue_view(latest, successor, inputs)
+        left_out, truth_review_pending = self._data_issue_view(latest, successor, inputs)
         source_view = _preparation_source_view(local_data)
         return {
             "status": latest.lifecycle.value
@@ -783,7 +785,7 @@ class WorkspacePreparationApplication:
             "plan_hash": latest.input.payload["plan"]["plan_hash"] if latest else None,
             "failure_code": latest.failure_code if latest else None,
             "inputs": inputs,
-            "data_decisions_by_rule": issues_view["decided_by_rule"] if inputs else None,
+            "left_out": left_out,
             "published_binding_hash": published["binding_hash"] if published else None,
             "profile": "us-current-index-research",
             "sources": source_view["sources"],

@@ -471,6 +471,7 @@ requirements = {
     # use's activation may name the folder its review road prepares.
     "STRATEGY_ACTIVATE": (frozenset({"task_id"}), frozenset({"task_id", "bundle_directory"})),
     "STRATEGY_ACTIVATE_RUN": (frozenset({"task_id"}), frozenset({"task_id", "bundle_directory"})),
+    "STRATEGY_DAYS": (frozenset({"first_day", "last_day"}),) * 2,
     "STRATEGY_DEACTIVATE": (
         frozenset({"strategy_package_id"}),
         frozenset({"strategy_package_id"}),

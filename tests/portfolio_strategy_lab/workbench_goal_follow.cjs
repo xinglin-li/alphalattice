@@ -180,6 +180,10 @@ async function check(name,fn){await fn();checks.push(name);}
     const none=clone(checkpoint.narrative);none.record.tasks=[];
     const ctx=context(checkpoint,{narrative:none,decisions:[{...stop,waits_on:'AGENT'},{...stop,goal_ids:['unrelated-goal'],waits_on:'PERSON'}]});await ctx.connect();ctx.feed('decision');await settle();
     assert.equal(ctx.shown.opens,0,'AGENT and other-Goal decisions never navigate');assert.equal(ctx.p.app.page,'overview');
+    const own=checkpoint.decisions.find(v=>v.case_token===fixture.agent_case_token);
+    assert.equal(own.waits_on,'AGENT');assert.ok(own.goal_ids.includes(fixture.goal_id));
+    const ownCtx=context(checkpoint,{narrative:none,decisions:[own]});await ownCtx.connect();ownCtx.feed('decision');await settle();
+    assert.equal(ownCtx.shown.opens,0,'a data issue the agent settles itself opens nothing');assert.equal(ownCtx.p.app.page,'overview');assert.equal(ownCtx.moves.length,0);
     const legacy=clone(stop);delete legacy.waits_on;
     const legacyCtx=context(checkpoint,{narrative:none,decisions:[legacy]});await legacyCtx.connect();legacyCtx.feed('decision');
     await until(()=>legacyCtx.shown.by?.[1]===fixture.blocked,'an exact legacy decision with no waits_on is person-facing');
@@ -275,7 +279,7 @@ async function check(name,fn){await fn();checks.push(name);}
     const ctx=context(queued,{address:'#page=overview&follow=latest',decisions:[]});await ctx.connect();await settle();
     ctx.checkpoint('running');ctx.feed('running');await until(()=>ctx.shown.by?.[1]===fixture.factor,'it opens once it runs');
   });
-  for(const [last,options] of [['/api/tasks/recovery',{}],['/api/research-history',{decisions:[{...phase('decision').decisions.find(v=>v.kind==='DATA_ISSUE'),review_publication_hash:fixture.publication}]}]])await check('an act while an opening\'s last read is out keeps the page: '+last,async()=>{
+  for(const [last,options] of [['/api/tasks/recovery',{}],['/api/research-history',{decisions:[{...phase('decision').decisions.find(v=>v.case_token===fixture.case_token),review_publication_hash:fixture.publication}]}]])await check('an act while an opening\'s last read is out keeps the page: '+last,async()=>{
     // The opening has begun: the Task's record, or the History a review's question needs, is still being read.
     const quiet=clone(phase('running'));quiet.tasks=[];quiet.narrative.record.tasks=[];quiet.activity={...quiet.activity,items:[],tasks:{}};
     const ctx=context(quiet,{address:'#page=overview&follow=latest',...{decisions:[],...options}});await ctx.connect();ctx.p.LiveActivity.absorbPage(clone(quiet.activity));await settle();stayed(ctx,'nothing runs yet');

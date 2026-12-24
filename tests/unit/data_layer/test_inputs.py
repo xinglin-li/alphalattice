@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 import os
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier, local
 from typing import Any, cast
 
 import pyarrow as pa
@@ -138,6 +140,32 @@ def test_a_view_lays_out_each_binding_and_places_a_shared_database_once(tmp_path
     with pytest.raises(DataError) as refused:
         inputs.view(tmp_path, read, canonical_hash("missing"), "w")
     assert refused.value.failure.code == "data_layer.input_missing"
+
+
+@pytest.mark.proves("data_layer.research_input_view_lays_out_each_binding")
+def test_two_readers_of_one_host_lay_out_a_view_neither_made_yet(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two threads that both begin a binding's view each get it whole, and leave no stage."""
+    binding = canonical_hash("asked-twice")
+    files = {f"{blake3_filename(binding)}/source/{n}.parquet": n.encode() for n in "ab"}
+    read = _store(tmp_path, {binding: files})
+    place = tmp_path / "views" / "w" / "research-inputs"
+    place.mkdir(parents=True)  # the unit file guard resolves no folder another thread is making
+    both, met, link = Barrier(2, timeout=10), local(), os.link
+
+    def linking(source: Path, target: Path) -> None:
+        if not hasattr(met, "other"):  # each has made its stage and linked nothing yet
+            met.other = both.wait()
+        link(source, target)
+
+    monkeypatch.setattr(inputs.os, "link", linking)
+    with ThreadPoolExecutor(2) as pool:
+        asked = [pool.submit(inputs.view, tmp_path, read, binding, "w") for _ in range(2)]
+    assert [one.exception() for one in asked] == [None, None]
+    assert [one.result() for one in asked] == [place, place]
+    assert {relative: path.read_bytes() for relative, path in inputs.folder_files(place)} == files
+    assert [kept.name for kept in place.iterdir()] == [blake3_filename(binding)]
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="only Windows refuses it a held rename")

@@ -2882,6 +2882,35 @@
         "product_host.composition.portfolio_research_operations"
       ]
     },
+    "strategy-days": {
+      "summary": "the days of a list as a strategy knows them, exported for the person's own research",
+      "class": "derived",
+      "tier": 4,
+      "home": "output/strategy-days/<first>-<last>-<made>: Parquet tables and about.json, staged beside it and renamed whole; the log's strategy_days.exported marks what was handed out",
+      "location": "workspace-file",
+      "bytes": null,
+      "retire": "the person's own copy: nothing in the product reads it back, and a stopped export's partial folder is removed by the next",
+      "writers": [
+        "feature_engine.runtime.strategy_day_export:_write",
+        "feature_engine.runtime.strategy_day_export:publish_days"
+      ],
+      "readers": []
+    },
+    "strategy-answers": {
+      "summary": "what a strategy's file answered on each day of a judgement that has not ended, one line a day, so a stopped one goes on from there",
+      "class": "cache-scratch",
+      "tier": 4,
+      "home": "strategies/.judging/<try id>/answers.jsonl in the workspace folder",
+      "location": "workspace-file",
+      "bytes": null,
+      "retire": "removed with its folder when the try ends, with a scorecard or as a file that did not run",
+      "writers": [
+        "portfolio_strategy_lab.application.strategy_run:KeptAnswers"
+      ],
+      "readers": [
+        "portfolio_strategy_lab.application.strategy_run"
+      ]
+    },
     "strategy-activation": {
       "summary": "Verified activation and first-update answers for Strategy Activation Tasks",
       "class": "backup-install",

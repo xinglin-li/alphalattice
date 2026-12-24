@@ -851,6 +851,12 @@ class _PortfolioOperationsCore:
         assert updates is not None
         return updates.valuation_obligations()
 
+    def _held_listings(self) -> frozenset[str]:
+        """Every listing a book of this workspace holds or is about to enter."""
+        if self.updates is None:
+            return frozenset()
+        return frozenset(v for _, ids in self._portfolio_obligations().values() for v in ids)
+
     def _update_names(self, task_id: UUID) -> dict[str, Any]:
         """What an update's readback would name its review by, from the Task's record and the
         review's own; neither is opened, so a goal's attach proves both when it is sent."""
@@ -950,6 +956,7 @@ class _PortfolioOperationsCore:
                         self.dispatcher.clock,
                         recorded_data_confirmation=self.goals.recorded_data_confirmation,
                         preparation_current=self.preparation.binding_current,
+                        held_listings=self._held_listings,
                     )
         return self._data_issues
 

@@ -9,7 +9,7 @@ it (`Day`) as tables over the same numbers. A missing value is NaN.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import TYPE_CHECKING, Any
@@ -80,6 +80,31 @@ class DayTable:
         return b"".join((json.dumps(header).encode(), b"\n", *(b.data for b in blocks)))
 
 
+def sector_ranks(factors: FloatArray, sectors: Sequence[str | None]) -> FloatArray:
+    """Each value's place from 0, the smallest, to 1 among its sector's that day: equal values
+    share their middle place, and a sector's only value stands at 0.5. Missing where the value or
+    the name's sector is."""
+    ranks = np.full(factors.shape, np.nan)
+    for sector in dict.fromkeys(name for name in sectors if name is not None):
+        rows = np.flatnonzero([name == sector for name in sectors])
+        order = np.argsort(factors[rows], axis=0, kind="stable")  # a missing value sorts last
+        ordered = np.take_along_axis(factors[rows], order, axis=0)
+        place = np.broadcast_to(np.arange(len(rows))[:, None], ordered.shape)
+        begins = np.ones(ordered.shape, dtype=bool)
+        begins[1:] = ordered[1:] != ordered[:-1]
+        ends = np.ones(ordered.shape, dtype=bool)
+        ends[:-1] = begins[1:]
+        first = np.maximum.accumulate(np.where(begins, place, 0), axis=0)
+        last = np.minimum.accumulate(np.where(ends, place, len(rows))[::-1], axis=0)[::-1]
+        known = np.isfinite(ordered)
+        widest = known.sum(axis=0) - 1
+        shared = np.where(widest > 0, (first + last) / 2 / np.maximum(widest, 1), 0.5)
+        placed = np.empty(ordered.shape)
+        np.put_along_axis(placed, order, np.where(known, shared, np.nan), axis=0)
+        ranks[rows] = placed
+    return ranks
+
+
 class Day:
     """What a strategy's file may know at one day's close."""
 
@@ -118,4 +143,4 @@ class Day:
         """What the part due today holds: each held name's share of that part."""
 
 
-__all__ = ["GIVES", "Day", "DayTable"]
+__all__ = ["GIVES", "Day", "DayTable", "sector_ranks"]

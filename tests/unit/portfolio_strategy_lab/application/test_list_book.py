@@ -28,6 +28,11 @@ from alphalattice.investment.portfolio_strategy_lab.application.list_book import
     list_market,
     walk_with_exits,
 )
+from alphalattice.investment.portfolio_strategy_lab.application.strategy_book import LastBook
+from alphalattice.investment.portfolio_strategy_lab.application.strategy_judge import (
+    JudgedFile,
+    facts,
+)
 
 TEST_SOURCE = "src/alphalattice/investment/portfolio_strategy_lab/application/list_book.py"
 
@@ -58,11 +63,13 @@ def _points(days: list[date]) -> tuple[CausalExecutionSchedulePoint, ...]:
 
 @dataclass(frozen=True)
 class Prices:
-    """Each name's open and close by day, None where it has no bar, and its dividends."""
+    """Each name's open and close by day, None where it has no bar, its dividends, and the bars
+    nobody traded in, by name and day."""
 
     days: list[date]
     bars: dict[str, list[tuple[float, float] | None]]
     paid: dict[str, dict[int, float]]
+    untraded: frozenset[tuple[str, int]] = frozenset()
 
     def tables(self) -> dict[str, pa.Table]:
         return {
@@ -73,7 +80,14 @@ class Prices:
                     ),
                     "open": pa.array([bar[0] for bar in bars if bar], pa.float64()),
                     "close": pa.array([bar[1] for bar in bars if bar], pa.float64()),
-                    "volume": pa.array([1000 for bar in bars if bar], pa.int64()),
+                    "volume": pa.array(
+                        [
+                            0 if (name, n) in self.untraded else 1000
+                            for n, bar in enumerate(bars)
+                            if bar
+                        ],
+                        pa.int64(),
+                    ),
                 }
             )
             for name, bars in self.bars.items()
@@ -90,6 +104,7 @@ class Prices:
 
     def market(self, members: list[set[str]], *, points=None, revision: str = HASH):
         return list_market(
+            universe="sp-100",
             points=points or _points(self.days),
             members=dict(zip(self.days, members, strict=False)),
             bars=self.tables(),
@@ -140,6 +155,41 @@ def test_a_small_list_is_held_as_worked_by_hand():
     )
 
 
+@pytest.mark.proves("portfolio_strategy_lab.a_list_is_held_as_a_book")
+@pytest.mark.parametrize(
+    ("name", "days", "no_bar"),
+    [
+        pytest.param("STAYS", range(5, 9), None, id="four-days-between-two-renewals"),
+        pytest.param("STAYS", (10,), 10, id="a-renewal-that-cannot-trim-it"),
+        pytest.param("PAYS", (3,), None, id="the-day-it-pays"),
+        pytest.param("WAITS", (6,), None, id="the-day-its-bars-come-back"),
+        pytest.param("JOINS", (10,), 10, id="the-day-it-would-be-bought"),
+    ],
+)
+def test_a_day_nobody_traded_a_name_is_priced_and_has_no_order(name, days, no_bar):
+    """regression (12-24, ten real years of the default list): thirteen names of 471 have quoted
+    days without a trade, and no strategy on that list could be judged. Such a day is worth its
+    quote and pays its dividend once; what would be bought then waits, as with no bar."""
+    prices, members = _by_hand()
+    quoted = hold_the_list(
+        Prices(prices.days, prices.bars, prices.paid, frozenset((name, n) for n in days)).market(
+            members
+        )
+    )
+    bars = {listing: list(rows) for listing, rows in prices.bars.items()}
+    if no_bar is not None:
+        bars[name][no_bar] = None
+    known = hold_the_list(Prices(prices.days, bars, prices.paid).market(members))
+
+    np.testing.assert_allclose(
+        quoted.held.gross_simple_returns, known.held.gross_simple_returns, atol=1e-15
+    )
+    np.testing.assert_allclose(
+        quoted.held.executed_weights, known.held.executed_weights, atol=1e-15
+    )
+    assert [e.listing_id for e in quoted.exits] == [e.listing_id for e in known.exits]
+
+
 @pytest.mark.proves("portfolio_strategy_lab.a_list_names_each_name_that_left")
 def test_a_name_that_left_is_shown_with_what_it_could_have_cost():
     """The exit names its day, its last close and its share; the book beside it, in which the
@@ -169,6 +219,28 @@ def test_a_book_whose_every_name_was_worth_nothing_ends_there():
     assert np.prod(1 + book.held.gross_simple_returns) == pytest.approx(0.9)
     assert beside.gross_simple_returns[11:].tolist() == [-1.0] + [0.0] * 4
     assert not beside.executed_weights[11:].any() and not beside.one_way_turnovers[12:].any()
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_list_names_each_name_that_left")
+def test_a_book_that_would_have_lost_everything_is_said_to_have():
+    """The one name of a list stops trading: held at its last close the book goes on, and had the
+    name paid nothing it would have lost all it had."""
+    days = _weekdays(date(2025, 6, 2), 42)  # its next renewal is the first of July
+    bars = {"STOPS": [(100.0, 100.0)] * 5 + [None] * 37, "STAYS": [(50.0, 50.0)] * 42}
+    side = Prices(days, bars, {}).market([{"STOPS"}] * 12 + [{"STAYS"}] * 28)
+    listed = hold_the_list(side)
+    last = LastBook(side.formation_sessions[-1], 40, ({},), (1.0,), {})
+    judged = JudgedFile(
+        side, listed.held, listed.if_worthless, listed.exits, listed, pa.table({}), 0, 0, last
+    )
+
+    said = facts(judged, bps_per_side=0)
+
+    assert listed.if_worthless.lost_all is not None
+    for book in (said["strategy"], said["held_list"]):
+        assert [left["listing_id"] for left in book["left"]] == ["STOPS"]
+        assert book["yearly_return"] == pytest.approx(0.0)
+        assert book["yearly_return_if_those_paid_nothing"] == -1.0
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_list_is_held_as_a_book")
@@ -247,12 +319,12 @@ def test_the_costs_are_those_of_any_strategy_and_an_exit_has_none():
     [
         pytest.param(
             lambda bars: bars["STAYS"].__setitem__(5, (0.0, 100.0)),
-            "STAYS has a bar on 2025-05-21 that cannot be read",
+            "STAYS has a bar on 2025-05-21 without a price",
             id="a-bar-that-cannot-be-read",
         ),
         pytest.param(
             lambda bars: bars["JOINS"].__setitem__(10, (0.0, 100.0)),
-            "JOINS has a bar on 2025-05-28 that cannot be read",
+            "JOINS has a bar on 2025-05-28 without a price",
             id="an-order-at-an-open-that-cannot-be-read",
         ),
         pytest.param(

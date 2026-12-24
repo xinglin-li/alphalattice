@@ -2714,7 +2714,7 @@ def _assert_update_road_answer(
     app._delivery_parts = partial(host._delivery_parts, app)
     app._update_export = partial(host._update_export, app)
     app._positions = lambda body, **_: body
-    app.data_issues = SimpleNamespace(rule_decisions=lambda **_: {})
+    app.data_issues = SimpleNamespace(rule_decisions=lambda **_: {}, left_out=lambda *_, **__: [])
     exported = {"status": "EXPORTED"}
     monkeypatch.setattr(research_delivery, "export_update_delivery", lambda **_: exported)
     request = Request(operation="EXPERIMENT_DELIVERY_EXPORT", **selector)
@@ -3635,6 +3635,7 @@ def test_a_chinese_viewer_reads_company_names_beside_the_same_records(
         PortfolioUpdatePublication.model_validate(readback["publication"])
     )
     share = {"basis": "estimate", "weight": "50%", "change": "1"}
+    told: list[Any] = []  # the names a data fault's sentences are given
     parts = {
         "request": Request(
             operation="EXPERIMENT_DELIVERY_EXPORT",
@@ -3651,9 +3652,11 @@ def test_a_chinese_viewer_reads_company_names_beside_the_same_records(
         },
         "committee": None,
         "companies": ENGLISH,
+        "read_left_out": lambda *, names, **_: told.append(names) or [],
         "workspace": report_workspace(tmp_path),
     }
     recorded = export_update_delivery(**parts, review=None)
+    assert told == [ENGLISH], "one page gives a company one name"
     monkeypatch.setattr(company_name_display, "company_names", lambda *_: ENGLISH)
     held = [{"listing_id": row["listing_id"], "ticker": row["name"], "name": None} for row in ROWS]
     host = "127.0.0.1:9000"
@@ -3855,7 +3858,7 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
         ),
         dispatcher=SimpleNamespace(clock=lambda: now[0]),
         goals=SimpleNamespace(store=store),
-        data_issues=SimpleNamespace(rule_decisions=read),
+        data_issues=SimpleNamespace(rule_decisions=read, left_out=lambda *_, **__: []),
         _date_risk=lambda *_: facts["date_risk"],
         _file_floor=lambda *_: None,
         workspace_session=SimpleNamespace(workspace=tmp_path, task_control_registry=registry),

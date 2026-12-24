@@ -597,7 +597,7 @@ const LiveWorkspace = (() => {
     const truthPending=b.confirmation_available===false && b.next_requests?.issues?.operation==='DATA_ISSUES';
     const truth=b.failure_code==='data.truth_review_required' ? issuesAsking() : null;
     const reason=get('issues')?.continuations?.find(c=>c.task_id===id)?.failure_reason?.explanation;
-    const shown=truth ? html`<strong>${t(truth.reading ? 'decisions.decider_reading' : truth.agent ? 'Agent is deciding data issues' : truth.decided && !truth.count ? 'Decision recorded' : 'A data decision is needed')}</strong> · ${truth.agent ? t('The agent is deciding under the first-use delegation; the issue states are shown below.') : truth.decided && !truth.count ? t('Decided · applied when the update continues') : reason || explain(b.failure_code)}` : text;
+    const shown=truth ? html`<strong>${t(truth.reading ? 'decisions.decider_reading' : truth.agent ? 'Agent is deciding data issues' : truth.decided && !truth.count ? 'Decision recorded' : 'A data decision is needed')}</strong> · ${truth.agent ? t(truth.firstUse ? 'The agent is deciding under the first-use delegation; the issue states are shown below.' : 'data.left_out.agent_first') : truth.decided && !truth.count ? t('Decided · applied when the update continues') : reason || explain(b.failure_code)}` : text;
     const by=Object.fromEntries(v.actions.map(a=>[a.action,a]));
     const off=(a)=>S.busy || !a?.available ? (a?.reason || '') : '';
     let consequence='', actions='';
@@ -897,7 +897,7 @@ const LiveWorkspace = (() => {
         title=t('The update was interrupted'); words=t('Resuming is confirmed against this exact Task version; the maintenance work already recorded is kept and verified again.');
         way=typedBtn(t('Resume this Task'),'task-recovery',id,'button primary',off(by.RECOVER)); break;
       case 'BLOCKED': case 'DEFERRED': case 'REVIEW_PENDING':
-        if(ask.count || (code==='data.truth_review_required' && !ask.decided)) { title=t('A data decision is needed'); words=ask.names.length ? t('The data owner asks how to treat {names}; the update continues after you decide.',{names:ask.names.join(', ')}) : explain(code); way=link(t('Decide on Data issues'),'issues','button primary'); break; } // the owner's code says so before its cases are read
+        if(ask.count || (code==='data.truth_review_required' && !ask.decided)) { title=t(ask.agent ? 'Agent is deciding data issues' : 'A data decision is needed'); words=ask.agent ? t('data.left_out.agent_first') : ask.names.length ? t('The data owner asks how to treat {names}; the update continues after you decide.',{names:ask.names.join(', ')}) : explain(code); way=link(t('Decide on Data issues'),'issues','button primary'); break; } // the owner's code says so before its cases are read
         if(life==='DEFERRED' && !due) { tone='neutral'; ic='clock'; title=t('Waiting until {time}',{time:when(wait)}); words=b.detail ? deferWords(b.detail) : t(code==='data.remediation_wait' ? 'The owner waits for the source to recover, as you decided. Nothing is needed from you until then; after it, continue the update: nothing is retried on its own.' : 'The owner waits for the condition it named. Nothing is needed from you until then; after it, continue the update: nothing is retried on its own.'); way=action(resumeOf(b) ? 'Resume this update' : 'Continue this update','preview','continue-update',t('Not due until {time}',{time:when(wait)})); break; }
         if(ask.decided) { tone='neutral'; ic='checkcircle'; waits=true; title=t('Your decision is recorded'); words=t('Continue the update: the owner checks the evidence again and applies your decision; nothing recorded is undone.'); }
         else if(life==='DEFERRED') { tone='neutral'; ic='clock'; waits=true; title=t('The wait is over'); words=html`${b.detail ? html`${deferWords(b.detail)} ` : ''}${t('Continue the update: the owner tries again under the same plan; listing work already recorded is not fetched again.')}`; }
@@ -918,8 +918,8 @@ const LiveWorkspace = (() => {
   function issuesAsking() {
     const s=states.get('issues');
     if(!s) { void refresh('issues','',true); return {count:0,decided:0,names:[],read:false}; }
-    const list=s.body?.issues || [], asking=list.filter(x=>['AWAITING_CHOICE','OPTION_REFUSED'].includes(x.status));
-    return {count:asking.length,reading:asking.some(issueReading),agent:asking.length>0 && asking.every(issueAgent),decided:list.filter(x=>x.status==='CONFIRMED_PENDING_REVALIDATION').length,names:asking.flatMap(x=>(x.case?.listing_ids || []).map(id=>listingName(x.subjects || {},id))),read:Boolean(s.body)};
+    const list=s.body ? askedOnly(s.body).issues : [], asking=list.filter(x=>['AWAITING_CHOICE','OPTION_REFUSED'].includes(x.status));
+    return {count:asking.length,reading:asking.some(issueReading),agent:asking.length>0 && asking.every(issueAgent),firstUse:(Data.decisions() || []).some(d=>d.kind==='FIRST_USE'),decided:list.filter(x=>x.status==='CONFIRMED_PENDING_REVALIDATION').length,names:asking.flatMap(x=>(x.case?.listing_ids || []).map(id=>listingName(x.subjects || {},id))),read:Boolean(s.body)};
   }
   /* A held data update as the Home and Tasks name it (law 58): the Data page's title and way
    * on -- a case that asks first, then a recorded decision, then the owner's code in words. */
@@ -927,7 +927,7 @@ const LiveWorkspace = (() => {
     const life=v?.lifecycle || v?.status;
     if(v?.task_kind!=='workspace_data_update' || !stateHeld(life)) return null;
     const ask=issuesAsking(), code=v.latest_failure_code || '';
-    if(ask.count || (code==='data.truth_review_required' && !ask.decided)) return {title:t('A data decision is needed'),next:t('decide on Data issues'),code};
+    if(ask.count || (code==='data.truth_review_required' && !ask.decided)) return ask.agent ? {title:t('Agent is deciding data issues'),next:'',code} : {title:t('A data decision is needed'),next:t('decide on Data issues'),code};
     if(ask.decided) return {title:t('Your decision is recorded'),next:t('continue the update on the Data page'),code};
     return {title:code ? codeWords(code) : t(stateOf(life).word),next:wayOn(code,life),code};
   }
@@ -1085,13 +1085,21 @@ const LiveWorkspace = (() => {
    * as the lobby's groups -- a Task waiting for the reader before them, the recorded ones folded -- where it
    * lists any, else one line; an issue keeps its own page. The input versions and the storage are the
    * place's other tabs, so the strip above says neither (law 143). */
+  /* What a rule settled stands in the record alone: no row, no count. A company it left out is said
+   * once, in the owner's own sentence (`left_out`). */
+  function askedOnly(b) {
+    const open=(rows)=>(rows || []).filter(x=>!x.settled_by_rule);
+    return {...b,issues:open(b.issues),recorded_decisions:open(b.recorded_decisions),continued_dispositions:open(b.continued_dispositions)};
+  }
+  function leftOut(b) { return (b.left_out || []).map(x=>noteLine(t(x.message,{reason:t(x.why),companies:x.companies.join(', ')}),'','neutral')); }
+  function issueRecord(b) { return detail({recorded_decisions:b.recorded_decisions,continued_dispositions:b.continued_dispositions,claim:b.claim_limit},'Exact decision records'); }
   // `onEmpty`: a page whose own empty state already stands (no maintained data yet) shows the issues only when there are some (ST8)
   function issuesSection(onEmpty=false) {
-    const st=states.get('issues'), b=st?.body;
+    const st=states.get('issues'), record=st?.body, b=record && askedOnly(record);
     if(!b) return st?.error && !onEmpty ? notRead(t('Data issues not read'),st.error) : '';
     const empty=!(b.issues || []).length && !(b.refused_cases || []).length && !(b.task_refusals || []).length && !(b.continuations || []).length && !(b.recorded_decisions || []).length && !(b.continued_dispositions || []).length;
-    if(empty) return onEmpty ? '' : noteLine(t('No open data issue'),t('One appears when the data owner cannot resolve evidence alone.'),'neutral','','checkcircle');
-    return panel(html`${t('Data issues')} <span class="num">${count((b.issues || []).length)}</span>`,t('Current cases read'),issues(b),'',html`id="dataIssues"`);
+    if(empty) return onEmpty ? '' : html`${leftOut(b)}${noteLine(t('No open data issue'),t('One appears when the data owner cannot resolve evidence alone.'),'neutral','','checkcircle')}${record.recorded_decisions?.length ? issueRecord(record) : ''}`;
+    return html`${leftOut(b)}${panel(html`${t('Data issues')} <span class="num">${count(b.issues.length)}</span>`,t('Current cases read'),issues(b,record),'',html`id="dataIssues"`)}`;
   }
 
   /* ---- the issues page (N6): the data owner's cases, each read as an issue is read -- the move as a
@@ -1135,7 +1143,9 @@ const LiveWorkspace = (() => {
     const optionRow=(o)=>html`<label class="issue-option${selected===o.option_id ? ' is-selected' : ''}"><input type="radio" name="issue-${c.case_token}" value="${o.option_id}" data-workspace-option="${c.case_token}"${selected===o.option_id ? ' checked' : ''}><span><strong>${optionText(o)}</strong>${optionNote(o) ? html`<small>${optionNote(o)}</small>` : ''}</span></label>`;
     const delegateActions=(get('issues')?.continuations || []).filter(v=>v.task_kind==='workspace_preparation' && v.lifecycle==='BLOCKED' && v.failure_code==='data.truth_review_required')
       .map(v=>action(t('Authorize external executor for Task {id}',{id:short(v.task_id,SHORT.id)}),'delegate',JSON.stringify([c.case_token,v.task_id]),!selected ? t('Choose a permitted response') : ''));
-    const form=asking && reading ? noteLine(t('decisions.decider_reading')) : asking && !agent ? html`<fieldset class="issue-options"><legend>${t('Your decision')}</legend>${yours.map(optionRow)}</fieldset><div class="flow">${action('Preview decision','issue',c.case_token,!selected ? t('Choose a permitted response') : '','button primary')}${delegateActions}</div>` : agent ? noteLine(t('Agent is deciding data issues')) : '';
+    // an agent's first use decides alone; outside it the agent goes first, and the person may choose
+    const firstUse=agent && (Data.decisions() || []).some(d=>d.kind==='FIRST_USE');
+    const form=asking && reading ? noteLine(t('decisions.decider_reading')) : asking && !firstUse ? html`${agent ? noteLine(t('Agent is deciding data issues'),t('data.left_out.agent_first')) : ''}<fieldset class="issue-options"><legend>${t('Your decision')}</legend>${yours.map(optionRow)}</fieldset><div class="flow">${action('Preview decision','issue',c.case_token,!selected ? t('Choose a permitted response') : '','button primary')}${delegateActions}</div>` : agent ? noteLine(t('Agent is deciding data issues')) : '';
     const recorded=decided ? html`<p class="issue-decision">${icon('checkcircle')}<span>${t('Decision')}: <strong>${optionText((c.options || []).find(o=>o.option_id===receipt?.policy_decision?.option_id) || {option_id:receipt?.policy_decision?.option_id})}</strong>${effect?.retry_after_at ? html` · ${t('retry after {t}',{t:when(effect.retry_after_at)})}` : ''} · ${t(issue.status==='WAITING_FOR_RETRY' ? 'the owner retries then' : 'applied when the update continues')}</span></p>` : '';
     const expired=!decided && !issue.options_current ? noteLine(t('These options expired'),t('The owner must assess the case again (run the update again) before a decision can be confirmed.'),'warning') : '';
     const theirs=owners.length && asking ? html`<div class="issue-owner-actions"><p class="issue-owner-label">${t('The data owner\'s own actions')}${infoMark(t('Responses only the data owner takes; they are not confirmable here.'))}</p><ul>${owners.map(o=>html`<li>${optionText(o)}${optionNote(o) ? html` <span class="muted">· ${optionNote(o)}</span>` : ''}</li>`)}</ul></div>` : '';
@@ -1209,7 +1219,7 @@ const LiveWorkspace = (() => {
     const original=d.original || {}, chain=d.continuations || [];
     return panel(html`${d.symbol || t('Unnamed listing')} · ${t('standing quarantine')}`,t('A recheck re-examines the evidence at its due time; an unchanged anomaly continues under the original decision and is not asked again. Nothing here recovers the listing automatically.'),kv([...(d.recheck_after_at ? [[t('Next recheck'),when(d.recheck_after_at)]] : []),[t('Original decision'),html`${original.option_id ? optionText({option_id:original.option_id}) : t('recorded without a case')}${(original.reason_codes || []).length ? html` · ${original.reason_codes.map(x=>codeWords(x)).join(', ')}` : ''}`],[t('Continuations'),chain.length ? html`${chain.map(x=>html`${when(x.observed_at)} · ${t(x.rule || 'continued')} · ${countText((x.unexplained_sessions || []).length,'{n} unexplained session','{n} unexplained sessions')}<br>`)}` : t('none yet')]]));
   }
-  function issues(b) {
+  function issues(b, record=b) {
     const cases=b.issues || [], conts=b.continuations || [], history=b.recorded_decisions || [], standing=b.continued_dispositions || [];
     const taskRefusals=(b.task_refusals || []).map(r=>refusal(r,'warning',{catalog:true,more:html`<p>${t('Task')} ${hashCell(r.task_id)}</p>`,next:prerequisiteWays(r.next_requests)}));
     const refusedCases=(b.refused_cases || []).map(r=>refusal(r,'warning',{catalog:true,more:html`<p>${t('Case')} ${hashCell(r.case_token)}</p>`,next:prerequisiteWays(r.next_requests)}));
@@ -1217,7 +1227,7 @@ const LiveWorkspace = (() => {
     if(!cases.length && !refusedCases.length && !taskRefusals.length && !conts.length && !history.length && !standing.length && !b.delegations?.length) return emptyState(html`${t('No open cases')}${infoMark(t('No open cases; one appears when the data owner cannot resolve evidence alone.'))}`);
     // a Task waiting for the reader is offered only when no case asks first (N6); the cases are the lobby
     // the update's own stop notice above says its continuation with the same way (law 143, one fact once): the list offers only what the page does not already say
-    return html`${taskRefusals}${refusedCases}${asking ? '' : conts.map((c,i)=>c.operation==='DATA_UPDATE_RUN' ? '' : continuationCard(c,i,decided))}${cases.length || history.length || standing.length ? issuesLobby(b) : refusedCases.length || taskRefusals.length ? '' : emptyState(html`${t('No open cases')}${infoMark(t('No open cases; one appears when the data owner cannot resolve evidence alone.'))}`)}${delegationRows(b.delegations || [])}${detail({recorded_decisions:history,continued_dispositions:standing,claim:b.claim_limit},'Exact decision records')}`;
+    return html`${taskRefusals}${refusedCases}${asking ? '' : conts.map((c,i)=>c.operation==='DATA_UPDATE_RUN' ? '' : continuationCard(c,i,decided))}${cases.length || history.length || standing.length ? issuesLobby(b) : refusedCases.length || taskRefusals.length ? '' : emptyState(html`${t('No open cases')}${infoMark(t('No open cases; one appears when the data owner cannot resolve evidence alone.'))}`)}${delegationRows(b.delegations || [])}${issueRecord(record)}`;
   }
 
   function delegationRows(grants) {

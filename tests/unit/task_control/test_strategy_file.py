@@ -106,6 +106,7 @@ def test_only_the_bytes_that_were_kept_are_given_back(tmp_path: Path) -> None:
         pytest.param([("A", float("inf"))], "inf, not a finite number", id="endless"),
         pytest.param([("A", "a str")], "a str, not a number", id="no-number"),
         pytest.param([("A", 0.7), ("B", 0.4)], "add up to 1.1", id="more-than-the-whole"),
+        pytest.param([("L", 0.31)], "L has left the list: keep it or sell it", id="bought-late"),
     ],
 )
 def test_an_answer_that_is_no_share_of_each_name_is_refused(
@@ -113,7 +114,7 @@ def test_an_answer_that_is_no_share_of_each_name_is_refused(
 ) -> None:
     """The first name, or the sum, that is not what an answer may be is named."""
     with pytest.raises(StrategyRefused, match="strategy_answer_invalid") as refused:
-        checked_shares(answer, ("A", "B"))
+        checked_shares(answer, ("A", "B"), {"B": 0.1, "L": 0.3})
 
     assert words in refused.value.detail
 
@@ -122,10 +123,19 @@ def test_an_answer_that_is_no_share_of_each_name_is_refused(
 def test_a_whole_part_split_evenly_is_never_more_than_the_whole() -> None:
     """Rounding that carries a sum a hair past 1 is no fault, and what is held is at most 1."""
     names = [f"N{number}" for number in range(49)]
-    shares = checked_shares([(name, 1 / 49 + 1e-12) for name in names], names)
+    shares = checked_shares([(name, 1 / 49 + 1e-12) for name in names], names, {})
 
     assert len(shares) == 49 and sum(shares.values()) <= 1 + 1e-15
-    assert checked_shares([("N1", 0.0)], names) == {}
+    assert checked_shares([("N1", 0.0)], names, {}) == {}
+
+
+@pytest.mark.proves("task_control.a_strategy_answers_a_share_for_each_listed_name")
+@pytest.mark.parametrize("share", [0.3, 0.1, 0.0], ids=["kept", "sold-in-part", "sold"])
+def test_a_name_that_left_the_list_may_be_kept_or_sold(share: float) -> None:
+    """A file that leaves its part alone hands back every name it holds, listed or not."""
+    said = checked_shares([("A", 0.5), ("L", share)], ("A", "B"), {"A": 0.5, "L": 0.3})
+
+    assert said == ({"A": 0.5, "L": share} if share else {"A": 0.5})
 
 
 @pytest.mark.proves("task_control.one_name_keeps_to_its_limit_across_the_whole_book")
@@ -158,6 +168,29 @@ def test_a_name_past_its_limit_is_cut_and_the_rest_goes_to_the_others(
 
     assert part.shares == pytest.approx(held)
     assert list(part.cut) == list(cut) and part.cash == pytest.approx(cash)
+
+
+@pytest.mark.proves("task_control.one_name_keeps_to_its_limit_across_the_whole_book")
+@pytest.mark.parametrize(
+    ("shares", "total", "held", "cut"),
+    [
+        pytest.param({"A": 0.2, "B": 0.6}, None, {"A": 0.2, "B": 0.4}, ["B"], id="cut-from-b"),
+        pytest.param({"A": 0.1, "B": 0.1}, 0.6, {"A": 0.1, "B": 0.4}, [], id="more-to-share-out"),
+        pytest.param({"A": 0.2, "B": 0.2}, 0.2, {"A": 0.1, "B": 0.1}, [], id="less-to-share-out"),
+        pytest.param({"A": 0.2}, 0.9, {"A": 0.2}, [], id="nobody-to-take-it"),
+    ],
+)
+def test_a_name_that_left_the_list_gets_no_more_than_its_own_share(
+    shares: dict[str, float], total: float | None, held: dict[str, float], cut: list[str]
+) -> None:
+    """A has left the list. What B gives up, or there is more to share out, never goes to A, and
+    what B cannot take stays cash."""
+    part = within_limit(
+        shares, largest_name=0.2, part=0.5, elsewhere={}, departed=["A"], total=total
+    )
+
+    assert part.shares == pytest.approx(held)
+    assert list(part.cut) == cut
 
 
 @pytest.mark.proves("task_control.one_name_keeps_to_its_limit_across_the_whole_book")

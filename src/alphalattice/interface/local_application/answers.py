@@ -653,6 +653,28 @@ class ExperienceSqlAnswer(_Answer):
     """Whether the statement had more rows than were given."""
 
 
+class StrategyDaysAnswer(_Answer):
+    """The folder a span of strategy days was written to."""
+
+    model_config = ConfigDict(extra="forbid")
+    folder: str
+    """The folder: the tables `factors`, `ranks` and `returns`, each a folder of Parquet files,
+    and `about.json`, which says what each holds and which version of each input its days were
+    read from."""
+    bytes: int
+    """The folder's size."""
+    first: str
+    """The first session written."""
+    last: str
+    """The last session written."""
+    sessions: int
+    """How many sessions it holds."""
+    names: int
+    """How many names were on the list on any of them."""
+    factors: int
+    """How many factors each name has."""
+
+
 class ExperienceRecallAnswer(_Answer):
     """The experiences most like a query in a workspace as the history knew them at a time, each
     with its text and the classes of the trials it is on: what a recalled experience rests on."""
@@ -898,6 +920,7 @@ ANSWERS: Final[dict[str, type[BaseModel]]] = {
     "EXPERIENCE_RECALL": ExperienceRecallAnswer,
     "EXPERIENCE_SQL": ExperienceSqlAnswer,
     "EXPERIENCE_RECORD": ExperienceRecordAnswer,
+    "STRATEGY_DAYS": StrategyDaysAnswer,
     "UPGRADE_OVERVIEW": UpgradeOverviewAnswer,
     **_declared_answers(),
 }

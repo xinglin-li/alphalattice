@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from contextlib import AbstractContextManager, ExitStack, contextmanager, suppress
+from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext, suppress
 from dataclasses import dataclass, fields, replace
 from dataclasses import field as dataclass_field
 from datetime import date, datetime, timedelta
@@ -29,8 +29,11 @@ from alphalattice.control.data_platform.contracts import (
     DataRemediationExecutionReceipt,
 )
 from alphalattice.control.data_platform.data_decision_rule import (
+    AGENT_CHOICE,
     ESCALATE,
+    RULE_TASK,
     RULED_RUNS,
+    RULED_TASKS,
     Authority,
     DataDecisionRule,
     Held,
@@ -928,7 +931,8 @@ class GoalApplication:
         """The person's delegation one of the goal's requests acts under, if any (OP19).
 
         An open goal within its hours delegates its steps (`delegated_steps`) to its agent;
-        every other step, and every step after, stays the person's.
+        every other step, and every step after, stays the person's. A data case the rule left is
+        the agent's under any other open goal; the case's own owner refuses it one on a holding.
 
         Args:
             goal: The goal the request works for.
@@ -938,14 +942,18 @@ class GoalApplication:
         Returns:
             The delegation's name, or None when the step is not delegated.
         """
-        if caller == "HUMAN" or operation not in self.delegated_steps(goal):
+        if caller == "HUMAN":
+            return None
+        if operation == "DATA_ISSUE_CONFIRM" and goal.declaration.kind not in GOAL_DELEGATIONS:
+            return f"{AGENT_CHOICE}:{goal.goal_id}" if goal.state == "OPEN" else None
+        if operation not in self.delegated_steps(goal):
             return None
         if operation == "DATA_ISSUE_CONFIRM" and not self._own_preparation_stopped(goal):
             return None
         return goal_delegation(goal.declaration.kind, goal.goal_id)
 
     def data_decisions(self, goal: Goal | None, caller: str) -> str | None:
-        """The delegation under which this caller decides its first use's data issues, if any.
+        """The authority under which this caller decides data issues itself, if any.
 
         The issue list and the preview name it so that the agent confirms the case itself, under
         the goal, rather than asking the person for a grant.
@@ -989,9 +997,23 @@ class GoalApplication:
                 found.append((goal, entries, "workspace-rule-goal"))
         return found[0] if len(found) == 1 else None
 
+    def _ruled_alone(self, task_id: UUID) -> bool:
+        """Whether the rule decides for this Task with no Goal: an update's, or a preparation of
+        the person's own. A first use's is decided under its delegation alone, and not once that
+        ends."""
+        kind = (self.task_facts(task_id) or (None,))[0]
+        if kind in RULED_RUNS or kind not in RULED_TASKS:
+            return kind in RULED_RUNS
+        first = self.first_use()
+        return first is None or all(
+            entry.get("task_id") != str(task_id)
+            for entry in self.store.first_use_attributed(first.goal_id)
+        )
+
     def _rule_scope(self, task_id: UUID) -> _RuleScope | None:
         """Whose authority the rule decides this Task's data issues under: the one open Goal that
-        owns it, else the person's daily schedule where it ran the Task."""
+        owns it, else the person's daily schedule where it ran the Task, else the Task's own
+        record."""
         task = str(task_id)
         if (owned := self._data_rule_scope(task_id)) is not None:
             goal, _entries, authority = owned
@@ -1013,9 +1035,9 @@ class GoalApplication:
             return _RuleScope(authority, goal.goal_id, bounds, deciding)
         schedule = self.schedule()
         package = None if schedule is None else schedule.ran(task_id)
-        if schedule is None or package is None:
+        if package is None and not self._ruled_alone(task_id):
             return None
-        # A day past its bound stays past it, whoever ran the Task before the schedule took it up.
+        # A day past its bound stays past it, whoever ran the Task before.
         earlier = [
             entry
             for goal_id in self.store.goal_ids()
@@ -1023,15 +1045,17 @@ class GoalApplication:
             if entry.get("task_id") == task and entry.get("decided_by") == "RULE"
         ]
         return _RuleScope(
-            SCHEDULE,
+            RULE_TASK if package is None else SCHEDULE,
             task_id,
             lambda: (*earlier, *self.store.attributed(task_id)),
-            partial(schedule.deciding, package),
+            partial(nullcontext, {})
+            if schedule is None or package is None
+            else partial(schedule.deciding, package),
         )
 
     def data_rule(self, task_id: UUID) -> Callable[..., Any] | None:
-        """Keep each bounded rule choice in its authority's ledger: its open Goal's, or the day's
-        own where the person's schedule ran it."""
+        """Keep each bounded rule choice in its authority's ledger: its open Goal's, or the
+        Task's own where the person's schedule or no Goal ran it."""
         scope_owner = self._rule_scope(task_id)
         if scope_owner is None:
             return None
@@ -1263,6 +1287,7 @@ class GoalApplication:
         """Verify original rule or delegated authority for this exact retained decision."""
         actor = receipt.actor_submission
         rationale, _, rule = receipt.submission.proposal.rationale.partition("; rule:")
+        name = rationale.partition(":")[0]
         memo: dict[Any, Any] = authority if authority is not None else {}
         if rationale.startswith(f"{SCHEDULE}:"):
             return actor.actor_kind is ActorKind.HOST_FALLBACK and self._scheduled_choice(
@@ -1271,11 +1296,13 @@ class GoalApplication:
         if not all(
             (
                 actor.actor_kind in {ActorKind.EXTERNAL_AUTOMATION, ActorKind.HOST_FALLBACK},
-                rationale.startswith(("first-use-goal:", "workspace-rule-goal:")),
+                name in {"first-use-goal", "workspace-rule-goal", RULE_TASK, AGENT_CHOICE},
             )
         ):
             return False
-        workspace_rule = rationale.startswith("workspace-rule-goal:")
+        if name == RULE_TASK:
+            return self._recorded_by_its_task(receipt, rationale, rule)
+        workspace_rule, first_use = name == "workspace-rule-goal", name == "first-use-goal"
         if workspace_rule and actor.actor_kind is not ActorKind.HOST_FALLBACK:
             return False
         try:
@@ -1291,10 +1318,8 @@ class GoalApplication:
                 return False
             if not all(
                 (
-                    workspace_rule or is_first_use(goal.declaration.kind),
-                    rationale
-                    == ("workspace-rule-goal:" if workspace_rule else "first-use-goal:")
-                    + str(goal.goal_id),
+                    not first_use or is_first_use(goal.declaration.kind),
+                    rationale == f"{name}:{goal.goal_id}",
                 )
             ):
                 return False
@@ -1322,7 +1347,7 @@ class GoalApplication:
                 if not all(
                     (
                         goal.intent_registered_at <= stamped,
-                        workspace_rule or stamped < self.delegation_ends(goal),
+                        not first_use or stamped < self.delegation_ends(goal),
                     )
                 ):
                     continue
@@ -1331,6 +1356,25 @@ class GoalApplication:
         except (KeyError, OSError, TypeError, ValueError):
             return False
         return False
+
+    def _recorded_by_its_task(
+        self, receipt: DataRemediationExecutionReceipt, rationale: str, rule: str
+    ) -> bool:
+        """Whether a Task no Goal owned recorded this exact choice of the workspace's rule."""
+        actor, proposal = receipt.actor_submission, receipt.submission.proposal
+        if actor.actor_kind is not ActorKind.HOST_FALLBACK:
+            return False
+        try:
+            task_id = UUID(rationale.partition(":")[2])
+            if (self.task_facts(task_id) or (None,))[0] not in RULED_TASKS:
+                return False
+            kept = self._data_index(self.store.attributed(task_id))
+        except (KeyError, OSError, TypeError, ValueError):
+            return False
+        return any(
+            entry.get("delegation") == rationale and self._recorded_data_actor(entry, actor, rule)
+            for entry in kept.get((proposal.case_token, proposal.option_id, rule), ())
+        )
 
     def _own_preparation_stopped(self, goal: Goal) -> bool:
         """Whether a preparation this first use admitted is stopped, its data decisions owed.
@@ -2375,7 +2419,7 @@ class GoalApplication:
             analyst_consent_for,
             analyst_reading_record,
         )
-        from .person_answers import held_answer  # lazy: a first use's open
+        from .person_answers import held_answers  # lazy: a first use's open
 
         asked_for = f"first-use:{answer['goal_id']}"
         kept = analyst_consent_for(analyst_reading_record(self.workspace), asked_for)
@@ -2384,7 +2428,7 @@ class GoalApplication:
             answer,
             declaration,
             daily_answered=first_use_answered(self.workspace, self.clock)
-            or held_answer(self.store.decisions, "network.daily_updates") is not None,
+            or bool(held_answers(self.store.decisions, ["network.daily_updates"])),
             analysts_answered=bool(
                 kept
                 and (

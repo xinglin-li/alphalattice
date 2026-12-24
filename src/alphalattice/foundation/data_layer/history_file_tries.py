@@ -58,8 +58,9 @@ _STANDING: Final = (
 )
 _ENTERED: Final = (
     "SELECT s.workspace_id, t.state, r.params, t.selection_id, t.recipe_key,"
-    " s.valid_from, s.valid_to FROM trial t"
+    " u.name, s.valid_from, s.valid_to FROM trial t"
     " JOIN selection s ON s.selection_id = t.selection_id"
+    " JOIN definition_lineage u ON u.definition_id = s.universe_id"
     " JOIN recipe r ON r.recipe_key = t.recipe_key WHERE t.trial_id = ? AND r.method_id = ?"
 )
 _HELD: Final = (
@@ -117,6 +118,8 @@ class RunningTry:
     recipe_key: str
     """The file, its list, the judge and the costs."""
     selection_id: str
+    universe: str
+    """The list it was entered on, by name."""
     first: date
     last: date
     """The span it was entered on, whatever day it goes on."""
@@ -137,6 +140,7 @@ class Entered:
     params: Mapping[str, Any]
     selection_id: str
     recipe_key: str
+    universe: str
     first: str
     last: str
 
@@ -340,6 +344,7 @@ def start(
         file,
         entered.recipe_key,
         entered.selection_id,
+        entered.universe,
         date.fromisoformat(entered.first),
         date.fromisoformat(entered.last),
         _ISSUED,

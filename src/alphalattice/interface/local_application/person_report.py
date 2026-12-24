@@ -1257,14 +1257,15 @@ class _Page:
         )
 
     def _data(self) -> str:
-        """What the Host's rule decided about the data: its words, once, with the names."""
-        decided: dict[str, list[str]] = {}
-        for row in (self.snapshot.get("data_decisions") or {}).get("decided") or ():
-            decided.setdefault(str(row["caveat"]), []).append(str(row["symbol"]))
-        return "".join(
-            f"<p>{html.escape(self._said(caveat))} <b>{html.escape(self._names(names))}</b></p>"
-            for caveat, names in decided.items()
+        """The companies a data fault kept from being chosen, in the owner's one sentence; what a
+        rule settled stands in the page's record alone."""
+        said = (
+            self._said(row["message"]).format(
+                reason=self._said(row["why"]), companies=self._names(row["companies"])
+            )
+            for row in self.snapshot.get("left_out") or ()
         )
+        return "".join(f"<p>{html.escape(words)}</p>" for words in said)
 
     def _said(self, sentence: str) -> str:
         """The product's own sentence in the page's language."""

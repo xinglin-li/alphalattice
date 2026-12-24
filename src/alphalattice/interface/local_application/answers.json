@@ -9302,6 +9302,12 @@
     "meaning": "The ten latest resolved cases with their recorded effects; history, not a current clearance."
    },
    {
+    "name": "left_out",
+    "kind": "array",
+    "required": true,
+    "meaning": "Each sentence to tell the person: a company a data fault kept from being judged, why, and what was done. What a rule settled otherwise stays in this record, unsaid."
+   },
+   {
     "name": "delegations",
     "kind": "array",
     "required": true,
@@ -9351,7 +9357,7 @@
     "name": "confirmation",
     "kind": "string",
     "required": true,
-    "meaning": "Who confirms the option: `HUMAN`, or `FIRST_USE_DELEGATION` when the first use's goal lets this agent confirm it itself."
+    "meaning": "Who confirms the option: `HUMAN`, `FIRST_USE_DELEGATION` when the first use's goal lets this agent confirm it itself, or `AGENT` when it may because no book holds the company."
    },
    {
     "name": "case_token",

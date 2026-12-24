@@ -793,6 +793,13 @@
         "decided": "2026-11-20: a journey moved from the QA-store copy to the private strategy-book road."
       }
     },
+    "composition.a_refused_export_says_what_is_in_its_way": {
+      "description": "If a refused export named no reason a person can act on, or left a file behind, an agent would guess or read a table that was never whole.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 3,
+      "lower_layer": "The route joins the request, the workspace's catalog and the owner's refusal."
+    },
     "composition.a_study_row_says_whether_its_score_predicted": {
       "description": "A trial's row says whether its score was measured, could not be, was not, or predicts nothing; a missing measure is never a zero.",
       "owner": "alphalattice.control.product_host.composition",
@@ -2660,6 +2667,19 @@
       "layer": "unit",
       "seconds": 1
     },
+    "evaluation.a_finished_real_use_goes_on_a_session_at_a_time": {
+      "description": "A finished real use that took a session out of turn, or whose list hid a stopped or late day, would report a forward record nobody could trust.",
+      "owner": "devtools.evaluation",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The native leg's driver imports process facilities that the unit layer cannot load, and the list reads a real log."
+    },
+    "evaluation.a_forward_day_is_the_next_session_in_time": {
+      "description": "If a day were taken out of turn or a stopped one dropped, the live root's list would count sessions its books could not have known.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
     "evaluation.a_host_stopped_mid_task_exits_in_its_bound_and_resumes_the_task": {
       "description": "Through the live runner, a Host stopped inside a data update's write stage exits within its stop bound and the next Host resumes the Task to success.",
       "owner": "devtools.evaluation",
@@ -2729,6 +2749,12 @@
     },
     "evaluation.a_real_uses_report_reads_its_days_own_records": {
       "description": "A real use's leg report reads each day's minutes, dollars and turns from that day's own report, and an unconfirmed close is one row beside them.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "evaluation.a_recorded_review_names_its_missing_models": {
+      "description": "If a recorded review built with no search models, it would run for minutes and end as a product failure that names no cause.",
       "owner": "devtools.evaluation",
       "layer": "unit",
       "seconds": 1
@@ -3351,6 +3377,13 @@
       "seconds": 5,
       "lower_layer": "It compares the capability's ranking owner with the Factor desk's masked form of it, two packages one unit cannot hold."
     },
+    "feature_engine.a_build_counts_once_a_record_shows_it_done": {
+      "description": "If a build counted from its start, a day known while the build still ran would be read with values nobody could have seen.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The rule is one query over the store's receipts, which only DuckDB can run."
+    },
     "feature_engine.a_build_publishes_its_closure_once_per_bounded_group": {
       "description": "A Feature build publishes its held writes once they pass both the count bound and the cell budget, so a Daily publishes its closure once.",
       "owner": "alphalattice.foundation.feature_engine",
@@ -3376,6 +3409,27 @@
       "layer": "unit",
       "seconds": 1
     },
+    "feature_engine.a_day_handed_out_keeps_no_writer_waiting": {
+      "description": "If the reader of a span held the workspace's file while each day was worked on, a strategy judged over ten years would stop the Daily's data update.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "Whether a reader blocks a writer is DuckDB's own file lock, which only two real connections can show."
+    },
+    "feature_engine.a_day_lived_through_without_a_book_is_read_as_first_held": {
+      "description": "If a day the workspace lived through without a book in time were made from today's history, it would hold a price corrected since, which nobody saw then.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The next open and the close come from the exchange calendar the product reads."
+    },
+    "feature_engine.a_day_names_the_version_of_each_input": {
+      "description": "If a day did not say which version of its inputs it was read from, two readings that differ could not be told apart.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "integration",
+      "seconds": 3,
+      "lower_layer": "The export writes real Parquet files and marks the machine's log."
+    },
     "feature_engine.a_first_use_loads_its_base_part_once": {
       "description": "A first use's Feature build loads its empty base part once: its head moves once from genesis, to the digest of the rows it stored.",
       "owner": "alphalattice.foundation.feature_engine",
@@ -3383,8 +3437,40 @@
       "seconds": 30,
       "lower_layer": "It runs real Feature builds over a fixture workspace's genesis closure, its ledger and its stored rows."
     },
+    "feature_engine.a_lived_day_is_known_when_its_first_book_was_made": {
+      "description": "If a lived day were read at a later book's moment, or at one made after its entry opened, it would hold what the strategy could not have known.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "feature_engine.a_past_day_reads_as_it_was_known": {
+      "description": "If a day read again after a later correction gave another value than it gave at its close, a strategy's past would be judged on what nobody knew then.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "A day is read from a real workspace's store and the machine's market history, both written by the product's own data update."
+    },
+    "feature_engine.a_past_day_that_moved_is_refused_by_name": {
+      "description": "If a day whose inputs can no longer be given back were filled with today's values, a past run would look exact and be wrong.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "A day is read from a real workspace's store and the machine's market history, both written by the product's own data update."
+    },
+    "feature_engine.a_research_table_ends_a_year_before_the_last_session": {
+      "description": "If the last open day were counted wrong, a table made for research would reach the year that judges a file.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "unit",
+      "seconds": 1
+    },
     "feature_engine.a_retention_choice_continues_only_its_own_case": {
       "description": "A raw price move the person chose to keep stays kept only while its evidence, scope, policy, membership and one sealed choice are the same, or a later unexplained move would pass on an old yes.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "feature_engine.a_return_is_what_a_share_and_its_dividend_paid": {
+      "description": "If a split or a dividend were left out of a day's return, a strategy would see a fall that no holder had.",
       "owner": "alphalattice.foundation.feature_engine",
       "layer": "unit",
       "seconds": 1
@@ -3396,11 +3482,25 @@
       "seconds": 10,
       "lower_layer": "The proof is read back from the sealed receipts, the goal's own record and the manifest in a workspace's stores."
     },
+    "feature_engine.a_session_counts_once_it_has_closed": {
+      "description": "If an early close were read by the usual hour, or a day before its close, a strategy would be asked too late or on prices nobody had.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The session's close and its prices are read together from the workspace's real market tables."
+    },
     "feature_engine.a_set_aside_listing_without_bars_stays_set_aside": {
       "description": "A listing set aside stays so under its first decision while its source has no bar of the session, since asking again would stop every Daily on a name that no longer trades.",
       "owner": "alphalattice.foundation.feature_engine",
       "layer": "unit",
       "seconds": 1
+    },
+    "feature_engine.a_stopped_export_leaves_nothing_that_looks_finished": {
+      "description": "If a stopped export left a folder under its name, half a span would be read as the whole.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The export writes real Parquet files and marks the machine's log."
     },
     "feature_engine.aligned_gap_names_missing_observation": {
       "description": "An unavailable formula names an aligned missing observation within its declared source window, retaining the formula's calendar horizon and economic skip.",
@@ -3415,6 +3515,13 @@
       "layer": "integration",
       "seconds": 2,
       "lower_layer": "It resolves a workspace's own kept catalogs beside the shipped ones."
+    },
+    "feature_engine.an_export_gives_back_each_day_whole": {
+      "description": "If an exported table lost a value, a name or a correction, research on it would differ from what a strategy's file is given.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "The export writes real Parquet files and marks the machine's log."
     },
     "feature_engine.an_older_workspace_keeps_its_method": {
       "description": "If a workspace an earlier release made moved to another price method, its first update would rebuild its whole Panel, its backup would copy it again and its approved schedule would ask again.",
@@ -3611,6 +3718,20 @@
       "layer": "unit",
       "seconds": 1,
       "retired": "2026-11-20: ALPHALATTICE_FEATURE_READS is retired"
+    },
+    "feature_engine.the_live_and_the_past_day_are_one_projection": {
+      "description": "If the day a strategy is asked live came from another reader than its past days, the same file could answer the two differently.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "A day is read from a real workspace's store and the machine's market history, both written by the product's own data update."
+    },
+    "feature_engine.the_year_that_judges_a_file_is_not_handed_out": {
+      "description": "If a table made for research held the last year, a file could be written to fit the year that judges it.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "A day is read from a real workspace's store and the machine's market history, both written by the product's own data update."
     },
     "feature_engine.two_retention_receipts_continue_neither": {
       "description": "Two sealed choices to keep one listing's raw price move are both read from the stores and neither is continued, or a repeated answer would silently pick the evidence it stands on.",
@@ -5534,6 +5655,26 @@
       "seconds": 5,
       "lower_layer": "The book is advanced through the real component engine over the file's numerical fixture."
     },
+    "portfolio_strategy_lab.a_file_is_judged_beside_its_list": {
+      "description": "If a file were judged alone, or on other days or costs than its list, a rising market would pass for a good strategy.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "The file's guarded process, the kept answers and both books are walked together over real market tables."
+    },
+    "portfolio_strategy_lab.a_file_that_remembers_is_refused_by_its_run": {
+      "description": "If a file could keep something between days, its past would come from the order it was asked in, which no live day repeats.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "What a file keeps between days lives in its own guarded process, which a unit test cannot start."
+    },
+    "portfolio_strategy_lab.a_files_word_follows_its_lead_and_the_files_tried": {
+      "description": "If the bar stood still while files are tried, or a span too short to tell got a word, files would be called better by luck far more often than one time in twenty.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "unit",
+      "seconds": 1
+    },
     "portfolio_strategy_lab.a_holding_with_no_bar_for_five_sessions_leaves_the_book": {
       "description": "A holding with no bar for five sessions in a row leaves the book at its last close, its weight is cash, the report says which close, and a later bar alone buys nothing back.",
       "owner": "alphalattice.investment.portfolio_strategy_lab",
@@ -5547,6 +5688,19 @@
       "layer": "integration",
       "seconds": 20,
       "lower_layer": "The book is advanced through the real component engine over the file's numerical fixture."
+    },
+    "portfolio_strategy_lab.a_judged_file_goes_on_past_its_shut_year": {
+      "description": "If the year kept shut were run by anything but the judged run gone on, a person would say yes to one book and be given another.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "It joins two real runs of a file's guarded process through the book the first one ended with."
+    },
+    "portfolio_strategy_lab.a_leads_error_is_the_block_bootstraps_own": {
+      "description": "If the error took each day alone, a book that holds for a month would look surer than it is, and luck would be called better.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "unit",
+      "seconds": 1
     },
     "portfolio_strategy_lab.a_list_and_the_daily_share_one_rule": {
       "description": "If a holding with no price earned or left by another rule here than in the Daily, a strategy and its list would not be judged as they are run.",
@@ -5573,7 +5727,7 @@
       "seconds": 1
     },
     "portfolio_strategy_lab.a_list_names_what_it_lacks": {
-      "description": "If a day with nobody to hold or a bar that cannot be read were met in mid-run, the first missing input would not be named before the run.",
+      "description": "If a day with nobody to hold or a bar without a price were met in mid-run, the first missing input would not be named before the run.",
       "owner": "alphalattice.investment.portfolio_strategy_lab",
       "layer": "unit",
       "seconds": 1
@@ -5591,8 +5745,52 @@
       "layer": "integration",
       "seconds": 10
     },
+    "portfolio_strategy_lab.a_name_that_left_the_list_is_still_told": {
+      "description": "If a run lost what the file calls a name that has left its list, a file that holds on to it would stop with an error of the platform's own.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "What a day tells a file crosses into its guarded process, and the list that lost a name is in the workspace's tables."
+    },
+    "portfolio_strategy_lab.a_part_told_to_stay_trades_nothing": {
+      "description": "If handing back what a part holds traded the night's moves away, no file could leave a holding alone, and holding would cost what trading does.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "unit",
+      "seconds": 1
+    },
     "portfolio_strategy_lab.a_review_names_its_publication_apart_from_its_rendering": {
       "description": "If a re-render changed the name a review binds, every review of that publication would read as another, and a changed sealed field must name a new one.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "portfolio_strategy_lab.a_run_goes_on_from_its_last_book": {
+      "description": "If a book opened on another's last fill did not go on as the one book, a file's first Daily would trade away what the file never asked to change.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "portfolio_strategy_lab.a_stopped_run_goes_on_after_its_last_kept_day": {
+      "description": "If a stopped run began again, a ten-year judgement would lose its days to every stop; if it went on over inputs that moved, its days would be of two histories.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "The answers a stop leaves are lines of a real file that a second run of the guarded process reads."
+    },
+    "portfolio_strategy_lab.a_strategy_is_shown_no_later_price": {
+      "description": "If what a file is told it holds were worth the next open, it would read the night's move of every name it holds and trade on it.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "portfolio_strategy_lab.a_strategys_name_is_limited_across_its_parts": {
+      "description": "If each part were held to the limit alone, twenty-one parts could each fill one name, and the book would hold far more of it than the file says it may.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "portfolio_strategy_lab.a_strategys_part_keeps_its_own_money": {
+      "description": "If one part's gains, cash or unsold name moved to another, a file would be asked about money that is not its part's, and its past would be another strategy's.",
       "owner": "alphalattice.investment.portfolio_strategy_lab",
       "layer": "unit",
       "seconds": 1
@@ -5603,6 +5801,13 @@
       "layer": "integration",
       "seconds": 1,
       "lower_layer": "The real advancement store closes over registered publication backends; this holder opens its artifact index instead of replacing those dependencies with a unit double."
+    },
+    "portfolio_strategy_lab.an_answer_is_kept_before_its_day_is_filled": {
+      "description": "If an answer were written after its day was filled, a stop between the two could let the day's result choose the answer.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "The order is between a synced line on the disk and the engine's fill, seen only in a whole run."
     },
     "portfolio_strategy_lab.finalization_ledger_closes_each_package_once": {
       "description": "If finalization repeated a step, closed a permit twice or released another package's receipt, a protected result could publish without its own ledger.",
@@ -5677,6 +5882,13 @@
       "layer": "integration",
       "seconds": 5
     },
+    "portfolio_strategy_lab.one_half_of_the_pair_as_a_file_is_the_same_book": {
+      "description": "If a file and the installed book of the same rule held different names, a file's past would not be what the platform's own engine gives.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "It sets the engine's installed book beside the file's own over one market walked by both."
+    },
     "portfolio_strategy_lab.readers_share_the_executors_weight_bound": {
       "description": "Activation and settlement keep the carried bytes and refuse weights outside the executor's existing bound.",
       "owner": "alphalattice.investment.portfolio_strategy_lab",
@@ -5697,6 +5909,12 @@
         "why": "The install, linked forecast and Daily publication need the sufficient data set and a fitted strategy.",
         "decided": "2026-12-03: The existing activation holder needs the selected-book install, activation and Daily to prove continuity through publication."
       }
+    },
+    "portfolio_strategy_lab.the_list_as_a_file_is_the_list_held": {
+      "description": "If the list written as a file earned anything else than the list held, part of every file's lead would be the difference between two ways of counting.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "unit",
+      "seconds": 1
     },
     "portfolio_strategy_lab.top_k_selection_is_deterministic": {
       "description": "If tied scores selected a different top-k from one run to the next, the same inputs would build a different book.",
@@ -5814,6 +6032,13 @@
       "owner": "alphalattice.control.product_host",
       "layer": "integration",
       "seconds": 4
+    },
+    "product_host.a_data_fault_is_said_only_where_it_changed_the_result": {
+      "description": "A person hears of a data fault only when a company was sold, kept without a new judgement or left out of the choice because of it, in one sentence with its name and no code.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The sentence's owner composes the market and Panel stores, which a unit test may not import."
     },
     "product_host.a_dates_road_names_the_road_that_files_its_carry": {
       "description": "A date-only review road whose preparation carries another road's unfiled book briefs is refused by its own code, naming the update's first use run, before any Analyst reads.",
@@ -6262,6 +6487,13 @@
       "seconds": 1,
       "lower_layer": "The test layer places every module under the Host's package at integration, so even its pure road functions are tested there."
     },
+    "product_host.an_agent_settles_no_case_on_a_holding": {
+      "description": "A data case the rule left is the agent's under its open Goal when no book holds the company, and the person's when one does.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "The choice stands on the case, receipt and Goal records of a real workspace store, which no unit double keeps."
+    },
     "product_host.an_idle_scrub_never_stalls_the_hosts_requests": {
       "description": "If the Host's idle file-trust scrub ran on a lowered thread, a busy machine would starve it while it holds the interpreter's or the dispatcher's lock, and every request of its Host would stall behind it.",
       "owner": "alphalattice.control.product_host",
@@ -6655,6 +6887,13 @@
       "lower_layer": "The review is chosen by the Host's own operations, and the unit layer may not import product_host.composition.",
       "seconds": 1
     },
+    "product_host.the_rule_settles_every_update_and_its_owner_keeps_the_choice": {
+      "description": "The workspace's rule settles every update's data cases, and its choice counts only while the record of the one open Goal that admitted the update, or of the update's own Task, holds it.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "The authority is read back from the Goal store, the Task registry and the sealed receipts of a workspace."
+    },
     "product_host.the_strategy_install_releases_a_builds_kept_decodes": {
       "description": "If the strategy install that ends a build kept the decodes its Tasks read, the Host would hold a build's settled blocks after the build ended.",
       "owner": "alphalattice.control.product_host",
@@ -6683,6 +6922,13 @@
       "layer": "integration",
       "seconds": 30,
       "lower_layer": "The case needs real guarded acquisition, a verified analysis Task and the Host's committee admission together."
+    },
+    "product_host.what_waits_is_read_beside_other_reads": {
+      "description": "Reading what waits on a person leaves the task log free, so another page's read of a Task never waits for it.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The wait is between two threads on the Host's one log, which only the running operations hold."
     },
     "product_host.workspace_backup_restores_held_state": {
       "description": "A workspace backup restores the held Tasks, every exported market table's rows and every held file's bytes.",
@@ -6984,6 +7230,13 @@
       "seconds": 2,
       "lower_layer": "The check starts a real process unless it is given a child, so its module reaches what the unit layer does not."
     },
+    "task_control.a_part_may_be_left_alone_when_a_name_leaves_the_list": {
+      "description": "If handing back what a part holds were refused once one of its names left the list, a strategy that trades seldom would stop in the middle of its years.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The check starts a real process unless it is given a child, so its module reaches what the unit layer does not."
+    },
     "task_control.a_plugin_answer_is_read_only_to_its_bound": {
       "description": "If the Host read a guarded child's answer past its bound, a plugin's long output could fill the Host's memory instead of being refused as no answer.",
       "owner": "alphalattice.control.task_control",
@@ -6998,6 +7251,12 @@
     },
     "task_control.a_plugin_slice_decodes_one_field_at_a_time": {
       "description": "If the Host's slice decode held more than the buffer budget reserves for it, the fields decoded before plus one field's Arrow column and output, a slice near the limit could pass admission and exceed the budget.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "task_control.a_rank_is_a_place_inside_its_sector_with_ties_shared": {
+      "description": "If equal values were given different places, a strategy's choice among them would follow the order of the names.",
       "owner": "alphalattice.control.task_control",
       "layer": "unit",
       "seconds": 1

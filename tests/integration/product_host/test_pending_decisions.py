@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
@@ -331,7 +332,8 @@ def test_retained_goal_requests_reach_only_their_exact_pending_decisions(
             property(
                 lambda _: SimpleNamespace(
                     offered_choices=lambda batch, manifest: (
-                        given.append((batch.records, manifest)) or offers
+                        given.append((batch.records, manifest))
+                        or {"next_requests": offers, "on_holdings": {case_token: "HELD"}}
                     )
                 )
             ),
@@ -399,10 +401,13 @@ def test_retained_goal_requests_reach_only_their_exact_pending_decisions(
         }
         assert cases[case_token]["goal_ids"] == [str(first.goal_id)]
         assert cases[unbound_token]["goal_ids"] == []
-        assert cases[case_token]["waits_on"] == "PERSON"
-        assert sum(item["waits_on"] == "PERSON" for item in answer["decisions"]) == 3
+        # A person is asked only where the choice changes what they hold, the company named.
+        asked_of = {token: case["waits_on"] for token, case in cases.items()}
+        assert asked_of == {case_token: "PERSON", unbound_token: "AGENT"}
+        assert "a company you hold" in cases[case_token]["detail"]
+        assert ": HELD." in cases[case_token]["detail"]
+        assert sum(item["waits_on"] == "PERSON" for item in answer["decisions"]) == 2
         assert shown["detail"] == answer["detail"]
-        assert all(case["waits_on"] == "PERSON" for case in cases.values())
         first_use = open_goal("FIRST_USE")
         delegated = operations.pending_decisions()
         item = next(item for item in delegated["decisions"] if item["kind"] == "FIRST_USE")
@@ -421,7 +426,7 @@ def test_retained_goal_requests_reach_only_their_exact_pending_decisions(
         assert delegated_cases.keys() == cases.keys()
         for token, item in delegated_cases.items():
             assert item["waits_on"] == "AGENT"
-            assert item["detail"] == cases[token]["detail"]
+            assert item["detail"] == cases[unbound_token]["detail"]
             assert item["next_requests"] == cases[token]["next_requests"]
 
         # With an input version only how far the data goes is asked; a refused head says nothing.
@@ -449,6 +454,22 @@ def test_retained_goal_requests_reach_only_their_exact_pending_decisions(
             assert asked == ["RESEARCH_INPUTS"] and given[-1][1] is state["manifest"]
             assert len(answered["standing"]) == kinds and "INPUT_VERSION" not in counted
             assert "WORKSPACE_PREPARATION" not in counted
+
+
+@pytest.mark.proves("product_host.what_waits_is_read_beside_other_reads")
+def test_what_waits_is_read_while_another_reader_has_the_task_log(live, monkeypatch) -> None:
+    """The owners answer, some proving data, and no page waits for them to read a Task."""
+    operations, seen = live.operations, []
+    with ThreadPoolExecutor(1) as elsewhere:
+
+        def owner(*_, **__):
+            tasks = operations.workspace_session.task_control_registry.tasks
+            seen.append(elsewhere.submit(tasks).result(timeout=5))
+            return {}
+
+        monkeypatch.setattr(type(operations), "execute", owner)
+        operations.pending_decisions()
+    assert len(seen) == 2, "each owner's answer came while the Tasks were read elsewhere"
 
 
 @pytest.mark.parametrize("stopped", [TaskLifecycle.BLOCKED, TaskLifecycle.RECOVERY_REQUIRED])

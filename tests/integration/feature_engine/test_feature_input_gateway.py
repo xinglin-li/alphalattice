@@ -375,7 +375,7 @@ def test_data_issue_readback_refuses_one_missing_case_manifest_without_hiding_he
     with WorkspaceApplicationSession.acquire(tmp_path / "unprepared") as session:
         application = WorkspaceDataIssueApplication(session, lambda: NOW)
         batch = session.task_control_registry.record_collection()
-        assert application.offered_choices(batch) == {}
+        assert application.offered_choices(batch) == {"next_requests": {}, "on_holdings": {}}
         duckdb.connect(str(application.market.path)).close()
         with pytest.raises(ValueError, match=r"feature_input\.case_store_unavailable"):
             application.offered_choices(batch)

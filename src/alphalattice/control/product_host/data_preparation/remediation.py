@@ -9,7 +9,7 @@ from __future__ import annotations
 import functools
 import json
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from functools import partial
 from typing import TYPE_CHECKING, Any, Final, Literal, cast
 from uuid import UUID
@@ -20,6 +20,7 @@ from alphalattice.control.data_platform.contracts import (
 )
 from alphalattice.control.data_platform.data_decision_rule import (
     ADJUSTMENT_SEGMENTS,
+    AGENT_CHOICE,
     AUDIT,
     KEPT,
     PANEL_CELLS,
@@ -42,6 +43,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
 )
 from alphalattice.control.product_host.composition.strategy_tasks import latest_by_strategy
 from alphalattice.control.product_host.composition.task_kinds import DECISION_ADVANCEMENT_SCHEMA
+from alphalattice.control.product_host.data_preparation.left_out import left_out
 from alphalattice.foundation.feature_engine.inputs.contracts import ListingQuarantine
 from alphalattice.foundation.feature_engine.inputs.gateway import (
     FeatureInputAgentCase,
@@ -262,6 +264,7 @@ class WorkspaceDataIssueApplication:
         *,
         recorded_data_confirmation: Callable[..., bool] | None = None,
         preparation_current: Callable[[TaskRecord], bool] | None = None,
+        held_listings: Callable[[], Collection[str]] | None = None,
     ) -> None:
         """Wire retained mutation authority, Data/Panel readers and exact issue delegation.
 
@@ -270,10 +273,12 @@ class WorkspaceDataIssueApplication:
             clock: Explicit observed-time source.
             recorded_data_confirmation: Original authority for retained rule decisions.
             preparation_current: Owner predicate for exact continuation; absent fails closed.
+            held_listings: What the workspace's books hold; absent, every case is the person's.
         """
         self.session = session
         self.clock = clock
         self.preparation_current = preparation_current
+        self.held_listings = held_listings
         self.market = MarketDataRepository(session.workspace)
         self.panel = PanelStateRepository(self.market.database, market_data=self.market)
         self.retention_proofs = partial(
@@ -497,6 +502,47 @@ class WorkspaceDataIssueApplication:
             rows.append(seen[key])
         return rows
 
+    def _on_holdings(self, cases: Sequence[FeatureInputAgentCase]) -> frozenset[str]:
+        """The cases whose choice changes what a book holds, by token, and so are the person's;
+        every one where the holdings cannot be read."""
+        if not cases:
+            return frozenset()
+        every = frozenset(case.case_token for case in cases)
+        try:
+            held = None if self.held_listings is None else set(self.held_listings())
+        except (KeyError, OSError, ValueError):
+            held = None
+        if held is None:
+            return every
+        return frozenset(c.case_token for c in cases if held & set(c.listing_ids))
+
+    @staticmethod
+    def _ruled(resolution: dict[str, object] | None, continuation: Any) -> bool:
+        """Whether the Host's rule settled a case: by its own applied choice, or by an earlier one
+        the case continues under."""
+        if continuation is not None:
+            return bool(continuation.actor_kind == ActorKind.HOST_FALLBACK.value)
+        return resolution is not None and rule_receipt(resolution) is not None
+
+    def left_out(
+        self,
+        session: date | None = None,
+        *,
+        names: Mapping[str, str] | None = None,
+        sold: Collection[str] = (),
+        held: Collection[str] = (),
+    ) -> list[dict[str, Any]]:
+        """What a person is told of the workspace's data faults: `left_out` for one session's
+        result, in the names its page gives, or for the day it is read, before any page."""
+        if self._active_revision() is None:
+            return []
+        if names is None:
+            from ..composition.company_name_display import company_names  # lazy: on use
+
+            names = company_names(self.session.workspace, None)
+        on = session or self.clock().date()
+        return left_out(self.market, self.panel, names, on, sold=sold, held=held)
+
     def rule_decisions(
         self,
         manifest: UniverseManifest | None = None,
@@ -709,8 +755,8 @@ class WorkspaceDataIssueApplication:
     ]:
         """The full-history audits the rule approved, the cases that held its decision and the
         listings whose stored closes or Feature values stood, read once from the ledgers that
-        hold its decisions: the Goals its signed choices name and the open ones, and the
-        scheduled days its choices name and those still stopped."""
+        hold its decisions: the Goals its signed choices name and the open ones, and the Tasks
+        that keep their own, a stopped day's among them."""
         from alphalattice.control.product_host.publication.goals import GoalStore
 
         if configured is None:
@@ -729,10 +775,11 @@ class WorkspaceDataIssueApplication:
         panel: set[KeptPanel] = set()
         unreadable = []
         goals = [str(goal) for goal in store.goal_ids()]
-        days = {str(task.task_id) for task in stopped} | named - set(goals)
-        for ledger in (*goals, *sorted(days)):
+        own = {str(task.task_id) for task in stopped} | named - set(goals)
+        own |= {str(task) for task in store.updates_ruled()}
+        for ledger in (*goals, *sorted(own)):
             try:
-                if ledger in named | days or (
+                if ledger in named | own or (
                     getattr(store.head(UUID(ledger)), "state", None) == "OPEN"
                 ):
                     entries = store.attributed(UUID(ledger))
@@ -768,18 +815,19 @@ class WorkspaceDataIssueApplication:
         configured = read_research_workspace_manifest(self.session.workspace)
         rule = configured.data_decision_rule or DataDecisionRule()
         store = GoalStore(self.session.workspace / "artifacts", configured.workspace_id)
-        if delegated_by is not None:
-            entries = store.attributed(UUID(delegated_by.removeprefix("first-use-goal:")))
-            records = [r for r in entries if r.get("task_id") in task_ids]
-        else:  # each stopped day of the schedule's keeps the bound it passed in its own ledger
-            records = [
-                entry
-                for task in days
-                for entry in store.attributed(task.task_id)
-                if entry.get("escalation_reason") == "RULE_BOUND_EXCEEDED"
-            ]
-            if not records:
-                return {}
+        entries = (
+            () if delegated_by is None else store.attributed(UUID(delegated_by.partition(":")[2]))
+        )
+        records = [r for r in entries if r.get("task_id") in task_ids]
+        # Each stopped day no Goal owns keeps the bound it passed in its own ledger.
+        records += [
+            entry
+            for task in days
+            for entry in store.attributed(task.task_id)
+            if entry.get("escalation_reason") == "RULE_BOUND_EXCEEDED"
+        ]
+        if delegated_by is None and not records:
+            return {}
         scope = rule.scope(every, len(manifest.listings), records)
         if not scope["capped"]:
             return {}
@@ -864,6 +912,7 @@ class WorkspaceDataIssueApplication:
                 "case_token": None,
                 "option_id": None,
             }
+            ruled = decision is not None and rule_receipt(decision[1]) is not None
             if decision is not None:
                 case_document, resolution = decision
                 case = FeatureInputAgentCase.read_document(case_document)
@@ -883,6 +932,7 @@ class WorkspaceDataIssueApplication:
                 {
                     "listing_id": standing.listing_id,
                     "symbol": symbols.get(standing.listing_id),
+                    "settled_by_rule": ruled,
                     "original": original,
                     "continuations": [
                         {
@@ -1039,7 +1089,7 @@ class WorkspaceDataIssueApplication:
 
     def offered_choices(
         self, batch: TaskRecordBatch, manifest: UniverseManifest | None = None
-    ) -> dict[str, dict[str, str]]:
+    ) -> dict[str, dict[str, Any]]:
         """The requests of every current case that still asks for a choice.
 
         What a list of pending decisions takes from `readback`, over every page of cases: no
@@ -1052,15 +1102,16 @@ class WorkspaceDataIssueApplication:
                 revision; None to look it up here.
 
         Returns:
-            Each preview and delegation request by the name `readback` offers it under.
+            `next_requests`, each preview and delegation request by the name `readback` offers it
+            under; `on_holdings`, the companies of each case whose choice is the person's.
         """
         revision = self._active_revision() if manifest is None else manifest.revision_sha256
         if revision is None:
             self.panel.feature_input_decisions()  # a store that cannot be read refuses by name
-            return {}
+            return {"next_requests": {}, "on_holdings": {}}
         cases = self._cases(manifest_revision=revision)
         if not cases:
-            return {}
+            return {"next_requests": {}, "on_holdings": {}}
         active = manifest or self.market.load_universe_manifest_revision(revision)
         now = self.clock()
         tasks = self._waiting_tasks(batch)
@@ -1069,6 +1120,7 @@ class WorkspaceDataIssueApplication:
         proofs = self.retention_proofs(decisions=choices)
         resolutions = {FeatureInputAgentCase.read_document(d).case_token: r for d, r in choices}
         offered: dict[str, dict[str, str]] = {}
+        asked: list[FeatureInputAgentCase] = []
         for case in cases:
             manifest, resolution = (
                 manifests[case.manifest_revision],
@@ -1076,8 +1128,19 @@ class WorkspaceDataIssueApplication:
             )
             if manifest is None or self._continued(case, manifest, resolution, proofs) is not None:
                 continue
-            offered.update(self._case_offers(case, resolution, tasks, now))
-        return offered
+            if offers := self._case_offers(case, resolution, tasks, now):
+                offered.update(offers)
+                asked.append(case)
+        held = self._on_holdings(asked)
+        names = {item.listing_id: item.symbol for item in active.listings} if held else {}
+        return {
+            "next_requests": offered,
+            "on_holdings": {
+                case.case_token: ", ".join(names.get(v, v) for v in case.listing_ids)
+                for case in asked
+                if case.case_token in held
+            },
+        }
 
     def _continuations(self, tasks):
         """Only stopped Tasks with an admitted owner way on are offered for continuation."""
@@ -1116,7 +1179,7 @@ class WorkspaceDataIssueApplication:
             limit: Explicit page size from 1 through 50.
             cursor: Optional exact case-token cursor.
             case_token: Select one exact case and its offers, independently of paging.
-            delegated_by: First-use confirmation authority; no person's grant is then offered.
+            delegated_by: The caller's own authority to confirm; no person's grant is then offered.
 
         Returns:
             Cases, choices, effects, grants and next requests; no current-readiness claim.
@@ -1147,6 +1210,9 @@ class WorkspaceDataIssueApplication:
         choices = self.panel.feature_input_decisions()
         retention_proofs = self.retention_proofs(decisions=choices)
         resolutions = {FeatureInputAgentCase.read_document(d).case_token: r for d, r in choices}
+        # A first use's agent decides every case of its preparation; any other, none on a holding.
+        choosing = (delegated_by or "").startswith(f"{AGENT_CHOICE}:")
+        persons = self._on_holdings(cases) if choosing else frozenset()
         for case in cases:
             manifest = manifests[case.manifest_revision]
             if manifest is None:
@@ -1201,7 +1267,8 @@ class WorkspaceDataIssueApplication:
                     }
                 )
             if continuation is None:
-                next_requests.update(self._case_offers(case, resolution, tasks, now, delegated_by))
+                own = None if case.case_token in persons else delegated_by
+                next_requests.update(self._case_offers(case, resolution, tasks, now, own))
             effect = resolution.get("effect") if resolution else None
             waiting = (
                 isinstance(effect, dict)
@@ -1247,6 +1314,7 @@ class WorkspaceDataIssueApplication:
                     "confirmable_option_ids": [
                         option.option_id for option in case.options if self._confirmable(option)
                     ],
+                    "settled_by_rule": not elapsed and self._ruled(resolution, continuation),
                     "resolution": None if elapsed else resolution,
                     "prior_decisions": prior_decisions,
                     "continued_decision": continuation is not None,
@@ -1261,13 +1329,15 @@ class WorkspaceDataIssueApplication:
                 None, lifecycle="RESOLVED", limit=10
             ):
                 case = FeatureInputAgentCase.read_document(document)
+                resolution = self.panel.feature_input_resolution(case.case_token)
                 history.append(
                     {
                         "case_token": case.case_token,
+                        "settled_by_rule": self._ruled(resolution, None),
                         "issue_hash": case.issue_hash,
                         "listing_ids": case.listing_ids,
                         "failure_code": case.failure_code,
-                        "resolution": self.panel.feature_input_resolution(case.case_token),
+                        "resolution": resolution,
                         "claim_limit": "HISTORICAL_EFFECT_NOT_CURRENT_CLEARANCE",
                     }
                 )
@@ -1300,6 +1370,7 @@ class WorkspaceDataIssueApplication:
             "issues": issues,
             **case_index,
             "continuations": continuations,
+            "left_out": self.left_out(),
             "decided_by_rule": self.rule_decisions(
                 active_manifest, every, choices=choices, days=days
             ),
@@ -1487,9 +1558,16 @@ class WorkspaceDataIssueApplication:
             }:
                 raise
             return reread_data_issues(str(error))
+        choosing = (delegated_by or "").startswith(f"{AGENT_CHOICE}:")
+        if choosing and self._on_holdings((case,)):
+            delegated_by = None
         return {
             "status": "CONFIRMATION_REQUIRED",
-            "confirmation": "HUMAN" if delegated_by is None else "FIRST_USE_DELEGATION",
+            "confirmation": "HUMAN"
+            if delegated_by is None
+            else "AGENT"
+            if choosing
+            else "FIRST_USE_DELEGATION",
             "case_token": case.case_token,
             "option": option.model_dump(mode="json"),
             "consequences": {
@@ -1713,6 +1791,8 @@ class WorkspaceDataIssueApplication:
                 option_id=option_id,
                 option_hash=option_hash,
             )
+            if (delegated or "").startswith(f"{AGENT_CHOICE}:") and self._on_holdings((case,)):
+                raise ValueError("feature_input.human_confirmation_required")
             if caller == "EXTERNAL_AUTOMATION":
                 assert grant is not None
                 if not self.delegation.matches_choice(grant, case, option):

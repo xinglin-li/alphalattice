@@ -286,6 +286,7 @@ def test_a_try_goes_on_after_its_process_was_killed(root, state):
             ENTRY.window["valid_from"],
             ENTRY.window["valid_to"],
         ]
+        assert running.universe == ENTRY.window["universe"]
         bound = "SELECT recipe_key, selection_id FROM trial WHERE trial_id = ?"
         assert tuple(log.read(bound, (trial,))[0]) == (running.recipe_key, running.selection_id)
         tries.complete(log, "w1", trial, actor=AGENT)

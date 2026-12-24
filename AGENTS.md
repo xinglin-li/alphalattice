@@ -47,9 +47,9 @@ as it stands; the Host takes nothing else for it.
 - Daily research automation, the daily committee setting, how a review's Analyst bundles
   are read, and the usage-reading switch.
 - Storage cleanup and pins; data-decision grants and their revocation.
-- Preparation, data issues and membership changes outside the first use's
-  delegation, and a new research-input version: keep the current input and tell
-  the person newer data exists.
+- Preparation and membership changes outside the first use's delegation; a data
+  issue no rule settled on a holding; and a new research-input version: keep the
+  current input and say newer data exists.
 - Source scope beyond the default budget; retrieval model downloads outside the
   first use's delegation; a dependency outside the lock.
 - Scope: a request authorizes its stated scope only. Updating source data,
@@ -277,30 +277,29 @@ ask again only when the Host names a limit the prepared offer exceeds.
 Use each answer's own offered relay, including no, with the person's exact words.
 At `RELAY_FIRST_USE_ANSWERS`, use that ask, or the offered wait while Home shows it, then the
 offered command.
-On each step whose answer carries `network_use`, say its `words` in one line. A relayed
+When an answer carries `network_use`, say its `words` in one line. A relayed
 daily network yes stands until the person tells you to stop.
 
 The road: data, the strategy's models and Risk, its whole-support book (the
 numerical check), activation with the date's update in the same act, then Evidence:
 Analysts read the activated book early, the date's changed holdings once published,
 then the CRO and committee on the date's book, and its report. The historical
-book's own review runs only when someone asks for it. A stop names
-its way on: decide each data issue with its offered `confirm`, or take the refused
-step under the delegation, then run the same command again. The network setting and the offline switch matter only
+book is reviewed only when someone asks. A stop names its way on: decide each data issue with its offered `confirm`, or take the refused
+step under the delegation, then run the command again. The network setting and the offline switch matter only
 when an answer refuses for them. Never restart the Host or serve a second one for
-network access, and never ask the person to.
+network access, nor ask the person to.
 
 Follow the wait and first-use wake procedure in [operating](.agents/skills/alphalattice-research/references/operating.md).
 On Codex, if registration is refused, use the Codex Task wait in operating or start
 the Host from the thread's Codex home.
 
-While the goal is open, for 24 hours from opening, it delegates to you: opening
-the preparation's network, confirming the preparation and its resumes, deciding
-its data issues, confirming its membership changes, activating its book, and
+While the goal is open, for 24 hours, it delegates to you: opening
+the preparation's network, confirming the preparation, its resumes and its
+membership changes, deciding its data issues, activating its book, and
 setting up Evidence with recent SEC filings within the default budget and the
 retrieval model download at the size its setup states. Tell
-the person each act in one line; they stop the book by telling you, or on
-**Portfolio**. Accepted submission, abandonment or expiry ends the delegation and
+the person each act in one line, a data issue only by an answer's `left_out`;
+they stop the book by telling you, or on **Portfolio**. Accepted submission, abandonment or expiry ends the delegation and
 closes the network it opened. The `FIRST_USE` declaration is never revised.
 
 `strategy build` runs the research strategy's required whole-support Alpha and

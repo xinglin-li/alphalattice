@@ -34,7 +34,7 @@ from alphalattice.capabilities.portfolio_backtesting.contracts import (
     PortfolioWalkForwardState,
     RebalanceClock,
 )
-from alphalattice.capabilities.portfolio_backtesting.execution import TOLERANCE
+from alphalattice.capabilities.portfolio_backtesting.execution import TOLERANCE, drift_holdings
 from alphalattice.capabilities.portfolio_backtesting.segments import (
     run_portfolio_walk_forward_segment,
 )
@@ -55,11 +55,11 @@ from alphalattice.foundation.causal_outcomes.execution.methods import (
     build_one_session_recipe,
 )
 from alphalattice.foundation.causal_outcomes.execution.readers import planned_local_qa_schedule
+from alphalattice.foundation.feature_engine.runtime.strategy_days import ListOver
 from alphalattice.foundation.market_data_ops.returns.execution import (
     admitted_open_to_open_simple_returns,
 )
 from alphalattice.foundation.market_data_ops.sources.contracts import CorporateActionEvent
-from alphalattice.foundation.market_data_ops.sources.membership import MembershipSchedule
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
     SESSIONS_WITHOUT_A_BAR,
@@ -100,7 +100,7 @@ class ListMarket:
     tradable: BoolArray
     """It has a bar on the decision's session that can be read."""
     execution_available: BoolArray
-    """It has an official open on the entry's session."""
+    """It has an official open, with a trade in it, on the entry's session."""
     realized_simple_returns: FloatArray
     leaves: BoolArray
     """At this entry, and at none before it, it has had no bar for the Daily's number of sessions:
@@ -111,9 +111,11 @@ class ListMarket:
     last_bar: Days
     """Its newest bar's session at the end of this holding; where it leaves, at this entry."""
     unread: Days
-    """The first session of this holding, if any, whose bar is there and cannot be read."""
+    """The first session of this holding, if any, whose bar is there and has no price."""
     content_hash: str
     """These lanes, the method and the rule that made them, as one identity."""
+    over: ListOver | None = None
+    """The list these are, over the sessions decided on; None on a side made for one day."""
 
     @property
     def formation_sessions(self) -> tuple[date, ...]:
@@ -136,13 +138,14 @@ class ListMarket:
 
 def list_market(
     *,
+    universe: str,
     points: Sequence[CausalExecutionSchedulePoint],
     members: Mapping[date, Collection[str]],
     bars: Mapping[str, pa.Table],
     actions: Mapping[str, Sequence[CorporateActionEvent]],
     revision: str,
 ) -> ListMarket:
-    """The market side of the list whose `members` are named for each decision of `points`.
+    """The market side of a list whose `members` are named for each decision of `points`.
 
     `bars` and `actions` are the market store's own, read together at its `revision`
     (`raw_market`); a member the store has no bar of is in the list and never held."""
@@ -195,13 +198,18 @@ def list_market(
         ),
     ]
     content_hash = tagged_blake3(identity_blake3("\n".join(made_from).encode("utf-8")))
-    return ListMarket(points, listings, *lanes, content_hash)
+    over = ListOver.of(universe, members, [point.formation_session for point in points])
+    return ListMarket(points, listings, *lanes, content_hash, over)
+
+
+def _priced(bars: ExecutionOpenColumns) -> BoolArray:
+    """Where a bar has a price at its open, whether or not anybody traded in the session."""
+    return np.asarray(bars.present & np.isfinite(bars.open) & (bars.open > 0.0), dtype=bool)
 
 
 def _opened(bars: ExecutionOpenColumns) -> BoolArray:
     """Where the installed method admits an open."""
-    priced = np.isfinite(bars.open) & (bars.open > 0.0) & (bars.volume > 0)
-    return np.asarray(bars.present & priced, dtype=bool)
+    return np.asarray(_priced(bars) & (bars.volume > 0), dtype=bool)
 
 
 def _gone(sessions: Days, newest: npt.NDArray[np.intp], at: Days, axis: Days) -> BoolArray:
@@ -233,11 +241,12 @@ def _over_windows(
     axis: Days,
 ) -> tuple[BoolArray, FloatArray, BoolArray, Days, Days]:
     """One listing's columns over the windows: can it be entered, what it earns, does it leave,
-    its newest bar, and a bar that cannot be read.
+    its newest bar, and a bar without a price.
 
-    A window with a bar at both ends is the installed method's. At an end with none the listing
-    is valued at its last official close; a dividend dated while it has none counts once, in the
-    window that ends where it trades again or leaves."""
+    A window with an open traded at both ends is the installed method's. At an end whose bar has
+    a price and no volume the listing is valued at that price, and no order is made in it. At an
+    end with no bar it is valued at its last official close; a dividend dated while it has none
+    counts once, in the window that ends at its next bar or where it leaves."""
     entry_days, end_days = windows.entry_days, windows.holding_days
     entry = opens.columns(opens.row_offsets(entry_days))
     end = opens.columns(opens.row_offsets(end_days))
@@ -252,21 +261,22 @@ def _over_windows(
     leaves = gone & ~np.concatenate(([False], gone[:-1]))
     going = _gone(sessions, end_last, end_days, axis)
     can_enter, can_end = _opened(entry), _opened(end)
+    priced_entry, priced_end = _priced(entry), _priced(end)
     first = np.where(entry.present, entry.open, closes[entry_last])
     last = np.where(end.present, end.open, closes[end_last])
     valued = (
         (entry_last >= 0)
         & ~gone
-        & ~(entry.present & end.present)
-        & (~entry.present | can_enter)
-        & (~end.present | can_end)
+        & ~(can_enter & can_end)
+        & (~entry.present | priced_entry)
+        & (~end.present | priced_end)
         & np.isfinite(first)
         & np.isfinite(last)
         & (first > 0)
         & (last > 0)
     )
     paid = np.zeros(first.shape)
-    for row in np.flatnonzero(valued & ~entry.present & (can_end | going)):
+    for row in np.flatnonzero(valued & (end.present | going)):
         since = sessions[entry_last[row]]
         paid[row] = sum(
             cash
@@ -280,27 +290,33 @@ def _over_windows(
     at_last = np.where(leaves, entry_last, end_last)
     newest = np.where(at_last >= 0, sessions[at_last], NO_BAR)
     unread = np.where(
-        entry.present & ~can_enter,
+        entry.present & ~priced_entry,
         entry_days,
-        np.where(end.present & ~can_end, end_days, NO_BAR),
+        np.where(end.present & ~priced_end, end_days, NO_BAR),
     )
     return can_enter, returns, leaves, newest, unread
 
 
 def read_list_market(
-    store: MarketDataRepository, members: MembershipSchedule, *, first: date, through: date
+    store: MarketDataRepository,
+    members: Callable[[date], Collection[str]],
+    *,
+    universe: str,
+    first: date,
+    through: date,
 ) -> ListMarket:
-    """The market side of the list `members` answers for, decided from `first` on, each holding
-    ended by `through`, read from `store`."""
+    """The market side of the list `members` answers for by day, decided from `first` on, each
+    holding ended by `through`, read from `store`. `universe` is the list's name."""
     points = tuple(
         point
         for point in planned_local_qa_schedule(first, through)
         if first <= point.formation_session and point.holding_end_session <= through
     )
-    named = {p.formation_session: members.members(p.formation_session) for p in points}
+    named = {p.formation_session: members(p.formation_session) for p in points}
     listings = sorted({name for day in named.values() for name in day})
     held = store.raw_market(listings, first=first, through=through)
     return list_market(
+        universe=universe,
         points=points,
         members=named,
         bars=held.bars,
@@ -416,7 +432,7 @@ def _require_inputs(market: ListMarket, renewals: Collection[int]) -> None:
             wanted = market.member[row] & tradable
             if not wanted.any():
                 raise ListBookRefused(f"no member can be traded on {day}")
-            # no bar at the open leaves an order in cash; a bar that cannot be read is refused
+            # no trade at the open leaves an order in cash; a bar without a price is refused
             entry = np.datetime64(market.points[row].entry_session, "D")
             _refuse_unread(market, row, wanted & (market.unread[row] == entry))
             held = np.where(market.execution_available[row] & tradable, wanted, held)
@@ -424,14 +440,20 @@ def _require_inputs(market: ListMarket, renewals: Collection[int]) -> None:
         held &= ~market.leaves[row]
 
 
+class Filled(NamedTuple):
+    """A whole book as the entry of one row left it: what a walk can go on from."""
+
+    row: int
+    weights: FloatArray
+    cash: float
+
+
 def _refuse_unread(market: ListMarket, row: int, lacking: BoolArray) -> None:
     """Refuse the first of the `lacking` names, with the session of its bar."""
     for at in np.flatnonzero(lacking)[:1]:
         found = market.unread[row, at]
         on = market.last_bar[row, at] if np.isnat(found) else found
-        raise ListBookRefused(
-            f"{market.ordered_listing_ids[at]} has a bar on {on} that cannot be read"
-        )
+        raise ListBookRefused(f"{market.ordered_listing_ids[at]} has a bar on {on} without a price")
 
 
 def walk_with_exits(
@@ -441,9 +463,11 @@ def walk_with_exits(
     *,
     exits_pay: float = 1.0,
     entry_observer: Callable[[int, FloatArray, float], None] | None = None,
+    after: Filled | None = None,
 ) -> tuple[BookPath, tuple[ListExit, ...]]:
-    """Walk a book over `market` on the engine. What it holds of a name that leaves is cash from
-    that entry on, at `exits_pay` of its last close, and free for the next decision.
+    """Walk a book over `market` on the engine, from empty at its first row or on from the entry
+    `after`. What it holds of a name that leaves is cash from that entry on, at `exits_pay` of its
+    last close, and free for the next decision.
 
     The engine carries the name through that one row, where it earns nothing, so a decision taken
     before the exit was known cannot spend it. `entry_observer` hears each entry as it is: the
@@ -452,15 +476,24 @@ def walk_with_exits(
 
     The walk reads no mandate, no volume and no average return, which a list's market side does
     not have."""
-    stops = sorted({*(np.flatnonzero(market.leaves.any(axis=1)) + 1).tolist(), len(market.points)})
+    first, state = 0, initial_portfolio_walk_forward_state(len(market.ordered_listing_ids))
+    if after is not None:
+        held, cash, _ = drift_holdings(
+            weights=after.weights,
+            cash=after.cash,
+            returns=market.realized_simple_returns[after.row],
+        )
+        first = after.row + 1
+        state = PortfolioWalkForwardState(held, cash, after.weights, after.cash)
+    leaving: npt.NDArray[np.intp] = np.flatnonzero(market.leaves.any(axis=1)) + 1
+    stops = sorted({*leaving[leaving > first].tolist(), len(market.points)})
     told = None if entry_observer is None else _without_exits(market, entry_observer)
-    state = initial_portfolio_walk_forward_state(len(market.ordered_listing_ids))
     gross: list[float] = []
     turnovers: list[float] = []
     weights: list[tuple[float, ...]] = []
     exits: list[ListExit] = []
     lost_all = None
-    for start, stop in pairwise((0, *stops)):
+    for start, stop in pairwise((first, *stops)):
         walked = run_portfolio_walk_forward_segment(
             workspace=cast(PortfolioBacktestWorkspace, market),
             decision_provider=decide,

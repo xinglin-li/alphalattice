@@ -62,6 +62,22 @@ def scenario(name: str, path: Path = SCENARIO) -> dict[str, Any]:
     return {k: v for k, v in document.items() if k != "scenarios"} | {"days": days}
 
 
+ONE_MORE_DAY = re.compile(r"next-day-(\d{4}-\d{2}-\d{2})")
+"""A day a finished real use goes on with (`forward_days`): its step holds its date."""
+
+
+def with_day(settings: dict[str, Any], step: str) -> dict[str, Any]:
+    """The scenario with one more day, `step`, in the words of its own `next-day` and on the
+    scenarios' one model; as it is when `step` is one of its days."""
+    if not ONE_MORE_DAY.fullmatch(step) or any(d["day"] == step for d in settings["days"]):
+        return settings
+    script = next((d for d in settings["days"] if d["day"] == "next-day"), None)
+    if script is None:
+        raise ValueError("real_use.next_day_unscripted: the run's scenario has no next-day")
+    kept = {name: value for name, value in script.items() if name != "model"}
+    return settings | {"days": [*settings["days"], kept | {"day": step}]}
+
+
 ALLOCATION = re.compile(r"\d{6}-[\w.-]+-([0-9a-f]{8})")  # a run allocation's folder; its id last
 
 
@@ -201,18 +217,8 @@ def make_folder(
     if journey.exists():
         raise ValueError(f"real_use.journey_exists: {journey}; start a new run")
     folder, plugin = journey / "alphalattice-release", journey / "plugin-candidate"
-    for target, names in ((folder, settings["release_files"]), (plugin, settings["plugin_files"])):
-        for name in names:
-            given = source / name
-            if not given.exists():
-                raise ValueError(f"real_use.release_file_missing: {name} at the leg's source")
-            (target / name).parent.mkdir(parents=True, exist_ok=True)
-            if given.is_dir():
-                shutil.copytree(given, target / name)
-            else:
-                shutil.copy2(given, target / name)
-        for name in settings["local_files"]:
-            (target / name).unlink(missing_ok=True)
+    _copy_release(source, folder, settings, "release_files")
+    _copy_release(source, plugin, settings, "plugin_files")
     for given in (wheel, *(wheel.parent / name for name in settings["runtime_files"])):
         if not given.is_file():
             raise ValueError(f"real_use.wheel_file_missing: {given}; name a built wheel")
@@ -222,6 +228,49 @@ def make_folder(
     if release_assets is not None:
         release_assets(folder, folder / wheel.name)
     return folder
+
+
+def _copy_release(source: Path, target: Path, settings: Mapping[str, Any], files: str) -> None:
+    """Copy the scenario's `files` of a release, without what is one machine's own."""
+    for name in settings[files]:
+        given = source / name
+        if not given.exists():
+            raise ValueError(f"real_use.release_file_missing: {name} at {source}")
+        (target / name).parent.mkdir(parents=True, exist_ok=True)
+        if given.is_dir():
+            shutil.copytree(given, target / name)
+        else:
+            shutil.copy2(given, target / name)
+    for name in settings["local_files"]:
+        (target / name).unlink(missing_ok=True)
+
+
+def follow_wheel(
+    journey: Path,
+    settings: Mapping[str, Any],
+    pin_plugin: Callable[[Path, Path], None],
+    sha256: Callable[[bytes], str],
+) -> None:
+    """Bind the plugin candidate to the one wheel in the person's folder: as it is while it names
+    that wheel, else made again from the release the folder was upgraded to, which takes its
+    place once it is whole."""
+    folder, plugin = journey / "alphalattice-release", journey / "plugin-candidate"
+    wheels = [path for path in folder.iterdir() if path.suffix == ".whl"]
+    if len(wheels) != 1:
+        raise ValueError(f"real_use.wheel_unproved: {folder} holds {len(wheels)} wheels, not one")
+    declared = plugin / ".claude-plugin/plugin.json"
+    named = declared.read_text(encoding="utf-8") if declared.is_file() else ""
+    if sha256(wheels[0].read_bytes()) in named:
+        return
+    made, old = journey / "plugin-made", journey / "plugin-replaced"
+    for left in (made, old):  # an earlier attempt's, stopped part way
+        shutil.rmtree(left, ignore_errors=True)
+    _copy_release(folder, made, settings, "plugin_files")
+    pin_plugin(made, wheels[0])
+    if plugin.exists():
+        plugin.rename(old)
+    made.rename(plugin)
+    shutil.rmtree(old, ignore_errors=True)
 
 
 def person_roots(environ: Mapping[str, str], home: Path, *, nt: bool) -> list[Path]:
@@ -362,7 +411,9 @@ def day_date(
     in Eastern time); a later day's is the market session after the day before it ran, by the
     product's own calendar (`after`), so the next day's Daily names the next session even when
     the first day ends before midnight. A day the scenario puts later comes `sessions_after`
-    sessions after it."""
+    sessions after it; a day a finished run goes on with, the one its step names."""
+    if named := ONE_MORE_DAY.fullmatch(step):
+        return date.fromisoformat(named[1])
     names = [d["day"] for d in days]
     if names.index(step) == 0:
         return first
@@ -412,8 +463,11 @@ def leg_date(
 
 
 def plan_words(plan: Mapping[str, Any], step: str, when: str) -> list[str]:
-    """`turn_words` for a leg's real-use plan: its scenario, dated when the leg has `as_of`."""
-    return turn_words(scenario(plan["scenario"]), step, when, dated=as_of(plan) is not None)
+    """`turn_words` for a leg's real-use plan: its scenario, dated when the leg has `as_of` or
+    the step is named for its date."""
+    settings = with_day(scenario(plan["scenario"]), step)
+    dated = as_of(plan) is not None or ONE_MORE_DAY.fullmatch(step) is not None
+    return turn_words(settings, step, when, dated=dated)
 
 
 def as_of(plan: Mapping[str, Any]) -> date | None:
@@ -615,6 +669,21 @@ def _journey_ledgers(
         if data.is_relative_to(ledger_root) and log.resolve() == log and log.is_file():
             ledgers.setdefault(data, {}).setdefault(workspace, []).append(space)
     return ledgers
+
+
+def product_log(journey: Path, held: Path) -> str:
+    """Copy the stopped journey's one log into `held`, a data root of its own, and name its one
+    workspace: a read of the copy opens nothing of the journey's."""
+    folder = (journey / "alphalattice-release").resolve()
+    ledgers = _journey_ledgers(folder, workspaces(folder), journey.resolve())
+    if len(ledgers) != 1 or len(next(iter(ledgers.values()))) != 1:
+        raise ValueError(f"real_use.log_unproved: {journey} holds no one log of one workspace")
+    data, found = next(iter(ledgers.items()))
+    (held / "machine").mkdir(parents=True)
+    for name in ("log.sqlite", "log.sqlite-wal"):  # the log, and what no checkpoint moved into it
+        if (part := data / "machine" / name).is_file():
+            shutil.copy2(part, held / "machine" / name)
+    return next(iter(found))
 
 
 def journey_records(

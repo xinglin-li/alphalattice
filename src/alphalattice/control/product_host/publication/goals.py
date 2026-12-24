@@ -575,6 +575,12 @@ class GoalStore:
             else ()
         )
 
+    def updates_ruled(self) -> tuple[UUID, ...]:
+        """The Tasks no goal owned whose rule choices this store keeps, by Task id."""
+        records = self.content.root / "attribution"
+        kept = {UUID(path.name) for path in records.iterdir()} if records.is_dir() else set()
+        return tuple(sorted(kept - set(self.goal_ids())))
+
     def newest_first(self, limit: int, before: UUID | None = None) -> tuple[list[UUID], bool]:
         """One page of the goals after `before`, the newest first, and whether more follow; no
         goal's record is opened to choose it.

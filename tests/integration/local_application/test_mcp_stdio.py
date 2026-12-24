@@ -509,6 +509,8 @@ async def _person_grant_roundtrip(wire, live):
     from alphalattice.control.data_platform.delegation import DataIssueDelegation
 
     case, task, panel = await asyncio.to_thread(_prepared_issue, live)
+    # A book holds the company, so the choice is the person's; any other the agent makes itself.
+    live.operations.data_issues.held_listings = lambda: case.listing_ids
     option = next(o for o in case.options if o.option_id == "retain_isolated_raw_move_with_caveat")
     intent = {
         "task_id": str(task.task_id),

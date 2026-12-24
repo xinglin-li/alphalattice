@@ -727,6 +727,21 @@
     "experience.recovery_incomplete": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The Host could not recover all saved reviews when it opened history. This answer includes the experiences that were rendered.", "zh-CN": "Host 打开历史时未能恢复所有已保存的复盘。此回答包含已经生成的经验。"}},
     "experience.history_unavailable": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The Host's research history is unavailable, so its trial experience could not be read.", "zh-CN": "Host 的研究历史不可用，因此无法读取试验经验。"}},
     "experience.recall_model_unreadable": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A retrieval model pack is in the model store but cannot be read, so experiences cannot be recalled. Install the retrieval-store packs again with the pack command this answer gives.", "zh-CN": "检索模型包已在模型库中但无法读取，因此无法召回经验。请用本回答给出的模型包命令重新安装 retrieval-store 模型包。"}},
+    "strategy_judge.another_try": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "This run is of another strategy file, list or span than the try it was entered under, so no day was judged.", "zh-CN": "这次运行的策略文件、名单或起止日期与登记的不一致，因此一天也没有评判。"}},
+    "strategy_judge.another_list": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The prices or the days read are of another list than the try was entered on, so no day was judged.", "zh-CN": "读到的价格或每日数据属于另一份名单，与登记的不一致，因此一天也没有评判。"}},
+    "strategy_run.symbol_of_two_names": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "On one day a name the strategy still held and another on its list went by one symbol, so the file could not tell them apart.", "zh-CN": "有一天，策略仍持有的一只股票与名单上的另一只股票用的是同一个代码，文件无法区分它们。"}},
+    "strategy_days.workspace_not_prepared": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The workspace holds no list of names yet.", "zh-CN": "工作区还没有股票名单。"}},
+    "strategy_days.not_a_closed_session": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A strategy's day is a session that has closed.", "zh-CN": "策略的一天必须是已经收盘的交易日。"}},
+    "strategy_days.no_factor_values": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The workspace holds no factor values on that day.", "zh-CN": "工作区在这一天没有任何因子值。"}},
+    "strategy_days.symbol_not_known": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A name on that day's list had no symbol when the day was read.", "zh-CN": "当天名单里有一只股票在读取时刻还没有代码。"}},
+    "strategy_days.sector_not_kept": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The sector a name had that day was not kept.", "zh-CN": "有一只股票当天所属的行业没有保留下来。"}},
+    "strategy_days.history_not_open": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "This machine's market history is not open here.", "zh-CN": "本机的行情历史没有在这里打开。"}},
+    "strategy_days.year_kept_shut": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The last year judges a strategy once, so an export ends a year before the last session.", "zh-CN": "最近一年只用来给策略打一次分，所以导出必须止于最后一个交易日的一年之前。"}},
+    "strategy_days.span_empty": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "No session lies between the two days.", "zh-CN": "这两天之间没有交易日。"}},
+    "strategy_days.day_invalid": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A day of the span is not a date.", "zh-CN": "起止日期里有一个不是有效日期。"}},
+    "strategy_days.export_failed": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The export stopped; nothing was left under its name.", "zh-CN": "导出中断，没有留下任何以它命名的文件夹。"}},
+    "feature.past_row_unavailable": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A factor value of that day can no longer be given back as it stood.", "zh-CN": "当天的一个因子值已经无法按当时的样子还原。"}},
+    "strategy_days.label.export": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Export strategy days", "zh-CN": "导出策略日"}},
     "experience.label.sql": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Experience SQL", "zh-CN": "经验 SQL"}},
     "experience.sql_invalid": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "One SELECT of 1 to 8,192 characters is read; any other statement, or more than one, is refused.", "zh-CN": "只读取一条 SELECT，长 1 到 8,192 个字符；其他语句或多条语句一律拒绝。"}},
     "experience.sql_names_a_path": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The answer held a path of this machine, which is never given.", "zh-CN": "结果中含有本机的路径，路径从不给出。"}},
@@ -4377,6 +4392,89 @@
       "words": {
         "en": "Saved Risk link {subject} was omitted because its record could not be read. A stored artifact of this study no longer matches the hash its record names, so it is not read; restore the workspace from a backup that holds it (`alphalattice backup list`, then the backup command's restore action with the new directory in --dir, the verified generation hash in --generation, the workspace ID in --workspace-id and the backup root in --root) and read the study there. Running the same declaration again reuses this sealed Task and meets the same missing file.",
         "zh-CN": "已省略保存的风险链接 {subject}，因为无法读取其记录。这个研究的某个保存产物已与其记录所指的哈希不符，因此不会被读取；请从保有它的备份恢复工作区（先 `alphalattice backup list`，再 `alphalattice backup restore`，通过 --dir 指定新目录、--generation 指定已验证的代次哈希、--workspace-id 指定工作区 ID、--root 指定备份根目录 到一个新文件夹），并在那里读取该研究。用同一份声明重新运行会复用这个已封存的任务，并遇到同样缺失的文件。"
+      }
+    },
+    "data.left_out.sold": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [
+        "companies",
+        "reason"
+      ],
+      "words": {
+        "en": "Sold because {reason}: {companies}.",
+        "zh-CN": "因为{reason}，已卖出：{companies}。"
+      }
+    },
+    "data.left_out.kept": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [
+        "companies",
+        "reason"
+      ],
+      "words": {
+        "en": "Still held, without a new judgement, because {reason}: {companies}.",
+        "zh-CN": "因为{reason}，继续持有、没有重新判断：{companies}。"
+      }
+    },
+    "data.left_out.not_chosen": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [
+        "companies",
+        "reason"
+      ],
+      "words": {
+        "en": "Left out of the choice because {reason}: {companies}.",
+        "zh-CN": "因为{reason}，没有参与挑选：{companies}。"
+      }
+    },
+    "data.left_out.prices": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "the recorded prices could not be confirmed",
+        "zh-CN": "记录的价格无法确认"
+      }
+    },
+    "data.left_out.history": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "the price history is incomplete",
+        "zh-CN": "价格历史不完整"
+      }
+    },
+    "data.left_out.sector": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "the sector is not known",
+        "zh-CN": "所属行业未知"
+      }
+    },
+    "data.left_out.asked": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [
+        "subject"
+      ],
+      "words": {
+        "en": "The recorded prices of a company you hold could not be confirmed: {subject}. Choose what to do; previewing an option shows what it changes.",
+        "zh-CN": "你持有的一家公司，记录的价格无法确认：{subject}。请选择怎么处理；预览选项可以看到会改变什么。"
+      }
+    },
+    "data.left_out.agent_first": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Your agent settles this when it next works here. You need not decide, though you may choose on Data issues.",
+        "zh-CN": "代理下次在这里工作时会处理，你不需要决定；也可以在「数据问题」里自己选。"
       }
     },
     "data.decision.kept_as_reported": {

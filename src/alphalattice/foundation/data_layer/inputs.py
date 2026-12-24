@@ -40,6 +40,7 @@ from alphalattice.capabilities.domain_contracts.persistence import (
     replace_with_retry,
 )
 from alphalattice.capabilities.domain_contracts.waits import PROMPT_WAIT_SECONDS, wait_until
+from alphalattice.control.workspace_runtime.content_store import staging_directory
 from alphalattice.control.workspace_runtime.paths import is_link_like, resolve_confined
 from alphalattice.control.workspace_runtime.verified_facts import (
     sealed_file_holds,
@@ -175,7 +176,7 @@ def keep_binding(
     manifest = canonical(listed)
     # Written beside the views (on the door's volume for a door), never under blobs/, whose
     # every file a backup copies.
-    name = f".{blake3_filename(binding_hash)}.{os.getpid()}.manifest"
+    name = f".{uuid7()}.manifest"
     staged = (door or root) / VIEWS.parent / name
     staged.parent.mkdir(parents=True, exist_ok=True)
     staged.write_bytes(manifest)
@@ -632,9 +633,8 @@ def view(
     if copied is None and (folder / binding_name).is_dir():
         return folder
     found = _listed(root, read, binding_hash, place, door=copied)
-    staged = folder / f".{binding_name}.{os.getpid()}{STAGED}"
     if copied is not None:  # every path of the view inside the reader's folder, before any use
-        for path in (folder / binding_name, staged, *(folder / r for r, _d, _b in found)):
+        for path in (folder / binding_name, *(folder / r for r, _d, _b in found)):
             _confine(copied, path)
         # A copied view is the binding only once each verified member is held there.
         if (folder / binding_name).is_dir():
@@ -642,45 +642,45 @@ def view(
                 return folder
             shutil.rmtree(folder / binding_name)
     digests = {relative: digest for relative, digest, _held in found}
-    shutil.rmtree(staged, ignore_errors=True)
-    for relative, _digest, body in found:
-        target = staged / PurePosixPath(relative)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        _use_body(binding_hash, body, partial(_link, target))
-    for shared in (p for p in staged.iterdir() if p.name != binding_name):  # pooled databases
-        for relative, path in folder_files(shared):
-            place = folder / shared.name / relative
-            if place.exists():  # a pooled file another binding placed: the same bytes, or refused
-                if not _holds(place, path, digests[f"{shared.name}/{relative}"]):
-                    raise DataError(
-                        f"a pooled file of the research input {binding_hash} is not its kept bytes",
-                        code="data_layer.input_invalid",
+    folder.mkdir(parents=True, exist_ok=True)
+    with staging_directory(folder) as staged:  # each reader's own: two threads may both make it
+        for relative, _digest, body in found:
+            target = staged / PurePosixPath(relative)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            _use_body(binding_hash, body, partial(_link, target))
+        for shared in (p for p in staged.iterdir() if p.name != binding_name):  # pooled databases
+            for relative, path in folder_files(shared):
+                place = folder / shared.name / relative
+                if place.exists():  # another binding placed it: the same bytes, or refused
+                    if not _holds(place, path, digests[f"{shared.name}/{relative}"]):
+                        raise DataError(
+                            f"a pooled file of the research input {binding_hash} is not its kept"
+                            " bytes",
+                            code="data_layer.input_invalid",
+                        )
+                    continue
+                place.parent.mkdir(parents=True, exist_ok=True)
+                try:
+                    replace_with_retry(
+                        path, place, delays=DURABLE_REPLACE_DELAYS, settled=place.is_file
                     )
-                continue
-            place.parent.mkdir(parents=True, exist_ok=True)
-            try:
-                replace_with_retry(
-                    path, place, delays=DURABLE_REPLACE_DELAYS, settled=place.is_file
-                )
-            except OSError:  # another reader placed the same body first
-                if not place.is_file():
-                    raise
-    (staged / binding_name).mkdir(parents=True, exist_ok=True)
-    # A scanner that opens a fresh link by its name here holds the folder against its rename
-    # (Windows refuses a folder whose member is open), for an instant: the shared retry waits
-    # it out, and ends at once when another reader placed the same folder first.
-    try:
-        replace_with_retry(
-            staged / binding_name,
-            folder / binding_name,
-            delays=DURABLE_REPLACE_DELAYS,
-            settled=(folder / binding_name).is_dir,
-        )
-    except OSError:
-        if not (folder / binding_name).is_dir():
-            raise
-    finally:
-        shutil.rmtree(staged, ignore_errors=True)
+                except OSError:  # another reader placed the same body first
+                    if not place.is_file():
+                        raise
+        (staged / binding_name).mkdir(parents=True, exist_ok=True)
+        # A scanner that opens a fresh link by its name here holds the folder against its rename
+        # (Windows refuses a folder whose member is open), for an instant: the shared retry waits
+        # it out, and ends at once when another reader placed the same folder first.
+        try:
+            replace_with_retry(
+                staged / binding_name,
+                folder / binding_name,
+                delays=DURABLE_REPLACE_DELAYS,
+                settled=(folder / binding_name).is_dir,
+            )
+        except OSError:
+            if not (folder / binding_name).is_dir():
+                raise
     return folder
 
 

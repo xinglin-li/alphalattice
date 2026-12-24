@@ -45,10 +45,24 @@ def positions(day):
 - **`parts`** splits the money into equal parts, and one is due each session. `positions` answers for the part that is due.
 - **`largest_name`** is the most one name may be of the whole book. What is above it goes to the part's other names, and what fits nowhere stays cash.
 - **A share** is a number from 0 to 1, and a day's shares add up to at most 1. The rest is cash.
+- **A name that leaves the list** can be kept or sold, not bought. `return day.held` leaves the part as it is, that name included.
+- **A name with no price that day** cannot be traded: the part keeps what it holds of it, and what was asked of it beyond that goes to the part's other names on the list, up to their limits. What none of them can take stays cash.
 
 `strategy check` runs the file in a process of its own on made-up days, a dozen or one more than its `parts`, asks the same days again in another order, and stops at the first fault with its line, its day and what to change. A strategy has only `day`: it cannot open files, reach the network or keep something between days. Its process has 2 GB of memory, one thread and 10 seconds for a day. This guards against a mistake in your own file or your agent's, not against a file written to do harm, so read a stranger's file before you run it. On macOS the memory is watched, and the answer says so. On Linux the check needs a systemd user session, which is what holds the process to its memory; without one it says so and runs nothing.
 
 The exact bytes that pass are kept under their hash, and an edit makes another strategy. A passed check says that the file runs. It says nothing about returns.
+
+### Research its days with your own tools
+
+`strategy days` writes what `day` holds for a span of past sessions to a folder, as Parquet files that pandas, Polars or DuckDB reads:
+
+```powershell
+alphalattice --workspace "<dir>" strategy days --first-day 2024-01-02 --last-day 2024-12-31
+```
+
+- **`factors`**, **`ranks`** and **`returns`** are the three tables, each a folder of files. `pandas.read_parquet("<folder>/factors")` reads one whole. `about.json` says what each table holds and which version of each input its days were read from. The returns are simple returns with dividends; a factor made from returns, such as `mom_252_21` or `vol_63`, is made from log returns.
+- **A past day is given as it was known at its close.** A day that AlphaLattice lived through with you is read as it stood when its book was made. If it has no book made in time, but its factor values were there by the next open, it is read as it stood at that open. Any other day, an earlier one or one that AlphaLattice was off for, is made from the history as it was fetched later, and `about.json` says so. A value that the store can no longer give back as it was is refused by name, never replaced with today's.
+- **The last year stays shut.** An export ends one year before the last session your workspace holds. That year judges a strategy once, and an idea chosen after seeing it would be judged on what it already knew.
 
 ## Formula extension
 

@@ -18,9 +18,7 @@ from alphalattice.control.product_host.composition.evidence_review_delivery impo
 )
 from alphalattice.control.product_host.composition.local_web_query import _optional, language_of
 from alphalattice.control.product_host.composition.research_delivery import filing_address
-from alphalattice.evidence.alternative_evidence.documents.contracts import (
-    DocumentRejectionCode,
-)
+from alphalattice.evidence.alternative_evidence.documents.contracts import DocumentRejectionCode
 from alphalattice.interface.local_application.person_report import Language
 from alphalattice.interface.local_application.review_page import (
     Filing,

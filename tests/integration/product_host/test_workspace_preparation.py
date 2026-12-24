@@ -624,7 +624,9 @@ def test_a_delegated_data_decision_carries_its_preparation_past_a_storage_stop(
             for name, value in issues["next_requests"].items()
             if name.startswith(f"delegate:{stopped.task_id}:")
         }
-        listed = live.operations.data_issues.offered_choices(registry.record_collection())
+        listed = live.operations.data_issues.offered_choices(registry.record_collection())[
+            "next_requests"
+        ]
         assert {name: listed[name] for name in offers} == offers and offers.keys() <= listed.keys()
         assert all(name.startswith(("preview:", "delegate:")) for name in listed)
         offer = offers[min(offers, key=lambda name: ("retain" not in name, name))]

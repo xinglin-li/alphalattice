@@ -600,6 +600,12 @@ Shows the strategy-preparation declaration schema and the completed Alpha and Ri
 
 This command has no command-specific arguments.
 
+### strategy days
+
+Writes what a strategy's file is given on each day of a span to a folder of Parquet files, for your own research; it ends a year before the last session.
+
+- Required `--first-day`, `--last-day`.
+
 ### strategy deactivate
 
 Stops an installed research strategy running forward; its history stays readable; a person's.
@@ -964,7 +970,7 @@ Shows an input capture Task and the input version it published.
 
 ### issue confirm
 
-Records a data issue's chosen option; from the CLI only under a person's grant.
+Records a data issue's option; for a company the book holds, on a person's yes or grant.
 
 - Required `<case>`, `--evidence-hash`, `--option-hash`, `--option`.
 - Optional `--grant`, `--person-said`.
