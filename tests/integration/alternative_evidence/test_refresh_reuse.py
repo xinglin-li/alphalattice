@@ -10,6 +10,7 @@ from __future__ import annotations
 import builtins
 import shutil
 import sys
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -36,6 +37,7 @@ from alphalattice.evidence.alternative_evidence.runtime.service import (
     AlternativeEvidenceDocumentIntelligenceRuntime,
 )
 from alphalattice.evidence.alternative_evidence.sources import sec_edgar
+from alphalattice.evidence.live_evidence.online_sources import FilingText
 from alphalattice.foundation.data_layer import history
 from alphalattice.kernel.identity import blake3_filename
 from tests._support.identity_fixtures import fixture_digest
@@ -60,23 +62,24 @@ class _Extractions:
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.excerpts = 0
         self.canonicals = 0
-        original = canonicalization.extract_canonical_markdown
+        self.missing: int | None = 0
+        original, filing = sec_edgar.extract_canonical_markdown, canonicalization.extract_filing
 
         def for_excerpts(content: bytes, **kwargs: Any) -> bytes:
             self.excerpts += 1
             return original(content, **kwargs)
 
-        def for_canonicals(content: bytes, **kwargs: Any) -> bytes:
+        def for_canonicals(content: bytes, **kwargs: Any) -> FilingText:
             # A citation's excerpt reads the full filing's one extraction: counted as its own.
             frame, excerpt = sys._getframe(1), False
             while frame is not None and not excerpt:
                 excerpt, frame = frame.f_code.co_name == "citations_from_documents", frame.f_back
             self.excerpts += excerpt
             self.canonicals += not excerpt
-            return original(content, **kwargs)
+            return replace(filing(content, **kwargs), missing_passages=self.missing)
 
         monkeypatch.setattr(sec_edgar, "extract_canonical_markdown", for_excerpts)
-        monkeypatch.setattr(canonicalization, "extract_canonical_markdown", for_canonicals)
+        monkeypatch.setattr(canonicalization, "extract_filing", for_canonicals)
 
     def reset(self) -> None:
         self.excerpts = self.canonicals = 0
@@ -225,9 +228,10 @@ def test_an_unchanged_refresh_reuses_sealed_derivations_and_survives_a_restart(
 def test_a_changed_source_reuses_the_unchanged_derivations_and_selects_afresh(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A changed source reuses the unchanged derivations and selects afresh."""
+    """A changed source reuses the unchanged derivations, an uncounted text staying uncounted."""
 
     extractions = _Extractions(monkeypatch)
+    extractions.missing = None
     transport = _transport()
     runtime = _runtime(tmp_path)
     try:
@@ -243,6 +247,7 @@ def test_a_changed_source_reuses_the_unchanged_derivations_and_selects_afresh(
         first = _prepare(runtime, transport, as_of=NOW)
         transport.add_filing(AAPL, LATER_EIGHT_K, filing_body(LATER_EIGHT_K.accession))
         extractions.reset()
+        extractions.missing = 0
         transport.reset_calls()
         second = _prepare(
             runtime,
@@ -252,6 +257,13 @@ def test_a_changed_source_reuses_the_unchanged_derivations_and_selects_afresh(
             budget=4,
         )
         assert transport.body_calls == [SecScenarioTransport.locator(AAPL, LATER_EIGHT_K)]
+        counts = {
+            value.revision_label == LATER_EIGHT_K.accession: value.model_dump().get(
+                "missing_passages", "absent"
+            )
+            for value in second["document_set"].documents
+        }
+        assert counts == {False: "absent", True: 0}
         assert (extractions.excerpts, extractions.canonicals) == (1, 1)
         assert runtime.sealed_excerpts.reused == 3 and runtime.sealed_canonicals.reused == 3
         assert len(second["document_set"].documents) == 4
@@ -309,11 +321,13 @@ def test_a_damaged_canonical_revision_is_extracted_afresh_from_verified_bytes(
     """A damaged canonical revision is extracted afresh from verified bytes."""
 
     extractions = _Extractions(monkeypatch)
+    extractions.missing = 2  # passages the texts do not hold: a reused text keeps its count
     transport = _transport()
     runtime = _runtime(tmp_path)
     try:
         first = _prepare(runtime, transport, as_of=NOW)
         reference = first["document_set"].documents[0]
+        assert reference.missing_passages == 2
         extractions.reset()
         # The canonical text damaged in the Host's log: the sealed canonical is not reused but
         # extracted afresh from the verified source bytes, and the damaged body refuses by name

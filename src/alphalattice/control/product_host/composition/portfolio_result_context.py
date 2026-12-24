@@ -73,6 +73,7 @@ from alphalattice.investment.alpha_research.scores.model_renewal import (
 )
 from alphalattice.investment.portfolio_strategy_lab.application import decision_updates
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
+    HELD_WEIGHT_EPSILON,
     PortfolioExecutionProgram,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
@@ -132,9 +133,11 @@ def position_rows(
     risk: Callable[[dict[str, object], PortfolioUpdatePositions], dict[str, Any]] | None = None,
     now: datetime | None = None,
     before: dict[str, str] | None = None,
+    carried: set[str] | None = None,
 ) -> dict[str, object]:
     """Project dated position rows and review standing from the verified publication; `before`
-    takes each listing's share before the date, printed as its share now is."""
+    takes each listing's share before the date, printed as its share now is, and `carried` each
+    one the book held then, however small its share prints."""
     raw = body.get("publication")
     if isinstance(raw, dict):
         value = PortfolioUpdatePublication.model_validate(raw)
@@ -169,6 +172,9 @@ def position_rows(
             before.update(zip(labels.values(), shares, strict=True))
             for item in value.left_holdings:  # gone before the date's comparison began
                 before[labels[item.listing_id]] = format_book_weight(item.weight, precision=2)
+        if carried is not None and positions.preceding is not None:
+            weights = zip(labels.values(), positions.preceding, strict=True)
+            carried.update(name for name, weight in weights if weight > HELD_WEIGHT_EPSILON)
         body.update(groups)
         body["summary"] = position_summary(positions, labels, rows)
         if (day := value.provisional_session) is not None:
@@ -566,13 +572,16 @@ def forward_update_read_requests(
     *,
     source_book_task_id: UUID,
     strategy_package_id: str,
+    update_task_id: UUID | None = None,
 ) -> tuple[PortfolioResearchOperationRequest, ...]:
-    """Select the latest retained task of each update kind for this exact source book.
+    """Select the latest retained task of each update kind for this exact source book, or the
+    one update named.
 
     Args:
         operations: The installed operation owners and their shared task registry.
         source_book_task_id: Historical book selected by the page.
         strategy_package_id: Package the selected historical result recorded.
+        update_task_id: The update whose day is read; every kind's latest when None.
 
     Returns:
         Exact task readbacks whose verified checkpoint names this book and package.
@@ -592,7 +601,7 @@ def forward_update_read_requests(
         if owner is None:
             continue
         for task in tasks:
-            if task.task_kind != kind:
+            if task.task_kind != kind or update_task_id not in (None, task.task_id):
                 continue
             plan = owner._plan_of(task, current=False)
             package = (
@@ -628,6 +637,7 @@ def read_portfolio(
     request: PortfolioResearchOperationRequest,
     *,
     caller: OperationCaller = "HUMAN",
+    update_task_id: UUID | None = None,
 ) -> dict[str, Any]:
     """Read one exact book and its retained Forward publications for any local consumer.
 
@@ -635,6 +645,7 @@ def read_portfolio(
         operations: The installed read owners and workspace session.
         request: Exact book, optional saved session and Forward selection.
         caller: The foreground or service caller performing this read.
+        update_task_id: The update whose day the Forward reading stands at; the latest when None.
 
     Returns:
         The verified book projection or its owner's refusal.
@@ -675,9 +686,16 @@ def read_portfolio(
         updates = [
             execute(request)
             for request in forward_update_read_requests(
-                operations, source_book_task_id=task_id, strategy_package_id=package
+                operations,
+                source_book_task_id=task_id,
+                strategy_package_id=package,
+                update_task_id=update_task_id,
             )
         ]
+        if update_task_id is not None and updates:
+            status = returned_status(updates[0]) or ""
+            if status.startswith("REFUSED"):  # an unreadable day is no day without positions
+                return updates[0]
         realized = [
             cast(dict[str, Any], update["realized_performance"])
             for update in updates

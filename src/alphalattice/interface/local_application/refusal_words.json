@@ -652,6 +652,11 @@
   "detail": "The case names a workspace manifest revision that cannot be read. Inspect the workspace (`alphalattice workspace show`) and its kept backups (`alphalattice backup list`); restore a generation that holds the recorded manifest into a new directory before reading this case there.",
   "next_action": "INSPECT_WORKSPACE_AND_RESTORE_RECORDED_MANIFEST"
  },
+ "goal.already_open_revise_it": {
+  "message_id": "goal.already_open_revise_it.detail",
+  "detail": "This Goal ID already has a declaration. Read the existing Goal before revising it, or open a new Goal for different work.",
+  "next_action": "READ_THE_GOAL_BEFORE_REVISING_OR_OPEN_A_NEW_GOAL"
+ },
  "goal.closed_open_a_follow_up": {
   "detail": "This goal is closed; its sealed record is unchanged. Read the goal with its offered request. Where a retry is offered, send it without the global --goal selector to use the session's own goal. For an operation on the closed goal itself, use the schema to open a follow-up with `parent_goal_id`.",
   "next_action": "READ_THE_GOAL_OR_OPEN_A_FOLLOW_UP"
@@ -675,6 +680,89 @@
   "message_id": "goal.reference_operation_not_admitted.detail",
   "detail": "This read cannot be attached for the selected stage. The offered goal schema lists each stage's admitted reads under grammar.stage_reads.",
   "next_action": "READ_CAPABILITIES_SCHEMA"
+ },
+ "tryout.fetch_incomplete": {
+  "message_id": "tryout.fetch_incomplete",
+  "detail": "tryout.fetch_incomplete",
+  "next_action": "CONTINUE_THE_TRIAL_PREPARATION"
+ },
+ "tryout.insufficient_listings": {
+  "message_id": "tryout.insufficient_listings",
+  "detail": "tryout.insufficient_listings",
+  "next_action": "READ_TRIAL_PREPARATION"
+ },
+ "tryout.goal_is_not_revised": {
+  "message_id": "tryout.goal_is_not_revised.detail",
+  "detail": "A five-minute trial keeps the person's sentence as they gave it, so its goal is not revised, and no goal becomes one. Submit or abandon it; the next trial opens from their next sentence.",
+  "next_action": "SUBMIT_OR_ABANDON_THE_TRIAL"
+ },
+ "tryout.not_first_use": {
+  "message_id": "tryout.not_first_use.detail",
+  "detail": "This workspace holds a five-minute trial. Use a research workspace for first use.",
+  "next_action": "SELECT_A_RESEARCH_WORKSPACE_FOR_FIRST_USE"
+ },
+ "tryout.first_use_workspace": {
+  "message_id": "tryout.first_use_workspace.detail",
+  "detail": "Run alphalattice tryout run from the project to select its five-minute trial workspace.",
+  "next_action": "RUN_TRYOUT_WITHOUT_A_WORKSPACE_OPTION"
+ },
+ "tryout.prices_not_ready": {
+  "message_id": "tryout.prices_not_ready.detail",
+  "detail": "The five-minute trial needs its prices before it can rank. Run alphalattice preparation plan in the trial workspace and confirm the offered plan.",
+  "next_action": "WORKSPACE_PREPARE_PLAN",
+  "next_requests": {
+   "prepare": { "operation": "WORKSPACE_PREPARE_PLAN" }
+  }
+ },
+ "tryout.ranking_not_ready": {
+  "message_id": "tryout.ranking_not_ready.detail",
+  "detail": "This Goal has no ranking to review. Run the five-minute trial through ranking.",
+  "next_action": "RUN_TRYOUT_WITHOUT_A_WORKSPACE_OPTION"
+ },
+ "tryout.rule_unreadable": {
+  "message_id": "tryout.rule_unreadable.detail",
+  "detail": "The five-minute trial could not read its shipped illustrative ranking rule. Report the release and this code.",
+  "next_action": "REPORT_RELEASE_SETUP_PROBLEM"
+ },
+ "tryout.write_refused": {
+  "message_id": "tryout.write_refused.detail",
+  "detail": "A five-minute trial can write its report in its own workspace. Use a research workspace to write a book or an activation.",
+  "next_action": "SELECT_A_RESEARCH_WORKSPACE_FOR_BOOK_OR_ACTIVATION"
+ },
+ "tryout.ranking_unreadable": {
+  "message_id": "tryout.ranking_unreadable.detail",
+  "detail": "The five-minute trial could not read its named ranking. Read the trial's ranking result to get its exact reference.",
+  "next_action": "READ_THE_TRIAL_RANKING"
+ },
+ "tryout.review_holdings_unmapped": {
+  "message_id": "tryout.review_holdings_unmapped.detail",
+  "detail": "The five-minute trial could not match all eight selected holdings to issuers. Report the review's coverage limit.",
+  "next_action": "REPORT_THE_TRIAL_REVIEW_LIMIT"
+ },
+ "tryout.review_too_large": {
+  "message_id": "tryout.review_too_large.detail",
+  "detail": "The five-minute trial's review exceeds one Analyst bundle even with one document per issuer.",
+  "next_action": "REPORT_THE_TRIAL_REVIEW_LIMIT"
+ },
+ "tryout.no_book": {
+  "message_id": "tryout.no_book.detail",
+  "detail": "The five-minute trial has no book to review. Follow the trial ranking's Evidence request.",
+  "next_action": "FOLLOW_THE_TRIAL_RANKING"
+ },
+ "tryout.analyst_directory_not_offered": {
+  "message_id": "tryout.analyst_directory_not_offered.detail",
+  "detail": "The five-minute trial gives its single Analyst bundle in the offered directory. Send that request as shown.",
+  "next_action": "PREPARE_THE_OFFERED_ANALYST_BUNDLE"
+ },
+ "tryout.committee_report_required": {
+  "message_id": "tryout.committee_report_required.detail",
+  "detail": "Read this five-minute trial's closed committee report and cite it for the review criteria.",
+  "next_action": "READ_THE_TRIAL_COMMITTEE_REPORT"
+ },
+ "research_workspace.purpose_immutable": {
+  "message_id": "research_workspace.purpose_immutable.detail",
+  "detail": "A workspace keeps the purpose it was created with. Open a separate workspace for the other work.",
+  "next_action": "OPEN_A_SEPARATE_WORKSPACE"
  },
  "goal.first_use_after_preparation": {
   "detail": "This workspace is prepared already, so its first use is over: ask the person in one line for each step that is theirs, and relay their yes. Open a goal of another kind for this work (`alphalattice goal schema` prints one to edit).",

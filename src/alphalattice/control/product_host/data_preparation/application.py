@@ -2380,7 +2380,7 @@ class WorkspacePreparationApplication:
             or evidence[0].content_hash != record["content_hash"]
         ):
             raise ValueError("workspace_preparation.evidence_mismatch")
-        if work_item.stage_id == STAGES[-1]:
+        if work_item.stage_id == STAGES[-1] and record["binding_hash"] is not None:
             root = self.session.workspace
             try:
                 with WorkspaceDatabase(root).hold():

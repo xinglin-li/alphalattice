@@ -55,6 +55,7 @@ from alphalattice.control.product_host.composition.goal_check import (
     offered_attach,
     reference_request,
     resubmit,
+    trial_criteria,
 )
 from alphalattice.control.product_host.composition.plain_refusals import explain
 from alphalattice.control.product_host.composition.research_workspace import (
@@ -90,6 +91,7 @@ from alphalattice.interface.local_application.goals import (
     FIRST_USE_ANALYST_BUNDLES,
     FIRST_USE_ANALYST_MINUTES,
     FIRST_USE_HOURS,
+    GOAL_DELEGATIONS,
     Goal,
     GoalAcceptedAnswerContext,
     GoalAcceptedAnswerReceipt,
@@ -101,7 +103,10 @@ from alphalattice.interface.local_application.goals import (
     GoalStatement,
     GoalSubmission,
     GoalTaskFact,
+    asks_for_a_trial,
     declaration_hash,
+    goal_delegation,
+    is_first_use,
     one_answer_requests,
     opened_goal,
     relayed_decision,
@@ -110,6 +115,7 @@ from alphalattice.interface.local_application.goals import (
 from alphalattice.interface.local_application.native_bridge import joined_members
 from alphalattice.interface.local_application.operations import FIRST_USE_STEPS
 from alphalattice.interface.local_application.portfolio_research import (
+    TRYOUT_STEPS,
     PortfolioResearchOperationRequest,
     validate_request_document,
 )
@@ -167,6 +173,7 @@ REFERENCE_OPERATIONS = {
     "REPORT": ("PORTFOLIO",),
     "COMPARE": ("PORTFOLIO",),
     "EVIDENCE_CRO_EXPORT": ("EVIDENCE_CRO",),
+    "COMMITTEE_READ": ("EVIDENCE_CRO",),
     "RESEARCH_UPDATE_READBACK": ("PORTFOLIO",),
     # A formula factor's trial and its review packet, each read exactly.
     "FEATURE_TRIAL_READBACK": ("DATA_FEATURES",),
@@ -614,12 +621,14 @@ class GoalApplication:
         workspace: Path,
         preparation_completed: Callable[[], bool] = lambda: False,
         roads: Callable[[], RoadLedger] | None = None,
+        tryout: bool = False,
     ) -> None:
         """Bind the store, clock, owners' reader, Task facts; handoffs name `workspace`."""
         self.store, self.clock, self.read = store, clock, read
         self.admitted_at, self.task_facts = admitted_at, task_facts
         self.workspace, self.preparation_completed = workspace, preparation_completed
         self.roads = roads
+        self.tryout = tryout
         self.profile: Callable[[Goal], dict[str, Any]] = lambda _: {
             "status": "REFUSED",
             "failure_code": "activity.storage_unavailable",
@@ -655,7 +664,7 @@ class GoalApplication:
             if head is None:
                 raise ValueError("goal.not_found")
             if head.state != "OPEN" and not (
-                head.state == "COMPLETE" and head.declaration.kind == "FIRST_USE" and daily
+                head.state == "COMPLETE" and is_first_use(head.declaration.kind) and daily
             ):
                 raise ValueError("goal.closed_open_a_follow_up")
             return head
@@ -739,7 +748,7 @@ class GoalApplication:
             return answer
         if (
             subject is None
-            or subject.declaration.kind != "FIRST_USE"
+            or not is_first_use(subject.declaration.kind)
             or subject.state != "OPEN"
             or subject.declaration.target_date is None
         ):
@@ -787,16 +796,24 @@ class GoalApplication:
 
     @staticmethod
     def delegation_ends(goal: Goal) -> datetime:
-        """When a first-use goal's delegation ends: its hours from its opening."""
+        """When a goal's delegation ends: its hours from its opening."""
         return goal.intent_registered_at + timedelta(hours=FIRST_USE_HOURS)
+
+    def delegated_steps(self, goal: Goal) -> frozenset[str]:
+        """The steps the goal's sentence delegates to its agent now; none once it is over or past
+        its hours. A trial's are its downloads, in the trial's own workspace, and only when the
+        sentence asks for the trial."""
+        if goal.state != "OPEN" or self.clock() >= self.delegation_ends(goal):
+            return frozenset()
+        if is_first_use(goal.declaration.kind):
+            return FIRST_USE_STEPS
+        trial = self.tryout and goal.declaration.kind == "TRYOUT"
+        asked = trial and asks_for_a_trial(goal.declaration.objective)
+        return TRYOUT_STEPS if asked else frozenset()
 
     def first_use_open(self, goal: Goal) -> bool:
         """Whether a first-use goal still delegates: open, and within its hours."""
-        return (
-            goal.declaration.kind == "FIRST_USE"
-            and goal.state == "OPEN"
-            and self.clock() < self.delegation_ends(goal)
-        )
+        return is_first_use(goal.declaration.kind) and bool(self.delegated_steps(goal))
 
     def held_file_way(self, task: TaskRecord) -> dict[str, Any]:
         """The way on of an activation another program's open file stopped: the open first use
@@ -823,20 +840,27 @@ class GoalApplication:
         return {"flow": "FIRST_USE", "status": "OPEN", "next_command": command}
 
     def first_use_delegation(self, goal: Goal) -> dict[str, Any]:
-        """The delegation's authority and readable deadline."""
+        """A first use's or a trial's delegation: its authority and readable deadline."""
         end = self.delegation_ends(goal)
         return {
-            "steps": sorted(FIRST_USE_STEPS),
+            "steps": sorted(TRYOUT_STEPS if goal.declaration.kind == "TRYOUT" else FIRST_USE_STEPS),
             "ends_at": end.isoformat(),
             "ends_at_reading": moment_text(end),
-            "active": self.first_use_open(goal),
+            "active": bool(self.delegated_steps(goal)),
         }
+
+    def _trials_delegation(self, goal: Goal, caller: str) -> dict[str, Any]:
+        """What a trial's opening answers its agent while its sentence still delegates the trial's
+        steps to it; nothing to the person, whose steps they are."""
+        if goal.declaration.kind != "TRYOUT" or caller == "HUMAN" or not self.delegated_steps(goal):
+            return {}
+        return {"delegation": self.first_use_delegation(goal)}
 
     def delegation(self, goal: Goal, operation: str, caller: str) -> str | None:
         """The person's delegation one of the goal's requests acts under, if any (OP19).
 
-        An open first-use goal within its hours delegates its steps (`FIRST_USE_STEPS`) to its
-        agent; every other step, and every step after, stays the person's.
+        An open goal within its hours delegates its steps (`delegated_steps`) to its agent;
+        every other step, and every step after, stays the person's.
 
         Args:
             goal: The goal the request works for.
@@ -846,11 +870,11 @@ class GoalApplication:
         Returns:
             The delegation's name, or None when the step is not delegated.
         """
-        if caller == "HUMAN" or operation not in FIRST_USE_STEPS or not self.first_use_open(goal):
+        if caller == "HUMAN" or operation not in self.delegated_steps(goal):
             return None
         if operation == "DATA_ISSUE_CONFIRM" and not self._own_preparation_stopped(goal):
             return None
-        return f"first-use-goal:{goal.goal_id}"
+        return goal_delegation(goal.declaration.kind, goal.goal_id)
 
     def data_decisions(self, goal: Goal | None, caller: str) -> str | None:
         """The delegation under which this caller decides its first use's data issues, if any.
@@ -1102,7 +1126,7 @@ class GoalApplication:
                 return False
             if not all(
                 (
-                    workspace_rule or goal.declaration.kind == "FIRST_USE",
+                    workspace_rule or is_first_use(goal.declaration.kind),
                     rationale
                     == ("workspace-rule-goal:" if workspace_rule else "first-use-goal:")
                     + str(goal.goal_id),
@@ -1156,15 +1180,15 @@ class GoalApplication:
         return False
 
     def network_left_open(self, goal: Goal) -> bool:
-        """Whether a first-use goal that has ended left open the network its delegation opened.
+        """Whether a goal that has ended left open the network its delegation opened.
 
         Args:
-            goal: The workspace's first-use goal.
+            goal: The workspace's first-use or trial goal.
 
         Returns:
             True when its delegation's last network step opened it and the goal is over.
         """
-        if goal.declaration.kind != "FIRST_USE" or self.first_use_open(goal):
+        if goal.declaration.kind not in GOAL_DELEGATIONS or self.delegated_steps(goal):
             return False
         opened = False
         for entry in self.store.attributed(goal.goal_id):
@@ -1260,9 +1284,7 @@ class GoalApplication:
         workspace_daily = (
             request.operation == "COMMITTEE_DAILY_SET"
             and confirmation.question_code == CODED_ONLY["COMMITTEE_DAILY_SET"]
-            and (
-                goal is None or (goal.state == "COMPLETE" and goal.declaration.kind == "FIRST_USE")
-            )
+            and (goal is None or (goal.state == "COMPLETE" and is_first_use(goal.declaration.kind)))
         )
         if not workspace_daily:
             held = self.store.bound(session)
@@ -1531,7 +1553,7 @@ class GoalApplication:
             session,
         ) or head is None:
             return None
-        return head if head.declaration.kind == "FIRST_USE" and head.state == "COMPLETE" else None
+        return head if is_first_use(head.declaration.kind) and head.state == "COMPLETE" else None
 
     @staticmethod
     def _issued_question(
@@ -1792,7 +1814,7 @@ class GoalApplication:
         """The Host's facts; a waiter reads every message, never only the shown tail. Each
         Task's record version, and one for a successor that continued its stop, goes to
         ``versions`` from the same read its row shows."""
-        first_use = goal.declaration.kind == "FIRST_USE"
+        first_use = is_first_use(goal.declaration.kind)
         recorded = self.store.first_use_attributed if first_use else self.store.attributed
         entries = joined_members(recorded(goal.goal_id))
         requests = [e for e in entries if "operation" in e]
@@ -1844,7 +1866,7 @@ class GoalApplication:
             # The person's delegation and each step it took, as the ledger keeps it.
             **(
                 {"delegation": self.first_use_delegation(goal)}
-                if goal.declaration.kind == "FIRST_USE"
+                if goal.declaration.kind in GOAL_DELEGATIONS
                 else {}
             ),
             **({"delegated_steps": delegated} if delegated else {}),
@@ -1892,7 +1914,11 @@ class GoalApplication:
             assert request.goal_declaration is not None
             prior = self._selected(request)
             declaration = GoalDeclaration.model_validate(request.goal_declaration)
-            if "FIRST_USE" in {prior.declaration.kind, declaration.kind}:
+            self._admit_kind(declaration)
+            if "TRYOUT" in (prior.declaration.kind, declaration.kind):
+                # Its sentence is the person's yes to its downloads, for a day from its opening.
+                raise ValueError("tryout.goal_is_not_revised")
+            if is_first_use(prior.declaration.kind) or is_first_use(declaration.kind):
                 # A first use keeps its sentence, kind and opening time.
                 raise ValueError("goal.first_use_is_not_revised")
             if prior.declaration.intent() != declaration.intent():
@@ -2000,6 +2026,12 @@ class GoalApplication:
                     self._verified(ref, caller, scope=scope)
         return self._save(request, caller, goal, statements=(*goal.statements, statement))
 
+    def _admit_kind(self, declaration: GoalDeclaration) -> None:
+        if self.tryout and is_first_use(declaration.kind):
+            raise ValueError("tryout.not_first_use")
+        if not self.tryout and declaration.kind == "TRYOUT":
+            raise ValueError("tryout.first_use_workspace")
+
     def _open(
         self,
         request: PortfolioResearchOperationRequest,
@@ -2008,6 +2040,9 @@ class GoalApplication:
     ) -> dict[str, Any]:
         assert request.goal_declaration is not None
         declaration = GoalDeclaration.model_validate(request.goal_declaration)
+        self._admit_kind(declaration)
+        if declaration.kind == "TRYOUT":
+            declaration = trial_criteria(declaration)
         purpose = getattr(declaration.research, "purpose", None)
         if purpose == "CONTINUATION" and not declaration.parent_goal_id:
             raise ValueError("goal.continuation_requires_parent_goal")
@@ -2022,7 +2057,7 @@ class GoalApplication:
         # opening one declaration both find no index otherwise, and publish two goals.
         with self.store.lock:
             self.store.declare_opened(_opened_id)
-            first = self.first_use() if declaration.kind == "FIRST_USE" else None
+            first = self.first_use() if is_first_use(declaration.kind) else None
             named = request.goal_id is not None  # an existing goal's id is that goal, not another
             ended = None
             if first and not named and self._resumes_ended(first, declaration, session):
@@ -2031,6 +2066,17 @@ class GoalApplication:
             key = declaration_hash(declaration, opener)
             goal_id = request.goal_id or self.store.declared(key) or UUID(uuid7())
             prior = self.store.head(goal_id)
+            if declaration.kind == "TRYOUT":
+                trial = self.store.tryout() if request.goal_id is None else prior
+                if trial is not None and trial.declaration.kind == "TRYOUT":
+                    if trial.state != "OPEN":
+                        raise ValueError("goal.closed_open_a_follow_up")
+                    return {
+                        "status": "REUSED_EXACT",
+                        **self._identity_of(trial),
+                        **self._bind(trial, session),
+                        **self._trials_delegation(trial, caller),
+                    }
             if first is not None and ended is None and not named:
                 prior = first
                 if prior.declaration != declaration:
@@ -2049,7 +2095,7 @@ class GoalApplication:
                 raise ValueError("goal.already_open_revise_it")
             if (dated := undated(self.workspace, declaration, self.clock())) is not None:
                 return dict(dated)
-            if first is None and declaration.kind == "FIRST_USE" and self.preparation_completed():
+            if first is None and is_first_use(declaration.kind) and self.preparation_completed():
                 raise ValueError("goal.first_use_after_preparation")
             if (
                 declaration.parent_goal_id is not None
@@ -2061,15 +2107,17 @@ class GoalApplication:
             self._first_use_opened(request, caller, declaration, goal_id, ended)
         saved = self.store.load(str(answer["goal_hash"]))
         bound = self._bind(saved, session)
+        revise = "" if declaration.kind == "TRYOUT" else "revise and "
         result = {
             **answer,
             **bound,
+            **self._trials_delegation(saved, caller),
             "goal_prompt": goal_prompt(saved, self.workspace, prefix),
             # The goal's commands take it from the session: no id, no hash.
             **(
                 {
                     "claim": "This session is bound to the goal: every request it sends is "
-                    "recorded under it, and goal show, attach, note, revise and submit take it "
+                    f"recorded under it, and goal show, attach, note, {revise}submit take it "
                     "from the session, so name neither the goal nor its hash. `goal_prompt` "
                     "hands the goal to another agent."
                 }
@@ -2110,14 +2158,14 @@ class GoalApplication:
             self.store.resume(goal_id, ended.goal_id)
             reason = "Its delegation ended; a new session resumed it under a new goal."
             self._save(request, caller, ended, state="ABANDONED", reason=reason)
-        if declaration.kind == "FIRST_USE":
+        if is_first_use(declaration.kind):
             record_open_first_use(self.workspace)
 
     def _opening_questions(
         self, answer: dict[str, Any], declaration: Mapping[str, Any] | None
     ) -> dict[str, Any]:
         """Read each opening choice from its standing owner."""
-        if (declaration or {}).get("kind") != "FIRST_USE":
+        if not is_first_use((declaration or {}).get("kind")):
             return answer
         from .committee import committee_daily  # lazy: a first use's open
         from .evidence_review_bundles import (  # lazy: first-use settings only
@@ -2160,7 +2208,7 @@ class GoalApplication:
         goal = self.store.head(goal_id)
         if (
             goal is None
-            or goal.declaration.kind != "FIRST_USE"
+            or not is_first_use(goal.declaration.kind)
             or first_use_review_road(self.store.attributed(goal_id)) != road_id
         ):
             return None
@@ -2250,7 +2298,7 @@ class GoalApplication:
         return answer
 
     def _review_completion_hold(self, goal: Goal, task: str | None = None) -> dict[str, Any] | None:
-        if goal.declaration.kind != "FIRST_USE":
+        if not is_first_use(goal.declaration.kind):
             return None
         road = (
             None
@@ -2305,7 +2353,7 @@ class GoalApplication:
             body = self.readback(goal, caller, scope=scope)
             if goal.state == "OPEN":
                 if hold is None:
-                    if goal.declaration.kind == "FIRST_USE":
+                    if is_first_use(goal.declaration.kind):
                         body["next_requests"]["submit"] = self._submit_request(goal)
                     offer_completion(goal, body, partial(self._resolve, caller=caller, scope=scope))
                 else:
@@ -2368,6 +2416,7 @@ class GoalApplication:
                 tasks=tasks,
                 verify=verify,
                 cited_known=frozenset(known | declared),
+                verified_reads=checked,
             )
             if missing:
                 offered = offered_attach(
@@ -2387,7 +2436,7 @@ class GoalApplication:
                     "claim": "Nothing was sealed. Each item names what the record lacks; the "
                     "Host does not judge whether the summary is true.",
                 }
-            if goal.declaration.kind == "FIRST_USE":
+            if is_first_use(goal.declaration.kind):
                 # Before the seal, which every reader of the record checks: a later session on
                 # either host serves this workspace, never one it names anew.
                 record_first_use(self.workspace)
@@ -2639,6 +2688,13 @@ class GoalApplication:
             }
             if kind and stage.get(kind.split(".")[0]) != ref.stage:
                 raise ValueError("goal.experiment_stage_mismatch")
+        if operation == "COMMITTEE_READ" and (
+            request.committee_role is not None
+            or request.committee_seen is not None
+            or body.get("stage") != "CLOSED"
+            or body.get("tryout_review") is None
+        ):
+            raise ValueError("tryout.committee_report_required")
         return body
 
     @staticmethod
@@ -2811,11 +2867,13 @@ class GoalApplication:
             return {**base, **reflection_offer("goal_id", identity["goal_id"])}
         base["take"] = {"operation": "GOAL_TAKE", **identity}
         # First use keeps the person's sentence and offers submission from its verified read.
-        if goal.declaration.kind == "FIRST_USE":
+        if is_first_use(goal.declaration.kind):
+            return base
+        base["submit"] = GoalApplication._submit_request(goal)
+        if goal.declaration.kind == "TRYOUT":  # Its sentence is the person's yes: never revised.
             return base
         return {
             **base,
-            "submit": GoalApplication._submit_request(goal),
             "revise": {
                 "operation": "GOAL_REVISE",
                 **identity,
@@ -3204,7 +3262,7 @@ class GoalApplication:
             "delivery_gaps": delivery_gaps,
             "verification_counts": scope.counts(),
         }
-        rendered = render_goal(snapshot)
+        rendered = render_goal(snapshot, workspace=self.workspace)
         return {
             **snapshot,
             "html": rendered,

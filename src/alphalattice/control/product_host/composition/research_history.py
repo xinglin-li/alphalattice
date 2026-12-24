@@ -52,6 +52,7 @@ if TYPE_CHECKING:
         AlternativeEvidenceArtifactStore,
     )
     from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
+        PortfolioDecisionCheckpoint,
         PortfolioUpdatePublication,
     )
     from alphalattice.oversight.chief_risk_officer.decision.book_evidence import BookSelector
@@ -191,15 +192,22 @@ class HistoryEntry:
     failure_code: str | None = None
     final_delivery: bool | None = None
     positions_session: str | None = None
+    checkpoint_hash: str | None = None
+    """The checkpoint an update's plan sealed, which names the saved book it extends."""
 
-    def body(self) -> dict[str, Any]:
+    def body(self, *, whole: bool = False) -> dict[str, Any]:
         """Serialize history metadata with an explicit timestamp and non-null book selector.
+
+        Args:
+            whole: Keep an update's checkpoint, which only the Host's own reads take.
 
         Returns:
             JSON-compatible history row; no descendant verification is performed.
         """
         value: dict[str, Any] = json.loads(json.dumps(asdict(self), default=str))
         value["recorded_at"] = self.recorded_at.isoformat()
+        if not whole:
+            del value["checkpoint_hash"]
         if value["book"] is not None:
             # Only a history row with a book needs the review selector projection.
             from .evidence_review_projection import (  # lazy: on use
@@ -340,7 +348,9 @@ class ResearchHistory:
             value = owner._load(
                 "decision-candidates", identities[-1], decision_updates.PortfolioUpdatePublication
             )
-            entry = ResearchHistory._update_entry(task.task_id, plan.package_id, value)
+            entry = ResearchHistory._update_entry(
+                task.task_id, plan.package_id, value, plan.checkpoint_hash
+            )
             positions = value.pending_proposal or value.book
             assert entry.book is not None
             return {
@@ -385,6 +395,15 @@ class ResearchHistory:
         self.session, self.experiments, self.pipeline = session, experiments, pipeline
         self.updates, self.research_updates = updates, research_updates
         self.review_artifacts = review_artifacts
+        self._checkpoints: dict[str, PortfolioDecisionCheckpoint] = {}
+
+    def checkpoint(self, sealed: str) -> PortfolioDecisionCheckpoint:
+        """The checkpoint an update's plan sealed, opened once in the life of this join."""
+        if sealed not in self._checkpoints:
+            updates = self.updates()
+            assert updates is not None  # the update is one of its publications
+            self._checkpoints[sealed] = updates.store.load_decision_checkpoint(sealed)
+        return self._checkpoints[sealed]
 
     def listing(
         self,
@@ -393,7 +412,7 @@ class ResearchHistory:
         input_id: str | None = None,
         input_hash: str | None = None,
         kind: str | None = None,
-        limit: int = 25,
+        limit: int | None = 25,
         cursor: str | None = None,
         entry_id: str | None = None,
         installed_packages: tuple[str, ...] = (),
@@ -405,7 +424,8 @@ class ResearchHistory:
             input_id: Optional research input filter.
             input_hash: Optional exact input revision filter.
             kind: Optional history kind filter.
-            limit: Integer page size from 1 through 50.
+            limit: Integer page size from 1 through 50, or None for every entry at once, each
+                update with its checkpoint, which only the Host's own reads ask.
             cursor: Optional continuation bound to the same filters.
             entry_id: Optional exact entry, exclusive with pagination cursor.
             installed_packages: Explicit known package identities.
@@ -416,7 +436,7 @@ class ResearchHistory:
         Raises:
             ValueError: Limit, strategy, exact entry or filter-bound cursor is invalid.
         """
-        if type(limit) is not int or not 1 <= limit <= 50:
+        if limit is not None and (type(limit) is not int or not 1 <= limit <= 50):
             raise ValueError("research_history.limit_outside_1_50")
         rows: dict[str, HistoryEntry] = {}
         task_batch = self.session.task_control_registry.record_collection()
@@ -540,6 +560,7 @@ class ResearchHistory:
                                     task.task_id,
                                     advance_plan.package_id,
                                     publication,
+                                    advance_plan.checkpoint_hash,
                                     final_delivery=identity == products[-1],
                                 )
                             )
@@ -561,7 +582,9 @@ class ResearchHistory:
                 ):
                     update_plan = updates._plan_of(task, current=False)
                     single_publication = (
-                        updates._publication(update_plan)
+                        updates._publication(
+                            update_plan, self.checkpoint(update_plan.checkpoint_hash)
+                        )
                         if task.lifecycle is TaskLifecycle.SUCCEEDED
                         else None
                     )
@@ -571,6 +594,7 @@ class ResearchHistory:
                                 task.task_id,
                                 update_plan.strategy_package_id,
                                 single_publication,
+                                update_plan.checkpoint_hash,
                             )
                         )
                     else:
@@ -724,7 +748,7 @@ class ResearchHistory:
                 raise ValueError("research_history.cursor_entry_unavailable")
             selected = selected[index + 1 :]
         page = selected[:limit]
-        following = f"{query_hash}/{page[-1].entry_id}" if len(selected) > limit else None
+        following = f"{query_hash}/{page[-1].entry_id}" if len(selected) > len(page) else None
         # One entry selected: its own requests are the answer's; a page offers the next.
         offered: dict[str, dict[str, Any]] = {}
         if entry_id is not None and page:
@@ -747,7 +771,7 @@ class ResearchHistory:
             }
         return {
             "status": "AVAILABLE" if not failures else "PARTIAL_METADATA_READBACK",
-            "entries": [v.body() for v in page],
+            "entries": [v.body(whole=limit is None) for v in page],
             "next_cursor": following,
             "next_requests": offered,
             "blocked_entries": failures,
@@ -760,6 +784,7 @@ class ResearchHistory:
         task_id: UUID,
         package: str,
         value: PortfolioUpdatePublication,
+        checkpoint_hash: str,
         *,
         final_delivery: bool = True,
     ) -> HistoryEntry:
@@ -783,6 +808,7 @@ class ResearchHistory:
             positions_session=(
                 value.pending_proposal or value.book
             ).schedule.entry_session.isoformat(),
+            checkpoint_hash=checkpoint_hash,
         )
 
     @staticmethod

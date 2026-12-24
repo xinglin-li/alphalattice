@@ -1,7 +1,7 @@
 /* Settings and the frame use the same preference owners so their controls cannot become separate implementations. */
 const Settings = (() => {
   const THEME_WORDS = {follow: 'Follow the host', light: 'Light', dark: 'Dark'}, THEME_GLYPHS = {follow: 'auto', light: 'sun', dark: 'moon'};
-  const NAV_METAS = {follow: 'The sidebar at 1180 and wider, the rail below', sidebar: 'Words; its edge drags to set the width', rail: 'Glyphs; the drawer peeks out under the pointer', top: 'The top row switches sidebar and rail'};
+  const NAV_METAS = {follow: 'workbench.navigation.follow.detail', sidebar: 'Words; its edge drags to set the width', rail: 'Glyphs; the drawer peeks out under the pointer', top: 'The top row switches sidebar and rail'};
   function general() {
     const z = Window.zoomLevel();
     const navigation = picker('navPick', NAV_MODES.map(([mode, word]) => ({value: mode, title: t(word)})), {action: 'nav-set', selected: Window.navMode(), label: t('Navigation')});
@@ -180,7 +180,7 @@ const Settings = (() => {
     updateReading = (async () => {
       try {
         const value = await Data.readShared('/api/research-update/automation', true);
-        if (ticket === updateTicket) { update = {...update, value, refused: '', error: null}; Data.observeHome(value); }
+        if (ticket === updateTicket) { update = {...update, value, refused: '', error: null}; }
       } catch (e) { if (ticket === updateTicket) update = {...update, refused: String(e?.message || e), error: e}; }
       finally { updateReading = null; repaint(); }
     })();
@@ -245,7 +245,7 @@ const Settings = (() => {
   }
   function advanced() {
     const {facts, governed} = LiveViews.governanceBody();
-    return html`${formGroup(t('Advanced'), facts, {note: t('Governance and validation: what governs this workspace, apart from everyday research; read, never inferred.')})}${formGroup(t('Governed actions'), governed)}`;
+    return html`${formGroup(t('Advanced'), facts, {note: t('Governance and validation: what governs this workspace, apart from everyday research; read, never inferred.'), id: 'governance'})}${formGroup(t('Governed actions'), governed)}`;
   }
   let upgrade = {value: null, refused: '', read: false, sending: false};
   async function readUpgrade(again = false) {

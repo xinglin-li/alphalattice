@@ -77,7 +77,10 @@ if TYPE_CHECKING:
         WorkspaceApplicationSession,
     )
     from alphalattice.control.task_control.contracts import TaskRecord
-    from alphalattice.control.task_control.registry import DuckDbTaskControlRegistry
+    from alphalattice.control.task_control.registry import (
+        DuckDbTaskControlRegistry,
+        TaskRecordBatch,
+    )
 from alphalattice.control.data_platform.remediation_case import (
     matching_raw_retention_proof,
     raw_retention_decision_proofs,
@@ -737,13 +740,16 @@ class WorkspaceDataIssueApplication:
             }
         }
 
-    def _active_manifest(self) -> UniverseManifest | None:
+    def _active_revision(self) -> str | None:
+        """The manifest revision the workspace's data stands on now, before its body is read."""
         if not self.market.path.is_file():
             return None
         readiness = self.market.readiness.load("us-current-index-research")
-        if readiness is None or readiness.active_manifest_revision is None:
-            return None
-        return self.market.load_universe_manifest_revision(readiness.active_manifest_revision)
+        return None if readiness is None else readiness.active_manifest_revision
+
+    def _active_manifest(self) -> UniverseManifest | None:
+        revision = self._active_revision()
+        return None if revision is None else self.market.load_universe_manifest_revision(revision)
 
     def _continued_dispositions(self, manifest: UniverseManifest) -> list[dict[str, object]]:
         """Standing quarantines carried past a recheck, read back as a chain.
@@ -887,6 +893,133 @@ class WorkspaceDataIssueApplication:
             )
         return {"standing": notes} if notes else None
 
+    def _waiting_tasks(self, batch: TaskRecordBatch) -> list[TaskRecord]:
+        """The Tasks of one reading stopped on data that no later one replaced."""
+        # Supersession and continuation need the complete Task authority. Cases remain readable.
+        recorded_tasks = batch.records if not batch.refused_task_ids else ()
+        superseded = superseded_preparations(self.session.task_control_registry, recorded_tasks)
+        return [
+            task
+            for task in recorded_tasks
+            if task.task_kind in {"workspace_preparation", "workspace_data_update"}
+            and task.lifecycle.value in {"DEFERRED", "BLOCKED", "REVIEW_PENDING"}
+            and (
+                task.task_kind == "workspace_data_update"
+                or str(task.failure_code or "").startswith(("data.", "feature_input."))
+            )
+            and str(task.task_id) not in superseded
+        ]
+
+    def _case_manifests(
+        self, cases: Iterable[FeatureInputAgentCase], active: UniverseManifest | None
+    ) -> dict[str, UniverseManifest | None]:
+        """Each case's own manifest, read once a revision; None where it cannot be read."""
+        manifests: dict[str, UniverseManifest | None] = (
+            {} if active is None else {active.revision_sha256: active}
+        )
+        for case in cases:
+            revision = case.manifest_revision
+            if revision in manifests:
+                continue
+            try:
+                manifests[revision] = self.market.load_universe_manifest_revision(revision)
+            except (OSError, ValueError):
+                # A readable case that names one unavailable immutable manifest is an item
+                # refusal. The selected active manifest and case catalog were read above.
+                manifests[revision] = None
+        return manifests
+
+    def _continued(
+        self,
+        case: FeatureInputAgentCase,
+        manifest: UniverseManifest,
+        resolution: dict[str, object] | None,
+        proofs: Any,
+    ) -> Any:
+        """The earlier decision an undecided case continues under, if its proof matches."""
+        if resolution is not None:
+            return None
+        return matching_raw_retention_proof(
+            panel_state=self.panel,
+            market_data=self.market,
+            candidate_manifest=manifest,
+            case=case,
+            proofs=proofs,
+        )
+
+    def _case_offers(
+        self,
+        case: FeatureInputAgentCase,
+        resolution: dict[str, object] | None,
+        tasks: Iterable[TaskRecord],
+        now: datetime,
+        delegated_by: str | None = None,
+    ) -> dict[str, dict[str, str]]:
+        """The requests one case with no continued decision offers; none once it is decided."""
+        offers: dict[str, dict[str, str]] = {}
+        if not case.options_current_at(now) or self._decided(resolution, now):
+            return offers
+        for option in case.options:
+            if not self._confirmable(option):
+                continue
+            named = f"{case.case_token}:{option.option_id}"
+            offers[f"preview:{named}"] = _choice_request("DATA_ISSUE_PREVIEW", case, option)
+            if delegated_by is not None:
+                # The first use's agent decides each case itself: its confirm is
+                # offered beside the preview, which only shows what it applies.
+                offers[f"confirm:{named}"] = _choice_request("DATA_ISSUE_CONFIRM", case, option)
+                continue
+            for task in tasks:
+                if (
+                    task.task_kind == "workspace_preparation"
+                    and task.lifecycle.value == "BLOCKED"
+                    and task.failure_code == "data.truth_review_required"
+                ):
+                    offers[f"delegate:{task.task_id}:{named}"] = {
+                        **_choice_request("DATA_ISSUE_DELEGATE", case, option),
+                        "task_id": str(task.task_id),
+                    }
+        return offers
+
+    def offered_choices(
+        self, batch: TaskRecordBatch, manifest: UniverseManifest | None = None
+    ) -> dict[str, dict[str, str]]:
+        """The requests of every current case that still asks for a choice.
+
+        What a list of pending decisions takes from `readback`, over every page of cases: no
+        case's evidence, history or standing quarantine is read for it.
+
+        Args:
+            batch: The caller's own reading of the Tasks, whose stopped preparations a
+                delegation names.
+            manifest: The active manifest the caller already read, so that both speak of one
+                revision; None to look it up here.
+
+        Returns:
+            Each preview and delegation request by the name `readback` offers it under.
+        """
+        revision = self._active_revision() if manifest is None else manifest.revision_sha256
+        cases = () if revision is None else self._cases(manifest_revision=revision)
+        if revision is None or not cases:
+            return {}
+        active = manifest or self.market.load_universe_manifest_revision(revision)
+        now = self.clock()
+        tasks = self._waiting_tasks(batch)
+        manifests = self._case_manifests(cases, active)
+        choices = self.panel.feature_input_decisions()
+        proofs = self.retention_proofs(decisions=choices)
+        resolutions = {FeatureInputAgentCase.read_document(d).case_token: r for d, r in choices}
+        offered: dict[str, dict[str, str]] = {}
+        for case in cases:
+            manifest, resolution = (
+                manifests[case.manifest_revision],
+                resolutions.get(case.case_token),
+            )
+            if manifest is None or self._continued(case, manifest, resolution, proofs) is not None:
+                continue
+            offered.update(self._case_offers(case, resolution, tasks, now))
+        return offered
+
     def _continuations(self, tasks):
         """Only stopped Tasks with an admitted owner way on are offered for continuation."""
         continuations = []
@@ -945,41 +1078,18 @@ class WorkspaceDataIssueApplication:
         cases = selected[:limit]
         now = self.clock()
         batch = self.session.task_control_registry.record_collection()
-        # Supersession and continuation need the complete Task authority. Cases remain readable.
-        recorded_tasks = batch.records if not batch.refused_task_ids else ()
-        superseded = superseded_preparations(self.session.task_control_registry, recorded_tasks)
-        tasks = [
-            task
-            for task in recorded_tasks
-            if task.task_kind in {"workspace_preparation", "workspace_data_update"}
-            and task.lifecycle.value in {"DEFERRED", "BLOCKED", "REVIEW_PENDING"}
-            and (
-                task.task_kind == "workspace_data_update"
-                or str(task.failure_code or "").startswith(("data.", "feature_input."))
-            )
-            and str(task.task_id) not in superseded
-        ]
+        tasks = self._waiting_tasks(batch)
         continuations, next_requests = self._continuations(tasks)
         issues = []
         refused_cases: list[dict[str, object]] = []
-        manifests: dict[str, UniverseManifest] = {}
-        unavailable_revisions: set[str] = set()
-        for case in cases:
-            revision = case.manifest_revision
-            if revision in manifests or revision in unavailable_revisions:
-                continue
-            try:
-                manifests[revision] = self.market.load_universe_manifest_revision(revision)
-            except (OSError, ValueError):
-                # A readable case that names one unavailable immutable manifest is an item
-                # refusal. The selected active manifest and case catalog were read above.
-                unavailable_revisions.add(revision)
+        manifests = self._case_manifests(cases, active_manifest)
         standing_by_revision: dict[str, dict[str, ListingQuarantine]] = {}
         choices = self.panel.feature_input_decisions()
         retention_proofs = self.retention_proofs(decisions=choices)
         resolutions = {FeatureInputAgentCase.read_document(d).case_token: r for d, r in choices}
         for case in cases:
-            if case.manifest_revision in unavailable_revisions:
+            manifest = manifests[case.manifest_revision]
+            if manifest is None:
                 code = "feature_input.case_manifest_unavailable"
                 words = refusal_words(f"{code}:{case.case_token}")
                 issues_request: dict[str, str | int] = {"operation": "DATA_ISSUES"}
@@ -1007,17 +1117,7 @@ class WorkspaceDataIssueApplication:
                 )
                 continue
             resolution = resolutions.get(case.case_token)
-            continuation = (
-                matching_raw_retention_proof(
-                    panel_state=self.panel,
-                    market_data=self.market,
-                    candidate_manifest=manifests[case.manifest_revision],
-                    case=case,
-                    proofs=retention_proofs,
-                )
-                if resolution is None
-                else None
-            )
+            continuation = self._continued(case, manifest, resolution, retention_proofs)
             refused = bool(resolution and resolution.get("effect", {}).get("failure_reasons"))
             # A wait that elapsed is a decision that ran its course: the
             # case is a choice again, and the elapsed decision reads back
@@ -1040,34 +1140,8 @@ class WorkspaceDataIssueApplication:
                         "continuation_receipt_hash": continuation.receipt_hash,
                     }
                 )
-            if (
-                continuation is None
-                and case.options_current_at(now)
-                and not self._decided(resolution, now)
-            ):
-                for option in case.options:
-                    if self._confirmable(option):
-                        next_requests[f"preview:{case.case_token}:{option.option_id}"] = (
-                            _choice_request("DATA_ISSUE_PREVIEW", case, option)
-                        )
-                        if delegated_by is not None:
-                            # The first use's agent decides each case itself: its confirm is
-                            # offered beside the preview, which only shows what it applies.
-                            next_requests[f"confirm:{case.case_token}:{option.option_id}"] = (
-                                _choice_request("DATA_ISSUE_CONFIRM", case, option)
-                            )
-                        for task in () if delegated_by is not None else tasks:
-                            if (
-                                task.task_kind == "workspace_preparation"
-                                and task.lifecycle.value == "BLOCKED"
-                                and task.failure_code == "data.truth_review_required"
-                            ):
-                                next_requests[
-                                    f"delegate:{task.task_id}:{case.case_token}:{option.option_id}"
-                                ] = {
-                                    **_choice_request("DATA_ISSUE_DELEGATE", case, option),
-                                    "task_id": str(task.task_id),
-                                }
+            if continuation is None:
+                next_requests.update(self._case_offers(case, resolution, tasks, now, delegated_by))
             effect = resolution.get("effect") if resolution else None
             waiting = (
                 isinstance(effect, dict)
@@ -1086,7 +1160,7 @@ class WorkspaceDataIssueApplication:
                         )
                     }
                 standing_note = self._standing_quarantine_note(
-                    manifests[case.manifest_revision],
+                    manifest,
                     case,
                     now,
                     standing_by_revision[case.manifest_revision],
@@ -1097,7 +1171,7 @@ class WorkspaceDataIssueApplication:
                     "case": case.document(),
                     "subjects": {
                         item.listing_id: item.symbol
-                        for item in manifests[case.manifest_revision].listings
+                        for item in manifest.listings
                         if item.listing_id in case.listing_ids
                     },
                     "standing_quarantine": standing_note,

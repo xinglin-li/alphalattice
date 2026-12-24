@@ -211,7 +211,7 @@ button.question-row { width: 100%; text-align: left; } /* a question is the way 
 .meter.coverage-meter { --meter-max: none; }
 .coverage-words { margin: 0 0 var(--space-3); }
 .coverage-words .num { font-weight: var(--weight-label); }
-.coverage-key { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin: var(--space-3) 0 0; font-size: var(--style-footnote-size); line-height: var(--style-footnote-leading); letter-spacing: var(--style-footnote-tracking); color: var(--muted); }
+.coverage-key { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-4); margin: var(--space-3) 0 0; font-size: var(--style-footnote-size); line-height: var(--style-footnote-leading); letter-spacing: var(--style-footnote-tracking); color: var(--muted); }
 .coverage-key-item { display: inline-flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2); margin: 0 calc(-1 * var(--space-2)); border: 0; border-radius: var(--radius-block); background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; } /* a group of the key reads as words: left, the full width of the figure */
 .coverage-key-item:hover { background: var(--ds-control-hover); }
 .coverage-key-item[aria-pressed="true"] { background: var(--fill-selected); } /* the key filters the Issuers table (the review, 2026-09-24) */
@@ -256,8 +256,8 @@ button.question-row { width: 100%; text-align: left; } /* a question is the way 
 
 /* The lane in transition (2026-09-22): the same book's next reading or report is on its way and what
    is painted is the previous one -- it dims after 300 ms and takes no clicks; it never collapses. */
-.es-page .lane-main, .portfolio-detail-surface { transition: opacity var(--dur-1) var(--curve-move); }
-.es-page .lane-main[aria-busy="true"], .portfolio-detail-surface[aria-busy="true"] { opacity: var(--opacity-faded); pointer-events: none; transition: opacity var(--dur-2) var(--curve-move) var(--dur-3); }
+.es-page .lane-main { transition: opacity var(--dur-1) var(--curve-move); }
+.es-page .lane-main[aria-busy="true"], :is(.holdings-page, .performance-page)[aria-busy="true"] { opacity: var(--opacity-faded); pointer-events: none; transition: opacity var(--dur-2) var(--curve-move) var(--dur-3); }
 
 /* The Review (E2): one banner over the columns when a person must review; the findings and the
    issues as tables grouped by issuer -- a group's row names it and counts it, a row's first cell

@@ -36,6 +36,7 @@ PLAIN_LAYER_EXPECTED = {
 }
 # The cases needing their own session: a checkout, plugin, lane, timing probe or in-process check.
 OWN_SESSION = (
+    "builtin-",
     "fd-provenance",
     "inventory-",
     "load-",
@@ -307,6 +308,35 @@ def inventory_readers(tmp_path: Path, case: str, refused: bool) -> None:
         guard.references([reader])
 
 
+def unnamed_builtins(tmp_path: Path, case: str) -> None:
+    """A built-in that names no module is judged by its type's: a NamedTuple's constructor holds
+    the tuple's own, and a socket's or a database's stays refused, by name."""
+    import _socket
+    import sqlite3
+    from contextlib import closing
+    from typing import NamedTuple
+
+    from devtools.testing.contracts import LayerContract
+
+    guard = LayerContract("unit", tmp_path)
+
+    class Pair(NamedTuple):
+        left: int
+
+    with closing(_socket.socket()) as raw, closing(sqlite3.connect(":memory:")) as opened:
+        reached, module = {
+            "builtin-named-tuple": (Pair, None),
+            "builtin-socket-method": (raw.recv, "_socket"),
+            "builtin-socket-constructor": (_socket.socket.__new__, "_socket"),
+            "builtin-database-method": (opened.execute, "sqlite3"),
+        }[case]
+        if module is None:
+            guard.references([reached])
+        else:
+            with pytest.raises(AssertionError, match=f"unit dependency {module}"):
+                guard.references([reached])
+
+
 @pytest.mark.proves("testing.layer_contract")
 @pytest.mark.parametrize(
     "case,layer,header,body,refused",
@@ -338,6 +368,9 @@ def test_explicit_layers_refuse_resources_and_keep_their_execution_bound(
         return
     if case.startswith("inventory-"):
         inventory_readers(tmp_path, case, refused)
+        return
+    if case.startswith("builtin-"):
+        unnamed_builtins(tmp_path, case)
         return
     if case == "load-import-clock-threads":
         import_clock_threads(tmp_path, monkeypatch)

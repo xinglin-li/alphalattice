@@ -20,20 +20,23 @@ Borrowed sources identify provenance, not wholesale adoption or a claim of
 standards conformance. Dimensions and timing thresholds in adaptations are
 Workbench choices unless explicitly attributed to a standard.
 
-The Workbench is a desktop research workstation. Its visual system uses neutral
+The Workbench is a desktop research workstation. Its visual system uses warm paper
 grounds, readable typography, semantic colour and one material for floating
 surfaces. Owners supply research facts and state; the interface does not infer them.
 
 ## MA. Material and ground
 
-**MA1. Neutral grounds and appearances.**
+**MA1. Warm grounds and appearances.**
 
-*Source:* borrowed: Apple HIG and Linear\
-*Adapted:* Host-following appearances use role.ground; group heads rise above the ground, recessed wells below it.
+*Source:* ours\
+*Adapted:* Host-following appearances use role.ground; the window and the page's panel each carry one slow wash (`ground-window`, `ground-sheet`); group heads rise above the ground, recessed wells below it.\
+*Why:* The approved Workbench picture of 2026-12-21 lights the page as one sheet of paper on a table.
 
-Each page has one ground, without gradient, glow, texture or artwork.
+Each page has one ground. Its wash is the ground's own colour, a little lighter where the light
+falls; Opaque controls and increased contrast take the plain colour. No other surface of a page
+carries a gradient, and none a glow, texture or artwork.
 
-*Held by:* `role.ground`, `role.ink`.
+*Held by:* `role.ground`, `role.ink`, `edge_contrast_census` (the plain grounds under increased contrast).
 
 **MA2. Canvas by default.**
 
@@ -47,17 +50,20 @@ hairline second and containment last.
 
 **MA3. One box material.**
 
-*Source:* borrowed: Linear\
-*Adapted:* Shared [data-box] material in 04-surfaces.css, --edge-card and --radius-card.
+*Source:* ours\
+*Adapted:* The page's panel alone carries depth. A [data-box] on it draws no face, edge, radius or shadow; inside a raised layer it takes --edge-card, --radius-card and --shadow-rest.\
+*Why:* The approved Workbench picture of 2026-12-21 lays every section on one sheet of paper; a shadow under each read as many floating windows.
 
-Components never define independent box material. Flatten sections laid on the ground.
+Components never define independent box material. A section stands apart by --gap-block and its
+label, both on the sheet's content edge; only a chosen row, a pinned cell and a recessed well draw
+a face there.
 
 *Held by:* `role.depth`, `box_material_census`.
 
 **MA4. Containment depth.**
 
 *Source:* classic: Gestalt common region\
-*Adapted:* Three depths: canvas, box, raised layer; box insets are at least 8 px horizontally and 4 px vertically.
+*Adapted:* Two depths on the window's ground: the page's panel and a raised layer over it; a chosen chip is lifted (--shadow-raised) and a track recessed (--shadow-well) on either. A box that draws an edge keeps insets of at least 8 px horizontally and 4 px vertically.
 
 A box never contains another card: an inset detail is a --surface-well. Its contents never
 spill or clip.
@@ -82,7 +88,7 @@ an undecidable backdrop is named, never certified).
 **MA6. Radii.**
 
 *Source:* classic: design tokens\
-*Adapted:* scale.radius assigns card, dialog, control, inset-box, micro and pill shapes.
+*Adapted:* scale.radius assigns card, dialog, row, control, inset-box, micro and pill shapes.
 
 Roles select the shared radius; pages never adjust it.
 
@@ -93,17 +99,20 @@ Roles select the shared radius; pages never adjust it.
 **TY1. One text ladder.**
 
 *Source:* borrowed: Apple HIG\
-*Adapted:* scale.type pairs size and leading by role; Chinese increases leading and removes tracking.
+*Adapted:* scale.type pairs size and leading by role, in Inter for Latin and digits and Noto Sans SC, else the system's face, for Chinese; Chinese increases leading and removes tracking.
 
-Every text run uses one shared style. Nothing is uppercase.
+Every text run uses one shared style: a section's label is 16 px and a row's name 15, one step
+smaller in a narrow window. Nothing is uppercase. Two pages' answers alone stand above the ladder:
+Today's two, a share now at 62 px, 46 or 30 as the sheet narrows, the share before at .62 of it,
+and what the book has come to on Performance, at 60 px; each percent sign at half its figure.
 
-*Held by:* `scale.type`, `pages_walk` R5,
+*Held by:* `scale.type`, `component.today`, `component.holdings`, `pages_walk` R5,
 `ink_census`.
 
-**TY2. Three weights.**
+**TY2. Weight by role.**
 
 *Source:* classic: typographic hierarchy\
-*Adapted:* --weight-* assigns 400 body, 500 titles and labels, 600 group labels, report subheads and alert titles; Windows Chinese titles use Bold because YaHei has no Medium.
+*Adapted:* --weight-* assigns 400 body, 500 labels, 600 report subheads and alert titles, 620 the page's name, 555 a section's label, 435 a row's name (410 on a dark sheet, where light ink draws heavier), 420 an identifier or a time and 410 the path; Windows Chinese titles use Bold because YaHei has no Medium.
 
 Apply semantic weights consistently. Bold is not an extra emphasis style.
 
@@ -112,7 +121,7 @@ Apply semantic weights consistently. Bold is not an extra emphasis style.
 **TY3. Readable content.**
 
 *Source:* borrowed: Apple HIG and Linear\
-*Adapted:* Read content has a 13 px floor; 12 px is chrome. --muted-mix is 80% Light, 72% Dark, stronger in increased contrast and remixed per box; notices use min(--width-xs, available column).
+*Adapted:* Read content has a 13 px floor; 12 px is chrome and a row's identifier and time, in --ink-quiet at 4.5:1 or better. --muted-mix is 70%, stronger in increased contrast and remixed per box; notices use min(--width-xs, available column).
 
 Content is never small and grey together; density uses wrapping or disclosure. Actions wrap
 before squeezing explanations, and short labels keep their natural measure.
@@ -162,10 +171,10 @@ within 1 px of their line's middle).
 **CO1. Semantic colour.**
 
 *Source:* classic: semantic encoding\
-*Adapted:* Seven role.tone pairs; neutral selection, accent picker highlights at 12% Light and 18% Dark.
+*Adapted:* Seven role.tone pairs. The accent is the deep ink (--accent), so focus, switches, selection and links carry no hue; a link is the text over a line (--edge-link).
 
-Use colour on semantic marks, switches, focus, links, charts, badge tints and signed
-performance. Never tone grounds, borders, body text, primary buttons or unsigned numbers.
+Use colour on semantic marks, charts, badge tints and signed performance. Never tone grounds,
+borders, body text, controls, links or unsigned numbers.
 
 *Held by:* `role.tone`, `role.fill`, `color_census`.
 
@@ -174,7 +183,7 @@ performance. Never tone grounds, borders, body text, primary buttons or unsigned
 *Source:* borrowed: GitHub Primer Counter\
 *Adapted:* tile() marks and state dots; badges pair a dot with a text-ink word on tone tint; faint-wash dock counts or solid warning counts.
 
-Colour belongs to a row's mark. Only links, references and code colour words.
+Colour belongs to a row's mark. Only code colours words.
 
 *Held by:* `color_census`, `counter-*`.
 
@@ -192,7 +201,7 @@ Apply role colour to marks, never whole rows; replies retain their speaker's ava
 **CO4. Notice tone.**
 
 *Source:* borrowed: WCAG 2.2 Use of Color\
-*Adapted:* Notices use a tone mark with text-ink words and small muted code beneath; warnings float as LY1 glass.
+*Adapted:* Notices use a tone mark with text-ink words and small muted code beneath; a notice lies on its section like any other part, and floats only as a toast.
 
 Marks and words carry meaning together. Notice grounds never communicate tone.
 
@@ -210,7 +219,7 @@ Paint beneath the textarea, retaining it as the editor.
 **CO6. A colour is a meaning.**
 
 *Source:* ours\
-*Adapted:* role.meaning/TONE: failure red, attention amber, decision purple, done green, active blue, stopped grey dot, rest uncoloured.\
+*Adapted:* role.meaning/TONE: failure red, attention amber, decision purple, done green, active the deep ink, stopped grey dot, rest uncoloured.\
 *Why:* A valid stop needing attention differs from failed execution.
 
 Callers name meanings, not colours. Red is failed work, read, render or check; blocked/refused
@@ -225,7 +234,7 @@ severity are attention.
 **CT1. One control ladder.**
 
 *Source:* borrowed: GitHub Primer\
-*Adapted:* Primer heights 24, 28, 32, 40 and 48 px; context selects, padding is derived. Fitts's law motivates usable target sizes.
+*Adapted:* Primer heights 24, 28, 32, 40 and 48 px, and the 34 px search well; context selects. Fitts's law motivates usable target sizes.
 
 No other rule sets control height, and longer words never increase it. The workshop shows each
 component at its step.
@@ -234,8 +243,9 @@ component at its step.
 
 **CT2. Buttons.**
 
-*Source:* borrowed: Apple HIG\
-*Adapted:* Buttons/search fields are pills; primary ink works on both grounds, one per page/region; panel confirmation is plain.
+*Source:* ours\
+*Adapted:* Buttons are 32 px high with an 8 px radius at every width (28 and 7 compact) and answer a finger over 40 px; each is a chip of paper lifted off its ground that goes in under the press; primary ink works on both grounds, one per page/region; a critical action's words take the danger ink; panel confirmation is plain.\
+*Why:* The approved Workbench picture of 2026-12-21 says what can be pressed by its lift.
 
 Icon buttons are bare glyphs with neutral hover. Boxes have no local Refresh, and hover never
 flashes.
@@ -245,7 +255,7 @@ flashes.
 **CT3. Choosing.**
 
 *Source:* classic: Hick–Hyman law\
-*Adapted:* Booleans use 38 × 22 switches, accent when on; few values use trackless neutral-selected segments. Linear's filter begins above eight rows; the 120-row window is a rendering bound, not a choice-law threshold; sheets follow BREAKPOINTS.window.phone.
+*Adapted:* Booleans use 36 × 22 switches, accent when on, whole at 60% when held; few values use segments in a recessed track, the chosen one lifted. Linear's filter begins above eight rows; the 120-row window is a rendering bound, not a choice-law threshold; sheets follow BREAKPOINTS.window.phone.
 
 Other choices use picker(), never select: value trigger, left-aligned layer, one-line rows and
 selected check; empty pickers stay held, explain dependent verbs and open no empty list. Open
@@ -257,7 +267,7 @@ lists retain size during scrolling, and classic scrollbars widen them without cl
 **CT4. One form shape.**
 
 *Source:* borrowed: Apple HIG\
-*Adapted:* Settings groups have a label over one box; rows have title, one supporting line and a right-hand control; free text uses .field.
+*Adapted:* Settings groups have a label over one section; rows have title, one supporting line and a right-hand control; free text uses .field.
 
 A unit field uses field's inline layout. Its unit, input, readout and actions align to the
 input centre, not a stacked label/input centre.
@@ -480,7 +490,11 @@ Record), collected by `test_workbench_readback.py::test_the_workbench_harnesses_
 Launch and exact result or person-decision links retain `follow=goal:<Goal UUID>`, or
 `follow=latest` before a session Goal is known. Latest uses the workspace's latest active
 Goal; legacy `follow=<Task UUID>` remains exact. Only owner-attributed running progress,
-completed results, person decisions and published reviews move the follower. Missing
+completed results, person decisions and published reviews move the follower. The latest
+moves the page only for work that runs while the page is open, each Task once: what waits
+for its place, had finished or asked before is Home's to say, and so is a question of a Goal
+whose work has not moved the page. A scroll or a typed word keeps the page as
+choosing one does, and following pauses when work would have moved it. Missing
 `waits_on` retains the person default. Each state change moves at most once. Unavailable
 decisions retry on the existing cadence without another Task event; exact input family and
 cutoff generation distinguish a state. Typing, unsaved drafts and dialogs hold movement, and
@@ -489,7 +503,8 @@ Back/Forward with one `Follow again` control. Existing activity and object reade
 following, never another polling or execution path.
 
 *Held by:* `test_workbench_goal_follow.py` (Task records through events into the real readers, state
-changes and controlled latency), and `test_launch_and_answer_links_follow_the_session_goal_through_the_real_browser`.
+changes and controlled latency), `test_launch_and_answer_links_follow_the_session_goal_through_the_real_browser` and
+`test_the_launch_link_stays_on_home_until_running_work_moves_it`.
 
 ## FT. Figures and tables
 
@@ -520,7 +535,7 @@ left start.
 *Source:* borrowed: GitHub Primer tables\
 *Adapted:* `component.columns` owns floors and action width.
 
-Tables span their box with words first, figures last and remaining width assigned to
+Tables span their section with words first, figures last and remaining width assigned to
 substance. The row action stays in its fixed rightmost column.
 
 *Held by:* `component.columns`, `table_census`.
@@ -544,7 +559,7 @@ Irreducible tables, code, JSON, stage rails and property-chip boxes scroll horiz
 box on the shared visible track, retaining columns and wrapping substance above its floor
 instead of clipping or squeezing it. Values never gain individual scrollbars, narrow logs
 stack time and author above words, identities use WD3 and editable fields preserve their
-lines.
+lines. A table whose identifier can stand under its name does so on a narrow sheet instead of rolling.
 
 *Held by:* `table_roll_probe`,
 `roll_census` (the boxes that may roll are named there), `scrollers_probe`, `detail_census` (inside
@@ -571,20 +586,22 @@ the page size),
 *Source:* classic: Nielsen's consistency and standards\
 *Adapted:* `meter()` and `component.meter` own geometry.
 
-Meters use accent fill, pill ends and an ink minimum mark, with shortfall stated in words
-rather than segment colour. Share and progress bars are bounded beneath their words,
+Meters fill with the first series' colour over the uncovered part's, with pill ends and an ink
+minimum mark, and state a shortfall in words rather than segment colour. Share and progress bars are bounded beneath their words,
 composition or threshold gauges span the figure and one-part compositions draw no bar.
 
 *Held by:* `component.meter`, `scripts/count_ui_laws.py`.
 
-**FT8. A figure is a box.**
+**FT8. A figure is one section.**
 
 *Source:* classic: Gestalt common region\
 *Adapted:* `figureBox()` groups title, legend and drawing.
 
 Figures place name, information control and legend in their head, wrap between whole legend
-keys and fill the box width. Charts keep one palette per appearance with crosshair and hover
-readings; inline meters remain part of their row or tile.
+keys and fill the section's width. Charts draw at most four series, `series-1` to `series-4`, each
+in one colour for its mark and its legend key and told apart without hue: solid, dashed, square and
+diamond marks. A day's bar stands in the middle of its own slot, and one observation in the middle
+of the plot. Crosshair and hover give the readings; inline meters remain part of their row or tile.
 
 *Held by:* `figures_probe`.
 
@@ -592,14 +609,19 @@ readings; inline meters remain part of their row or tile.
 
 **PG1. The frame.**
 
-*Source:* borrowed: Linear's desktop application frame\
-*Adapted:* `role.frame` owns dock, rail and drawer.
+*Source:* ours\
+*Adapted:* `role.frame` owns the panel, dock, rail and drawer.\
+*Why:* The approved Workbench picture of 2026-12-21 lays the page as one raised panel with the navigation beside it.
 
-One top row and lane sit beside a dock of groups and lists, never object data. The top row
-holds path, adjacent page menu and at most one quiet glyph-and-word verb, content starts with
-views/search/filters/display, and the page never scrolls sideways.
+The page is one panel: its top row, then the lane, which scrolls inside it while the window stays
+still. The dock beside it holds Today, then every group open with every page a reader meets, a row
+each, never object data; it scrolls by itself, remembers a folded group, keeps the current row in
+view, and folds to its icons by the panel button or below the `rail` width. The top row holds path,
+adjacent page menu and at most one quiet glyph-and-word verb; every page is titled there, under a
+quiet path that folds first. The workshop's page adds its own row while it is open. Content starts
+with views/search/filters/display, and the page never scrolls sideways.
 
-*Held by:* `role.frame`, `places_probe`, `overflow_probe`,
+*Held by:* `role.frame`, `places_probe`, `tabs_probe` (the dock's rows), `overflow_probe`,
 `KEYMAP` in `js/app/controls.js` (the dock shortcut), `onKeydown` in `js/app/actions.js`.
 
 **PG2. Every place has an address.**
@@ -637,12 +659,13 @@ control replaces a lede.
 **PG4. Canonical page names.**
 
 *Source:* classic: Nielsen's consistency and standards\
-*Adapted:* `ROUTES[page][1]` owns the label across navigation and chrome.
+*Adapted:* `dockWord(page)` owns a page's name; `ROUTES[page][1]` is its short word, a tab's.
 
-Dock, path, tabs and document title use one spelling. Object pages are headed by object name
-rather than page kind.
+Dock, path, Quick Open and document title use one spelling, whole enough to be understood in a
+list of every page; a tab, read beside its object, takes the short word. Object pages are headed by
+object name rather than page kind.
 
-*Held by:* `n3_census`.
+*Held by:* `n3_census`, `places_probe`.
 
 **PG5. Titles.**
 
@@ -650,8 +673,9 @@ rather than page kind.
 *Adapted:* Collections start with controls; objects with owner titles.
 
 Collections have no H1 or introductory sentence, while objects use their name within
-`--object-title-lines` and owner description rather than kind or product narration. Sections
-use muted labels or counted bands without repeating path, object or another label.
+`--object-title-lines` and owner description rather than kind or product narration; a name the top
+row already shows whole is kept for a reader's software alone. Sections use one label size and counted
+bands without repeating path, object or another label.
 
 *Held by:* `object_title_census`, `n3_census`, `workbench_dom.cjs` (h1 count and
 order).
@@ -705,11 +729,11 @@ notice and properties to context or Properties, with nothing stacked below conte
 
 *Source:* ours\
 *Adapted:* Desktop application panes define narrow width.\
-*Why:* Phone width would test a different use from the desktop split pane.
+*Why:* Phone width would test a different use from the desktop split pane; the approved Workbench picture of 2026-12-21 draws the pane at 560.
 
-Design at the 800-1100 CSS px split width, with full width its extension. Narrow never means
-phone width: walk at 900, and at 1100 for a dense page. QA viewport widths lie in 800-1673 CSS
-px. Container queries use the breakpoint ladder at component width; dense lists drop a
+Design at the 800-1100 CSS px split width, with full width its extension and 560 its narrowest,
+where the navigation keeps its words beside the sheet. Narrow never means phone width: walk at 900,
+and at 1100 for a dense page. QA viewport widths lie in 560-1673 CSS px. Container queries use the breakpoint ladder at component width; dense lists drop a
 property before truncation.
 
 *Held by:* the gate
@@ -732,9 +756,20 @@ standing; its Report owns the sealed deliverable.
 *Why:* Home explains outcomes and decisions without duplicating execution.
 
 Use one dominant viewport anchor and one dominant action per region. Unchosen options are text
-and resting Tasks rows; hover, selection, activity, warning or focus supplies emphasis. Dated
-Portfolio order is summary, performance, holdings. Home names the current Goal, then dated
-outcome, person decisions and compact progress. Research deliveries, positions and reports
+and resting Tasks rows; hover, selection, activity, warning or focus supplies emphasis. The
+portfolio's pages open the running strategy's book on its latest day, and one switcher changes the
+day for all of them. Holdings is one list of that day, whether the book ran it or a replay holds
+it: the largest first, what left the book last, then what the day is exposed to. Performance says
+how the book did: its realized days as figures, drawn from the fifth on, and the past replay
+under its own name, never beside them as one record. The top bar says the day's one most useful
+state; every other date, window and state is a fact in the panel. Home is Today: the latest delivered day, or
+the day named, says whether it passed, what to watch and what moved most, then draws every
+holding by its share; the person's decisions, the day's records, running work and the workspace
+with its current Goal follow. Its figures are the Host's one value for the day and the page
+computes none; a day still under review shows its own book and no verdict, and a later one is
+named beside an earlier. No page waits for the decisions: until they
+come their place says they are being read, then holds what came at the same height, and an
+unread answer counts nothing. Research deliveries, positions and reports
 appear once; intermediate Tasks belong in Tasks and History. Authorization or retained
 Sessions do not establish running work.
 
@@ -772,7 +807,8 @@ Search, Filter and Display persist; no row is marked with nothing open.
 *Adapted:* Shared row and column owners define density and wrapping.
 
 One-line rows keep ellipsized words whole on hover, sentences in the opened object and growth
-limited to the opened row. Named fact columns share a subgrid sized by values, then align
+limited to the opened row. A resting row draws no edge; its radius and lift come with the pointer
+or the focus. Named fact columns share a subgrid sized by values, then align
 under the title when narrower, with absent facts empty.
 
 *Held by:* `--row-dense`,
@@ -784,8 +820,8 @@ under the title when narrower, with absent facts empty.
 *Source:* classic: Nielsen's visibility of system status\
 *Adapted:* `component.rail` marks the inspected row alone.
 
-The link-blue rail uses declared width and row-padding inset, drawn as a device-snapping
-border. Kind remains a word and objection state a dot, never a second rail meaning.
+The rail is the accent ink at its declared width and row-padding inset, drawn as a
+device-snapping border. Kind remains a word and objection state a dot, never a second rail meaning.
 
 *Held by:* `component.rail`.
 
@@ -911,8 +947,9 @@ See LY1.
 *Source:* classic: Nielsen user control and freedom\
 *Adapted:* Decision modals use half opaque dim and 10 px --backdrop-blur; read-only sheets have no scrim and close on outside press; details frost their background, and ST5 dims slow rereads.
 
-Resting content is never dimmed, masked or covered; scroller edges never fade. Hover actions
-take their own slot.
+Resting content is never dimmed, masked or covered, and a page's scroller edges never fade; the
+dock's tree alone fades where its rows go on, as the approved picture draws it. Hover actions take
+their own slot.
 
 *Held by:* `role.depth`, `reading_switches_probe`.
 
@@ -934,8 +971,8 @@ stating what it admits. Keep its exact request folded inside.
 The shared glass tooltip appears after 400 ms, or immediately within 300 ms of another tooltip
 or on focus, closes on leave, blur, Escape, press or scroll, is at most 320 px wide and uses
 layout coordinates. It does not repeat visible words: dock rows reveal their shortcut in
-place, icon tips sit level beside the dock, and the dock opens at 216 px and resizes to 180
-px.
+place and a tip only where the column cuts their word, icon tips sit level beside the dock, and the
+dock opens at 216 px, 190 below 1180, and resizes to 180 px.
 
 *Held by:* `workbench_dom.cjs` (a tip on focus,
 gone on Escape), `dock_tips_probe`.
@@ -1110,7 +1147,7 @@ Every reading switch does exactly what its line says.
 *Source:* borrowed: GitHub keyboard navigation and command palettes\
 *Adapted:* KEYMAP owns command-palette and list navigation; other owners' bindings appear in its help.
 
-Use G plus the dock letter, J/K to move through lists, Space for the hover card, Enter to
+Use G plus a list's letter, J/K to move through lists, Space for the hover card, Enter to
 open, Escape to exit, brackets within the source or adjacent list and ⌘K for Quick Open;
 reaching another object forgets the source list. Remove bindings with their targets and retain
 the 2 px accent focus ring, offset 2 px outside or inside a clipping strip, only on

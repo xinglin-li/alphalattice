@@ -103,6 +103,7 @@ from .evidence_review_application import (
     ReviewOutcome,
     agent_answer_result,
 )
+from .evidence_tryout import TryoutSelector, fit_tryout_bundle
 from .plain_refusals import refused
 from .roads import ROAD_STEP
 
@@ -399,7 +400,7 @@ class EvidenceReviewBundles:
         self,
         *,
         role: AgentRole,
-        selector: BookSelector | None,
+        selector: BookSelector | TryoutSelector | None,
         directory: str,
         task_id: UUID | None = None,
         unit_id: str | None = None,
@@ -408,6 +409,7 @@ class EvidenceReviewBundles:
         route: tuple[str | BundleRoute, ...] | None = None,
         part_route: Callable[[str], tuple[str | BundleRoute, ...]] | None = None,
         issue_view: Callable[[], dict[str, object]] | None = None,
+        trial_publication_hash: str | None = None,
     ) -> dict[str, object] | ReviewOutcome:
         """Prepare one exact role-specific agent bundle and retained submission association.
 
@@ -425,6 +427,35 @@ class EvidenceReviewBundles:
             raise PortfolioEvidenceReviewError("agent_bundle.role_unknown")
         if not Path(directory).is_absolute():
             raise PortfolioEvidenceReviewError("agent_bundle.directory_not_absolute")
+        if isinstance(selector, TryoutSelector) and role == "ANALYST":
+            if task_id is None:
+                raise PortfolioEvidenceReviewError("agent_bundle.analyst_task_required")
+            packet, context, scope = self.app.tryout_packet(
+                selector, task_id=task_id, unit_id=unit_id
+            )
+            procedure = (self.app.playpen_root / TASK_PROCEDURES[role]).read_text(encoding="utf-8")
+            bundle, documents, cap = fit_tryout_bundle(
+                packet,
+                scope,
+                task_procedure=procedure,
+                instructions=route or (),
+            )
+            submission = self.app._analysis_submission(
+                selector,
+                task_id=task_id,
+                unit_id=unit_id,
+                context_hash=str(context["analysis_context_hash"]),
+            )
+            return self.store_bundle(
+                role=role,
+                directory=directory,
+                bundle=bundle,
+                submission=submission,
+                analyst_documents=tuple(sorted(documents)),
+                analyst_document_limit=cap,
+            ) | {"coverage": scope.coverage(cap)}
+        if isinstance(selector, TryoutSelector):
+            raise PortfolioEvidenceReviewError("tryout.no_book")
         if role not in TASK_PROCEDURES or view is not None:
             return self.prepare_specialist_bundle(
                 role=role,
@@ -433,6 +464,7 @@ class EvidenceReviewBundles:
                 view=view,
                 route=route,
                 issue_view=issue_view,
+                trial_publication_hash=trial_publication_hash,
             )
         chosen = self.app._review_selector(selector)
         if isinstance(chosen, ReviewOutcome):
@@ -598,6 +630,7 @@ class EvidenceReviewBundles:
         view: list[str] | None = None,
         route: tuple[str | BundleRoute, ...] | None = None,
         issue_view: Callable[[], dict[str, object]] | None = None,
+        trial_publication_hash: str | None = None,
     ) -> dict[str, object]:
         """Prepare one interpretation from exact retained Task metadata and references.
 
@@ -618,7 +651,10 @@ class EvidenceReviewBundles:
             ]
         projection = registry.safe_projection(task_id)
         references = [str(task_id), task.record_hash, task.input.input_hash]
-        for reference in projection.artifact_refs:
+        artifacts = projection.artifact_refs
+        if trial_publication_hash is not None:
+            artifacts = (trial_publication_hash,)
+        for reference in artifacts:
             references.append(reference)
             _, tag, payload = reference.rpartition(BLAKE3_TAG)
             digest = tag + payload
@@ -639,7 +675,9 @@ class EvidenceReviewBundles:
                             lines=(
                                 f"Task id: {task_id}",
                                 f"Task kind: {task.task_kind}",
-                                f"Goal: {projection.goal_summary}",
+                                "Goal: Review the five-minute trial's ranked holdings."
+                                if trial_publication_hash is not None
+                                else f"Goal: {projection.goal_summary}",
                                 f"Lifecycle: {projection.lifecycle}",
                                 f"Verified stages: {projection.verified_stage_count}",
                                 f"Total stages: {projection.total_stage_count}",
@@ -714,6 +752,8 @@ class EvidenceReviewBundles:
         analyst_parts: tuple[str, ...] = (),
         analyst_issuers: tuple[str, ...] = (),
         analyst_limits: AnalystAnswerLimits | None = None,
+        analyst_documents: tuple[str, ...] | None = None,
+        analyst_document_limit: int | None = None,
     ) -> dict[str, object]:
         """Keep every role's existing write-once bundle association and public read contract."""
         held = self.agent_bundle(directory)
@@ -738,6 +778,8 @@ class EvidenceReviewBundles:
             analyst_parts=analyst_parts,
             analyst_issuers=analyst_issuers,
             analyst_limits=analyst_limits,
+            analyst_documents=analyst_documents,
+            analyst_document_limit=analyst_document_limit,
             record_hash=bundle_slot(key) if held is None else held.record_hash,
         )
         try:

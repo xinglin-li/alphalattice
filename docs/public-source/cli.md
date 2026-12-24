@@ -36,7 +36,14 @@ fields. Help and `operation list` describe installed operations and grant no
 permission. `--lang zh` changes detail wording with English fallback; codes,
 fields and authority stay unchanged.
 
-For all registered commands by help group, see the [Command reference](commands.md).
+The [Command reference](commands.md) lists the commands from the operation table
+by help group. The CLI's top-level help also lists commands that select a
+workspace before contacting its Host.
+
+Ask your agent "Show me a five-minute trial.", or run `alphalattice tryout run` from your
+project yourself, to open or resume the trial in its own numbered workspace. If another
+workspace's Host holds the data root, the command reports `data_layer.host_running` with
+the available next step.
 
 If a Host stops at its memory limit or aborts, the next Host keeps the interrupted
 Task available through `recovery show`. When `recovery run` hands the Task back
@@ -103,12 +110,12 @@ For example, in a shell with the installation on its path:
 alphalattice-mcp --workspace /path/to/workspace
 ```
 
-The AlphaLattice plugin for Claude Code registers this server, launched by name
-as `alphalattice-mcp`. It starts where AlphaLattice is installed as a tool
-(`uv tool install`, as [Upgrading](upgrading.md) shows) or its scripts are
-otherwise on the path Claude Code runs with; a release run through uvx in its
-isolated mode puts nothing on that path, so Claude Code reports the server as failed and its
-agents use the CLI as before. AlphaLattice's specialist subagents always send their
+The AlphaLattice plugin starts this server through uv, with nothing installed first. The
+server is connected at once: it lists its tools, and downloads and installs the release
+behind that answer. A call made meanwhile waits up to 45 seconds. If the release is still
+on its way, the answer says how many MB have arrived and asks for the same call again. A
+download that fails is tried again while the session is open. A later session starts from
+uv's cache and needs no network. AlphaLattice's specialist subagents always send their
 routes through the CLI: a subagent working in the background cannot ask you to approve
 an MCP tool, so its call would be refused. The server's tools are a first use's own requests, each
 named by its command (`workspace show` is `workspace_show`, `road run` is
@@ -137,7 +144,8 @@ it. Once it has completed, a start naming another is refused with the recorded w
 start. `serve --new-research` starts separate research either way. A release folder's
 declaration names the sha256 of its wheel and two runtime files: the server starts with
 the session, before any install, only from verified copies of those files, and its first
-start downloads their locked set. A changed or missing file refuses the start.
+start downloads their locked set behind its first answers, as the plugin's does. With a
+changed or missing file nothing is started, and each call is answered with the reason.
 First use from a release folder checks the release's own launcher. If the check fails,
 the reply names the launcher and the reason. The project's Codex settings make the first
 turn wait for the server. If Codex still lists no `serve_workspace`, it has not started
@@ -454,6 +462,28 @@ it addressed. When the receipt cannot identify that Host, the
 answer marks delivery as uncertain. Read the offered Task or task list before
 resending work. Agent verbs spend their `--max-wait` allowance on each request,
 including the Activity read for `--notify codex-queue`.
+
+Run `alphalattice tryout run` from the project to open or resume its five-minute trial.
+Its list is the 30 largest Nasdaq-100 holdings in the QQQ fund's filing for 2026-09-30. It
+ships with the release and changes only with one. The trial downloads about 13 months of
+prices for them. Once they are in, the command applies the shipped illustrative
+12-minus-1 momentum rule to each stock's own prices and ranks the trial from highest to
+lowest. It prepares no Feature Panel and compares no sectors. A stock with too few prices
+to rank, such as one whose trading began later, is left out: `unranked` names it beside
+the ranking, and so does the review's scope. The trial saves its ranking once, with the
+rule's recipe and, for each stock, the hashes of the prices and corporate actions it read.
+Opening the trial again shows that same ranking, and its review reads it.
+Sent by your agent with your sentence (`--sentence`), the command also opens the trial
+workspace's network, gives the default SEC budget and starts the prices: a sentence that
+asks for the trial delegates those downloads to the agent, in that workspace alone, until the
+trial ends or a day has passed. What it opened then closes. If you turned that network off
+before, it stays off. Any other sentence, such as a
+question about the trial, opens nothing, and the agent asks you.
+An unreadable rule answers `tryout.rule_unreadable`. If the prices are not there,
+`tryout.prices_not_ready` offers the preparation plan.
+The `evidence` request beside the ranking reviews its eight highest-ranked stocks. In a new
+trial it first answers `product_host.evidence_task_adapter_absent` with one `install`
+request that names those eight. Send it as it stands, then send `evidence` again.
 
 The agent verbs `first-use prepare` and `strategy build` follow each Task they start to
 its end; `strategy-book review`, `review continue` and `road run` wait for the review road's

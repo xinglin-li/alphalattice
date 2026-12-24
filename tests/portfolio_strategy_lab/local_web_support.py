@@ -83,6 +83,7 @@ from alphalattice.investment.risk_research.surfaces.decomposition import (
     RiskAttributionProjection,
 )
 from tests._support.process_starts import observe_starts
+from tests._support.workspace_reporting import report_workspace
 from tests.portfolio_strategy_lab.cli_support import cli_environment
 from tests.portfolio_strategy_lab.host_requests import _json
 from tests.portfolio_strategy_lab.node_runner import run_node
@@ -641,6 +642,7 @@ def _harness(tmp_path: Path) -> Iterator[_Harness]:
     from alphalattice.foundation.data_layer import history
 
     workspace_id = named_workspace_id(workspace) or "synthetic"
+    report_workspace(workspace, workspace_id=workspace_id)
     history.open_history(workspace_id, "portfolio", workspace)
     try:
         with WorkspaceApplicationSession.acquire(workspace) as session:

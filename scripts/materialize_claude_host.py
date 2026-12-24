@@ -380,6 +380,11 @@ SKILL_COMMANDS: tuple[RoleCommand, ...] = (
         "that date's Daily.",
     ),
     RoleCommand(
+        'tryout run --sentence "Show me a five-minute trial."',
+        "Opens the project's five-minute trial, or goes on with it, from the person's exact "
+        "sentence; follow each step it offers to the report.",
+    ),
+    RoleCommand(
         'first-use prepare --sentence "<their own words>" --date 2026-10-09',
         "Opens the first use from the person's exact sentence, never translated or reworded, and "
         "prepares numerical inputs "

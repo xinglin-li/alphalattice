@@ -1343,6 +1343,17 @@ PROVISIONAL: Final = "PROVISIONAL_VOLUME_ESTIMATED"
 hours and its proved close, its volume estimated, since the source had not settled it."""
 
 
+@dataclass(frozen=True, slots=True)
+class RawMarket:
+    """What the market held of some listings at one moment: their bars, their actions and the
+    revision both were read at."""
+
+    bars: Mapping[str, pa.Table]
+    actions: Mapping[str, tuple[CorporateActionEvent, ...]]
+    revision: str
+    """The journal's count of their corrections and the newest one's time, as one identity."""
+
+
 class MarketDataRepository(WorkspaceRepository):
     """A single-process, single-workspace owner of mutable provider observations.
 
@@ -8994,6 +9005,41 @@ class MarketDataRepository(WorkspaceRepository):
         with self.market_reads(_connection, listings=scope) as (connection, tables):
             read = self._provider_actions(connection, scope, tables)
         return {listing_id: actions for listing_id, (_provider, actions) in read.items()}
+
+    def raw_market(self, listing_ids: Sequence[str], *, first: date, through: date) -> RawMarket:
+        """``raw_bar_tables`` and ``actions_by_listing`` from one snapshot, with its revision, so
+        a refresh between the two can never pair one revision's bars with another's actions.
+
+        Args:
+            listing_ids: Durable listing identities; each answers, empty without rows.
+            first: The first session of the bars.
+            through: The last session of the bars and of what the revision counts.
+
+        Raises:
+            ValueError: A listing has no provider mapping, as ``actions`` refuses it.
+        """
+        scope = list(listing_ids)
+        with self.market_reads(listings=scope) as (connection, tables):
+            bars = self._raw_bar_tables(
+                connection, dict.fromkeys(scope, first), through=through, tables=tables
+            )
+            read = self._provider_actions(connection, scope, tables)
+            held = "listing_id IN (SELECT unnest(?))"
+            corrections = storage.first(
+                connection.execute(
+                    f"SELECT b.told, b.newest, a.told, a.newest FROM (SELECT count(*) AS told,"
+                    f" max(observed_at) AS newest FROM {tables['bar_revisions']}"
+                    f" WHERE {held} AND session_date <= ?) b, (SELECT count(*) AS told,"
+                    f" max(observed_at) AS newest FROM {tables['action_revisions']}"
+                    f" WHERE {held} AND effective_date <= ?) a",
+                    [scope, through, scope, through],
+                )
+            )
+        return RawMarket(
+            bars,
+            {listing: actions for listing, (_provider, actions) in read.items()},
+            _canonical_hash([str(value) for value in corrections]),
+        )
 
     @staticmethod
     def _provider_actions(

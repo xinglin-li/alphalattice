@@ -107,7 +107,7 @@ const Inspect = (() => {
       if (S.observation < a || S.observation > b) cross.setAttribute('opacity', '0');
       else {
         const w = +target.dataset.width, l = +target.dataset.left, rr = +target.dataset.right;
-        const x = l + ((S.observation - a) / Math.max(1, b - a)) * (w - l - rr);
+        const x = chartX(S.observation - a, b - a + 1, l, w - l - rr, target.dataset.chart === 'daily');
         cross.setAttribute('x1', x);
         cross.setAttribute('x2', x);
         cross.setAttribute('opacity', '1');
@@ -122,7 +122,7 @@ const Inspect = (() => {
   const PROOF_NAMES = {knowledge: 'Knowledge boundary', declaration: 'Declaration changes', observation: 'Observation source', coverage: 'Review coverage', annual: 'Return, with its scope', vol: 'Volatility, with its scope', drawdown: 'Drawdown, with its scope', sharpe: 'Sharpe, with its scope', sortino: 'Sortino, with its scope'};
   const proofBody = (key) => LiveViews.proofBody(key, S.observation);
   const PROOF_KEYS = ['knowledge', 'declaration', 'observation', 'coverage', 'annual', 'vol', 'drawdown', 'sharpe', 'sortino'];
-  const proofSections = () => app.page === 'portfolio' && Data.subject() ? PROOF_KEYS.filter((k) => k === 'knowledge' || k === 'observation' || k in (Data.metrics() || {}) || LiveViews.metricAbsence(k)).map((k) => ({key: k, title: t(PROOF_NAMES[k]), body: proofBody(k)})) : [];
+  const proofSections = () => app.page === 'performance' && Data.subject() ? PROOF_KEYS.filter((k) => k === 'knowledge' || k === 'observation' || k in (Data.metrics() || {}) || LiveViews.metricAbsence(k)).map((k) => ({key: k, title: t(PROOF_NAMES[k]), body: proofBody(k)})) : [];
   function openLens(key) {
     if (!PROOF_NAMES[key]) return false;
     closeDialog();
@@ -351,7 +351,7 @@ const Inspect = (() => {
     // a study link names its object in `study`; a book link in `book` (the route carries the open
     // book beside every link, so `book` counts only on a Portfolio route)
     const href = el.getAttribute('href') || '', params = new URLSearchParams(href.replace(/^#/, ''));
-    const id = params.get('study') || (/^(portfolio|compare)$/.test(params.get('page') || '') ? params.get('book') : '') || '';
+    const id = params.get('study') || (/^(portfolio|performance|compare)$/.test(params.get('page') || '') ? params.get('book') : '') || '';
     return ['record', id ? Data.history().find((r) => r.id === id || r.task_id === id || r.raw?.book?.result_hash === id) : null];
   }
   function recordCard(kind, x) {
@@ -421,15 +421,17 @@ const Inspect = (() => {
 
   const study = {has: () => LiveStudy.hasFacts(), sections: () => LiveStudy.factsSections()};
   const glossary = {has: () => true, sections: () => [glossarySection()]};
-  const FACTS = {factor: study, alpha: study, risk: study, portfolio: {has: () => Boolean(Data.raw()?.declaration), sections: () => LiveViews.bookFactsSections()},
-    evidence: {has: () => true, sections: () => [...LiveReview.overviewFacts(), glossarySection()]}, 'evidence-stream': {has: () => true, sections: () => [...LiveReview.sourcesFacts(), glossarySection()]}, 'evidence-reading': {has: () => true, sections: () => [...LiveReview.readingFacts(), glossarySection()]}, report: {has: () => true, sections: () => [...LiveReview.reportFacts(), glossarySection()]}, handoff: {has: () => true, sections: () => [...LiveReview.handoffFacts(), glossarySection()]}, 'team-evidence': glossary, ...Object.fromEntries(['goal', 'goal-conversation', 'goal-results'].map((page) => [page, {has: () => LiveGoals.hasFacts(), sections: () => [...LiveGoals.factsSections(), glossarySection()]}]))};
+  const book = {has: () => Boolean(Data.raw()?.declaration), sections: () => [...LiveHoldings.facts(), ...LiveViews.bookFactsSections()]};
+  const FACTS = {factor: study, alpha: study, risk: study, portfolio: book, performance: book, overview: {has: () => Data.today().value?.status === 'TODAY', sections: () => LiveToday.facts(Data.today().value)},
+    evidence: {has: () => true, sections: () => [...(LiveVerdict.shows() ? LiveVerdict.facts() : LiveReview.overviewFacts()), glossarySection()]}, 'evidence-stream': {has: () => true, sections: () => [...(LiveVerdict.shows() ? LiveVerdict.facts() : LiveReview.sourcesFacts()), glossarySection()]}, 'evidence-reading': {has: () => true, sections: () => [...LiveReview.readingFacts(), glossarySection()]}, report: {has: () => true, sections: () => [...LiveReview.reportFacts(), glossarySection()]}, handoff: {has: () => true, sections: () => [...LiveReview.handoffFacts(), glossarySection()]}, 'team-evidence': glossary, ...Object.fromEntries(['goal', 'goal-conversation', 'goal-results'].map((page) => [page, {has: () => LiveGoals.hasFacts(), sections: () => [...LiveGoals.factsSections(), glossarySection()]}]))};
   const hasFacts = () => Boolean(FACTS[app.page]?.has());
   const studyTask = () => hashParams().get('study') || '';
+  const bookRecord = {has: () => Boolean(Data.subject()?.task_id), body: () => LiveActivity.recordOf(Data.subject().task_id)};
   const RECORD = {
     tasks: {has: () => Boolean(hashParams().get('task')), body: () => LiveActivity.recordOf(hashParams().get('task'))},
     handoff: {has: () => LiveReview.boundTasks().length > 0, body: () => LiveReview.handoffRecord()},
     factor: {has: () => Boolean(studyTask()), body: () => LiveActivity.recordOf(studyTask())}, alpha: {has: () => Boolean(studyTask()), body: () => LiveActivity.recordOf(studyTask())}, risk: {has: () => Boolean(studyTask()), body: () => LiveActivity.recordOf(studyTask())},
-    portfolio: {has: () => Boolean(Data.subject()?.task_id), body: () => LiveActivity.recordOf(Data.subject().task_id)},
+    portfolio: bookRecord, performance: bookRecord,
     team: {has: () => Boolean(LiveTeam.summary?.().session), body: () => LiveTeam.recordOf(LiveTeam.summary().session)}, 'team-evidence': {has: () => Boolean(LiveTeam.summary?.().session), body: () => LiveTeam.recordOf(LiveTeam.summary().session)},
   };
   const hasRecord = () => Boolean(RECORD[app.page]?.has());
@@ -502,7 +504,8 @@ const Inspect = (() => {
     selectAddressMode('facts');
     return Window.openInspector({mode: 'facts', readHeader: () => panelHeader('facts'), title: h.title, kind, tabs: tabRow, body: sections(list), onClose: () => { S.factsId = ''; replaceHash({facts: ''}); }, by: by || (Window.inspectorOpen() ? null : ['facts', ''])});
   }
-  const factsList = () => hasFacts() ? [{title: t('Research context'), body: LiveViews.proofBody('context', S.observation)}, ...FACTS[app.page].sections(), ...proofSections()] : [];
+  // the page's own facts first; the identities they stand on, and each figure's proof, after them
+  const factsList = () => hasFacts() ? [...FACTS[app.page].sections(), {title: t('Research context'), body: LiveViews.proofBody('context', S.observation)}, ...proofSections()] : [];
   function refreshFacts() {
     if (Window.inspectorMode() === 'facts' && !S.factsId && hasFacts()) Window.setInspectorBody(sections(factsList()));
   }
@@ -510,7 +513,7 @@ const Inspect = (() => {
   function shortcutsBody(search = false) {
     const rows = Controls.keymap(), groups = [...new Set(rows.map((r) => r.group))];
     // a place's chord is named by the dock's word for it (PG4: one word per page)
-    const words = (r) => r.words ? t(r.words) : t('Go to {place}', {place: t(SIDEBAR.find((x) => x.page === r.page)?.word || pageWord(r.page))});
+    const words = (r) => r.words ? t(r.words) : t('Go to {place}', {place: t(dockWord(r.page))});
     const row = (r) => html`<div class="key-row" data-words="${words(r).toLowerCase()}" data-keys="${r.keys.toLowerCase()}"><span>${words(r)}</span>${keycap(r.keys)}</div>`;
     const sections = groups.map((g) => html`<section class="key-group" data-group><h3>${t(g)}</h3>${rows.filter((r) => r.group === g).map(row)}</section>`);
     return html`${search ? html`<div class="key-search"><label class="sr-only" for="keySearch">${t('Search shortcuts')}</label><div class="input-with-icon">${icon('search')}<input id="keySearch" class="ui-field" type="search" data-key-filter placeholder="${t('Search shortcuts')}" autocomplete="off"></div></div>` : ''}${sections}`;

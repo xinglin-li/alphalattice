@@ -184,6 +184,17 @@ person deactivates in one click. A deactivation, a model's
 or Feature's activation, a storage decision, an automation, a revocation and anything paid stay a
 person's."""
 
+TRYOUT_STEPS: Final[frozenset[str]] = frozenset(
+    {
+        "NETWORK_ACCESS_SET",
+        "WORKSPACE_PREPARE_CONFIRM",
+        "EVIDENCE_CONSENT_SET",
+        "EVIDENCE_INSTALL",
+    }
+)
+"""The person's steps a five-minute trial's goal delegates to the agent that runs it: what it
+downloads. A trial decides no data issue and activates nothing."""
+
 PERSON_DECISIONS: Final[frozenset[str]] = PERSON_ONLY | FIRST_USE_STEPS
 """The person's decisions an agent sends with the person's yes, asked in one line
 (`person_confirmation`): each person-only operation, and each first-use step outside its goal's
@@ -275,6 +286,7 @@ class PortfolioResearchOperationRequest:
     remedy: Literal["CANCEL", "RECOVER", "REPLAN"] | None = None
     """The remedy the Host offered for that incident, chosen."""
     result_hash: str | None = None
+    tryout_ranking_hash: str | None = None
     left_result_hash: str | None = None
     right_result_hash: str | None = None
     candidate_hash: str | None = None

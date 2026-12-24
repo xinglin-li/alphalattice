@@ -21,7 +21,8 @@ Two rules shape the module:
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Mapping
+from collections import defaultdict
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import asdict, dataclass
 from datetime import date, datetime
 from typing import Any, Literal, cast
@@ -41,6 +42,7 @@ from alphalattice.evidence.alternative_evidence.contracts import (
     seal_contract,
 )
 from alphalattice.evidence.alternative_evidence.publication.analysis import (
+    AlternativeEvidenceAnalysisLineage,
     AlternativeEvidenceAnalysisPublicationView,
 )
 from alphalattice.evidence.alternative_evidence.runtime.coverage import (
@@ -133,6 +135,31 @@ def _review_states(
         state = completion.state_of(entity)
         states[entity] = "UNSTATED" if state is None else str(state)
     return states
+
+
+type _Counts = defaultdict[str, list[int | None]]
+"""Each issuer's filings that were read, by the passages each one's text misses; None where no
+one counted them."""
+
+
+def _count_passages(
+    counts: _Counts,
+    lineage: AlternativeEvidenceAnalysisLineage,
+    filings: Collection[tuple[str, str]] | None = None,
+) -> None:
+    """Add the filings named as (issuer, accession), or every one the analysis read."""
+    for document in lineage.document_set.documents:
+        if filings is None or (document.entity_id, document.revision_label) in filings:
+            counts[document.entity_id].append(document.missing_passages)
+
+
+def _passages(counts: list[int | None]) -> dict[str, int]:
+    """What a dossier says of one issuer's filings: the passages known to be missing, and how many
+    filings have no count. Nothing for an issuer with no filing read."""
+    if not counts:
+        return {}
+    known = [count for count in counts if count is not None]
+    return {"missing_passages": sum(known), "filings_uncounted": len(counts) - len(known)}
 
 
 def _executed(states: dict[str, str]) -> set[str]:
@@ -977,6 +1004,8 @@ def compile_portfolio_review_dossier(
     states = _review_states(lineage.brief.completion, scope.ordered_entity_ids)
     executed = _executed(states)
     versioned = all(value != "UNSTATED" for value in states.values())
+    passages: _Counts = defaultdict(list)
+    _count_passages(passages, lineage)
     issuers = tuple(
         PortfolioReviewDossierIssuer(
             entity_id=issuer.entity_id,
@@ -988,6 +1017,7 @@ def compile_portfolio_review_dossier(
             exposure_band=issuer.exposure_band,
             selection_reason=issuer.selection_reason,
             review_state=states[issuer.entity_id],
+            **_passages(passages[issuer.entity_id]),
         )
         for issuer in scope.selected_issuers
     )
@@ -1292,6 +1322,7 @@ def compile_portfolio_coverage_dossier(
     limitations: list[str] = []
     requires_human_review = False
     states: dict[str, str] = {}
+    passages: _Counts = defaultdict(list)
     questions: list[PortfolioReviewUnresolvedQuestion] = []
     for unit_id, obligation, evidence in children:
         publication = evidence.publication
@@ -1308,6 +1339,7 @@ def compile_portfolio_coverage_dossier(
         package = lineage.cro_package
         reviewed.extend(obligation.ordered_entity_ids)
         states.update(_review_states(lineage.brief.completion, obligation.ordered_entity_ids))
+        _count_passages(passages, lineage)
         questions.extend(
             PortfolioReviewUnresolvedQuestion(unit_id=unit_id, text=value[:600])
             for value in lineage.brief.unresolved_questions
@@ -1375,6 +1407,7 @@ def compile_portfolio_coverage_dossier(
         package = lineage.cro_package
         reviewed.extend(reading.entities)
         states.update(_review_states(lineage.brief.completion, reading.entities))
+        _count_passages(passages, lineage, reading.filings)
         cited = finding_filings(lineage)
         kept: set[str] = set()
         for finding in lineage.brief.findings:
@@ -1514,6 +1547,7 @@ def compile_portfolio_coverage_dossier(
                 if issuer.entity_id in nothing_filed
                 else states.get(issuer.entity_id, "UNSTATED")
             ),
+            **_passages(passages[issuer.entity_id]),
         )
         for issuer in scope.selected_issuers
         if issuer.entity_id in reviewed or issuer.entity_id in nothing_filed

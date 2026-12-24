@@ -92,6 +92,7 @@ FIELD_OWNER: dict[str, RequestFamily] = {
     "incident_key": "task",
     "remedy": "task",
     "result_hash": "review",
+    "tryout_ranking_hash": "review",
     "left_result_hash": "portfolio",
     "right_result_hash": "portfolio",
     "candidate_hash": "portfolio",

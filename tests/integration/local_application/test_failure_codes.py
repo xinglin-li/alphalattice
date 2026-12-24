@@ -249,12 +249,18 @@ def test_a_contract_failure_answers_one_located_shape(
     if seam == "live":
         app = build_local_web_application(
             operations=SimpleNamespace(
-                workspace_session=SimpleNamespace(workspace=tmp_path, mutation_gate=None)
+                workspace_manifest=SimpleNamespace(purpose="RESEARCH"),
+                workspace_session=SimpleNamespace(workspace=tmp_path, mutation_gate=None),
             )
         )
     elif seam == "upgrade":
         app = LocalPortfolioWebSession._upgrade_web(
-            SimpleNamespace(workspace=tmp_path, host_instance=None), None
+            SimpleNamespace(
+                workspace=tmp_path,
+                host_instance=None,
+                workspace_manifest=SimpleNamespace(purpose="RESEARCH"),
+            ),
+            None,
         )
     else:
         app = LocalWebApplication()

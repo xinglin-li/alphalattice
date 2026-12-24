@@ -41,10 +41,47 @@ const Kit = (() => {
       specimen('property chip', propertyChip(t('Session'), '2024-02-01', {note: t('Recorded by the owner; not editable here.')})),
       specimen('field', field(t('Name'), 'kitField', 'Synthetic single book'), {stackCaption: true}),
       specimen('field inline', html`<div class="flow">${field(t('Bytes'), 'kitInlineField', '21474836480', 'text', '', '', {inline: true})}${btn(t('Set'), NOOP, '', 'button compact')}${btn(t('Auto'), NOOP, '', 'button compact')}</div>`, {stackCaption: true}),
-      specimen('search', html`<input type="search" class="search-input" placeholder="${t('Find an issuer…')}" aria-label="${t('Find an issuer…')}">`),
+      specimen('search', html`<div class="search-field">${icon('search')}<input type="search" class="search-input" placeholder="${t('Find an issuer…')}" aria-label="${t('Find an issuer…')}"></div>`),
       specimen('stepper', stepper('3', NOOP, {label: t('Rows')})),
       specimen('keycap', keycap('Ctrl K')),
     ]);
+  }
+  /* Each control in every state it has, side by side. The states are the stylesheet's own: `stateSheet`
+   * copies its :hover, :focus-visible and :active rules once under `data-kit-state`, so what stands here
+   * is the rule a reader meets and never a drawing of it. */
+  /* The four series a chart may draw: each a colour and a mark of its own (the roles of `series-1` to `series-4`). */
+  const SERIES = [{key: 'a', cls: 'series', label: 'Study A'}, {key: 'b', cls: 'benchmark', label: 'Benchmark'}, {key: 'c', cls: 'series series-b', label: 'Study B'}, {key: 'd', cls: 'series series-c', label: 'Study'}];
+  const SERIES_ROWS = Array.from({length: 24}, (_, i) => ({date: `2026-01-${String(i + 1).padStart(2, '0')}`, a: 100 + i * 0.5 + Math.sin(i / 2), b: 100 + i * 0.2, c: 100 + i * 0.35 - Math.sin(i / 3), d: 100 - i * 0.15 + Math.cos(i / 2)}));
+  const CONTROL_STATES = [['', 'workbench.control_state.rest'], ['hover', 'workbench.control_state.hover'], ['focus', 'workbench.control_state.focus'], ['hover active', 'workbench.control_state.pressed'], ['off', 'Unavailable'], ['on', 'workbench.control_state.chosen']];
+  function controlStates() {
+    const button = (cls) => (state) => btnAttrs(t('Export'), NOOP, '', cls, state === 'off' ? 'disabled' : '');
+    const glyph = (state) => btnAttrs(icon('more'), NOOP, '', 'icon-btn', html`aria-label="${t('More')}"${state === 'off' ? ' disabled' : state === 'on' ? raw(' aria-pressed="true"') : ''}`);
+    const segment = (state) => html`<div class="ui-segments">${segBtn('3M', NOOP, 'a', state === 'on', state === 'off' ? 'disabled' : '')}</div>`;
+    const input = (type) => (state) => html`<input type="${type}" class="${type === 'search' ? 'search-input' : 'ui-field'}" value="${type === 'search' ? '' : 'AAPL'}" placeholder="${t('Find an issuer…')}" aria-label="${t('Name')}"${state === 'off' ? ' disabled' : ''}>`;
+    const well = (state) => html`<div class="search-field">${icon('search')}${input('search')(state)}</div>`;
+    const toggle = (cls) => (state) => html`<input type="checkbox" class="${cls}" aria-label="${t('Current')}"${state === 'off' ? ' disabled' : ''}${state === 'on' ? ' checked' : ''}>`;
+    const place = (state) => html`<a class="side-row" href="${rowUrl('tasks')}"${state === 'on' ? raw(' aria-current="page"') : ''}><span>${t(dockWord('tasks'))}</span></a>`;
+    const option = (state) => menuRow({ic: 'link', word: t('Copy link'), action: NOOP, checked: state === 'on' ? true : null, disabled: state === 'off'});
+    const controls = [['button · primary', button('button primary')], ['button', button('button')], ['button · critical', button('button critical')], ['text button', button('text-btn')], ['icon button', glyph, true], ['segment', segment, true], ['field', input('text')], ['search', well], ['switch', toggle('switch'), true], ['checkbox', toggle(''), true], ['menu row', option, true], ['navigation row', place, true, true]];
+    const rows = controls.map(([name, draw, chosen, always]) => tr([html`<strong>${name}</strong>`, ...CONTROL_STATES.map(([state]) => (state === 'on' && !chosen) || (state === 'off' && always) ? '' : html`<span class="kit-state" data-kit-host="${state}">${draw(state)}</span>`)]));
+    return section('control-states', t('workbench.control_state.title'), [specimen('control states', boxed(table([t('workbench.control_state.control'), ...CONTROL_STATES.map(([, word]) => t(word))], rows)), {wide: true, stackCaption: true})]);
+  }
+  function stateSheet() {
+    if (stateSheet.done || typeof CSSStyleSheet !== 'function' || !document.adoptedStyleSheets) return;
+    stateSheet.done = true;
+    const STATE = /:(hover|focus-visible|focus-within|focus|active)(?![\w-])/g, NAMES = {hover: 'hover', active: 'active'};
+    const copy = (rules) => [...rules].map((rule) => {
+      if (rule.selectorText) return rule.selectorText.search(STATE) < 0 || rule.selectorText.includes('data-input=') ? '' : `${rule.selectorText.replace(STATE, (_, state) => `[data-kit-state~="${NAMES[state] || 'focus'}"]`)} {${rule.style.cssText}}`;
+      const inner = rule.cssRules && !/^@(-webkit-)?keyframes/.test(rule.cssText) ? copy(rule.cssRules) : '';
+      return inner ? `${rule.cssText.slice(0, rule.cssText.indexOf('{'))}{${inner}}` : '';
+    }).join('\n');
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync([...document.styleSheets].map((s) => { try { return copy(s.cssRules); } catch { return ''; } }).join('\n')); // a sheet of another origin is not readable, and none is ours
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  }
+  function showStates(main) {
+    stateSheet();
+    for (const host of main.querySelectorAll('[data-kit-host]')) if (host.dataset.kitHost) host.querySelector('button, a, input')?.setAttribute('data-kit-state', host.dataset.kitHost);
   }
   function stateSection() {
     const states = ['running', 'succeeded', 'failed', 'cancelled', 'waiting', 'recorded', 'blocked'];
@@ -85,6 +122,7 @@ const Kit = (() => {
       specimen('code cell', codeCell('chief_risk_officer.portfolio-evidence-review')),
       specimen('code editor', codeEditor('kitCode', '{\n  "assessment": "example"\n}', {lang: 'json', label: 'JSON'}), {wide: true}),
       specimen('properties', kv([[t('As-of'), '2026-08-13'], [t('Expires'), '2026-08-14'], [t('Analysis'), 'selected · 2026-08-13']])),
+      specimen('chart series', figureBox(t('Study'), chart('indexed', true, {id: 'kit', rows: SERIES_ROWS, lines: SERIES, title: t('Study')}), {legend: html`<span class="chart-legend">${SERIES.map((line) => html`<span><i class="legend-line ${line.cls.replace(/^series ?/, '')}"></i>${t(line.label)}</span>`)}</span>`}), {wide: true}),
       specimen('meter', html`${meter({kind: 'share', segments: [{n: 2, label: t('Checked'), tone: 'good'}, {n: 3, label: t('Not checked'), tone: 'neutral'}], mark: 0.6})}${meter({kind: 'progress', now: 3, max: 5, label: t('Progress')})}`),
     ]);
   }
@@ -124,6 +162,7 @@ const Kit = (() => {
   function measure() {
     const main = document.getElementById('main');
     if (!main || !main.querySelector('.kit-section')) return;
+    showStates(main);
     const px = (v) => Math.round(parseFloat(v) || 0);
     for (const line of main.querySelectorAll('[data-kit-measure]')) {
       const stage = line.closest('.kit-specimen')?.querySelector('.kit-stage');
@@ -139,7 +178,7 @@ const Kit = (() => {
   }
   function page() {
     requestAnimationFrame(() => requestAnimationFrame(measure));
-    return html`${objectHead(t('Component workshop'), html`<p class="lede">${t('Every component the pages compose, beside what it measures, and every parameter with its value.')}</p>`)}${controlSection()}${stateSection()}${rowSection()}${formSection()}${tableSection()}${boxSection()}${evidenceSection()}${typeSection()}${colourSection()}${parameterSection()}`;
+    return html`${objectHead(t('Component workshop'), html`<p class="lede">${t('Every component the pages compose, beside what it measures, and every parameter with its value.')}</p>`)}${controlSection()}${stateSection()}${rowSection()}${formSection()}${tableSection()}${controlStates()}${boxSection()}${evidenceSection()}${typeSection()}${colourSection()}${parameterSection()}`;
   }
   return {page, measure};
 })();

@@ -783,6 +783,7 @@
     "alphalattice.control.product_host.composition.data_operations": "Dispatch only requests that read or prepare workspace data.",
     "alphalattice.control.product_host.composition.decision_advancement": "Read or run decision-advancement Tasks and their saved stages.",
     "alphalattice.control.product_host.composition.entry": "Load the shared workspace binder after the MCP entry has reserved protocol stdout.",
+    "alphalattice.control.product_host.composition.tryout_ranking": "Load the illustrative ranking only for a tryout Goal or when its saved result is reviewed.",
     "alphalattice.control.product_host.composition.strategy_activation_task": "Open the activation Task adapter when admission or recovery needs it.",
     "alphalattice.control.product_host.composition.evidence_authority_setup": "Read, admit or recover a workspace Evidence installation.",
     "alphalattice.control.product_host.composition.evidence_review_application": "Compose a workspace Evidence review when admitted.",
@@ -820,6 +821,8 @@
     "alphalattice.control.product_host.data_preparation.model_training": "Read, prepare or recover model training inputs.",
     "alphalattice.control.product_host.data_preparation.remediation": "Read or act on a workspace data issue.",
     "alphalattice.control.product_host.data_preparation.research_strategy": "Read, prepare or recover the workspace Strategy.",
+    "alphalattice.control.product_host.data_preparation.shared_prices": "Bind shared raw prices when an ordinary workspace first opens preparation.",
+    "alphalattice.control.product_host.data_preparation.tryout": "Load the trial-specific source and runner only when a trial requests preparation.",
     "alphalattice.control.product_host.maintenance.file_trust_scrub": "Start periodic file verification when the Host enables retained file trust.",
     "alphalattice.control.product_host.publication.portfolio_research": "Open the ledger of saved Portfolio studies when the workspace holds one.",
     "alphalattice.control.product_host.research_authoring.input_revisions": "Resolve the exact research input when an Evidence setup selects one.",
@@ -875,6 +878,7 @@
     "alphalattice.control.product_host.composition.retrieval_pack_setup": "Defer this numerical or optional implementation until its owner requests it; dependencies: torch.",
     "alphalattice.control.product_host.composition.rolling_portfolio_report": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.control.product_host.serving": "Load the Host launch owner for serve, its process entry or the sandbox thread ceiling.",
+    "alphalattice.control.product_host.composition.workbench_review": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
     "alphalattice.control.product_host.composition.workspace_folder": "Read the manifest data-root metadata when a command selects a workspace.",
     "alphalattice.control.product_host.maintenance.daily_health": "Load the catalog health writer and Task receipt reader when verifying or reading a Daily.",
     "alphalattice.control.product_host.maintenance.data_update": "Defer this numerical or optional implementation until its owner requests it; dependencies: duckdb.",
@@ -905,6 +909,7 @@
     "alphalattice.interface.local_application.cli_profile": "Read CLI composition only after the launcher selects the full command path.",
     "alphalattice.interface.local_application.client": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.interface.local_application.experiment_report": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
+    "alphalattice.interface.local_application.failure_codes": "Translate workspace admission failures only after the full CLI selects the trial command.",
     "alphalattice.interface.local_application.goals": "Load research goal orchestration when the first-use command runs.",
     "alphalattice.interface.local_application.labels": "Load the installed label catalog when an answer needs to render an installed name.",
     "alphalattice.interface.local_application.mcp_stdio": "Load the MCP SDK and Host client after the protocol descriptor is isolated from startup diagnostics.",
@@ -1074,6 +1079,9 @@
     },
     "alphalattice.investment.portfolio_strategy_lab.application.decision_updates::<module>": {
       "alphalattice.foundation.causal_outcomes.execution.compile._ELIGIBLE": "The existing eligible decision states remain the equality fence."
+    },
+    "alphalattice.investment.portfolio_strategy_lab.application.list_book::<module>": {
+      "alphalattice.foundation.causal_outcomes.execution.compile._action_dividends": "A held list counts each dividend as the daily outcomes do; that exact projection is the equality fence."
     }
   },
   "worker_count_reads": {

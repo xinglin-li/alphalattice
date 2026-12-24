@@ -1,21 +1,28 @@
 """A dated delivery's page as a person reads it: the answer on its first screen, in few words.
 
-The page is composed from the delivery's structured sections and holds no id, hash, enum or
-alias; the full record, closed, keeps every one of them at its end. It is one file that needs
-no script and no network, and it prints.
+What the first screen says is one plain value (`first_screen`), which the Workbench's Today
+draws too. The page is composed from the delivery's structured sections and holds no id, hash,
+enum or alias; the full record, closed, keeps every one of them at its end. It is one file that
+needs no script and no network, and it prints.
 """
 
 from __future__ import annotations
 
 import html
 import re
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence, Set
+from collections import Counter
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
 from typing import Any, Final, Literal
 from zoneinfo import ZoneInfo
 
+from alphalattice.capabilities.domain_contracts.page_frame import (
+    TITLE_SLOT,
+    document_open_slot,
+    page_content,
+)
 from alphalattice.interface.local_application.cli_contract import ANSWER_LANGUAGE, worded
 from alphalattice.interface.local_application.message_catalog import catalog_words, language_of
 
@@ -54,6 +61,8 @@ class Reading:
         language: The labels' language; an author's words stay as written.
         companies: Each ticker's recorded company name.
         before: Each ticker's share before the date, as it prints; empty when none compares.
+        carried: Each ticker the book held before the date, by the book's own rule: a share too
+            small to print is still held. The Workbench's counts read it; the page prints none.
         questions: Each committee question, by the alias its members call it.
         rulings: The ruling that answers each message: ADOPT, REJECT, FOR_THE_PERSON, or ANSWERED
             once the person did; a message no ruling answers is not named.
@@ -71,6 +80,7 @@ class Reading:
     language: Language = "en"
     companies: Mapping[str, str] = field(default_factory=dict)
     before: Mapping[str, str] = field(default_factory=dict)
+    carried: Collection[str] = ()
     questions: Mapping[str, Question] = field(default_factory=dict)
     rulings: Mapping[str, str] = field(default_factory=dict)
     objections: Sequence[Mapping[str, Any]] = ()
@@ -83,39 +93,177 @@ class Reading:
     carried_findings: Mapping[str, str] = field(default_factory=dict)
 
 
+Move = Literal["opened", "increased", "reduced", "exited", "kept"]
+
+
+def moved(*, held: bool, carried: bool | None, change: float) -> Move:
+    """What a date did to a holding: a change under `CHANGED` moved nothing a person reads.
+
+    Args:
+        held: Whether the book holds it on the date.
+        carried: Whether the book held it before; None when the date compares with no day.
+        change: Its change, in basis points of the book.
+    """
+    if not held:
+        return "exited"
+    if carried is None:
+        return "kept"
+    if not carried:
+        return "opened"
+    if abs(change) < CHANGED:
+        return "kept"
+    return "increased" if change > 0 else "reduced"
+
+
+def day_counts(moves: Iterable[Move], *, compared: bool) -> dict[str, int]:
+    """How many a date holds and, where it compares with a day before, held then and what it did
+    to them."""
+    said = Counter(moves)
+    held = said.total() - said["exited"]
+    counts = {"held": held}
+    if compared:
+        before = held - said["opened"] + said["exited"]
+        counts |= {"before": before, "net": held - before}
+        counts |= {move: said[move] for move in ("opened", "increased", "reduced", "exited")}
+    return counts
+
+
 @dataclass(frozen=True)
-class _Row:
+class Holding:
     """One holding or exit: its shares before and now, as they print, and its change in basis
-    points; no share before when the date compares with none. A holding with no price on the
-    date names the session of the close it is held at, and one that left the book for want of a
-    price that of the close it left at."""
+    points; no share before when the date compares with none. `carried`: the book held it before,
+    however small its share prints. One with no price on the date names the session of the close it
+    is held at (`since`), and one that left the book for want of a price that of the close it left
+    at (`left`)."""
 
     ticker: str
     before: str | None
     now: str
     change: float
+    exit: bool = False
+    carried: bool = False
     since: str | None = None
     left: str | None = None
 
     @property
     def same(self) -> bool:
+        """Whether both shares print the same."""
         return self.before == self.now
 
     @property
     def held(self) -> float:
+        """The share now, in percent."""
         return float(self.now.rstrip("%"))
 
     @property
     def was(self) -> float:
+        """The share before, in percent; zero when none compares."""
         return float((self.before or NO_SHARE).rstrip("%"))
 
+    @property
+    def move(self) -> Move:
+        """What the date did to it (`moved`)."""
+        carried = None if self.before is None else self.carried
+        return moved(held=not self.exit, carried=carried, change=self.change)
 
-_FRAME: Final = re.compile(
-    r"<!doctype[^>]*>|</?(?:html|head|body)\b[^>]*>|<meta\b[^>]*>"
-    r"|<title\b.*?</title>|<style\b.*?</style>",
-    re.IGNORECASE | re.DOTALL,
-)
-"""What frames a document apart from its content."""
+
+@dataclass(frozen=True)
+class Watched:
+    """A risk to watch: the holdings it is on, as the review orders them, and why in a line."""
+
+    tickers: tuple[str, ...]
+    why: str
+
+
+@dataclass(frozen=True)
+class FirstScreen:
+    """What a dated delivery says first, in plain words and figures, with no markup.
+
+    Attributes:
+        date: The holding day.
+        verdict: The answer's words: what the committee decided, else the review.
+        tone: Its tone: good, warn or bad.
+        late: Each thing that has passed and its words: its entry open, its review's evidence.
+        notices: What the reader is told of the review, a sentence each.
+        compared: The day the shares before are of, and that in words; None when none compares.
+        held: Every holding, the largest first.
+        exits: Every holding sold, the largest before first.
+        moved: Those whose share changed, the largest change first.
+        top: The `LARGEST` holdings' share together, now and before, as each prints.
+        watch: The risks to watch, in the order the page shows them.
+        disputes: Each disputed holding and why, the largest first.
+        lines: Each marked holding's one line in the page's language: its author's own words where
+            they are written in it, else the filing they rest on, or nothing.
+        names: Each holding's name, by its ticker.
+        unpriced: What one with no price on the date is held at, or left the book at.
+        covered: The book's weight by what the review could do with it, in percent.
+    """
+
+    date: str
+    verdict: str
+    tone: str
+    late: tuple[tuple[str, str], ...]
+    notices: tuple[str, ...]
+    compared: tuple[str, str] | None
+    held: tuple[Holding, ...]
+    exits: tuple[Holding, ...]
+    moved: tuple[Holding, ...]
+    top: tuple[str, str]
+    watch: tuple[Watched, ...]
+    disputes: tuple[tuple[str, str], ...]
+    lines: Mapping[str, str]
+    names: Mapping[str, str]
+    unpriced: Mapping[str, str]
+    covered: tuple[tuple[str, float], ...]
+
+    @property
+    def marked(self) -> Set[str]:
+        """The holdings to watch or disputed."""
+        return {t for risk in self.watch for t in risk.tickers} | {t for t, _ in self.disputes}
+
+    def answer(self) -> dict[str, Any]:
+        """The value as the Workbench reads it: every figure it shows, computed here. A risk or an
+        objection on a company the date neither holds nor sold names no holding to open."""
+        moves = (row.move for row in (*self.held, *self.exits))
+        whys = dict(reversed(self.disputes))
+        whys |= {t: risk.why for risk in reversed(self.watch) for t in risk.tickers}
+        top = {row.ticker for row in self.held[:LARGEST]}
+        marked, known = self.marked, {row.ticker for row in (*self.held, *self.exits)}
+        watched = [t for risk in self.watch for t in [v for v in risk.tickers if v in known][:1]]
+        return {
+            "date": self.date,
+            "verdict": {"words": self.verdict, "tone": self.tone},
+            "late": [{"what": key, "words": words} for key, words in self.late],
+            "notices": list(self.notices),
+            "compared": {"session": self.compared[0], "words": self.compared[1]}
+            if self.compared
+            else None,
+            "counts": day_counts(moves, compared=self.compared is not None),
+            "top": {"count": LARGEST, "now": self.top[0], "before": self.top[1]},
+            "holdings": [
+                {
+                    "ticker": row.ticker,
+                    "name": self.names.get(row.ticker, ""),
+                    "before": row.before,
+                    "now": row.now,
+                    "was": row.was,
+                    "held": row.held,
+                    "points": round(row.change / 100, 4),
+                    "move": row.move,
+                    "top": row.ticker in top,
+                    "marked": row.ticker in marked,
+                    "why": whys.get(row.ticker, ""),
+                    "line": self.lines.get(row.ticker, ""),
+                    "unpriced": self.unpriced.get(row.ticker, ""),
+                }
+                for row in (*self.held, *self.exits)
+            ],
+            "changes": [row.ticker for row in self.moved if self.compared],
+            "watch": list(dict.fromkeys(watched)),
+            "disputes": [ticker for ticker, _ in self.disputes if ticker in known],
+            "covered": [{"part": key, "share": share} for key, share in self.covered],
+        }
+
 
 _LEAD_IN: Final = re.compile(
     r"^(?:(?:I|SUPPORT|OBJECT|RESERVE|on|to|and|[HT]\d+(?: \((?:[^()]|\([^()]*\))*\))?)[ ,]*)+:\s*"
@@ -137,6 +285,9 @@ _ROUTE_NOTICES: Final = {
     "HUMAN_REVIEW_REQUIRED": "review_asked_person",
     "MATERIAL_OBJECTION": "review_objected",
 }
+
+_UNREAD_FILING: Final = re.compile(r"\bRejected DOC-")
+"""The gap a review records for a filing it fetched and could not read."""
 
 _EDGE: Final = r"(?a:\b)"
 """Where an alias, a code or a position word ends: Chinese beside it is no part of it."""
@@ -176,6 +327,60 @@ class _Objection:
     ruling: str
 
 
+def has_limits(review: Mapping[str, Any]) -> bool:
+    """Whether a review passes only with limits: its route says so, or a filing that exists went
+    unread. A company that filed nothing in the window is no limit."""
+    coverage = review["dossier"]["coverage"]
+    unread = coverage.get("unreached_ending_weight_coverage")
+    if unread is None:  # an older review did not part what it left unread from what filed nothing
+        unread = 1.0 - coverage["reviewed_ending_weight_coverage"]
+    return (
+        review["recommendation"]["route"] in {"ACCEPT_WITH_LIMITS", *_ROUTE_NOTICES}
+        or unread > 0
+        or any(_UNREAD_FILING.search(gap) for gap in coverage.get("missing_evidence", ()))
+    )
+
+
+def headline(
+    outcome: str | None, disputed: int, review: Mapping[str, Any] | None
+) -> tuple[str, dict[str, object], str]:
+    """A date's one word, the same in its report, on Today and on its review's page.
+
+    Args:
+        outcome: What its committee decided; None when none decided.
+        disputed: How many holdings a member objects to.
+        review: Its published review's recommendation and dossier; None when none is published.
+
+    Returns:
+        The message that says it, that message's slots, and its tone.
+    """
+    route = "" if review is None else str(review["recommendation"]["route"])
+    if outcome:
+        key = _OUTCOMES.get(outcome, "passed")
+        tone = {"declined": "bad", "yours": "warn"}.get(key, "good")
+        if tone == "good" and route in _ROUTE_NOTICES:
+            tone = "warn"
+        if disputed:
+            return f"{key}_disputed", {"count": disputed}, tone
+    elif review is None:
+        return "review_absent", {}, "warn"
+    else:
+        key, tone = _ROUTES.get(route, ("review_passed", "good"))
+    if key in {"passed", "review_passed"} and review is not None and has_limits(review):
+        key = "passed_limited"
+    return key, {}, tone
+
+
+def first_screen(snapshot: Mapping[str, Any], reading: Reading) -> FirstScreen:
+    """Compose what a dated delivery says first, once for its page and the Workbench's Today.
+
+    Args:
+        snapshot: The delivery, whole or its positions alone while its review is unfinished.
+        reading: The language, company names and committee's rulings it is read with.
+    """
+    return _Page(snapshot, reading).shown
+
+
 def person_page(snapshot: Mapping[str, Any], record: str, reading: Reading) -> str:
     """Compose a dated delivery's page.
 
@@ -185,7 +390,7 @@ def person_page(snapshot: Mapping[str, Any], record: str, reading: Reading) -> s
         reading: The language, company names and filings the page is read with.
 
     Returns:
-        One self-contained HTML document.
+        One self-contained HTML document, its opening and title left to `page_frame`.
     """
     return _Page(snapshot, reading).document(record)
 
@@ -260,11 +465,16 @@ class _Page:
         self.hindsight = self._hindsight()
         self.disputes = self._disputes()
         self.risks = self._risks()
+        self.shown = self._first_screen()
 
     # Words.
 
     def word(self, key: str, **slots: object) -> str:
-        return html.escape(self._words(key, self.chinese, **slots))
+        return html.escape(self.said(key, **slots))
+
+    def said(self, key: str, **slots: object) -> str:
+        """The page's own words, before they are markup."""
+        return self._words(key, self.chinese, **slots)
 
     @staticmethod
     def _words(key: str, chinese: bool, **slots: object) -> str:
@@ -279,6 +489,9 @@ class _Page:
 
     def plain(self, text: str) -> str:
         """An author's words with every alias as what it names, and no code."""
+        return html.escape(self._plain(text))
+
+    def _plain(self, text: str) -> str:
         chinese = language_of(text) == "zh"
         text = _HOLDING.sub(lambda m: self._called(m[2]), _CODES.sub("", _without_facts(text)))
         text = self._named("H", text, lambda m: self._called(self.aliases.get(m[0], m[0])))
@@ -289,7 +502,7 @@ class _Page:
         text = _STANCES.sub(lambda m: m[0].replace("_", " ").lower(), text)
         text = re.sub(r"(\b[^().;:]{2,60}?) \(\1\)", r"\1", " ".join(text.split()))
         text = re.sub(r"\s+([,.;:)])", r"\1", text)
-        return html.escape(text[:1].upper() + text[1:])
+        return text[:1].upper() + text[1:]
 
     @staticmethod
     def _named(kind: str, text: str, word: Callable[[re.Match[str]], str]) -> str:
@@ -313,15 +526,17 @@ class _Page:
 
     # Facts.
 
-    def _rows(self, table: str) -> Iterator[_Row]:
+    def _rows(self, table: str) -> Iterator[Holding]:
         for row in self.positions.get(table) or ():
             ticker, change = str(row["name"]), str(row["change"])
             moved = float(change) if re.fullmatch(r"[+-]?[\d.]+", change) else 0.0
-            yield _Row(
+            yield Holding(
                 ticker,
                 self.reading.before.get(ticker),
                 str(row["weight"]),
                 moved,
+                table == "exit_rows",
+                ticker in self.reading.carried,
                 row.get("no_price_since"),
                 row.get("left_at_close_of"),
             )
@@ -379,48 +594,94 @@ class _Page:
         ]
         return list({span["span_handle"]: span for span in spans}.values())
 
+    def _short(self, issue: Mapping[str, Any]) -> str:
+        """Why a risk is watched, in a line: the reviewer's own, else their first sentence."""
+        lines = (self.review or {}).get("lines") or {}  # as the reviewer wrote each issue's
+        short = lines.get(issue["issue_handle"]) or first_sentence(str(issue["causal_channel"]))
+        return self._plain(str(short))
+
+    def _in_this_language(self, words: str, handles: Sequence[str] = ()) -> str:
+        """An author's line where it is in the page's language, else the filing it rests on: a line
+        in another language is read whole, as written, where the holding is opened."""
+        if (language_of(words) == "zh") == self.chinese:
+            return words
+        spans = self._cited(handles) if handles else ()
+        named = [(s["document_type"], str(s["published_at"] or "")[:10]) for s in spans]
+        return self.said("rests_on", form=named[0][0], date=named[0][1]) if named else ""
+
+    def _first_screen(self) -> FirstScreen:
+        """What the first screen says, from the sections and the reading alone."""
+        verdict, tone = self._verdict()
+        disputes = tuple(
+            (ticker, next((self._plain(one.why) for one in said if one.why), ""))
+            for ticker, said in self.disputes
+        )
+        lines = {ticker: self._in_this_language(why) for ticker, why in reversed(disputes)}
+        for issue in reversed(self._watched()):
+            line = self._in_this_language(self._short(issue), issue["cited_finding_handles"])
+            lines |= dict.fromkeys(issue["affected_entities"], line)
+        late = [("open_passed", self.reading.open_passed), ("expired", self.reading.expired)]
+        rows = (*self.held, *self.exits)
+        return FirstScreen(
+            date=self._date(),
+            verdict=verdict,
+            tone=tone,
+            late=tuple((key, self.said(key)) for key, passed in late if passed),
+            notices=tuple(self._notices()),
+            compared=self._compared(),
+            held=tuple(self.held),
+            exits=tuple(self.exits),
+            moved=tuple(self._moved()),
+            top=(self._top([row.held for row in self.held]), self._top([row.was for row in rows])),
+            watch=tuple(
+                Watched(tuple(issue["affected_entities"]), self._short(issue))
+                for issue in self._watched()
+            ),
+            disputes=disputes,
+            lines=lines,
+            names={ticker: self._called(ticker) for ticker in self.by_ticker},
+            unpriced={row.ticker: said for row in rows if (said := self._unpriced(row))},
+            covered=tuple(self._covered()),
+        )
+
+    @staticmethod
+    def _top(shares: list[float]) -> str:
+        return f"{sum(sorted(shares, reverse=True)[:LARGEST]):.1f}%"
+
     # Parts.
 
     def _verdict(self) -> tuple[str, str]:
         """The answer's words and its tone: what the committee decided, else the review."""
-        if self.outcome:
-            key = _OUTCOMES.get(self.outcome, "passed")
-            tone = {"declined": "bad", "yours": "warn"}.get(key, "good")
-            if self.disputes:
-                return self.word(f"{key}_disputed", count=len(self.disputes)), tone
-            return self.word(key), tone
-        if self.review is None:
-            return self.word("review_absent"), "warn"
-        route = self.review["recommendation"]["route"]
-        key, tone = _ROUTES.get(route, ("review_passed", "good"))
-        return self.word(key), tone
+        key, slots, tone = headline(self.outcome, len(self.disputes), self.review)
+        return self.said(key, **slots), tone
+
+    def _route(self) -> str:
+        """What the review asks for; nothing where none stands."""
+        return "" if self.review is None else str(self.review["recommendation"]["route"])
+
+    def _notices(self) -> list[str]:
+        """What the reader is told under the answer: what the review asked where the committee
+        passed the date, that it was made after the day opened, and that a volume may change."""
+        asked = _ROUTE_NOTICES.get(self._route()) if self.outcome else None
+        told = [self.said(asked)] if asked else []
+        return [*told, *self._made_later(), *self._provisional()]
 
     def _head(self) -> str:
-        words, tone = self._verdict()
-        kept = [self.word("unchanged")] if self.disputes else []
-        late = [self.word("open_passed")] if self.reading.open_passed else []
-        late += [self.word("expired")] if self.reading.expired else []
-        notice = ""
-        if self.outcome and self.review is not None:
-            route = self.review["recommendation"]["route"]
-            if route in _ROUTE_NOTICES:
-                if tone == "good":
-                    tone = "warn"
-                notice = f'<p class="review-notice">{self.word(_ROUTE_NOTICES[route])}</p>'
+        shown = self.shown
+        kept = [self.word("unchanged")] if shown.disputes else []
+        notices = (f'<p class="review-notice">{html.escape(n)}</p>' for n in shown.notices)
         return (
-            f'<header><h1><i class="mark {tone}" aria-hidden="true"></i>{words}</h1>'
+            f'<header><h1><i class="mark {shown.tone}" aria-hidden="true"></i>'
+            f"{html.escape(shown.verdict)}</h1>"
             + "".join(f'<span class="tag">{t}</span>' for t in kept)
-            + "".join(f'<span class="tag late">{t}</span>' for t in late)
-            + f"<time>{self.word('day', date=self._date())}</time>{notice}{self._made_later()}"
-            f"{self._provisional()}</header>"
+            + "".join(f'<span class="tag late">{html.escape(t)}</span>' for _, t in shown.late)
+            + f"<time>{self.word('day', date=shown.date)}</time>{''.join(notices)}</header>"
         )
 
-    def _provisional(self) -> str:
+    def _provisional(self) -> list[str]:
         """That the source had not settled the last session's volume when the book was formed."""
         data = self.positions.get("provisional_data")
-        if data is None:
-            return ""
-        return f'<p class="review-notice">{self.word("provisional", date=data["session"])}</p>'
+        return [] if data is None else [self.said("provisional", date=data["session"])]
 
     def _hindsight(self) -> tuple[datetime, datetime] | None:
         """The day's open and the review's cutoff, when the cutoff came after it; None where a
@@ -439,34 +700,30 @@ class _Page:
         """Whether a passage's filing could not be known when its day opened."""
         return self.hindsight is not None and self.available[handle] > self.hindsight[0]
 
-    def _made_later(self) -> str:
+    def _made_later(self) -> list[str]:
         """That the review was made after its day opened, and how many findings rest on filings
         that came after it: nothing here was known to who held the positions from the open."""
         if self.hindsight is None or self.review is None:
-            return ""
+            return []
         opened, cutoff = self.hindsight
         shown = [f for f in self.review["dossier"]["findings"] if f["affected_entities"]]
         later = sum(any(map(self._came_later, _citations(f))) for f in shown)
         key = {0: "later_none", 1: "later_one"}.get(later, "later_some")
         counted = self._words(key, self.chinese, count=later, total=len(shown))
         if cutoff.date() == opened.date():
-            words = self.word("reviewed_after_open", counted=counted)
-        else:
-            words = self.word("reviewed_after_day", date=cutoff.date(), counted=counted)
-        return f'<p class="review-notice">{words}</p>'
+            return [self.said("reviewed_after_open", counted=counted)]
+        return [self.said("reviewed_after_day", date=cutoff.date(), counted=counted)]
 
     def _date(self) -> str:
         return str((self.positions.get("schedule") or {}).get("entry_session", ""))
 
     def _book(self) -> str:
-        """How many it holds and what its largest weigh together, and the mark beside a holding to
-        watch or in dispute."""
-        marked = self.disputes or any(risk["affected_entities"] for risk in self._watched())
-        key = f'<span><i class="key pin"></i>{self.word("marked")}</span>' if marked else ""
-        top = sum(row.held for row in self.held[:LARGEST])
+        """How many it holds, what its largest weigh together, and what the amber mark means."""
+        shown = self.shown
+        key = f'<span><i class="key pin"></i>{self.word("marked")}</span>' if shown.marked else ""
         return (
-            f'<section class="book"><p><b>{self.word("count", count=len(self.held))}</b>'
-            f"<span>{self.word('top')} <b>{top:.1f}%</b></span>{key}</p></section>"
+            f'<section class="book"><p><b>{self.word("count", count=len(shown.held))}</b>'
+            f"<span>{self.word('top')} <b>{shown.top[0]}</b></span>{key}</p></section>"
         )
 
     def _share(self, ticker: str) -> str:
@@ -478,7 +735,7 @@ class _Page:
             return f'<span class="share"><b>{now}</b> {before}</span>'
         return f'<span class="share">{before} → <b>{now}</b></span>'
 
-    def _shares(self, row: _Row) -> tuple[str, str]:
+    def _shares(self, row: Holding) -> tuple[str, str]:
         """A row's share before, that it is new or that it is unchanged, and now, or that it
         was sold; nothing before when the date compares with none."""
         before = row.before or ""
@@ -488,7 +745,7 @@ class _Page:
             before = self.word("new")
         if row.left:
             return before, self.word("left")
-        return before, self.word("sold") if row in self.exits else row.now
+        return before, self.word("sold") if row.exit else row.now
 
     def _filing(self, span: Mapping[str, Any]) -> str:
         """A passage's filing, as a link where its address is recorded, and that it came after
@@ -503,13 +760,10 @@ class _Page:
             return f'<span class="filing">{words}</span>{later}'
         return f'<a class="filing" href="{html.escape(address, quote=True)}">{words}</a>{later}'
 
-    def _risk(self, issue: Mapping[str, Any], fold: str) -> str:
+    def _risk(self, issue: Mapping[str, Any], why: str, fold: str) -> str:
         tickers, spans = issue["affected_entities"], self._cited(issue["cited_finding_handles"])
-        lines = (self.review or {}).get("lines") or {}  # as the reviewer wrote each issue's
-        first = _first(str(issue["causal_channel"]))
-        short = str(lines.get(issue["issue_handle"]) or first)
         # Only the paragraph's own first sentence, whole, is put away once the paragraph is read.
-        again = " again" if short == first else ""
+        again = " again" if why == self._plain(first_sentence(str(issue["causal_channel"]))) else ""
         # One filing stands beside a risk: a later one, where the risk rests on any.
         spans.sort(key=lambda span: not self._came_later(span["span_handle"]))
         filings = list(dict.fromkeys(self._filing(span) for span in spans))
@@ -517,7 +771,7 @@ class _Page:
             f"<li{fold}><details><summary>"
             f'<span class="who">{", ".join(self.name(t) for t in tickers)}</span>'
             f"{self._share(tickers[0]) if tickers else ''}"
-            f'<span class="why{again}">{self.plain(short)}</span></summary>'
+            f'<span class="why{again}">{html.escape(why)}</span></summary>'
             f"<p>{self.plain(str(issue['causal_channel']))}</p>"
             f"<p><b>{self.word('next')}</b> {self.plain(str(issue['recommendation']))}</p>"
             f"</details>{filings[0] if filings else ''}</li>"
@@ -605,8 +859,10 @@ class _Page:
         shown = ""
         if self.review is not None:
             watch = [
-                self._risk(issue, ' class="over"' if at >= SHOWN else "")
-                for at, issue in enumerate(self._watched())
+                self._risk(issue, risk.why, ' class="over"' if at >= SHOWN else "")
+                for at, (issue, risk) in enumerate(
+                    zip(self._watched(), self.shown.watch, strict=True)
+                )
             ]
             shown += self._column("watch", watch, len(watch))
         if self.outcome:  # an open committee has not said whether anyone disputes
@@ -634,9 +890,11 @@ class _Page:
         column = f"<h2>{self.word(key)}</h2>{box}<ul>{listed}</ul>{more}"
         return f'<section class="{key}">{column}</section>'
 
-    def _table(self, rows: Sequence[_Row], label: str) -> str:
+    def _table(self, rows: Sequence[Holding], label: str) -> str:
         """Holdings by row: the company, its share before and now."""
-        dates = (self._compared(), self.word("day", date=self._date()[5:]))
+        compared = self.shown.compared
+        before = html.escape(compared[1]) if compared else ""
+        dates = (before, self.word("day", date=self.shown.date[5:]))
         heads = "".join(f"<th scope=col>{date}</th>" for date in dates if date)
         return (
             f"<table><caption>{label}</caption><thead><tr><th scope=col>{self.word('company')}</th>"
@@ -644,22 +902,27 @@ class _Page:
             f"<tbody>{''.join(self._line(row) for row in rows)}</tbody></table>"
         )
 
-    def _compared(self) -> str:
-        """The date the shares before are of, named for what it is; empty when none compares."""
+    def _compared(self) -> tuple[str, str] | None:
+        """The day the shares before are of, and that day named for what it is; None when none
+        compares."""
         rows = (*self.positions.get("position_rows", ()), *self.positions.get("exit_rows", ()))
         if not self.reading.before or not rows:
-            return ""
+            return None
         session = str(rows[0]["change_reference"]["prior_session"])[5:]
         observed = self.positions.get("basis") == "OBSERVED_RESEARCH_ENTRY"
-        return self.word("before_open" if observed else "last_close", date=session)
+        return session, self.said("before_open" if observed else "last_close", date=session)
 
-    def _line(self, row: _Row) -> str:
+    def _unpriced(self, row: Holding) -> str:
+        """What a holding with no price on the date is held at, or left the book at."""
+        if row.left:
+            return self.said("left_book", date=row.left[5:])
+        return self.said("no_price", date=row.since[5:]) if row.since else ""
+
+    def _line(self, row: Holding) -> str:
         """One holding: its shares, and since when it has no price."""
         before, now = self._shares(row)
-        note = self.word("no_price", date=row.since[5:]) if row.since else ""
-        if row.left:
-            note = self.word("left_book", date=row.left[5:])
-        priced = f"<br><small>{note}</small>" if note else ""
+        note = self.shown.unpriced.get(row.ticker)
+        priced = f"<br><small>{html.escape(note)}</small>" if note else ""
         return (
             f"<tr><th scope=row>{self.name(row.ticker)}{priced}</th>"
             + (f"<td>{before}</td>" if self.reading.before else "")
@@ -667,12 +930,12 @@ class _Page:
         )
 
     def _largest(self) -> str:
-        moved = self._moved()
+        held, moved = self.shown.held, self.shown.moved
         changes = self._table(moved[:LARGEST], self.word("changes")) if moved else ""
-        largest = self._table(self.held[:LARGEST], self.word("largest"))
+        largest = self._table(held[:LARGEST], self.word("largest"))
         return f'<div class="two">{largest}{changes}</div>'
 
-    def _moved(self) -> list[_Row]:
+    def _moved(self) -> list[Holding]:
         """The holdings whose share changed, the largest change first."""
         return sorted(
             (row for row in self.by_ticker.values() if abs(row.change) >= CHANGED),
@@ -707,7 +970,7 @@ class _Page:
         return [part for part in parts if part[1] > 0]
 
     def _coverage(self) -> str:
-        parts = self._covered()
+        parts = self.shown.covered
         if not parts:
             return ""
         return (
@@ -773,11 +1036,26 @@ class _Page:
             )
             if names
         ) + "".join(detail)
+        rest += self._uncounted(dossier.get("issuers", ()))
         return (
             f'<section class="companies"><h2>{self.word("companies")}</h2>'
             f'<div class="cards">{cards}</div>'
             f'<div class="rest">{rest}</div></section>'
         )
+
+    def _uncounted(self, issuers: Iterable[Mapping[str, Any]]) -> str:
+        """The companies read with no record of the passages missing from some filing, in one line;
+        the line alone where that is every company read, as in a review made before the count."""
+        read = [v for v in issuers if str(v.get("review_state")).startswith("EXECUTED_")]
+        found = [
+            v["entity_id"]
+            for v in read
+            if v.get("missing_passages") is None or v.get("filings_uncounted")
+        ]
+        if not found:
+            return ""
+        names = html.escape(self._names(sorted(found))) if len(found) < len(read) else ""
+        return f"<p><b>{self.word('passages_unrecorded')}</b> {names}</p>"
 
     def _reading_label(self, entity: str, state: str | None) -> str:
         share = self.reading.passage_share.get(entity)
@@ -795,6 +1073,13 @@ class _Page:
             and share < 1
         ):
             notes.append(self._reading_label(entity, "EXECUTED_WITH_FINDINGS"))
+        for issuer in self.review["dossier"].get("issuers", ()) if self.review else ():
+            if issuer["entity_id"] == entity and (missing := issuer.get("missing_passages")):
+                key = "passage_missing" if missing == 1 else "passages_missing"
+                notes.append(self.word(key, count=missing))
+                if uncounted := issuer.get("filings_uncounted"):
+                    key = "filing_uncounted" if uncounted == 1 else "filings_uncounted"
+                    notes.append(self.word(key, count=uncounted))
         if removed := self.reading.findings_left_out.get(entity):
             key = "finding_left_out" if removed == 1 else "findings_left_out"
             notes.append(self.word(key, count=removed))
@@ -863,9 +1148,9 @@ class _Page:
     def document(self, record: str) -> str:
         language = "zh-CN" if self.reading.language == "zh" else "en"
         return (
-            f'<!doctype html><html lang="{language}"><head><meta charset="utf-8">'
+            f'{document_open_slot(language)}<head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
-            f"<title>{self.word('title', date=self._date())}</title>"
+            f"{TITLE_SLOT}{self.word('title', date=self._date())}</title>"
             f"<style>{_STYLE}</style></head><body><main>"
             + self._head()
             + self._answers()
@@ -894,7 +1179,7 @@ def _market_time(value: object) -> datetime | None:
 
 def _body(document: str) -> str:
     """A whole document's content: all it says, without its head or its own page frame."""
-    return re.sub(r"(</?)main\b", r"\1div", _FRAME.sub("", document))
+    return re.sub(r"(</?)main\b", r"\1div", page_content(document))
 
 
 def _sentences(text: str) -> list[str]:
@@ -916,7 +1201,8 @@ def _objects(sentence: str) -> bool:
     return not stances or "OBJECT" in stances
 
 
-def _first(text: str) -> str:
+def first_sentence(text: str) -> str:
+    """A text's first sentence, where its author wrote no short line."""
     return _sentences(text)[0]
 
 

@@ -254,6 +254,7 @@ def test_every_specialist_bundle_slice_has_a_named_disposition() -> None:
         ("cro", "_index", "['F1', 'F2'][:max(1, min(2, len(dossier.findings)))]"): "answer example",
         ("cro", "_index", "coverage.unavailable_reasons[:MAXIMUM_COVERAGE_LINES]"): "coverage file",
         ("cro", "_index", "missing[:MAXIMUM_COVERAGE_LINES]"): "coverage file",
+        ("cro", "_index", "uncounted[:MAXIMUM_UNREPORTED_NAMES]"): "coverage file",
         ("cro", "_index", "unreported[:MAXIMUM_UNREPORTED_NAMES]"): "coverage file",
         ("analyst", "differing_words", "right[j1:j2]"): "complete differing words",
         (
@@ -846,6 +847,7 @@ def test_no_newer_plan_and_no_admitted_task_waits_behind_an_update_that_has_not_
     assert deferring == [
         "product_host/composition/decision_advancement.py",
         "product_host/data_preparation/application.py",
+        "product_host/data_preparation/tryout.py",
         "product_host/maintenance/data_update.py",
     ], deferring
     plans = {
@@ -1341,7 +1343,7 @@ def test_a_cancelled_successor_without_a_verified_stage_gives_its_source_back_so
 
     for owner in (
         application.WorkspacePreparationApplication.plan,
-        remediation.WorkspaceDataIssueApplication.readback,
+        remediation.WorkspaceDataIssueApplication._waiting_tasks,
     ):
         code = inspect.getsource(owner)
         assert "superseded_preparations(" in code and "source_task_id" not in code, owner

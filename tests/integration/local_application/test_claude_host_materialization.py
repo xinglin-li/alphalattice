@@ -197,6 +197,10 @@ def test_the_skill_carries_every_command_its_paths_use(materialize):
     """requirement: the lead is an agent like the stage roles, so its Skill carries the
     same command list, current with the table, naming every command its shortest paths run."""
 
+    from alphalattice.interface.local_application import cli
+    from alphalattice.interface.local_application.goals import asks_for_a_trial
+    from alphalattice.interface.local_application.message_catalog import catalog_words
+
     skill = (ROOT / ".agents/skills/alphalattice-research/SKILL.md").read_text(encoding="utf-8")
     assert skill == materialize.skill_text()
     paths = skill.split("## Shortest paths", 1)[1].split("\n## ", 1)[0]
@@ -242,6 +246,15 @@ def test_the_skill_carries_every_command_its_paths_use(materialize):
         assert "workspace is served" in binding and " session bind`" in binding, owner
         assert "Goal seals" in close and "maintainer" in close and "verified lesson" in close, owner
         assert 'experience record --reviews "goal:<goal-id>"' in close, owner
+        trial = documents["SKILL.md"].partition("- **Five-minute trial**")[2].partition("\n- ")[0]
+        asked = '"Show me a five-minute trial."'
+        assert f"{asked} {catalog_words()['tryout.offer']['en']}" in trial, owner
+        started = (ROOT / "docs/public-source/getting-started.md").read_text(encoding="utf-8")
+        assert catalog_words()["tryout.offer"]["en"] in " ".join(started.split()), owner
+        words = shlex.split(re.search(r"`(alphalattice tryout run[^`]+)`", trial)[1])[1:]
+        sent = cli.command_parser(cli._named(words)).parse_args(words)
+        assert (sent.client_command, sent.workspace) == (("tryout", "run"), None), owner
+        assert sent.objective == json.loads(asked) and asks_for_a_trial(sent.objective), owner
         workspace_commands = re.findall(
             r"`(alphalattice[^`]*workspace show)`", documents["SKILL.md"]
         )

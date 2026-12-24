@@ -276,7 +276,8 @@ def test_retained_goal_requests_reach_only_their_exact_pending_decisions(
         },
     }
     canonical = (stopped, study, review)
-    reads = []
+    reads, asked, given = [], [], []
+    answers = {"WORKSPACE_PREPARE_READBACK": {"status": "NOT_PREPARED"}, "RESEARCH_INPUTS": {}}
 
     def collection():
         reads.append("tasks")
@@ -317,15 +318,19 @@ def test_retained_goal_requests_reach_only_their_exact_pending_decisions(
         readers.setattr(
             PortfolioResearchOperations,
             "data_issues",
-            property(lambda _: SimpleNamespace(readback=lambda **_: {"next_requests": offers})),
+            property(
+                lambda _: SimpleNamespace(
+                    offered_choices=lambda batch, manifest: (
+                        given.append((batch.records, manifest)) or offers
+                    )
+                )
+            ),
         )
         readers.setattr(
             PortfolioResearchOperations,
             "execute",
             lambda _self, request, **_: (
-                {"status": "NOT_PREPARED"}
-                if request.operation == "WORKSPACE_PREPARE_READBACK"
-                else {}
+                asked.append(request.operation) or answers[request.operation]
             ),
         )
         overview = {
@@ -356,6 +361,10 @@ def test_retained_goal_requests_reach_only_their_exact_pending_decisions(
         )
         answer = operations.pending_decisions()
         assert reads == ["tasks"], "the pending operation reads canonical Tasks once"
+        # No input version: whether the workspace was ever prepared is asked, its data is not.
+        assert asked == ["RESEARCH_INPUTS", "WORKSPACE_PREPARE_READBACK"]
+        # The data issues are offered over that one reading; no data head was read for them here.
+        assert given == [(canonical, None)]
         items = {
             item["kind"]: item
             for item in answer["decisions"]
@@ -404,6 +413,31 @@ def test_retained_goal_requests_reach_only_their_exact_pending_decisions(
             assert item["waits_on"] == "AGENT"
             assert item["detail"] == cases[token]["detail"]
             assert item["next_requests"] == cases[token]["next_requests"]
+
+        # With an input version only how far the data goes is asked; a refused head says nothing.
+        answers["RESEARCH_INPUTS"] = INPUTS
+        readers.setattr(
+            operations,
+            "workspace_manifest",
+            SimpleNamespace(data_update=object(), workspace_id="w"),
+        )
+        # Its manifest, read inside the boundary, is the one the data issues are offered under.
+        head = {"manifest_revision": "9" * 64, "data_through": "2026-08-03"}
+        held = object()
+        for state, kinds in (
+            ({"inputs": head, "manifest": held}, 1),
+            ({"inputs": None, "manifest": None}, 0),
+        ):
+            asked.clear()
+            readers.setattr(
+                PortfolioResearchOperations,
+                "data_update",
+                property(lambda _, state=state: SimpleNamespace(published_state=lambda: state)),
+            )
+            counted = operations.pending_decisions()["counts"]
+            assert asked == ["RESEARCH_INPUTS"] and given[-1][1] is state["manifest"]
+            assert counted.get("INPUT_VERSION", 0) == kinds
+            assert "WORKSPACE_PREPARATION" not in counted
 
 
 @pytest.mark.parametrize("stopped", [TaskLifecycle.BLOCKED, TaskLifecycle.RECOVERY_REQUIRED])

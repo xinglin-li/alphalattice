@@ -1,10 +1,10 @@
 /* Files are concatenated in name order after the generated parameters; that order is the cascade order. */
 @font-face {
-  font-family: "Geist";
+  font-family: "Inter";
   font-style: normal;
-  font-weight: 400 700;
+  font-weight: 100 900;
   font-display: swap;
-  src: url(/fonts/geist-latin.woff2) format("woff2");
+  src: url(/fonts/inter-latin.woff2) format("woff2");
 }
 @font-face {
   font-family: "Geist Mono";
@@ -16,13 +16,6 @@
 html[data-theme=light],
 html[data-theme=light] body {
   color-scheme: light;
-}
-/* No scroll-padding on the root: with it, Chrome's reveal of a focused control inside the sticky
-   header (the theme select, Quick Open, the workspace chip) scrolled the document by half a
-   screen. Controls the keyboard reveals inside the page are centred by Geometry instead. */
-html {
-  scrollbar-gutter: stable;
-  scroll-behavior: smooth;
 }
 html[data-theme=dark],
 html[data-theme=dark] body {
@@ -58,9 +51,4 @@ html[lang=zh-CN] body :is(.object-heading h1) {
   font-size: var(--style-large-title-size);
   line-height: var(--style-large-title-leading);
   letter-spacing: var(--style-large-title-tracking);
-}
-@media (width < 640px) {
-html {
-    scrollbar-gutter: auto;
-  }
 }

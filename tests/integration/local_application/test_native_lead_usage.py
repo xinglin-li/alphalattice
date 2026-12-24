@@ -157,6 +157,8 @@ def lead_scene(request, tmp_path, monkeypatch, recording_history):
     )
 
     class Host:
+        workspace_purpose = "RESEARCH"
+
         def __init__(self, served, **kwargs):
             assert served.resolve() == workspace.resolve()
             self.workspace, self.goal = served, kwargs.get("goal")

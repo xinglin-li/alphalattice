@@ -597,7 +597,7 @@ const LiveWorkspace = (() => {
     const truthPending=b.confirmation_available===false && b.next_requests?.issues?.operation==='DATA_ISSUES';
     const truth=b.failure_code==='data.truth_review_required' ? issuesAsking() : null;
     const reason=get('issues')?.continuations?.find(c=>c.task_id===id)?.failure_reason?.explanation;
-    const shown=truth ? html`<strong>${t(truth.agent ? 'Agent is deciding data issues' : truth.decided && !truth.count ? 'Decision recorded' : 'A data decision is needed')}</strong> · ${truth.agent ? t('The agent is deciding under the first-use delegation; the issue states are shown below.') : truth.decided && !truth.count ? t('Decided · applied when the update continues') : reason || explain(b.failure_code)}` : text;
+    const shown=truth ? html`<strong>${t(truth.reading ? 'decisions.decider_reading' : truth.agent ? 'Agent is deciding data issues' : truth.decided && !truth.count ? 'Decision recorded' : 'A data decision is needed')}</strong> · ${truth.agent ? t('The agent is deciding under the first-use delegation; the issue states are shown below.') : truth.decided && !truth.count ? t('Decided · applied when the update continues') : reason || explain(b.failure_code)}` : text;
     const by=Object.fromEntries(v.actions.map(a=>[a.action,a]));
     const off=(a)=>S.busy || !a?.available ? (a?.reason || '') : '';
     let consequence='', actions='';
@@ -918,7 +918,7 @@ const LiveWorkspace = (() => {
     const s=states.get('issues');
     if(!s) { void refresh('issues','',true); return {count:0,decided:0,names:[],read:false}; }
     const list=s.body?.issues || [], asking=list.filter(x=>['AWAITING_CHOICE','OPTION_REFUSED'].includes(x.status));
-    return {count:asking.length,agent:asking.length>0 && asking.every(issueAgent),decided:list.filter(x=>x.status==='CONFIRMED_PENDING_REVALIDATION').length,names:asking.flatMap(x=>(x.case?.listing_ids || []).map(id=>listingName(x.subjects || {},id))),read:Boolean(s.body)};
+    return {count:asking.length,reading:asking.some(issueReading),agent:asking.length>0 && asking.every(issueAgent),decided:list.filter(x=>x.status==='CONFIRMED_PENDING_REVALIDATION').length,names:asking.flatMap(x=>(x.case?.listing_ids || []).map(id=>listingName(x.subjects || {},id))),read:Boolean(s.body)};
   }
   /* A held data update as the Home and Tasks name it (law 58): the Data page's title and way
    * on -- a case that asks first, then a recorded decision, then the owner's code in words. */
@@ -977,7 +977,7 @@ const LiveWorkspace = (() => {
       {label:t('data.health.check_id'),type:'text'},
       {label:t('Status'),type:'text'},
       {label:t('data.health.failure_count'),type:'num'}
-    ],rows,'',{report:true,countLine:false,classes:'compact'}),'','data-box="table"');
+    ],rows,'',{report:true,countLine:false,classes:'compact health-table'}),'','data-box="table"');
   }
   /* What the last update did to each listing (N6; the user, 2026-09-24: the figure, its legend and
    * the update were one update's facts in three places): the maintenance runner's own counts, said
@@ -1061,7 +1061,7 @@ const LiveWorkspace = (() => {
     if(!b) return st?.error && !onEmpty ? notRead(t('Data issues not read'),st.error) : '';
     const empty=!(b.issues || []).length && !(b.refused_cases || []).length && !(b.task_refusals || []).length && !(b.continuations || []).length && !(b.recorded_decisions || []).length && !(b.continued_dispositions || []).length;
     if(empty) return onEmpty ? '' : noteLine(t('No open data issue'),t('One appears when the data owner cannot resolve evidence alone.'),'neutral','','checkcircle');
-    return panel(html`${t('Data issues')} <span class="num">${count((b.issues || []).length)}</span>`,t('Current cases read'),issues(b));
+    return panel(html`${t('Data issues')} <span class="num">${count((b.issues || []).length)}</span>`,t('Current cases read'),issues(b),'',html`id="dataIssues"`);
   }
 
   /* ---- the issues page (N6): the data owner's cases, each read as an issue is read -- the move as a
@@ -1070,6 +1070,7 @@ const LiveWorkspace = (() => {
    * on the same listing beside it. The rules are the page's (i). ---- */
   const ISSUE_STATUS={AWAITING_CHOICE:['review_pending','Your decision is asked'],CONFIRMED_PENDING_REVALIDATION:['planned','Decided · applied when the update continues'],WAITING_FOR_RETRY:['deferred','Waiting for the owner\'s retry time'],OPTION_REFUSED:['blocked','The chosen response was refused at execution']};
   const issueAgent=issue=>['AWAITING_CHOICE','OPTION_REFUSED'].includes(issue.status) && (Data.decisions() || []).some(d=>d.kind==='DATA_ISSUE' && d.case_token===issue.case.case_token && d.waits_on==='AGENT');
+  const issueReading=issue=>Boolean(Data.decisionsPending) && ['AWAITING_CHOICE','OPTION_REFUSED'].includes(issue.status); // whose choice it is comes with the decisions
   const pct=(a,b)=>{ if(!(Number.isFinite(a)&&Number.isFinite(b)&&b)) return ''; const c=(a/b-1)*100; return (c>0 ? '+' : '')+pctNumber(c); }; // the shared percentage rule, a move with its sign
   /* The owner's checks of one listing's evidence, in words: what explains the move and what does not. */
   const checksText=(e)=>{const parts=[];if(e.action_explained===false)parts.push(t('no corporate action explains it'));if(e.provider_correction_observed===false)parts.push(t('no provider correction observed'));if(e.identity_verified===true)parts.push(t('listing identity verified'));if(e.retry_exhausted)parts.push(t('retries exhausted'));if(e.range_start||e.range_end)parts.push(t('audited {a} – {b}',{a:e.range_start || '',b:e.range_end || ''}));const moves=Array.isArray(e.unexplained_moves) ? e.unexplained_moves.length : 0;if(moves>1)parts.push(countText(moves-1,'{n} more unexplained move','{n} more unexplained moves'));else if(!moves&&Array.isArray(e.unexplained_sessions)&&e.unexplained_sessions.length)parts.push(pluralText(e.unexplained_sessions.length,'{n} unexplained session: {s}','{n} unexplained sessions: {s}',{n:count(e.unexplained_sessions.length),s:e.unexplained_sessions.slice(0,4).join(', ')+(e.unexplained_sessions.length>4 ? ' …' : '')}));return parts.join(' · ') || t('evidence recorded');};
@@ -1090,7 +1091,7 @@ const LiveWorkspace = (() => {
     return html`<ul class="issue-earlier" aria-label="${t('Earlier decisions on this listing')}">${all.map(d=>html`<li>${icon('history')}<span>${t('Earlier decision')}: <strong>${optionText({option_id:d.option})}</strong>${d.retry ? html` · ${t('retry after {t}',{t:when(d.retry)})}` : ''} · ${t(d.refused ? 'refused at execution' : 'ran its course')}</span></li>`)}</ul>`;
   }
   function issueBody(issue, history) {
-    const c=issue.case, selected=S.options.get(c.case_token)||'', [tone,word]=ISSUE_STATUS[issue.status] || ['review_pending',issue.status], agent=issueAgent(issue);
+    const c=issue.case, selected=S.options.get(c.case_token)||'', [tone,word]=ISSUE_STATUS[issue.status] || ['review_pending',issue.status], agent=issueAgent(issue), reading=issueReading(issue);
     const resolution=issue.resolution, effect=resolution?.effect, receipt=resolution?.receipt;
     const decided=Boolean(resolution) && issue.status!=='OPTION_REFUSED';
     const asking=!decided && issue.options_current;
@@ -1104,7 +1105,7 @@ const LiveWorkspace = (() => {
     const optionRow=(o)=>html`<label class="issue-option${selected===o.option_id ? ' is-selected' : ''}"><input type="radio" name="issue-${c.case_token}" value="${o.option_id}" data-workspace-option="${c.case_token}"${selected===o.option_id ? ' checked' : ''}><span><strong>${optionText(o)}</strong>${optionNote(o) ? html`<small>${optionNote(o)}</small>` : ''}</span></label>`;
     const delegateActions=(get('issues')?.continuations || []).filter(v=>v.task_kind==='workspace_preparation' && v.lifecycle==='BLOCKED' && v.failure_code==='data.truth_review_required')
       .map(v=>action(t('Authorize external executor for Task {id}',{id:short(v.task_id,SHORT.id)}),'delegate',JSON.stringify([c.case_token,v.task_id]),!selected ? t('Choose a permitted response') : ''));
-    const form=asking && !agent ? html`<fieldset class="issue-options"><legend>${t('Your decision')}</legend>${yours.map(optionRow)}</fieldset><div class="flow">${action('Preview decision','issue',c.case_token,!selected ? t('Choose a permitted response') : '','button primary')}${delegateActions}</div>` : agent ? noteLine(t('Agent is deciding data issues')) : '';
+    const form=asking && reading ? noteLine(t('decisions.decider_reading')) : asking && !agent ? html`<fieldset class="issue-options"><legend>${t('Your decision')}</legend>${yours.map(optionRow)}</fieldset><div class="flow">${action('Preview decision','issue',c.case_token,!selected ? t('Choose a permitted response') : '','button primary')}${delegateActions}</div>` : agent ? noteLine(t('Agent is deciding data issues')) : '';
     const recorded=decided ? html`<p class="issue-decision">${icon('checkcircle')}<span>${t('Decision')}: <strong>${optionText((c.options || []).find(o=>o.option_id===receipt?.policy_decision?.option_id) || {option_id:receipt?.policy_decision?.option_id})}</strong>${effect?.retry_after_at ? html` · ${t('retry after {t}',{t:when(effect.retry_after_at)})}` : ''} · ${t(issue.status==='WAITING_FOR_RETRY' ? 'the owner retries then' : 'applied when the update continues')}</span></p>` : '';
     const expired=!decided && !issue.options_current ? noteLine(t('These options expired'),t('The owner must assess the case again (run the update again) before a decision can be confirmed.'),'warning') : '';
     const theirs=owners.length && asking ? html`<div class="issue-owner-actions"><p class="issue-owner-label">${t('The data owner\'s own actions')}${infoMark(t('Responses only the data owner takes; they are not confirmable here.'))}</p><ul>${owners.map(o=>html`<li>${optionText(o)}${optionNote(o) ? html` <span class="muted">· ${optionNote(o)}</span>` : ''}</li>`)}</ul></div>` : '';
@@ -1131,7 +1132,7 @@ const LiveWorkspace = (() => {
       const [tone,word]=ISSUE_STATUS[issue.status] || ['review_pending',issue.status], m=firstMove(issue.case), receipt=issue.resolution?.receipt;
       // the way on once decided (N6): the Task that waits for the reader, offered as on the lobby -- only when no case asks first
       const asking=(b.issues || []).some(v=>['AWAITING_CHOICE','OPTION_REFUSED'].includes(v.status)), decided=(b.issues || []).some(v=>v.status==='CONFIRMED_PENDING_REVALIDATION');
-      return html`${objectHead(issueName(subjectsOf(issue),issue.case.failure_code),'','',stateLine(tone,{word:t(issueAgent(issue) ? 'Agent is deciding data issues' : word),next:''}),[],{object:true,id:token,facts:[[t('Move session'),m?.session || ''],listingFact(issue.case.listing_ids),...dataDecisionWords(receipt).facts].filter(([,v])=>v)})}${issueBody(issue,history)}${asking ? '' : (b.continuations || []).map((c,i)=>continuationCard(c,i,decided))}`;
+      return html`${objectHead(issueName(subjectsOf(issue),issue.case.failure_code),'','',stateLine(tone,{word:t(issueReading(issue) ? 'decisions.decider_reading' : issueAgent(issue) ? 'Agent is deciding data issues' : word),next:''}),[],{object:true,id:token,facts:[[t('Move session'),m?.session || ''],listingFact(issue.case.listing_ids),...dataDecisionWords(receipt).facts].filter(([,v])=>v)})}${issueBody(issue,history)}${asking ? '' : (b.continuations || []).map((c,i)=>continuationCard(c,i,decided))}`;
     }
     const names=listingNames(b);
     const h=history.find(v=>v.case_token===token);
@@ -1153,10 +1154,10 @@ const LiveWorkspace = (() => {
   function issuesLobby(b) {
     const cases=b.issues || [], history=b.recorded_decisions || [], standing=b.continued_dispositions || [];
     const names=listingNames(b);
-    const items=[...cases.map(x=>({kind:'case',key:x.case.case_token,status:x.status,agent:issueAgent(x),subjects:subjectsOf(x),code:x.case.failure_code,move:firstMove(x.case),more:(x.case.evidence || []).length-1})),
+    const items=[...cases.map(x=>({kind:'case',key:x.case.case_token,status:x.status,agent:issueAgent(x),reading:issueReading(x),subjects:subjectsOf(x),code:x.case.failure_code,move:firstMove(x.case),more:(x.case.evidence || []).length-1})),
       ...standing.map(d=>({kind:'standing',key:'q:'+d.listing_id,subjects:[d.symbol || t('Unnamed listing')],d})),
       ...history.map(h=>({kind:'recorded',key:h.case_token,subjects:(h.listing_ids || []).map(id=>listingName(names,id)),code:h.failure_code,option:h.resolution?.receipt?.policy_decision?.option_id}))];
-    const group=(x)=>x.kind==='standing' ? {key:'standing',label:t('Standing quarantine'),rank:4,open:true} : x.kind==='recorded' ? {key:'recorded',label:t('Recorded'),rank:5,open:false} : {key:x.status+(x.agent ? ':agent' : ''),label:t(x.agent ? 'Agent is deciding data issues' : (ISSUE_STATUS[x.status] || ['',x.status])[1]),rank:LIFECYCLE[x.status] ?? 3.5,open:true};
+    const group=(x)=>x.kind==='standing' ? {key:'standing',label:t('Standing quarantine'),rank:4,open:true} : x.kind==='recorded' ? {key:'recorded',label:t('Recorded'),rank:5,open:false} : {key:x.status+(x.agent ? ':agent' : ''),label:t(x.reading ? 'decisions.decider_reading' : x.agent ? 'Agent is deciding data issues' : (ISSUE_STATUS[x.status] || ['',x.status])[1]),rank:LIFECYCLE[x.status] ?? 3.5,open:true};
     const to=(x)=>({action:'workspace-issue-open',value:x.key});
     const row=(x)=>x.kind==='case' ? objectRow({lead:statusDot((ISSUE_STATUS[x.status] || ['review_pending'])[0]),ref:short(x.key,SHORT.id),name:issueName(x.subjects,x.code),to:to(x),cls:'issue-row'},{key:x.key,columns:['price-change','session','disposition'],props:[x.move ? html`<span class="num">${pct(Number(x.move.close),Number(x.move.previous_close))}</span>` : '',x.move?.session || '',x.more>0 ? countText(x.more,'{n} more listing','{n} more listings') : '']})
       : x.kind==='recorded' ? objectRow({ref:short(x.key,SHORT.id),name:issueName(x.subjects,x.code),to:to(x),cls:'issue-row'},{key:x.key,columns:['price-change','session','disposition'],props:['','',x.option ? optionText({option_id:x.option}) : '']})
@@ -1172,7 +1173,7 @@ const LiveWorkspace = (() => {
     if(!update && code==='data.truth_review_required' && decided) return banner(t('Decision recorded'),t('Decided · applied when the update continues'),'neutral',verb,'checkcircle',true);
     if(update && code==='data.truth_review_required' && decided) return banner(t('Your decision is recorded'),t('Continue the update: the owner checks the evidence again and applies your decision; nothing recorded is undone.'),'neutral',verb,'checkcircle',true); // law 148: the stopped update waits for the reader -- a decision
     const why=c.failure_reason?.explanation && !String(c.failure_reason.explanation).includes(code || '\0') ? c.failure_reason.explanation : explain(code) || (code ? codeWords(code) : t('The Task stopped by name.'));
-    return banner(t((Data.decisions() || []).some(d=>d.kind==='STOPPED_TASK' && d.task_id===c.task_id && d.waits_on==='AGENT') ? update ? 'Data update needs attention' : 'Preparation needs attention' : update ? 'The data update waits for you to continue it' : 'The preparation waits for you to continue it'),why,'neutral',verb,'clock',true); // law 148: a decision
+    return banner(t(Data.decisionsPending ? 'decisions.continuer_reading' : (Data.decisions() || []).some(d=>d.kind==='STOPPED_TASK' && d.task_id===c.task_id && d.waits_on==='AGENT') ? update ? 'Data update needs attention' : 'Preparation needs attention' : update ? 'The data update waits for you to continue it' : 'The preparation waits for you to continue it'),why,'neutral',verb,'clock',true); // law 148: a decision
   }
   function dispositionCard(d) {
     const original=d.original || {}, chain=d.continuations || [];

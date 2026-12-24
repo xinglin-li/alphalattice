@@ -49,6 +49,9 @@ const settle=()=>new Promise(r=>setImmediate(r));
   controlsBody={status:'READY',prerequisites:{flow:'FACTOR_STUDY',needs:[],present:{FACTOR_STUDY:[]},missing:[],detail:'A Factor study needs only its research input.',next_requests:{}},template:doc,yaml:'experiment:\n  kind: factor.screening-development\n  determinism:\n    seed: 1\nfactor:\n  factor_ids:\n  - vol_21\n',input_id:'factor-development',input_binding_hash:H('b'),controls:[]};
   await R.ready();assert.equal(R.dirty(),false);const original=c.app.yaml;assert.ok(original.includes('seed: 1'));
   assert.ok(view().includes('<prerequisites FACTOR_STUDY>'),'U60: the controls answer says what the kind needs, under the work surface');
+  // A reader who scrolls, or types in an editor, while a followed PLAN is read keeps the page: the panel says what came, the reader stays shut.
+  let free=true;const acted=R.inspectShared(H('1'),()=>free);free=false;answer(H('1'),shared(H('1'),'AVAILABLE'));assert.equal(await acted,true);
+  assert.equal(R.shared().loading,false,'never left reading');assert.ok(view().includes('[planned:Available]'),'its reader has what came');assert.equal(R.closeReader(),false,'nothing opened over the reader');R.dismissShared();
   // 1. Inspecting a shared PLAN reads exactly that hash, records it in the route, and shows it
   //    beside the draft. The draft is untouched.
   const first=R.inspectShared(H('1'));

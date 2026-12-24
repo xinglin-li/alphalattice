@@ -725,10 +725,12 @@ class PortfolioUpdateApplication:
             )
         return checkpoint
 
-    def _publication(self, plan: PortfolioUpdatePlan) -> PortfolioUpdatePublication | None:
-        value = self.store.decision_successor(
-            self.store.load_decision_checkpoint(plan.checkpoint_hash).history_hash, plan.parent_hash
-        )
+    def _publication(
+        self, plan: PortfolioUpdatePlan, checkpoint: PortfolioDecisionCheckpoint | None = None
+    ) -> PortfolioUpdatePublication | None:
+        """The plan's committed publication; `checkpoint` is the plan's own, where it is open."""
+        checkpoint = checkpoint or self.store.load_decision_checkpoint(plan.checkpoint_hash)
+        value = self.store.decision_successor(checkpoint.history_hash, plan.parent_hash)
         if value is not None and (
             value.plan_hash != plan.plan_hash
             or value.observed_through != plan.observed_through

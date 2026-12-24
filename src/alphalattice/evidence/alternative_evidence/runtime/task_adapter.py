@@ -102,6 +102,7 @@ from ..retrieval.contracts import (
     WholeFilingsGeneration,
 )
 from ..retrieval.session import MATTER_VIEW_BYTES, TABLE_VIEW_RENDERING, table_view_inputs
+from ..sources.admission import trial_document_limit
 from ..sources.campaign import SecCampaignLedger
 from ..sources.contracts import (
     AcquiredEvidenceSourceReferenceSet,
@@ -330,6 +331,7 @@ def alternative_evidence_document_task_contract(
     prepare_only: bool = False,
     submitted_analysis: SubmittedEvidenceAnalysis | None = None,
     continuation: EvidenceContinuation | None = None,
+    tryout_document_limit: int | None = None,
 ) -> tuple[TaskInputEnvelope, ResearchGoal, ResearchPlan]:
     """Build Task input, goal, and plan for one request.
 
@@ -368,6 +370,11 @@ def alternative_evidence_document_task_contract(
             "admission": admission.model_dump(mode="json"),
             "obligation": obligation.model_dump(mode="json"),
             "resource_binding_hash": resource_binding_hash,
+            **(
+                {"tryout_document_limit": tryout_document_limit}
+                if tryout_document_limit is not None
+                else {}
+            ),
             **extra,
         },
     )
@@ -417,6 +424,8 @@ def coverage_run_task_contract(
     *,
     run: AlternativeEvidenceCoverageRun,
     prepare_only: bool,
+    tryout_goal_id: UUID | None = None,
+    tryout_document_limit: int | None = None,
 ) -> tuple[TaskInputEnvelope, ResearchGoal, ResearchPlan]:
     """Build Task input for one coverage run with units as stages.
 
@@ -448,6 +457,12 @@ def coverage_run_task_contract(
             "unit_count": len(run.units),
             "entity_count": len(run.ordered_entity_ids),
             "prepare_only": prepare_only,
+            **({"tryout_goal_id": str(tryout_goal_id)} if tryout_goal_id is not None else {}),
+            **(
+                {"tryout_document_limit": tryout_document_limit}
+                if tryout_document_limit is not None
+                else {}
+            ),
         },
     )
     goal = ResearchGoal.create(
@@ -457,7 +472,9 @@ def coverage_run_task_contract(
         input_hash=envelope.input_hash,
         deliverable_kind="AlternativeEvidenceCoverageRun",
         summary=(
-            "Prepare exact evidence for every unit of the book."
+            "Review the five-minute trial's ranked holdings."
+            if tryout_goal_id is not None
+            else "Prepare exact evidence for every unit of the book."
             if prepare_only
             else "Publish governed document intelligence for every unit of the book."
         ),
@@ -910,7 +927,11 @@ class AlternativeEvidenceDocumentTaskAdapter:
             failed = self._unit_failure_evidence(task, unit_id)
             if failed is not None:
                 return StageExecutionResult(disposition=StageDisposition.READY, evidence=(failed,))
-            source = self._completed_unit_source(task, authority)
+            source = (
+                self._completed_unit_source(task, authority)
+                if task.input.payload.get("tryout_goal_id") is None
+                else None
+            )
             if source is not None:
                 copied = self._copied_evidence(source, stage)
                 if copied is not None:
@@ -2754,18 +2775,20 @@ class AlternativeEvidenceDocumentTaskAdapter:
         source = self.resources.live_source
         if source is None:
             raise ValueError("alternative_evidence.live_source_missing")
-        _registry, snapshot, source_set = self.runtime.acquire_live(
-            request=request,
-            admission=admission,
-            source=source,
-            registry=registry,
-            published_at=now,
-            should_cancel=lambda: (
-                self.registry.task(task.task_id).lifecycle is TaskLifecycle.CANCEL_REQUESTED
-            ),
-            clock=self.clock,
-            fetched=fetched,
-        )
+        limit = task.input.payload.get("tryout_document_limit")
+        with trial_document_limit(source, limit) if limit is not None else nullcontext():
+            _registry, snapshot, source_set = self.runtime.acquire_live(
+                request=request,
+                admission=admission,
+                source=source,
+                registry=registry,
+                published_at=now,
+                should_cancel=lambda: (
+                    self.registry.task(task.task_id).lifecycle is TaskLifecycle.CANCEL_REQUESTED
+                ),
+                clock=self.clock,
+                fetched=fetched,
+            )
         return snapshot, source_set
 
     def _pending_recorded_units(

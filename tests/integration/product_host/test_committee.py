@@ -94,6 +94,7 @@ from alphalattice.interface.local_application.portfolio_research import (
 )
 from alphalattice.interface.local_application.report_lines import is_line_ask
 from alphalattice.interface.local_application.request_offers import join
+from alphalattice.interface.local_application.review_page import AGAINST
 from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
     ADVANCEMENT_TASK_KIND,
 )
@@ -120,6 +121,7 @@ from devtools.evaluation.committee import _expected_suggestions, fact_findings, 
 from tests._support.committee_fixtures import committee_readback
 from tests._support.identity_fixtures import fixture_digest
 from tests._support.person_report import disputes_shown, label
+from tests._support.workspace_reporting import assert_tryout_page, report_workspace
 from tests.portfolio_strategy_lab.local_web_support import _manifest, _resolved, _Resolver
 from tests.portfolio_strategy_lab.node_runner import run_node
 
@@ -466,7 +468,28 @@ def test_a_name_without_later_returns_is_uncovered_and_left_out(risk_source: Any
     }
 
 
-def _floor(tmp_path: Path, readback: dict[str, Any]) -> tuple[GoalStore, list[datetime]]:
+def _trial_floor_inputs() -> tuple[dict[str, Any], dict[str, Any]]:
+    """A publication and holdings projection for the trial floor."""
+    return (
+        {
+            "task_id": TASK,
+            "review_selector": {"tryout_ranking_hash": fixture_digest("rank")},
+            "goal_id": str(UUID(int=7)),
+            "formation_date": "2026-09-30",
+            "holdings": [{"listing_id": "XNAS:A", "label": "A", "weight": 0.2}],
+        },
+        {
+            "analysis_publication_hash": fixture_digest("analysis"),
+            "coverage": "Review scope: one holding. Not reviewed: B, C.",
+            "read": "This trial read one price.",
+            "findings": [],
+        },
+    )
+
+
+def _floor(
+    tmp_path: Path, readback: dict[str, Any], *, one_pass: bool = False
+) -> tuple[GoalStore, list[datetime]]:
     """A floor opened in a research goal's ledger, the clock the test moves."""
     now = [NOW]
     app = GoalApplication(
@@ -476,11 +499,12 @@ def _floor(tmp_path: Path, readback: dict[str, Any]) -> tuple[GoalStore, list[da
         lambda _: now[0],
         {}.get,
         workspace=tmp_path,
+        tryout=one_pass,
     )
     declaration = {
         "title": "Positions",
         "objective": "Positions for a date, argued.",
-        "kind": "RESEARCH",
+        "kind": "TRYOUT" if one_pass else "RESEARCH",
         "criteria": [{"criterion_id": "positions", "text": "The positions stand, argued."}],
     }
     with patch.object(composition, "uuid7", lambda: str(UUID(int=7))):  # the Host's id, read as 7
@@ -492,14 +516,21 @@ def _floor(tmp_path: Path, readback: dict[str, Any]) -> tuple[GoalStore, list[da
             ),
             "EXTERNAL_AUTOMATION",
         )
+    material = _trial_floor_inputs() if one_pass else (readback, EVIDENCE)
     opened = [
         committee.open_floor(
-            app.store, UUID(int=7), readback, EVIDENCE, session=("claude-code", "s-1"), now=NOW
+            app.store,
+            UUID(int=7),
+            *material,
+            session=("claude-code", "s-1"),
+            now=NOW,
+            one_pass=one_pass,
         )
         for _ in range(2)  # one floor per update
     ]
     assert opened[0] == opened[1]
-    assert opened[0].opened["tension_points"][-1]["kind"] == "EVIDENCE_GAP"
+    if not one_pass:
+        assert opened[0].opened["tension_points"][-1]["kind"] == "EVIDENCE_GAP"
     return app.store, now
 
 
@@ -1349,6 +1380,7 @@ def _assert_readme_routes(
 
     monkeypatch.setattr(EvidenceReviewBundles, "prepare_agent_bundle", prepare_bundle)
     preparation = SimpleNamespace(
+        workspace_manifest=SimpleNamespace(purpose="RESEARCH"),
         review=SimpleNamespace(
             workspace=workspace,
             artifacts=artifacts,
@@ -1668,21 +1700,37 @@ def test_a_floor_in_chinese_meets_no_refusal_an_english_one_would_not(
     assert committee.floor_of(store, TASK).stage(now[0]) == "CLOSED"
 
 
+@pytest.mark.parametrize("one_pass", [False, True], ids=["research", "tryout"])
 def test_the_floor_settles_once_every_member_has_spoken_or_passed_its_turn(
-    tmp_path: Path, readback: dict[str, Any]
+    tmp_path: Path, readback: dict[str, Any], one_pass: bool
 ) -> None:
     """requirement (PASS): a follower of each read's step goes from the open to the verdict on an
     unmoved clock, every wait naming its mover, each passing member done, the PM ruling."""
-    store, now = _floor(tmp_path, readback)
+    store, now = _floor(tmp_path, readback, one_pass=one_pass)
     opened = committee.operate(
         store,
         Request(operation="COMMITTEE_OPEN", update_task_id=TASK),
         now[0],
         provenance=RequestProvenance(vendor="claude-code", session="s-1", goal_id=str(UUID(int=7))),
-        dated=lambda: (readback, EVIDENCE),
+        dated=lambda: _trial_floor_inputs() if one_pass else (readback, EVIDENCE),
         file_floor=lambda: None,
+        one_pass=one_pass,
     )
     assert opened["next_action"] == "START_THE_MEMBERS_THEN_SEND_YOUR_STANCE"
+    if one_pass:
+        other = UUID(int=23)
+        publication, evidence = _trial_floor_inputs()
+        repeated = committee.operate(
+            store,
+            Request(operation="COMMITTEE_OPEN", update_task_id=other),
+            now[0],
+            provenance=RequestProvenance("claude-code", "s-1", goal_id=str(UUID(int=7))),
+            dated=lambda: ({**publication, "task_id": str(other)}, evidence),
+            file_floor=lambda: None,
+            one_pass=True,
+        )
+        assert repeated["next_requests"]["stance"] == opened["next_requests"]["stance"]
+        assert store.committee(str(other)) is None
     for rule in ("RESERVE", "fact alias", "digits outside aliases"):
         assert rule in opened["detail"]
     sent = _follow(store, now, opened["next_requests"]["stance"])  # the PM's stance, first
@@ -1691,7 +1739,8 @@ def test_the_floor_settles_once_every_member_has_spoken_or_passed_its_turn(
         "WAIT_FOR_THE_REVEAL",
         ["ALPHA", "RISK", "CRO"],
     )
-    with pytest.raises(ValueError, match=r"message_refused:STANCES"):
+    refusal = "ONE_PASS" if one_pass else "STANCES"
+    with pytest.raises(ValueError, match=rf"message_refused:{refusal}"):
         _say(store, now, "ALPHA", "PASS", text="Nothing to add.")
     for role in ("ALPHA", "RISK", "CRO"):
         step = _ask(store, now, role)
@@ -1704,7 +1753,33 @@ def test_the_floor_settles_once_every_member_has_spoken_or_passed_its_turn(
                 False,
             )
             assert held["waiting_on"] == ["RISK", "CRO"]
-    revealed = _ask(store, now, "PM")  # the specialists move: the PM's wait waits, naming them
+    revealed = _ask(store, now, "PM")
+    if one_pass:
+        assert revealed["next_action"] == "GIVE_THE_VERDICT" and revealed["waiting_on"] == ["PM"]
+        assert not _ask(store, now, "CRO")["next_requests"]
+        target = revealed["holdings"][0]["alias"]
+        stance = revealed["messages"][0]["id"]
+        for kind, fields in (
+            ("CHALLENGE", {"targets": (target,)}),
+            ("REPLY", {"reply_to": stance}),
+        ):
+            with pytest.raises(ValueError, match="message_refused:ONE_PASS"):
+                _say(store, now, "CRO", kind, **fields)
+        closed = _follow(store, now, revealed["next_requests"]["verdict:PROCEED"])
+        assert "report" in closed["next_requests"]
+        floor = committee.floor_of(store, TASK)
+        assert floor is not None and floor.stage(now[0]) == "CLOSED"
+        assert [record["kind"] for record in floor.messages] == ["STANCE"] * 4 + ["VERDICT"]
+        report = _operate(store, now, closed["next_requests"]["report"])
+        assert report["coverage"] == "Review scope: one holding. Not reviewed: B, C."
+        assert report["tryout_review"]["floor_passes"] == 1
+        assert report["tryout_review"]["read"] == "This trial read one price."
+        del floor.opened["trial_read"]  # a floor kept from before its report said it
+        older = committee.state(floor, None, 0, now[0])["tryout_review"]
+        assert older == {k: v for k, v in report["tryout_review"].items() if k != "read"}
+        return
+
+    # The research floor still waits for the specialists' discussion turns.
     assert (revealed["waiting_on"], revealed["next_requests"]) == (["ALPHA", "RISK", "CRO"], {})
     assert revealed["next_action"] == "WAIT_FOR_THE_TURNS" and revealed["for_you"]  # the reveal
     turns = {role: _ask(store, now, role) for role in ("ALPHA", "RISK", "CRO")}
@@ -1798,6 +1873,7 @@ def test_the_report_shows_each_objection_with_the_ruling_on_its_own_message(
             review=None,
             committee=committee.commentary(floor, now[0]),
             floor=floor,
+            workspace=report_workspace(tmp_path),
         )
         named = {row["name"]: row["alias"] for row in floor.opened["holdings"]}
         return {named[name]: said for name, said in disputes_shown(str(delivered["html"])).items()}
@@ -1884,6 +1960,64 @@ def test_the_verdict_closes_the_floor_and_the_cros_dissent_stands_in_its_words(
     assert page["person_items"][0]["answer_at"] == now[0].isoformat()
     assert page["person_items"][0]["answer"] == "Cap at 5%."
     assert page["person_items"][0]["relay_word"] == committee.RELAY_WORD
+
+
+@pytest.mark.proves("product_host.a_floor_says_what_each_member_holds_of_a_holding")
+def test_each_member_holds_its_strictest_position_of_a_holding(
+    tmp_path: Path, readback: dict[str, Any]
+) -> None:
+    """The holdings objected to are the ones the delivery's own report disputes."""
+    store, now = _floor(tmp_path, readback)
+    floor = committee.floor_of(store, TASK)
+    assert floor is not None
+    cited = {"text": f"H1, by {floor.opened['facts'][0]['alias']}."}  # what a reserve must name
+    for role, said in {
+        "PM": {"positions": {"H1": "RESERVE"}},
+        "ALPHA": {"positions": {"H1": "OBJECT"}, "lines": {"H1": "H1  may slow"}},
+        "RISK": {"positions": {"H1": "RESERVE", "H2": "RESERVE"}},
+        "CRO": {"positions": {"H1": "SUPPORT"}},
+    }.items():
+        _say(store, now, role, "STANCE", **said, **cited)
+    challenge = _say(store, now, "CRO", "CHALLENGE", targets=("H1",))
+    _say(store, now, "ALPHA", "REPLY", reply_to=challenge, positions={"H1": "RESERVE"}, **cited)
+    floor = committee.floor_of(store, TASK)
+    assert floor is not None
+    first, second = (h["name"] for h in floor.opened["holdings"][:2])
+    held = committee.stances_on_holdings(floor)
+    assert [(s.member, s.position, s.line) for s in held[first]] == [
+        ("ALPHA", "RESERVE", ""),  # its last word on it; the line it wrote was of its objection
+        ("RISK", "RESERVE", ""),
+        ("CRO", "CHALLENGE", ""),  # the stricter of the two it holds
+        ("PM", "RESERVE", ""),
+    ]
+    assert [(s.member, s.position) for s in held[second]] == [("RISK", "RESERVE")]
+    disputed = {
+        found
+        for item in committee.other_objections(floor)
+        for found in re.findall(r"\((\w+),", item["attribution_words"]["holdings"])
+    }
+    against = {n for n, said in held.items() if any(s.position in AGAINST for s in said)}
+    assert against == disputed == {first}
+
+
+@pytest.mark.proves("product_host.a_floor_says_what_each_member_holds_of_a_holding")
+def test_a_stance_is_explained_by_the_message_that_took_it() -> None:
+    """A member that objects on one point and supports on another is shown objecting, and why."""
+
+    def said(name: str, point: str, position: str) -> dict[str, Any]:
+        line = {"H1": f"why it would {position}"}
+        return {
+            **{"id": name, "role": "ALPHA", "kind": "STANCE", "text": "As the points say."},
+            **{"positions": {point: position}, "targets": [], "reply_to": None, "lines": line},
+        }
+
+    messages = [said("M1", "T5", "OBJECT"), said("M2", "T6", "SUPPORT")]
+    points = [{"alias": t, "targets": ["H1"], "kind": "TURNOVER"} for t in ("T5", "T6")]
+    held = [{"alias": "H1", "name": "ADI", "weight": 0.04}]
+    opened = {"holdings": held, "tension_points": points}
+    floor = committee.Floor(UUID(int=7), "seed", opened, messages, frozenset())
+    (stance,) = committee.stances_on_holdings(floor)["ADI"]
+    assert (stance.position, stance.line) == ("OBJECT", "why it would OBJECT")
 
 
 def test_the_pm_keeps_its_stance_and_its_verdict_when_a_member_falls_silent(
@@ -2197,6 +2331,7 @@ def test_the_update_follows_the_recorded_road(
                 ledger.ended(road, road_state)
         run = {"operation": "ROAD_RUN", "road_id": road}
         app = SimpleNamespace(
+            workspace_manifest=SimpleNamespace(purpose="RESEARCH"),
             roads=SimpleNamespace(ledger=ledger),
             review=None,
             workspace_session=SimpleNamespace(workspace=tmp_path),
@@ -2279,7 +2414,8 @@ def _assert_update_road_answer(
             assert result["disposition"] == "ADMITTED"
         return
     app._file_floor = lambda *_: None
-    app._read_review_update = lambda *_: dict(readback)
+    app._read_review_update = lambda *_, **__: dict(readback)
+    app._delivery_parts = partial(host._delivery_parts, app)
     app._positions = lambda body, **_: body
     app.data_issues = SimpleNamespace(rule_decisions=lambda **_: {})
     exported = {"status": "EXPORTED"}
@@ -3018,6 +3154,7 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
     app = SimpleNamespace(
         readbacks=VerifiedReadbacks(),
         review=object(),
+        workspace_manifest=SimpleNamespace(purpose="RESEARCH"),
         research_updates=SimpleNamespace(readback=verify, final_names=final_names),
         updates=object(),
         dispatcher=SimpleNamespace(clock=lambda: NOW),
@@ -3211,6 +3348,7 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
         PortfolioUpdatePublication.model_validate(readback["publication"])
     )
     facts = {
+        "html": readback["html"].replace("<body>", "<title>Positions</title><body>", 1),
         "schedule": positions.schedule.model_dump(mode="json"),
         "position_rows": [],
         "date_risk": {"state": "NOT_EVALUATED", "reason": "risk.not_recorded"},
@@ -3253,6 +3391,7 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
         read_data_decisions=read,
         floor=floor,
         companies={name: f"{name} Company" for name in readback["listing_labels"].values()},
+        workspace=report_workspace(tmp_path, "TRYOUT"),
     )
     assert '<html lang="en"' in delivered["html"]
     # With no sentence of the person's own, the page speaks the language their command named.
@@ -3263,6 +3402,7 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
             readback={**readback, **facts, "committee_context": context},
             review=None,
             committee=said,
+            workspace=report_workspace(tmp_path, "TRYOUT"),
         )
     finally:
         REQUEST_LANGUAGE.reset(token)
@@ -3278,6 +3418,7 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
             review=None,
             committee=[{**objection, "lines": {"H1": line}}, *said[1:]],
             goal_store=SimpleNamespace(persons_words={UUID(int=7): sentence}.get),
+            workspace=report_workspace(tmp_path),
         )
         assert f'<html lang="{language}' in spoken["html"] and line in spoken["html"]
     # With none, the short lines are nearer the person than the command: it speaks as they do.
@@ -3286,6 +3427,7 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
         readback={**readback, **facts, "committee_context": context},
         review=None,
         committee=[{**said[0], "lines": {"H1": "旧仓位排名靠后"}}, *said[1:]],
+        workspace=report_workspace(tmp_path, "TRYOUT"),
     )
     assert '<html lang="zh' in lined["html"]
     assert decided["kept"] == (
@@ -3293,6 +3435,8 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
     )
     assert decided["retained"] == ((snapshot, (("L1", "h", 3, 4e-7),), (0, 2), (1e-6, 1e-12)),)
     page = delivered["html"]  # the person's page names the kept rows and blocks
+    assert_tryout_page(page)
+    assert delivered["sections"]["positions"]["value"]["html"] == facts["html"]
     assert all(text in page for text in ("Observations kept as stored", snapshot, "2016-01-04"))
     assert delivered["committee_context"] == context
     # Through the Host's read path, a closed floor: either name exports the same sealed report.
@@ -3321,7 +3465,7 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
         _file_floor=lambda *_: None,
         workspace_session=SimpleNamespace(workspace=tmp_path, task_control_registry=registry),
     )
-    for name in ("_read_review_update", "_advancement_readback", "_positions"):
+    for name in ("_read_review_update", "_advancement_readback", "_positions", "_delivery_parts"):
         setattr(app, name, partial(getattr(host, name), app))
     names = (publication.get("publication_hash"), publication["content_hash"])
     assert names[0] == request.update_publication_hash and names[1] != names[0]
@@ -3356,6 +3500,7 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
             readback={**readback, **facts, "committee_context": context},
             review=None,
             committee=said,
+            workspace=report_workspace(tmp_path),
         )
     assert delivered["commentary_provenance"]["attribution"] == "COMMITTEE_FLOOR"
     # A floor opened on a published review offers the report that carries it.
@@ -3492,6 +3637,15 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
             app, replace(request, review_publication_hash=review_hash), "HUMAN"
         )
     assert replay.call_args.args[1] == review_hash
+    # A caller that has read the committee hands it to every part, the review's own book too.
+    subject = (request.update_task_id, str(request.update_publication_hash))
+    stood = committee.published_floor(app.goals.store, str(subject[0]), subject[1])
+    with patch.object(committee, "thread_of", side_effect=AssertionError("read again")):
+        parts = host._delivery_parts(
+            app, request, now[0], positions=lambda body, **_: body, floor=lambda *_: stood
+        )
+        assert parts["read_update"](*subject)["committee_context"]["goal_id"] == str(stood.goal_id)
+    assert parts["floor"] is stood and parts["committee"] == said
     page = report["html"]
     assert label(page, "reading_partial").format(share=60) in page
     assert f"{label(page, 'clean')}</b> UNQUOTED" in page

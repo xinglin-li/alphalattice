@@ -28,6 +28,8 @@ WALKERS = {
     ),
     # The research update refuses a short session before it proposes.
     f"{PACKAGE}/application/decision_updates.py": "portfolio_update.eligible_pool_short",
+    # A held list picks no number of names; a renewal that finds none to hold is refused by its day.
+    f"{PACKAGE}/application/list_book.py": "_require_inputs(market, frozenset(renewals))",
     # The strategy coordinator opens its book through the component owner's check.
     f"{PACKAGE}/application/executor.py": "open_component_book(",
 }

@@ -27,6 +27,8 @@ class RequestFields(RequestFieldModel):
     result_hash: str | None = Field(default=None, pattern=BLAKE3_PATTERN)
     """A Portfolio result, by its hash; for a book, names the book with the other book fields, as
     a book's offered requests fill them."""
+    tryout_ranking_hash: str | None = Field(default=None, pattern=BLAKE3_PATTERN)
+    """The five-minute trial's exact illustrative ranking, as filled by its offered request."""
     handoff_hash: str | None = Field(default=None, pattern=BLAKE3_PATTERN)
     """The research handoff a book comes from. Names the book with the other book fields, as a
     book's offered requests fill them."""

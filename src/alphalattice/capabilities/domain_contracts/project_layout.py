@@ -15,9 +15,10 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from sysconfig import get_path
-from typing import Any, Final
+from typing import Any, Final, Literal
 from urllib.parse import urlsplit
 
+from alphalattice.capabilities.domain_contracts.identity import populated_identity
 from alphalattice.capabilities.domain_contracts.runtime_resources import (
     REFUSAL_WORDS_RESOURCE as REFUSAL_WORDS_RESOURCE,
 )
@@ -313,7 +314,34 @@ def read_research_workspace_document(workspace: Path) -> Any:
     return json.loads((workspace.resolve() / RESEARCH_WORKSPACE_MANIFEST_NAME).read_text("utf-8"))
 
 
-def recorded_data_root(workspace: Path) -> str | None:
+type WorkspacePurpose = Literal["RESEARCH", "TRYOUT"]
+
+
+def read_workspace_purpose(workspace: Path) -> WorkspacePurpose:
+    """Project the purpose from the sealed workspace document, including older research records."""
+    try:
+        document = read_research_workspace_document(workspace)
+    except (OSError, ValueError) as error:
+        raise WorkspaceDataRootRefusal("research_workspace.manifest_unreadable") from error
+    if not isinstance(document, dict) or (
+        document.get("kind") != "ResearchWorkspaceManifest"
+        or document.get("manifest_schema") != "research-workspace-manifest-v2"
+    ):
+        raise WorkspaceDataRootRefusal("research_workspace.manifest_unreadable")
+
+    purpose = document.get("purpose", "RESEARCH")
+    if purpose not in ("RESEARCH", "TRYOUT"):
+        raise WorkspaceDataRootRefusal("research_workspace.manifest_unreadable")
+    seal = document.pop("manifest_hash", None)
+    document.pop("data_root", None)
+    if purpose == "RESEARCH":
+        document.pop("purpose", None)
+    if seal != populated_identity(document):
+        raise WorkspaceDataRootRefusal("research_workspace.manifest_identity_invalid")
+    return "TRYOUT" if purpose == "TRYOUT" else "RESEARCH"
+
+
+def recorded_data_root(workspace: Path, *, for_first_use: bool = False) -> str | None:
     """Read the launch location from an existing manifest."""
     try:
         document = read_research_workspace_document(workspace)
@@ -323,6 +351,8 @@ def recorded_data_root(workspace: Path) -> str | None:
         raise WorkspaceDataRootRefusal("research_workspace.manifest_unreadable", None) from error
     if not isinstance(document, dict):
         raise WorkspaceDataRootRefusal("research_workspace.manifest_unreadable", None)
+    if for_first_use and document.get("purpose") == "TRYOUT":
+        raise WorkspaceDataRootRefusal("tryout.not_first_use")
     root = document.get("data_root")
     if root is not None and not isinstance(root, str):
         raise WorkspaceDataRootRefusal("research_workspace.manifest_unreadable", None)

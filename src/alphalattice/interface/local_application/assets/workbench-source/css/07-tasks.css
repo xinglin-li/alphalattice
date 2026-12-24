@@ -183,9 +183,6 @@ body[data-page] :is(.stat-value,.tp-number) {
   line-height: var(--style-footnote-leading);
   letter-spacing: var(--style-footnote-tracking);
 }
-.tp-task-list {
-  padding: 0 var(--space-3);
-}
 .tp-detail {
   padding: 0;
 }
@@ -751,7 +748,7 @@ details.run-log > summary::-webkit-details-marker { display: none; }
 .team-conversation { min-width: 0; }
 /* C3: the head's tools -- mark seen and the Display -- stand together at its end */
 .team-head-tools { display: inline-flex; flex: 0 1 auto; min-width: 0; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--space-2); } /* W: the members' chips wrap inside the head at a phone's width, never past the lane */
-.team-new-bar { position: sticky; top: calc(var(--shell-top-height) + var(--space-2)); z-index: var(--layer-sticky); display: flex; justify-content: center; height: 0; overflow: visible; }
+.team-new-bar { position: sticky; top: var(--space-2); z-index: var(--layer-sticky); display: flex; justify-content: center; height: 0; overflow: visible; }
 #main .team-new-bar > .team-new-pill { border-radius: var(--radius-pill); }
 .team-new-bar > .team-new-pill > .icon { transform: rotate(90deg); color: var(--accent); }
 .team-event { display: flex; align-items: baseline; gap: var(--space-3); padding: var(--space-1) var(--space-3) var(--space-1) var(--space-4); color: var(--muted); font-size: var(--style-footnote-size); line-height: var(--style-footnote-leading); letter-spacing: var(--style-footnote-tracking); }
@@ -779,7 +776,7 @@ details.run-log > summary::-webkit-details-marker { display: none; }
 .team-hook-toggle > .icon { width: var(--icon-xs); height: var(--icon-xs); transition: transform var(--dur-1) var(--curve-move); }
 .team-hook-toggle[aria-expanded="false"] > .icon { transform: rotate(-90deg); }
 /* A reply read in the side opens with the exchange it answers, one quoted line */
-.team-question-card { min-width: 0; margin: 0 0 var(--space-3); }
+#main .team-question-card { min-width: 0; margin: 0 0 var(--gap-block); padding: 0; }
 .team-thread, .team-replies { list-style: none; margin: 0; padding: 0; }
 .team-exchange { position: relative; display: flex; gap: var(--space-3); padding: var(--exchange-pad, var(--space-2)) var(--space-3) var(--exchange-pad, var(--space-2)) var(--space-4); border-radius: var(--radius-block); }
 .team-thread { --exchange-pad: var(--space-2); }

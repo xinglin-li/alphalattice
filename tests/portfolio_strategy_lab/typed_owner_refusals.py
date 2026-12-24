@@ -269,6 +269,8 @@ def make_owner_exception(cls: type[Exception]) -> tuple[Exception, str]:
             foundation_disposition="MISSING",
         )
         return cls(day, state), cls.failure_code
+    if name == "TrialFetchInterrupted":
+        return cls(), "tryout.fetch_incomplete"
     if name == "DataTargetSessionLag":
         day = date(2026, 1, 2)
         return cls(target=day, reaching=0, total=1, minimum=1, latest=day), cls.failure_code

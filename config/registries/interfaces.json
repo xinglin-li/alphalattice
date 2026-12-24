@@ -696,6 +696,7 @@
             "position_basis",
             "result_hash",
             "task_id",
+            "tryout_ranking_hash",
             "update_publication_hash",
             "update_task_id"
           ],
@@ -1521,6 +1522,7 @@
             "position_basis",
             "result_hash",
             "task_id",
+            "tryout_ranking_hash",
             "update_publication_hash",
             "update_task_id"
           ],
@@ -1826,7 +1828,7 @@
       "consumers": [
         "cli:evidence run"
       ],
-      "description": "Prepares a book's evidence packets as a Task: acquires, reads and seals sources; no findings.",
+      "description": "Prepares Evidence for a book or the five-minute trial's ranked holdings as a Task: acquires, reads and seals sources; no findings.",
       "implementations": [
         "alphalattice.control.product_host.composition.review_operations:route"
       ],
@@ -1846,6 +1848,7 @@
             "recovery_task_hash",
             "recovery_task_id",
             "result_hash",
+            "tryout_ranking_hash",
             "update_publication_hash",
             "update_task_id"
           ],

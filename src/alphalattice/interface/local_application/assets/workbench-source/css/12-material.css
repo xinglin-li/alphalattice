@@ -2,6 +2,11 @@
 body[data-page] {
   background: var(--surface-page);
 }
+@media screen { /* a printed page runs on */
+html {
+    overflow: hidden;
+  }
+}
 /* Captions and ledes at one size, muted, with a reading line. */
 :is(.kv dt,.kv dd,.feature-row h3,.term-list dt) {
   font-size: var(--style-body-size);
@@ -42,8 +47,7 @@ html[data-nav=drawer] .window[data-side=open] .side::after {
 .object-peek,
 #tip,
 .chart-tooltip,
-#main .team-new-bar > .team-new-pill,
-body[data-page] .banner:is(.warning, .danger)[data-box] {
+#main .team-new-bar > .team-new-pill {
   --ground: var(--glass-fill);
   border: 0;
   background: var(--glass-glow), var(--glass-fill);
@@ -52,8 +56,7 @@ body[data-page] .banner:is(.warning, .danger)[data-box] {
   backdrop-filter: var(--glass-blur);
   isolation: isolate;
 }
-#main .team-new-bar > .team-new-pill,
-body[data-page] .banner:is(.warning, .danger)[data-box] {
+#main .team-new-bar > .team-new-pill {
   position: relative; /* the ring measures from it */
 }
 /* The ring: 1 px of light cut from the rim's gradient by a mask (a gradient border that keeps the radius) */
@@ -65,8 +68,7 @@ html[data-nav=drawer] .window[data-side=open] .side::before,
 .object-peek::before,
 #tip::before,
 .chart-tooltip::before,
-#main .team-new-bar > .team-new-pill::before,
-body[data-page] .banner:is(.warning, .danger)[data-box]::before {
+#main .team-new-bar > .team-new-pill::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -85,13 +87,10 @@ body[data-page] :is([data-layer="detail"], dialog) .banner:is(.warning, .danger)
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
-body[data-page] :is([data-layer="detail"], dialog) .banner:is(.warning, .danger)[data-box]::before {
-  content: none;
-}
 /* A control on the glass is a breath of tint, not an opaque chip, and a clear step darker under the pointer
    (`glass-control-hover`: the controls' own hover is the tint's twin on the glass); opaque, it keeps its own */
-body:not(.opaque-controls)[data-page] :where([data-layer="detail"], dialog, .banner:is(.warning, .danger)) :is([data-control="action"], [data-control="quiet"]):not(:disabled, [aria-disabled=true]) { background: var(--glass-control); border-color: var(--glass-control-edge); }
-body:not(.opaque-controls)[data-page] :where([data-layer="detail"], dialog, .banner:is(.warning, .danger)) :is([data-control="action"], [data-control="quiet"]):not(:disabled, [aria-disabled=true]):hover { background: var(--glass-control-hover); }
+body:not(.opaque-controls)[data-page] :where([data-layer="detail"], dialog) :is([data-control="action"], [data-control="quiet"]):not(:disabled, [aria-disabled=true]) { background: var(--glass-control); border-color: var(--glass-control-edge); }
+body:not(.opaque-controls)[data-page] :where([data-layer="detail"], dialog) :is([data-control="action"], [data-control="quiet"]):not(:disabled, [aria-disabled=true]):hover { background: var(--glass-control-hover); }
 /* The research map's nodes are tinted like a control on the glass, never a white face on it (the user,
    2026-09-24: 这几个白色的button在玻璃材质的时候有点出戏) */
 body:not(.opaque-controls) dialog .map-node { background: var(--glass-control); border-color: var(--glass-control-edge); box-shadow: none; }
@@ -99,11 +98,6 @@ body:not(.opaque-controls) dialog .map-node:hover { background: var(--glass-cont
 /* Every heading and every hero number in the display cut; captions a shade lighter than body ink. */
 body[data-page] #main :is(h1) {
   letter-spacing: var(--style-large-title-tracking);
-}
-body[data-page] #main h2 {
-  font-size: var(--style-title-2-size);
-  line-height: var(--style-title-2-leading);
-  letter-spacing: var(--style-title-2-tracking);
 }
 /* An activity row is a sentence: the operation in ink, the caller after it in muted words. */
 .fv-log-entry > strong { font-weight: var(--weight-strong); }
@@ -144,9 +138,6 @@ details > *:not(summary) { animation: ui-crossfade var(--dur-2) var(--curve-move
 /* The holdings toolbar sits on the section's edge and keeps TY4's box step before its figure;
    a holdings row's opener is a quiet chevron and the listing mark is text, not a tile.
    (The figures rail keeps the card's inset by the rail's rule.) */
-.portfolio-detail-surface .holdings-toolbar { padding: var(--space-4) 0 var(--stack-box); }
-.holdings-table-area .icon-btn { background: transparent; border-color: transparent; box-shadow: none; color: var(--muted); }
-.holdings-table-area .icon-btn:hover { color: var(--text); background: var(--ds-control-hover); }
 /* Dense rows at split width (tasks, saved records): the properties wrap under the title, as the
    activity rows do, instead of cutting the title. */
 @container reading-lane (width < 1080px) {
@@ -162,21 +153,26 @@ body[data-page][data-reading] :is(.tp-task, .object-row) > .list-row-props { ord
   padding: var(--space-2) 0 var(--space-05);
   box-shadow: none;
 }
-/* A link inside running text is a word in the link ink, not a control chassis. */
-body[data-page] .inline-link { color: var(--ink-link); font-weight: var(--weight-label); text-decoration: none; }
-body[data-page] .inline-link:hover { text-decoration: underline; text-underline-offset: var(--underline-offset); }
+/* A link inside running text is a word of the text under a line, not a control chassis; the line says it
+   is a link, since the ink no longer does (the approved picture, 2026-12-21). */
+body[data-page] .inline-link { color: var(--ink-link); font-weight: var(--weight-label); text-decoration: underline; text-decoration-color: var(--edge-link); text-underline-offset: var(--underline-offset); }
+body[data-page] .inline-link:hover { text-decoration-color: currentColor; }
 /* A long status sentence stays on the icon's line and wraps inside it, instead of dropping under the icon */
 .prep-liveness > span { flex: 1 0 min(var(--width-xs), calc(100% - var(--icon-sm) - var(--space-2))); min-width: 0; }
 .version-row .list-row-props { flex-wrap: wrap; }
+#main[data-titled] .object-header { min-height: 0; }
+#main[data-titled] .object-header h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 html body[data-page] #main :is(.object-header h1) { font-size: var(--style-large-title-size); font-weight: var(--weight-label); line-height: var(--style-large-title-leading); letter-spacing: var(--style-large-title-tracking); }
-html body[data-page] #main h2 { font-size: var(--style-title-2-size); font-weight: var(--weight-label); line-height: var(--style-title-2-leading); letter-spacing: var(--style-title-2-tracking); }
-html body[data-page] #main :is(.panel-head, .table-toolbar) h2 { font-size: var(--style-callout-size); line-height: var(--style-callout-leading); font-weight: var(--weight-label); letter-spacing: 0; color: var(--muted); }
-body[data-page] #main :is(.list-row strong, .card-list .list-row-main > strong, .team-exchange-line strong) { font-size: var(--style-headline-size); font-weight: var(--weight-label); line-height: var(--style-headline-leading); }
+/* A section's label, the same on every page */
+html body[data-page] #main h2 { font-size: var(--section-size); line-height: var(--section-leading); font-weight: var(--weight-section); letter-spacing: 0; color: var(--text); }
+body[data-page] #main :is(.list-row strong, .card-list .list-row-main > strong) { font-size: var(--row-name-size); font-weight: var(--weight-row); line-height: var(--row-name-leading); }
+body[data-page] #main .team-exchange-line strong { font-size: var(--style-headline-size); font-weight: var(--weight-label); line-height: var(--style-headline-leading); }
 body[data-page] #main :is(.lab-control-group h3, .feature-row h3) { font-size: var(--style-headline-size); font-weight: var(--weight-strong); line-height: var(--style-headline-leading); }
 body[data-page] #main .kv dt { font-size: var(--style-callout-size); font-weight: var(--weight-body); line-height: var(--style-callout-leading); color: var(--muted); }
 body[data-page] #main :is(.team-exchange-body > p, .prep-liveness, .prep-liveness > span, .lede, .kv dd) { font-size: var(--style-body-size); line-height: var(--style-body-leading); }
 body[data-page] #main :is(.banner p, .control-reason, .tp-caption, .caption, .stat-label) { font-size: var(--style-callout-size); line-height: var(--style-callout-leading); }
-body[data-page] #main :is(.sub-cell, .list-row time, .team-exchange-end time, .fv-log-by) { font-size: var(--style-footnote-size); line-height: var(--style-footnote-leading); letter-spacing: var(--style-footnote-tracking); }
+body[data-page] #main :is(.sub-cell, .team-exchange-end time, .fv-log-by) { font-size: var(--style-footnote-size); line-height: var(--style-footnote-leading); letter-spacing: var(--style-footnote-tracking); }
+body[data-page] #main .list-row :is(time, .list-row-time, .list-row-ref) { font-size: var(--quiet-size); line-height: var(--quiet-leading); font-weight: var(--weight-quiet); color: var(--ink-quiet); }
 body[data-page][data-reading] .stat-strip.rail {
   background: transparent;
   border: 0;

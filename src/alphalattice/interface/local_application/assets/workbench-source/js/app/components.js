@@ -393,6 +393,9 @@ function leave(el, done) {
   Promise.all(playing.map((a) => a.finished)).then(() => { if (el.dataset.leaving) { delete el.dataset.leaving; done(); } }, () => {}); // a cancelled leave (a show in between) does nothing
 }
 function cancelLeave(el) { if (el) delete el.dataset.leaving; }
+/* A menu placed at a point stands in the top layer, where no ancestor's clip or mask reaches it. */
+function liftMenu(pop) { pop.classList.add('menu-at-pointer'); pop.popover = 'manual'; pop.showPopover?.(); }
+function lowerMenu(pop) { pop.hidden = true; pop.classList.remove('menu-at-pointer'); if (pop.popover) { pop.hidePopover?.(); pop.popover = null; } }
 /* Show or hide the head's ··· menu; while it is open, a click elsewhere or Escape closes it and a chosen item closes it before the item's own action runs. */
 /* One menu opener: shows the menu beside its trigger (or at a pointer), closes it on
  * a choice, an outside click or Esc (one layer per Esc), and puts focus on its search field or first row; any other open menu closes first. */
@@ -401,24 +404,24 @@ function toggleMenu(pop, trigger, {root = trigger?.parentElement, at = null, sta
   const close = () => {
     trigger.setAttribute('aria-expanded', 'false');
     document.removeEventListener('click', away, true); document.removeEventListener('keydown', keys, true); document.removeEventListener('scroll', scrolled, true);
-    leave(pop, () => { pop.hidden = true; pop.classList.remove('menu-at-pointer'); });
+    leave(pop, () => lowerMenu(pop));
   };
   const away = (e) => { if (!root.contains(e.target) || (!stay && e.target.closest('.menu [data-action]:not([data-stay])'))) close(); };
   const keys = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); trigger.focus(); } };
   const scrolled = (e) => { if (e?.target instanceof Node && pop.contains(e.target)) return; close(); }; // the page's scroll moves the trigger away; the menu's own does not
   if (!pop.hidden && !pop.dataset.leaving && !at) return close();
-  for (const other of document.querySelectorAll('.menu:not(.picker-pop):not([hidden])')) { if (other === pop) continue; cancelLeave(other); other.hidden = true; other.classList.remove('menu-at-pointer'); other.parentElement?.querySelector('[aria-expanded="true"]')?.setAttribute('aria-expanded', 'false'); }
+  for (const other of document.querySelectorAll('.menu:not(.picker-pop):not([hidden])')) { if (other === pop) continue; cancelLeave(other); lowerMenu(other); other.parentElement?.querySelector('[aria-expanded="true"]')?.setAttribute('aria-expanded', 'false'); }
   cancelLeave(pop); pop.hidden = false; trigger.setAttribute('aria-expanded', 'true');
-  // inside a clipping surface (a panel's rounded box) the menu would be cut at the surface's edge:
+  // inside a clipping surface (a panel's rounded box, the navigation's fading tree) the menu would be cut at its edge:
   // it is placed in the top layer at its trigger instead, and closes when the page scrolls
   let clipped = false;
-  for (let el = pop.parentElement; el && el !== document.body && !at; el = el.parentElement) if (/hidden|clip|auto|scroll/.test(getComputedStyle(el).overflowY)) { clipped = true; break; }
+  for (let el = pop.parentElement; el && el !== document.body && el.id !== 'lane' && !at; el = el.parentElement) if (/hidden|clip|auto|scroll/.test(getComputedStyle(el).overflowY)) { clipped = true; break; }
   if (at || clipped) {
     const r = layoutRect(trigger), w = pop.offsetWidth, h = pop.offsetHeight, vw = viewW(), vh = viewH();
     const edge = param('viewport-inset'), gap = param('popover-gap');
     const x = at ? at.x : r.right - w, y = at ? at.y : r.bottom + gap;
     const up = y + h > vh - edge && (at ? at.y : r.top) - h - gap > edge;
-    pop.classList.add('menu-at-pointer');
+    liftMenu(pop);
     pop.style.setProperty('--menu-x', Math.max(edge, Math.min(x, vw - w - edge)) + 'px');
     pop.style.setProperty('--menu-y', (up ? (at ? at.y : r.top) - h - gap : Math.max(edge, Math.min(y, vh - h - edge))) + 'px');
     document.addEventListener('scroll', scrolled, true);
@@ -545,11 +548,12 @@ function toggleRowMenu(root, at = null) { // the action passes its (empty) value
 function fitMenu(pop) {
   pop.classList.remove('menu-align-start', 'menu-align-end', 'menu-open-up');
   pop.style.removeProperty('--menu-limit');
-  const edge = param('viewport-inset');
+  const edge = param('viewport-inset'), lane = pop.closest('#lane'), room = lane ? layoutRect(lane) : {left: 0, top: 0, right: viewW(), bottom: viewH()}; // a page's menu stays inside the page's scroller
   let box = layoutRect(pop);
-  if (box.left < edge) { pop.classList.add('menu-align-start'); box = layoutRect(pop); }
-  else if (box.right > viewW() - edge) { pop.classList.add('menu-align-end'); box = layoutRect(pop); }
-  const anchor = pop.parentElement ? layoutRect(pop.parentElement) : null, below = viewH() - (anchor?.bottom || box.top) - edge, above = (anchor?.top || box.top) - edge;
+  if (box.left < room.left + edge) { pop.classList.add('menu-align-start'); box = layoutRect(pop); }
+  else if (box.right > room.right - edge) { pop.classList.add('menu-align-end'); box = layoutRect(pop); }
+  const anchor = pop.parentElement ? layoutRect(pop.parentElement) : {top: box.top, bottom: box.top}, spare = edge + param('popover-gap');
+  const below = room.bottom - anchor.bottom - spare, above = anchor.top - room.top - spare;
   const opensUp = box.height > below && above > below;
   if (opensUp) pop.classList.add('menu-open-up');
   pop.style.setProperty('--menu-limit', `${Math.max(edge, opensUp ? above : below)}px`);
@@ -1426,6 +1430,18 @@ const CHART_ROWS = new Map();
 const chartGeometry = (compact = false) => ({w: param(innerWidth < BREAKPOINTS.window.phone ? 'chart-width-narrow' : 'chart-width'), h: param(compact ? 'chart-module' : 'chart-featured'), pad: {l: param('chart-pad-left'), r: param('chart-pad-right'), t: param('chart-pad-top'), b: param('chart-pad-bottom')}});
 const PORTFOLIO_LINES = [{key: 'value', daily: 'daily', cls: 'series', label: 'Study'}, {key: 'benchmark', daily: 'benchmarkDaily', cls: 'benchmark', label: 'Benchmark'}];
 const finiteValue = (z) => z !== null && z !== undefined && Number.isFinite(z);
+/* An observation's place along a plot: a day's bar in the middle of its own slot, a line's point from edge
+ * to edge, and one alone in the middle -- never on the axis. */
+const chartX = (i, n, left, width, daily = false) => left + (daily ? (i + 0.5) / n : n < 2 ? 0.5 : i / (n - 1)) * width;
+/* The marks along a third series (squares) and a fourth (diamonds): a few, evenly, and the last. */
+function seriesMarks(cls, values, x, y) {
+  const shape = /series-b/.test(cls) ? 'square' : /series-c/.test(cls) ? 'diamond' : '', seen = values.map((z, i) => [i, z]).filter(([, z]) => finiteValue(z));
+  if (!shape) return seen.length === 1 ? html`<circle class="series-mark" cx="${x(seen[0][0]).toFixed(2)}" cy="${y(seen[0][1]).toFixed(2)}" r="${param('chart-lone-dot')}"/>` : '';
+  const step = Math.max(1, Math.ceil(seen.length / param('chart-marks'))), size = param(shape === 'square' ? 'chart-square' : 'chart-diamond'), r = size / 2;
+  return seen.filter((_, k) => (seen.length - 1 - k) % step === 0).map(([i, z]) => { const a = x(i), b = y(z); return shape === 'square'
+    ? html`<rect class="series-mark series-b" x="${(a - r).toFixed(2)}" y="${(b - r).toFixed(2)}" width="${size}" height="${size}"/>`
+    : html`<path class="series-mark series-c" d="M${a.toFixed(2)} ${(b - r).toFixed(2)}l${r} ${r}l${-r} ${r}l${-r} ${-r}z"/>`; });
+}
 /* A grid step of 1, 2, 2.5 or 5 at some power of ten, for about four intervals over a range. */
 function niceStep(range) {
   const raw = Math.max(1e-9, range) / 4, mag = 10 ** Math.floor(Math.log10(raw));
@@ -1453,7 +1469,7 @@ function chart(kind = 'indexed', compact = false, spec = null) {
   // an axis in one power of ten (`axis: 'power'`; the user, 2026-09-24, on ticks that read 2.5e-5 … 1.0e-4): the ticks in the data's units, the power said once over them
   const top = Math.max(Math.abs(lo), Math.abs(hi)), power = spec?.axis === 'power' && top > 0 ? Math.floor(Math.log10(top)) : 0;
   const tickText = (g) => power ? String(Number((g / 10 ** power).toFixed(2))) : spec?.tick ? spec.tick(g) : g.toFixed(decimals);
-  const x = (i) => pad.l + (i / Math.max(1, n - 1)) * (w - pad.l - pad.r);
+  const x = (i) => chartX(i, n, pad.l, w - pad.l - pad.r, isDaily);
   const y = (z) => pad.t + ((max - z) / (max - min)) * (h - pad.t - pad.b);
   const path = (zs) => zs.map((z, i) => (!finiteValue(z) ? '' : (i && finiteValue(zs[i - 1]) ? 'L' : 'M') + x(i).toFixed(2) + ' ' + y(z).toFixed(2))).join(' ');
   const grid = [];
@@ -1462,14 +1478,14 @@ function chart(kind = 'indexed', compact = false, spec = null) {
   }
   if (power) grid.push(html`<text class="chart-unit" x="${w - pad.r + param('chart-tick-gap')}" y="${pad.t - param('chart-tick-gap') - param('chart-text-shift')}" text-anchor="start">×10${superscript(power)}</text>`);
   for (const i of [...new Set([0, n - 1])]) {
-    grid.push(html`<text x="${x(i)}" y="${h - param('chart-tick-gap')}" text-anchor="${i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'}">${all[a + i].date}</text>`);
+    grid.push(html`<text x="${x(i)}" y="${h - param('chart-tick-gap')}" text-anchor="${n === 1 ? 'middle' : i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'}">${all[a + i].date}</text>`);
   }
-  const barWidth = Math.max(0.6, Math.min(1.8, ((w - pad.l - pad.r) / n) * 0.7)).toFixed(2);
+  const barWidth = Math.max(0.6, Math.min(param('chart-bar'), ((w - pad.l - pad.r) / n) * 0.7)).toFixed(2);
   const drawn = lines.map((line, k) => (line.cls === 'benchmark'
     ? html`<path class="benchmark" d="${path(values[k])}"/>`
     : isDaily
-      ? values[k].map((z, i) => (!finiteValue(z) ? '' : html`<line x1="${x(i)}" x2="${x(i)}" y1="${y(0)}" y2="${y(z)}" class="bar ${line.cls}" stroke-width="${barWidth}" opacity=".8"/>`))
-      : html`<path class="${line.cls}" d="${path(values[k])}"/>`));
+      ? values[k].map((z, i) => (!finiteValue(z) ? '' : html`<line x1="${x(i)}" x2="${x(i)}" y1="${y(0)}" y2="${y(z)}" class="bar ${line.cls}" stroke-width="${barWidth}"/>`))
+      : html`<path class="${line.cls}" d="${path(values[k])}"/>${seriesMarks(line.cls, values[k], x, y)}`));
   const label = spec?.label || t('Published historical returns; read-only chart.');
   const windowed = a > 0 || b < all.length - 1;
   // (Stocks' price label): the study's last value on the axis, in the series' ink, over a
@@ -1480,7 +1496,7 @@ function chart(kind = 'indexed', compact = false, spec = null) {
     let i = zs.length - 1; while (i >= 0 && !finiteValue(zs[i])) i--;
     if (i >= 0) { const ly = y(zs[i]), text = fmt(zs[i]); const chip = param('chart-tick-gap') - param('chart-chip-inset'), tall = param('chart-chip-height'); lastLabel = html`<rect class="chart-last-ground" x="${w - pad.r + chip}" y="${ly - tall / 2}" width="${pad.r - chip}" height="${tall}" rx="${param('chart-chip-inset')}"/><text class="chart-last" x="${w - pad.r + param('chart-tick-gap')}" y="${ly + param('chart-text-shift')}" text-anchor="start">${text}</text>`; }
   }
-  return html`<div class="chart-wrap ${compact ? 'chart-module' : 'chart-featured'}" data-chart-wrap><svg class="chart-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="${label}"><title>${spec?.title || t('Published study and benchmark')}${windowed ? html` · ${t('{from} — {to}', {from: all[a].date, to: all[b].date})}` : ''}</title>${grid}${drawn}${lastLabel}<line class="chart-cross" data-cross x1="0" x2="0" y1="${pad.t}" y2="${h - pad.b}" opacity="0"/><circle class="chart-marker" data-marker r="${param('chart-marker')}" opacity="0"/><rect x="${pad.l}" y="${pad.t}" width="${w - pad.l - pad.r}" height="${h - pad.t - pad.b}" fill="transparent" data-chart="${kind}" data-chart-id="${id}" data-width="${w}" data-left="${pad.l}" data-right="${pad.r}" data-top="${pad.t}" data-bottom="${pad.b}" data-height="${h}" data-min="${min}" data-max="${max}" tabindex="0" role="button" aria-label="${t('Inspect published observations. Arrow keys select a date. Enter opens source details.')}"/></svg><div class="chart-tooltip" data-tooltip hidden></div></div>`;
+  return html`<div class="chart-wrap ${compact ? 'chart-module' : 'chart-featured'}" data-chart-wrap><svg class="chart-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="${label}">{{title_open}}${spec?.title || t('Published study and benchmark')}${windowed ? html` · ${t('{from} — {to}', {from: all[a].date, to: all[b].date})}` : ''}</title>${grid}${drawn}${lastLabel}<line class="chart-cross" data-cross x1="0" x2="0" y1="${pad.t}" y2="${h - pad.b}" opacity="0"/><circle class="chart-marker" data-marker r="${param('chart-marker')}" opacity="0"/><rect x="${pad.l}" y="${pad.t}" width="${w - pad.l - pad.r}" height="${h - pad.t - pad.b}" fill="transparent" data-chart="${kind}" data-chart-id="${id}" data-width="${w}" data-left="${pad.l}" data-right="${pad.r}" data-top="${pad.t}" data-bottom="${pad.b}" data-height="${h}" data-min="${min}" data-max="${max}" tabindex="0" role="button" aria-label="${t('Inspect published observations. Arrow keys select a date. Enter opens source details.')}"/></svg><div class="chart-tooltip" data-tooltip hidden></div></div>`;
 }
 /* A chart's viewBox takes its box's aspect: the box owns the height (`--chart-module`,
  * `--chart-featured`) and the page owns the width, so after a render (and on resize) each chart
@@ -1565,6 +1581,14 @@ function followWaypoint(way) {
   place.scrollIntoView({block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
   if (place.tabIndex >= 0) place.focus({preventScroll: true});
 }
+/* The navigation's tree goes on past an edge: the rows fade there (`.side-tree[data-edge]`). */
+function markTreeEdges() {
+  const el = document.querySelector('#side .side-tree');
+  if (!el) return;
+  const mark = () => { const edge = [el.scrollTop > 1 ? 'above' : '', el.scrollTop + el.clientHeight < el.scrollHeight - 1 ? 'below' : ''].filter(Boolean).join(' '); if (edge) el.dataset.edge = edge; else delete el.dataset.edge; };
+  mark();
+  if (!el.dataset.edgeBound) { el.dataset.edgeBound = 'true'; el.addEventListener('scroll', mark, {passive: true}); }
+}
 function markScrollEdges(root = document) {
   fitTabs(root); // a strip too long for its column shows More first (the same moments: a paint, a patch, a resize)
   placeEmpty(root);
@@ -1582,7 +1606,7 @@ function markScrollEdges(root = document) {
   if (!markScrollEdges.resizing) {
     markScrollEdges.resizing = true;
     let settle = 0, frame = 0;
-    addEventListener('resize', () => { clearTimeout(settle); settle = setTimeout(() => markScrollEdges(), 150); }, {passive: true});
+    addEventListener('resize', () => { clearTimeout(settle); settle = setTimeout(() => { markScrollEdges(); markTreeEdges(); }, 150); }, {passive: true});
     // a waypoint follows the reader's scroll, once a frame (any scroller: the capture sees them all)
     addEventListener('scroll', () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => markWaypoints()); }, {passive: true, capture: true});
   }
@@ -1625,7 +1649,7 @@ function meter(spec) {
   const slices = spec.slices || [], counted = spec.format === 'count', limit = spec.limit ?? 6;
   const total=slices.reduce((sum,[,value])=>sum+(Number(value)||0),0), shown=slices.slice(0,limit), tail=slices.slice(limit), rest=tail.reduce((sum,[,value])=>sum+(Number(value)||0),0);
   const other=t('Other {n} sectors',{n:tail.length}), values=rest>0 ? [...shown,[other,rest]] : shown;
-  const figure=(value)=>counted ? count(value) : pctNumber(value), shownValue=(value)=>counted ? count(value) : num(value,'percent');
+  const figure=(value)=>counted ? count(value) : pctNumber(value), shownValue=(value)=>counted ? count(value) : spec.places==null ? num(value,'percent') : html`${fmt(value,spec.places)}<span class="num-unit">%</span>`; // `places`: a column of shares keeps its decimals
   // the slice's order is its step (`--slice`); its tone and fading are the meter's parameters, never numbers here
   const row=([name,value],i)=>html`<li><i data-ui-style="--slice:${i}"></i><span>${name}</span><b>${shownValue(value)}</b></li>`;
   // the rest is the bar's `Other` slice and the legend's one fold: opened, each of them at that slice's step
@@ -2338,8 +2362,8 @@ const CODE_LINES = {
     'REFUSED_PREPARATION_BINDING_CHANGED':'The workspace\'s evidence authority changed under the captured intent, so nothing was prepared. Read the source preview again for the current binding.',
     'REFUSED_ACQUISITION_WINDOW_CLOSED':'The acquisition window of this request has closed, so nothing was fetched. Read the source preview again for a new window.',
     'alternative_evidence.minimum_entity_coverage_not_met':'Too few of the unit\'s issuers hold an admitted document for the admitted floor, so the unit was refused whole and is reported as not reviewed by that name; the other units are unaffected.',
-    'REQUIRED_BASELINE_MISSING':'A required baseline filing is not held for this issuer under the admitted cap, so the issuer fails by that name; its siblings are unaffected. An oversize body is checked again after its recheck date or under a larger declared cap.',
-    'alternative_evidence.sec_response_too_large':'The body exceeds the admitted document cap and was not transferred; it is deferred by name until its recheck date or a larger declared cap.',
+    'REQUIRED_BASELINE_MISSING':'evidence.baseline_missing.explained',
+    'alternative_evidence.sec_response_too_large':'evidence.oversize.explained',
     'alternative_evidence.task_failed':'The preparation Task failed and its owner recorded the code; Tasks holds the recovery actions.',
     'REFUSED_MODEL_AUTHORITY_NOT_ADMITTED':'The product runs no model of its own: an agent answers the Analyst\'s packet and the CRO\'s dossier through its bundle. Saved evidence and reviews stay readable.', // no model of the product's own since AG2
     'REFUSED_NO_ADMITTED_EVIDENCE_RUNTIME':'No evidence runtime is admitted, so there is nothing to prepare sources with.',

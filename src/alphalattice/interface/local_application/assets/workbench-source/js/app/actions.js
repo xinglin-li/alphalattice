@@ -50,10 +50,27 @@ Object.assign(ACTIONS, {
 
 /* Element-attribute handlers (change events on inputs named by a data attribute). */
 // One dispatch seam for clicks and automation; no design simulation in product mode.
-const READ_ACTIONS = new Set(['book-controls', 'portfolio-performance', 'tab-more', 'detail-back', 'close', 'copy-block', 'data-reload', 'page-reload', 'code-open', 'code-copy', 'inspector-tab', 'lab-reader-close', 'review-item-close', 'quick-open', 'quick-pick', 'focus-toggle', 'shortcuts', 'side-toggle', 'side-group', 'inspector-close', 'facts', 'facts-open', 'record', 'copy-link', 'go', 'lab-reader', 'locale-set', 'row-peek', 'peek-open', 'peek-close', 'step-prev', 'step-next', 'proof-open', 'proof-close', 'context', 'research-map', 'tools-menu', 'row-menu', 'display-menu', 'display-set', 'picker-menu', 'theme-select', 'appearance', 'filter-set', 'filter-clear', 'filter-field', 'lobby-fold', 'lobby-more', 'lobby-clear', 'experience-settings', 'section-menu', 'holding', 'holding-page-prev', 'holding-page-next', 'holding-sort', 'portfolio-tab', 'session-prev', 'session-next', 'chart', 'chart-range', 'chart-data', 'history-open', 'history-copy', 'exact', 'research-update-read', 'usage-reading-read']);
+const READ_ACTIONS = new Set(['book-controls', 'portfolio-performance', 'tab-more', 'detail-back', 'close', 'copy-block', 'data-reload', 'page-reload', 'code-open', 'code-copy', 'inspector-tab', 'lab-reader-close', 'review-item-close', 'quick-open', 'quick-pick', 'focus-toggle', 'shortcuts', 'side-toggle', 'side-group', 'inspector-close', 'facts', 'facts-open', 'record', 'copy-link', 'go', 'lab-reader', 'locale-set', 'row-peek', 'peek-open', 'peek-close', 'step-prev', 'step-next', 'proof-open', 'proof-close', 'context', 'research-map', 'tools-menu', 'row-menu', 'display-menu', 'display-set', 'picker-menu', 'theme-select', 'appearance', 'filter-set', 'filter-clear', 'filter-field', 'lobby-fold', 'lobby-more', 'lobby-clear', 'experience-settings', 'section-menu', 'holding', 'holdings-marked', 'holdings-risk', 'holding-sort', 'portfolio-tab', 'session-prev', 'session-next', 'chart', 'chart-range', 'chart-data', 'history-open', 'history-copy', 'exact', 'research-update-read', 'usage-reading-read']);
 const PRODUCT_ACTIONS = {
     'copy-text':(text)=>copyText(text),
     'copy-link':()=>copyLink(),
+    'today-holding':ticker=>LiveToday.holding(ticker),
+    'today-order':value=>LiveToday.order(value),
+    'today-list':value=>LiveToday.show(value),
+    'today-again':()=>Data.todayAgain(),
+    'today-needs':()=>document.getElementById('homeGroups')?.scrollIntoView({block:'start'}),
+    'verdict-told':()=>LiveVerdict.sheet('told'),
+    'verdict-risk':id=>LiveVerdict.sheet('risk',id),
+    'verdict-holding':ticker=>LiveVerdict.holding(ticker),
+    'verdict-unfold':()=>LiveVerdict.unfold(app.pressed),
+    'verdict-step':by=>LiveVerdict.step(by),
+    'verdict-watch':()=>LiveVerdict.watch(),
+    'verdict-list':list=>LiveVerdict.show(list),
+    'verdict-found':kind=>LiveVerdict.find(kind),
+    'verdict-reach':kind=>LiveVerdict.reach(kind),
+    'verdict-day':value=>LiveVerdict.choose(value),
+    'verdict-desk':way=>LiveVerdict.desk(way),
+    'verdict-again':()=>LiveVerdict.again(),
     'goal-list':()=>LiveGoals.list(),
     'goal-new':()=>LiveGoals.edit(true),
     'goal-edit':()=>LiveGoals.edit(),
@@ -319,6 +336,7 @@ const NAVIGATION_ACTIONS = new Set([
   'workspace-input', 'workspace-task', 'workspace-issue-open', 'workspace-version-open', 'workspace-current', 'workspace-stage',
   'study-catalog', 'study-open', 'alpha-compare-open', 'study-foundations', 'study-foundation-open', 'study-factor-detail', 'study-risk-links', 'study-alpha-draft', 'study-portfolio-draft', 'study-foundation-draft',
   'review-current', 'review-pin', 'review-live-item', 'review-source', 'review-step', 'review-next', 'review-use-task', 'review-role', 'review-read-cell', 'review-read-part', 'review-read-excerpts', 'review-questions', 'review-runs-all', 'review-use-packet',
+  'verdict-day', 'verdict-desk', 'verdict-watch',
   'tasks', 'task', 'task-result', 'task-page', 'task-scene', 'task-update-scene', 'task-review-scene', 'feature-definitions', 'feature-open-plan', 'activity-open',
   'team-open', 'team-select', 'team-actor', 'team-member-open', 'team-event', 'team-reveal', 'history-open', 'holding', 'portfolio-tab', 'portfolio-performance', 'session-prev', 'session-next', 'exact',
   'research-inspect-shared', 'research-continue', 'research-portfolio-redraft',
@@ -357,6 +375,8 @@ const Events = (() => {
   }
   function onInput(e) {
     if(e.target.id==='storageCap')return Settings.editStorageCap(e.target.value);
+    if(e.target.id==='todaySearch')return LiveToday.search(e.target.value);
+    if(e.target.id==='verdictSearch')return LiveVerdict.search(e.target.value);
     if(e.target.dataset.featureField)return LiveFeatures.edit(e.target.dataset.featureField,e.target.value);
     if (e.target.matches?.('[data-picker-search-input]')) return Picker.filter(e.target);
     if (e.target.dataset.lobbyQuery!==undefined)return Lobby.query(e.target.dataset.lobbyQuery, e.target.value); // a lobby's search (law 136)
@@ -373,7 +393,7 @@ const Events = (() => {
     if (e.target.id==='spanQuery') return LiveReview.spanQuery(e.target.value); // the passages' search field
     if (e.target.dataset.continueLimit!==undefined) return LiveReview.continueLimit(e.target.dataset.continueLimit, e.target.value); // a declared limit of a continuation
     if ((e.target.id==='yamlEditor' || e.target.dataset.researchField!==undefined)) return LiveResearch.edit(e);
-    const handler = ['holdingsQuery', 'observationRange'].includes(e.target.id) ? ON_INPUT[e.target.id] : null;
+    const handler = ['observationRange'].includes(e.target.id) ? ON_INPUT[e.target.id] : null;
     if (handler) handler(e);
     if (e.target.id === 'quickInput') Inspect.drawCommands();
   }
@@ -391,6 +411,8 @@ const Events = (() => {
     if (e.target.id==='workspaceInputFamily')return LiveWorkspace.changed('family',e.target.value);
     if (e.target.dataset.workspaceOption)return LiveWorkspace.changed(e.target.dataset.workspaceOption,e.target.value);
     const el = e.target;
+    if (el.id==='todayDate')return navigate('overview',{date:el.value});
+    if (el.id==='verdictDay')return LiveVerdict.choose(el.value);
     if (el.id==='studyDecision')return LiveStudy.chooseDecision(el.value);
     if (el.id==='studyHandoffInput')return LiveStudy.target(el.value);
     if (el.id==='studyAlphaComparisonLeft')return LiveStudy.alphaComparisonCandidate('leftCandidate',el.value);
@@ -465,8 +487,6 @@ const Events = (() => {
     }
   }
   function bind() {
-    document.addEventListener('pointerdown', (e) => { if (e.target?.id === 'holdingsSession') Portfolio.rememberSessionPlace(true); }, true);
-    document.addEventListener('focusin', (e) => { if (e.target?.id === 'holdingsSession') Portfolio.rememberSessionPlace(); }, true);
     document.addEventListener('click', onClick);
     Inspect.bindHover(); // hover cards on object links
     // a row's right-click opens its ··· at the pointer; elsewhere the browser's own menu
@@ -529,8 +549,8 @@ const Events = (() => {
       LiveWorkspace.dismissConfirmation();
       if (app.page==='lab')LiveResearch.followRoute();
       const q = hashParams();
-      if (['portfolio', 'compare'].includes(app.page) && q.get('book') && (q.get('book') !== Data.subject()?.task_id || (q.get('session') && q.get('session') !== Data.subject()?.session) || (app.page==='portfolio' && (q.get('performance')==='forward' ? 'forward' : 'historical') !== Data.performanceMode()))) {
-        Data.openPortfolio(q.get('book'), q.get('session'), app.page, q.get('compare') || null, null, q.get('performance')==='forward' ? 'forward' : 'historical');
+      if (DATA_PAGES.has(app.page) && q.get('book') && (q.get('book') !== Data.subject()?.task_id || (q.get('session') && q.get('session') !== Data.subject()?.session) || (q.get('performance')==='forward' ? 'forward' : 'historical') !== Data.performanceMode() || (q.get('forward_update') || '') !== Data.portfolioUpdate())) {
+        Data.openPortfolio(q.get('book'), q.get('session'), app.page, q.get('compare') || null, null, q.get('performance')==='forward' ? 'forward' : 'historical', null, q.get('forward_update') || '');
         return;
       }
       if (app.page === 'compare' && ((q.get('compare') || '') !== (app.compareOther || '') || !Data.comparisonShown())) {
@@ -540,7 +560,7 @@ const Events = (() => {
       render();
       // A place the reader has been (Back/Forward) is restored by the page's surface memory;
       // only a page reached for the first time starts at the top.
-      if (!Places.get(Places.key())) scrollTo({top: 0, behavior: 'instant'});
+      if (!Places.get(Places.key())) laneTo();
     });
     const dialog = $('#dialog');
     dialog.addEventListener('cancel', (e) => { if (dialog.dataset.leaving) return; e.preventDefault(); closeDialog(true); }); // Escape leaves the way the close glyph does

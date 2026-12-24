@@ -1082,14 +1082,10 @@ const LiveTeam = (() => {
     S.incoming.delete(eventId); replaceHash({team: s.id, event: selection().event === eventId ? '' : eventId}); paint();
   }
   /* Instant, not the page's smooth scroll: a repaint's own scroll restoration would cancel the
-   * animation midway and leave the heading wherever it was at that moment. Then the actual
-   * sticky header is measured: where the document's scroll padding is shorter than the header
-   * (the narrow layout), the heading is moved out from under it -- for an explicit entry only, by what is covered, never by a fixed number. Focus follows without a second scroll. */
+   * animation midway and leave the heading wherever it was at that moment. The top row stands above
+   * the lane and covers nothing of it. Focus follows without a second scroll. */
   function reveal(heading) {
     heading.scrollIntoView({block: 'start', behavior: 'instant'});
-    const top = document.querySelector('#top');
-    const covered = (top && getComputedStyle(top).position === 'sticky' ? top.getBoundingClientRect().bottom : 0) + (parseFloat(getComputedStyle(heading).scrollMarginTop) || 0) - heading.getBoundingClientRect().top;
-    if (covered > 0) scrollBy({top: -covered, behavior: 'instant'});
     heading.focus({preventScroll: true});
   }
   function more() { S.visible += 50; paint(); }

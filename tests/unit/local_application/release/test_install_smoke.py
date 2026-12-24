@@ -4,6 +4,7 @@ import hashlib
 import itertools
 import json
 import os
+import random
 import tomllib
 import zipfile
 from pathlib import Path
@@ -233,10 +234,13 @@ def test_a_release_folder_twin_is_not_read_as_the_published_launcher(
 
 
 @pytest.mark.proves("pipeline.the_cut_pins_the_checkout_to_its_release")
-def test_the_cut_pins_the_checkout_to_its_wheels_published_release(tmp_path: Path) -> None:
+def test_the_cut_pins_the_checkout_to_its_wheels_published_release(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The cut writes the plugin, its marketplace entry and Codex's server from the cut wheel:
     its version from PyPI, its tag's runtime files by the sha256 of the wheel's own copies,
     keeping Codex's tool policy."""
+    monkeypatch.setattr(install_smoke, "release_tools", lambda: b"[]")
     installed = {"command": "alphalattice-mcp", "args": []}
     market = {"plugins": [{"name": "alphalattice", "version": "0"}]}
     files = {
@@ -275,7 +279,11 @@ def test_the_cut_pins_the_checkout_to_its_wheels_published_release(tmp_path: Pat
     args = server["args"]
     boot = args.index("-c") + 1
     assert plugin["version"] == market["plugins"][0]["version"] == "9.8.7"
-    assert plugin["mcpServers"]["alphalattice"] == {"command": "uv", "args": args}
+    assert plugin["mcpServers"]["alphalattice"] == {
+        "command": "uv",
+        "args": args,
+        "enabled_tools": server["enabled_tools"],
+    }
     assert args[boot + 1] == "alphalattice==9.8.7" and "--python" in args[:boot]
     assert args[args.index("--python") + 1] == "3.14"
     assert args[boot + 2 :: 2] == [
@@ -290,3 +298,7 @@ def test_the_cut_pins_the_checkout_to_its_wheels_published_release(tmp_path: Pat
     assert (codex["grace_ms"], codex["after"]) == (7, {"kept": 1})
     assert codex["agents"]["a"]["config_file"] == "agents/a.toml"
     assert server["startup_timeout_sec"] == install_smoke.NATIVE_STARTUP_SECONDS <= 600
+    # A tool list Windows could not start is refused at the cut, never on a person's machine.
+    monkeypatch.setattr(install_smoke, "release_tools", lambda: random.Random(0).randbytes(12_000))
+    with pytest.raises(ValueError, match=r"^install_smoke\.start_command_too_long: "):
+        install_smoke.published_boot("9.8.7", [b"one", b"two"], "3.14")

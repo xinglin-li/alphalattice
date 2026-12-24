@@ -135,7 +135,6 @@ button:not(:disabled):active {
 .object-meta .badge {
   margin: 0;
 }
-.session-controls .picker-anchor { flex: 0 1 auto; min-width: 0; }
 button,
 a {
   -webkit-tap-highlight-color: transparent;
@@ -143,9 +142,9 @@ a {
 }
 
 kbd {
-  font: var(--style-caption-size)/var(--style-caption-leading) var(--font-mono);
+  font: var(--style-caption-size)/var(--style-caption-leading) var(--font-ui);
   color: var(--muted);
-  border: 1px solid var(--edge-hair); background: var(--surface-well);
+  border: 1px solid var(--edge-hair); background: var(--surface-raised);
   border-radius: var(--radius-micro);
   padding: 0 var(--space-1);
   min-width: var(--icon-lead);
@@ -160,8 +159,8 @@ kbd {
   height: var(--switch-height);
   margin: 0;
   flex: none;
-  border-radius: var(--radius-pill);
-  background: var(--edge-strong);
+  border-radius: var(--switch-radius);
+  background: var(--switch-track);
   transition: background var(--dur-1) var(--curve-move);
 }
 .switch::before {
@@ -177,6 +176,10 @@ kbd {
   transition: transform var(--dur-1) var(--curve-move);
 }
 .switch:checked { background: var(--accent); }
+.switch:disabled { opacity: var(--switch-disabled); }
+.switch:disabled:not(:checked) { background: var(--switch-track); }
+.switch:disabled:checked { background: var(--accent); }
+.switch:disabled::before { box-shadow: none; }
 .switch:checked::before { transform: translateX(calc(var(--switch-width) - var(--switch-height))); }
 ::-webkit-scrollbar-button {
   display: none;
@@ -390,10 +393,7 @@ body[data-page] .picker-trigger.picker-text:is(:hover, :focus-visible, [aria-exp
 .table-sort:focus-visible {
   color: var(--text);
 }
-.table-sort-indicator { color: var(--muted); }
-th[aria-sort="none"] .table-sort-indicator { opacity: 0; }
 /* The glyph belongs to the sorted column; the others show it on hover */
-th[aria-sort="none"] .table-sort:is(:hover, :focus-visible) .table-sort-indicator { opacity: 1; }
 .data-table th.col-num .table-sort { justify-content: flex-end; }
 /* One standard: semantic action, navigation, status, identity — not one shape for all. */
 body[data-page][data-reading] [data-control="action"],
@@ -404,25 +404,27 @@ body[data-page][data-reading] [data-control="critical"] {
   justify-content: center;
   gap: var(--space-2);
   box-sizing: border-box;
+  position: relative;
   min-height: var(--button-height);
-  padding: var(--control-pad-md) var(--space-4);
+  padding: var(--control-pad-md) var(--button-pad);
   border-radius: var(--ui-control-radius);
   font-size: var(--style-callout-size);
   line-height: var(--style-callout-leading);
   font-weight: var(--weight-label);
   letter-spacing: 0;
-  border: 1px solid var(--ui-line);
-  background: var(--ui-face);
+  border: 0;
+  background: var(--surface-raised); /* a chip of paper lifted off the page (the approved picture, 2026-12-21) */
   color: var(--text);
   text-decoration: none;
-  box-shadow: var(--rim-top);
+  box-shadow: var(--shadow-raised);
   white-space: nowrap; /* a button's words stay on one line (2026-09-22: a banner's pill broke into three at 900 px in zh); its container wraps it to a line of its own */
   max-width: 100%;
   transition: background-color var(--dur-2) var(--curve-move),border-color var(--dur-2) var(--curve-move),color var(--dur-2) var(--curve-move),box-shadow var(--dur-2) var(--curve-move);
 }
 body[data-page][data-reading] :is([data-control="action"],[data-control="primary"],[data-control="critical"])[data-size="compact"] {
   min-height: var(--button-compact-height);
-  padding: var(--control-pad-sm) var(--space-3);
+  padding: var(--control-pad-sm) var(--button-compact-pad);
+  border-radius: var(--button-compact-radius);
 }
 body[data-page][data-reading] [data-control="primary"] {
   background: var(--action-bg);
@@ -430,8 +432,16 @@ body[data-page][data-reading] [data-control="primary"] {
   color: var(--action-ink);
   box-shadow: none;
 }
-[data-control="critical"] {
+body[data-page][data-reading] [data-control="critical"]:not(:disabled, [aria-disabled=true]) {
   color: var(--danger-ink);
+}
+/* Under a finger a command answers over 40 px; it is drawn no larger. */
+@media (pointer: coarse) {
+  body[data-page][data-reading] :is([data-control="action"], [data-control="primary"], [data-control="critical"])::after {
+    content: '';
+    position: absolute;
+    inset: calc((100% - var(--button-hit)) / 2) 0;
+  }
 }
 body[data-page][data-reading] [data-control="quiet"] {
   display: inline-flex;
@@ -491,7 +501,10 @@ body[data-page][data-reading] [data-control="quiet"] {
 }
 :is([data-control="action"],[data-control="primary"],[data-control="quiet"],[data-control="critical"],[data-control="icon"]):active:not(:disabled):not([aria-disabled=true]) {
   transform: translateY(var(--press-shift));
-  box-shadow: none;
+  box-shadow: var(--shadow-well); /* the lifted chip goes in under the press */
+}
+[data-control="primary"]:active:not(:disabled):not([aria-disabled=true]) {
+  box-shadow: none; /* the ink takes no well */
 }
 body[data-page][data-reading] [data-control]:is(:disabled,[aria-disabled=true]) {
   color: var(--disabled-ink);
@@ -552,12 +565,18 @@ body[data-page] :is(.input-with-icon,.search-wrap,.quick-search,.es-search)>inpu
   outline: none;
   box-shadow: none;
 }
-/* Segmented controls: one selection primitive across pages. */
+/* Segmented controls: one selection primitive across pages -- a recessed track, the chosen segment a lit
+   chip in it (the approved picture, 2026-12-21). */
 .ui-segments {
   display: inline-flex;
   align-items: stretch;
   gap: var(--space-05);
   max-width: 100%;
+  box-sizing: border-box;
+  padding: var(--segment-pad);
+  border-radius: var(--radius-block);
+  background: var(--surface-well);
+  box-shadow: var(--shadow-well);
 }
 body[data-page][data-reading] [data-control="segment"] {
   display: inline-flex;
@@ -569,7 +588,7 @@ body[data-page][data-reading] [data-control="segment"] {
   line-height: var(--style-callout-leading);
   letter-spacing: 0;
   font-weight: var(--weight-label);
-  border-radius: var(--radius-pill);
+  border-radius: calc(var(--radius-block) - var(--segment-pad));
   border: 0;
   background: transparent;
   color: var(--muted);
@@ -579,7 +598,9 @@ body[data-page][data-reading] [data-control="segment"] {
 }
 body[data-page][data-reading] [data-control="segment"][aria-pressed=true] {
   color: var(--text);
-  background: var(--fill-selected);
+  background-color: var(--fill-current);
+  background-image: var(--wash-current);
+  box-shadow: var(--shadow-raised);
 }
 [data-control="segment"]:hover:not(:disabled):not([aria-pressed=true]) {
   color: var(--text);
@@ -597,8 +618,8 @@ body[data-page] .tabs {
   box-shadow: inset 0 -1px 0 var(--edge-hair);
 }
 /* The content a strip switches starts one gap under its hairline (the user's reading 2026-09-23);
-   the editor's strip is its header's and the pane's its sticky head's, so neither adds it. */
-body[data-page] .tabs:not(.editor-tabs, .inspector-tabs) {
+   the editor's strip is its header's, the pane's its sticky head's and Today's its list's head's, so none adds it. */
+body[data-page] .tabs:not(.editor-tabs, .inspector-tabs, .today-tabs) {
   margin-bottom: var(--tab-content-gap);
 }
 body[data-page] .tabs-list {
@@ -685,15 +706,14 @@ body[data-page][data-reading] .reveal-details > summary:not(.run-log-fold)::befo
   transition: transform var(--dur-2) var(--curve-move);
 }
 .reveal-details[open] > summary::before { transform: rotate(90deg); }
-body[data-page][data-reading] .reveal-details > summary:hover { color: var(--ink-link); }
+body[data-page][data-reading] .reveal-details > summary:hover { text-decoration: underline; text-decoration-color: var(--edge-link); text-underline-offset: var(--underline-offset); }
 /* Icon buttons: 36 px in heads and toolbars, 32 px compact in rows and code blocks. */
 body[data-page][data-reading] .icon-btn { width: var(--icon-button-reading-size); height: var(--icon-button-reading-size); min-width: var(--icon-button-reading-size); min-height: var(--icon-button-reading-size); padding: 0; display: inline-grid; place-items: center; }
 
 body[data-page][data-reading] :is(.icon-btn.compact, .icon-btn.code-copy, .list-row .icon-btn, .data-table .icon-btn) { width: var(--icon-button-compact-size); height: var(--icon-button-compact-size); min-width: var(--icon-button-compact-size); min-height: var(--icon-button-compact-size); }
 /* Fields and selects are one height — the button's — with one face. */
-#main :is(input.ui-field, select.ui-field, .search-input) { min-height: var(--field-height); height: var(--field-height); padding-top: 0; padding-bottom: 0; font-size: var(--style-callout-size); line-height: var(--style-callout-leading); border-radius: var(--radius-control); }
+#main :is(input.ui-field, select.ui-field):not(:is(.search-field, .choice-search, .input-with-icon) > *) { min-height: var(--field-height); height: var(--field-height); padding-top: 0; padding-bottom: 0; font-size: var(--style-callout-size); line-height: var(--style-callout-leading); border-radius: var(--radius-control); }
 #main textarea.ui-field { height: auto; }
-#main .search-field { min-height: var(--field-height); }
 /* Local input affordances retain the same 40px chassis in comparative layouts. */
 @media (width < 640px) {
 .field.wide {
@@ -737,16 +757,6 @@ body[data-page][data-reading] :is(.icon-btn.compact, .icon-btn.code-copy, .list-
     min-height: var(--segment-narrow-height);
   }
 }
-@media (width < 640px) {
-body[data-page][data-reading] :is([data-control="action"],[data-control="primary"],[data-control="critical"]) {
-    min-height: var(--button-narrow-height);
-    padding: var(--space-2) var(--space-3);
-  }
-body[data-page][data-reading] :is([data-control="action"],[data-control="primary"],[data-control="critical"])[data-size="compact"] {
-    min-height: var(--button-compact-narrow-height);
-  }
-}
-
 
 .next-step-actions { min-width: 0; max-width: 100%; }
 .banner > .next-step-actions { flex: 1 1 100%; }

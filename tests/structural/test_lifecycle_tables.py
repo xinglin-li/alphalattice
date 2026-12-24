@@ -89,6 +89,12 @@ REGISTER: dict[tuple[str, str, str], str] = {
         "QUEUED,RECOVERY_REQUIRED,RUNNING",
     ): "an evidence refresh still owed; evidence Tasks never defer, and a cancelling one is not",
     (
+        "control/product_host/composition/evidence_review_application.py",
+        "EvidenceReviewApplication.prepare_tryout",
+        "QUEUED,RUNNING",
+    ): "the Goal's retained preparation is in flight only while queued or running; in every "
+    "other state its recorded Task still owns the trial's review",
+    (
         "control/product_host/composition/evidence_review_resume.py",
         "_matching_task.active",
         "QUEUED,RECOVERY_REQUIRED,RUNNING,SUCCEEDED",
@@ -293,7 +299,7 @@ REGISTER: dict[tuple[str, str, str], str] = {
     ): ENDED,
     (
         "control/product_host/data_preparation/remediation.py",
-        "WorkspaceDataIssueApplication.readback",
+        "WorkspaceDataIssueApplication._waiting_tasks",
         "BLOCKED,DEFERRED,REVIEW_PENDING",
     ): "a preparation or update waiting on a data decision or on time, which the data issues "
     "continue",
@@ -501,6 +507,7 @@ def test_only_the_data_owners_defer_and_no_transition_sets_review_pending() -> N
     assert deferring == [
         "control/product_host/composition/decision_advancement.py",  # its data stage's
         "control/product_host/data_preparation/application.py",
+        "control/product_host/data_preparation/tryout.py",
         "control/product_host/maintenance/data_update.py",
         "control/task_control/runner.py",  # maps the disposition to the Task's lifecycle
     ], deferring

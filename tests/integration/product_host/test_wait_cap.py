@@ -41,6 +41,7 @@ def host_sleeps(host: _Host) -> list[float]:
 
 class _Host:
     goal = None
+    workspace_purpose = None
     timeout = 60
 
     def __init__(

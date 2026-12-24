@@ -83,6 +83,7 @@ def test_the_folder_holds_the_release_files_and_the_named_wheel_without_local_se
     assert release_manifest["mcpServers"]["alphalattice"] == {
         "command": "uv",
         "args": ["--from", (folder / wheel.name).as_uri()],
+        "enabled_tools": [*install_smoke.CODEX_TOOLS],
     }
     assert json.loads((source / manifest).read_bytes()) == installed
     pinned: list[tuple[Path, ...]] = []  # the release folder's Codex server, bound to its files

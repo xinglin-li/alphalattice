@@ -38,7 +38,7 @@ function fixture(viewsSource = read('live-views')) {
     Window: {render() {}, inspectorMode: () => '', openInspector: value => inspectors.push(value), focusAfterPaint() {}, clearDetailTrail() {}},
     Inspect: {resetWindow() {}, selectObservation() {}, reopenFromAddress() {}},
     LiveResearch: {ready() {}}, LiveStudy: {pages: new Set()}, LiveTasks: {open() {}, select() {}},
-    LiveActivity: {logLines: () => []},
+    LiveActivity: {logLines: () => []}, LiveHoldings: {switcher: () => '', scope: () => ({})}, LiveToday: {dayWords: day => ['', day, '']}, onDesk: () => route.has('desk'), OFF_DESK: {},
     html: () => '', t: key => key,
     fetch: async url => {
       requests.push(url); const q = new URL(url, 'http://127.0.0.1:1'); let value;
@@ -47,6 +47,7 @@ function fixture(viewsSource = read('live-views')) {
       else if (q.pathname === '/api/decisions') value = {decisions: []};
       else if (q.pathname === '/api/experiments') value = {experiments: []};
       else if (q.pathname === '/api/workbench/portfolio') value = {subject: {task_id: q.searchParams.get('task_id'), session: '2026-08-01', source_kind: 'INSTALLED_RESULT'}, series: []};
+      else if (q.pathname === '/api/workbench/review') value = {status: 'NOT_REVIEWED', selector: null};
       else if (q.pathname === '/api/evidence-cro') value = {state: 'EVIDENCE_AUTHORITY_NOT_ADMITTED', book: {result_hash: q.searchParams.get('result_hash')}, eligible_versions: [], issuer_rows: [], next_requests: {}};
       else throw Error('Unexpected fixture read: ' + url);
       return {ok: true, headers: {get: () => 'application/json'}, text: async () => JSON.stringify(value)};
@@ -55,7 +56,7 @@ function fixture(viewsSource = read('live-views')) {
   for (const name of ['html', '../data/zh', 'i18n', 'icons', 'status', 'components']) vm.runInContext(read(name), c);
   // Chrome and grouping are presentation ports; each actual consumer and row/picker builder stays real.
   c.objectHead = (title, lede, action, state, tools, options = {}) => {
-    heads.push({title, options}); return vm.runInContext('html', c)`<h1>${title}</h1>${options.switcher || ''}${options.top || ''}${options.subject || ''}`;
+    heads.push({title, options, days: state}); return vm.runInContext('html', c)`<h1>${title}</h1>${options.switcher || ''}${options.top || ''}${options.subject || ''}`;
   };
   const lobby = vm.runInContext('Lobby', c);
   lobby.listed = () => c.D.history();
@@ -64,8 +65,8 @@ function fixture(viewsSource = read('live-views')) {
     return html`${spec.items.map(item => {const markup = spec.row(item, {props: {}, group: 'time'}); rows.push({item, markup}); return markup;})}`;
   };
   vm.runInContext(viewsSource, c);
-  for (const name of ['data', 'pages-history', 'live-review']) vm.runInContext(read(name), c);
-  vm.runInContext('globalThis.D=Data;globalThis.V=LiveViews;globalThis.H=History;globalThis.R=LiveReview;globalThis.locale=I18N;', c);
+  for (const name of ['data', 'pages-history', 'live-review', 'live-verdict']) vm.runInContext(read(name), c);
+  vm.runInContext('globalThis.D=Data;globalThis.V=LiveViews;globalThis.H=History;globalThis.R=LiveReview;globalThis.F=LiveVerdict;globalThis.locale=I18N;', c);
   return {c, route, requests, rows, heads, inspectors};
 }
 function priorViews() {
@@ -104,14 +105,14 @@ async function historyNames() {
 async function evidenceBookChoices() {
   const f = fixture(); await f.c.D.connect();
   for (const lang of ['en', 'zh-CN']) {
-    f.c.locale.set(lang); f.c.app.page = 'books'; f.c.R.page();
-    for (const {item, markup} of f.rows) {
-      const entry = entries.find(value => value.book.result_hash === item.v.selector.result_hash);
-      assert.ok(entry); assert.equal(words(item.v.name), words(f.c.D.history().find(row => row.id === entry.entry_id).words));
-      const href = unescape(String(markup).match(/href="([^"]+)"/)[1]);
-      assert.deepEqual(JSON.parse(new URLSearchParams(href.slice(1)).get('review_selector')), entry.book);
+    f.c.locale.set(lang); f.c.app.page = 'books'; f.route.delete('desk'); f.c.F.page();
+    const days = pickerChoices(f.heads.at(-1).days), nameOf = entry => words(f.c.D.history().find(row => row.id === entry.entry_id).words);
+    assert.equal(days.length, entries.length, 'the day picker lists every saved book');
+    for (const entry of entries) {
+      const option = days.find(choice => JSON.parse(choice.value).review_selector === JSON.stringify(entry.book));
+      assert.ok(option, 'a book is offered by its exact selector'); assert.equal(option.title, nameOf(entry), 'a book without its day goes by its installed name');
     }
-    await f.c.R.open(entries[0].book, PIN, 'evidence'); const markup = String(f.c.R.page()), head = f.heads.at(-1);
+    f.route.set('desk', '1'); await f.c.R.open(entries[0].book, PIN, 'evidence'); const markup = String(f.c.R.page()), head = f.heads.at(-1);
     assert.equal(words(head.title), words(f.c.D.history()[0].words), 'Evidence reads the same installed name');
     assert.ok(!words(head.title).includes('Word not declared'));
     const choices = pickerChoices(head.options.switcher);
@@ -124,7 +125,7 @@ async function evidenceBookChoices() {
     assert.ok(f.requests.some(url => {
       const q = new URL(url, 'http://fixture'); return q.pathname === '/api/evidence-cro' && q.searchParams.get('result_hash') === entries[0].book.result_hash && q.searchParams.get('review_publication_hash') === PIN;
     }), 'Evidence reads the exact result and pinned publication');
-    await f.c.D.openPortfolio(entries[0].task_id, '', 'compare');
+    await f.c.D.openPortfolio(entries[0].task_id, '', 'compare', entries[1].task_id);
     const comparison = String(f.c.V.comparePage());
     const options = pickerChoices(comparison);
     for (const entry of entries.slice(1)) {
@@ -136,8 +137,8 @@ async function evidenceBookChoices() {
         'Compare names the installed kind once, including absent package names');
     }
   }
-  const old = fixture(priorViews()); await old.c.D.connect(); old.c.app.page = 'books'; old.c.R.page();
-  assert.equal(words(old.rows[0].item.v.name), 'Word not declared', 'the actual Books producer reproduces the retired fallback');
+  const old = fixture(priorViews()); await old.c.D.connect(); old.c.app.page = 'books'; old.c.F.page();
+  assert.equal(pickerChoices(old.heads.at(-1).days)[0].title, 'Word not declared', 'the actual day picker reproduces the retired fallback');
   const current = read('live-views'), former = current.replace(
     'return `${nameOf(row).name} · ${row.reference}${row.holdingsSession',
     "return `${t(row.name)}${row.words || row.summary ? ' · ' + (row.words || row.summary) : ''} · ${row.reference}${row.holdingsSession");

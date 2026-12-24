@@ -160,6 +160,13 @@ class AgentBundleRecord(BaseModel):  # type: ignore[misc]
     """Ordered child directories of a split Analyst unit's submission binding."""
     analyst_issuers: tuple[str, ...] = Field(default=(), exclude_if=lambda value: not value)
     """Issuer scope of one brief of a split Analyst unit."""
+    analyst_documents: tuple[str, ...] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    """Filing handles delivered in a bounded trial brief, including an empty set."""
+    analyst_document_limit: int | None = Field(
+        default=None, ge=1, le=3, exclude_if=lambda value: value is None
+    )
     analyst_limits: AnalystAnswerLimits | None = Field(
         default=None, exclude_if=lambda value: value is None
     )

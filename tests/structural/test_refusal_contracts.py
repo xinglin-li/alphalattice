@@ -10,7 +10,7 @@ SCRIPT = Path(__file__).resolve().parents[2] / "scripts/run_alphalattice.py"
 
 
 def test_every_refusal_the_client_raises_has_its_own_words() -> None:
-    """Every refusal the client raises has its own words."""
+    """Every refusal the client raises has its own words, and a trial's names its next step."""
 
     from alphalattice.interface.local_application import cli_contract
 
@@ -18,6 +18,11 @@ def test_every_refusal_the_client_raises_has_its_own_words() -> None:
     generic = cli_contract.client_refusal("no_owner.unworded")
     assert "local_client.answer_names_two_books" in codes
     assert not sorted(c for c in codes if cli_contract.client_refusal(c) == generic)
+    trial = [code for code in refusal_codes()["registered"] if code.startswith("tryout.")]
+    assert "tryout.ranking_not_ready" in trial
+    for code in trial:
+        words = cli_contract.refusal_words(code)
+        assert words.get("detail") not in (None, "", code) and words.get("next_action"), code
 
 
 def test_every_task_stop_sentence_fits_its_bound_and_reads_whole() -> None:

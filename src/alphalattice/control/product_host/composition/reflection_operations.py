@@ -19,6 +19,7 @@ from alphalattice.control.product_host.composition.portfolio_operations_core imp
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.control.task_control.registry import TaskNotFoundError
 from alphalattice.interface.local_application.cli_contract import worded_refusal
+from alphalattice.interface.local_application.goals import is_first_use
 
 if TYPE_CHECKING:
     from alphalattice.interface.local_application.portfolio_research import (
@@ -39,7 +40,7 @@ def _goal(operations: PortfolioResearchOperations, question: UUID) -> QuestionSc
     sessions = goal.completion.sessions if goal.completion else ()
     lead = sessions[0] if len(sessions) == 1 else None
     return QuestionScope(
-        kind="FIRST_USE" if goal.declaration.kind == "FIRST_USE" else "GOAL",
+        kind="FIRST_USE" if is_first_use(goal.declaration.kind) else "GOAL",
         question_id=str(question),
         opening_id=None,
         terminal_id=None,

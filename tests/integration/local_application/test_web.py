@@ -132,6 +132,7 @@ def test_work_past_the_ingress_capacity_is_refused_and_a_stop_still_runs(monkeyp
 
     application = build_local_web_application(
         operations=SimpleNamespace(
+            workspace_manifest=SimpleNamespace(purpose="RESEARCH"),
             workspace_session=SimpleNamespace(workspace=tmp_path, mutation_gate=None),
             execute=workbench,
         )
@@ -216,6 +217,7 @@ def test_connections_past_their_slots_are_answered_busy_and_a_stop_runs_once_one
 
     application = build_local_web_application(
         operations=SimpleNamespace(
+            workspace_manifest=SimpleNamespace(purpose="RESEARCH"),
             workspace_session=SimpleNamespace(workspace=tmp_path, mutation_gate=None),
             execute=lambda _request: {"status": "OK"},
         )

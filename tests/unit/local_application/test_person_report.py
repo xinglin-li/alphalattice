@@ -9,14 +9,18 @@ from typing import cast
 
 import pytest
 
+from alphalattice.interface.local_application.experiment_report import render_research_delivery
 from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.interface.local_application.person_report import (
     Question,
     Reading,
+    first_screen,
+    headline,
     page_language,
     person_page,
 )
 from tests._support.person_report import disputes_shown
+from tests._support.workspace_reporting import assert_tryout_page, report_workspace
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/person_report.py"
 NAMES = {"ORCL": "Oracle Corporation", "P": "Everpure", "MPC": "Marathon Petroleum"}
@@ -29,6 +33,7 @@ FILING = "https://www.sec.gov/Archives/edgar/data/1341439/000119312526000001/orc
 READING = Reading(
     companies=NAMES,
     before={"ORCL": "1.08%", "P": "1.48%", "MPC": "2.45%", "WDC": "0.56%"},
+    carried={"ORCL", "P", "MPC", "WDC"},
     questions=QUESTIONS,
     filings={"0001193125-26-000001": FILING},
 )
@@ -177,7 +182,7 @@ def test_the_first_screen_answers_in_the_persons_order():
     ("outcome", "disputed", "headline"),
     [
         ("PROCEED", True, "Passed, 2 disputed"),
-        ("PROCEED_WITH_NOTES", False, "Passed, no dispute"),
+        ("PROCEED_WITH_NOTES", False, "Passed, with limits"),
         ("DECLINE", True, "Not passed, 2 disputed"),
         ("DECLINE", False, "Not passed"),
         ("FOR_THE_PERSON", True, "Yours to decide, 2 disputed"),
@@ -201,7 +206,7 @@ def test_the_headline_is_the_committees_outcome(outcome, disputed, headline):
     ("route", "headline"),
     [
         ("NO_MATERIAL_OBJECTION", "Passed review"),
-        ("ACCEPT_WITH_LIMITS", "Passed review"),
+        ("ACCEPT_WITH_LIMITS", "Passed, with limits"),
         ("REQUEST_EVIDENCE_REFRESH", "Needs newer evidence"),
         ("HUMAN_REVIEW_REQUIRED", "Yours to decide"),
         ("MATERIAL_OBJECTION", "Did not pass review"),
@@ -214,6 +219,180 @@ def test_without_a_committee_the_headline_is_the_reviews_route(route, headline):
     value["review"]["recommendation"]["route"] = route
     page = person_page(snapshot, RECORD, READING)
     assert f"</i>{headline}</h1>" in page and _columns(page) == ["watch"]
+
+
+PASSED, LIMITED = "NO_MATERIAL_OBJECTION", "ACCEPT_WITH_LIMITS"
+
+
+@pytest.mark.proves("local_application.a_pass_says_its_limits")
+@pytest.mark.parametrize(
+    ("outcome", "route", "read", "unread", "gaps", "key"),
+    [
+        (None, PASSED, 1.0, 0.0, [], "review_passed"),
+        (None, PASSED, 0.6, 0.0, ["u01: HPQ CAPITAL_DILUTION: ROUTE_GAP"], "review_passed"),
+        (None, PASSED, 0.6, 0.001, [], "passed_limited"),
+        (
+            None,
+            PASSED,
+            0.6,
+            0.0,
+            ["u01: Rejected DOC-HPQ-013: EXTRACTION_FAILED"],
+            "passed_limited",
+        ),
+        (None, LIMITED, 1.0, 0.0, [], "passed_limited"),
+        (None, PASSED, 1.0, None, [], "review_passed"),
+        (None, PASSED, 0.9, None, [], "passed_limited"),
+        (None, "MATERIAL_OBJECTION", 0.6, 0.4, [], "review_failed"),
+        ("PROCEED", PASSED, 1.0, 0.0, [], "passed"),
+        ("PROCEED", LIMITED, 1.0, 0.0, [], "passed_limited"),
+        ("DECLINE", LIMITED, 0.6, 0.4, [], "declined"),
+    ],
+    ids=[
+        "all read",
+        "nothing filed",
+        "a holding unread",
+        "a filing unread",
+        "the route",
+        "older, all read",
+        "older, the rest not parted",
+        "objected",
+        "committee, no limit",
+        "committee, limits",
+        "declined",
+    ],
+)
+def test_a_pass_says_its_limits(outcome, route, read, unread, gaps, key):
+    """Only the route or a filing that exists and went unread lowers a pass; quiet never does."""
+    coverage = {"reviewed_ending_weight_coverage": read, "missing_evidence": gaps}
+    if unread is not None:
+        coverage["unreached_ending_weight_coverage"] = unread
+    review = {"recommendation": {"route": route}, "dossier": {"coverage": coverage}}
+    assert headline(outcome, 0, review)[0] == key
+
+
+def _declined():
+    snapshot = _snapshot()
+    snapshot["committee_context"]["verdict"]["outcome"] = "DECLINE"
+    return snapshot
+
+
+def _with_a_line():
+    snapshot = _snapshot()
+    review = snapshot["sections"]["evidence_cro"]["value"]["review"]
+    review["lines"] = {"ISSUE-002": "Contracts ended"}
+    return snapshot
+
+
+SENTENCE = "A rule ended contracts."
+LATE = replace(READING, expired=True, open_passed=True)
+
+
+@pytest.mark.proves("local_application.a_dated_reports_first_screen_is_one_plain_value")
+@pytest.mark.parametrize(
+    ("snapshot", "reading", "verdict", "tone", "late", "marked", "disputes", "why"),
+    [
+        (_snapshot(), READING, "Passed, 2 disputed", "good", 0, "P ORCL", "P ORCL", SENTENCE),
+        (_declined(), READING, "Not passed, 2 disputed", "bad", 0, "P ORCL", "P ORCL", SENTENCE),
+        (
+            _with_a_line(),
+            READING,
+            "Passed, 2 disputed",
+            "good",
+            0,
+            "P ORCL",
+            "P ORCL",
+            "Contracts ended",
+        ),
+        (_without("committee"), READING, "Passed, with limits", "good", 0, "ORCL", "", SENTENCE),
+        (_without("committee and review"), READING, "Not reviewed", "warn", 0, "", "", ""),
+        (_snapshot(), LATE, "Passed, 2 disputed", "good", 2, "P ORCL", "P ORCL", SENTENCE),
+    ],
+    ids=["passed", "declined", "its line", "no committee", "undelivered", "expired"],
+)
+def test_the_first_screen_is_one_value(
+    snapshot, reading, verdict, tone, late, marked, disputes, why
+):
+    """The Workbench reads the page's own first screen, every figure of it computed here."""
+    said = first_screen(snapshot, reading).answer()
+    assert (said["date"], said["verdict"]) == ("2026-12-18", {"words": verdict, "tone": tone})
+    passed = [("open_passed", "Entry time passed"), ("expired", "Review expired")]
+    assert said["late"] == [{"what": what, "words": words} for what, words in passed[:late]]
+    assert said["watch"] == (["ORCL"] if why else []) and said["disputes"] == disputes.split()
+    moves = {"opened": 0, "increased": 0, "reduced": 1, "exited": 1}
+    assert said["counts"] == {"held": 3, "before": 4, "net": -1, **moves}
+    rows = {row["ticker"]: row for row in said["holdings"]}
+    assert list(rows) == ["MPC", "P", "ORCL", "WDC"], "the largest first, then what was sold"
+    assert [rows[t]["move"] for t in rows] == ["kept", "kept", "reduced", "exited"]
+    held = {"before": "1.08%", "now": "0.53%", "was": 1.08, "held": 0.53, "points": -0.5481}
+    assert held.items() <= rows["ORCL"].items() and rows["ORCL"]["name"] == NAMES["ORCL"]
+    assert (rows["ORCL"]["why"], rows["MPC"]["why"]) == (why, "")
+    assert (rows["ORCL"]["line"], rows["MPC"]["line"]) == (why, "")
+    assert [t for t in rows if rows[t]["marked"]] == marked.split()
+    page = person_page(snapshot, RECORD, reading)
+    assert verdict in page and f"<b>{said['top']['now']}</b>" in page
+
+
+@pytest.mark.proves("local_application.a_dated_reports_first_screen_is_one_plain_value")
+def test_a_line_in_another_language_gives_way_to_the_filing_it_rests_on():
+    """A page in Chinese shows no English line among its own words: the filing and its date stand
+    there, a member's objection leaves nothing, and the whole sentence stays as it was written."""
+    chinese = replace(READING, language="zh")
+    rows = {r["ticker"]: r for r in first_screen(_snapshot(), chinese).answer()["holdings"]}
+    assert (rows["ORCL"]["line"], rows["ORCL"]["why"]) == ("依据 2026-12-15 的 10-Q", SENTENCE)
+    assert rows["P"]["line"] == "" and rows["P"]["why"]
+    unreviewed = first_screen(_without("review"), chinese).answer()["holdings"]
+    assert {r["ticker"]: bool(r["why"]) for r in unreviewed if r["marked"]} == {
+        "P": True,
+        "ORCL": True,
+    }
+    assert not any(r["line"] for r in unreviewed)  # a committee's words, with no review to cite
+    written = _with_a_line()
+    review = written["sections"]["evidence_cro"]["value"]["review"]
+    review["lines"] = {"ISSUE-002": "合同已经终止"}
+    rows = {r["ticker"]: r for r in first_screen(written, chinese).answer()["holdings"]}
+    assert rows["ORCL"]["line"] == rows["ORCL"]["why"] == "合同已经终止"
+    rows = {r["ticker"]: r for r in first_screen(written, READING).answer()["holdings"]}
+    assert rows["ORCL"]["line"] == "Rests on the 10-Q of 2026-12-15"
+
+
+@pytest.mark.proves("local_application.a_dated_reports_first_screen_is_one_plain_value")
+def test_a_risk_on_a_company_not_in_the_book_names_the_holding_it_is_also_on():
+    """What to watch opens a holding, so it names only one the date holds or sold."""
+    snapshot = _snapshot()
+    issues = snapshot["sections"]["evidence_cro"]["value"]["review"]["receipt"]["submission"]
+    issues["material_issues"] = [
+        _risk("ISSUE-001", "GONE", "HIGH", "It is not held."),
+        {**_risk("ISSUE-002", "ORCL", "HIGH", "It is."), "affected_entities": ["GONE", "ORCL"]},
+    ]
+    assert first_screen(snapshot, READING).answer()["watch"] == ["ORCL"]
+
+
+@pytest.mark.proves("local_application.a_dated_reports_first_screen_is_one_plain_value")
+@pytest.mark.parametrize(
+    ("carried", "move", "before", "net"),
+    [({"ORCL", "P", "MPC", "WDC"}, "kept", 4, -1), ({"ORCL", "P", "WDC"}, "opened", 3, 0)],
+    ids=["held too little to print", "not held"],
+)
+def test_a_share_that_prints_as_nothing_is_opened_only_where_the_book_held_none(
+    carried, move, before, net
+):
+    """The counts are the book's own: 0.00% before is a holding it kept, or one it did not have."""
+    shares = {**READING.before, "MPC": "0.00%"}
+    snapshot = _snapshot()
+    rows = snapshot["sections"]["positions"]["value"]["position_rows"]
+    rows[2] = _row("MPC", "0.03%", "+2.70")
+    reading = replace(READING, before=shares, carried=carried)
+    said = first_screen(snapshot, reading).answer()
+    assert next(r["move"] for r in said["holdings"] if r["ticker"] == "MPC") == move
+    assert (said["counts"]["before"], said["counts"]["net"]) == (before, net)
+    pages = [person_page(snapshot, RECORD, r) for r in (reading, replace(reading, carried=()))]
+    assert pages[0] == pages[1], "the report prints its shares as it did"
+
+
+@pytest.mark.proves("local_application.a_dated_reports_first_screen_is_one_plain_value")
+def test_a_date_that_compares_with_none_counts_only_what_it_holds():
+    said = first_screen(_snapshot(), replace(READING, before={})).answer()
+    assert said["compared"] is None and said["counts"] == {"held": 3} and said["changes"] == []
 
 
 @pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")
@@ -233,6 +412,14 @@ def test_without_a_committee_the_headline_is_the_reviews_route(route, headline):
         ),
         ("partial", "Partly read (40% of the filing text)", "部分查阅\uff08占文件正文的 40%\uff09"),
         ("unstated", "Reading not recorded", "未记录查阅情况"),
+        ("passages", "Read, 2 passages missing.", "已查阅\uff0c缺 2 段。"),
+        (
+            "uncounted",
+            "Missing passages not recorded for 1 more filing.",
+            "另有 1 份文件没有记录缺段。",
+        ),
+        ("uncounted-one", "Missing passages not recorded", "缺段没有记录"),
+        ("before-the-count", "Missing passages not recorded", "缺段没有记录"),
         ("omitted", "2 findings were left out by the limit.", "有 2 条发现因达到上限而未列出。"),
         ("carried", "Read as of 2026-12-11 (expired)", "截至 2026-12-11 的查阅\uff08已过期\uff09"),
         ("quote", "The quote could not be confirmed.", "无法确认该引文。"),
@@ -278,6 +465,18 @@ def test_a_dossier_only_claims_the_review_it_records(case, english, chinese):
         ]
         if case == "partial":
             facts["passage_share"] = {"P": 0.4}
+    elif case == "passages":
+        dossier["issuers"] = [{"entity_id": "ORCL", "missing_passages": 2}]
+    elif case in {"uncounted", "uncounted-one", "before-the-count"}:
+        said = {
+            "uncounted": {"missing_passages": 2, "filings_uncounted": 1},
+            "uncounted-one": {"missing_passages": 0, "filings_uncounted": 2},
+            "before-the-count": {},
+        }[case]
+        read = {"review_state": "EXECUTED_NO_FINDINGS"}
+        dossier["issuers"] = [{"entity_id": "ORCL", **read, **said}]
+        if said:
+            dossier["issuers"].append({"entity_id": "AAPL", **read, "missing_passages": 0})
     elif case == "omitted":
         facts["findings_left_out"] = {"ORCL": 2}
     elif case in {"carried", "carried-finding"}:
@@ -308,6 +507,9 @@ def test_a_dossier_only_claims_the_review_it_records(case, english, chinese):
             assert "Everpure" in words
         elif case == "unread":
             assert "40%" in words
+        elif case in {"uncounted-one", "before-the-count"}:
+            named = page.partition(f"<b>{expected}</b>")[2].partition("</p>")[0]
+            assert ("Oracle" in named, "AAPL" in named) == (case == "uncounted-one", False)
         elif case == "carried-finding":
             card = page.partition('<div class="cards">')[2].partition("</article>")[0]
             finding, _, issuer = card.partition("</ul>")
@@ -410,6 +612,8 @@ def test_a_review_made_after_its_day_opened_says_so_and_marks_each_later_filing(
     for at, language in enumerate(("en", "zh")):
         page = person_page(snapshot, RECORD, replace(READING, language=language))
         front = page.partition('<details class="record">')[0]
+        said = first_screen(snapshot, replace(READING, language=language)).answer()["notices"]
+        assert said == ([] if line is None else [line[at]])  # the Workbench is told the same
         if line is None:
             untimed = deepcopy(snapshot)
             del untimed["sections"]["positions"]["value"]["schedule"]["entry_open_at"]
@@ -433,9 +637,30 @@ def test_a_review_made_after_its_day_opened_says_so_and_marks_each_later_filing(
 def test_the_labels_speak_chinese_and_an_authors_words_stay_as_written():
     page = person_page(_snapshot(), RECORD, replace(READING, language="zh"))
     text = _text(page)
-    assert '<html lang="zh-CN">' in page and "2 只持仓有异议" in text and "方案未改" in text
+    assert "{{html_open:zh-CN}}" in page and "2 只持仓有异议" in text and "方案未改" in text
     assert "建议减" in text and "purchases outrun cash." in text.lower()
     assert "To watch" not in text and "Plan unchanged" not in text
+
+
+@pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")
+def test_a_trials_dated_page_says_so_once_and_keeps_the_persons_language(tmp_path):
+    """The full record brings its own banner and frame; the page around it shows one of each."""
+    snapshot = _without("committee and review") | {
+        "claim": "A claim.",
+        "question": "A question?",
+        "input": {},
+        "commentary_provenance": {},
+    }
+    snapshot["sections"]["positions"]["value"]["html"] = RECORD.replace(
+        "<head>", "<head><title>Positions</title>"
+    )
+    snapshot["data_decisions"]["words"] = "Decided by the rule."
+    page = render_research_delivery(
+        snapshot, replace(READING, language="zh"), workspace=report_workspace(tmp_path, "TRYOUT")
+    )
+    assert_tryout_page(page)
+    assert page.startswith('<!doctype html><html lang="zh-CN">') and page.count("<html") == 1
+    assert "{{" not in page and "A question?" in page
 
 
 @pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")
@@ -452,7 +677,7 @@ def test_nothing_disputed_and_no_exit_are_said_plainly():
     snapshot["commentary"] = []
     snapshot["sections"]["positions"]["value"]["exit_rows"] = []
     text = _text(person_page(snapshot, RECORD, READING))
-    assert "Passed, no dispute" in text and "Disputed\nNothing here" in text
+    assert "Passed, with limits" in text and "Disputed\nNothing here" in text
     assert "Exits" not in text
 
 
@@ -498,6 +723,10 @@ def test_a_holding_with_no_price_says_since_when_beside_its_name(language, words
     text = _text(person_page(snapshot, RECORD, replace(READING, language=language)))
     left = catalog_words()["report.left_book"][words].format(date="12-22")
     assert left in text.split("\n") and said not in text
+    rows = first_screen(snapshot, replace(READING, language=language)).answer()["holdings"]
+    assert [row["unpriced"] for row in rows if row["unpriced"]] == [
+        left
+    ]  # the Workbench says it too
     assert catalog_words()["report.left"][words] in text.split("\n")
 
 

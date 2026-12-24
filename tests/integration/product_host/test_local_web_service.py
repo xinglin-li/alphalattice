@@ -1676,25 +1676,21 @@ def test_an_unfrozen_candidate_reports_not_frozen(read_only_live: LocalPortfolio
 def test_development_replay_copy_makes_no_forward_claim(
     completed_host: LocalPortfolioWebSession,
 ) -> None:
-    "No `today`, no `current holdings`, no `intended trades`, anywhere a user reads."
+    """No `current holdings`, no `intended trades`, anywhere a user reads, and no `today` but the
+    name of the Workbench's page, which holds no day of a replay."""
     result_hash = _run_to_completion(completed_host)
-    surfaces = [
-        _request(completed_host, "/")[2].decode("utf-8"),
-        _request(completed_host, "/workbench.js")[2].decode("utf-8"),
-        _request(completed_host, f"/report?result_hash={result_hash}")[2].decode("utf-8"),
-    ]
+    claims = ("current holdings", "intended trade", "will trade", "recommended trade")
     session = _json(completed_host, "/api/session")
     assert session["execution_mode"] == "DEVELOPMENT_REPLAY"
-    for surface in surfaces:
-        lowered = surface.lower()
-        for claim in (
-            "today",
-            "current holdings",
-            "intended trade",
-            "will trade",
-            "recommended trade",
-        ):
-            assert claim not in lowered, claim
+    for path, barred in (
+        ("/", ("today", *claims)),
+        ("/workbench.js", claims),
+        (f"/report?result_hash={result_hash}", ("today", *claims)),
+    ):
+        lowered = _request(completed_host, path)[2].decode("utf-8").lower()
+        for claim in barred:
+            assert claim not in lowered, (path, claim)
+    assert _json(completed_host, "/api/workbench/today") == {"status": "NO_BOOK", "date": None}
 
 
 def test_compare_names_differences_without_selecting(live: LocalPortfolioWebSession) -> None:

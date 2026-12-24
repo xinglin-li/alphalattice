@@ -47,6 +47,7 @@ from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.identity_successors import is_current, latest
 from alphalattice.capabilities.domain_contracts.sealing import seal_payload_digest
+from alphalattice.evidence.live_evidence.online_sources import FilingText
 from alphalattice.kernel.identity import blake3_filename, blake3_from_filename
 
 from ..analysis.contracts import (
@@ -64,7 +65,10 @@ from ..contracts import (
     AlternativeEvidenceSnapshot,
     BriefedBy,
 )
-from ..documents.contracts import AlternativeEvidenceDocumentSet
+from ..documents.contracts import (
+    AlternativeEvidenceDocumentReference,
+    AlternativeEvidenceDocumentSet,
+)
 from ..documents.library import EvidenceDocumentUnverifiable
 from ..publication.artifacts import (
     AlternativeEvidenceArtifactStore,
@@ -318,12 +322,14 @@ class SealedCanonicals:
         self._unread_sources = source_days.reader()
         self._unread_documents = document_days.reader()
         self._sources: dict[str, dict[str, AcquiredEvidenceDocumentReference]] = {}
-        self._by_key: dict[tuple[str, str], tuple[str, int]] = {}
+        self._by_key: dict[tuple[str, str], AlternativeEvidenceDocumentReference] = {}
         self.reused = 0
         self.damaged = 0
         self.scanned = 0
 
-    def _index(self, accepted_at: datetime | None) -> dict[tuple[str, str], tuple[str, int]]:
+    def _index(
+        self, accepted_at: datetime | None
+    ) -> dict[tuple[str, str], AlternativeEvidenceDocumentReference]:
         for identity in self._unread_sources.since(accepted_at):
             try:
                 value = self._artifacts.load_source_set(identity)
@@ -349,7 +355,7 @@ class SealedCanonicals:
 
     def _join(
         self,
-        index: dict[tuple[str, str], tuple[str, int]],
+        index: dict[tuple[str, str], AlternativeEvidenceDocumentReference],
         document_set: AlternativeEvidenceDocumentSet,
         references: dict[str, AcquiredEvidenceDocumentReference],
     ) -> None:
@@ -373,10 +379,7 @@ class SealedCanonicals:
                 or source.source_name != reference.source_name
             ):
                 continue
-            index.setdefault(
-                (source.source_content_hash, source.document_type),
-                (reference.workspace_document_id, reference.workspace_revision),
-            )
+            index.setdefault((source.source_content_hash, source.document_type), reference)
 
     def add(
         self, source_set: AcquiredEvidenceSourceSet, document_set: AlternativeEvidenceDocumentSet
@@ -394,8 +397,9 @@ class SealedCanonicals:
         document: AcquiredEvidenceDocument,
         *,
         reading_depth: AlternativeEvidenceReadingDepth,
-    ) -> bytes | None:
-        """Read verified canonical text for the source bytes, if proved.
+    ) -> FilingText | None:
+        """Read verified canonical text for the source bytes, if proved, with the count of
+        passages its document set says it does not hold, or None where that set has none.
 
         Return ``None`` when no set proves it or the library revision no longer
         verifies. A damaged revision increments ``damaged`` so the caller can
@@ -412,7 +416,9 @@ class SealedCanonicals:
         if located is None:
             return None
         try:
-            _revision, content = self._publisher.library.read_revision(*located)
+            _revision, content = self._publisher.library.read_revision(
+                located.workspace_document_id, located.workspace_revision
+            )
         except (EvidenceDocumentUnverifiable, DataError) as error:
             if isinstance(error, DataError) and error.failure.code != (
                 "data_layer.knowledge_revision_missing"
@@ -421,7 +427,7 @@ class SealedCanonicals:
             self.damaged += 1
             return None
         self.reused += 1
-        return bytes(content)
+        return FilingText(bytes(content), located.missing_passages)
 
 
 SelectionKey = tuple[str, str, str, str, str, str, str, str]

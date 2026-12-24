@@ -4,7 +4,7 @@ types, constants and helpers every responsibility reads."""
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Hashable, Iterator, Mapping
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field, fields
 from datetime import date, datetime
@@ -21,6 +21,7 @@ from typing import (
 )
 from uuid import UUID
 
+from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.data_platform.maintenance.contracts import WorkspaceDataUpdatePlan
 from alphalattice.control.product_host.composition.application_session import (
@@ -127,6 +128,7 @@ from alphalattice.protocols.actor_execution.contracts import AgentExecutionBindi
 
 if TYPE_CHECKING:
     from alphalattice.control.observation_runtime.question_digest import QuestionScope
+    from alphalattice.control.product_host.composition.committee import Floor
     from alphalattice.control.product_host.composition.decision_advancement import (
         DecisionAdvancementApplication,
     )
@@ -151,6 +153,7 @@ if TYPE_CHECKING:
     from alphalattice.control.product_host.composition.research_experiments import (
         ResearchExperimentApplication,
     )
+    from alphalattice.control.product_host.composition.research_history import ResearchHistory
     from alphalattice.control.product_host.composition.research_update_automation import (
         ResearchUpdateAutomation,
     )
@@ -319,6 +322,9 @@ def _read_at(request: PortfolioResearchOperationRequest) -> datetime | None:
         None if request.review_read_at is None else datetime.fromisoformat(request.review_read_at)
     )
 
+
+TODAYS_HELD: Final = 8
+"""How many first screens a Host holds: the last dates a person opened, each in its language."""
 
 FULL_PROOF_OPERATIONS = frozenset(
     {
@@ -498,6 +504,13 @@ class _PortfolioOperationsCore:
     )
     supervisor: TaskSupervisor = field(init=False)
     readbacks: VerifiedReadbacks = field(init=False, repr=False)
+    todays: BoundedMemo[Hashable, dict[str, Any]] = field(
+        default_factory=lambda: BoundedMemo(capacity=TODAYS_HELD, cache_id="product_host.today"),
+        init=False,
+        repr=False,
+    )
+    """Each delivery's first screen in one language by its digests, `until` the moment its words
+    change: its entry opens, or its review's evidence expires."""
 
     def __post_init__(self) -> None:
         """Compose the dispatcher and the workspace's shared readers.
@@ -519,8 +532,10 @@ class _PortfolioOperationsCore:
             lambda task_id: task_facts(self.workspace_session.task_control_registry, task_id),
             workspace=self.workspace_session.workspace,
             roads=lambda: self.roads.ledger,
-            preparation_completed=lambda: any(
-                t.lifecycle.value == "SUCCEEDED" for t in self.preparation.tasks()
+            tryout=self.workspace_manifest.purpose == "TRYOUT",
+            preparation_completed=lambda: (
+                self.workspace_manifest.purpose != "TRYOUT"
+                and any(t.lifecycle.value == "SUCCEEDED" for t in self.preparation.tasks())
             ),
         )
         self.dispatcher.on_idle, self.dispatcher.timers = self._worker_idle, self.timers
@@ -653,12 +668,21 @@ class _PortfolioOperationsCore:
             return owner
         with self._owner_lock:
             if self._preparation is None:
-                from ..data_preparation.application import (  # lazy: first preparation use
-                    WorkspacePreparationApplication,
-                )
+                preparation_type: type[WorkspacePreparationApplication]
+                if self.workspace_manifest.purpose == "TRYOUT":
+                    from ..data_preparation.tryout import (  # lazy: trial data.
+                        TrialPreparation,
+                    )
 
+                    preparation_type = TrialPreparation
+                else:
+                    from ..data_preparation.shared_prices import (  # lazy: first-use data.
+                        SharedPricePreparation,
+                    )
+
+                    preparation_type = SharedPricePreparation
                 update = self.data_update
-                self._preparation = WorkspacePreparationApplication(
+                self._preparation = preparation_type(
                     self.workspace_session,
                     clock=self.dispatcher.clock,
                     provider=update.provider if update else None,
@@ -1174,6 +1198,16 @@ class _PortfolioOperationsCore:
 
         def _file_floor(self, task: str, now: datetime) -> None: ...
 
+        def _research_history(self) -> ResearchHistory: ...
+
+        def _delivery_parts(
+            self,
+            request: PortfolioResearchOperationRequest,
+            now: datetime,
+            positions: Callable[..., dict[str, object]] | None = None,
+            floor: Callable[[str, str], Floor | None] | None = None,
+        ) -> dict[str, Any]: ...
+
         def session_projection(
             self,
             *,
@@ -1263,7 +1297,12 @@ class _PortfolioOperationsCore:
         def _read_back(self, projection: TaskSafeProjection) -> dict[str, object] | None: ...
 
         def _read_review_update(
-            self, task_id: UUID, publication_hash: str, *, readback: dict[str, object] | None = None
+            self,
+            task_id: UUID,
+            publication_hash: str,
+            *,
+            readback: dict[str, object] | None = None,
+            floor: Callable[[str, str], Floor | None] | None = None,
         ) -> dict[str, object]: ...
 
         def _bind_evidence_storage_admission(self) -> None: ...

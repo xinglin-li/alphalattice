@@ -99,6 +99,19 @@ def reading(database: Path, *, with_market_tables: bool = True) -> Iterator[Any 
             yield cursor
 
 
+@contextmanager
+def committed_market() -> Iterator[Any | None]:
+    """Read shared price facts independently of a new workspace's staging transaction."""
+    with session() as cursor:
+        if cursor is None:
+            yield None
+            return
+        _log_tables(cursor)
+        with storage.transaction(cursor) as snapshot:
+            snapshot.discard()
+            yield cursor
+
+
 def _serves(cursor: Any, database: Path) -> bool:
     """Whether world serves the workspace in `database`, a bound copy's as its owner's: once
     this machine's log records a market publish of it (world.published). The Host publishes its

@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import ast
 import asyncio
+import base64
+import bz2
+import io
 import json
 import os
 import shutil
@@ -22,7 +26,9 @@ from uuid import UUID, uuid4
 
 import pytest
 from mcp.types import CONNECTION_CLOSED
+from scripts.release import release_boot
 
+from alphalattice.capabilities.domain_contracts.environment import package_versions
 from alphalattice.capabilities.domain_contracts.project_layout import (
     RESEARCH_WORKSPACE_MANIFEST_NAME,
     record_research_workspace,
@@ -695,6 +701,58 @@ def _installed(project, env, log):
     found = shutil.which("alphalattice-mcp", path=path)
     assert found is not None, path
     return _connected([found], None, log, cwd=project, env={**env, "PATH": path})
+
+
+_META = "io.modelcontextprotocol/"
+_CLAUDE = {
+    _META + "protocolVersion": release_boot.MODERN,
+    _META + "clientInfo": {"name": "claude-code", "version": "1"},
+    _META + "clientCapabilities": {},
+}
+_LISTS = [("tools/list", {}), ("resources/list", {})]
+
+
+@pytest.mark.parametrize(
+    ("client", "opening"),
+    [
+        pytest.param("codex-mcp-client", [("initialize", "2025-06-18"), ("ping", {})], id="codex"),
+        pytest.param("claude-code", [("initialize", "2099-01-01")], id="claude-by-handshake"),
+        pytest.param("claude-code", [("server/discover", {})], id="claude-without-handshake"),
+    ],
+)
+@pytest.mark.proves("local_application.the_first_answers_are_the_servers_own")
+def test_the_start_answers_each_opening_question_as_the_server_does(
+    client: str, opening: list, tmp_path: Path
+) -> None:
+    """What the hosts' start command says before the server stands is, answer for answer, what
+    this release's server says: its version, capabilities, protocol and the whole tool list the
+    checked-in command packs. Only the server's own wire shows that answer as a host reads it."""
+    asked = []
+    for method, params in [*opening, *_LISTS]:
+        if method == "initialize":
+            named = {"name": client, "version": "1"}
+            params = {"protocolVersion": params, "capabilities": {}, "clientInfo": named}
+        elif opening[0][0] == "server/discover":
+            params = {"_meta": _CLAUDE}
+        asked.append((method, params))
+    ((_, version),) = package_versions(("alphalattice",))
+    plugin = json.loads((ROOT / ".claude-plugin/plugin.json").read_bytes())
+    launch = plugin["mcpServers"]["alphalattice"]["args"]
+    given = ast.literal_eval(launch[launch.index("-c") + 1].rpartition("\nmain")[2])
+    tools = json.loads(bz2.decompress(base64.b64decode(given[2])))
+    session = release_boot.Session(io.BytesIO(), version, tools)
+
+    async def replay() -> None:
+        path = tmp_path / "server.log"
+        command = [sys.executable, "-I", "-m", mcp_entry.__name__]
+        async with _connected(command, None, path, cwd=tmp_path) as wire:
+            for method, params in asked:
+                reply = await wire.call(method, **params)
+                assert session.opening(method, params) == reply["result"], method
+                if method == "initialize":
+                    await wire.send("notifications/initialized")
+
+    asyncio.run(replay())
 
 
 @pytest.mark.proves("local_application.mcp_stdio_reaches_the_workspace_door")

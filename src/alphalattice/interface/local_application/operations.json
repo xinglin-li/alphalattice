@@ -811,6 +811,7 @@
   "task_id": "The Task, by its id.",
   "tasks_running": "`auto`, or how many Tasks that may run beside others run at once, within the budget.",
   "tasks_waiting": "`auto`, or how many Tasks may wait behind the running one; `auto` gives one place per four processors, at least the 3 a first day's own Tasks can need at once.",
+  "tryout_ranking_hash": "The five-minute trial's exact illustrative ranking, as filled by its offered request.",
   "update_plan_hash": "An update plan, by the hash its PLAN answered.",
   "update_publication_hash": "The Portfolio update's publication a book comes from.",
   "update_task_id": "The Portfolio update Task a book comes from.",
@@ -872,6 +873,7 @@
     "position_basis",
     "result_hash",
     "task_id",
+    "tryout_ranking_hash",
     "update_publication_hash",
     "update_task_id"
    ],
@@ -1182,6 +1184,7 @@
     "position_basis",
     "result_hash",
     "task_id",
+    "tryout_ranking_hash",
     "update_publication_hash",
     "update_task_id"
    ],
@@ -1337,6 +1340,7 @@
     "recovery_task_hash",
     "recovery_task_id",
     "result_hash",
+    "tryout_ranking_hash",
     "update_publication_hash",
     "update_task_id"
    ],
@@ -2798,6 +2802,7 @@
   "task_id": "task",
   "tasks_running": "running",
   "tasks_waiting": "queue",
+  "tryout_ranking_hash": "tryout-ranking",
   "update_plan_hash": "plan",
   "update_publication_hash": "update-publication",
   "update_task_id": "update",
@@ -2842,6 +2847,10 @@
     [
      "first-use",
      "The first use from the person's sentence: its goal and its data."
+    ],
+    [
+     "tryout",
+     "The five-minute trial in its own workspace."
     ],
     [
      "task",
@@ -3315,7 +3324,7 @@
   "EVIDENCE_INSTALL": "Installs an Evidence source package in the running Host as a Task: its environment, model, acquisition, index and publication; served at once.",
   "EVIDENCE_LEDGER": "Reads a book's issuer-topic reading ledger from its sealed packets, twenty groups a page.",
   "EVIDENCE_PACKET": "Delivers one prepared evidence packet for an Analyst, whole, in parts or as a chosen detail.",
-  "EVIDENCE_PREPARE": "Prepares a book's evidence packets as a Task: acquires, reads and seals sources; no findings.",
+  "EVIDENCE_PREPARE": "Prepares Evidence for a book or the five-minute trial's ranked holdings as a Task: acquires, reads and seals sources; no findings.",
   "EVIDENCE_PREVIEW": "Previews a book's evidence preparation: scope, sources and prerequisites; no Task or acquisition.",
   "EVIDENCE_REFRESH": "Requests an evidence refresh; the product runs no model, so use `bundle prepare`.",
   "EVIDENCE_SELECT": "Records which published analysis a book's review reads; refuses one that is not eligible.",
@@ -3610,6 +3619,7 @@
   "score_snapshot_hash",
   "storage_plan_hash",
   "task_id",
+  "tryout_ranking_hash",
   "update_plan_hash",
   "update_publication_hash",
   "update_task_id",
@@ -4104,6 +4114,9 @@
    "string"
   ],
   "tasks_waiting": [
+   "string"
+  ],
+  "tryout_ranking_hash": [
    "string"
   ],
   "update_plan_hash": [

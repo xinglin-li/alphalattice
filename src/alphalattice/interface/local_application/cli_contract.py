@@ -42,8 +42,11 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     runtime_json,
     workspace_in_project,
 )
+from alphalattice.capabilities.domain_contracts.project_layout import (
+    WorkspacePurpose as WorkspacePurpose,
+)
 from alphalattice.interface.local_application import cli_invocation
-from alphalattice.interface.local_application.cli_invocation import command_prefix
+from alphalattice.interface.local_application.cli_invocation import CLI_CALL, command_prefix
 from alphalattice.interface.local_application.cli_refused import refused as refused
 from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.interface.local_application.request_offers import (
@@ -408,11 +411,15 @@ BOUND_WORKSPACE: ContextVar[Path | None] = ContextVar("alphalattice_bound_worksp
 it is bound to none. Set by `cli.main`; a printed command for this workspace leaves
 `--workspace` out (`entry`), since the session's next command finds it the same way."""
 
-WORKSPACE_FROM: ContextVar[Literal["OPTION", "BINDING", "BUNDLE"]] = ContextVar(
+type WorkspaceSource = Literal["OPTION", "BINDING", "BUNDLE", "TRYOUT"]
+
+
+WORKSPACE_PURPOSE_HEADER: Final = "X-Alphalattice-Workspace-Purpose"
+
+WORKSPACE_FROM: ContextVar[WorkspaceSource] = ContextVar(
     "alphalattice_workspace_from", default="OPTION"
 )
-"""How this command's workspace was chosen, which every answer's `context` names: named
-by `--workspace`, or the session's binding."""
+"""How the command chose its workspace, as the answer's `context` records."""
 
 WORKBENCH_LINK_PATH: Final = "/api/client/workbench/link"
 WORKBENCH_OFFER: ContextVar[dict[str, Any] | None] = ContextVar("cli_workbench_offer", default=None)
@@ -1827,7 +1834,12 @@ def client_refusal(code: str) -> ClientRefusal:
             "The Host already received this answer from another copy of the workspace. "
             "Return the first submission's receipt to your lead.",
         )
-    if code in {"agent_bundle.not_prepared", "workspace_backup.generation_before_blake3"}:
+    if code in {
+        "agent_bundle.not_prepared",
+        "workspace_backup.generation_before_blake3",
+        "tryout.first_use_workspace",
+        "tryout.not_first_use",
+    }:
         words = refusal_words(code)
         return ClientRefusal("REFUSED", words["next_action"], words["detail"])
     if code in {HOST_RESIDENT_INVALID, "observation.question_scope_invalid"}:
@@ -2203,6 +2215,10 @@ def envelope(
     Returns:
         The answer with status, failure, next requests, and timing beside data.
     """
+    call = CLI_CALL.get()
+    if call is not None and call.workspace_purpose is not None:
+        context = extra.get("context", {})
+        extra["context"] = {**context, "purpose": call.workspace_purpose}
     owner = body or {}
     if detail is None and operation == "GOAL_SUBMIT" and owner.get("status") == "INCOMPLETE":
         detail = next(

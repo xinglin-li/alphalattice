@@ -312,6 +312,13 @@ class PortfolioReviewDossierIssuer(BaseModel):  # type: ignore[misc]
     `NOTHING_FILED` for a holding whose filing index at the cutoff held nothing
     in the window, which no analysis read and no child carries; `UNSTATED`
     (absent) for dossiers compiled from briefs sealed before it."""
+    missing_passages: int | None = Field(default=None, ge=0, exclude_if=lambda v: v is None)
+    """How many passages its filings show that the text the analysis read does not
+    hold: read, not unread, and no lower a review for it. Summed over the filings
+    whose texts were counted; absent for a dossier made before the count and for an
+    issuer with no filing read."""
+    filings_uncounted: int = Field(default=0, ge=0, exclude_if=lambda v: v == 0)
+    """How many of its filings were read with no record of the passages missing."""
 
 
 class PortfolioReviewUnresolvedQuestion(BaseModel):  # type: ignore[misc]

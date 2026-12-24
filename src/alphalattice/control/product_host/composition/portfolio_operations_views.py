@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-from typing import cast
+from collections.abc import Callable, Iterator, Mapping
+from dataclasses import replace
+from datetime import datetime
+from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
 from alphalattice.control.product_host.composition.plain_refusals import (
@@ -33,10 +35,28 @@ from alphalattice.control.task_control.registry import (
 from alphalattice.interface.local_application.failure_codes import (
     located_failure,
 )
+from alphalattice.interface.local_application.person_report import Language, first_screen
 from alphalattice.interface.local_application.portfolio_research import (
     OperationCaller,
     PortfolioResearchOperationRequest,
 )
+
+if TYPE_CHECKING:
+    from alphalattice.control.product_host.composition.committee import Floor
+
+
+def _moments(snapshot: dict[str, Any]) -> list[datetime]:
+    """When a delivery's first screen changes its words: its entry opens, its evidence expires."""
+    sections = snapshot["sections"]
+    moments = [sections["positions"]["value"]["schedule"]["entry_open_at"]]
+    if review := (sections["evidence_cro"].get("value") or {}).get("review"):
+        moments.append(review["recommendation"]["evidence_expires_at"])
+    return [datetime.fromisoformat(at) for at in moments]
+
+
+def _named(selector: dict[str, str]) -> tuple[str, str]:
+    """A dated book's Task and publication, as its committee's floor is found by them."""
+    return selector["update_task_id"], selector["update_publication_hash"]
 
 
 class PortfolioOperationsViews(_PortfolioOperationsCore):
@@ -157,6 +177,7 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                 **context,
                 "workspace_id": self.workspace_manifest.workspace_id,
                 "workspace_name": self.workspace_session.workspace.name,
+                "workspace_purpose": self.workspace_manifest.purpose,
                 "workspace_manifest_hash": self.workspace_manifest.manifest_hash,
                 "execution_mode": "RESEARCH_PREPARATION",
                 "session_token": session_token,
@@ -175,6 +196,7 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             **context,
             "workspace_id": self.service.workspace_id,
             "workspace_name": self.workspace_session.workspace.name,
+            "workspace_purpose": self.workspace_manifest.purpose,
             "workspace_manifest_hash": self.workspace_manifest.manifest_hash,
             "execution_mode": "DEVELOPMENT_REPLAY",
             "session_token": session_token,
@@ -302,6 +324,156 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             # Whether the package runs forward, from which book and through when, and what a
             # person can do with it (LS1).
             "activation": activation,
+        }
+
+    def today(
+        self, day: str | None, language: Language, book: str | None = None
+    ) -> dict[str, object]:
+        """What Home shows of a date: the latest delivered one, or the day named.
+
+        A date is delivered once its review is published and its committee, if one opened, has
+        closed. Until then its book stands alone, with what it still waits for (`review`) and no
+        verdict. A later date that has a book and no delivery yet is named beside it (`newer`).
+
+        Args:
+            day: The holding day, or None for the latest delivered.
+            language: The language of the page's own words; an author's stay as written.
+            book: The saved book whose own updates alone are read; every one's when None.
+
+        Returns:
+            The date's first screen (`FirstScreen.answer`) and the days its saved book has run
+            (`days`), or NO_BOOK when no positions answer.
+        """
+        from . import committee  # lazy: this read asks whether a committee closed
+
+        floors: dict[str, Floor | None] = {}
+
+        def floor(task: str, named: str) -> Floor | None:
+            """A publication's floor, read from its goal's ledger once for the whole ask."""
+            if named not in floors:
+                floors[named] = committee.published_floor(self.goals.store, task, named)
+            return floors[named]
+
+        with self.dispatcher.serving_request():
+            now, history = self.dispatcher.clock(), self._research_history()
+            listed = cast(list[dict[str, Any]], history.listing(limit=None)["entries"])
+
+            def extends(update: Mapping[str, Any]) -> str:
+                """The saved book an update extends, as the checkpoint its plan sealed names it."""
+                return str(history.checkpoint(update["checkpoint_hash"]).book_task_id)
+
+            computed = [
+                e for e in listed if e["kind"] == "CONTINUOUS_UPDATE" and e["final_delivery"]
+            ]
+            if book is not None:
+                computed = [e for e in computed if extends(e) == book]
+            # the latest holding day first, whenever each was computed; a day's newest book first
+            books = sorted(
+                (e for e in computed if day in (None, e["positions_session"])),
+                key=lambda e: str(e["positions_session"]),
+                reverse=True,
+            )
+            if not books:
+                return {"status": "NO_BOOK", "date": day}
+            reviews: dict[str, dict[str, Any]] = {}
+            for entry in listed:
+                if entry["kind"] == "CRO_REVIEW":
+                    named = (entry["book"] or {}).get("update_publication_hash")
+                    reviews.setdefault(str(named), entry)
+
+            def standing(book: dict[str, Any], review: dict[str, Any] | None) -> str:
+                """Whether a date's positions are delivered, or what they still wait for."""
+                if review is None:
+                    return "REVIEW_UNFINISHED"
+                stood = floor(*_named(book["book"]))
+                waits = stood is not None and committee.verdict(stood, now) is None
+                return "COMMITTEE_OPEN" if waits else "DELIVERED"
+
+            reads = (
+                (book, standing(book, review), review)
+                for book in books
+                for review in [reviews.get(book["book"]["update_publication_hash"])]
+            )
+            chosen = newest = next(reads)
+            if day is None and newest[1] != "DELIVERED":
+                chosen = next((read for read in reads if read[1] == "DELIVERED"), newest)
+            answer = self._first_screen(*chosen, language, now, floor)
+            # the book's page shows its last computed day, when none is later; else name the update
+            shown, package = chosen[0], chosen[0]["strategy_package_id"]
+            own = [
+                e
+                for e in computed
+                if e["strategy_package_id"] == package and extends(e) == extends(shown)
+            ]
+            days = sorted({str(e["positions_session"]) for e in own}, reverse=True)
+            answer["days"] = days
+            if shown is not own[0] or shown["positions_session"] < days[0]:
+                answer["earlier_update"] = shown["book"]["update_task_id"]
+            if chosen is not newest:
+                answer["newer"] = {"date": newest[0]["positions_session"], "review": newest[1]}
+            return answer
+
+    def _first_screen(
+        self,
+        entry: dict[str, Any],
+        standing: str,
+        reviewed: dict[str, Any] | None,
+        language: Language,
+        now: datetime,
+        floor: Callable[[str, str], Floor | None],
+    ) -> dict[str, object]:
+        """A date's first screen in one language, held by its delivery's own digests while its
+        words stand: the update's publication, the review's, and what its committee has said."""
+        from .portfolio_result_context import position_rows  # lazy: positions read
+        from .research_delivery import update_delivery  # lazy: numpy, for a delivery only
+
+        selector, delivered = entry["book"], standing == "DELIVERED"
+        review = reviewed["review_publication_hash"] if reviewed and delivered else None
+        stood = floor(*_named(selector))
+        said = () if stood is None else tuple(str(m["id"]) for m in stood.messages)
+        asked = (selector["update_publication_hash"], review, said, language)
+        held = self.todays.get(asked)
+        if held is None or (held["until"] is not None and held["until"] <= now):
+            request = PortfolioResearchOperationRequest(
+                operation="EXPERIMENT_DELIVERY_EXPORT",
+                **{**selector, "update_task_id": UUID(selector["update_task_id"])},
+                review_publication_hash=review,
+            )
+
+            def compose() -> dict[str, object]:
+                parts = self._delivery_parts(request, now, positions=position_rows, floor=floor)
+                if not delivered:  # what an open committee's members say is not the day's answer
+                    parts |= {"committee": None, "floor": None}
+                snapshot, reading = update_delivery(**parts)
+                ahead = [at for at in _moments(snapshot) if at > now]
+                shown = first_screen(snapshot, replace(reading, language=language)).answer()
+                # the saved book this day extends, as its own reading names it
+                shown["book_task_id"] = parts["readback"]["realized_performance"][
+                    "source_book_task_id"
+                ]
+                return {"until": min(ahead, default=None), "shown": shown}
+
+            held = self.readbacks.read(("today", asked), compose)
+            self.todays[asked] = held
+        return {
+            "status": "TODAY",
+            "review": standing,
+            "selector": selector,
+            "earlier_update": None,
+            "reviewed": None
+            if reviewed is None
+            else {
+                "at": reviewed["recorded_at"],
+                "publication": reviewed["review_publication_hash"],
+            },
+            "committee": None
+            if stood is None
+            else {
+                "update_task_id": stood.opened["update_task_id"],
+                "native_session_id": stood.opened["session"][1],
+            },
+            **cast(dict[str, object], held["shown"]),
+            **({} if delivered else {"verdict": None}),
         }
 
     def _strategy_task(

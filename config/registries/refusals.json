@@ -17,6 +17,20 @@
 "road.briefs_holder_ended": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "The road that briefed a date's carried book findings is no longer open; the person decides whether the update's review starts again."},
 "goal.first_use_committee_pending": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "The first-use committee must close before the Goal can seal."},
 "goal.first_use_review_pending": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "The first-use goal requires its recorded review road to publish."},
+"tryout.goal_is_not_revised": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "The trial's sentence is the person's yes to its downloads and is kept as given."},
+"tryout.not_first_use": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "Start first use in a research workspace."},
+"tryout.first_use_workspace": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "Use the project's next or open tryout workspace."},
+"tryout.prices_not_ready": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "Plan and confirm the preparation of the prices the trial ranks."},
+"tryout.ranking_not_ready": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "Run the five-minute trial through ranking for this Goal."},
+"tryout.rule_unreadable": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "Report the release and its unreadable tryout ranking declaration."},
+"tryout.write_refused": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "Book and activation writes require a research workspace."},
+"tryout.ranking_unreadable": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "A trial review requires the exact ranking of its open Goal."},
+"tryout.review_holdings_unmapped": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "A trial Evidence unit requires an issuer for each of the eight highest-weight holdings."},
+"tryout.review_too_large": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "The trial's minimum Evidence scope exceeds the Analyst bundle limit."},
+"tryout.no_book": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "A trial has an illustrative ranking and no published research book."},
+"tryout.analyst_directory_not_offered": {"owner": "product_host", "category": "INVALID_ARGUMENT", "classification_note": "The trial's prepared unit binds a single Analyst bundle directory."},
+"tryout.committee_report_required": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "The trial criteria require the closed report of that trial's committee."},
+"research_workspace.purpose_immutable": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "The existing workspace keeps the purpose sealed by its first manifest."},
 "evidence_cro.review_needs_its_road": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "An update's review publishes only through its review road. Start the road from the offered review request."},
 "road.update_held": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "An open road holds this update. Continue from its offered run."},
 "road.folder_outside_workspace": {"owner": "product_host", "category": "INVALID_ARGUMENT", "classification_note": "A road folder lies outside the workspace the road reviews; name one inside it."},
@@ -7100,6 +7114,16 @@
 "owner": "data",
 "category": "UNAVAILABLE",
 "classification_note": "The provider supplied different values for the same listing and session. No conflicting row was admitted. Retry when the provider supplies consistent data."
+},
+"tryout.fetch_incomplete": {
+"owner": "data",
+"category": "UNAVAILABLE",
+"classification_note": "Tryout data acquisition has unfinished listing work. The next run can resume the sealed units."
+},
+"tryout.insufficient_listings": {
+"owner": "data",
+"category": "FAILED_PRECONDITION",
+"classification_note": "A listing of the trial's shipped list that is old enough to rank has no qualified history, or fewer than 25 are ready."
 },
 "data.current_universe_no_feature_ready_listings": {
 "owner": "data",

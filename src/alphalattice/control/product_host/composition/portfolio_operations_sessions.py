@@ -40,7 +40,10 @@ from alphalattice.interface.local_application.cli_contract import (
 )
 from alphalattice.interface.local_application.goals import (
     DAILY_NETWORK_ASK,
+    GOAL_DELEGATIONS,
     Goal,
+    by_goal_delegation,
+    goal_delegation,
 )
 from alphalattice.interface.local_application.native_bridge import (
     HOSTS,
@@ -241,45 +244,50 @@ class PortfolioOperationsSessions(_PortfolioOperationsCore):
                 said["at"]
             ):
                 return current
-        elif current.actor != "DEFAULT" and not current.actor.startswith("first-use-goal:"):
+        elif current.actor != "DEFAULT" and not by_goal_delegation(current.actor):
             return current
         yes = replace(DEFAULT_SOURCE_CONSENT, actor="HUMAN", granted_at=said["at"])
         return record_evidence_source_consent(workspace, yes)
 
     def _delegating_goal(self) -> Goal | None:
-        """The first-use goal whose delegation this request runs under, if any."""
+        """The goal whose delegation this request runs under, if any."""
         provenance = REQUEST_PROVENANCE.get()
         if provenance is None or provenance.delegation is None or provenance.goal_id is None:
             return None
         return self.goals.store.head(UUID(provenance.goal_id))
 
     def _settle_first_use(self, goal: Goal | None) -> None:
-        """Close the network a first-use goal's delegation opened, once the goal is over.
+        """Close the network a goal's delegation opened, once that first use or trial is over.
 
         The goal grants nothing after it: its end, by submission, abandonment or its
         hours passing, closes what its delegation opened, recorded in its ledger, and the source
         consent it gave goes back to none.
         """
-        if goal is None or goal.declaration.kind != "FIRST_USE" or self.goals.first_use_open(goal):
+        if (
+            goal is None
+            or goal.declaration.kind not in GOAL_DELEGATIONS
+            or self.goals.delegated_steps(goal)
+        ):
             return
+        delegation = goal_delegation(goal.declaration.kind, goal.goal_id)
         # The review road the Host started for it stops with it; an ended road stays as it ended.
         for entry in self.goals.store.attributed(goal.goal_id):
             if road := entry.get("review_road"):
                 self.roads.cancel_when_free(str(road))
         workspace = self.workspace_session.workspace
-        if evidence_source_consent(workspace).actor == f"first-use-goal:{goal.goal_id}":
+        if evidence_source_consent(workspace).actor == delegation:
             record_evidence_source_consent(workspace, DEFAULT_SOURCE_CONSENT)
         if not self.goals.network_left_open(goal):
             return
         # Only a setting the delegation still holds is undone: a person who set the network
         # since keeps theirs.
         held = network_access(**self._network()).set_by
-        if held is None or held.get("delegation") != f"first-use-goal:{goal.goal_id}":
+        if held is None or held.get("delegation") != delegation:
             return
         set_network_access(
             **self._network(),
             enabled=False,
-            delegation=f"first-use-goal:{goal.goal_id}",
+            delegation=delegation,
             until=self.goals.delegation_ends(goal),
         )
         self.goals.store.attribute(
@@ -291,7 +299,7 @@ class PortfolioOperationsSessions(_PortfolioOperationsCore):
                 "task_id": None,
                 "agent_vendor": None,
                 "agent_session": None,
-                "delegation": f"first-use-goal:{goal.goal_id}",
+                "delegation": delegation,
                 "network_enabled": False,
             },
         )

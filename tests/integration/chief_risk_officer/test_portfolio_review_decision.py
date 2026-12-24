@@ -596,6 +596,7 @@ def test_an_exited_issuer_retains_its_change_review_without_being_called_held() 
         project_published_review,
     )
     from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
+        CarriedReading,
         PortfolioEvidenceReviewInputs,
         SealedBook,
         compile_portfolio_coverage_dossier,
@@ -613,6 +614,8 @@ def test_an_exited_issuer_retains_its_change_review_without_being_called_held() 
         handoff_hash=None,
     )
     inputs = PortfolioEvidenceReviewInputs(None, None, None, None, "/portfolio")
+    # The passages each filing's text misses; None for a text read before they were counted.
+    counts = {"AAPL": (0, 0), "NVDA": (0, 3, None), "TSLA": (None, None, None)}
 
     def child(
         unit_id: str, entities: tuple[str, ...], *, exit_state: str = "SOURCE_MISSING"
@@ -645,6 +648,18 @@ def test_an_exited_issuer_retains_its_change_review_without_being_called_held() 
             cro_package=SimpleNamespace(
                 verified_spans=(), missing_evidence=(), limitations=("Controlled evidence.",)
             ),
+            document_set=SimpleNamespace(
+                documents=tuple(
+                    SimpleNamespace(
+                        semantic_handle=f"DOC-{entity}-{n}",
+                        entity_id=entity,
+                        revision_label=f"r-{n}",
+                        missing_passages=missing,
+                    )
+                    for entity in entities
+                    for n, missing in enumerate(counts[entity], start=1)
+                )
+            ),
         )
         return (
             unit_id,
@@ -676,7 +691,14 @@ def test_an_exited_issuer_retains_its_change_review_without_being_called_held() 
             -0.15,
             "EXITED",
         )
+        # What a reading misses of a filing stands beside its holding and lowers no coverage.
+        missed = {v.entity_id: (v.missing_passages, v.filings_uncounted) for v in dossier.issuers}
+        assert missed == {"AAPL": (0, 0), "NVDA": (3, 1), "TSLA": (0, 3)}
         document = render_review_bundle(dossier, task_procedure="").text("README.md")
+        [said] = [line for line in document.splitlines() if "missing: " in line]
+        assert said.endswith(" NVDA (3).")
+        [unknown] = [line for line in document.splitlines() if "no record of the passages" in line]
+        assert unknown.endswith(": TSLA (3), NVDA (1).")
         assert f"- {held_gap}" in document
         assert f"- {exit_context}" in document
 
@@ -696,6 +718,26 @@ def test_an_exited_issuer_retains_its_change_review_without_being_called_held() 
             f"unit u01 (AAPL) is not reviewed: {reason}",
             f"Exit context (not held): unit u01 (TSLA) is not reviewed: {reason}",
         )
+
+    earlier = child("c01", ("NVDA",))[2]
+    earlier.current_eligibility = "CURRENT"
+    carried = CarriedReading(
+        evidence=earlier,
+        filings=frozenset({("NVDA", "r-2")}),
+        entities=("NVDA",),
+        as_of=_NOW,
+        expires_at=_NOW + timedelta(days=1),
+    )
+    dossier = compile_portfolio_coverage_dossier(
+        inputs=inputs,
+        book=book,
+        projection=projection,
+        scope=scope,
+        children=(child("u01", ("AAPL", "TSLA")),),
+        carried=(carried,),
+    )
+    carries = dossier.issuer("NVDA")
+    assert (carries.missing_passages, carries.filings_uncounted) == (3, 0), "over what it carries"
 
     for weight in (0.0, 0.06):
         issuer = _issuer().model_copy(

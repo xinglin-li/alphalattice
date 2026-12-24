@@ -67,6 +67,7 @@ from alphalattice.kernel.identity import blake3_hex
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
     BookSelector,
     PortfolioEvidenceReviewError,
+    SealedBook,
     assessment_schema,
     assessment_schema_hash,
     compile_portfolio_scope,
@@ -75,6 +76,7 @@ from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
 )
 from alphalattice.oversight.chief_risk_officer.decision.portfolio_review import (
     PortfolioReviewDossier,
+    PortfolioReviewPublication,
     finding_aliases,
     open_issue_aliases,
     review_dispositions,
@@ -108,6 +110,33 @@ if TYPE_CHECKING:
     )
 
     from .evidence_review_application import EvidenceReviewApplication
+
+
+def require_review_of_book(review: PortfolioReviewPublication, book: SealedBook) -> None:
+    """Refuse a published review that is of another book than the one opened beside it.
+
+    Args:
+        review: The review's own publication.
+        book: The book asked for, opened by its exact selector.
+
+    Raises:
+        PortfolioEvidenceReviewError: The review was published for another book.
+    """
+    # A recorded review retains its sealed result/report identity after a freeze.
+    historical_result = (
+        book.result_hash is not None
+        and review.result_hash == book.result_hash
+        and book.authority in {"DEVELOPMENT_RESULT", "FROZEN_CANDIDATE"}
+        and review.book_authority in {"DEVELOPMENT_RESULT", "FROZEN_CANDIDATE"}
+    )
+    if (
+        review.report_hash != book.report_hash
+        or (review.book_authority is not book.authority and not historical_result)
+        or (review.result_hash is not None and review.result_hash != book.result_hash)
+        or review.update_subject != book.update_subject
+        or review.experiment_subject != book.experiment_subject
+    ):
+        raise PortfolioEvidenceReviewError("product_host.evidence_review_export_subject_mismatch")
 
 
 @dataclass(frozen=True, slots=True)
@@ -1433,6 +1462,7 @@ class EvidenceReviewDelivery:
         *,
         prior_publication_hash: str | None = None,
         read_context: dict[str, object] | None = None,
+        read_update: Callable[[UUID, str], dict[str, object]] | None = None,
     ) -> tuple[
         dict[str, object],
         PortfolioReviewView | None,
@@ -1442,11 +1472,14 @@ class EvidenceReviewDelivery:
 
         The analyses supply a separate requested read view only. Its annotations never enter
         the export's bytes, hash or sealed citation-page source, and share its verification.
+        A caller that has read the book's committee hands its own reader (`read_update`).
         """
         chosen = self.app.default_selector(selector)
         if chosen is None:
             raise PortfolioEvidenceReviewError("product_host.evidence_review_book_unselected")
         inputs = self.app.inputs()
+        if read_update is not None:
+            inputs = replace(inputs, read_update=read_update)
         update_readback = None
         if chosen.update_task_id is not None and inputs.read_update is not None:
             read_update = inputs.read_update
@@ -1463,27 +1496,8 @@ class EvidenceReviewDelivery:
             if publication_hash is None
             else self.app.review_publications.read(publication_hash)
         )
-        # A recorded review retains its sealed result/report identity after a freeze.
-        historical_result = (
-            view is not None
-            and book.result_hash is not None
-            and view.publication.result_hash == book.result_hash
-            and book.authority in {"DEVELOPMENT_RESULT", "FROZEN_CANDIDATE"}
-            and view.publication.book_authority in {"DEVELOPMENT_RESULT", "FROZEN_CANDIDATE"}
-        )
-        if view is not None and (
-            view.publication.report_hash != book.report_hash
-            or (view.publication.book_authority is not book.authority and not historical_result)
-            or (
-                view.publication.result_hash is not None
-                and view.publication.result_hash != book.result_hash
-            )
-            or view.publication.update_subject != book.update_subject
-            or view.publication.experiment_subject != book.experiment_subject
-        ):
-            raise PortfolioEvidenceReviewError(
-                "product_host.evidence_review_export_subject_mismatch"
-            )
+        if view is not None:
+            require_review_of_book(view.publication, book)
         if read_context is not None:
             read_context["committee_context"] = book.committee_context
             read_context["book"] = book
@@ -1512,7 +1526,9 @@ class EvidenceReviewDelivery:
                 experiment_subject.experiment_task_id,
                 experiment_subject.portfolio_session.isoformat(),
             )
-            base_html: str | None = render_experiment_report(portfolio)
+            base_html: str | None = render_experiment_report(
+                portfolio, workspace=self.app.session.workspace
+            )
         elif book.update_subject is not None:
             assert update_readback is not None
             portfolio = update_readback
@@ -1629,7 +1645,7 @@ class EvidenceReviewDelivery:
             "claim": "Readback grants no current evidence eligibility, forward advice, "
             "protected validation or trade authority.",
         }
-        rendered = render_review_export(snapshot, base_html)
+        rendered = render_review_export(snapshot, base_html, workspace=self.app.session.workspace)
         exported = {
             **snapshot,
             "html": rendered,

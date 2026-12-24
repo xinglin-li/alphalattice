@@ -6,8 +6,10 @@ import shlex
 from collections.abc import Callable, Mapping
 from contextlib import nullcontext, suppress
 from dataclasses import fields, replace
+from datetime import datetime
 from functools import partial
 from typing import (
+    TYPE_CHECKING,
     Any,
     Literal,
     cast,
@@ -108,6 +110,7 @@ from alphalattice.interface.local_application.failure_codes import (
     public_failure,
     typed_failures,
 )
+from alphalattice.interface.local_application.goals import goal_delegation, is_first_use
 from alphalattice.interface.local_application.portfolio_research import (
     OperationCaller,
     PortfolioResearchOperationRequest,
@@ -127,6 +130,10 @@ from alphalattice.protocols.actor_execution.answers import (
 )
 from alphalattice.protocols.actor_execution.contracts import AgentExecutionBinding
 
+if TYPE_CHECKING:
+    from alphalattice.control.product_host.composition.committee import Floor
+    from alphalattice.control.product_host.composition.research_history import ResearchHistory
+
 
 class PortfolioOperationsDispatch(_PortfolioOperationsCore):
     """One request's execution: delivery, observation, memory and the Host's own operations."""
@@ -141,6 +148,18 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         agent_execution: AgentExecutionBinding | None = None,
     ) -> dict[str, object]:
         """Run one operation; a keyed answer's one deadline bounds every gate wait it meets."""
+        if self.workspace_manifest.purpose == "TRYOUT" and request.operation in {
+            "PORTFOLIO_READBACK",
+            "REPORT",
+            "EXPORT",
+        }:
+            return worded_refusal({"status": "REFUSED", "failure_code": "tryout.no_book"})
+        if self.workspace_manifest.purpose == "TRYOUT" and (
+            request.operation.endswith(("_ACTIVATE", "_DEACTIVATE"))
+            or request.operation
+            in {"STRATEGY_ACTIVATE_RUN", "RUN", "PORTFOLIO_UPDATE_RUN", "RESEARCH_UPDATE_RUN"}
+        ):
+            return worded_refusal({"status": "REFUSED", "failure_code": "tryout.write_refused"})
         if request.operation == "REFLECTION_READ":
             with self.dispatcher.serving_request(resume_writer=False):
                 return self._execute(request, caller=caller, agent_execution=agent_execution)
@@ -686,7 +705,6 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         """Export dated sealed disclosures."""
         from . import committee  # lazy: this operation reads the committee
         from .research_delivery import (  # lazy: numpy, for an export only
-            company_names,
             export_research_delivery,
             export_update_delivery,
         )
@@ -694,43 +712,109 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         if request.update_task_id is not None:
             task, now = str(request.update_task_id), self.dispatcher.clock()
             self._file_floor(task, now)
-            readback = self._read_review_update(
-                request.update_task_id, str(request.update_publication_hash)
-            )
-            context = cast(dict[str, Any] | None, readback.get("committee_context"))
-            floor = committee.floor_of(self.goals.store, task) if context else None
-            before: dict[str, str] = {}
             exported = export_update_delivery(
-                request=request,
-                readback=self._positions(readback, committee_context=context, before=before),
-                review=self.review,
-                committee=None if floor is None else committee.commentary(floor, now),
+                workspace=self.workspace_session.workspace,
+                **self._delivery_parts(request, now),
                 read_data_decisions=self.data_issues.rule_decisions,
-                goal_store=self.goals.store,
-                floor=floor,
-                companies=company_names(self.workspace_session.workspace),
-                before=before,
             )
             return committee.delivery_completed(self.goals, task, exported, caller)
         return export_research_delivery(
+            workspace=self.workspace_session.workspace,
             request=request,
             experiments=self.experiments,
             review=self.review,
             caller=caller,
         )
 
+    def _research_history(self) -> ResearchHistory:
+        """The workspace's History over its present owners."""
+        from .research_history import ResearchHistory  # lazy: research history requested
+
+        return ResearchHistory(
+            self.workspace_session,
+            lambda: self.experiments,
+            self.portfolio_pipeline,
+            lambda: self.updates,
+            lambda: self.research_updates,
+            self.review_artifacts
+            if self._review is None
+            else self._review.review_publications.store,
+        )
+
+    def _delivery_parts(
+        self,
+        request: PortfolioResearchOperationRequest,
+        now: datetime,
+        positions: Callable[..., dict[str, object]] | None = None,
+        floor: Callable[[str, str], Floor | None] | None = None,
+    ) -> dict[str, Any]:
+        """What a date's delivery is composed from, for its export and for Today's read, which
+        takes its positions alone (`position_rows`), since its first screen reads no Risk, and
+        carries the floors it has read (`floor`)."""
+        from . import committee  # lazy: this operation reads the committee
+        from .research_delivery import company_names  # lazy: numpy, for a delivery only
+
+        assert request.update_task_id is not None
+        task, named = str(request.update_task_id), str(request.update_publication_hash)
+        readback = self._read_review_update(request.update_task_id, named, floor=floor)
+        context = cast(dict[str, Any] | None, readback.get("committee_context"))
+        stood = None
+        if context:
+            stood = floor(task, named) if floor else committee.floor_of(self.goals.store, task)
+        before: dict[str, str] = {}
+        carried: set[str] = set()
+        rows = (
+            self._positions(readback, committee_context=context, before=before)
+            if positions is None
+            else positions(readback, before=before, carried=carried, now=now)
+        )
+        return {
+            "request": request,
+            "readback": rows,
+            "review": self.review,
+            "committee": None if stood is None else committee.commentary(stood, now),
+            "goal_store": self.goals.store,
+            "floor": stood,
+            "companies": company_names(self.workspace_session.workspace),
+            "before": before,
+            "carried": carried,
+            "read_update": partial(self._read_review_update, floor=floor),
+        }
+
     def _execute_goal(
         self, request: PortfolioResearchOperationRequest, caller: OperationCaller
     ) -> dict[str, object]:
         """Route goal operations and preserve their named refusals."""
         try:
-            opens = (request.goal_declaration or {}).get("kind") == "FIRST_USE"
+            opens = is_first_use((request.goal_declaration or {}).get("kind"))
             opens = opens and request.operation == "GOAL_OPEN"
             first = self.goals.first_use() if opens else None
             if first is not None and first.state == "OPEN":
                 # Past its hours, what its delegation opened closes before a new goal resumes it.
                 self._settle_first_use(first)
             answer = self.goals.operate(request, caller, REQUEST_PROVENANCE.get())
+            if (
+                request.operation == "GOAL_OPEN"
+                and (request.goal_declaration or {}).get("kind") == "TRYOUT"
+                and answer.get("goal_id")
+            ):
+                from .tryout_ranking import publish_prepared_tryout_ranking  # lazy: tryout only
+
+                ranking = publish_prepared_tryout_ranking(
+                    self.workspace_session.workspace,
+                    self.goals.store,
+                    goal_id=UUID(str(answer["goal_id"])),
+                    tasks=self.preparation.tasks,
+                )
+                if ranking is not None:
+                    answer["tryout_ranking"] = ranking
+                    answer["next_requests"] = {
+                        **answer.get("next_requests", {}),
+                        "evidence": {
+                            "operation": "EVIDENCE_PREPARE",
+                            "tryout_ranking_hash": ranking["artifact_hash"],
+                        },
+                    }
             if first is not None and answer.get("goal_id"):
                 from .research_update_automation import (  # lazy: a first use opened again
                     resume_first_use_review,
@@ -739,7 +823,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 review = resume_first_use_review(self)
                 answer = {**answer, **({"first_use_review": review} if review else {})}
             if request.operation in {"GOAL_SUBMIT", "GOAL_ABANDON"}:
-                self._settle_first_use(self.goals.first_use())
+                self._settle_first_use(self.goals.first_use() or self.goals.store.tryout())
             return answer
         except ValidationError as error:
             return {
@@ -852,12 +936,14 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             if caller != "HUMAN":
                 return refused("local_application.network_access_human_only")
             assert request.network_enabled is not None
-            # A first-use goal's step holds only until its delegation ends (OP19).
+            # A delegated step holds only until its goal's delegation ends (OP19).
             delegated = self._delegating_goal()
             answer = set_workspace_network(
                 **self._network(),
                 enabled=request.network_enabled,
-                delegation=None if delegated is None else f"first-use-goal:{delegated.goal_id}",
+                delegation=None
+                if delegated is None
+                else goal_delegation(delegated.declaration.kind, delegated.goal_id),
                 until=None if delegated is None else self.goals.delegation_ends(delegated),
                 **self._relay(request.person_confirmation),
             ).body()
@@ -873,8 +959,8 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             self._source_consent()
             return self._install_evidence(request.evidence_setup, caller)
         if request.operation == "EVIDENCE_CONSENT_SET":
-            # Source consent is the person's; a first use's agent gives the default budget under
-            # the goal's delegation, and asks the person for more.
+            # Source consent is the person's; a goal's agent gives the default budget under its
+            # delegation, and asks the person for more.
             workspace = self.workspace_session.workspace
             current = self._source_consent()
             per_issuer = request.evidence_documents_per_issuer
@@ -907,7 +993,9 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                     documents_per_issuer=per_issuer,
                     total_documents=total_documents,
                     total_bytes=total_bytes,
-                    actor="HUMAN" if delegated is None else f"first-use-goal:{delegated.goal_id}",
+                    actor="HUMAN"
+                    if delegated is None
+                    else goal_delegation(delegated.declaration.kind, delegated.goal_id),
                     granted_at=self.dispatcher.clock().isoformat(),
                 )
             except ValueError:
@@ -939,16 +1027,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                     if any(value is not None for value in listed):
                         raise ValueError("research_history.as_of_takes_no_filters")
                     return ResearchHistory.as_of(request.history_as_of)
-                answer = ResearchHistory(
-                    self.workspace_session,
-                    lambda: self.experiments,
-                    self.portfolio_pipeline,
-                    lambda: self.updates,
-                    lambda: self.research_updates,
-                    self.review_artifacts
-                    if self._review is None
-                    else self._review.review_publications.store,
-                ).listing(
+                answer = self._research_history().listing(
                     strategy=request.strategy_package_id,
                     input_id=request.research_input_id,
                     input_hash=request.input_binding_hash,

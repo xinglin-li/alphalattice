@@ -59,9 +59,11 @@ from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, cast
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from alphalattice.capabilities.domain_contracts import telemetry_names as telemetry
+from alphalattice.capabilities.domain_contracts.page_frame import page_frame
 from alphalattice.capabilities.domain_contracts.project_layout import (
     RELEASE_ROUTE_COMMANDS,
     ResponseCommands,
+    WorkspacePurpose,
     command_prefix,
 )
 from alphalattice.interface.local_application.call_span import (
@@ -83,6 +85,7 @@ from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     WORKBENCH_LINK_PATH,
     WORKSPACE_HEADER,
+    WORKSPACE_PURPOSE_HEADER,
     RequestProvenance,
     command_table,
     error_projection,
@@ -252,6 +255,17 @@ class LocalWebResponse:
     style it contains, by hash.
     """
 
+    @classmethod
+    def report(cls, workspace: Path, sealed_html: str) -> LocalWebResponse:
+        """Serve a saved report with its workspace frame and exact style policy."""
+        page = page_frame(workspace, sealed_html)
+        return cls(
+            HTTPStatus.OK,
+            page.encode("utf-8"),
+            "text/html; charset=utf-8",
+            content_security_policy=report_policy(page),
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class AdmittedRequest:
@@ -343,6 +357,7 @@ class LocalWebApplication:
     external_instance: str = field(default_factory=lambda: secrets.token_hex(16))
     external_workspace_id: str | None = None
     workspace: Path | None = field(default=None, repr=False)
+    workspace_purpose: WorkspacePurpose | None = None
     cookie_name: str = field(default=SESSION_COOKIE, init=False, repr=False)
     routes: dict[tuple[str, str], Route] = field(
         default_factory=lambda: {
@@ -1126,6 +1141,8 @@ class _Handler(BaseHTTPRequestHandler):
                 response.content_security_policy or CONTENT_SECURITY_POLICY,
             )
             self.send_header("X-Content-Type-Options", "nosniff")
+            if (purpose := self.application.workspace_purpose) is not None:
+                self.send_header(WORKSPACE_PURPOSE_HEADER, purpose)
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("Cross-Origin-Opener-Policy", "same-origin")

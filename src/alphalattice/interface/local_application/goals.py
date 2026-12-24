@@ -51,12 +51,62 @@ from alphalattice.kernel.identity import BLAKE3_PATTERN, identity_blake3, tagged
 type ResearchStage = Literal[
     "DATA_FEATURES", "FACTOR_FOUNDATION", "ALPHA", "RISK", "PORTFOLIO", "EVIDENCE_CRO"
 ]
-type GoalKind = Literal["RESEARCH", "DATA", "OPERATIONS", "REVIEW", "FIRST_USE"]
+type GoalKind = Literal["RESEARCH", "DATA", "OPERATIONS", "REVIEW", "FIRST_USE", "TRYOUT"]
+
+
+def is_first_use(kind: object) -> bool:
+    """Whether a goal kind admits the first-use road and its delegation."""
+    return kind == "FIRST_USE"
+
+
 _ID = r"^[a-z][a-z0-9_-]{0,63}$"
 _HASH = BLAKE3_PATTERN
 
 FIRST_USE_HOURS: Final = 24
-"""How long a first-use goal's delegation lasts from its opening."""
+"""How long a first-use goal's delegation, or a trial's, lasts from its opening."""
+
+GOAL_DELEGATIONS: Final = {"FIRST_USE": "first-use-goal", "TRYOUT": "tryout-goal"}
+"""The goal kinds whose sentence delegates steps to its agent, with the name each records."""
+
+_DELEGATED_OPENING: Final = {
+    "FIRST_USE": "SET_NETWORK_UNDER_FIRST_USE_DELEGATION",
+    "TRYOUT": "SET_NETWORK_UNDER_THE_TRIALS_DELEGATION",
+}
+"""The next action by which a plan offers each kind of goal the network's opening."""
+
+_ASKS_FOR_TRIAL: Final = re.compile(
+    r"(?:(?:please|yes|ok|okay|sure)[,.]? )*"
+    r"(?:(?:i want|i would like|i'd like)(?: to (?:see|start|run|try|do|take))?"
+    r"|(?:let's |let me |i want to |i'd like to )?"
+    r"(?:(?:show|give|get) me|show|see|start|run|open|begin|do|try|take|continue|resume)) "
+    r"(?:(?:a|an|the|your|my) )?(?:alphalattice )?(?:(?:five|5)[- ]minute )?(?:trial|tryout)"
+    r"(?: of alphalattice)?(?:,? please)?[.!]*"
+    r"|(?:(?:好的?|可以|行)[\uff0c,。 ]?)?(?:请|麻烦|帮我|给我|让我|我想要?|我要|先|来"
+    r"|看|做|跑|试|运行|开始|打开|体验|继续)+(?:一下)?(?:[一这那]?[个次])?"
+    r"(?: ?alphalattice ?的? ?)?(?:[五5] ?分钟的?)?试用(?:一下)?(?: ?alphalattice)?吧?"
+    r"[\u3002\uff01.!]*",
+    re.IGNORECASE,
+)
+"""The whole of a sentence that asks for the trial, in either language. A question, a no and a
+sentence that says anything beside the request do not match."""
+
+
+def asks_for_a_trial(sentence: str) -> bool:
+    """Whether the person's sentence asks for the five-minute trial and says nothing else, which
+    is what lets its agent take the trial's steps; any other sentence leaves them the person's."""
+    said = " ".join(sentence.replace("\u2019", "'").split())
+    return _ASKS_FOR_TRIAL.fullmatch(said.strip("\"'\u201c\u201d")) is not None
+
+
+def goal_delegation(kind: str, goal_id: object) -> str:
+    """The name a goal's delegation is recorded under: its kind's, and the goal."""
+    return f"{GOAL_DELEGATIONS[kind]}:{goal_id}"
+
+
+def by_goal_delegation(actor: str) -> bool:
+    """Whether a recorded actor is a goal's delegation, not the person."""
+    return actor.startswith(tuple(f"{name}:" for name in GOAL_DELEGATIONS.values()))
+
 
 DAILY_NETWORK_ASK: Final = str(person_question("network.daily_updates")["words"])
 """The one line a first use asks at its start, word for word: the person's yes, relayed by
@@ -195,7 +245,7 @@ def opened_goal(
 ) -> dict[str, Any]:
     """Project the first-use questions the person has not answered: the daily network, and who
     reads its review's Analyst bundles, and whether to convene the committee on a Daily."""
-    if answer.get("goal_id") and (declaration or {}).get("kind") == "FIRST_USE":
+    if answer.get("goal_id") and is_first_use((declaration or {}).get("kind")):
         asked = [] if daily_answered else [person_question("network.daily_updates")]
         asked += [] if analysts_answered else [first_use_analyst_question()]
         asked += [] if committee_answered else [person_question("committee.daily")]
@@ -205,17 +255,26 @@ def opened_goal(
 
 
 def delegated_network(answer: dict[str, Any], goal: str | None) -> dict[str, Any] | None:
-    """The network request a first-use plan delegates to this Goal, which its own flow sends:
-    only the opening the plan offers under this Goal's delegation, never another."""
+    """The network request a first-use or trial plan delegates to this Goal, which its own flow
+    sends: only the opening the plan offers under this Goal's delegation, never another."""
     access = (answer.get("source_access") or {}).get("network_access") or {}
     network = (access.get("next_requests") or {}).get("set")
-    if (
-        access.get("next_action") == "SET_NETWORK_UNDER_FIRST_USE_DELEGATION"
-        and access.get("delegation") == f"first-use-goal:{goal}"
-        and network == {"operation": "NETWORK_ACCESS_SET", "network_enabled": True}
-    ):
+    offered = access.get("next_action"), access.get("delegation")
+    if offered in {
+        (_DELEGATED_OPENING[k], goal_delegation(k, goal)) for k in GOAL_DELEGATIONS
+    } and network == {"operation": "NETWORK_ACCESS_SET", "network_enabled": True}:
         return dict(network)
     return None
+
+
+def delegated_downloads(plan: dict[str, Any], goal: str) -> tuple[dict[str, Any], ...]:
+    """What a trial's own flow sends before its prices, while its goal delegates them: the
+    network's opening where the plan offers it, and the default SEC budget. A plan that already
+    offers its confirmation needs no opening; one that offers neither leaves both to the person."""
+    consent = dict(_DAILY_REQUESTS[1][1])
+    if (network := delegated_network(plan, goal)) is not None:
+        return network, consent
+    return (consent,) if "confirm" in (plan.get("next_requests") or {}) else ()
 
 
 FIRST_USE_LAUNCH: Final = (

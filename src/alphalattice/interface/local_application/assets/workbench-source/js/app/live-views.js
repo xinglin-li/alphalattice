@@ -1,6 +1,6 @@
 /* Backend-connected content in the supplied presentation components. No execution owner. */
 const LiveViews = (() => {
-  const mapped = new Set(['overview', 'settings', 'advanced', 'history', 'portfolio', 'compare', 'alpha-compare', 'models', 'plugins', 'feature-research', 'goals', 'goal', 'goal-conversation', 'goal-results', 'cases', 'books', 'inputs', 'tasks', 'lab', 'evidence', 'evidence-stream', 'evidence-reading', 'report', 'handoff','factor','foundation','alpha','risk', 'advanced', 'kit', 'features', 'upgrade']);
+  const mapped = new Set(['overview', 'settings', 'advanced', 'history', 'portfolio', 'compare', 'alpha-compare', 'models', 'plugins', 'feature-research', 'goals', 'goal', 'goal-conversation', 'goal-results', 'cases', 'books', 'inputs', 'tasks', 'lab', 'evidence', 'evidence-stream', 'evidence-reading', 'report', 'handoff','factor','foundation','alpha','risk', 'advanced', 'kit', 'features', 'upgrade', 'performance', 'portfolio-studies']);
   /* The two execution modes the service states, and its one verification policy, in words. */
   const MODES = {RESEARCH_PREPARATION: 'Research preparation: no strategy package is installed; inputs, Features and research are maintained without activation.', DEVELOPMENT_REPLAY: 'Development replay: an installed strategy package is replayed for development; nothing is activated or traded.'};
   const VERIFICATION = {DISCOVERY_ONLY_SELECTED_OPERATIONS_REVALIDATE: 'Discovery reads are not re-validated; the selected operations re-validate what they use before running.'};
@@ -37,7 +37,7 @@ const LiveViews = (() => {
     return link(html`${label}${icon('arrow')}`, 'history', cls, ref ? {q: short(ref, SHORT.hash)} : {});
   }
   function unwired() {
-    return html`${objectHead(t(ROUTES[app.page][1]), t('Not part of this build'))}<section class="panel pad">${emptyState(t('This page is not part of this build.'), link(t('Home'), 'overview', 'text-btn'), '', 'elsewhere')}</section>`; // (rule 4): the honest state in the product's words
+    return html`${objectHead(t(dockWord(app.page)), t('Not part of this build'))}<section class="panel pad">${emptyState(t('This page is not part of this build.'), link(t('workbench.page.today'), 'overview', 'text-btn'), '', 'elsewhere')}</section>`; // (rule 4): the honest state in the product's words
   }
   /* Reading labels from declared parameters only: method, target, size and interval. Never a
    * metric, ranking or winner. Machine identifiers stay untranslated; counts are localized.
@@ -235,8 +235,8 @@ const LiveViews = (() => {
     // and the second is chosen on the page (2026-09-21, the Studies audit: the row led to Portfolio)
     const lede = `${app.page === 'compare' ? t('No studies are open to compare. Choose the first below; the second is chosen on the page.') : t('No Portfolio study is open. Choose a saved study below; opening one reads it and runs nothing.')} ${t('A Portfolio study in the Lab publishes one; History lists every saved object.')}`;
     // the list's one verb (law 129; the user, 2026-09-24): a new Portfolio experiment -- Compare's list chooses, it composes nothing
-    const verb = app.page === 'portfolio' && books.length ? link(html`${icon('plus')}${t('New experiment')}`, 'lab', 'button primary', {experiment_kind: 'portfolio.policy-development'}) : '';
-    return html`${objectHead(t(ROUTES[app.page][1]), lede, verb)}${books.length
+    const verb = app.page !== 'compare' && books.length ? link(html`${icon('plus')}${t('New experiment')}`, 'lab', 'button primary', {experiment_kind: 'portfolio.policy-development'}) : '';
+    return html`${objectHead(t(dockWord(app.page)), lede, verb)}${books.length
       ? studyLobby('portfolio', list)
       : emptyState(t('No experiment yet'), link(t('New experiment'), 'lab', 'button primary', {experiment_kind: 'portfolio.policy-development'}), 'page-empty')}`; // the path names the list; the dock and ⌘K reach History
   }
@@ -263,6 +263,7 @@ const LiveViews = (() => {
       const state = run ? stateLine(run, {word: stateMoving(run.lifecycle) ? t('Preparing the workspace') : undefined, until: prep.progress?.retry_after_at || null}) : stateLine('draft', {word: t('Not prepared')});
       return {state, primary: '', secondary: ''}; // the Needs-a-decision row is the way to prepare (one way)
     }
+    if (Data.tasksPending) return {state: stateLine('draft', {word: t('decisions.tasks_reading')}), primary: link(html`${t('New experiment')}${icon('arrow')}`, 'lab', 'button primary'), secondary: ''};
     const tasks = actionableTasks();
     const heldTask = tasks.find((v) => stateHeld(v.status)) || Data.tasks().find((v) => stateMoving(v.lifecycle));
     // the one primary starts work; a held Task and the latest object are rows below
@@ -340,7 +341,7 @@ const LiveViews = (() => {
   }
   function waiting() {
     const all = Data.decisions() || [], list = all.filter(d => d.waits_on !== 'AGENT'), out = list.map((d) => decisionRow(d, list)).filter(Boolean);
-    if (!Data.decisions() && Data.decisionsError) out.push({lead: 'warning', name: t('What waits on a person was not read'), why: coded(Data.decisionsError.split(':')[0]), to: {action: 'workspace-refresh'}});
+    if (!Data.decisions() && Data.decisionsError) out.push({lead: 'warning', name: t('What waits on a person was not read'), why: explainCode(Data.decisionsError) || coded(Data.decisionsError.split(':')[0]), to: {action: 'workspace-refresh'}});
     // the reader's own PLAN, previewed since the Host's answer was read
     if (app.plan?.plan_hash && !all.some((d) => d.kind === 'PLAN_PREVIEW' && d.plan_hash === app.plan.plan_hash)) out.push({lead: 'lab', name: t('Your PLAN waits to be confirmed'), why: t('Previewed and not run; the confirmation admits a Task.'), to: {page: 'lab'}, by: t('You'), key: app.plan.plan_hash});
     return out;
@@ -351,8 +352,8 @@ const LiveViews = (() => {
   // keeps the cause on hover. A cause or way only one row has stays on that row (WD4).
   const sharedWay = (all) => { const n = new Map(); for (const w of all) if (typeof w.next === 'string' && w.next) n.set(w.next, (n.get(w.next) || 0) + 1); let best = ''; for (const [k, c] of n) if (c > 1 && c > (n.get(best) || 0)) best = k; return best; };
   const sharedCause = (all) => { const n = new Map(); for (const w of all) if (w.state?.detail && w.state.task_id) { const ids = n.get(w.state.detail) || new Set(); ids.add(w.state.task_id); n.set(w.state.detail, ids); } let best = ''; for (const [k, ids] of n) if (ids.size > 1 && ids.size > (n.get(best)?.size || 0)) best = k; return {words: best, count: n.get(best)?.size || 0}; };
-  function decisionRows() {
-    const all = waiting(), shared = sharedWay(all), cause = sharedCause(all);
+  function decisionRows(apart = false) { // apart: each row says its own cause and way, none shared above them
+    const all = waiting(), shared = apart ? '' : sharedWay(all), cause = apart ? {} : sharedCause(all);
     const items = all.map((w) => {
       // ST6: structured recovery keeps the refusal's wrapping action area, never a clipped sentence.
       if (w.refusal) return refusal(w.refusal, 'warning', {catalog: true, more: html`<p>${w.name}</p>`, next: prerequisiteWays(w.refusal.next_requests), attrs: html`data-key="${w.key}"`});
@@ -389,50 +390,62 @@ const LiveViews = (() => {
    * one way that counts them (a person can pile up a dozen). */
   const HOME_DECISIONS = 5;
   const decisionGroup = (rows) => { const rest = rows.slice(HOME_DECISIONS), all = waiting(), shared = sharedWay(all), cause = sharedCause(all); return group(t('Needs a decision'), rows.slice(0, HOME_DECISIONS), 'card-list lines slotted', rows.length, rest.length ? html`<details class="reveal-details home-more"><summary>${countText(rest.length, '{n} more decision', '{n} more decisions')}</summary><div class="card-list lines slotted">${rest}</div></details>` : '', cause.words ? noteLine(t('{n} Tasks: {reason}', {n: cause.count, reason: t(cause.words)}), shared ? t('For each: {way}', {way: shared}) : '', 'warning') : shared ? html`<p class="caption group-note">${t('For each: {way}', {way: shared})}</p>` : ''); };
-  const HOME_TOOLS = () => [{ic: 'data', action: 'go', value: 'data', word: t('Update data'), why: t('The working store; one explicit update at a time')}, {ic: 'evidence', action: 'go', value: 'evidence-stream', word: t('Prepare evidence'), why: t('Sources for the review desk')}, {ic: 'archive', action: 'go', value: 'storage', word: t('Storage cleanup'), why: t('Retention and reclaimable space')}];
-  function homeOutcomeRows(reading) {
-    const {selection:s,value:v,error}=reading, selector=v?.review_selector || s?.review_selector;
-    if(!s)return [];
-    const extra={review_selector:JSON.stringify(selector)};
+  /* Home painted before the Host answered keeps the decisions' place at one height until the next
+   * navigation: a row says they are being read, and the answer -- its first decision, that none
+   * waits, or that it was not read -- takes that row, the others behind the one way that counts
+   * them. Nothing under the place moves when they come; the next visit draws the whole group. */
+  let placeAt = null;
+  function placeHeld() {
+    if (Data.decisionsPending) placeAt = Data.navigationIntent();
+    return Boolean(placeAt && Data.navigationCurrent(placeAt));
+  }
+  function decisionPlace() {
+    const pending = Data.decisionsPending, rows = decisionRows(true);
+    if (pending || !rows.length) rows.unshift(objectRow({lead: tile(pending ? 'clock' : 'checkcircle', 'info'), name: t(pending ? 'decisions.reading' : 'decisions.none')}, {key: 'decisions-place', columns: ['state', 'by', 'next'], props: ['', '', '']}));
+    const rest = rows.slice(1), cls = 'card-list lines slotted';
+    return html`${group(t('Needs a decision'), rows.slice(0, 1), cls, pending ? null : waiting().length)}${rest.length ? html`<details class="reveal-details home-more"><summary>${countText(rest.length, '{n} more decision', '{n} more decisions')}</summary><div class="${cls}">${rest}</div></details>` : html`<details class="reveal-details home-more home-more-held" inert aria-hidden="true"><summary>${countText(2, '{n} more decision', '{n} more decisions')}</summary></details>`}`;
+  }
+  const HOME_TOOLS = () => [{ic: 'data', action: 'go', value: 'data', word: t('Update data'), why: t('The working store; one explicit update at a time')}, {ic: 'evidence', action: 'review-step', value: 'evidence-stream', word: t('Prepare evidence'), why: t('Sources for the review desk')}, {ic: 'archive', action: 'go', value: 'storage', word: t('Storage cleanup'), why: t('Retention and reclaimable space')}];
+  /* The day's own pages, each at its address: its positions, its review, its committee and its report. */
+  function homeDayRows(v) {
+    if (v?.status !== 'TODAY') return [];
+    const extra = {review_selector: JSON.stringify(v.selector)}, publication = v.reviewed?.publication || '';
     // the one reader's state: the same date and review every page names for these positions
-    const p=Data.positionsState(selector,v?.schedule?.entry_session || s.positions_session,v?.review_standing), publication=p?.publication || '';
-    // positions open the positions (the book's forward holdings); the review row opens the review
-    const rows=[objectRow({lead:'portfolio',name:positionsName(p),why:error ? t('Positions not read') : '',to:s.book_task_id ? {page:'portfolio',extra:{book:s.book_task_id,performance:'forward'}} : {page:'evidence',extra}}, {key:'positions:'+s.task_id+':'+selector.update_publication_hash})];
-    if(error)return [...rows,notRead(t('Positions not read'),error)];
-    // the review the reader already knows (History, a moving review Task) is said while the update's own read is pending
-    if(p?.review)rows.push(objectRow({lead:'review',name:t('Review'),why:positionsReview(p),to:{page:p.review==='reviewed' ? 'handoff' : 'evidence',extra:{...extra,review_publication:publication}}},{key:'review:'+(publication || s.task_id)}));
-    if(!v)return rows;
-    const committee=v.committee_context;
-    if(committee)rows.push(objectRow({lead:'team',name:t('Committee'),why:codeWords(committee.verdict?.outcome || committee.stage),to:{page:'team-committee',extra:{team:committee.native_session_id,committee:committee.update_task_id}}},{key:'committee:'+committee.update_task_id}));
-    if(publication)rows.push(objectRow({lead:'file',name:t('Report'),to:{page:'report',extra:{...extra,review_publication:publication}}},{key:'report:'+publication}));
+    const p = Data.positionsState(v.selector, v.date, Data.dayStanding(v));
+    const rows = [objectRow({lead: 'portfolio', name: positionsName(p), to: LiveToday.positionsAt(v)}, {key: 'positions:' + v.selector.update_publication_hash})];
+    if (p?.review) rows.push(objectRow({lead: 'review', name: t('Review'), why: positionsReview(p), to: {page: 'evidence', extra: {...extra, review_publication: publication}}}, {key: 'review:' + (publication || v.selector.update_task_id)}));
+    if (v.committee) rows.push(objectRow({lead: 'team', name: t('Committee'), why: v.review === 'COMMITTEE_OPEN' ? t('workbench.page.today_committee_open') : v.verdict?.words || '', to: {page: 'team-committee', extra: {team: v.committee.native_session_id, committee: v.committee.update_task_id}}}, {key: 'committee:' + v.committee.update_task_id}));
+    if (publication) rows.push(objectRow({lead: 'file', name: t('Report'), to: {page: 'report', extra: {...extra, review_publication: publication}}}, {key: 'report:' + publication}));
     return rows;
   }
-  function homeDeliveries(reading) {
-    const seen=new Set([reading.selection?.review_selector?.update_publication_hash,reading.value?.review_standing?.review_publication_hash].filter(Boolean));
+  function homeDeliveries(v) {
+    const seen=new Set([v?.selector?.update_publication_hash,v?.reviewed?.publication].filter(Boolean));
     return Data.history().filter(row=>{
       const r=row.raw, study=r.kind.endsWith('-development') && r.status==='SUCCEEDED', review=r.kind==='CRO_REVIEW' && r.review_publication_hash, positions=r.kind==='CONTINUOUS_UPDATE' && r.status==='SUCCEEDED' && r.book && r.final_delivery===true;
       if(!study && !review && !positions)return false;
       const key=r.review_publication_hash || r.book?.update_publication_hash || r.book?.result_hash || r.kind+':'+r.task_id;
       if(seen.has(key))return false;
       seen.add(key); return true;
-    }).map(row=>row.raw.kind==='CONTINUOUS_UPDATE' && row.raw.positions_session ? recordRow(row,{name:t('Positions for {date}',{date:row.raw.positions_session}),columns:['book'],props:[row.words]}) : recordRow(row));
+    }).map(row=>row.raw.kind==='CONTINUOUS_UPDATE' && row.raw.positions_session ? recordRow(row,{name:t('Positions for {date}',{date:row.raw.positions_session}),columns:['book'],props:[row.words]}) : recordRow(row,{columns:['book'],props:['']}));
   }
   /* Outcome first, then the person's decisions and moving work; the audit stays in History. */
   function homeGroups(unprepared) {
-    const reading=Data.homeOutcome(), outcome=homeOutcomeRows(reading), decide=decisionRows(), running=runningGroup(), deliveries=homeDeliveries(reading);
-    if(!outcome.length && !decide.length && isBlank(running) && !deliveries.length)return html`${stackSlot('homeRunning','')}${emptyState(t('No saved research yet.'), unprepared ? '' : link(t('New experiment'),'lab','button primary'),'page-empty')}`;
-    return html`${group(t('Positions'),outcome,undefined,null)}${decisionGroup(decide)}${stackSlot('homeRunning',running)}${group(t('Latest deliveries'),deliveries,undefined,deliveries.length,'','',LOBBY.shown)}`;
+    const {value,loading}=Data.today(), outcome=homeDayRows(value), held=placeHeld(), decide=held ? [] : decisionRows(), decisions=held ? decisionPlace() : decisionGroup(decide), running=runningGroup(), deliveries=homeDeliveries(value);
+    if(!loading && !outcome.length && !decide.length && isBlank(running) && !deliveries.length)return html`${decisions}${stackSlot('homeRunning','')}${emptyState(t('No saved research yet.'), unprepared ? '' : link(t('New experiment'),'lab','button primary'),'page-empty')}`;
+    return html`${decisions}${group(t('workbench.page.today_this_day'),outcome,undefined,null)}${stackSlot('homeRunning',running)}${group(t('Latest deliveries'),deliveries,undefined,deliveries.length,'','',LOBBY.shown)}`;
   }
   function overview() {
     const prep = Data.preparation(), unprepared = Boolean(prep) && !prep.inputs?.length;
     const f = resumeFacts(prep, unprepared);
-    const meta = html`<span>${icon('task')}${countText(openTaskCount(), '{n} Task needs a decision', '{n} Tasks need a decision')}</span><span>${icon('lock')}${t('Local workspace')}</span>`;
-    // an open goal's question titles Home; a completed one stays named among the facts, so its words (often a
-    // state it reached, "reviewed") never stand over the date's positions as their state
-    const goal=Data.currentGoal(), title=goal?.state!=='COMPLETE' && goal?.question || t('Home'), date=goal?.target_date || goal?.declaration?.target_date;
-    const facts=homeChips().filter(Boolean);
-    if(goal)facts.unshift([t('Current goal'),html`${btn(t(goal.title || goal.declaration?.title || 'Goal'),'goal-open',goal.goal_id || goal.goal_hash,'text-btn')}${date ? html` · ${date}` : ''}${goal.state==='COMPLETE' && goal.outcome ? html` · ${LiveGoals.outcomeWord(goal.outcome)}` : ''}`]);
-    return html`${objectHead(title, meta, html`${f.secondary}${f.primary}`, f.state, HOME_TOOLS(), {object:true,facts})}${unprepared || LiveWorkspace.selectedTask('welcome') ? html`<section class="first-use" aria-label="${t('First use')}">${LiveWorkspace.firstUse()}</section>` : ''}<section class="home-groups" aria-label="${t('Home')}">${homeGroups(unprepared)}</section>`;
+    const meta = html`<span>${icon('task')}${Data.tasksPending ? t('{n} Tasks need a decision', {n: '…'}) : countText(openTaskCount(), '{n} Task needs a decision', '{n} Tasks need a decision')}</span><span>${icon('lock')}${t('Local workspace')}</span>`;
+    const {value} = Data.today(), runs = Data.tasks().filter((v) => v.lifecycle === 'RUNNING').length;
+    const goal = Data.currentGoal(), date = goal?.target_date || goal?.declaration?.target_date, question = goal?.state !== 'COMPLETE' && goal?.question;
+    const facts = homeChips().filter(Boolean);
+    // the goal the day was made for, by its question while it is open, else by its title and what it came to
+    if (goal) facts.unshift([t('Current goal'), html`${btn(question || t(goal.title || goal.declaration?.title || 'Goal'), 'goal-open', goal.goal_id || goal.goal_hash, 'text-btn')}${date ? html` · ${date}` : ''}${goal.state === 'COMPLETE' && goal.outcome ? html` · ${LiveGoals.outcomeWord(goal.outcome)}` : ''}`]);
+    const first = unprepared || LiveWorkspace.selectedTask('welcome') ? html`<section class="first-use" aria-label="${t('First use')}">${LiveWorkspace.firstUse()}</section>` : '';
+    return html`${objectHead(t('workbench.page.today'), '', html`${LiveToday.needs(needs())}${LiveToday.verdict(value)}`, LiveToday.dayPicker(value), HOME_TOOLS())}${first}${LiveToday.answer(runs, unprepared, question && btn(question, 'goal-open', goal.goal_id || goal.goal_hash, 'text-btn'))}<section class="home-groups" id="homeGroups" aria-label="${t('workbench.page.today')}">${homeGroups(unprepared)}</section>
+      <section class="home-workspace" aria-label="${t('workbench.page.today_workspace')}">${groupHead(t('workbench.page.today_workspace'), null)}<div class="object-context">${f.state}<div class="object-meta">${meta}</div>${contextFacts(facts, t('Object facts'))}</div><div class="flow">${f.primary}${f.secondary}</div></section>`;
   }
   function tasks() {
     return LiveTasks.page();
@@ -451,22 +464,24 @@ const LiveViews = (() => {
     if (LiveFeatureResearch.pages.has(app.page)) return LiveFeatureResearch.page() || '';
     if (LiveTeam.pages.has(app.page)) return html`${LiveTeam.section()}`;
     if(LiveWorkspace.pages.has(app.page))return LiveWorkspace.page();
+    if (LiveVerdict.shows()) return LiveVerdict.page();
     if(LiveReview.pages.has(app.page))return LiveReview.page();
     if(LiveStudy.pages.has(app.page))return LiveStudy.page();
-    if (DATA_PAGES.has(app.page) && (!Data.ready || !app.book)) return ['loading', 'error'].includes(Data.status) ? dataStateView() : bookless();
+    if (app.page === 'portfolio-studies' || DATA_PAGES.has(app.page) && !app.book && LiveHoldings.noneRuns()) return bookless();
+    if (DATA_PAGES.has(app.page) && Data.status === 'error') return dataStateView();
     return ({overview, tasks, advanced: Settings.page, settings: Settings.page, upgrade: Settings.upgrade, lab:LiveResearch.page}[app.page] || PAGES[app.page])();
   }
-  /* A holding's detail (law 149): the window's column names it (kind, ticker, the close); its body is
-   * the listing, the two weights, the facts of the date and the way to the book's provenance (the
-   * page's Facts, where every study's provenance is read). */
+  /* A saved book by its strategy's name, else its policy's words: what a page of the group names when the book in view
+   * is not the running strategy's. */
+  function bookTitle(subject) {
+    return subject.source_kind === 'INSTALLED_RESULT' ? studyFacts(null, {kind: 'INSTALLED_RESULT', strategy_package_id: subject.title}).words : subject.title ? codeWords(subject.title) : bookWords(subject.policy) || t('Portfolio study');
+  }
+  /* What the book's own read records on a holding, under the day's words on it (LiveToday.detail): its target where
+   * that differs, its dates, its sector and the way to the book's provenance (the page's Facts). */
   function holdingDetail(h) {
-    const forward = Data.performanceMode?.() === 'forward', metadata = forward ? Data.raw()?.forward_holdings : Data.raw()?.holdings_basis;
-    const weightLabel = metadata?.basis === 'CONDITIONAL_ESTIMATE' ? 'Proposed weight' : metadata?.basis === 'OBSERVED_RESEARCH_ENTRY' ? 'Research-entry weight' : metadata?.basis === 'HISTORICAL_REPLAY' ? 'Replay weight' : 'Holdings weight';
-    const weightRows = [[t(weightLabel), h.current_weight == null || !Number.isFinite(Number(h.current_weight)) ? '' : num(Number(h.current_weight) * 100, 'percent')]];
-    if (h.weight_change != null && Number.isFinite(Number(h.weight_change))) weightRows.push([t('Change (pp)'), signed(Number(h.weight_change) * 100, 'pp')]);
-    if (h.target != null && h.current_weight != null && Number.isFinite(Number(h.target)) && Number.isFinite(Number(h.current_weight)) && Number(h.target) !== Number(h.current_weight) * 100) weightRows.push([t('Target'), num(h.target, 'percent')]);
-    const dates = forward ? [[t('Formation session'), metadata?.formation_session], [t('Entry session'), metadata?.entry_session]] : [[t('trading|Session'), viewSession()], [t('Declared as-of'), Data.subject().input_date]];
-    return html`<section class="inspector-section"><p class="caption">${t('Listing identity')} <span class="mono">${h.listing_id}</span></p>${kv(weightRows)}${kv([...dates.filter(([,value])=>value), [t('Sector'), h.sector ? html`${h.sector}${infoMark(t('the book\'s sealed Sector map'))}` : t('Not supplied')], [t('Review mapping'), t('Not evaluated')]])}<p class="small muted">${t('No review conclusion is inferred from a position or missing mapping.')}</p>${btn(t('Provenance'), 'facts', '', 'button compact')}</section>`;
+    const ran = Data.performanceMode() === 'forward', read = ran ? Data.raw()?.forward_holdings : Data.raw()?.holdings_basis, target = h.target == null || Number(h.target) === 100 * h.current_weight ? '' : num(h.target, 'percent');
+    const rows = [[t('Target'), target], [t('Formation session'), read?.formation_session], [t('Entry session'), read?.entry_session], [t('Declared as-of'), ran ? '' : Data.subject().input_date]].filter(([, value]) => value);
+    return html`<section class="inspector-section">${kv([...rows, [t('Sector'), h.sector ? html`${LiveHoldings.sectorWord(h.sector)}${infoMark(t('the book\'s sealed Sector map'))}` : t('Not supplied')], [t('Review mapping'), t(h.mapped == null ? 'Not evaluated' : h.mapped ? 'Issuer reviewed' : 'Not mapped')]])}<p class="caption">${t('Listing identity')} <span class="mono">${h.listing_id}</span></p>${btn(t('Provenance'), 'facts', '', 'button compact')}</section>`;
   }
   /* A saved Portfolio named for reading: kind, declared candidate, short task and holdings date;
    * plain text for <option>, the same words elsewhere. Unknown members are named, never replaced. */
@@ -593,18 +608,10 @@ const LiveViews = (() => {
   const METRIC_FIELDS = {total: 'cumulative_return', annual: 'annualized_return', vol: 'annualized_volatility', drawdown: 'maximum_drawdown', sharpe: 'sharpe', sortino: 'sortino', informationRatio: 'information_ratio', benchmarkRelative: 'benchmark_relative_return', beta: 'beta', trackingError: 'tracking_error', jensenAlpha: 'zero_cash_jensen_alpha'};
   const metricAbsence = (key) => (Data.metricAbsences ? Data.metricAbsences() : {})?.[METRIC_FIELDS[key]] || null;
   const absentMetric = (key) => { const a = metricAbsence(key); return a ? hint(t('Not recorded'), a.detail ? t(a.detail) : codeWords(a.reason || a.status || '')) : ''; };
-  function portfolioDetails(tab) {
+  function portfolioDetails() {
     const m = Data.metrics(), u = Data.universe(), s = Data.subject();
     Data.discoverRiskLinks(s.task_id); // the report area is the consumer: discovered when shown, once per opened book
     const has = (v) => v !== null && v !== undefined;
-    if (Data.performanceMode?.() === 'forward') {
-      const f=Data.forwardPerformance(), p=f?.selected_window_metric_provenance || {};
-      const statusWords={INSUFFICIENT_REALIZED_OBSERVATIONS:t('Fewer than two settled outcomes were recorded'),NO_REALIZED_FORWARD_PUBLICATION:t('No realized forward publication is available for this book and cost lane.')};
-      const claimWord=['TIMELY_RESEARCH_NOT_TRADE_ADVICE','POST_OBSERVED_QA_NOT_TIMELY_ADVICE'].includes(p.claim) ? codeWords(p.claim) : '';
-      const executionWord=p.execution_basis==='DAILY_BAR_QA_NOT_VERIFIED_VENUE_EXECUTION' ? t('Daily bar QA returns; not verified venue execution.') : '';
-      const facts=[...(statusWords[f?.status] ? [[t('Status'),statusWords[f.status]]] : []),[t('Source book task'),hashCell(p.source_book_task_id,Infinity)],[t('Publication'),hashCell(p.publication_hash)],[t('Selected window'),`${p.selected_start || ''} — ${p.selected_end || ''}`],[t('Observations'),count(p.observation_count || 0)],[t('Observed through'),p.observed_through || ''],[t('Published'),p.published_at || ''],[t('Window proof'),hashCell(p.window_hash)],[t('Cost lane'),`${p.cost_bps_per_side || f?.cost_bps_per_side || ''} bps per side`],...(claimWord ? [[t('Claim'),claimWord]] : []),...(executionWord ? [[t('Execution basis'),executionWord]] : [])];
-      return html`<div class="grid-2 detail-section" data-stack-box="section">${panel(t('Realized forward source'),t('This read is separate from the historical research report above.'),kv(facts))}${panel(t('Historical report remains pinned'),t('The research report values and holdings are still available in Historical report mode; they are not mixed into realized returns.'),html`${kv([[t('Declared interval'),`${s.support?.start || ''} — ${s.support?.end || ''}`],[t('Research cutoff'),s.input_date],[t('Declared cost'),`${s.cost_per_side ?? ''} bps per side`]])}`)}</div>${reports()}`;
-    }
     return html`<div class="grid-2 detail-section" data-stack-box="section">${panel(t('Research diagnostics'), t('The owner\'s whole-report values, net of the declared cost; not recomputed here.'), kv([[t('Information ratio'), html`${has(m.informationRatio) ? fmt(m.informationRatio) : absentMetric('informationRatio')}${infoMark(t('against the owner\'s benchmark series, whole report'))}`], [t('Return relative to benchmark'), html`${has(m.benchmarkRelative) ? num(m.benchmarkRelative, 'percent') : absentMetric('benchmarkRelative')}${infoMark(t('whole report, the owner\'s value'))}`], [t('Beta to benchmark'), has(m.beta) ? fmt(m.beta) : absentMetric('beta')], [t('Tracking error'), html`${has(m.trackingError) ? num(m.trackingError, 'percent') : absentMetric('trackingError')}${infoMark(t('annualized, whole report'))}`], [t('Jensen alpha (zero cash)'), has(m.jensenAlpha) ? num(m.jensenAlpha, 'percent') : absentMetric('jensenAlpha')], [t('One-way turnover at holdings date'), html`${num(m.turnover, 'percent')}${infoMark(t('of portfolio weight, at {date} only', {date: s.session}))}`], [t('Declared cost'), html`${num(s.cost_per_side, 'bps')}${infoMark(t('per side, the declared assumption'))}`], [t('Platform one-way cost'), html`${num(m.costBps, 'bps')}${infoMark(t('on platform one-way turnover, whole report'))}`], [t('Effective research universe'), `${u.eligible ?? ''} / ${u.total ?? ''}`], [t('Quarantined listings'), u.quarantine ?? '']]))}${panel(t('Scope'), u.definition || t('No data-quality notice recorded.'), html`${kv([[t('Support'), `${s.support?.start || ''} — ${s.support?.end || ''}`], [t('Research cutoff'), s.input_date], [t('Benchmark'), Data.series().some((r) => r.benchmark !== null) ? t('The owner\'s benchmark series published with this book; the relative return, beta and tracking error above are the owner\'s') : t('Not supplied')]])}<p class="caption">${t('A missing benchmark, sector or mapping is a stated absence, not zero. Whole-report values are not the selected session\'s; the holdings tab shows that session\'s own facts.')}</p>`)}</div>${reports()}`;
   }
   const cell = (v) => (typeof v === 'number' ? Number.isInteger(v) ? count(v) : fmt(v, 6) : v === null || v === undefined ? '' : Array.isArray(v) ? v.join(', ') : String(v));
@@ -662,22 +669,24 @@ const LiveViews = (() => {
     const dimensions = v.dimensions || [];
     return html`${noteLine(t('Product comparison'), v.claim || v.disposition)}${overlayChart(left, right)}${context}${dims(dimensions.filter(sessionLevel), t('At the compared position date'), t('Session-level position, cost and return facts at {date}; not the whole report.', {date: positionDate || ''}))}${dims(dimensions.filter((d) => !sessionLevel(d)), t('Whole report interval'), t('Report-level performance over the common support; a different period from the position rows above.'))}`;
   }
+  /* The book in view beside a second one: with none chosen the choice stands open, and either is changed in the head. */
   function comparePage() {
-    const s = Data.subject(), value = Data.comparison(), other = app.compareOther || '';
-    const candidates = Data.portfolioEntries().filter((x) => x.task_id !== s.task_id && (s.source_kind==='INSTALLED_RESULT' ? x.kind==='INSTALLED_RESULT' : x.kind==='portfolio.policy-development')).map((x) => [x.task_id, optionLabel(x.task_id)]);
-    if (other && !candidates.some(([id]) => id === other)) candidates.push([other, optionLabel(other)]); // a routed member outside the discovered list stays visible, never replaced
-    const a = panel(t('Study A'), t('The open book; the owner reports the exact comparison scope.'), html`<div class="doc-facts">${kv([[t('Study'), optionLabel(s.task_id)], [t('Task'), html`<span class="mono" data-tip="${s.task_id}">${shortRef(s.task_id)}</span>`], [t('Holdings date shown'), html`${s.session}${infoMark(t('change it on the Portfolio page; the pair is kept'))}`], [t('Declared interval'), `${s.support?.start || ''} — ${s.support?.end || ''}`]])}</div>`);
-    const b = panel(t('Study B'), t('Choose explicitly; no nearest or best match is picked.'), other ? html`<div class="doc-facts">${kv([[t('Study'), optionLabel(other)], [t('Task'), html`<span class="mono" data-tip="${other}">${shortRef(other)}</span>`]])}</div>` : emptyState(t('No second study chosen.')));
-    const subject = subjectChoice(t('Compare with'), 'compareSelect', [['', t('Choose a saved study')], ...candidates], {selected: other}); // the header's subject line
-    const body = Data.comparisonStatus === 'loading' ? skeleton('body')
-      : Data.comparisonStatus === 'error' ? refusal({code: Data.comparisonError, reason: t('The owner decides compatibility; the selection is kept and nothing is re-aligned, truncated or refitted.')}, TONE.attention, {word: t('Comparison not admitted')})
-      : value ? comparisonBody(value, s) : noteLine(t('Select a second study'), t('No comparison or winner is inferred.'));
-    // the head is the open study's (the object; the page's word is the crumb's way up), with
-    // Compare's lede; the second study is the subject line (2026-09-21, the Studies audit)
-    return html`${objectHead(t('Compare'), `${t('Compatibility and comparison values come from the product owner.')} ${t('What is compared: two saved books, both read at study A\'s holdings date -- the position facts of that one date and the whole-report performance over their common support, in the owner\'s units. The owner decides whether the pair is compatible and refuses otherwise with its reason; a larger number is not a recommendation, and no winner is inferred. The exact response is exportable as the owner returned it.')}`, value && Data.comparisonStatus === 'ready' ? btn(t('Export comparison JSON'), 'compare-export', '', 'button') : '', '', [], {subject})}<div class="grid-2" data-stack-box="section">${a}${b}</div>${body}`;
+    const s = Data.subject(), value = Data.comparison(), other = app.compareOther || '', kind = s.source_kind === 'INSTALLED_RESULT' ? s.source_kind : 'portfolio.policy-development';
+    const candidates = Data.portfolioEntries().filter((x) => x.task_id !== s.task_id && x.kind === kind).map((x) => [x.task_id, optionLabel(x.task_id)]);
+    const choices = other && !candidates.some(([id]) => id === other) ? [...candidates, [other, optionLabel(other)]] : candidates; // a routed member outside the discovered list stays visible, never replaced
+    const subject = subjectChoice(t('Compare with'), 'compareSelect', [['', t('Choose a saved study')], ...choices], {selected: other});
+    const lede = `${t('Compatibility and comparison values come from the product owner.')} ${t('What is compared: two saved books, both read at study A\'s holdings date -- the position facts of that one date and the whole-report performance over their common support, in the owner\'s units. The owner decides whether the pair is compatible and refuses otherwise with its reason; a larger number is not a recommendation, and no winner is inferred. The exact response is exportable as the owner returned it.')}`;
+    const head = objectHead(t(dockWord('compare')), lede, value && Data.comparisonStatus === 'ready' ? btn(t('Export comparison JSON'), 'compare-export', '', 'button') : '', LiveHoldings.switcher(), [], {...LiveHoldings.scope(), ...(other ? {subject} : {})});
+    const book = (id, facts) => html`<div class="doc-facts">${kv([[t('Study'), optionLabel(id)], [t('Task'), html`<span class="mono" data-tip="${id}">${shortRef(id)}</span>`], ...facts])}</div>`;
+    const a = panel(t('Study A'), t('The open book; the owner reports the exact comparison scope.'), book(s.task_id, [[t('Holdings date shown'), s.session], [t('Declared interval'), `${s.support?.start || ''} — ${s.support?.end || ''}`]]));
+    if (!other) return html`${head}${a}<section class="compare-choice" aria-label="${t('Compare with')}"><h2>${t('Compare with')}</h2>${choices.length ? html`<div class="card-list">${choices.map(([id, words]) => objectRow({lead: icon('portfolio'), name: words, to: {page: 'compare', extra: {compare: id}}}, {key: id}))}</div>` : html`<p class="today-calm">${icon('portfolio')}<span>${t('workbench.page.compare_none')}</span></p>${link(t('New experiment'), 'lab', 'button', {experiment_kind: 'portfolio.policy-development'})}`}</section>`;
+    const body = Data.comparisonStatus === 'error' ? refusal({code: Data.comparisonError, reason: t('The owner decides compatibility; the selection is kept and nothing is re-aligned, truncated or refitted.')}, TONE.attention, {word: t('Comparison not admitted')})
+      : value ? comparisonBody(value, s) : skeleton('body');
+    return html`${head}<div class="grid-2" data-stack-box="section">${a}${panel(t('Study B'), t('Choose explicitly; no nearest or best match is picked.'), book(other, []))}</div>${body}`;
   }
   function proofBody(key, observation = 0) {
     if(LiveStudy.pages.has(app.page))return LiveStudy.proof();
+    if (LiveVerdict.shows()) return LiveVerdict.proof();
     if(LiveReview.pages.has(app.page))return LiveReview.proof();
     if(app.page==='lab') {
       const c = LiveResearch.context(), handoff = c.handoff_source;
@@ -690,39 +699,6 @@ const LiveViews = (() => {
     // an observation's fields in words, never the row's keys (WD2; the closing zh census found `value` and `benchmarkDaily`)
     const OBSERVATION_WORDS = {date: 'Date', daily: 'Daily return', value: 'Study index', benchmark: 'Benchmark index', benchmarkDaily: 'Benchmark daily return'};
     const s = Data.subject(), row = Data.series()[observation];
-    if (app.page==='portfolio' && Data.performanceMode?.()==='forward') {
-      const f=Data.forwardPerformance(), p=f?.selected_window_metric_provenance || {};
-      if(key==='observation') return row ? html`<p class="proof-intro">${t('The realized per-session net return as supplied by Portfolio.')}</p>${kv([[t('Formation session'),row.formation_session || ''],[t('Entry session'),row.entry_session || ''],[t('Holding end'),row.holding_end_session || ''],[t('Net simple return'),row.net_simple_return ?? '']])}` : t('No realized observation is recorded for this window.');
-      if(key in Data.metrics() || metricAbsence(key)) return html`<p class="proof-intro">${t('Owner-reported metric for the selected realized window; never combined with historical research metrics.')}</p>${kv([[t('Published metric'),key],[t('Value'),Number.isFinite(Data.metrics()[key]) ? fmt(Data.metrics()[key],6) : absentMetric(key)],[t('Value as returned'),f?.selected_window_metrics?.[({annual:'annualized_return',vol:'annualized_volatility',drawdown:'maximum_drawdown',sharpe:'sharpe',sortino:'sortino'})[key]] ?? ''],[t('Unit'),['annual','vol','drawdown'].includes(key)?'%':'ratio'],[t('Owner return unit'),p.return_unit || 'FRACTION'],[t('Window'),`${p.selected_start || ''} — ${p.selected_end || ''}`],[t('Window proof'),hashCell(p.window_hash)],[t('Publication'),hashCell(p.publication_hash)],[t('Source book task'),hashCell(p.source_book_task_id,Infinity)],[t('Observed through'),p.observed_through || ''],[t('Published'),p.published_at || ''],[t('Annualization sessions'),p.annualization_sessions_per_year ?? ''],[t('Volatility degrees of freedom'),p.volatility_degrees_of_freedom ?? ''],[t('Sharpe cash return per session'),p.sharpe_cash_return_per_session ?? ''],[t('Sortino downside threshold'),p.sortino_downside_threshold ?? ''],[t('Claim'),p.claim ? t(p.claim) : ''],[t('Execution basis'),p.execution_basis ? t(p.execution_basis) : '']])}`;
-      if(Data.performanceMode?.()==='forward' && key in {annual:1,vol:1,drawdown:1,sharpe:1,sortino:1}) return html`<p class="proof-intro">${t('No eligible realized forward publication was returned for this book and cost lane.')}</p>${kv([[t('Status'),f?.status ? coded(f.status) : ''],[t('Requested exact book task'),hashCell(Data.subject()?.task_id,Infinity)]])}`;
-      if(key==='context') return html`<p class="proof-intro">${t('Realized forward performance is an owner readback for the exact installed book and cost lane.')}</p>${kv([[t('Status'),f?.status ? coded(f.status) : ''],[t('Strategy package'),hashCell(p.strategy_package_hash)],[t('Checkpoint'),hashCell(p.checkpoint_hash)],[t('Publication'),hashCell(p.publication_hash)],[t('History prefix'),hashCell(p.history_prefix_hash)],[t('Settlement path'),hashCell(p.settlement_path_hash)],[t('Source snapshot'),hashCell(p.source_snapshot_hash)],[t('Window proof'),hashCell(p.window_hash)]])}`;
-    }
-    if (app.page === 'portfolio' && Data.performanceMode?.() === 'historical' && Data.rollingPerformance?.()) {
-      const rolling = Data.rollingPerformance(), metrics = rolling.metrics || {}, fields = {total: 'cumulative_return', annual: 'annualized_return', vol: 'annualized_volatility', drawdown: 'maximum_drawdown', sharpe: 'sharpe', sortino: 'sortino'};
-      const claims = {DEVELOPMENT_EVIDENCE_WITH_POST_OBSERVED_QA_EXTENSION: 'Development evidence extended with post-observed QA outcomes'};
-      const executionBases = {DAILY_BAR_QA_NOT_VERIFIED_VENUE_EXECUTION: 'Daily-bar QA; venue execution is not verified'};
-      if (key in fields && (key in Data.metrics() || metricAbsence(key))) {
-        const range = rolling.formation_range || {}, metric = fields[key], returned = metrics[metric], headStorage = {SEALED: 'Sealed', LEGACY_DERIVED_NOT_PERSISTED: 'Legacy derived; not persisted'};
-        return html`<p class="proof-intro">${t('Owner-reported metric for rolling outcomes, separate from the pinned saved report.')}</p>${kv([
-          [t('Published metric'), key],
-          [t('Value'), Number.isFinite(Data.metrics()[key]) ? fmt(Data.metrics()[key], 6) : absentMetric(key)],
-          [t('Value as returned'), Number.isFinite(returned) ? fmt(returned, 8) : ''],
-          [t('Unit'), ['total', 'annual', 'vol', 'drawdown'].includes(key) ? '%' : 'ratio'],
-          [t('Owner return unit'), 'FRACTION'],
-          [t('Formation range'), `${range.start || ''} — ${range.end || ''}`],
-          [t('Base report ends'), range.base_end || ''],
-          ...(rolling.outcomes_observed_through ? [[t('Outcomes observed through'), rolling.outcomes_observed_through]] : []),
-          ...(rolling.observation_count !== undefined && rolling.observation_count !== null ? [[t('Observations'), rolling.observation_count]] : []),
-          [t('Cost lane'), rolling.cost_bps_per_side ? `${rolling.cost_bps_per_side} bps per side` : ''],
-          [t('Rolling head'), hashCell(rolling.head_hash)],
-          [t('Base report'), hashCell(rolling.base_report_hash)],
-          [t('Base result'), hashCell(rolling.base_result_hash)],
-          ...(headStorage[rolling.head_storage] ? [[t('Head storage'), t(headStorage[rolling.head_storage])]] : []),
-          ...(claims[rolling.claim] ? [[t('Claim'), t(claims[rolling.claim])]] : []),
-          ...(executionBases[rolling.execution_basis] ? [[t('Execution basis'), t(executionBases[rolling.execution_basis])]] : []),
-        ])}`;
-      }
-    }
     // Pages that show no book describe the workspace they are in, never the last book opened.
     if(key === 'context' && !DATA_PAGES.has(app.page)) {
       const w = Data.workspaceFacts() || {}, clocks = Data.clocks();
@@ -730,13 +706,13 @@ const LiveViews = (() => {
     }
     const provenance=Data.raw()?.metricProvenance || {};
     const provenanceRows=[['Status',provenance.status],['Report',provenance.report_hash],['Execution ledger',provenance.execution_ledger_hash],['Economic ledger',provenance.economic_ledger_hash],['Window proof',provenance.window_hash],['Selected window',provenance.selected_start || provenance.selected_end ? `${provenance.selected_start || ''} — ${provenance.selected_end || ''}` : null],['Observations',provenance.observation_count],['Return unit',provenance.return_unit],['Annualization sessions',provenance.annualization_sessions_per_year],['Volatility degrees of freedom',provenance.volatility_degrees_of_freedom],['Sharpe cash return per session',provenance.sharpe_cash_return_per_session],['Sortino downside threshold',provenance.sortino_downside_threshold]].filter(([,v])=>v!==undefined && v!==null && v!=='').map(([k,v])=>[t(k),/Report|ledger|proof/.test(k) ? hashCell(v) : v]);
-    const rows = key === 'observation' && row ? Object.entries(row).map(([k, v]) => [OBSERVATION_WORDS[k] || k, v]) : key === 'knowledge' ? [[t('Holdings session'), viewSession()], [t('Declared as-of'), s?.input_date || ''], [t('Working data'), app.data], [t('Evidence knowledge date'), t('Not selected')]] : key in Data.metrics() || metricAbsence(key) ? [[t('Published metric'), key], [t('Value'), Number.isFinite(Data.metrics()[key]) ? fmt(Data.metrics()[key], 6) : absentMetric(key)], [t('Unit'), ['annual', 'vol', 'drawdown'].includes(key) ? '%' : 'ratio'],...provenanceRows] : [[t('Workspace'), Data.workspace()], [t('Task'), hashCell(s?.task_id, Infinity)], [t('Receipt'), hashCell(s?.receipt_hash)], [t('Input binding'), hashCell(s?.input_hash)], [t('Holdings session'), viewSession()]];
+    const rows = key === 'observation' && row ? Object.entries(row).map(([k, v]) => [OBSERVATION_WORDS[k] || k, v]) : key === 'knowledge' ? [[t('Holdings session'), viewSession()], [t('Declared as-of'), s?.input_date || ''], [t('Working data'), app.data], [t('Evidence knowledge date'), t('Not selected')]] : key in Data.metrics() || metricAbsence(key) ? [[t('Published metric'), key], [t('Value'), Number.isFinite(Data.metrics()[key]) ? fmt(Data.metrics()[key], 6) : absentMetric(key)], [t('Unit'), ['annual', 'vol', 'drawdown'].includes(key) ? '%' : 'ratio'],...provenanceRows] : [[t('Workspace'), Data.workspace()], [t('Task'), hashCell(s?.task_id, Infinity)], ...(s?.receipt_hash ? [[t('Receipt'), hashCell(s.receipt_hash)]] : []), [t('Input binding'), hashCell(s?.input_hash)], [t('Holdings session'), viewSession()]];
     // the book's notice and the read-only line are said once, in the context section, not in every proof section
     return html`${key === 'context' ? html`<p class="proof-intro">${Data.notice() || t('No study selected')}</p>` : ''}${kv(rows.map(([k, v]) => [t(k), v ?? '']))}${key === 'context' ? html`<p class="proof-footnote">${t('Read-only · no authority or review is inferred.')}</p>` : ''}`;
   }
-  function chartData() {
-    if (Data.performanceMode?.()==='forward') {
-      const p=Data.forwardPerformance()?.selected_window_metric_provenance || {}, rows=Data.series();
+  function chartData(which = '') {
+    if (which==='forward') {
+      const p=Data.forwardPerformance()?.selected_window_metric_provenance || {}, rows=Data.forwardPerformance()?.series || [];
       const content=rows.length ? html`<p class="caption">${t('Exact owner-supplied net simple returns for {from} — {to}; {n} observations.',{from:p.selected_start || '',to:p.selected_end || '',n:count(p.observation_count || 0)})} ${t('The chart shows published daily returns.')}</p>${table([t('Formation'),t('Entry'),t('Holding end'),t('Net simple return')],rows.slice(-30).map((r)=>tr([r.formation_session,r.entry_session,r.holding_end_session,r.net_simple_return==null ? '' : num(r.net_simple_return * 100,'percent')])),t('Last 30 observations shown; no cumulative performance is calculated here.'))}` : emptyState(t('No published observations'));
       openDialog(t('Realized forward returns'),t('Underlying values'),content,html``,true); return;
     }
@@ -748,13 +724,13 @@ const LiveViews = (() => {
   const QUICK_WORDS = {overview: 'The workspace, its facts and saved objects', history: 'Every saved object, exact readback', tasks: 'Recorded Task states and the activity feed',
     data: 'The working store: update, membership, receipts', issues: 'The decisions the data owner asks for', inputs: 'Immutable input versions: publish and select', storage: 'Managed roots, retention and cleanup',
     lab: 'A new declaration, or saved work continued', factor: 'Saved Factor studies and curation', foundation: 'Sealed Foundations and their previews', alpha: 'Saved Alpha studies and candidates', 'alpha-compare': 'Two saved Alpha candidates, compared', risk: 'Saved Risk studies', cases: 'Research questions kept as records',
-    portfolio: 'A saved book: performance, holdings, sources', compare: 'Two saved books at one holdings date',
+    portfolio: 'workbench.page.holdings_line', performance: 'workbench.page.holdings_performance_line', 'portfolio-studies': 'workbench.page.portfolio_studies_line', compare: 'Two saved books at one holdings date',
     books: 'The saved books whose evidence is read here', evidence: 'The review of one exact book', 'evidence-stream': 'Sources prepared for a book\'s issuers', 'evidence-reading': 'The prepared passages of one book, read as a view', report: 'The report of one book and its delivery', handoff: 'Analyst and CRO handoffs',
     team: 'The conversation and who is in it', 'team-outputs': 'What the session produced: its Tasks, their artifacts and its goals', 'team-evidence': 'The product\'s records about what the session cited', 'team-sessions': 'Retained conversations, read back exactly',
     advanced: 'Governing facts and the bridge to the original product', settings: 'Appearance, language, keys, workspace'};
   const quickWords = (key) => QUICK_WORDS[key] ? t(QUICK_WORDS[key]) : '';
   function quickEntries() {
-    return Object.entries(ROUTES).filter(([key]) => !HIDDEN_ROUTES.has(key)).map(([key, v]) => [key, v[1], quickWords(key), v[2]]);
+    return Object.entries(ROUTES).filter(([key]) => !HIDDEN_ROUTES.has(key)).map(([key, v]) => [key, dockWord(key), quickWords(key), v[2]]);
   }
   function bind() {
     // Styles authored by the template, not code from API responses. CSSOM keeps
@@ -773,6 +749,6 @@ const LiveViews = (() => {
     new MutationObserver((changes) => changes.forEach((change) => change.addedNodes.forEach(apply))).observe(document.body, {childList: true, subtree: true});
     apply(document.body);
   }
-  return {temporalRow, temporalAll, page, existing, studyLobby, savedObjectLink, studyRow, workspaceDialog, workspacePopover, holdingDetail, bookTools, portfolioDetails, bookFactsSections, collaborationRows, comparePage, proofBody, chartData, quickEntries, bind, researchTiming,
+  return {temporalRow, temporalAll, page, existing, bookTitle, studyLobby, savedObjectLink, studyRow, workspaceDialog, workspacePopover, holdingDetail, bookTools, portfolioDetails, bookFactsSections, collaborationRows, comparePage, proofBody, chartData, quickEntries, bind, researchTiming,
     studyFacts, bookWords, metricAbsence, declaredFromReadback, cutoffText, inputState, shortRef, openerWords: (kind) => t(KIND_OPENERS[kind] || 'Open saved object'), recordRow, taskSuccessor, taskStopFacts, taskAttentionFacts, governanceBody, nameOf, truthOf, waiting, needs, dataNeeds, runningRows, runningGroup, decisionRow, decisionRows, decisionGroup, reviewWay, realizationWords};
 })();

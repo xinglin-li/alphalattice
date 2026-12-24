@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+from contextlib import suppress
 from functools import partial
 from time import monotonic
 from typing import (
@@ -724,8 +725,11 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
         # One reading of the Tasks serves the whole page: the studies waiting, the
         # stopped Tasks and the upgrade overview answer at one moment.
 
+        from ..data_preparation.application import (  # lazy: preparation Task status
+            TASK_KIND as PREPARATION_TASK_KIND,
+        )
         from .pending_decisions import (  # lazy: only this operation needs pending decisions.
-            all_data_issues,
+            input_versions,
             pending_decisions,
         )
 
@@ -745,26 +749,25 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
                     goal_ids
                 )
         # The workspace's own state is its owners' answers, read in one boundary; a store a
-        # writer holds leaves its part unread rather than read as empty.
-        owners: dict[str, dict[str, object]] = {}
+        # writer holds leaves its part unread rather than read as empty. A workspace with an input
+        # version asks how far its data goes; one with none asks whether it was ever prepared.
+        preparation = data_update = None
         with self.workspace_session.reads(
             timeout_seconds=0.05, proves_market_bytes=False
         ) as batched:
-            for name, request in (
-                (
-                    "preparation",
+            inputs = self._owner_answer(
+                PortfolioResearchOperationRequest(operation="RESEARCH_INPUTS"), caller
+            )
+            if input_versions(inputs or {}):
+                configured = self.workspace_manifest.data_update is not None
+                if batched and configured and self.data_update is not None:
+                    with suppress(ValueError, KeyError, OSError):
+                        data_update = self.data_update.published_state()
+            elif not any(task.task_kind == PREPARATION_TASK_KIND for task in tasks):
+                preparation = self._owner_answer(
                     PortfolioResearchOperationRequest(operation="WORKSPACE_PREPARE_READBACK"),
-                ),
-                ("inputs", PortfolioResearchOperationRequest(operation="RESEARCH_INPUTS")),
-                (
-                    "data_update",
-                    PortfolioResearchOperationRequest(operation="DATA_UPDATE_READBACK"),
-                ),
-            ):
-                if not batched and name == "data_update":
-                    continue
-                if (answer := self._owner_answer(request, caller)) is not None:
-                    owners[name] = answer
+                    caller,
+                )
         awaiting = self.experiments.awaiting(tasks)
         if task_refusals:
             # An unreadable Task may already promote a study or admit a preview.
@@ -785,16 +788,18 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
             goal_attribution=goal_attribution,
             attention=self.supervisor.attention(tasks),
             awaiting=awaiting,
-            data_issues=all_data_issues(
-                lambda cursor: self.data_issues.readback(limit=50, cursor=cursor)
-            ),
+            data_issues={
+                "next_requests": self.data_issues.offered_choices(
+                    batch, (data_update or {}).get("manifest")
+                )
+            },
             overview=self._upgrade_overview(tasks, task_refusals),
             previews=[]
             if task_refusals
             else self.experiments.waiting_previews(awaiting["admitted"]),
-            preparation=owners.get("preparation"),
-            inputs=owners.get("inputs"),
-            data_update=owners.get("data_update"),
+            preparation=preparation,
+            inputs=inputs,
+            data_update=data_update,
             plugin_activations=self.goals.store.decisions.pending_plugin_activations(),
             held_days=None if self.automation is None else self.automation.held_by_earlier_days(),
         )

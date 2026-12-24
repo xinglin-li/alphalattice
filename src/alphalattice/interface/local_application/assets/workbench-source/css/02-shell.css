@@ -15,13 +15,30 @@
 .skip:focus {
   top: var(--space-2); transform: none;
 }
+#tryout-banner {
+  padding: var(--space-2) var(--viewport-inset);
+  background: var(--content-surface);
+  border-bottom: 1px solid var(--edge-strong);
+}
 /* ---- the window ---- */
+/* The page is one raised panel on the window's ground, the navigation beside it on the same ground; the
+   page scrolls inside the panel (`.lane`), the navigation in its own tree, and the window never does. */
 .window {
   display: grid;
   grid-template-columns: var(--grid-master);
-  --lead: var(--side-width, var(--side-default));
-  min-height: var(--vh);
-  background: var(--surface-page);
+  grid-template-rows: minmax(0, 1fr);
+  --lead: min(var(--side-width, var(--side-rest)), var(--side-cap));
+  height: var(--vh);
+  padding: var(--panel-gap) 0 var(--panel-gap) var(--panel-gap);
+  box-sizing: border-box;
+  background-color: var(--bg);
+  isolation: isolate;
+}
+/* The light falls once the page has its content: a wash the size of the window costs a frame */
+html[data-drawn] .window { background-image: var(--ground-window); }
+html[data-drawn] .lane-frame { background-image: var(--ground-sheet); }
+html[data-dock=left] .window {
+  padding-inline: 0 var(--panel-gap);
 }
 .window {
   transition: grid-template-columns var(--dur-2) var(--curve-move);
@@ -31,17 +48,15 @@ html.is-resizing .window {
 }
 .side {
   grid-column: 1;
-  position: sticky;
-  top: 0;
+  position: relative;
   z-index: var(--layer-side); /* its menus (the product, the workspace, a rail group) open over the lane */
-  height: var(--vh);
   min-width: 0;
+  min-height: 0;
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-2) var(--space-3);
-  scrollbar-width: thin;
+  gap: var(--side-gap);
+  padding: 0 var(--side-pad);
 }
 .side-resize {
   display: none;
@@ -87,41 +102,49 @@ html.is-resizing {
 .rest {
   grid-column: 2; /* the side may be hidden (display: none) and must not hand its cell to the lane */
   min-width: 0;
+  min-height: 0;
   display: grid;
   grid-template-columns: var(--grid-aside);
+  grid-template-rows: minmax(0, 1fr);
   --aside: 0px;
 }
 .lane-frame {
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  background: var(--surface-face);
-  box-shadow: var(--shadow-rest); /* the lane rests on the canvas as a box does (Light; Linear's, measured) */
-  border-left: 1px solid var(--edge-card);
-  border-top: 1px solid var(--edge-card);
-  border-top-left-radius: var(--radius-card);
-  margin-top: var(--space-2);
-  min-height: calc(var(--vh) - var(--space-2)); /* the face reaches the window's foot on a short page */
+  background-color: var(--surface-face);
+  box-shadow: var(--shadow-rest);
+  outline: 1px solid var(--panel-edge);
+  border-radius: var(--panel-radius);
 }
-html[data-dock=right] .lane-frame {
-  border-left: 0;
-  border-right: 1px solid var(--edge-card);
-  border-top-left-radius: 0;
-  border-top-right-radius: var(--radius-card);
+.lane {
+  position: relative; /* what the page places is measured and clipped by the page's scroller */
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden auto;
+  scrollbar-gutter: stable;
+  scroll-behavior: smooth;
+  border-radius: 0 0 var(--panel-radius) var(--panel-radius);
+}
+/* The scrollbar of the page and of the detail beside it stands inside its sheet: a thin thumb, no track and no arrows, clear of the round corners. */
+@supports selector(::-webkit-scrollbar) {
+  body:not(.wide-scrollbars) :is(.lane, [data-layer="detail"] > .reading-pane-body) { scrollbar-width: auto; scrollbar-color: auto; }
+  body:not(.wide-scrollbars) :is(.lane, [data-layer="detail"] > .reading-pane-body)::-webkit-scrollbar { width: var(--sheet-bar); }
+  body:not(.wide-scrollbars) :is(.lane, [data-layer="detail"] > .reading-pane-body)::-webkit-scrollbar-button { display: none; }
+  body:not(.wide-scrollbars) :is(.lane, [data-layer="detail"] > .reading-pane-body)::-webkit-scrollbar-track { margin-block: var(--sheet-bar-ends); background: transparent; }
+  body:not(.wide-scrollbars) :is(.lane, [data-layer="detail"] > .reading-pane-body)::-webkit-scrollbar-thumb { border: solid transparent; border-width: 0 var(--sheet-bar-inset) 0 0; border-radius: calc(var(--sheet-bar) - var(--sheet-bar-inset)); background: var(--sheet-thumb) padding-box; }
+  body:not(.wide-scrollbars) :is(.lane, [data-layer="detail"] > .reading-pane-body)::-webkit-scrollbar-thumb:hover { background-color: var(--sheet-thumb-hover); }
 }
 .top {
-  position: sticky;
-  top: 0;
+  position: relative;
   z-index: var(--layer-top);
+  flex: none;
   display: flex;
   align-items: center;
   gap: var(--space-2);
   height: var(--shell-top-height);
   padding: 0 var(--layout-pad);
-  background: var(--surface-face);
-  border-bottom: 1px solid var(--edge-hair);
-  border-top-left-radius: inherit;
-  border-top-right-radius: inherit;
 }
 /* The path takes the row's free room and pushes the tools to the end: no spacer element, whose own gap a
    narrow row cannot spare (F3) */
@@ -135,14 +158,10 @@ html[data-dock=right] .lane-frame {
   line-height: var(--style-callout-leading);
 }
 .top-where a {
-  color: var(--muted);
   text-decoration: none;
 }
-.top-where a:hover {
-  color: var(--text);
-}
 .top-where .top-sep {
-  color: var(--muted);
+  color: var(--ink-quiet);
 }
 .top-where > :not(:last-child) {
   flex: none;
@@ -269,6 +288,22 @@ html[data-dock=right] .lane-frame {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* What stands above the page's name is its quiet path */
+.top-where > :is(.top-group, .top-page):not([aria-current]) {
+  color: var(--ink-quiet);
+  font-weight: var(--weight-path);
+}
+.top-where > a:is(.top-group, .top-page):not([aria-current]):hover {
+  color: var(--text);
+}
+/* The page's name is the row's title, on every page */
+.top-where > .top-page[aria-current] {
+  font-size: var(--shell-title-size);
+  line-height: var(--shell-title-leading);
+  letter-spacing: var(--shell-title-tracking);
+  font-weight: var(--weight-title);
+  color: var(--title-ink);
+}
 /* An empty verbs slot takes no gap of the row (F3, 375: the place kept 8 px less) */
 .top-actions:empty {
   display: none;
@@ -280,9 +315,10 @@ html[data-dock=right] .lane-frame {
 }
 .top .icon-btn:hover,
 .top .icon-btn[aria-pressed=true],
-.top .icon-btn[aria-expanded=true] {
+.top .icon-btn[aria-expanded=true]:not(.top-side-toggle) {
   color: var(--text);
-  background: var(--ds-control-hover);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-raised);
 }
 /* A panel toggle's pane fills while its panel is open (Codex's), and the fill comes and goes in time. */
 .icon .fill {
@@ -307,7 +343,7 @@ main {
 #main {
   container-name: reading-lane;
   container-type: inline-size;
-  padding-top: var(--space-4);
+  padding-top: 0;
   padding-bottom: var(--lane-foot);
   min-width: 0;
   width: 100%;
@@ -326,7 +362,24 @@ main {
     padding: 0 var(--space-6);
   }
 }
-@media print {
+@media print { /* a printed page is the lane at its whole length, without the window around it */
+.window,
+  .rest,
+  .lane-frame {
+    display: block;
+    height: auto;
+    padding: 0;
+    background: none;
+    box-shadow: none;
+    outline: 0;
+  }
+.side,
+  .top {
+    display: none;
+  }
+.lane {
+    overflow: visible;
+  }
 #main {
     container-type: normal;
     padding: 0;
@@ -335,9 +388,8 @@ main {
 .side-head {
   display: flex;
   align-items: center;
-  gap: var(--space-1);
-  min-height: var(--shell-head-height);
-  padding: 0 var(--space-1);
+  flex: none;
+  height: var(--side-head-height);
 }
 .side-anchor-wrap {
   position: relative;
@@ -351,7 +403,7 @@ main {
   gap: var(--space-2);
   min-width: 0;
   flex: 1 1 auto;
-  height: var(--shell-head-height);
+  height: var(--side-foot-height);
   padding: 0 var(--space-2);
   border-radius: var(--radius-control);
   color: var(--text);
@@ -365,8 +417,8 @@ main {
 .side-mark {
   display: inline-grid;
   place-items: center;
-  width: var(--icon-lead);
-  height: var(--icon-lead);
+  width: var(--side-mark-size);
+  height: var(--side-mark-size);
   flex-shrink: 0;
 }
 .side-mark svg {
@@ -374,7 +426,7 @@ main {
   height: 100%;
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.5;
+  stroke-width: 1.25;
   stroke-linecap: round;
 }
 .side-anchor-name {
@@ -383,69 +435,125 @@ main {
   white-space: nowrap;
 }
 .side-anchor .icon {
-  width: var(--icon-sm);
-  height: var(--icon-sm);
+  width: var(--icon-size);
+  height: var(--icon-size);
   color: var(--muted);
   flex-shrink: 0;
 }
-.side-anchor > .icon:first-child {
-  width: var(--icon-size);
-  height: var(--icon-size);
+.side-anchor > .icon:last-child {
+  margin-left: auto;
 }
-.side-head .side-find {
-  display: inline-grid;
-  place-items: center;
-  width: var(--shell-tool-size);
-  height: var(--shell-tool-size);
+/* The search is a field's shape that opens Quick Open: a well in the window's ground, its chord at its end. */
+.side-find:not(.rail-item) {
+  display: flex;
+  align-items: center;
   flex: none;
+  gap: var(--space-2);
+  height: var(--side-find-height);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-block);
+  background: var(--surface-well);
+  box-shadow: var(--shadow-well);
   color: var(--muted);
+  font-size: var(--style-callout-size);
+  line-height: var(--style-callout-leading);
 }
-.side-find:hover {
+.side-find:not(.rail-item):hover {
   color: var(--text);
   background: var(--ds-control-hover);
 }
-.side-fixed,
-.side-tree {
-  display: grid;
-  grid-auto-rows: max-content;
-  align-content: start;
-  gap: var(--space-05);
+.side-find-word {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.side-find > kbd {
+  margin-left: auto;
+  flex: none;
+}
+.side-find > .icon {
+  width: var(--icon-size);
+  height: var(--icon-size);
+  flex: none;
 }
 .side-tree {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: max-content;
+  align-content: start;
   min-height: 0;
   flex: 1 1 auto;
   overflow: hidden auto;
+  overscroll-behavior: contain;
+  /* the lift of a row at the tree's edge is not cut, and the scrollbar stands in the column's inset */
+  margin-inline: calc(-1 * var(--space-1)) calc(-1 * var(--side-pad));
+  padding: var(--space-1) calc(var(--side-pad) - var(--scrollbar-size)) var(--space-1) var(--space-1);
+  scrollbar-gutter: stable;
   scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  /* two whole rows stand under the current one, clear of the fade */
+  scroll-padding-block: var(--space-6) calc(2 * var(--side-row-height) + var(--side-fade));
+}
+.side-tree:is(:hover, :focus-within) {
+  scrollbar-color: var(--scroll-thumb) transparent;
+}
+/* A tree that goes on past an edge fades there (`markScrollEdges`) */
+.side-tree[data-edge~=above] { --fade-above: transparent; }
+.side-tree[data-edge~=below] { --fade-below: transparent; }
+.side-tree[data-edge] {
+  mask-image: linear-gradient(to bottom, var(--fade-above, black), black var(--space-5), black calc(100% - var(--side-fade)), var(--fade-below, black));
 }
 .side-row {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  height: var(--shell-row-height);
-  padding: 0 var(--space-2);
+  gap: var(--side-icon-gap);
+  height: var(--side-row-height);
+  padding: 0 var(--space-3);
   border-radius: var(--radius-control);
-  color: var(--text);
+  color: var(--muted);
   font-size: var(--style-callout-size);
   line-height: var(--style-callout-leading);
   text-decoration: none;
   white-space: nowrap;
   overflow: hidden;
 }
-.side-row:hover {
-  background: var(--ds-control-hover);
+.side-tree > .side-row {
+  height: var(--side-item-height);
+  color: var(--text);
+  font-size: var(--style-body-size);
+  line-height: var(--style-body-leading);
+  font-weight: var(--weight-label);
 }
-.side-row[aria-current=page] {
+.side-row:hover {
   color: var(--text);
   background: var(--ds-control-hover);
+}
+/* The current place is a lit chip with the amber dot at its end; a row that counts keeps its count there */
+.side-row[aria-current=page] {
+  color: var(--text);
+  background-color: var(--fill-current);
+  background-image: var(--wash-current);
+  box-shadow: var(--shadow-raised);
+  overflow: visible;
   font-weight: var(--weight-label);
+}
+.side-row[aria-current=page]:not(:has(> .side-badge))::after {
+  content: '';
+  flex: none;
+  width: var(--side-dot);
+  height: var(--side-dot);
+  margin-left: auto;
+  border-radius: 50%;
+  background: var(--mark-current);
 }
 .side-row[data-held] {
   color: var(--text);
   background: var(--ds-control-hover);
 }
-.side-row .icon {
-  width: var(--icon-size);
-  height: var(--icon-size);
+:is(.side-row, .side-group-head) > .icon {
+  width: var(--icon-lg);
+  height: var(--icon-lg);
   flex-shrink: 0;
 }
 .side-row > span {
@@ -457,7 +565,7 @@ main {
    you is the warning mark itself, solid, its number in `counter-ink` -- first, and the same shape in
    both themes (the user, 2026-09-25: the wash read as mud on the dark dock, the three counts shared
    no shape). */
-:is(.side-row .side-badge, .rail-item .rail-badge) {
+:is(.side-row .side-badge, .side-group-head .side-badge, .rail-item .rail-badge) {
   display: inline-grid;
   place-items: center;
   flex: none;
@@ -470,11 +578,12 @@ main {
   color: var(--muted);
   background: color-mix(in srgb, var(--text) var(--tint-faint), transparent);
 }
-:is(.side-row .side-badge, .rail-item .rail-badge).is-attention {
+:is(.side-row .side-badge, .side-group-head .side-badge, .rail-item .rail-badge).is-attention {
   color: var(--counter-ink);
   background: var(--warning);
 }
 .side-row .side-badge { margin-left: auto; }
+.side-group-head[aria-expanded=true] > .side-badge { display: none; } /* an open group's rows say it themselves */
 /* A row's chord at its end while it is under the pointer or focused, always, fixed there (a property
    chip's pattern); the word gives way before it and the counters keep their edge. The row has no tip
    (the user, 2026-09-25: a tip under the row repeated its word over the next row, one beside the dock
@@ -482,18 +591,20 @@ main {
 .side-row > .side-key { display: none; flex: none; margin-left: auto; }
 .side-row:is(:hover, :focus-visible) > .side-key { display: inline-flex; animation: ui-crossfade var(--dur-1) var(--curve-move); }
 .side-row:is(:hover, :focus-visible) > .side-key + .side-badge { margin-left: 0; } /* the row's gap spaces them */
+.side-row:is(:hover, :focus-visible):has(> .side-key)::after { display: none; }
 .side-row .side-badge + .side-badge { margin-left: var(--space-1); }
 .side-group {
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-auto-rows: max-content;
-  margin-top: var(--space-2);
+  margin-top: var(--space-3);
 }
-/* The Studies control stands outside the group head because a button cannot contain another button. */
+/* The Research control stands outside the group head because a button cannot contain another button. */
 .side-group-new {
   position: absolute;
-  top: calc((var(--shell-row-height) - var(--shell-tool-size)) / 2);
-  right: calc(var(--space-2) + var(--icon-xs) + var(--space-1));
+  top: calc((var(--side-row-height) - var(--shell-tool-size)) / 2);
+  right: calc(var(--space-3) + var(--icon-sm) + var(--space-1));
 }
 .side-new-btn {
   width: var(--shell-tool-size);
@@ -508,30 +619,38 @@ main {
 .side-group-head {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  height: var(--shell-row-height);
-  padding: 0 var(--space-2);
+  gap: var(--side-icon-gap);
+  height: var(--side-row-height);
+  padding: 0 var(--space-3);
   border-radius: var(--radius-control);
-  color: var(--muted); /* a section label: muted but a little bold (Codex's `Integrations`, the user's word) */
-  font-size: var(--style-callout-size);
-  line-height: var(--style-callout-leading);
-  font-weight: var(--weight-strong);
+  color: var(--text);
+  font-size: var(--style-body-size);
+  line-height: var(--style-body-leading);
+  font-weight: var(--weight-label);
   text-align: left;
 }
 .side-group-head:hover {
-  color: var(--text);
+  background: var(--ds-control-hover);
 }
-.side-group-head .icon:last-child {
+.side-group-head > .icon:last-child {
   margin-left: auto;
-  width: var(--icon-xs);
-  height: var(--icon-xs);
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  color: var(--muted);
   transition: transform var(--dur-2) var(--curve-move);
 }
-.side-group-head[aria-expanded=false] .icon:last-child {
+.side-group-head > .side-badge + .icon:last-child {
+  margin-left: 0;
+}
+.side-group-head > .side-badge {
+  margin-left: auto;
+}
+.side-group-head[aria-expanded=false] > .icon:last-child {
   transform: rotate(-90deg);
 }
 .side-group-fold {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 1fr;
   transition: grid-template-rows var(--dur-2) var(--curve-move);
 }
@@ -540,28 +659,54 @@ main {
 }
 .side-rows {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-auto-rows: max-content;
-  gap: var(--space-05);
   min-height: 0;
-  overflow: hidden;
+  overflow: clip;
+  overflow-clip-margin: var(--space-3); /* the lift of the current row */
   transition: opacity var(--dur-1) var(--curve-move), visibility var(--dur-2);
-}
-.side-rows > :first-child {
-  margin-top: var(--space-05); /* the group's gap, inside the clipped box: a closed group is 0 px tall */
 }
 .side-group-head[aria-expanded=false] + .side-group-fold > .side-rows {
   opacity: 0;
   visibility: hidden;
 }
 .side-rows .side-row {
-  padding-left: var(--space-8);
+  padding-left: var(--side-indent);
 }
 .side-foot {
   display: grid;
-  gap: var(--space-05);
-  margin-top: auto;
-  padding-top: var(--space-2);
-  border-top: 1px solid var(--edge-hair);
+  flex: none;
+}
+/* A window below the pane step gives the navigation 132 px (160 in English): one step smaller, no chords */
+@media (width < 900px) {
+.side:not(.side-folded) :is(.side-find > kbd, .side-row > .side-key, .side-head .icon) {
+    display: none;
+  }
+.side-anchor {
+    padding-inline: var(--space-05);
+    gap: var(--space-1);
+  }
+.side-anchor-name,
+  .side-tree > .side-row,
+  .side-group-head {
+    font-size: var(--style-callout-size);
+    line-height: var(--style-callout-leading);
+  }
+.side-rows .side-row {
+    font-size: var(--style-caption-size);
+    line-height: var(--style-caption-leading);
+  }
+.side-row,
+  .side-group-head {
+    padding-right: var(--space-2);
+  }
+.side-tree > .side-row,
+  .side-group-head {
+    padding-left: var(--space-2);
+  }
+.side-group-new {
+    right: calc(var(--space-2) + var(--icon-sm));
+  }
 }
 html[data-dock=right] .window {
   grid-template-columns: var(--grid-aside);
@@ -576,20 +721,15 @@ html[data-dock=right] .rest {
   grid-row: 1;
 }
 html[data-nav=docked] .window[data-side=closed] {
-  --lead: 48px;
+  --lead: var(--side-rail);
 }
 .side.side-folded {
   align-items: center;
-  gap: var(--space-1);
-  padding: var(--space-2) 0;
+  padding: 0;
 }
 html[data-nav=drawer] .window {
   --lead: 0px;
-}
-html[data-nav=drawer] .lane-frame {
-  border: 0;
-  border-radius: 0;
-  margin-top: 0;
+  padding-inline: var(--panel-gap);
 }
 html[data-nav=drawer] .side {
   display: none;
@@ -599,6 +739,7 @@ html[data-nav=drawer] .window[data-side=open] .side {
   position: fixed;
   inset: 0 auto 0 0;
   width: var(--side-default);
+  padding-block: 0 var(--space-3);
   z-index: var(--layer-menu);
   animation: side-in var(--dur-2) var(--curve-move);
 }
@@ -626,8 +767,8 @@ html[data-dock=right][data-nav=drawer] .window[data-side=open] .side[data-leavin
   position: relative;
   display: grid;
   place-items: center;
-  width: var(--rail-item-size);
-  height: var(--rail-item-size);
+  width: var(--rail-item-height);
+  height: var(--rail-item-height);
   padding: 0;
   border-radius: var(--radius-control);
   color: var(--muted);
@@ -639,7 +780,23 @@ html[data-dock=right][data-nav=drawer] .window[data-side=open] .side[data-leavin
 }
 .rail-item[aria-current=page] {
   color: var(--text);
-  background: var(--ds-control-hover);
+  background-color: var(--fill-current);
+  background-image: var(--wash-current);
+  box-shadow: var(--shadow-raised);
+}
+.rail-item > :is(.side-find-word, kbd) {
+  display: none;
+}
+.rail-head {
+  padding-top: var(--space-2);
+}
+.rail-tree {
+  min-height: 0;
+  flex: 1 1 auto;
+  align-content: start;
+  overflow: hidden auto;
+  scrollbar-width: none;
+  padding: var(--space-1);
 }
 .rail-item .icon {
   width: var(--icon-lg);
@@ -659,8 +816,8 @@ html[data-dock=right][data-nav=drawer] .window[data-side=open] .side[data-leavin
    2026-09-25: a ring in the dock's ground bit a notch out of the current item). */
 .rail-item .rail-badge {
   position: absolute;
-  top: calc((var(--rail-item-size) - var(--icon-lg) - var(--counter-rail-height)) / 2 - var(--counter-cut));
-  right: calc((var(--rail-item-size) - var(--icon-lg) - var(--counter-rail-height)) / 2 - var(--counter-cut));
+  top: calc((var(--rail-item-height) - var(--icon-lg) - var(--counter-rail-height)) / 2 - var(--counter-cut));
+  right: calc((var(--rail-item-height) - var(--icon-lg) - var(--counter-rail-height)) / 2 - var(--counter-cut));
   min-width: var(--counter-rail-height);
   height: var(--counter-rail-height);
   padding: 0 var(--counter-rail-pad);
@@ -706,13 +863,13 @@ html[data-dock=right][data-nav=drawer] .window[data-side=open] .side[data-leavin
    right, moving nothing (the user, 2026-09-24: 不能整页挤压). Below the step it is the pane's layer. */
 @media (width >= 900px) {
 .inspector[data-open] {
-    --detail-at: max(calc(var(--space-2) + var(--shell-top-height) + var(--detail-gap)), calc(var(--detail-under, 0px) + var(--detail-gap))); /* under the page's head until it scrolls away, then under the top row (Geometry's `--detail-under`) */
+    --detail-at: max(calc(var(--panel-gap) + var(--shell-top-height)), calc(var(--detail-under, 0px) + var(--detail-gap))); /* under the page's head until it scrolls away, then under the top row (Geometry's `--detail-under`) */
     position: fixed;
     top: var(--detail-at);
     right: var(--layout-pad);
     z-index: var(--layer-inspector);
     width: var(--detail-width);
-    max-height: calc(var(--vh) - var(--detail-at) - var(--detail-gap));
+    max-height: calc(var(--vh) - var(--detail-at) - var(--panel-gap) - var(--detail-gap));
   }
 html[data-dock=right][data-nav=docked] .inspector[data-open] {
     right: calc(var(--lead) + var(--layout-pad));
@@ -752,9 +909,6 @@ html[data-dock=right][data-nav=docked] .inspector[data-open] {
 }
 [data-layer="detail"] .list-row-main > strong { white-space: normal; }
 @media (width < 900px) {
-.rest {
-    display: block;
-  }
 .inspector {
     display: none;
   }
@@ -762,11 +916,11 @@ html[data-dock=right][data-nav=docked] .inspector[data-open] {
   .lane-split.has-reading > .reading-pane {
     display: flex;
     position: fixed;
-    inset: var(--shell-top-height) 0 0 0;
+    inset: calc(var(--panel-gap) + var(--shell-top-height)) var(--panel-gap) var(--panel-gap); /* the panel under its top row */
     z-index: var(--layer-inspector);
     max-height: none;
     border: 0;
-    border-radius: 0;
+    border-radius: 0 0 var(--panel-radius) var(--panel-radius);
     box-shadow: none;
     animation: inspector-in var(--dur-2) var(--curve-move);
   }
@@ -778,11 +932,6 @@ html[data-dock=right][data-nav=docked] :is(.inspector[data-open], .lane-split.ha
   }
 html[data-dock=left][data-nav=docked] :is(.inspector[data-open], .lane-split.has-reading > .reading-pane) {
     left: var(--lead);
-  }
-.lane-frame {
-    border: 0;
-    border-radius: 0;
-    margin-top: 0;
   }
 }
 @keyframes inspector-in {
@@ -799,11 +948,10 @@ html[data-dock=left][data-nav=docked] :is(.inspector[data-open], .lane-split.has
 }
 .focus-mode .window {
   --lead: 0px;
+  padding-inline: var(--panel-gap);
 }
-.focus-mode .lane-frame {
-  border: 0;
-  border-radius: 0;
-  margin-top: 0;
+.focus-mode .lane {
+  border-radius: var(--panel-radius);
 }
 /* A phone's top row (F3): the path's levels fold into `…` and the place keeps the room -- the row's and
    the path's gaps close to 4 px, so a folder's word ("Report & delivery") is not cut beside its marks. */

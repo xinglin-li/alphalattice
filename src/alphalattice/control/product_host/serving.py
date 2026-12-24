@@ -995,8 +995,12 @@ def serve_profile(
 
     # Before anything starts: the project's completed first use in another workspace is its
     # daily road, and one still open is where a new workspace's serve goes on instead, unless
-    # the person said yes to separate new research.
-    if not selected.new_research and (road := serve_road(selected.workspace, opened=opened)):
+    # the person said yes to separate new research or selected a trial workspace.
+    if (
+        not selected.new_research
+        and (manifest is None or manifest.purpose != "TRYOUT")
+        and (road := serve_road(selected.workspace, opened=opened)) is not None
+    ):
         if "failure_code" in road:
             print(json.dumps(road))
             return 2

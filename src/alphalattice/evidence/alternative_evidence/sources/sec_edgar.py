@@ -662,7 +662,7 @@ class SecEdgarSource:
             excerpt = None if known_excerpt is None else known_excerpt(document)
             if excerpt is None:
                 try:
-                    markdown = full_filing_markdown(document, input_cap_bytes=cap)
+                    markdown = full_filing_markdown(document, input_cap_bytes=cap).markdown
                 except LiveEvidenceError:
                     markdown = extract_canonical_markdown(document.content, input_cap_bytes=cap)
                 excerpt = re.sub(r"\s+", " ", markdown.decode("utf-8")).strip()[:1600]
@@ -1066,8 +1066,8 @@ class SecEdgarSource:
                         f"known oversize: {known.observed_bytes:,}+ bytes observed on "
                         f"{known.observed_at.date().isoformat()} under a "
                         f"{known.admitted_cap_bytes:,}-byte cap; not transferred again under "
-                        f"this request's {cap:,}-byte cap; eligible under a larger cap or by "
-                        "explicit accession scope"
+                        f"this request's {cap:,}-byte cap, and not read: the SEC shows it under "
+                        "its accession number"
                     ),
                 )
                 continue

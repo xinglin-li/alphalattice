@@ -163,8 +163,15 @@ naming this workspace. Follow the same first-use and goal rules above.
 ## First preparation
 
 The [README overview](../../README.md#what-you-can-say-to-it) describes
-both supported uses:
+both supported uses. To see one before you start, ask for the trial:
 
+- **Five-minute trial:** say `Show me a five-minute trial.` It downloads about
+  150 MB the first time: prices of thirty stocks, SEC filings for the eight it
+  reviews and two small models that search them. All of it stays on this
+  computer, and the trial's network access closes when it ends. The agent ranks
+  the thirty by their return over the past year, its last month left out,
+  reviews the first eight and shows a sample report: an illustration, never
+  positions to hold.
 - **First use:** start in a new folder with your intent, or
   `Positions for <date>, reviewed.` The agent prepares data and the strategy,
   then follows the date's positions through review, committee discussion and a report.

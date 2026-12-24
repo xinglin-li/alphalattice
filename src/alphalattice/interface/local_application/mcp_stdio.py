@@ -693,6 +693,20 @@ _ANNOTATIONS: Final = {
 """What a tool tells its client about its effects, for the client's approval of each call."""
 
 
+def tool_list() -> list[types.Tool]:
+    """Every tool of this release, as a client reads it. The hosts' start command carries this
+    list too, and answers with it before this server is installed."""
+    return [
+        types.Tool(
+            name=name,
+            description=description,
+            input_schema=schema,
+            annotations=_ANNOTATIONS.get(name),
+        )
+        for name, (_, description, schema) in TOOLS.items()
+    ]
+
+
 CONNECTION_WIDTH: Final = 4
 """Exchanges one stdio connection runs at once: a long wait_task beside reads and calls. Its grant
 keeps one worker more for a stop or cancel, which never waits for a place."""
@@ -766,17 +780,9 @@ def _server(
         context: ServerRequestContext, _: types.PaginatedRequestParams | None
     ) -> types.ListToolsResult:
         offered = serves_from_here(client(context))
-        tools = [
-            types.Tool(
-                name=name,
-                description=description,
-                input_schema=schema,
-                annotations=_ANNOTATIONS.get(name),
-            )
-            for name, (_, description, schema) in TOOLS.items()
-            if name != "serve_workspace" or offered
-        ]
-        return types.ListToolsResult(tools=tools)
+        return types.ListToolsResult(
+            tools=[tool for tool in tool_list() if tool.name != "serve_workspace" or offered]
+        )
 
     async def list_resources(
         _context: ServerRequestContext, _params: types.PaginatedRequestParams | None

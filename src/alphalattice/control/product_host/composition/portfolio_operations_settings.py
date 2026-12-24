@@ -69,6 +69,7 @@ from alphalattice.interface.local_application.failure_codes import (
 )
 from alphalattice.interface.local_application.goals import (
     GoalAcceptedAnswerReceipt,
+    is_first_use,
 )
 from alphalattice.interface.local_application.native_bridge import (
     set_usage_reading,
@@ -430,7 +431,7 @@ class PortfolioOperationsSettings(_PortfolioOperationsCore):
                     else None
                 )
                 first_use = (
-                    goal if goal is not None and goal.declaration.kind == "FIRST_USE" else None
+                    goal if goal is not None and is_first_use(goal.declaration.kind) else None
                 )
                 step = ROAD_STEP.get()
                 owned_road = (

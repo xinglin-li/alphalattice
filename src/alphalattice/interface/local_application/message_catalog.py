@@ -6,9 +6,10 @@ from typing import Any, Final, Literal
 
 from alphalattice.capabilities.domain_contracts.project_layout import runtime_json
 
-_READ_BY_ID: Final = ("report.",)
-"""The families read by id alone: a page's short labels ("Next", "Checked") are no other reader's
-words, so their English is no alias and never rewords the same English elsewhere."""
+_READ_BY_ID: Final = ("report.", "workbench.page.")
+"""The families read by id alone: a page's short labels ("Next") and a page's name in the navigation
+("Books") are no other reader's words, so their English is no alias and never rewords the same
+English elsewhere."""
 
 
 def english_message_ids(entries: Mapping[str, Any]) -> dict[str, str]:

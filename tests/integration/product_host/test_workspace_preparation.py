@@ -624,6 +624,9 @@ def test_a_delegated_data_decision_carries_its_preparation_past_a_storage_stop(
             for name, value in issues["next_requests"].items()
             if name.startswith(f"delegate:{stopped.task_id}:")
         }
+        listed = live.operations.data_issues.offered_choices(registry.record_collection())
+        assert {name: listed[name] for name in offers} == offers and offers.keys() <= listed.keys()
+        assert all(name.startswith(("preview:", "delegate:")) for name in listed)
         offer = offers[min(offers, key=lambda name: ("retain" not in name, name))]
         delegated = _json(
             live,
@@ -1469,8 +1472,11 @@ def test_listing_delivery_stays_cheap_under_persistent_refusal(
         assert app.readback()["listing_activity"]["counts"]["failed"] == 4
 
 
+@pytest.mark.parametrize(
+    "scope", ["first-use", "tryout-short", "tryout-resume", "tryout-then-first-use"]
+)
 def test_admitted_recorded_sources_offer_only_the_confirm_under_the_offline_switch(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], scope: str
 ) -> None:
     """Regression: network show and the plan told a lead to restart
     despite admitted recorded sources. State reads retain the switch, and the real plan's
@@ -1479,6 +1485,11 @@ def test_admitted_recorded_sources_offer_only_the_confirm_under_the_offline_swit
     from tests.workspace_maintenance.local_data_provider import recording_provider
 
     monkeypatch.setenv("ALPHALATTICE_NETWORK_DISABLED", "1")
+    if scope != "first-use":
+        provider, captures = _prepare_recorded_tryout(tmp_path, monkeypatch, capsys, scope)
+        if scope == "tryout-then-first-use":
+            _first_use_takes_the_trials_prices(tmp_path, monkeypatch, provider, captures)
+        return
     publish_research_workspace_manifest(
         tmp_path, ResearchWorkspaceManifest.research_only("recorded-sources")
     )
@@ -1526,6 +1537,301 @@ def test_admitted_recorded_sources_offer_only_the_confirm_under_the_offline_swit
         "verified_source_checkpoint_retained": False,
         "network_requests": "UNKNOWN_UNTIL_EXECUTION",
     }
+
+
+def _index_lists_of(names: tuple[str, ...], monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+    """Serve the shipped index lists with `names` in each; the list of the ones asked for."""
+    from alphalattice.capabilities.data.universe import (
+        FROZEN_UNIVERSE_SOURCES,
+        FetchedUniverseSource,
+    )
+    from alphalattice.foundation.market_data_ops.sources import universe
+
+    captures: list[Any] = []
+
+    def fetch_source(requested):
+        """Read the fixture's membership response with its original source columns."""
+        assert requested == FROZEN_UNIVERSE_SOURCES[requested.index]
+        captures.append(requested.index)
+        header = "".join(f"<th>{column}</th>" for column in requested.header_prefix)
+        rows = "".join(f"<tr>{f'<td>{name}</td>' * 4}</tr>" for name in names)
+        table = f"<table><tr>{header}</tr>{rows}</table>"
+        return FetchedUniverseSource(requested, table.encode(), OBSERVED_AT, fixture_digest(table))
+
+    monkeypatch.setattr(universe, "fetch_universe_source", fetch_source)
+    return captures
+
+
+def _prepare_recorded_tryout(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    scope: str,
+) -> tuple[Any, list[Any]]:
+    """Drive the preparation's data owner with the shipped list and recorded prices: with a hole in
+    one stock's, stopped once and resumed, or whole. Its provider and the index lists asked for."""
+    from dataclasses import replace
+    from datetime import date
+    from math import log
+    from time import perf_counter
+
+    from alphalattice.control.data_platform.tryout_readiness import too_new_listings
+    from alphalattice.control.product_host.composition import entry
+    from alphalattice.control.product_host.composition.tryout_ranking import read_trial_momentum
+    from alphalattice.control.task_control.runner import StageDisposition
+    from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
+    from alphalattice.foundation.market_data_ops.runtime.universe_onboarding import history_floor
+    from alphalattice.foundation.market_data_ops.sources.providers import ProviderFetchError
+    from alphalattice.foundation.market_data_ops.sources.tryout import (
+        TRYOUT_LISTINGS,
+        TRYOUT_SOURCE,
+        TRYOUT_WINDOW,
+        discover_tryout_candidates,
+    )
+    from alphalattice.investment.portfolio_strategy_lab.application.tryout import (
+        tryout_ranking_declaration,
+    )
+    from tests.workspace_maintenance.local_data_provider import trial_provider
+
+    names = tuple(row.symbol for row in TRYOUT_LISTINGS)
+    recent = "SPCX"  # its shares have traded for weeks, too few to rank
+    captures = _index_lists_of(names, monkeypatch)
+    start = history_floor(OBSERVED_AT.date()) - timedelta(days=7)
+    provider = trial_provider(now=OBSERVED_AT, start=start)
+    original = provider.fetch_daily
+    short, interrupted = scope == "tryout-short", scope == "tryout-resume"
+    affected = "MSFT"
+
+    def fetch_prices(symbols, *, start, end):
+        """Fail one unfinished request, or leave a hole in it; the recent listing begins late."""
+        if symbols == (affected,):
+            if interrupted:
+                raise ProviderFetchError(
+                    "data.provider_fetch_failed", "Recorded interruption", retryable=False
+                )
+            if short:
+                rows = original(symbols, start=start, end=end)[affected]
+                return {affected: (*rows[:100], *rows[140:])}
+        if symbols == (recent,):
+            start = max(start, end - timedelta(days=60))
+        return original(symbols, start=start, end=end)
+
+    monkeypatch.setattr(provider, "fetch_daily", fetch_prices)
+    monkeypatch.chdir(tmp_path)
+    workspace = tmp_path / "workspaces" / "tryout-1"
+    publish_research_workspace_manifest(
+        workspace, ResearchWorkspaceManifest.research_only("tryout-data", purpose="TRYOUT")
+    )
+    host = LocalPortfolioWebSession.from_workspace(workspace, clock=lambda: OBSERVED_AT)
+    host.data_provider = provider
+    host.data_source_loader = discover_tryout_candidates
+    profile = "us-current-index-research"
+
+    def command(*, outcome="OK"):
+        """Read the real trial command's Goal and preparation outcome."""
+        from alphalattice.interface.local_application.cli_contract import EXIT_CODES
+
+        code = entry.main(["--view", "full", "--workspace", str(workspace), "tryout", "run"])
+        envelope = json.loads(capsys.readouterr().out)
+        assert code == EXIT_CODES[outcome], envelope
+        assert envelope["outcome"] == outcome
+        return envelope["data"]
+
+    with host as live:
+        app = live.operations.preparation
+        store = MarketDataRepository(workspace)
+        opened = command()
+        plan = opened["preparation"]
+        assert plan["sources"] == [TRYOUT_SOURCE]
+        assert plan["initial_history_years"] == 1
+        assert captures == [] and provider.calls == [] and app.tasks() == ()
+        confirm = opened["next_requests"]["confirm"]
+        assert confirm["operation"] == "WORKSPACE_PREPARE_CONFIRM"
+        admitted = app.confirm(confirm["preparation_plan_hash"], caller="HUMAN")
+        execute = app.execute_stage
+        data_attempts: list[tuple[StageDisposition, float, int]] = []
+
+        def measure(**args):
+            """Run each real stage, noting what the data stage read and how long it took."""
+            stage = args["work_item"].stage_id
+            began = perf_counter()
+            result = execute(**args)
+            if stage == "prepare_data":
+                data_attempts.append(
+                    (result.disposition, perf_counter() - began, len(provider.calls))
+                )
+            return result
+
+        monkeypatch.setattr(app, "execute_stage", measure)
+
+        def run_data(task_id):
+            """Run the stored Task to where it stops."""
+            record = live.session.task_control_registry.task(task_id)
+            live.session.execute_admitted(record, app, app.clock)
+
+        run_data(admitted.task_id)
+        stopped = app.readback(admitted.task_id)
+        if short:
+            assert stopped["failure_code"] == "tryout.insufficient_listings", stopped
+            assert stopped["progress"]["quality_eligible"] == 28
+            refused = command(outcome="REFUSED")
+            assert refused["goal_id"] == opened["goal_id"]
+            assert refused["failure_code"] == stopped["failure_code"]
+            assert refused["next_action"] == refused["preparation"]["next_action"]
+            assert (
+                store.current_quality_filtered_research_manifest(market_profile_id=profile) is None
+            )
+            return provider, captures
+        if not interrupted:
+            assert stopped["status"] == "SUCCEEDED", stopped
+            return provider, captures
+        assert stopped["failure_code"] == "tryout.fetch_incomplete", stopped
+        assert 0 < stopped["progress"]["quality_eligible"] < 30
+        reads_before = len(provider.calls)
+        already_fetched = {call[0] for call in provider.calls}
+        interrupted = False
+        resumed = command()
+        assert resumed["goal_id"] == opened["goal_id"]
+        assert resumed["preparation"]["task_id"] == str(admitted.task_id)
+        assert resumed["next_requests"]["resume"] == confirm
+        assert len(provider.calls) == reads_before
+        retry = app.confirm(confirm["preparation_plan_hash"], caller="HUMAN")
+        assert retry.task_id == admitted.task_id
+        run_data(retry.task_id)
+        interrupted_data, resumed_data = data_attempts
+        disposition, resumed_seconds, resume_end = resumed_data
+        assert disposition is StageDisposition.READY, app.readback(retry.task_id)
+        assert not already_fetched.intersection(
+            call[0] for call in provider.calls[reads_before:resume_end]
+        )
+        assert captures == []
+        prepared = store.current_quality_filtered_research_manifest(market_profile_id=profile)
+        assert prepared is not None
+        assert {item.symbol for item in prepared.listings} == set(names) - {recent}
+        assert prepared.universe_components == ("NASDAQ100",)
+        assert too_new_listings(store, profile, prepared) == (recent,)
+        assert app.readback(retry.task_id)["status"] == "SUCCEEDED"
+        end = date.fromisoformat(plan["target_session"])
+        with monkeypatch.context() as published:  # another workspace prepared a later day since
+            later = (end - TRYOUT_WINDOW, end + timedelta(days=1))
+            published.setattr(MarketDataRepository, "manifest_raw_range", lambda *_, **__: later)
+            ranking = command()["tryout_ranking"]
+        assert ranking["unranked"] == [recent] and ranking["feature_id"] == "mom_252_21"
+        assert ranking["formation_date"] == plan["target_session"]
+        shown = {row["symbol"]: row["momentum"] for row in ranking["ranking"]}
+        for name in shown:  # twelve months to a month ago, from the provider's own closes
+            points = provider.fetch_adjusted_close_history(
+                listing_id=name, provider_symbol=name, start=end - TRYOUT_WINDOW, end=end
+            )
+            closes = [point.adjusted_close for point in points]
+            assert shown[name] == pytest.approx(log(closes[-22] / closes[-253]))
+        assert set(shown) == set(names) - {recent}
+        assert list(shown.values()) == sorted(shown.values(), reverse=True)
+        rule, read = tryout_ranking_declaration(), FeatureStateRepository
+        inputs = {
+            row["listing_id"]: {key: row[key] for key in ("raw_input_hash", "action_set_hash")}
+            for row in ranking["ranking"]
+        }
+        assert read_trial_momentum(workspace, rule, prepared, formation=end)[1] == inputs
+        with monkeypatch.context() as restated:  # one stock's rows, restated by the provider
+            sources = read(workspace).feature_source_inputs_by_listing(
+                {item.listing_id: (prepared, end - TRYOUT_WINDOW) for item in prepared.listings},
+                through=end,
+            )
+            sources[min(sources)] = replace(sources[min(sources)], raw_hash=fixture_digest("new"))
+            restated.setattr(read, "feature_source_inputs_by_listing", lambda *_, **__: sources)
+            _, changed = read_trial_momentum(workspace, rule, prepared, formation=end)
+        assert [key for key in inputs if changed[key] != inputs[key]] == [min(sources)]
+        print(
+            f"Recorded 30-name prepare_data: {interrupted_data[1]:.3f}s before interruption, "
+            f"{resumed_seconds:.3f}s on resume"
+        )
+    return provider, captures
+
+
+def _first_use_takes_the_trials_prices(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, provider: Any, captures: list[Any]
+) -> None:
+    """A first use after a trial reads the index lists and downloads only the years before the
+    trial's: the rest is this computer's already."""
+    from dataclasses import replace
+    from datetime import date
+
+    from alphalattice.capabilities.data.universe import FROZEN_UNIVERSE_SOURCES
+    from alphalattice.control.data_platform.readiness import (
+        WorkspaceConsentAction,
+        WorkspaceReadinessConsent,
+    )
+    from alphalattice.foundation.market_data_ops.runtime.universe_onboarding import history_floor
+    from alphalattice.foundation.market_data_ops.sources import universe
+    from alphalattice.foundation.market_data_ops.sources.providers import HydrationEvidence
+    from alphalattice.foundation.market_data_ops.sources.tryout import TRYOUT_WINDOW
+
+    floor = OBSERVED_AT.date() - TRYOUT_WINDOW
+    first_use_floor = history_floor(OBSERVED_AT.date())
+    hydration_reads = []
+
+    def hydrate(*, listing_id, provider_symbol, start, end):
+        """Serve and record the raw hydration request separately from the provider audit."""
+        hydration_reads.append((provider_symbol, start, end))
+        arguments = {
+            "listing_id": listing_id,
+            "provider_symbol": provider_symbol,
+            "start": start,
+            "end": end,
+        }
+        return HydrationEvidence(
+            daily_rows=tuple(
+                provider.fetch_daily((provider_symbol,), start=start, end=end)[provider_symbol]
+            ),
+            actions=tuple(provider.fetch_action_history(**arguments)),
+            adjusted_closes=tuple(provider.fetch_adjusted_close_history(**arguments)),
+        )
+
+    first = tmp_path / "first-use"
+    publish_research_workspace_manifest(first, ResearchWorkspaceManifest.research_only("first-use"))
+    adjusted_history = provider.fetch_adjusted_close_history
+    audit_reads = []
+
+    def revised_audit(*, listing_id, provider_symbol, start, end):
+        """Give the later observation a revised adjustment basis for the shared interval."""
+        audit_reads.append((provider_symbol, start, end))
+        points = adjusted_history(
+            listing_id=listing_id, provider_symbol=provider_symbol, start=start, end=end
+        )
+        return tuple(
+            replace(point, adjusted_close=point.adjusted_close * 0.999999) for point in points
+        )
+
+    monkeypatch.setattr(provider, "fetch_adjusted_close_history", revised_audit)
+    monkeypatch.setattr(provider, "fetch_hydration", hydrate, raising=False)
+    first_host = LocalPortfolioWebSession.from_workspace(first, clock=lambda: OBSERVED_AT)
+    first_host.data_provider = provider
+    first_host.data_source_loader = universe.discover_current_universe_candidates
+    with first_host as live:
+        application = live.operations.preparation
+        target = date.fromisoformat(application.plan()["target_session"])
+        market = MarketDataRepository(first)
+        gate = application._gate()
+        assert market.readiness.load(gate.market_profile_id) is None
+        union = gate.start_approved_onboarding(
+            WorkspaceReadinessConsent(
+                consent_id=uuid4(),
+                market_profile_id=gate.market_profile_id,
+                action=WorkspaceConsentAction.INITIALIZE,
+                approved_at=OBSERVED_AT,
+            ),
+            target_session=target,
+        )
+        assert union.bootstrap.standard == universe.ORIGINAL_RESEARCH_WHITELIST_STANDARD
+        assert captures == list(FROZEN_UNIVERSE_SOURCES)
+        assert union.runner.provider is not provider  # it reads this computer's prices first
+        provider.calls.clear()
+        progress = union.runner.run(observed_at=OBSERVED_AT, work_budget=1)
+        assert progress.feature_ready == 1
+        assert hydration_reads and all(end < floor for _, _, end in hydration_reads)
+
+        assert any(start <= first_use_floor < floor <= end for _, start, end in audit_reads)
 
 
 @pytest.mark.proves("product_host.a_preparation_reusing_local_data_shows_no_preliminary_view")

@@ -5,11 +5,15 @@ This product is licensed under the Apache License, Version 2.0; see LICENSE.
 
 It includes the following third-party material, each under its own license:
 
-- The Geist and Geist Mono fonts
-  (src/alphalattice/interface/local_application/assets/fonts/geist-latin.woff2 and
-  geist-mono-latin.woff2), Copyright 2024 The Geist Project Authors
-  (https://github.com/vercel/geist-font.git), licensed under the SIL Open Font License,
-  Version 1.1, whose text is src/alphalattice/interface/local_application/assets/fonts/OFL.txt.
+- The Inter font (src/alphalattice/interface/local_application/assets/fonts/inter-latin.woff2,
+  version 4.001, the Latin subset Google Fonts serves), Copyright 2020 The Inter Project Authors
+  (https://github.com/rsms/inter), licensed under the SIL Open Font License, Version 1.1, whose
+  text is src/alphalattice/interface/local_application/assets/fonts/OFL-Inter.txt.
+- The Geist Mono font
+  (src/alphalattice/interface/local_application/assets/fonts/geist-mono-latin.woff2), Copyright
+  2024 The Geist Project Authors (https://github.com/vercel/geist-font.git), licensed under the
+  SIL Open Font License, Version 1.1, whose text is
+  src/alphalattice/interface/local_application/assets/fonts/OFL.txt.
 - The cl100k_base token encoding
   (src/alphalattice/protocols/actor_execution/cl100k_base.tiktoken.gz): the cl100k_base rank file
   published by OpenAI for tiktoken (https://github.com/openai/tiktoken, MIT License), fetched from

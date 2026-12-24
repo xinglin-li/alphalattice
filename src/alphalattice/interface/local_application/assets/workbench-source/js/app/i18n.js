@@ -261,7 +261,7 @@ const I18N = (() => {
   }
   function registeredSubjectSentence(s) {
     if (typeof MESSAGE_WORDS === 'undefined') return null;
-    for (const id of ['retrieval.legacy_canary_rebuild', 'research_update.stage_missing',
+    for (const id of ['evidence.oversize.known', 'retrieval.legacy_canary_rebuild', 'research_update.stage_missing',
       'goal.experience.optional_recording', 'local_application.wait_seconds_invalid.detail',
       'goal.page_token_invalid.detail', 'goal.page_token_scope_mismatch.detail',
       'goal.page_token_stale.detail',

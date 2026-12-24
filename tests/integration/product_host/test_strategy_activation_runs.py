@@ -1290,44 +1290,20 @@ def test_current_performance_follows_exact_books_daily_publications_and_keeps_hi
     from alphalattice.control.product_host.composition.portfolio_research_operations import (
         PortfolioResearchOperations,
     )
-    from alphalattice.foundation.causal_outcomes.execution.readers import planned_local_qa_schedule
     from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
-        PortfolioDecisionCheckpoint,
         PortfolioUpdatePublication,
         advance_decision_state,
     )
-    from alphalattice.investment.portfolio_strategy_lab.policies.installed_strategies import (
-        REBOUND_RETURN_BOOK_RECIPE,
+    from tests.portfolio_strategy_lab.activation_review_support import (
+        activation_review_host,
+        daily_inputs,
     )
-    from tests.portfolio_strategy_lab.activation_review_support import activation_review_host
-    from tests.portfolio_strategy_lab.synthetic_numerical import (
-        build_numerical,
-        prepared_for,
-        snapshot_for,
-    )
+    from tests.portfolio_strategy_lab.synthetic_numerical import prepared_for, snapshot_for
 
     with activation_review_host(tmp_path / "workspace") as book:
         live = book.live
         package = next(iter(live.application.resolver.installed_packages().values()))
-        n = build_numerical(
-            installed_package=package,
-            book_recipe=REBOUND_RETURN_BOOK_RECIPE,
-            first_day=next(
-                point.formation_session
-                for point in planned_local_qa_schedule(book.last_session, date(2026, 9, 30))
-                if point.formation_session > book.last_session
-            ),
-        )
-        n.checkpoint = PortfolioDecisionCheckpoint.create(
-            **{
-                k: getattr(n.checkpoint, k)
-                for k in PortfolioDecisionCheckpoint.model_fields
-                if k not in {"content_hash", "purpose", "activated_at", "book_task_id"}
-            },
-            purpose="PERSON_ACTIVATED_FORWARD_RESEARCH",
-            activated_at=live.clock(),
-            book_task_id=book.task_id,
-        )
+        n = daily_inputs(book)
         live.application.ledger.publish_decision_checkpoint(n.checkpoint)
         html_hash, _ = live.application.ledger.publish_html("<html>Synthetic daily holdings</html>")
         prefix, publications, previous = [], [], None
@@ -1470,3 +1446,7 @@ def test_current_performance_follows_exact_books_daily_publications_and_keeps_hi
             "status": "NO_REALIZED_FORWARD_PUBLICATION",
             "available": False,
         }
+        # A named day that cannot be read is its refusal, never a day without positions.
+        named = path + f"&performance=latest&update_task_id={current['task_id']}"
+        current = {"task_id": current["task_id"], "status": "REFUSED", "failure_code": "tampered"}
+        assert json.loads(_request(live, named)[2]) == current

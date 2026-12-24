@@ -23,6 +23,9 @@ import psutil
 import pytest
 
 from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.capabilities.domain_contracts.project_layout import (
+    RESEARCH_WORKSPACE_MANIFEST_NAME,
+)
 from alphalattice.control.product_host.composition.local_web_session import (
     LocalPortfolioWebSession,
 )
@@ -118,6 +121,8 @@ def test_a_controls_template_is_saved_as_its_declaration(tmp_path, monkeypatch, 
     class Host:
         """The running Host, answering each controls request with the next answer."""
 
+        workspace_purpose = None
+
         def __init__(self, workspace, **_kwargs):
             self.workspace, self.goal = (workspace, None)
 
@@ -174,6 +179,7 @@ def test_an_operation_command_starts_from_a_saved_answer(tmp_path, monkeypatch, 
     class LocalClient:
         workspace = tmp_path
         goal = None
+        workspace_purpose = None
 
         def exchange(self, document):
             sent.append(document)
@@ -461,6 +467,7 @@ def test_failed_output_keeps_compact_feedback_and_the_completed_operation(
     class LocalClient:
         workspace = tmp_path
         goal = None
+        workspace_purpose = None
 
         def exchange(self, document):
             calls.append(document)
@@ -524,6 +531,7 @@ def test_a_wait_that_loses_its_host_keeps_the_admission_in_the_output(
     class LocalClient:
         workspace = tmp_path
         goal = None
+        workspace_purpose = None
         connection = SimpleNamespace(launch="foreground")
 
         def exchange(self, document):
@@ -1122,11 +1130,17 @@ def test_cli_attaches_to_the_existing_host_and_reopens_exact_results(
     conflict_output = capsys.readouterr().out
     conflict = json.loads(conflict_output)
     assert code == 1 and conflict["failure_code"] == "local_client.document_multiple_stdin_sources"
-    _reply1 = _cli(live.workspace, "workspace", "show")
+    manifest = live.workspace / RESEARCH_WORKSPACE_MANIFEST_NAME
+    held_manifest = manifest.rename(tmp_path / "held-workspace-manifest.json")
+    try:
+        _reply1 = _cli(live.workspace, "workspace", "show")
+        browser_context = _json(live, "/api/session?context=1")["research_context"]
+    finally:
+        held_manifest.replace(manifest)
     workspace = _reply1[1]["data"]
     assert workspace["workspace_id"] == live.workspace_id
     context = workspace["research_context"]
-    assert context == _json(live, "/api/session?context=1")["research_context"]
+    assert context == browser_context
     assert {item["action"] for item in context["actions"]} == {
         "update_data",
         "capture_input",
@@ -1305,6 +1319,9 @@ def test_cli_reports_an_interrupted_response_body_without_retrying_work(
     class InterruptedResponse:
         status = 200
 
+        def getheader(self, _name):
+            return None
+
         def read(self):
             if fault == "timeout_body":
                 raise TimeoutError("private transport detail must not be printed")
@@ -1467,7 +1484,9 @@ def _check_inflight_host_loss(tmp_path, monkeypatch, end, state, code):
                 receipt.write_text(json.dumps(record), encoding="utf-8")
 
         def getresponse(self):
-            return SimpleNamespace(status=200, read=lambda: json.dumps(reply).encode())
+            return SimpleNamespace(
+                status=200, getheader=lambda _name: None, read=lambda: json.dumps(reply).encode()
+            )
 
         def close(self):
             pass

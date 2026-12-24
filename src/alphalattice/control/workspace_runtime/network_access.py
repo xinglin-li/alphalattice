@@ -36,6 +36,8 @@ _USE: Final = {
     "updates; say stop to turn it off.",
     "FIRST_USE_DELEGATION": "AlphaLattice may use the network for this step, under the first "
     "use's delegation, which ends with its goal.",
+    "TRYOUT_DELEGATION": "AlphaLattice may use the network for this step, under your five-minute "
+    "trial, which closes it when the trial ends.",
 }
 _YES_SCOPE: Final = (
     "this workspace's daily updates, and SEC filings at the default budget, until the person "
@@ -80,9 +82,12 @@ class NetworkAccess:
         Returns:
             ``under``, ``words`` and, for a relayed yes, where it came from (``yes``).
         """
+        goal = (self.set_by or {}).get("delegation")
         under = (
-            "FIRST_USE_DELEGATION"
-            if self.set_by and "delegation" in self.set_by
+            "TRYOUT_DELEGATION"
+            if a_trials(goal)
+            else "FIRST_USE_DELEGATION"
+            if goal
             else "RELAYED_YES"
             if self.set_by
             else "PERSON"
@@ -134,10 +139,13 @@ class NetworkAccess:
             "network_allowed": self.allowed,
             "decided_by": self.decided_by,
             "detail": (
-                "The first-use goal delegates the network decision to its agent "
+                words[self.decided_by]
+                if self.allowed or not delegated
+                else "The five-minute trial's goal delegates the network decision to its agent "
+                "until the trial ends."
+                if a_trials(delegation)
+                else "The first-use goal delegates the network decision to its agent "
                 "for the goal's hours."
-                if delegated and not self.allowed
-                else words[self.decided_by]
             ),
             "next_action": (
                 "STOP_AND_TELL_PERSON_NETWORK_IS_HELD_OFFLINE"
@@ -148,6 +156,8 @@ class NetworkAccess:
                 if self.decided_by == "RUN_HELD_OFFLINE"
                 else "RETRY_THE_REFUSED_STEP"
                 if self.allowed
+                else "SET_NETWORK_UNDER_THE_TRIALS_DELEGATION"
+                if delegated and a_trials(delegation)
                 else "SET_NETWORK_UNDER_FIRST_USE_DELEGATION"
                 if delegated
                 else "ASK_A_PERSON_TO_ALLOW_NETWORK_ACCESS"
@@ -164,6 +174,11 @@ class NetworkAccess:
             **({"delegation": delegation} if delegated else {}),
             **({"daily_question": _DELEGATED_OPEN} if self.delegation_holds else {}),
         }
+
+
+def a_trials(delegation: str | None) -> bool:
+    """Whether a delegation is a five-minute trial's goal, not a first use's."""
+    return delegation is not None and delegation.startswith("tryout-goal:")
 
 
 def _control(workspace: Path, now: datetime) -> tuple[bool | None, dict[str, str] | None, bool]:
@@ -261,7 +276,8 @@ def network_access(
         raise TypeError("network_access reads a workspace control on the caller's clock: pass now")
     else:
         control, set_by, persons = _control(workspace, now)
-    held = (set_by, persons, bool(control and set_by and "delegation" in set_by))
+    goal = (set_by or {}).get("delegation")
+    held = (set_by, persons, bool(control and goal and not a_trials(goal)))
     if running_held_offline():
         return NetworkAccess(False, "RUN_HELD_OFFLINE", *held)
     if offline(environment):

@@ -14,6 +14,7 @@ from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchRequestDocument,
 )
 from tests._support.identity_fixtures import fixture_digest
+from tests._support.workspace_reporting import assert_tryout_page, report_workspace
 
 
 def test_readback_route_keeps_current_replay_and_foundation_admission_strict(monkeypatch, tmp_path):
@@ -159,7 +160,7 @@ def test_delivery_preserves_sources_attribution_partial_states_and_revalidates(m
     app = SimpleNamespace(readback=read)
     monkeypatch.setattr(
         "alphalattice.control.product_host.composition.research_delivery.render_research_delivery",
-        lambda value: "<html>presentation only</html>",
+        lambda value, *, workspace: "<html>presentation only</html>",
     )
     document = PortfolioResearchRequestDocument(
         operation="EXPERIMENT_DELIVERY_EXPORT",
@@ -177,6 +178,7 @@ def test_delivery_preserves_sources_attribution_partial_states_and_revalidates(m
         experiments=app,
         review=None,
         caller="EXTERNAL_AUTOMATION",
+        workspace=live.workspace,
     )
     assert reports == before
     assert export["export_hash"] == canonical_hash(
@@ -232,6 +234,7 @@ def test_delivery_preserves_sources_attribution_partial_states_and_revalidates(m
         experiments=app,
         review=None,
         caller="EXTERNAL_AUTOMATION",
+        workspace=live.workspace,
     )
     assert partial["sections"]["comparison"]["status"] == "INCOMPATIBLE"
     assert "value" not in partial["sections"]["comparison"]
@@ -242,6 +245,7 @@ def test_delivery_preserves_sources_attribution_partial_states_and_revalidates(m
             experiments=app,
             review=None,
             caller="EXTERNAL_AUTOMATION",
+            workspace=live.workspace,
         )
     with pytest.raises(ValueError, match=r"research_delivery\.subject_required"):
         export_research_delivery(
@@ -251,6 +255,7 @@ def test_delivery_preserves_sources_attribution_partial_states_and_revalidates(m
             experiments=app,
             review=None,
             caller="EXTERNAL_AUTOMATION",
+            workspace=live.workspace,
         )
     with pytest.raises(ValueError, match="comparison_pair_required"):
         PortfolioResearchOperationRequest(
@@ -258,7 +263,7 @@ def test_delivery_preserves_sources_attribution_partial_states_and_revalidates(m
         )
 
 
-def test_delivery_renderer_keeps_units_gaps_and_escapes_commentary(monkeypatch):
+def test_delivery_renderer_keeps_units_gaps_and_escapes_commentary(monkeypatch, tmp_path):
     from alphalattice.interface.local_application import experiment_report
     from alphalattice.interface.local_application.cli_contract import ANSWER_LANGUAGE
     from alphalattice.investment.portfolio_strategy_lab.reporting.static import (
@@ -397,7 +402,10 @@ def test_delivery_renderer_keeps_units_gaps_and_escapes_commentary(monkeypatch):
         ],
     }
     sealed = deepcopy(body)
-    rendered = experiment_report.render_research_delivery(body)
+    rendered = experiment_report.render_research_delivery(
+        body, workspace=report_workspace(tmp_path, "TRYOUT")
+    )
+    assert_tryout_page(rendered)
     assert "<script>" not in rendered and "&lt;script&gt;" in rendered
     assert "bps on platform one-way turnover" in rendered and "Not available" in rendered
     for code, words in {
@@ -441,10 +449,14 @@ def test_delivery_renderer_keeps_units_gaps_and_escapes_commentary(monkeypatch):
     ):
         state = deepcopy(body)
         state["sections"][section] = {"status": code}
-        assert f">{words}<" in experiment_report.render_research_delivery(state)
+        assert f">{words}<" in experiment_report.render_research_delivery(
+            state, workspace=report_workspace(tmp_path, "TRYOUT")
+        )
     state = deepcopy(body)
     state["sections"]["portfolio"]["value"]["series"][0]["decision_mode"] = "REBALANCE"
-    assert ">rebalance<" in experiment_report.render_research_delivery(state)
+    assert ">rebalance<" in experiment_report.render_research_delivery(
+        state, workspace=report_workspace(tmp_path, "TRYOUT")
+    )
     for code, words in (
         ("HOLDINGS", "Holdings"),
         ("CONCENTRATION", "Concentration"),
@@ -453,7 +465,9 @@ def test_delivery_renderer_keeps_units_gaps_and_escapes_commentary(monkeypatch):
     ):
         state = deepcopy(body)
         state["sections"]["comparison"]["value"]["dimensions"][0]["dimension"] = code
-        assert f">{words}<" in experiment_report.render_research_delivery(state)
+        assert f">{words}<" in experiment_report.render_research_delivery(
+            state, workspace=report_workspace(tmp_path, "TRYOUT")
+        )
     for value in (0.00700001349, 0.123456789, 0.0123456789, 10.23456789123, 0.0000012345):
         assert str(value) not in rendered
     assert all(
@@ -466,7 +480,12 @@ def test_delivery_renderer_keeps_units_gaps_and_escapes_commentary(monkeypatch):
     for language in ("en", "zh"):
         token = ANSWER_LANGUAGE.set(language)
         try:
-            assert experiment_report.render_research_delivery(body) == rendered
+            assert (
+                experiment_report.render_research_delivery(
+                    body, workspace=report_workspace(tmp_path, "TRYOUT")
+                )
+                == rendered
+            )
             assert ANSWER_LANGUAGE.get() == language
             assert "PROCEED_WITH_NOTES" not in rendered
             assert "Keep 5%." in rendered and "unused composed text" not in rendered

@@ -770,3 +770,32 @@ def activation_review_host(
 
 
 __all__ = ["PACKAGE", "ActivationReviewHost", "activation_review_host"]
+
+
+def daily_inputs(book: ActivationReviewHost) -> SimpleNamespace:
+    """Synthetic daily inputs after the saved book's last session, on a checkpoint naming it."""
+    from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
+        PortfolioDecisionCheckpoint,
+    )
+
+    from .synthetic_numerical import build_numerical  # lazy: numerical fixtures, on use
+
+    live = book.live
+    n = build_numerical(
+        installed_package=next(iter(live.application.resolver.installed_packages().values())),
+        book_recipe=REBOUND_RETURN_BOOK_RECIPE,
+        first_day=next(
+            point.formation_session
+            for point in planned_local_qa_schedule(book.last_session, date(2026, 9, 30))
+            if point.formation_session > book.last_session
+        ),
+    )
+    kept = set(PortfolioDecisionCheckpoint.model_fields)
+    kept -= {"content_hash", "purpose", "activated_at", "book_task_id"}
+    n.checkpoint = PortfolioDecisionCheckpoint.create(
+        **{k: getattr(n.checkpoint, k) for k in kept},
+        purpose="PERSON_ACTIVATED_FORWARD_RESEARCH",
+        activated_at=live.clock(),
+        book_task_id=book.task_id,
+    )
+    return n

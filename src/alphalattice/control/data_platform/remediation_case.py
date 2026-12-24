@@ -82,6 +82,8 @@ def raw_retention_decision_proofs(
     """Verify original Host receipts before reusing a raw-retention caveat."""
     proofs = []
     authority: dict[object, object] = {}
+    # Many decisions name one immutable revision: each is read once here, unreadable ones too.
+    manifests: dict[str, UniverseManifest | None] = {}
     rows = (
         decisions
         if decisions is not None
@@ -129,9 +131,15 @@ def raw_retention_decision_proofs(
             and historical_authority(receipt, authority)
         ):
             continue
-        try:
-            source_manifest = market_data.load_universe_manifest_revision(case.manifest_revision)
-        except ValueError:
+        if case.manifest_revision not in manifests:
+            try:
+                manifests[case.manifest_revision] = market_data.load_universe_manifest_revision(
+                    case.manifest_revision
+                )
+            except ValueError:
+                manifests[case.manifest_revision] = None
+        source_manifest = manifests[case.manifest_revision]
+        if source_manifest is None:
             continue
         proofs.append(
             RawRetentionDecisionProof(

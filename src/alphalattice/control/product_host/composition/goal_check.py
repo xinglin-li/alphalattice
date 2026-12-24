@@ -24,11 +24,13 @@ from alphalattice.interface.local_application.failure_codes import (
 from alphalattice.interface.local_application.goals import (
     DAILY_NETWORK_ASK,
     Goal,
+    GoalCriterion,
     GoalDeclaration,
     GoalReferenceRequest,
     GoalStatement,
     GoalSubmission,
     GoalTaskFact,
+    is_first_use,
 )
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
@@ -45,6 +47,34 @@ READING_GOAL_REFERENCE: ContextVar[bool] = ContextVar("reading_goal_reference", 
 """An owner read that supplies evidence to a Goal, without embedding its completion offer."""
 WAITING = frozenset({"DEFERRED", "REVIEW_PENDING", "BLOCKED", "RECOVERY_REQUIRED"})
 
+_TRYOUT_CRITERIA = (
+    GoalCriterion(
+        criterion_id="evidence-scope",
+        text="One Evidence unit covers the eight highest-weight holdings.",
+    ),
+    GoalCriterion(
+        criterion_id="analyst-bundle", text="One Analyst bundle covers the trial's Evidence unit."
+    ),
+    GoalCriterion(
+        criterion_id="committee-pass",
+        text="The committee completes a single pass with the PM's verdict.",
+    ),
+)
+
+
+def trial_criteria(declaration: GoalDeclaration) -> GoalDeclaration:
+    """Keep the trial's bounds in the Goal's own declaration."""
+    required = {criterion.criterion_id for criterion in _TRYOUT_CRITERIA}
+    extra = tuple(
+        criterion for criterion in declaration.criteria if criterion.criterion_id not in required
+    )
+    return cast(
+        GoalDeclaration,
+        GoalDeclaration.model_validate(
+            declaration.model_dump() | {"criteria": (*extra, *_TRYOUT_CRITERIA)}
+        ),
+    )
+
 
 def missing_items(
     goal: Goal,
@@ -53,6 +83,7 @@ def missing_items(
     tasks: tuple[GoalTaskFact, ...],
     verify: Callable[[str], str | None],
     cited_known: frozenset[str],
+    verified_reads: Mapping[str, tuple[Any, dict[str, Any]]] | None = None,
 ) -> list[dict[str, Any]]:
     """Each item a submission lacks, with its code; empty when the record is complete.
 
@@ -102,8 +133,40 @@ def missing_items(
         code = verify(reference_id)
         if code is not None:
             need("goal.reference_unverified", reference_id=reference_id, failure_code=code)
+    if goal.declaration.kind == "TRYOUT":
+        verified = verified_reads or {}
+        for criterion in _TRYOUT_CRITERIA:
+            trial_answer = answers.get(criterion.criterion_id)
+            if criterion.criterion_id not in declared:
+                need("goal.criterion_unanswered", criterion_id=criterion.criterion_id)
+            elif (
+                trial_answer is not None
+                and trial_answer.answer == "MET"
+                and not any(
+                    _trial_criterion(goal, criterion.criterion_id, verified[ref][1])
+                    for ref in trial_answer.evidence
+                    if ref in verified
+                )
+            ):
+                need("tryout.committee_report_required", criterion_id=criterion.criterion_id)
     named = {task for p in submission.problems for task in p.task_ids}
     return missing + _task_items(tasks, named)
+
+
+def _trial_criterion(goal: Goal, criterion_id: str, body: Mapping[str, Any]) -> bool:
+    """Check the criterion only against the Goal's verified closed trial floor."""
+    review = body.get("tryout_review")
+    if (
+        body.get("goal_id") != str(goal.goal_id)
+        or body.get("stage") != "CLOSED"
+        or not isinstance(review, Mapping)
+    ):
+        return False
+    if criterion_id == "evidence-scope":
+        return bool(review.get("holdings") == 8 and review.get("units") == 1)
+    if criterion_id == "analyst-bundle":
+        return bool(review.get("analyst_bundles") == 1)
+    return bool(review.get("floor_passes") == 1)
 
 
 def _deliverable_items(goal: Goal, submission: GoalSubmission) -> list[dict[str, Any]]:
@@ -203,7 +266,7 @@ def corrected(
 def _first_use_delivery(goal: Goal, document: dict[str, Any], cited: list[str]) -> None:
     """Fill the implicit first-use result only from the author's available evidence."""
     if (
-        goal.declaration.kind == "FIRST_USE"
+        is_first_use(goal.declaration.kind)
         and not goal.declaration.deliverables
         and document["outcome"] == "ACHIEVED"
         and not document.get("deliverables")

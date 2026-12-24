@@ -53,7 +53,9 @@ from alphalattice.interface.local_application.cli_contract import (
     WORKBENCH_OFFER,
     WORKSPACE_FROM,
     WORKSPACE_HEADER,
+    WORKSPACE_PURPOSE_HEADER,
     Outcome,
+    WorkspacePurpose,
     agent_provenance_headers,
     agent_session,
     answer_json,
@@ -287,6 +289,7 @@ class LocalResearchClient:
         else:
             self.connection = LocalResearchConnection.read(self.workspace)
         self.timeout = timeout
+        self.workspace_purpose: WorkspacePurpose | None = None
         named = {"goal_id": goal}
         whole_references(named, self.workspace)  # `--goal` as the compact view shows it
         self.goal = named["goal_id"]
@@ -488,6 +491,9 @@ class LocalResearchClient:
                 sent.latest = {}
             response = exchange.getresponse()
             status_code = response.status
+            purpose = response.getheader(WORKSPACE_PURPOSE_HEADER)
+            if purpose == "RESEARCH" or purpose == "TRYOUT":
+                self.workspace_purpose = cast(WorkspacePurpose, purpose)
             raw = response.read()
         except ConnectionRefusedError as error:
             # Nothing listens on the recorded port: the request never reached a Host.
@@ -1664,7 +1670,11 @@ def _same(value: Any) -> Any:
 
 
 def _context(
-    workspace: Path, goal: str | None, body: dict[str, Any] | None = None
+    workspace: Path,
+    goal: str | None,
+    body: dict[str, Any] | None = None,
+    *,
+    purpose: WorkspacePurpose | None = None,
 ) -> dict[str, Any]:
     """The context every answer names, as agent CLIs name their session: the workspace
     and how it was chosen (`WORKSPACE_FROM`), the goal the request counted toward and
@@ -1675,6 +1685,7 @@ def _context(
     return {
         "workspace": str(workspace.resolve()),
         "workspace_from": WORKSPACE_FROM.get(),
+        "purpose": purpose,
         "goal": counted if isinstance(counted, str) else goal,
         "agent_session": f"{headers[AGENT_VENDOR_HEADER]}:{session}" if session else None,
     }
@@ -5488,6 +5499,59 @@ def _delivered(shown: Any) -> frozenset[str]:
     return frozenset(m["id"] for m in shown_whole if not isinstance(m.get("text"), dict))
 
 
+def _tryout(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, Any]:
+    """Open the trial goal, take the steps its sentence delegates to this agent, and return the
+    next step the Host offers: its prices' Task, or the review of its ranking."""
+    from alphalattice.interface.local_application.goals import (  # lazy: a trial
+        asks_for_a_trial,
+        delegated_downloads,
+    )
+
+    opened = client.request(
+        {
+            "operation": "GOAL_OPEN",
+            "goal_declaration": {
+                "kind": "TRYOUT",
+                "title": "Five-minute trial",
+                "objective": args.objective or "Opened without the person's sentence.",
+                "criteria": [
+                    {"criterion_id": "report", "text": "A five-minute trial report is ready."}
+                ],
+            },
+        }
+    )
+    goal_id = opened.get("goal_id")
+    if not isinstance(goal_id, str) or outcome_of(opened) != "OK":
+        return opened
+    client.goal = goal_id
+    if args.objective is not None and not asks_for_a_trial(args.objective):
+        opened.pop("delegation", None)  # a no or a question now, whatever the saved trial was asked
+    if "tryout_ranking" in opened:
+        return opened  # prepared and ranked: the Host offers the review of its ranking
+    plan = {"operation": "WORKSPACE_PREPARE_PLAN"}
+    preparation = client.request(plan)
+    downloads = delegated_downloads(preparation, goal_id) if opened.get("delegation") else ()
+    for step in downloads:
+        taken = client.request(step)
+        persons = taken.get("failure_code") == "evidence_review.consent_beyond_delegation"
+        if outcome_of(taken) != "OK" and not persons:  # a budget the person set stands
+            return {**taken, "goal_id": goal_id, "preparation": preparation}
+    if downloads:
+        preparation = client.request(plan)
+    if outcome_of(preparation) == "REFUSED":
+        return {**preparation, "goal_id": goal_id, "preparation": preparation}
+    offered = preparation.get("next_requests") or {}
+    if downloads and "confirm" in offered:
+        return {**opened, "preparation": preparation, **client.request(offered["confirm"])}
+    access = (preparation.get("source_access") or {}).get("network_access") or {}
+    return {
+        **opened,
+        "preparation": preparation,
+        "next_action": preparation.get("next_action"),
+        "next_requests": offered or access.get("next_requests") or {},
+    }
+
+
 AgentStep = Callable[[LocalResearchClient, argparse.Namespace], dict[str, Any]]
 AGENT_STEPS: Final[dict[str, AgentStep]] = {
     "first-use": _first_use_steps,
@@ -5678,7 +5742,7 @@ def run(
                 else {}
             ),
             **({"next_command": next_command} if next_command is not None else {}),
-            context=_context(client.workspace, client.goal, body),
+            context=_context(client.workspace, client.goal, body, purpose=client.workspace_purpose),
             **output_fields(saved_output[0], replaced=replaced_output),
             **page,
             **(
@@ -5770,6 +5834,7 @@ def run(
 
     sent_work = _SentWork()
     sent_token = _SENT_WORK.set(sent_work)
+    client: LocalResearchClient | None = None
     try:
         if not 0 < args.request_timeout <= 600:
             raise LocalResearchClientError("local_client.request_timeout_outside_0_600")
@@ -5806,6 +5871,8 @@ def run(
             body = _wait(client, args)
         elif args.command == "storage-reclaim":
             body = reclaim_storage(client, args.storage_reclaim_confirmation)
+        elif args.command == "tryout":
+            body = _tryout(client, args)
         elif args.command in AGENT_STEPS:
             body = AGENT_STEPS[args.command](client, args)
         else:
@@ -5926,7 +5993,7 @@ def run(
         refusal, transport = failure_with_hosts(
             *failed, Path(args.workspace), sent_work=sent_work.latest
         )
-        if body is not None:
+        if body is not None and client is not None:
             # A local failure preserves the owner's outcome and admitted Task's receipt
             # , so the agent inspects it without resending admitted work.
             wanted = getattr(args, "output", None)
@@ -5954,7 +6021,7 @@ def run(
                     ),
                 },
             )
-        if code == ROAD_WAIT_EXPIRED:
+        if code == ROAD_WAIT_EXPIRED and client is not None:
             prefix = _entry_of(client)
             continuation = (
                 _rerun(prefix, args, save_answer=args.command == "first-use")
@@ -5972,6 +6039,7 @@ def run(
             return answered(client, refusal.outcome, wait_status=body["wait_status"])
         if (
             code == DELIVERY_LOST
+            and client is not None
             and isinstance(error.__cause__, TimeoutError)
             and "next_requests" in transport  # never a keyed submission, which has its own words
         ):  # the same request where it is safe, else the read that finds the work
@@ -6010,7 +6078,11 @@ def run(
                     next_action=refusal.next_action,
                     next_requests=transport.pop("next_requests", None),
                     next_commands=transport.pop("next_commands", error.next_commands),
-                    context=_context(args.workspace, getattr(args, "goal", None)),
+                    context=_context(
+                        args.workspace,
+                        getattr(args, "goal", None),
+                        purpose=None if client is None else client.workspace_purpose,
+                    ),
                     **client_recovery_fields(error),
                     **transport,
                 ),

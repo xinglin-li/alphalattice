@@ -2,12 +2,12 @@ import io
 import json
 import re
 import subprocess
-import sys
-import time
+import tempfile
 import tomllib
 import urllib.request
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -114,11 +114,16 @@ def _launch_mismatches(
     expected: dict[str, object] = {
         "plugin.json version": version,
         "marketplace.json version": version,
-        "plugin.json server": {"command": "uv", "args": args},
+        "plugin.json server": {
+            "command": "uv",
+            "args": args,
+            "enabled_tools": server["enabled_tools"],
+        },
         "config.toml command": "uv",
         "config.toml launch": launch,
         "config.toml boot": install_smoke.boot_script(series),
-        "config.toml boot rendered": (False, False, True, True),
+        "config.toml boot rendered": True,
+        "config.toml enabled tools": [*install_smoke.CODEX_TOOLS],
         "config.toml wheel": f"alphalattice=={version}",
         "config.toml runtime files": assets,
         "config.toml runtime pins": [install_smoke.sha256(data) for data in runtime],
@@ -131,12 +136,8 @@ def _launch_mismatches(
         "config.toml command": server["command"],
         "config.toml launch": args[:boot],
         "config.toml boot": rendered,
-        "config.toml boot rendered": (
-            "PYTHON_SERIES" in rendered,
-            "PYPI_INDEX" in rendered,
-            repr(series) in rendered,
-            repr(install_smoke.PYPI) in rendered,
-        ),
+        "config.toml boot rendered": f"main({series!r}, {install_smoke.PYPI!r}, " in rendered,
+        "config.toml enabled tools": server["enabled_tools"],
         "config.toml wheel": args[boot + 1],
         "config.toml runtime files": args[boot + 2 :: 2],
         "config.toml runtime pins": args[boot + 3 :: 2],
@@ -227,10 +228,10 @@ def test_a_correct_first_published_cut_passes_parity(tmp_path: Path) -> None:
 
 @pytest.mark.proves("pipeline.a_later_session_starts_with_the_network_away")
 def test_a_later_session_starts_the_server_with_the_network_away(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A project's next session starts the server from the release files the product kept there."""
-    from scripts.release import install_smoke
+    from scripts.release import install_smoke, release_boot
 
     from alphalattice.capabilities.domain_contracts import project_layout
 
@@ -238,7 +239,10 @@ def test_a_later_session_starts_the_server_with_the_network_away(
     first = f"alphalattice-{install_smoke.SIDECARS[0]}"
     args = install_smoke.published_boot("9.8.7", [b"one", b"two"], "3.14")["args"]
     assert isinstance(args, list)
-    script, kept = args.index("-c") + 1, project / ".alphalattice" / first
+    located = args[args.index("-c") + 3 :]
+    names = [at.rsplit("/", 1)[-1] for at in located[::2]]
+    files = list(zip(names, located[::2], located[1::2], strict=True))
+    kept = project / ".alphalattice" / first
     project.mkdir()
     (release / "config/release").mkdir(parents=True)
     for name, data in zip(install_smoke.SIDECARS, (b"one", b"two"), strict=True):
@@ -246,7 +250,7 @@ def test_a_later_session_starts_the_server_with_the_network_away(
     monkeypatch.setattr(project_layout, "resolve_playpen_root", lambda _: release)
     network: list[bytes | None] = []
     seen: list[object] = []
-    codes = {"cached": 1, "server": 0}
+    cached: list[bool] = []
 
     def urlopen(location: str, timeout: float) -> io.BytesIO:
         seen.append(location.rsplit("/", 1)[-1])
@@ -254,40 +258,51 @@ def test_a_later_session_starts_the_server_with_the_network_away(
             return io.BytesIO(answer)
         raise OSError("away")
 
-    def call(command: list[str], **options: object) -> int:
-        if options["stdout"] is subprocess.DEVNULL:  # the look at uv's cache
-            return codes["cached"]
-        seen.append(("--offline" in command, sorted(p.read_bytes() for p in Path().iterdir())))
-        return codes["server"]
+    def popen(command: list[str], *, cwd: str, **options: object) -> SimpleNamespace:
+        code = 0
+        if command[-1]:  # a start of the server: the look and the install run no code
+            held = sorted(path.read_bytes() for path in Path(cwd).iterdir())
+            seen.append(("--offline" in command, held))
+        elif "--offline" in command:
+            code = int(not cached)
+        else:
+            cached.append(True)
+            seen.append("install")
+        pipes = {name: io.BytesIO() for name in ("stdin", "stdout", "stderr")}
+        return SimpleNamespace(wait=lambda seconds: code, **pipes)
 
-    def boot() -> str:
+    def start() -> release_boot.Start:
         seen.clear()
-        with pytest.raises(SystemExit) as ended:
-            exec(args[script], {"__name__": "__main__"})
-        said = str(ended.value.code) + capsys.readouterr().err
-        assert said == "0" or "open a new session in this folder" in said
-        return said.split(":")[0]
+        session = release_boot.Session(io.BytesIO(), "9.8.7", [])
+        folder = tempfile.mkdtemp(dir=tmp_path)
+        started = release_boot.Start(session, tmp_path / "uv.exe", project, folder)
+        monkeypatch.setattr(started.ended, "wait", lambda seconds: seen.append("wait"))
+        return started
 
-    monkeypatch.chdir(project)
-    monkeypatch.setenv("UV", str(tmp_path / "uv.exe"))
-    monkeypatch.setattr(sys, "argv", ["-c", *args[script + 1 :]])
+    def refused(code: str) -> list[object]:
+        named = rf"release_boot\.{code}: .*open a new session in this folder"
+        with pytest.raises(release_boot.Refused, match=named):
+            start().serve(files, [])
+        return seen
+
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
-    monkeypatch.setattr(subprocess, "call", call)
-    monkeypatch.setattr(time, "sleep", lambda seconds: seen.append("wait"))
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    monkeypatch.setattr(release_boot, "with_this_process", lambda child: None)
 
-    assert (boot(), seen) == ("release_boot.download_failed", [first, "wait"] * 2 + [first])
+    tries = len(release_boot.PAUSES)
+    assert refused("download_failed") == [first, "wait"] * tries + [first]
     network[:] = [None, b"one", b"two"]
-    assert (boot(), seen[:3]) == ("0", [first, "wait", first])
+    served = (True, [b"one", b"two"])
+    start().serve(files, [])
+    assert seen == [first, "wait", first, names[1], "install", served]
     project_layout.keep_release_files(project)
     assert list(project.iterdir()) == []  # no project of ours yet: nothing is written
     project_layout.record_research_workspace(project, project / "workspaces" / "first-use")
-    codes["cached"] = 0
-    assert (boot(), seen) == ("0", [(True, [b"one", b"two"])])
-    codes["server"] = 2
-    assert boot() == "2release_boot.server_failed"
+    start().serve(files, [])
+    assert seen == [served]
     kept.write_bytes(b"changed")
     network[:] = [b"changed"]
-    assert (boot(), seen) == ("release_boot.hash_mismatch", [first])
+    assert refused("hash_mismatch") == [first]
     project_layout.keep_release_files(project)
     assert kept.read_bytes() == b"one"
     kept.unlink()

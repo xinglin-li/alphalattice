@@ -32,6 +32,11 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 from alphalattice.capabilities.domain_contracts import spawn  # noqa: E402
+from alphalattice.capabilities.domain_contracts.page_frame import (  # noqa: E402
+    DOCTYPE,
+    HTML_OPEN,
+    TITLE_OPEN,
+)
 from alphalattice.interface.local_application.message_catalog import catalog_words  # noqa: E402
 
 ASSETS = ROOT / "src/alphalattice/interface/local_application/assets"
@@ -69,6 +74,9 @@ APP_FILES = [
     "js/app/pages-history.js",
     "js/app/pages-settings.js",
     "js/app/pages-kit.js",
+    "js/app/live-today.js",
+    "js/app/live-holdings.js",
+    "js/app/live-verdict.js",
     "js/app/live-views.js",
     "js/app/live-workarea.js",
     "js/app/input-summary.js",
@@ -91,7 +99,7 @@ APP_FILES = [
     "js/app/actions.js",
     "js/app/boot.js",
 ]
-FONT_FILES = ["fonts/geist-latin.woff2", "fonts/geist-mono-latin.woff2"]
+FONT_FILES = ["fonts/inter-latin.woff2", "fonts/geist-mono-latin.woff2"]
 MANIFEST = "workbench-manifest.json"
 
 
@@ -274,7 +282,8 @@ def render_outputs(
         engines,
         '(()=>{"use strict";\n' + app + "\n})();",
     )
-    outputs["workbench.js"] = "\n".join(scripts).encode("utf-8")
+    javascript = "\n".join(scripts).replace("{{title_open}}", TITLE_OPEN)
+    outputs["workbench.js"] = javascript.encode("utf-8")
 
     for name, data in list(outputs.items()):
         manifest[name] = hashed(name, data)
@@ -294,6 +303,9 @@ def render_outputs(
     )
     html = (
         read("shell.html")
+        .replace("{{doctype}}", DOCTYPE.replace("doctype", "DOCTYPE"))
+        .replace("{{html_open}}", HTML_OPEN)
+        .replace("{{title_open}}", TITLE_OPEN)
         .replace("{{head}}", head)
         .replace("{{scripts}}", f'<script src="{manifest["workbench.js"]}" defer></script>')
     )

@@ -40,6 +40,7 @@ from alphalattice.interface.local_application.goals import (
     NEW_RESEARCH_SCOPE,
     Goal,
     GoalDeclaration,
+    is_first_use,
     target_sessions,
 )
 from alphalattice.interface.local_application.native_bridge import (
@@ -137,6 +138,8 @@ def _first_use(workspace: Path) -> ProjectFirstUse | None:
     """A workspace's first use: complete with a strategy running forward, or open; else None."""
     try:
         manifest = read_research_workspace_manifest(workspace)
+        if manifest.purpose == "TRYOUT":
+            return None
         goal = GoalStore(workspace / "artifacts", manifest.workspace_id).first_use()
     except (ResearchWorkspaceError, ValueError, OSError):
         return None  # not a workspace, or one this read cannot open: never this road's
@@ -200,7 +203,7 @@ def daily_road(selected: Path, declaration: GoalDeclaration) -> dict[str, Any] |
         The refusal, naming the workspace and the plan's command; in that same workspace, the
         plan ready to send.
     """
-    if declaration.kind != "FIRST_USE" or declaration.scope == NEW_RESEARCH_SCOPE:
+    if not is_first_use(declaration.kind) or declaration.scope == NEW_RESEARCH_SCOPE:
         return None  # not a first use, or the person's yes to separate research
     found = project_first_use(selected) if declaration.target_date else None
     if found is None:
@@ -313,7 +316,7 @@ def undated(workspace: Path, declaration: GoalDeclaration, now: datetime) -> dic
 
     The refusal offers the nearest date's command. Any other goal gets None.
     """
-    if declaration.kind != "FIRST_USE" or declaration.target_date is None:
+    if not is_first_use(declaration.kind) or declaration.target_date is None:
         return None
     dated = target_sessions(declaration.target_date, now, for_preparation=True)
     if not (code := dated.get("failure_code")):

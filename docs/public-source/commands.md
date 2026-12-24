@@ -673,7 +673,7 @@ Shows how the lead reads a review's Analyst bundles, the person's standing answe
 Writes or continues a specialist's complete bundle in its own directory; names its answer file.
 
 - Required `--role`, `--dir`.
-- Optional `--unit`, `--receipt`, `--study`, `--handoff`, `--session`, `--basis`, `--result`, `--task`, `--update-publication`, `--update`.
+- Optional `--unit`, `--receipt`, `--study`, `--handoff`, `--session`, `--basis`, `--result`, `--task`, `--tryout-ranking`, `--update-publication`, `--update`.
 
 ### bundle submit
 
@@ -767,9 +767,9 @@ Requests an evidence refresh; the product runs no model, so use `bundle prepare`
 
 ### evidence run
 
-Prepares a book's evidence packets as a Task: acquires, reads and seals sources; no findings.
+Prepares Evidence for a book or the five-minute trial's ranked holdings as a Task: acquires, reads and seals sources; no findings.
 
-- Optional `--as-of`, `--receipt`, `--study`, `--handoff`, `--session`, `--basis`, `--preparation`, `--recovery-task-hash`, `--recovery-task-id`, `--result`, `--update-publication`, `--update`.
+- Optional `--as-of`, `--receipt`, `--study`, `--handoff`, `--session`, `--basis`, `--preparation`, `--recovery-task-hash`, `--recovery-task-id`, `--result`, `--tryout-ranking`, `--update-publication`, `--update`.
 
 ### evidence select
 
@@ -789,7 +789,7 @@ Shows a book's Evidence and CRO state, from preparation to published review.
 Submits an Analyst's answer to a prepared packet; accepted findings publish as a Task.
 
 - Required `--file`, `--context`, `--task`.
-- Optional `--unit`, `--receipt`, `--study`, `--handoff`, `--session`, `--basis`, `--result`, `--update-publication`, `--update`.
+- Optional `--unit`, `--receipt`, `--study`, `--handoff`, `--session`, `--basis`, `--result`, `--tryout-ranking`, `--update-publication`, `--update`.
 
 ### evidence-consent set
 

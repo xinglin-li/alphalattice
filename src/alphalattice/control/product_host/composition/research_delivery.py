@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from collections.abc import Callable, Mapping, Sequence, Set
+from collections.abc import Callable, Collection, Mapping, Sequence, Set
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
@@ -20,6 +20,9 @@ from alphalattice.control.product_host.research_authoring.comparison import (
 )
 from alphalattice.control.product_host.research_authoring.risk_reports import RiskReportLinks
 from alphalattice.evidence.alternative_evidence.analysis.submissions import MAXIMUM_ISSUER_FINDINGS
+from alphalattice.evidence.alternative_evidence.contracts import (
+    AlternativeEvidenceDocumentAcquisition,
+)
 from alphalattice.evidence.alternative_evidence.publication.analysis import (
     AlternativeEvidenceAnalysisPublicationView,
 )
@@ -58,6 +61,7 @@ from .strategy_activation import position_basis
 
 def export_research_delivery(
     *,
+    workspace: Path,
     request: PortfolioResearchOperationRequest,
     experiments: ResearchExperimentApplication,
     review: EvidenceReviewApplication | None,
@@ -298,7 +302,7 @@ def export_research_delivery(
             "Optional missing sections are not zero risk."
         ),
     }
-    rendered = render_research_delivery(snapshot)
+    rendered = render_research_delivery(snapshot, workspace=workspace)
     body = {**snapshot, "html": rendered}
     return {**body, "export_hash": str(canonical_hash(body))}
 
@@ -399,14 +403,22 @@ def committee_reading(floor: Floor | None) -> dict[str, Any]:
     }
 
 
+def filing_address(filing: AlternativeEvidenceDocumentAcquisition) -> str:
+    """A filing's official address, from the CIK and document its acquisition recorded."""
+    accession = filing.accession.replace("-", "")
+    return (
+        f"https://www.sec.gov/Archives/edgar/data/{int(filing.cik)}/{accession}/"
+        f"{filing.document_name}"
+    )
+
+
 def _filing_addresses(
     analyses: Sequence[AlternativeEvidenceAnalysisPublicationView],
 ) -> dict[str, str]:
     """Each filing's official address by its accession, as the review's own acquisitions record
     its CIK and document; a filing no acquisition names has none."""
     return {
-        filing.accession: f"https://www.sec.gov/Archives/edgar/data/{int(filing.cik)}/"
-        f"{filing.accession.replace('-', '')}/{filing.document_name}"
+        filing.accession: filing_address(filing)
         for analysis in analyses
         if (acquired := analysis.lineage.snapshot.acquisition) is not None
         for filing in acquired.documents
@@ -510,6 +522,7 @@ def _reading(
     floor: Floor | None,
     companies: Mapping[str, str],
     before: Mapping[str, str],
+    carried: Collection[str],
 ) -> Reading:
     """What a date's page is read with, beside its language: the recorded company names, the
     shares before, the committee's questions and rulings, each cited filing's address, and
@@ -519,6 +532,7 @@ def _reading(
     reading = Reading(
         companies=companies,
         before=before,
+        carried=carried,
         open_passed=any(row["basis"] == late for row in readback.get("position_rows") or ()),
         filings=_filing_addresses(analyses),
         **committee_reading(floor),
@@ -546,7 +560,15 @@ def _reading(
     )
 
 
-def export_update_delivery(
+def export_update_delivery(*, workspace: Path, **parts: Any) -> dict[str, object]:
+    """A date's published positions as the delivery: what `update_delivery` composes, drawn whole
+    as its page, framed by the workspace's purpose, and bound by its hash."""
+    snapshot, reading = update_delivery(**parts)
+    body = {**snapshot, "html": render_research_delivery(snapshot, reading, workspace=workspace)}
+    return {**body, "export_hash": str(canonical_hash(body))}
+
+
+def update_delivery(
     *,
     request: PortfolioResearchOperationRequest,
     readback: dict[str, Any],
@@ -558,8 +580,10 @@ def export_update_delivery(
     floor: Floor | None = None,
     companies: Mapping[str, str] | None = None,
     before: Mapping[str, str] | None = None,
-) -> dict[str, object]:
-    """A date's published positions as the delivery.
+    carried: Collection[str] = (),
+    read_update: Callable[[UUID, str], dict[str, object]] | None = None,
+) -> tuple[dict[str, object], Reading]:
+    """A date's published positions, and what its page is read with.
 
     Its publication, the exact review it names and, once the committee closed, its floor as the
     commentary, which the Host accepted; beside them, the data issues the Host's rule decided.
@@ -622,6 +646,7 @@ def export_update_delivery(
                 position_basis=request.position_basis,
             ),
             request.review_publication_hash,
+            read_update=read_update,
         )
         selection["review_publication_hash"] = request.review_publication_hash
     evidence: dict[str, Any] = {"status": "PRESENT" if review_export else "NOT_SELECTED"}
@@ -677,14 +702,11 @@ def export_update_delivery(
         said = goal_store.persons_words(None if goal_id is None else UUID(str(goal_id)))
     closed = floor if committee is not None else None  # an open floor disputes nothing yet
     reading = _reading(
-        readback, review, review_export, analyses, closed, companies or {}, before or {}
+        readback, review, review_export, analyses, closed, companies or {}, before or {}, carried
     )
     language = (
         language_of(said)
         if said
         else page_language(snapshot, reading.objections, REQUEST_LANGUAGE.get())
     )
-    reading = replace(reading, language=language)
-    rendered = render_research_delivery(snapshot, reading)
-    body = {**snapshot, "html": rendered}
-    return {**body, "export_hash": str(canonical_hash(body))}
+    return snapshot, replace(reading, language=language)

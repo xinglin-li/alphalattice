@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Hashable
+from functools import partial
 from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
@@ -13,6 +14,7 @@ from alphalattice.control.product_host.composition.task_kinds import (
 from alphalattice.control.task_control.contracts import TaskLifecycle
 
 if TYPE_CHECKING:
+    from alphalattice.control.product_host.composition.committee import Floor
     from alphalattice.control.product_host.composition.decision_advancement import (
         DecisionAdvancementApplication,
     )
@@ -57,6 +59,7 @@ def read_review_update(
     publication_hash: str,
     *,
     readback: dict[str, object] | None = None,
+    floor: Callable[[str, str], Floor | None] | None = None,
 ) -> dict[str, object]:
     """Read the exact review origin, reusing a matching result verified in this request.
 
@@ -68,6 +71,8 @@ def read_review_update(
         task_id: The update's Task.
         publication_hash: The exact publication the review reads.
         readback: A readback this request already verified, reused when it matches.
+        floor: The caller's one read of a publication's floor by its Task and name; the goals'
+            store when None.
 
     Returns:
         The update's readback with the committee context its published floor carries.
@@ -118,10 +123,12 @@ def read_review_update(
         if len(found) != 1:
             raise ValueError("product_host.evidence_review_publication_origin_unavailable")
         # A displayed parent keeps its original review identity and exact reuse.
-        return read_review_update(operations, found[0], value.review_name)
+        return read_review_update(operations, found[0], value.review_name, floor=floor)
     from alphalattice.control.product_host.composition import committee  # lazy: review reads
 
     # Bound above by either name: downstream it is the name its reviews and floor use.
-    floor = committee.published_floor(operations.goals.store, str(task_id), value.review_name)
-    committee.contextualize(body, floor, operations.dispatcher.clock())
+    read = floor or partial(committee.published_floor, operations.goals.store)
+    committee.contextualize(
+        body, read(str(task_id), value.review_name), operations.dispatcher.clock()
+    )
     return body

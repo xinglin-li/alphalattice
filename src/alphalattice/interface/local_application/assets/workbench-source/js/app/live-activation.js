@@ -36,7 +36,7 @@ const LiveActivation = (() => {
   // the existing activity cadence observes owner changes even when no Task moved.
   // Slow reads join one observation; a changed book invalidates its Standing response.
   async function observe() {
-    if (observing || S.reading || S.busy || app.page !== 'portfolio' || !Data.ready || !packageOf(Data.subject())) return;
+    if (observing || S.reading || S.busy || app.page !== 'performance' || !Data.ready || !packageOf(Data.subject())) return;
     observing = true;
     try {
       const subject = Data.subject(), ticket = await ensure(subject, true);
@@ -197,5 +197,6 @@ const LiveActivation = (() => {
     } catch(e) { openDialog(t('Portfolio controls'),t('Not read'),refusal(e.body || {detail:e.message})); }
     finally { S.busy=false; }
   }
-  return {ensure, observe, panel: panelOf, confirm, commit, controls, read: () => ensure(Data.subject(), true), forwardAbsence};
+  const runs = () => S.pkg === packageOf(Data.subject()) && S.value?.status === 'ACTIVE';
+  return {ensure, observe, runs, panel: panelOf, confirm, commit, controls, read: () => ensure(Data.subject(), true), forwardAbsence};
 })();

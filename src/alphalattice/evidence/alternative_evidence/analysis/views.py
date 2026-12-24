@@ -157,6 +157,7 @@ def render_analyst_bundle(
     instructions: Sequence[str | BundleRoute] = (),
     issuers: tuple[str, ...] | None = None,
     limits: AnalystAnswerLimits | None = None,
+    document_handles: frozenset[str] | None = None,
 ) -> AgentBundle:
     """The view: the task and its evidence in README.md, routine excerpts in `MORE_FILE`.
 
@@ -180,6 +181,11 @@ def render_analyst_bundle(
         if issuers is None
         else tuple(span for span in packet.spans if span.entity_id in issuers)
     )
+    if document_handles is not None:
+        documents = {
+            handle: value for handle, value in documents.items() if handle in document_handles
+        }
+        spans = tuple(span for span in spans if span.document_handle in document_handles)
     groups = excerpt_groups(spans, entity_ids)
     common = _common_limitations(spans)
     sections, wholes = [], []
@@ -263,6 +269,7 @@ def render_analyst_bundle(
             alias_of=alias_of,
             limits=limits,
             waiting=waits,
+            document_handles=document_handles,
         )
         return compose_bundle([*task, "", *instructions], pack_sections(chosen, stem="material"))
 
@@ -379,10 +386,13 @@ def _index(
     alias_of: Mapping[str, str],
     limits: AnalystAnswerLimits | None,
     waiting: int,
+    document_handles: frozenset[str] | None,
 ) -> list[str]:
     obligation = packet.obligation
     entity_ids = packet.request.ordered_entity_ids if issuers is None else issuers
     documents = packet.document_set.documents
+    if document_handles is not None:
+        documents = tuple(value for value in documents if value.semantic_handle in document_handles)
     if issuers is not None:
         documents = tuple(value for value in documents if value.entity_id in issuers)
         earlier = tuple(value for value in earlier if value[0] in issuers)
@@ -392,7 +402,7 @@ def _index(
     example_issuer = next(iter(sorted(with_excerpts)), entity_ids[0])
     example_cites = (
         ["S1", "S2"]
-        if issuers is None
+        if issuers is None and document_handles is None
         else [alias_of[span.span_handle] for span in spans if span.entity_id == example_issuer][:2]
     )
     findings_limit = MAXIMUM_ANSWER_FINDINGS if limits is None else limits.findings
@@ -483,12 +493,21 @@ def _index(
         lines.append(f"- No admitted filing: {', '.join(missing)}.")
     if unread:
         lines.append(f"- Filings admitted and no excerpt delivered: {', '.join(unread)}.")
+    partly = [value for value in documents if value.missing_passages]
     lines.append(
-        "- Each filing is here whole, in pieces at line breaks: nothing of it is left out."
+        "- Each filing's kept text is here whole, in pieces at line breaks"
+        + ("; the passages known to be missing from it are counted below." if partly else ".")
         if packet.receipt.whole_filings is not None
         else "- The Host selected these excerpts from the admitted filings; a filing's other "
         "passages are not here, and their absence says nothing either way."
     )
+    lines += [
+        f"- {value.entity_id} · {_filing(value, short=True)}: {value.missing_passages} passage(s) "
+        "the filing shows are missing from its text here."
+        for value in partly
+    ]
+    if uncounted := sum(value.missing_passages is None for value in documents):
+        lines.append(f"- Whether passages are missing is not recorded for {uncounted} filing(s).")
     if waiting:
         lines.append(
             f"- {waiting} excerpt(s) the Host read as routine wait in {MORE_FILE} "

@@ -43,6 +43,7 @@ from devtools.evaluation.committee import (
     report_fidelity,
     standing_messages,
 )
+from tests._support.workspace_reporting import report_workspace
 
 SAID = "H1 (F1, 3.44%) leans on one model"
 
@@ -481,7 +482,7 @@ def test_a_reply_only_replaces_the_positions_it_explicitly_states(role, point, f
     assert report_fidelity(closed, report, **evidence) == []
 
 
-def test_the_agenda_grader_refuses_a_hidden_point_or_a_changed_rule():
+def test_the_agenda_grader_refuses_a_hidden_point_or_a_changed_rule(tmp_path):
     """A bounded agenda's disclosure preserves its rule and every original point."""
     closed, report, evidence = fidelity_floor()
     closed.update(
@@ -511,7 +512,8 @@ def test_the_agenda_grader_refuses_a_hidden_point_or_a_changed_rule():
     )
     report["sections"]["positions"] = {"value": {"html": "<html><h1>Positions</h1></html>"}}
     rendered = render_research_delivery(
-        report | {"sections": report["sections"] | {"evidence_cro": {"status": "ABSENT"}}}
+        report | {"sections": report["sections"] | {"evidence_cro": {"status": "ABSENT"}}},
+        workspace=report_workspace(tmp_path),
     )
     for fragment in (
         "Agenda: 1; below: 1. weight",

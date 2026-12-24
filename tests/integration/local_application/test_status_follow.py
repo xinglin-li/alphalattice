@@ -288,6 +288,7 @@ class _Stub:
     """A client whose Host may be gone for a moment, as a restart leaves it."""
 
     workspace = Path("workspace")
+    workspace_purpose = None
     connection: SimpleNamespace | None = None
     timeout = goal = None
 
@@ -2281,7 +2282,11 @@ def _assert_review_continue_host_loss(tmp_path, monkeypatch, capsys, accepted):
             self.body = {"status": "ACCEPTED", "agent_role": "ANALYST", "task_id": task}
 
         def getresponse(self):
-            return SimpleNamespace(status=200, read=lambda: json.dumps(self.body).encode("utf-8"))
+            return SimpleNamespace(
+                status=200,
+                getheader=lambda _name: None,
+                read=lambda: json.dumps(self.body).encode("utf-8"),
+            )
 
         def close(self):
             pass
@@ -2387,6 +2392,8 @@ def test_review_continue_publishes_the_cros_review_and_reads_the_activation_offe
 class _FirstUseHost:
     """A Host answering a first use's goal, data issues and preparation as their owners do;
     ``stopped`` holds the statuses of a stopped preparation's data issues."""
+
+    workspace_purpose = "RESEARCH"
 
     def __init__(self, workspace: Path, *, stopped: tuple[str, ...] = (), prepared: bool = False):
         self.workspace, self.goal, self.prepared = workspace, None, prepared
@@ -3935,7 +3942,13 @@ def _check_road_delivery(case, tmp_path, monkeypatch, capsys):
             "observer": {"codex_queue": {"present": True}},
         }
 
-    host = SimpleNamespace(workspace=tmp_path, timeout=waits[0], goal=None, request=ask)
+    host = SimpleNamespace(
+        workspace=tmp_path,
+        timeout=waits[0],
+        goal=None,
+        request=ask,
+        workspace_purpose="RESEARCH",
+    )
     clock = SimpleNamespace(monotonic=lambda: now, perf_counter=lambda: now)
     monkeypatch.setattr(client_module, "time", clock)
     monkeypatch.setattr(client_module, "pause", pause)
@@ -4010,7 +4023,9 @@ def test_an_answer_past_the_clients_wait_names_its_way_on_while_the_host_is_up(
     def late(*_: Any, **__: Any) -> dict[str, Any]:
         raise client_module.LocalResearchClientError(cli_contract.DELIVERY_LOST) from TimeoutError()
 
-    served = SimpleNamespace(workspace=tmp_path, timeout=1.0, goal=None, request=late)
+    served = SimpleNamespace(
+        workspace=tmp_path, timeout=1.0, goal=None, request=late, workspace_purpose="RESEARCH"
+    )
     served.exchange = late
     monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
     monkeypatch.setattr(client_module, "attached", lambda *_, **__: served)

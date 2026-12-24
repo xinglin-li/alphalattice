@@ -30505,6 +30505,8 @@
         "FEATURE_TRIAL_READBACK"
       ]
     },
+    "command:tryout": {},
+    "command:tryout run": {},
     "command:upgrade": {},
     "command:upgrade acknowledge": {
       "operations": [
@@ -59094,6 +59096,128 @@
       "required": false,
       "type": null
     },
+    "option:tryout run/--data-root": {
+      "nargs": null,
+      "required": false,
+      "type": "_data_root",
+      "choices": null
+    },
+    "option:tryout run/--goal": {
+      "nargs": null,
+      "required": false,
+      "type": null,
+      "choices": null
+    },
+    "option:tryout run/--help": {
+      "nargs": 0,
+      "required": false,
+      "type": null,
+      "choices": null
+    },
+    "option:tryout run/--lang": {
+      "nargs": null,
+      "required": false,
+      "type": null,
+      "choices": [
+        "en",
+        "zh"
+      ]
+    },
+    "option:tryout run/--output": {
+      "nargs": null,
+      "required": false,
+      "type": "Path",
+      "choices": null
+    },
+    "option:tryout run/--request-timeout": {
+      "nargs": null,
+      "required": false,
+      "type": "float",
+      "choices": null
+    },
+    "option:tryout run/--sentence": {
+      "nargs": null,
+      "required": false,
+      "type": null,
+      "choices": null
+    },
+    "option:tryout run/--view": {
+      "nargs": null,
+      "required": false,
+      "type": null,
+      "choices": [
+        "compact",
+        "full",
+        "summary"
+      ]
+    },
+    "option:tryout run/--workspace": {
+      "nargs": null,
+      "required": false,
+      "type": "Path",
+      "choices": null
+    },
+    "option:tryout run/-h": {
+      "nargs": 0,
+      "required": false,
+      "type": null,
+      "choices": null
+    },
+    "option:tryout/--data-root": {
+      "nargs": null,
+      "required": false,
+      "type": "_data_root",
+      "choices": null
+    },
+    "option:tryout/--goal": {
+      "nargs": null,
+      "required": false,
+      "type": null,
+      "choices": null
+    },
+    "option:tryout/--help": {
+      "nargs": 0,
+      "required": false,
+      "type": null,
+      "choices": null
+    },
+    "option:tryout/--lang": {
+      "nargs": null,
+      "required": false,
+      "type": null,
+      "choices": [
+        "en",
+        "zh"
+      ]
+    },
+    "option:tryout/--request-timeout": {
+      "nargs": null,
+      "required": false,
+      "type": "float",
+      "choices": null
+    },
+    "option:tryout/--view": {
+      "nargs": null,
+      "required": false,
+      "type": null,
+      "choices": [
+        "compact",
+        "full",
+        "summary"
+      ]
+    },
+    "option:tryout/--workspace": {
+      "nargs": null,
+      "required": false,
+      "type": "Path",
+      "choices": null
+    },
+    "option:tryout/-h": {
+      "nargs": 0,
+      "required": false,
+      "type": null,
+      "choices": null
+    },
     "option:upgrade acknowledge/--choices": {
       "choices": null,
       "nargs": null,
@@ -64021,6 +64145,7 @@
     "refusal:research_workspace.nonempty_manifest_absent": {},
     "refusal:research_workspace.prepared_before_renames": {},
     "refusal:research_workspace.publication_readback_failed": {},
+    "refusal:research_workspace.purpose_immutable": {},
     "refusal:research_workspace.scoring_source_invalid": {},
     "refusal:research_workspace.strategy_default_required": {},
     "refusal:research_workspace.strategy_not_installed": {},
@@ -64662,6 +64787,11 @@
     "refusal:testing.layer_contract_unmeasured": {},
     "refusal:testing.worker_capture_unavailable": {},
     "refusal:testing.worker_identity_unknown": {},
+    "refusal:tryout.fetch_incomplete": {},
+    "refusal:tryout.first_use_workspace": {},
+    "refusal:tryout.insufficient_listings": {},
+    "refusal:tryout.not_first_use": {},
+    "refusal:tryout.write_refused": {},
     "refusal:universe_membership.decision_precedes_observation": {},
     "refusal:universe_membership.effective_session_precedes_knowledge": {},
     "refusal:universe_membership.effective_session_unavailable": {},

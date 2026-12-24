@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from functools import partial
 from pathlib import Path
@@ -114,6 +114,48 @@ def _bound_module(*names: str) -> None:
     note_loaded(*names)
 
 
+def _open_tryout_workspace(
+    cwd: Path, requested: Path | None, *, bind: Callable[[Path], None]
+) -> Path:
+    """Open the selected workspace with the same data-root binding as serve."""
+    from alphalattice.interface.local_application.failure_codes import (  # lazy: tryout command
+        LocalResearchClientError,
+        public_failure,
+    )
+    from alphalattice.interface.local_application.native_bridge import (  # lazy: tryout command
+        NativeBridgeError,
+        session_project,
+    )
+
+    from .research_workspace import (  # lazy: the trial command selects a sealed workspace
+        initialize_research_workspace,
+        read_research_workspace_manifest,
+        select_tryout_workspace,
+    )
+
+    cwd = cwd.resolve()
+    try:
+        project = session_project(cwd, None)
+    except NativeBridgeError:
+        project = cwd.parent.parent if cwd.parent.name == "workspaces" else cwd
+    if requested is not None:
+        requested = Path(os.path.abspath(cwd / requested))
+    try:
+        workspace = select_tryout_workspace(project, requested)
+        bind(workspace)
+        initialize_research_workspace(workspace, purpose="TRYOUT")
+        if read_research_workspace_manifest(workspace).purpose != "TRYOUT":
+            raise ValueError("tryout.first_use_workspace")
+    except WorkspaceDataRootRefusal:
+        raise
+    except (OSError, ValueError, RuntimeError) as error:
+        code = public_failure(error, "research_workspace.manifest_unreadable")
+        if code == "tryout.first_use_workspace":
+            raise LocalResearchClientError("tryout.first_use_workspace") from error
+        raise WorkspaceDataRootRefusal(code) from error
+    return workspace
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the declared command and return its exit status: one command, which makes one Host
     start attempt whichever path reaches it (`thin_cli.one_command`)."""
@@ -155,9 +197,11 @@ def _require_data_root_log_schema(root: Path) -> None:
             ) from error
 
 
-def _bind_workspace_data_root(workspace: Path, *, require_matching_override: bool) -> None:
+def _bind_workspace_data_root(
+    workspace: Path, for_first_use: bool = False, *, require_matching_override: bool
+) -> None:
     """Bind the same root for the caller, endpoint lookup and the Host it starts."""
-    recorded = recorded_data_root(workspace)
+    recorded = recorded_data_root(workspace, for_first_use=for_first_use)
     environ = process_config().public
     if recorded is None and os.name == "nt" and DATA_ROOT_ENV not in environ:
         # The normal root read stays on the thin client path.
@@ -243,6 +287,7 @@ def _run(argv: list[str] | None) -> int:
                     sandbox=sandbox,
                     plugin=plugin,
                     bind_data_root=bind_data_root,
+                    open_tryout_workspace=partial(_open_tryout_workspace, bind=bind_data_root),
                     original_line=line,
                 )
             )

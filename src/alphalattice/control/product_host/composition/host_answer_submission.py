@@ -617,6 +617,14 @@ def submit_evidence_analysis(
             answer=request.analysis_answer,
             caller=caller,
             unit_id=request.evidence_unit_id,
+            document_handles=(
+                None
+                if accepted_bundle is None or accepted_bundle.analyst_documents is None
+                else frozenset(accepted_bundle.analyst_documents)
+            ),
+            document_limit=None
+            if accepted_bundle is None
+            else accepted_bundle.analyst_document_limit,
             read_files=read_files,
             agent_run=agent_run,
             admit=admit_analysis if accepted_bundle is not None else None,

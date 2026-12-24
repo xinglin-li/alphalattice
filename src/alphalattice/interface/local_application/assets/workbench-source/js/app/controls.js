@@ -58,7 +58,7 @@ const Controls = (() => {
     }
   }
 
-  const FOLD_AT = 90, FOLD_LINES = '.caption, .table-note, .form-line, .form-note, .note-line > span, .data-readiness-line > span, .section-empty > p, .kv > dd, .term-list dd, .sub-cell, .stat-basis > span, .field > small, .panel-body > p:not([class]), .proof-intro';
+  const FOLD_AT = 90, FOLD_LINES = '.caption, .table-note, .form-line, .form-note, .note-line > span, .data-readiness-line > span, .section-empty > p, .kv > dd, .term-list dd, .sub-cell, .field > small, .panel-body > p:not([class]), .proof-intro';
   const FOLD_ROOTS = ['#main', '#inspector', '#dialog'].map((r) => `${r} :is(${FOLD_LINES})`).join(', ');
   // every repaint is folded, whichever path painted it: the observer coalesces a paint's mutations into one pass
   let foldQueued = false;
@@ -281,9 +281,9 @@ const Controls = (() => {
     {group: 'General', keys: 'Ctrl 0', words: 'Reset text size'},
     {group: 'General', keys: 'Ctrl Enter', words: 'Save the goal'}, // the composer's own (live-goals)
     {group: 'General', keys: '← / →', words: 'Resize the navigation from its focused edge'}, // the edge's own (Window.keyResize)
-    // one chord for every place the dock lists, in its order, named by the dock's word (the sheet
-    // composes `Go to <word>`); the letters kept where the place kept its meaning (2026-09-25: the
-    // map still said the Lab, Team, Portfolio and Evidence of rounds before, and five lists had none)
+    // one chord for each list a reader returns to, named by the dock's word (the sheet composes
+    // `Go to <word>`); the letters kept where the place kept its meaning. The dock's other rows are a
+    // press or Ctrl K away: thirty-six letters would be none
     {group: 'Navigation', keys: 'G then O', chord: 'g o', page: 'overview'},
     {group: 'Navigation', keys: 'G then K', chord: 'g k', page: 'tasks'},
     {group: 'Navigation', keys: 'G then D', chord: 'g d', page: 'data'},
@@ -293,7 +293,7 @@ const Controls = (() => {
     {group: 'Navigation', keys: 'G then A', chord: 'g a', page: 'alpha'},
     {group: 'Navigation', keys: 'G then R', chord: 'g r', page: 'risk'},
     {group: 'Navigation', keys: 'G then P', chord: 'g p', page: 'portfolio'},
-    {group: 'Navigation', keys: 'G then E', chord: 'g e', page: 'books'},
+    {group: 'Navigation', keys: 'G then E', chord: 'g e', page: 'evidence'},
     {group: 'Navigation', keys: 'G then T', chord: 'g t', page: 'team-sessions'},
     {group: 'Navigation', keys: 'G then H', chord: 'g h', page: 'history'},
     {group: 'Navigation', keys: 'G then ,', chord: 'g ,', page: 'settings'},
@@ -338,6 +338,7 @@ const Controls = (() => {
   let chord = '', chordTimer = 0;
   const clearChord = () => { chord = ''; clearTimeout(chordTimer); delete document.body.dataset.chord; };
   function keys(e) {
+    if (typeof LiveToday !== 'undefined' && (LiveToday.keys(e) || LiveVerdict.keys(e))) { e.preventDefault(); return; }
     if (e.altKey || e.ctrlKey || e.metaKey) return false;
     if (inField()) {
       // Esc leaves the page's search field (the walk and the chords never read inside a field)
@@ -384,6 +385,7 @@ const Geometry = (() => {
   let geometry = null;
   let quiet = false;
   /* What a Tab can land on; a landmark or heading focused for reading is not revealed by centering. */
+  const SCROLL_KEYS = new Set([' ', 'PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown']);
   const REVEALED = 'a[href],button,input,select,textarea,summary,[contenteditable="true"],[tabindex]:not([tabindex="-1"])';
   /* Focus put back by the product itself -- a repaint returning it to the same control, a
    * remembered place on return -- must not move the reader: the reveal on focus below is for
@@ -432,7 +434,7 @@ const Geometry = (() => {
     ro.observe($('#main'));
     ro.observe($('#top'));
     window.addEventListener('resize', schedule, {passive: true});
-    window.addEventListener('scroll', scheduleFit, {passive: true});
+    $('#lane').addEventListener('scroll', scheduleFit, {passive: true});
     document.addEventListener('visibilitychange', () => {
       document.body.dataset.pageHidden = String(document.hidden);
     });
@@ -441,11 +443,20 @@ const Geometry = (() => {
     // under the sticky header or the dock). A pointer focuses what it clicked, already in view;
     // a click on blank space focuses `#main` or a sectioning element with tabindex="-1", and
     // centering one of those (taller than the window) is the page jumping for no reason.
-    let pointer = false;
+    let pointer = false, leaving = 0;
     // The body says which kind of input came last: a focus the page restores after a
     // pointer interaction shows no ring; the first key press brings the rings back.
-    document.addEventListener('pointerdown', () => { pointer = true; document.body.dataset.input = 'pointer'; }, true);
-    document.addEventListener('keydown', () => { pointer = false; document.body.dataset.input = 'keyboard'; }, true);
+    document.addEventListener('pointerdown', () => {
+      pointer = true; document.body.dataset.input = 'pointer';
+      clearTimeout(leaving); // each press has its own hold: the one before it, on a busy page, may not have ended yet
+      if (document.activeElement?.closest('.today-search')) document.body.dataset.leavingSearch = ''; // an open field holds still until the press that leaves it has reached its control
+    }, true);
+    for (const over of ['pointerup', 'pointercancel']) document.addEventListener(over, () => { leaving = setTimeout(() => { delete document.body.dataset.leavingSearch; }, 0); }, true);
+    // the window does not scroll, so a scroll key pressed with nothing focused is the page's
+    document.addEventListener('keydown', (event) => {
+      pointer = false; document.body.dataset.input = 'keyboard';
+      if (document.activeElement === document.body && SCROLL_KEYS.has(event.key)) focusQuietly($('#main'));
+    }, true);
     document.addEventListener('focusin', (event) => {
       const el = event.target;
       if(quiet || pointer || !el.closest?.('#main') || !el.matches?.(REVEALED)) return;
@@ -498,7 +509,7 @@ const Places = (() => {
         focus.end = active.selectionEnd;
       }
     }
-    views.set(rendered, {y: scrollY, x: scrollX, scrolls, details, focus});
+    views.set(rendered, {...lanePlace(), scrolls, details, focus});
   }
   function restore(k, focus = false) {
     const p = views.get(k);
@@ -528,7 +539,7 @@ const Places = (() => {
         }
       }
     }
-    scrollTo({top: p.y, left: p.x, behavior: 'instant'});
+    laneTo(p);
     restoring = false;
   }
   /* Called at the end of render(): remember the new key and restore a known place. */

@@ -936,6 +936,7 @@ def _check_a_catalog_part_requires_its_exact_hold(tmp_path, monkeypatch) -> None
         open_panel_manifest_parts,
         open_panel_part,
         panel_storage_facts,
+        verify_panel_manifest_parts,
     )
     from alphalattice.kernel.identity import blake3_filename, file_facts
 
@@ -1125,10 +1126,15 @@ def _check_a_catalog_part_requires_its_exact_hold(tmp_path, monkeypatch) -> None
         hidden = path.with_suffix(".withheld")
         path.rename(hidden)
         try:
-            with pytest.raises(
-                ValueError, match=f"feature_panel.chunk_commitment_conflict: {binding.artifact_id}"
+            for read in (
+                lambda: part.rows(["listing_id"]),
+                lambda: verify_panel_manifest_parts(resolver, [chunk, chunk]),
             ):
-                part.rows(["listing_id"])
+                with pytest.raises(
+                    ValueError,
+                    match=f"feature_panel.chunk_commitment_conflict: .*{binding.artifact_id}",
+                ):
+                    read()
         finally:
             hidden.rename(path)
 

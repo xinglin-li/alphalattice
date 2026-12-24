@@ -1,32 +1,47 @@
-/* The sidebar's tree, in the groups of ROUTES. A row is a page; a group collapses by its head
- * (the state kept per viewer). A page has one word (2026-09-21, the user's reading: the rail said
- * `Factor screening`, the page's head `Factor research`, and the crumb's way up was not
- * recognised): `ROUTES[page][1]` owns it, and the rail, the crumb, the head and the title read it. */
+/* The navigation, as the approved picture draws it (2026-12-21): Today first, then every group open with
+ * every page a reader meets, a row each. A group folds by its head (the state kept per viewer); the
+ * pages of HIDDEN_ROUTES have no row and light the row they are reached from. `DOCK_WORDS` says the
+ * whole name the navigation, the path, the window's title and the page's own head share; the short word
+ * (`ROUTES[page][1]`) is a tab's, read beside its object. */
 const SIDEBAR = [
-  {page: 'overview', word: 'Home', icon: 'overview', attention: () => LiveViews.needs()}, // what needs you (Home's Needs a decision)
-  {page: 'goals', word: 'Goals', icon: 'flag'},
-  {page: 'tasks', word: 'Tasks', icon: 'task', attention: () => openTaskCount(), count: () => runningTaskCount()}, // what needs you apart from what runs (the user, 2026-09-25)
-  {page: 'data', word: 'Data', icon: 'data', attention: () => LiveViews.dataNeeds()}, // one row, its pages the place's tabs
-  {group: 'studies', word: 'Studies', icon: 'lab', pages: ['factor', 'feature-research', 'foundation', 'alpha', 'alpha-compare', 'models', 'plugins', 'risk', 'portfolio', 'compare']}, // the research chain's order -- the risk model before the portfolio it sizes (the user, 2026-09-24: risk应该在portfolio上面)
-  {group: 'evidence', word: 'Evidence', icon: 'evidence', pages: ['books', 'evidence', 'evidence-stream', 'evidence-reading', 'handoff', 'report']},
-  {group: 'team', word: 'Team', icon: 'team', pages: ['team-sessions', 'team', 'team-committee', 'team-participants', 'team-outputs', 'team-evidence']},
-  {page: 'history', word: 'History', icon: 'history'},
+  {page: 'overview', icon: 'calendar'},
+  {group: 'holdings', word: 'Holdings', icon: 'portfolio', pages: ['portfolio', 'performance', 'compare', 'portfolio-studies']},
+  {group: 'review', word: 'Review', icon: 'approve', pages: ['team-committee', 'report', 'evidence-stream', 'books', 'evidence', 'evidence-reading', 'handoff']},
+  {group: 'studies', word: 'Research', icon: 'lab', pages: ['lab', 'factor', 'models', 'foundation', 'alpha', 'risk', 'alpha-compare', 'plugins', 'feature-research', 'advanced']},
+  {group: 'history', word: 'History', icon: 'history', pages: ['goals', 'tasks', 'team-sessions', 'history', 'goal', 'goal-conversation', 'goal-results', 'team', 'team-participants', 'team-outputs', 'team-evidence']},
+  {group: 'data', word: 'Data', icon: 'data', pages: ['data', 'issues', 'inputs', 'storage']},
+  {group: 'system', word: 'workbench.group.system', icon: 'gear', pages: ['settings']},
 ];
+const DOCK_WORDS = {portfolio: 'workbench.page.holdings_holdings', performance: 'workbench.page.holdings_performance', compare: 'workbench.page.compare', 'portfolio-studies': 'workbench.page.portfolio_studies', 'team-committee': 'workbench.page.team_committee', report: 'workbench.page.report', 'evidence-stream': 'workbench.page.evidence_stream', books: 'workbench.page.books', evidence: 'workbench.page.evidence', 'evidence-reading': 'workbench.page.evidence_reading', handoff: 'workbench.page.handoff',
+  kit: 'workbench.page.kit', lab: 'workbench.page.lab', foundation: 'workbench.page.foundation', alpha: 'workbench.page.alpha', risk: 'workbench.page.risk', 'alpha-compare': 'workbench.page.alpha_compare', 'feature-research': 'workbench.page.feature_research', advanced: 'workbench.page.advanced', history: 'workbench.page.history', goal: 'workbench.page.goal', 'goal-conversation': 'workbench.page.goal_conversation', 'goal-results': 'workbench.page.goal_results', team: 'workbench.page.team', 'team-outputs': 'workbench.page.team_outputs', storage: 'workbench.page.storage'};
+const DOCK_HOME = {cases: 'goals', features: 'feature-research', upgrade: 'settings', kit: 'settings', books: 'evidence', 'evidence-reading': 'evidence', handoff: 'evidence', report: 'evidence'}; // a page without a row lights the one it is reached from
+const DOCK_PARTS = {advanced: '#governance', issues: '#dataIssues'}; // two rows whose page is a section of another: the address opens there
+/* A page's numbers: what needs you, the warning counter, and what merely runs, the neutral one. */
+const DOCK_COUNTS = {
+  overview: {attention: () => LiveViews.needs()}, // what needs you (Today's Needs a decision)
+  tasks: {attention: () => openTaskCount(), count: () => runningTaskCount()}, // what needs you apart from what runs (the user, 2026-09-25)
+  data: {attention: () => LiveViews.dataNeeds()},
+};
 const SIDEBAR_GROUPS = {};
 for (const item of SIDEBAR) if (item.group) for (const page of item.pages) SIDEBAR_GROUPS[page] = item;
+for (const [page, home] of Object.entries(DOCK_HOME)) SIDEBAR_GROUPS[page] ??= SIDEBAR_GROUPS[home];
 /* Param names the addressed object; keep retains a list view on an object, and also adds pages without their own tab.
  * remember restores the last list view; the dock stops at the list while the path names the selected tab. */
-const PAGE_TABS = {books: {tabs: ['evidence', 'evidence-stream', 'evidence-reading', 'handoff', 'report'], param: 'review_selector'},
-  'team-sessions': {tabs: ['team', 'team-committee', 'team-participants', 'team-outputs', 'team-evidence'], param: 'team'},
+const PAGE_TABS = {'team-sessions': {tabs: ['team', 'team-committee', 'team-participants', 'team-outputs', 'team-evidence'], param: 'team'},
   goals: {tabs: ['goal', 'goal-conversation', 'goal-results'], param: 'goal'},
   factor: {tabs: ['factor', 'feature-research'], words: {factor: 'Experiments'}, remember: true},
   alpha: {tabs: ['alpha', 'alpha-compare', 'models'], keep: ['alpha-compare'], words: {alpha: 'Experiments'}, remember: true},
-  portfolio: {tabs: ['portfolio', 'compare'], keep: ['compare'], words: {portfolio: 'Experiments'}, remember: true},
-  data: {tabs: ['data', 'inputs', 'storage'], also: ['issues'], keep: ['data'], remember: true}}; // Data maintenance names its update Task, still the tab
+  data: {tabs: ['data', 'inputs', 'storage'], also: ['issues'], words: {storage: 'workbench.page.storage'}, keep: ['data'], remember: true}}; // Data maintenance names its update Task, still the tab
 const FOLDER_OF = {};
 for (const [list, set] of Object.entries(PAGE_TABS)) for (const page of [...set.tabs, ...(set.also || [])]) if (page !== list) FOLDER_OF[page] = list;
 const OBJECT_FOLDERS = new Set(Object.keys(PAGE_TABS).filter((list) => PAGE_TABS[list].param)); // an object's folders, as against a list's views
 const pageWord = (page) => ROUTES[page]?.[1] || page;
+const dockWord = (page) => DOCK_WORDS[page] || pageWord(page);
+const hereWord = () => dockWord(onDesk() ? 'evidence-reading' : app.page); // the review's desk is one page, whichever of its parts is open
+// a remembered list's last view; a goal's folders keep the goal being read, every other list opens at its root
+const entryUrl = (page) => { const set = PAGE_TABS[page]; if (DATA_PAGES.has(page) && DATA_PAGES.has(app.page) && app.page !== page) return routeUrl(page); /* the book in view and its day are the group's */ if (!set?.remember) return FOLDER_OF[page] === 'goals' ? routeUrl(page) : railUrl(page); const last = readPreference('tab:' + page); return routeUrl(set.tabs.includes(last) ? last : page); };
+// a row opens its own page; a list's row, entered from outside the list, opens the view it was left on
+const rowUrl = (page) => ((FOLDER_OF[app.page] || app.page) === page ? railUrl(page) : entryUrl(page));
 const NAV_MODES = [['follow', 'Follow the width'], ['sidebar', 'Sidebar'], ['rail', 'Rail'], ['top', 'Top row only']];
 const DOCK_SIDES = [['right', 'Right'], ['left', 'Left']];
 /* Text size scales the product itself because an embedded host pane may not zoom. */
@@ -35,7 +50,7 @@ const ZOOM_STEPS = [80, 90, 100, 110, 125, 150, 175];
 /* One owner holds the dock, top row, detail layer and text scale so an embedded pane needs no host zoom.
  * Navigation chooses a side column or drawer; a detail narrows only its hosting list and otherwise floats. */
 const Window = (() => {
-  const DOCK_WIDTH = BREAKPOINTS.window.dock, PANE_WIDTH = BREAKPOINTS.window.pane;
+  const RAIL_WIDTH = BREAKPOINTS.window.rail, PANE_WIDTH = BREAKPOINTS.window.pane;
   const SIDE_WIDTH = {min: PARAMETER_VALUES['side-min'], max: PARAMETER_VALUES['side-max'], fold: PARAMETER_VALUES['side-fold'], default: PARAMETER_VALUES['side-default'], step: PARAMETER_VALUES['space-4']};
   const S = {sideOverlay: false, sidePeek: false, override: null, wide: null, inspector: null, inspectorReturn: null, groups: null, layout: '', sidePainted: ''};
   const win = () => $('#window');
@@ -46,7 +61,7 @@ const Window = (() => {
   const navMode = () => { const m = readPreference('navigation'); return NAV_MODES.some(([k]) => k === m) ? m : 'follow'; };
   const dockSide = () => (readPreference('dockSide') === 'left' ? 'left' : 'right');
   const dockRight = () => dockSide() === 'right';
-  const wide = () => viewW() >= DOCK_WIDTH;
+  const wide = () => viewW() >= RAIL_WIDTH; // the words stand beside the page down to the rail step (the approved picture, 2026-12-21)
   // docked: the dock as a column (expanded, the words; folded, the rail of glyphs) at the dock's
   // side; drawer: no column, the side is a panel over the lane behind the top row's toggle
   const layout = () => (navMode() === 'top' ? 'drawer' : 'docked');
@@ -176,22 +191,23 @@ const Window = (() => {
   function unpeekSide() {
     if (S.sidePeek && !$('#side .menu:not([hidden]):not([data-leaving])')) hideOverlay();
   }
-  function row(page, word, ic, extra = '') {
-    const via = viaPage();
-    const current = (app.page === page && !via) || via === page || FOLDER_OF[via || app.page] === page || (page === 'settings' && app.page === 'advanced'); // a place's tab keeps its list's row current (N4-N6)
-    // no tip: the word is the row; its chord shows at its end under the pointer or the focus, as a
-    // property chip's key does, and the word gives way (the user, 2026-09-25: a tip under the row covered
-    // the next; a tip beside the dock repeated a word the chord had cut)
+  // the page whose row is current: the list an object was opened from, a page without a row by its home's
+  const part = () => { const asked = hashParams().get('page') || ''; return DOCK_PARTS[asked] && asked !== app.page ? asked : ''; };
+  const here = () => viaPage() || part() || (app.page === 'kit' ? 'kit' : onDesk() ? 'evidence' : DOCK_HOME[app.page]) || app.page;
+  /* The workshop page is reached from Settings; while it is open its own row stands under System. */
+  const pagesOf = (item, at) => at === 'kit' && item.group === 'system' ? [...item.pages, 'kit'] : item.pages;
+  function row(page, at, ic = '') {
+    // its chord shows at its end under the pointer or the focus, as a property chip's key does, and the
+    // word gives way (the user, 2026-09-25: a tip under the row covered the next); a word the column cuts is whole on hover
     const chord = Controls.chordFor(page);
-    return html`<a class="side-row" href="${entryUrl(page)}" data-page="${page}"${current ? ' aria-current="page"' : ''}>${ic ? icon(ic) : ''}<span>${t(word)}</span>${chord ? html`<small class="side-key" aria-hidden="true">${keycap(chord.replace(' then ', ' '))}</small>` : ''}${extra}</a>`;
+    return html`<a class="side-row" href="#page=${page}" data-page="${page}"${at === page ? ' aria-current="page"' : ''}>${ic ? icon(ic) : ''}<span data-tip="@overflow">${t(dockWord(page))}</span>${chord ? html`<small class="side-key" aria-hidden="true">${keycap(chord.replace(' then ', ' '))}</small>` : ''}${badges(DOCK_COUNTS[page])}</a>`;
   }
   function productMenu(cls = 'side-anchor') {
     const zoom = zoomLevel();
     const language = html`<div class="menu-row menu-static" role="presentation">${icon('globe')}<span class="menu-word">${t('Language')}</span><span class="ui-segments menu-segments" role="group" aria-label="${t('Language')}">${segBtn('EN', 'locale-set', 'en', I18N.locale !== 'zh-CN', html``)}${segBtn('中文', 'locale-set', 'zh-CN', I18N.locale === 'zh-CN', html``)}</span></div>`;
     const rows = html`${menuRow({ic: 'fork', action: 'research-map', word: t('Map'), title: t('Open research map')})}${menuRow({ic: 'keyboard', action: 'shortcuts', word: t('Keyboard shortcuts'), note: '?'})}${language}<div class="menu-row menu-static" role="presentation">${icon('edit')}<span class="menu-word">${t('Text size')}</span><span class="menu-note zoom-note">${zoom} %</span>${btnAttrs('−', 'zoom-step', '-1', 'icon-btn zoom-step', html`data-stay aria-label="${t('Smaller text')}" data-tip="${t('Smaller text')}" data-tip-key="Ctrl −"`)}${btnAttrs('+', 'zoom-step', '1', 'icon-btn zoom-step', html`data-stay aria-label="${t('Larger text')}" data-tip="${t('Larger text')}" data-tip-key="Ctrl ="`)}</div>${menuRow({ic: 'info', action: 'about', word: t('About')})}`;
-    return html`<span class="side-anchor-wrap" data-anchor="product">${btnAttrs(html`<span class="side-mark">${mark()}</span><span class="side-anchor-name">AlphaLattice</span>${icon('chevron')}`, 'product-menu', '', cls, html`aria-haspopup="menu" aria-expanded="false" aria-label="AlphaLattice" `)}<div class="menu menu-align-start" role="menu" aria-label="AlphaLattice" hidden>${rows}</div></span>`;
+    return html`<span class="side-anchor-wrap" data-anchor="product">${btnAttrs(html`<span class="side-mark">${mark()}</span><span class="side-anchor-name">AlphaLattice</span>${icon('more')}`, 'product-menu', '', cls, html`aria-haspopup="menu" aria-expanded="false" aria-label="AlphaLattice" `)}<div class="menu menu-align-start" role="menu" aria-label="AlphaLattice" hidden>${rows}</div></span>`;
   }
-  const gear = (cls) => btnAttrs(icon('gear'), 'go', 'settings', cls, html`aria-label="${t('Settings')}" data-tip="${t('Settings')}" data-tip-key="g ,"${app.page === 'settings' || app.page === 'advanced' ? html` aria-current="page"` : ''}`);
   function workspaceRow(name, shown, cls = 'side-anchor') {
     const tip = name && (cls.includes('rail-item') || shown !== name); // the rail's glyph, or a name the row shortens
     return html`<span class="side-anchor-wrap" data-anchor="workspace">${btnAttrs(html`${icon('cube')}<span class="side-anchor-name">${app.empty ? t('No workspace') : shown}</span>${icon('chevron')}`, 'workspace', '', cls, html`aria-haspopup="menu" aria-expanded="false"${tip ? html` data-tip="${name}"` : ''} aria-label="${t('Workspace: {name}', {name})}"`)}<div class="menu menu-popover" role="menu" aria-label="${t('Workspace')}" hidden></div></span>`;
@@ -224,18 +240,23 @@ const Window = (() => {
   }
   // An open side menu keeps its anchor; counts update in place until the menu closes.
   function syncCounts() {
-    for (const item of SIDEBAR) if (item.count || item.attention) {
-      const a = $(`#side [data-page="${item.page}"]`);
-      if (!a) continue;
-      for (const b of a.querySelectorAll(':scope > .num')) b.remove();
-      a.insertAdjacentHTML('beforeend', badges(item, railed()));
-    }
+    const put = (host, markup) => {
+      if (!host) return;
+      for (const b of host.querySelectorAll(':scope > .num')) b.remove();
+      const end = host.matches('.side-group-head') ? host.querySelector(':scope > .icon:last-of-type') : null;
+      if (end) end.insertAdjacentHTML('beforebegin', markupOf(markup)); else host.insertAdjacentHTML('beforeend', markupOf(markup));
+    };
+    for (const [page, item] of Object.entries(DOCK_COUNTS)) put($(`#side .side-row[data-page="${page}"], #side .rail-item[data-page="${page}"]`), badges(item, railed()));
+    for (const item of SIDEBAR) if (item.group) put($(`#side [data-group="${item.group}"] > :is(.side-group-head, .rail-item)`), badges(groupCount(item), railed()));
   }
+  // a folded group's head and the rail's glyph say what waits inside
+  const groupCount = (item) => ({attention: () => item.pages.reduce((n, page) => n + (DOCK_COUNTS[page]?.attention?.() || 0), 0)});
   /* A row's numbers: what needs you, the warning counter, before what merely runs (neutral); the rail
    * counts only what needs you (the user, 2026-09-25: 侧栏数字分开; the rail's restraint). */
-  function badges(item, rail = false) {
+  function badges(item = {}, rail = false) {
     const a = item.attention ? item.attention() : 0, n = item.count ? item.count() : 0, cls = rail ? 'rail-badge' : 'side-badge';
-    const tip = countText(a, '{n} needs a decision', '{n} need a decision');
+    if (!a && (rail || !n)) return ''; // most rows count nothing, and a number's words are dear to make
+    const tip = a ? countText(a, '{n} needs a decision', '{n} need a decision') : '';
     const need = a ? html`<b class="${cls} num is-attention" data-tip="${tip}" aria-label="${tip}">${a}</b>` : '';
     return rail ? need : html`${need}${n ? html`<b class="${cls} num">${n}</b>` : ''}`;
   }
@@ -255,34 +276,36 @@ const Window = (() => {
     side.innerHTML = markup;
     const tree = side.querySelector('.side-tree, .rail-tree');
     if (tree && kept) tree.scrollTop = kept;
+    // a page reached from elsewhere may have its row past the tree's edge: the tree moves by what hides it, no more
+    // (once the page has its content: measured here it would lay the page out before it)
+    syncRoutes();
+    later(() => {
+      if (S.sideAt !== here()) { S.sideAt = here(); side.querySelector('.side-tree [aria-current="page"]')?.scrollIntoView({block: 'nearest', behavior: 'instant'}); }
+      markTreeEdges();
+    });
   }
   /* New-work menu rows carry no data-page attribute so opening a composer does not re-address the page. */
   const NEW_KINDS = [['factor.screening-development', 'factor'], ['alpha.model-development', 'alpha'], ['risk.covariance-development', 'risk'], ['portfolio.policy-development', 'portfolio']];
   const newRows = () => html`<p class="menu-section">${t('New')}</p>${NEW_KINDS.map(([kind, page]) => menuRow({ic: KIND_MARKS[kind]?.[0] || 'lab', word: t(pageWord(page)), href: routeUrl('lab', {experiment_kind: kind})}))}`;
   const newMenu = () => html`<span class="side-group-new">${btnAttrs(icon('plus'), 'side-new', '', 'icon-btn side-new-btn', html`aria-haspopup="menu" aria-expanded="false" aria-label="${t('New in Studies')}" data-tip="${t('New in Studies')}"`)}<div class="menu" role="menu" aria-label="${t('New in Studies')}" hidden>${newRows()}</div></span>`;
+  /* A row's markup names its page; `syncRoutes` gives it the reader's address once it is drawn, so the rows are
+   * neither rebuilt nor re-addressed twice when only the address moved. */
   function sideMarkup() {
+    const at = here();
     const name = Data.workspaceName();
     const shown = name.length <= 24 ? name : name.slice(0, 13) + '…' + name.slice(-7);
+    const find = (cls) => btnAttrs(html`${icon('search')}<span class="side-find-word">${t('Search')}</span><kbd>${cmdK()}</kbd>`, 'quick-open', '', cls, html`aria-label="${t('Quick Open, Control or Command K')}"${railed() ? html` data-tip="${t('Search')}" data-tip-key="${cmdK()}"` : ''}`);
     if (railed()) {
+      const link = (page, ic) => { const chord = Controls.chordFor(page); return html`<a class="rail-item" href="#page=${page}" data-page="${page}"${at === page ? ' aria-current="page"' : ''} data-tip="${t(dockWord(page))}"${chord ? html` data-tip-key="${chord}"` : ''} aria-label="${t(dockWord(page))}">${icon(ic)}${badges(DOCK_COUNTS[page], true)}</a>`; };
       const items = SIDEBAR.map((item) => {
-        if (item.page) {
-          const chord = Controls.chordFor(item.page);
-          return html`<a class="rail-item" href="${entryUrl(item.page)}" data-page="${item.page}"${app.page === item.page || FOLDER_OF[app.page] === item.page ? ' aria-current="page"' : ''} data-tip="${t(item.word)}"${chord ? html` data-tip-key="${chord}"` : ''} aria-label="${t(item.word)}">${icon(item.icon)}${badges(item, true)}</a>`;
-        }
-        const current = SIDEBAR_GROUPS[app.page] === item;
-        return html`<span class="rail-group" data-group="${item.group}">${btnAttrs(icon(item.icon), 'rail-group', item.group, 'rail-item', html`aria-haspopup="menu" aria-expanded="false" data-tip="${t(item.word)}" aria-label="${t(item.word)}"${current ? html` aria-current="page"` : ''}`)}<div class="menu" role="menu" aria-label="${t(item.word)}" hidden>${item.group === 'studies' ? newRows() : ''}<p class="menu-section">${t(item.word)}</p>${item.pages.filter((page) => !FOLDER_OF[page]).map((page) => menuRow({word: t(pageWord(page)), href: railUrl(page), page, checked: app.page === page || FOLDER_OF[app.page] === page}))}</div></span>`;
+        const pages = item.pages ? pagesOf(item, at) : [item.page];
+        if (pages.length === 1) return link(pages[0], item.icon);
+        return html`<span class="rail-group" data-group="${item.group}">${btnAttrs(html`${icon(item.icon)}${badges(groupCount(item), true)}`, 'rail-group', item.group, 'rail-item', html`aria-haspopup="menu" aria-expanded="false" data-tip="${t(item.word)}" aria-label="${t(item.word)}"${pages.includes(at) ? html` aria-current="page"` : ''}`)}<div class="menu" role="menu" aria-label="${t(item.word)}" hidden>${item.group === 'studies' ? newRows() : ''}<p class="menu-section">${t(item.word)}</p>${pages.map((page) => menuRow({word: t(dockWord(page)), href: '#page=' + page, page, checked: at === page}))}</div></span>`;
       });
-      return html`<div class="rail-head">${productMenu('rail-item side-anchor')}</div><nav class="rail-tree" aria-label="${t('Pages')}">${items}</nav><div class="rail-foot">${gear('rail-item side-gear')}${workspaceRow(name, shown, 'rail-item side-anchor')}</div>`;
+      return html`<div class="rail-head">${productMenu('rail-item side-anchor')}${find('rail-item side-find')}</div><nav class="rail-tree" aria-label="${t('Pages')}">${items}</nav><div class="rail-foot">${workspaceRow(name, shown, 'rail-item side-anchor')}</div>`;
     }
-    const pageRow = (item) => row(item.page, item.word, item.icon, badges(item));
-    const firstGroup = SIDEBAR.findIndex((item) => item.group);
-    const fixed = SIDEBAR.slice(0, firstGroup).map(pageRow);
-    const tree = SIDEBAR.slice(firstGroup).map((item) => {
-      if (item.page) return pageRow(item);
-      const open = groupOpen(item.group);
-      return html`<section class="side-group" data-group="${item.group}"><button type="button" class="side-group-head" data-action="side-group" data-value="${item.group}" aria-expanded="${open}"><span>${t(item.word)}</span>${icon('chevron')}</button><div class="side-group-fold"><div class="side-rows">${item.pages.filter((page) => !FOLDER_OF[page]).map((page) => row(page, pageWord(page), ''))}</div></div>${item.group === 'studies' ? newMenu() : ''}</section>`; // the dock stops at the lists (N4)
-    });
-    return html`${docked() ? resizeHandle() : ''}<div class="side-head">${productMenu()}${btnAttrs(icon('search'), 'quick-open', '', 'icon-btn side-find', html`aria-label="${t('Quick Open, Control or Command K')}" data-tip="${t('Search')}" data-tip-key="${cmdK()}"`)}</div><nav class="side-fixed" aria-label="${t('Pages')}">${fixed}</nav><nav class="side-tree" aria-label="${t('Sections')}">${tree}</nav><div class="side-foot">${row('settings', 'Settings', 'gear')}${workspaceRow(name, shown)}</div>`;
+    const tree = SIDEBAR.map((item) => item.page ? row(item.page, at, item.icon) : html`<section class="side-group" data-group="${item.group}"><button type="button" class="side-group-head" data-action="side-group" data-value="${item.group}" aria-expanded="${groupOpen(item.group)}">${icon(item.icon)}<span>${t(item.word)}</span>${badges(groupCount(item))}${icon('chevron')}</button><div class="side-group-fold"><div class="side-rows">${pagesOf(item, at).map((page) => row(page, at))}</div></div>${item.group === 'studies' ? newMenu() : ''}</section>`);
+    return html`${docked() ? resizeHandle() : ''}<div class="side-head">${productMenu()}</div>${find('side-find')}<nav class="side-tree" aria-label="${t('Pages')}">${tree}</nav><div class="side-foot">${workspaceRow(name, shown)}</div>`;
   }
 
   /* ---- the top row: back, where you are, the session's objects, the search, the panels ---- */
@@ -290,29 +313,32 @@ const Window = (() => {
    * List and object scopes provide the way up, the object name is whole on hover, and an open pane layer is last. */
   // the list an object was opened from, where it is not its home's (a version opened from Storage & retention)
   const viaPage = () => { const v = routeObjectId() ? hashParams().get('via') || '' : ''; return v && v !== app.page && (SIDEBAR_GROUPS[v] || FOLDER_OF[v]) ? v : ''; };
-  const entryUrl = (page) => { const set = PAGE_TABS[page]; if (!set?.remember) return railUrl(page); const last = readPreference('tab:' + page); return routeUrl(set.tabs.includes(last) ? last : page); };
   // a data issue is read on Data maintenance: that is its list in the path
   const LIST_HOME = {issues: 'data'};
   function pathSegments() {
+    const asked = part(); // a section opened by its own row is named by that row
+    if (asked) return [{kind: 'dir', word: t(SIDEBAR_GROUPS[asked].word)}, {kind: 'page', word: t(dockWord(asked))}];
     const page = app.page, group = SIDEBAR_GROUPS[page], via = viaPage(), tabOf = FOLDER_OF[page];
     // a tab of a place: an object's folder always, a list's view or Data's page while no object is addressed
     const parent = tabOf && (OBJECT_FOLDERS.has(tabOf) || !routeObjectId() || PAGE_TABS[tabOf].keep?.includes(page)) ? tabOf : '';
     // a place that is a row of its own (Data) opens the path as a group does
-    const place = !group && tabOf && !OBJECT_FOLDERS.has(tabOf) ? SIDEBAR.find((x) => x.page === tabOf) : null;
-    const segs = group ? [{kind: 'dir', word: t(group.word)}] : place ? [{kind: 'list', word: t(place.word), href: entryUrl(place.page)}] : [];
+    const place = group && group.group === tabOf;
+    const segs = place ? [{kind: 'list', word: t(group.word), href: entryUrl(tabOf)}] : group ? [{kind: 'dir', word: t(group.word)}] : [];
     if (parent) {
       const scope = OBJECT_FOLDERS.has(parent) ? $('#main template.page-scope') : null;
-      if (!place) segs.push({kind: 'list', word: t(pageWord(parent)), href: listUrl(parent)});
+      if (!place) segs.push({kind: 'list', word: t(dockWord(parent)), href: listUrl(parent)});
       if (scope) segs.push({kind: 'object', word: scope.content.textContent.trim(), href: scope.dataset.self === 'true' ? '' : scope.dataset.href || ''});
-      segs.push({kind: 'page', word: t(pageWord(page))});
+      segs.push({kind: 'page', word: t(dockWord(page))});
     } else {
-      const word = group ? pageWord(page) : (SIDEBAR.find((x) => x.page === page)?.word || pageWord(page));
+      const word = hereWord();
+      const reached = onDesk() ? 'evidence' : DOCK_HOME[page]; // a page without a row stands under the row it is reached from
+      if (reached) segs.push({kind: 'list', word: t(dockWord(reached)), href: reached === 'evidence' ? routeUrl(reached, {desk: ''}) : listUrl(reached)}); // from the desk, back to the same review
       // an object the address names (a study, a case, an issue, a version) is named by its page's head, the one owner of its name
       const head = routeObjectId() ? $('#main .object-header h1')?.textContent?.trim() || '' : '';
       if (head && head !== t(word)) {
         const home = LIST_HOME[page];
-        if (tabOf && !place && !via && !home) segs.push({kind: 'list', word: t(pageWord(tabOf)), href: listUrl(tabOf)});
-        segs.push(via ? {kind: 'list', word: t(pageWord(via)), href: listUrl(via)} : home ? {kind: 'list', word: t(pageWord(home)), href: listUrl(home)} : {kind: 'list', word: t(word), href: listUrl(page)});
+        if (tabOf && !place && !via && !home) segs.push({kind: 'list', word: t(dockWord(tabOf)), href: listUrl(tabOf)});
+        segs.push(via ? {kind: 'list', word: t(dockWord(via)), href: listUrl(via)} : home ? {kind: 'list', word: t(dockWord(home)), href: listUrl(home)} : {kind: 'list', word: t(word), href: listUrl(page)});
         const family = via ? '' : $('#main template.page-directory')?.content.textContent.trim(); // a version's family: the directory between its list and it
         if (family) segs.push({kind: 'dir', word: family});
         segs.push({kind: 'object', word: head});
@@ -358,7 +384,7 @@ const Window = (() => {
     const dark = effectiveTheme() === 'dark';
     const rail = dockRight();
     const toggle = btnAttrs(icon(rail ? 'panel-right' : 'panel'), 'side-toggle', '', 'icon-btn top-side-toggle', html`aria-label="${t(sideOpen() ? 'Hide navigation' : 'Show navigation')}" aria-expanded="${sideOpen()}" aria-controls="side" data-tip="${t('Navigation')}" data-tip-key="Ctrl \\"`);
-    const find = docked() && sideOpen() ? '' : btnAttrs(icon('search'), 'quick-open', '', 'icon-btn top-find', html`aria-label="${t('Quick Open, Control or Command K')}" data-tip="${t('Search')}" data-tip-key="${cmdK()}"`);
+    const find = docked() ? '' : btnAttrs(icon('search'), 'quick-open', '', 'icon-btn top-find', html`aria-label="${t('Quick Open, Control or Command K')}" data-tip="${t('Search')}" data-tip-key="${cmdK()}"`);
     const appearance = btnAttrs(icon(dark ? 'sun' : 'moon'), 'appearance', '', 'icon-btn top-appearance', html`aria-label="${t(dark ? 'Switch to Light' : 'Switch to Dark')}" data-tip="${t(dark ? 'Switch to Light' : 'Switch to Dark')}"`);
     const follow = typeof LiveActivity !== 'undefined' && LiveActivity.followPaused?.() ? btn(html`${icon('play')}${t('Follow again')}`, 'activity-follow-again', '', 'text-btn') : '';
     top.innerHTML = html`${rail ? '' : toggle}<nav class="top-where" aria-label="${t('Where you are')}">${whereMarkup()}</nav><span class="top-actions"></span>${recentMenu()}${follow}${find}${appearance}${rail ? toggle : ''}`;
@@ -373,7 +399,7 @@ const Window = (() => {
     const tabRow = x.tabs && x.tabs.length ? tabStrip(t('Panel'), x.tabs.map((y) => ({word: y.word, action: 'inspector-tab', value: y.key, on: y.on, cls: 'inspector-tab'})), 'inspector-tabs') : '';
     // the body between two marks: a repaint of the list beside it that changes nothing but the body
     // (painted in place, `setInspectorBody`) replaces nothing (the router compares without it)
-    return html`<header class="reading-pane-head detail-head"><div class="detail-head-row"><div>${x.kind ? html`<p class="caption detail-kind">${x.kind}</p>` : ''}<h2 id="inspectorTitle">${x.title}</h2></div>${btnAttrs(icon('close'), 'inspector-close', '', 'icon-btn', html`aria-label="${t('Close')}" data-tip="${t('Close')}"`)}</div>${tabRow}</header>`;
+    return html`<header class="reading-pane-head detail-head"><div class="detail-head-row"><div>${x.kind ? html`<p class="caption detail-kind">${x.kind}</p>` : ''}<h2 id="inspectorTitle">${x.title}</h2></div>${x.tools || ''}${btnAttrs(icon('close'), 'inspector-close', '', 'icon-btn', html`aria-label="${t('Close')}" data-tip="${t('Close')}"`)}</div>${tabRow}</header>`;
   }
   function detailMarkup(x = S.inspector) {
     return x ? html`${backMarkup()}${detailHeadMarkup(x)}<div class="reading-pane-body"><!--detail-body-->${x.body}<!--/detail-body--></div>` : '';
@@ -401,12 +427,12 @@ const Window = (() => {
     shell.dataset.open = 'true';
     return shell;
   }
-  function openInspector({mode, title, kind = '', body, onClose = null, tabs = null, by = null, readHeader = null}) {
+  function openInspector({mode, title, kind = '', body, onClose = null, tabs = null, tools = '', by = null, readHeader = null}) {
     if (!$('#inspector')) return false;
     const from = document.activeElement, shown = detailEl();
     if (!S.inspector || (from && from !== document.body && !shown?.contains(from))) S.inspectorReturn = from; // the latest opener, not the first
     if (S.inspector?.onClose && S.inspector.mode !== mode) S.inspector.onClose({nextMode: mode});
-    S.inspector = {mode, title, kind, body, tabs, onClose, readHeader, locale: I18N.locale, by: by ? [String(by[0]), String(by[1] ?? '')] : S.inspector?.by || null};
+    S.inspector = {mode, title, kind, body, tabs, tools, onClose, readHeader, locale: I18N.locale, by: by ? [String(by[0]), String(by[1] ?? '')] : S.inspector?.by || null};
     const el = paintDetail();
     syncFrame();
     renderTop(); // the toggle's pressed state; in the pane the layer is the crumb's last segment
@@ -557,15 +583,21 @@ const Window = (() => {
     const main = $('#main'), slot = $('#top .top-actions'), where = $('#top .top-where');
     if (!main || !slot || !where) return;
     const actions = main.querySelector('template.page-actions')?.innerHTML.trim() || '';
-    if (slot.pageMarkup !== actions) { slot.innerHTML = actions; slot.pageMarkup = actions; where.pageMarks = null; }
+    if (slot.pageMarkup !== actions) { slot.innerHTML = actions; slot.pageMarkup = actions; where.pageMarks = where.fitIn = null; }
     // the verbs annotate themselves (a disabled one writes its reason beside it) before the row is
     // measured: fitted first, a reason written later crushed the path (W, 900 px in Chinese)
     if (typeof Controls !== 'undefined') Controls.sync(slot);
     const state = main.querySelector('template.page-state')?.innerHTML.trim() || '';
     const info = main.querySelector('template.page-info')?.content.textContent.replace(/\s+/g, ' ').trim() || '';
     const menu = main.querySelector('template.page-menu')?.innerHTML.trim() || '';
+    const head = main.querySelector('.object-header h1')?.textContent.trim();
+    where.repeated = Boolean(head) && head === String(pathSegments().at(-1)?.word ?? '').trim();
     const path = markupOf(whereMarkup()); // the page's scope and object are known after its paint
     const marks = path + '|' + state + '|' + info + '|' + menu;
+    // the same words in the same width fit as they did: a render asks twice, and each measure lays the page out
+    const width = [innerWidth, zoomLevel(), layout(), sideOpen(), sideWidth(), document.fonts?.status].join(' ');
+    if (where.pageMarks === marks && where.fitIn === width) return main.toggleAttribute('data-titled', where.repeated && !where.cut);
+    where.fitIn = width;
     if (where.pageMarks === marks) return fitTop();
     where.pageMarks = marks;
     where.innerHTML = path;
@@ -595,21 +627,32 @@ const Window = (() => {
     // a level above is whole or folded: cut to an ellipsis it names nothing (N6, 375)
     const segs = [...top.querySelectorAll('.top-where > .top-seg')], above = segs.slice(0, -1);
     const upCut = () => above.some((s) => !s.hasAttribute('data-folded') && crushed(s));
-    if (top.querySelector('.top-actions')?.children.length && (over() || cut())) fold('verbs');
-    if (tight() || upCut()) fold('tools'); // a crushed level folds the tools first, then itself
+    // the page's name is the row's title: what is above it gives way first, then the verbs and the tools
+    const crowded = () => over() || cut() || upCut();
+    const level = (s, away) => { for (const el of [s, s.nextElementSibling]) if (el === s || el?.classList.contains('top-sep')) el.toggleAttribute('data-folded', away); };
     for (const s of above) {
-      if (!(tight() || upCut())) break;
-      s.setAttribute('data-folded', ''); const sep = s.nextElementSibling; if (sep?.classList.contains('top-sep')) sep.setAttribute('data-folded', '');
+      if (!crowded()) break;
+      level(s, true);
       fold('path');
     }
+    if (top.querySelector('.top-actions')?.children.length && (over() || cut())) {
+      fold('verbs');
+      for (const s of [...above].reverse()) { level(s, false); if (crowded()) { level(s, true); break; } } // the verbs' room is the path's again
+      if (!above.some((s) => s.hasAttribute('data-folded'))) { folds.splice(folds.indexOf('path'), 1); top.dataset.fold = folds.join(' '); }
+    }
+    if (tight()) fold('tools');
     if (tight()) fold('state');
+    // a head that repeats the row's title is left to a reader's software, unless the row cuts the name short
+    const where = top.querySelector('.top-where');
+    where.cut = Boolean(current) && current.scrollWidth > current.clientWidth + 1;
+    $('#main').toggleAttribute('data-titled', where.repeated && !where.cut);
   }
   function syncFrame() {
     syncPageTop();
     const w = win(), r = rest(), l = layout();
     document.documentElement.dataset.nav = l;
     document.documentElement.dataset.dock = dockSide();
-    if (w) { w.dataset.side = sideOpen() ? 'open' : 'closed'; w.style.setProperty('--side-width', sideWidth() + 'px'); }
+    if (w) { w.dataset.side = sideOpen() ? 'open' : 'closed'; if (sideWidth() === SIDE_WIDTH.default) w.style.removeProperty('--side-width'); else w.style.setProperty('--side-width', sideWidth() + 'px'); }
     const edge = $('#side .side-resize'); if (edge) edge.setAttribute('aria-valuenow', String(sideWidth()));
     if (r) r.dataset.inspector = S.inspector ? 'open' : 'closed';
     const main = $('#main'); if (main) main.inert = Boolean(S.inspector) && pane() && !S.inspector.hosted; // the lane waits under the layer (a detail its list hosts is the layer inside it)
@@ -629,7 +672,7 @@ const Window = (() => {
    * reader's current session, participant and exchange. Attributes only: nothing is redrawn. */
   function syncRoutes() {
     for (const a of document.querySelectorAll('#side a[data-page]')) {
-      const href = entryUrl(a.dataset.page); // a chooser page's row is its list; another page's row keeps its subject; Data opens on its last tab
+      const href = rowUrl(a.dataset.page); // a chooser page's row is its list; another page's row keeps its subject;
       if (a.getAttribute('href') !== href) a.setAttribute('href', href);
     }
   }
@@ -648,6 +691,33 @@ const Window = (() => {
     syncFrame();
     syncRoutes(); // the page has rendered and recorded what it shows; the side was built before it
     markScrollEdges();
+    openPart();
+    drawn();
+  }
+  // the section such a row names comes to the top, and stays there while what stands above it is still
+  // being drawn, until the reader moves; two frames, since a render puts the reader's place back in the first
+  /* What waits for the page's first content: the washes of light over the plain grounds and the tree's place.
+   * Both cost a frame a reader would otherwise wait for (13 to 31 ms on the first content, 2026-12-22). */
+  const waiting = [];
+  const later = (run) => { if (S.drawn) requestAnimationFrame(run); else waiting.push(run); };
+  function drawn() {
+    if (S.drawn || $('#main .skeleton')) return;
+    S.drawn = true;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      document.documentElement.dataset.drawn = 'true';
+      for (const run of waiting.splice(0)) run();
+    }));
+  }
+  function openPart() {
+    const asked = part();
+    if (S.part?.asked !== asked) S.part = asked ? {asked, y: 0} : null;
+    if (!S.part) return;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const at = S.part && $(DOCK_PARTS[S.part.asked]);
+      if (!at || Math.abs(lanePlace().y - S.part.y) > 1) return;
+      at.scrollIntoView({block: 'start', behavior: 'instant'});
+      S.part.y = lanePlace().y;
+    }));
   }
   /* A navigation closes the side's overlay and, when the page changed, the inspector (a body
    * belongs to the page it was opened on). */
@@ -705,16 +775,15 @@ const Window = (() => {
   }
   /* Tabs share one row under the head for an object's folders or the list's views; addressed objects keep allowed views.
    * Each count comes from its own owner, and remembered places restore their last selected tab. */
-  const TAB_COUNT = {team: () => LiveTeam.counts?.().exchanges, 'team-participants': () => LiveTeam.counts?.().participants, 'team-evidence': () => LiveTeam.counts?.().observations, inputs: () => (Data.inputs() || []).length, alpha: () => (Data.experiments() || []).filter((v) => v.kind === 'alpha.model-development').length, portfolio: () => Data.portfolioEntries().length,
-    'evidence-stream': () => LiveReview.counts?.().documents, 'evidence-reading': () => LiveReview.counts?.().citations, handoff: () => LiveReview.counts?.().findings}; // a book's tabs count their objects where the owner records them
+  const TAB_COUNT = {team: () => LiveTeam.counts?.().exchanges, 'team-participants': () => LiveTeam.counts?.().participants, 'team-evidence': () => LiveTeam.counts?.().observations, inputs: () => (Data.inputs() || []).length, alpha: () => (Data.experiments() || []).filter((v) => v.kind === 'alpha.model-development').length}; // a tab counts its objects where the owner records them
   function pageTabs() {
     const list = FOLDER_OF[app.page] || (PAGE_TABS[app.page] ? app.page : ''), set = PAGE_TABS[list];
     if (!set || !set.tabs.includes(app.page)) return '';
     if (set.param ? !hashParams().get(set.param) : routeObjectId() && !set.keep?.includes(app.page)) return '';
     if (set.remember && readPreference('tab:' + list) !== app.page) savePreference('tab:' + list, app.page);
-    const place = SIDEBAR.find((x) => x.page === list)?.word || pageWord(list);
+    const place = dockWord(list);
     const counted = (page) => { const n = TAB_COUNT[page]?.(); return typeof n === 'number' ? count(n) : ''; }; // a tab with nothing says 0 (a review, 2026-09-24)
-    return tabStrip(t(place), set.tabs.filter(page => page !== 'team-committee' || LiveTeam.hasCommittee?.()).map((page) => ({word: t(set.words?.[page] || pageWord(page)), on: page === app.page, action: 'go', value: page, count: counted(page)})), 'page-tabs');
+    return tabStrip(t(place), set.tabs.filter(page => page !== 'team-committee' || page === app.page || LiveTeam.hasCommittee?.()).map((page) => ({word: t(set.words?.[page] || pageWord(page)), on: page === app.page, action: 'go', value: page, count: counted(page)})), 'page-tabs');
   }
   return {render, afterRender, renderSide, renderTop, syncFrame, syncRoutes, pageTabs, toggleSide, toggleGroup, sideOpen, closeSideOverlay, openInspector, detailPane, inspectorTitle, setInspectorBody, refreshInspectorHeader, closeInspector, toggleInspector, inspectorOpen, inspectorMode, detailOpen, openedBy, closeDetail, clearDetailTrail, markDetail, notePress, trailMark, trailAfter, backTo, back, backMarkup, returnFocus, focusAfterPaint, onNavigate, bind, docked, railed, pane, layout, navMode, setNavigation, dockSide, setDockSide, zoomLevel, setZoom, stepZoom, toggleWorkspace, toggleProduct, toggleRailGroup, toggleRecent, about, hotkeys};
 })();

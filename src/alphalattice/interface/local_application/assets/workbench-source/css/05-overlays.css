@@ -80,7 +80,7 @@ dialog.key-sheet { width: var(--width-md); }
 .menu.menu-align-start { right: auto; left: 0; transform-origin: top left; }
 .menu.menu-open-up { top: auto; bottom: calc(100% + var(--popover-gap)); transform-origin: bottom right; }
 .menu.menu-align-start.menu-open-up { transform-origin: bottom left; }
-.menu.menu-at-pointer { position: fixed; left: var(--menu-x); top: var(--menu-y); right: auto; bottom: auto; transform-origin: top left; }
+.menu.menu-at-pointer { position: fixed; inset: var(--menu-y) auto auto var(--menu-x); margin: 0; color: inherit; transform-origin: top left; }
 .menu.menu-fixed { position: fixed; inset: auto; left: var(--picker-left); top: var(--picker-top); width: var(--picker-width); min-width: 0; max-height: var(--picker-max); margin: 0; overflow: hidden; padding: var(--space-1); scrollbar-gutter: auto; transform-origin: top left; }
 .menu.menu-fixed[data-side=top] { transform-origin: bottom left; }
 .menu[data-picker-kind=theme] { padding-inline: var(--space-05); }
@@ -205,7 +205,6 @@ html[data-dock=right] .toast {
 .composer-title, .composer-body { width: 100%; border: 0; outline: 0; background: transparent; color: var(--text); padding: 0; resize: vertical; }
 .composer-title { font: var(--weight-label) var(--style-title-2-size)/var(--style-title-2-leading) var(--font-ui); letter-spacing: var(--style-title-2-tracking); }
 .composer-body { font: var(--weight-body) var(--style-body-size)/var(--style-body-leading) var(--font-ui); min-height: calc(var(--composer-lines) * var(--style-body-leading)); }
-:is(.composer-title, .composer-body)::placeholder { color: var(--faint); }
 .composer-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); padding-top: var(--space-2); border-top: 1px solid var(--edge-hair); }
 .composer-more { margin-top: var(--space-2); }
 .composer-more .field { margin-top: var(--space-3); }

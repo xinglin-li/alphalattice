@@ -60,6 +60,8 @@ c.objectRow=publicBuilders.objectRow;
     assert.equal(owner.preparation.status,'BLOCKED');
     assert.ok(!['No maintained data yet','Prepare workspace'].some(key=>page.includes(c.t(key))),'the real blocked preparation replaces the empty preparation offer');
     assert.ok(page.includes(c.t('Agent is deciding data issues')),'the exact Pending decision says the agent decides');
+    c.Data.decisionsPending=true; const unread=String(w.page()); c.app.page='issues'; const lobby=String(w.page()); c.app.page='data'; c.Data.decisionsPending=false;
+    for(const early of [unread,lobby]) assert.ok(early.includes(c.t('decisions.decider_reading'))&&!['Agent is deciding data issues','Your decision is asked','A data decision is needed'].some(key=>early.includes(c.t(key))),'before the decisions come nobody is named as the one who decides');
     assert.equal(featureStatus,c.codeWords(owner.preparation.progress.status),'the visible Feature status field uses its declared word; exact codes stay in Facts');
     for(const issue of owner.issues.issues) for(const symbol of Object.values(issue.subjects)) assert.ok(page.includes(symbol),'each owner issue remains readable');
     assert.ok(page.includes(c.link(c.t('Data issues'),'issues'))&&!['Your decision is asked','Retry this Task','Continue this preparation Task','Resume this Task'].some(key=>page.includes(c.t(key))),'the owner issues route remains, without asking a person or inventing a retry');

@@ -454,15 +454,61 @@ def read_archived_workspace_inputs(
     return binding, state.status
 
 
-def _read_workspace_inputs(
+def read_data_head(
+    root: Path, binding: WorkspaceDataUpdateBinding, *, published: WorkspaceInputStatus | None
+) -> tuple[UniverseManifest, dict[str, object]]:
+    """The admitted data's manifest, and its last session and Panel with their revision where
+    `published` may hold it.
+
+    The manifest, the Panel and its parts are admitted as the whole status admits them. The
+    revision says whether the data still is what an update published, so it is read only while
+    that publication's last session and Panel are the current ones.
+    """
+    root = _confined_workspace(root)
+    market = MarketDataRepository(root)
+    with market.database.retain(read_only=True, proves_bytes=False):
+        admitted = _admitted_inputs(root, binding, market, allow_transition=True)
+        manifest = admitted.manifest
+        through = market.manifest_raw_through(manifest)
+        if through is None:
+            raise ValueError("workspace_preparation.qualified_local_inputs_required")
+        revision = (
+            market.maintenance_revision_fingerprint(
+                manifest, listing_ids=tuple(market.research_listing_sources(manifest))
+            )
+            if published is not None
+            and published.data_through == through
+            and published.panel_hash == admitted.snapshot["snapshot_hash"]
+            else None
+        )
+    return manifest, {
+        "manifest_revision": manifest.revision_sha256,
+        "data_through": through.isoformat(),
+        "panel_hash": admitted.snapshot["snapshot_hash"],
+        "data_revision_hash": revision,
+    }
+
+
+@dataclass(frozen=True)
+class _AdmittedInputs:
+    """The active manifest and the verified Panel a workspace's input status starts from."""
+
+    readiness: WorkspaceReadinessRecord
+    manifest: UniverseManifest
+    panels: PanelStateRepository
+    snapshot: dict[str, Any]
+    panel: dict[str, Any]
+
+
+def _admitted_inputs(
     root: Path,
     binding: WorkspaceDataUpdateBinding,
     market: MarketDataRepository,
     *,
     allow_transition: bool,
     archived_panel_hash: str | None = None,
-) -> InputStatus:
-
+) -> _AdmittedInputs:
+    """Admit the active manifest and its Panel, every part against its seal, or refuse by name."""
     from ..research_authoring.feature_activations import feature_catalog_for  # lazy: not at start
 
     readiness = market.readiness.load(binding.market_profile_id)
@@ -513,6 +559,26 @@ def _read_workspace_inputs(
         )
     ):
         raise ValueError("workspace_data_update.panel_binding_mismatch")
+    return _AdmittedInputs(readiness, manifest, panels, snapshot, panel)
+
+
+def _read_workspace_inputs(
+    root: Path,
+    binding: WorkspaceDataUpdateBinding,
+    market: MarketDataRepository,
+    *,
+    allow_transition: bool,
+    archived_panel_hash: str | None = None,
+) -> InputStatus:
+    admitted = _admitted_inputs(
+        root,
+        binding,
+        market,
+        allow_transition=allow_transition,
+        archived_panel_hash=archived_panel_hash,
+    )
+    readiness, manifest, panels = admitted.readiness, admitted.manifest, admitted.panels
+    snapshot, panel, revision = admitted.snapshot, admitted.panel, manifest.revision_sha256
     gate = build_workspace_readiness(market, profile_path=PROFILE)
     local = gate._ready_or_blocked(readiness) if readiness.status == "RESEARCH_READY" else None
     input_status = local.status.value if local else readiness.status
@@ -1407,10 +1473,7 @@ class WorkspaceDataUpdateApplication:
 
         binding = self._binding()
         registry = self.session.task_control_registry
-        latest = next(
-            (value for value in reversed(registry.tasks()) if value.task_kind == self.task_kind),
-            None,
-        )
+        latest = self._latest_task()
         task = latest
         if task_id is not None:
             try:
@@ -1514,6 +1577,51 @@ class WorkspaceDataUpdateApplication:
             if cause is not None:
                 result["failure_cause"] = cause.model_dump(mode="json")
         return result
+
+    def _latest_task(self) -> TaskRecord | None:
+        """The newest update Task admitted here."""
+        return next(
+            (
+                value
+                for value in reversed(self.session.task_control_registry.tasks())
+                if value.task_kind == self.task_kind
+            ),
+            None,
+        )
+
+    def published_state(self) -> dict[str, object]:
+        """How far the workspace's admitted data goes, beside the latest update's publication.
+
+        A head of `readback` for a reader that lists what waits: the active manifest, its Panel
+        and every Panel part are verified as that read verifies them, and what only that read
+        discloses is not read. `inputs` is None where the data is refused, as there.
+
+        Returns:
+            The data head, the update's receipt and its Task, under `readback`'s names, and the
+            `manifest` the head was read from, for a reader of the same moment.
+        """
+        task = self._latest_task()
+        plan = self._plan_of(task, require_current=False) if task is not None else None
+        receipt = self._receipt(plan.content_hash if plan else None)
+        manifest: UniverseManifest | None = None
+        try:
+            manifest, inputs = read_data_head(
+                self.session.workspace,
+                self._binding(),
+                published=receipt.after
+                if receipt and task and task.lifecycle is TaskLifecycle.SUCCEEDED
+                else None,
+            )
+        except (ValueError, FileNotFoundError):
+            inputs = None
+        return {
+            "manifest": manifest,
+            "inputs": inputs,
+            "receipt": receipt.model_dump(mode="json") if receipt else None,
+            "task_id": str(task.task_id) if task is not None else None,
+            "task_lifecycle": task.lifecycle.value if task is not None else None,
+            "plan_hash": plan.content_hash if plan else None,
+        }
 
     @staticmethod
     def _panel_summary(resolver: ArtifactResolver, panel_hash: str) -> dict[str, object]:

@@ -2296,6 +2296,11 @@
 "count": 1,
 "description": "Refuse a whole filing's text that leaves more than a tenth of the filing's shown letters past its end (healthy filings leave at most 0.7%, lost bodies 30% to 92%)."
 },
+"src/alphalattice/evidence/live_evidence/online_sources.py::_PASSAGE_LETTERS::80": {
+"class": "METHOD",
+"count": 1,
+"description": "Compare a passage of a filing with its extracted text only when it holds at least eighty letters and digits; a shorter line is no measure of a reading."
+},
 "src/alphalattice/evidence/live_evidence/online_sources.py::_lost_body::12": {
 "class": "METHOD",
 "count": 1,
@@ -4944,6 +4949,16 @@
 "src/alphalattice/foundation/market_data_ops/sources/universe.py::minimum_history_calendar_years::10": {
 "class": "LIMIT",
 "count": 1
+},
+"src/alphalattice/foundation/market_data_ops/sources/tryout.py::minimum_history_calendar_years::1": {
+"class": "LIMIT",
+"count": 1,
+"description": "The trial's rule reads twelve months of prices, so its list needs no longer history."
+},
+"src/alphalattice/foundation/market_data_ops/sources/tryout.py::days::400": {
+"class": "LIMIT",
+"count": 1,
+"description": "The trial's price window holds the 253 sessions its 12-minus-1 rule reads, with about three weeks to spare."
 },
 "src/alphalattice/foundation/market_data_ops/storage/action_audit.py::changed::1e-12": {
 "class": "METHOD",
@@ -11734,6 +11749,11 @@
 "class": "METHOD",
 "count": 1,
 "description": "The shipped research standard's Factor listing floor, read by the Factor experiment's evidence and redundancy policies."
+},
+"src/alphalattice/foundation/market_data_ops/sources/tryout.py::minimum_factor_listings::25": {
+"class": "METHOD",
+"count": 1,
+"description": "The trial ranks at least 25 of its 30 listed stocks, since only those too new to rank may be left out."
 },
 "src/alphalattice/evidence/alternative_evidence/retrieval/session.py::_cutoff_us::1000000": {
 "class": "METHOD",

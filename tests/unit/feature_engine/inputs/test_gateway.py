@@ -1,8 +1,9 @@
-"""A set-aside listing waits under its first decision while its source has no bar."""
+"""A past decision on one listing carries forward only while its own facts still stand."""
 
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import date, timedelta
 
 import pytest
@@ -10,16 +11,24 @@ import pytest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.foundation.feature_engine.inputs.gateway import (
     FeatureInputGateway,
+    FeatureInputPolicy,
     ListingQualityEvidence,
     QuarantineContinuation,
     QuarantineContinuationRefusal,
+    RawRetentionDecisionProof,
+    matching_raw_retention_proof,
 )
 from tests.feature_input_gateway.gateway_support import (
     DAY_ONE,
     DAY_TWO,
     NOW,
     _anomaly_evidence,
+    _evidence,
+    _manifest,
+    _panel_impact,
     _quarantine_decision,
+    _sectors,
+    _temporal,
 )
 
 TEST_SOURCE = "src/alphalattice/foundation/feature_engine/inputs/gateway.py"
@@ -82,3 +91,75 @@ def test_a_set_aside_listing_whose_bars_have_not_come_back_stays_set_aside(origi
     assert isinstance(moved, QuarantineContinuation) == (original == "unexplained_move")
     corrupted = _ended_evidence("data.sanitizer.corrupted_payload")
     assert isinstance(judge(standing, corrupted, 1), QuarantineContinuationRefusal)
+
+
+def _raw_moves(gateway: FeatureInputGateway, manifest, failed: set[int], *, reseal: str = ""):
+    """The cases `gateway` raises for unexplained raw moves; `reseal` changes the first's hash."""
+    evidence = _evidence(
+        manifest, failed=failed, failure_code="data.unexplained_raw_move", extreme=True
+    )
+    if reseal:
+        evidence = (replace(evidence[0], evidence_hash=canonical_hash(reseal)), *evidence[1:])
+    sectors = _sectors(manifest)
+    return gateway.assess(
+        candidate_manifest=manifest,
+        evidence=evidence,
+        sector_by_listing_id=sectors,
+        temporal_boundary=_temporal(),
+        observed_at=NOW,
+        panel_impact=_panel_impact(manifest, sectors),
+    ).agent_cases
+
+
+@pytest.mark.proves("feature_engine.a_retention_choice_continues_only_its_own_case")
+def test_a_retention_choice_continues_only_its_own_unchanged_case() -> None:
+    """Changed evidence, scope, policy, membership or authority each ends a kept raw move."""
+    gateway = FeatureInputGateway()
+    manifest = replace(_manifest(40), membership_fingerprint=canonical_hash("membership"))
+    each = _raw_moves(gateway, manifest, {0, 1, 10, 11, 20, 21})  # two in each of three sectors
+    assert [(c.case_kind, len(c.listing_ids)) for c in each] == [("LISTING", 1)] * 6
+    case, _ = _raw_moves(gateway, manifest, {0, 10})
+    option = next(o for o in case.options if o.option_id == "retain_isolated_raw_move_with_caveat")
+    proof = RawRetentionDecisionProof(
+        case=case,
+        receipt_hash=canonical_hash("receipt"),
+        execution_receipt_hash=canonical_hash("execution"),
+        execution_policy_hash=gateway.policy.policy_hash,
+        actor_kind="HUMAN",
+        actor_id="person",
+        option_hash=option.option_hash,
+        retained_evidence=tuple((e.listing_id, e.evidence_hash) for e in case.evidence),
+        receipt_document="{}",
+        effect_document="{}",
+        market_profile_id=manifest.profile.market_profile_id,
+        membership_fingerprint=manifest.membership_fingerprint,
+        universe_membership_basis=manifest.universe_membership_basis,
+        universe_policy_type=manifest.universe_policy_type,
+        universe_components=manifest.universe_components,
+        research_use_class=manifest.research_use_class,
+        source_listing_ids=tuple(item.listing_id for item in manifest.listings),
+    )
+
+    def continued(case=case, manifest=manifest, proofs=(proof,), policy=gateway.policy):
+        return matching_raw_retention_proof(
+            case=case, candidate_manifest=manifest, proofs=proofs, policy_hash=policy.policy_hash
+        )
+
+    assert continued() is proof
+    assert continued(proofs=(proof, proof)) is proof  # one receipt read twice is one choice
+    assert continued(case=_raw_moves(gateway, manifest, {0, 10}, reseal="changed")[0]) is None
+    (broader, *_) = _raw_moves(gateway, manifest, {0, 1, 2, 3, 10, 11, 12, 20, 21, 22})
+    assert broader.case_kind == "AGGREGATED" and continued(case=broader) is None
+    other = FeatureInputPolicy(provider_retry_delay_seconds=301)
+    (stricter, _) = _raw_moves(FeatureInputGateway(other), manifest, {0, 10})
+    assert continued(case=stricter, policy=other) is None
+    foreign = replace(manifest, membership_fingerprint=canonical_hash("foreign"))
+    assert continued(manifest=foreign) is None
+    for changed in (
+        {"actor_kind": "UNKNOWN"},
+        {"actor_kind": "HOST_FALLBACK"},  # a rule's choice whose authority was not proved
+        {"option_hash": canonical_hash("foreign option")},
+    ):
+        assert continued(proofs=(replace(proof, **changed),)) is None, changed
+    second = replace(proof, receipt_hash=canonical_hash("second receipt"))
+    assert continued(proofs=(proof, second)) is None  # two sealed choices: neither is taken

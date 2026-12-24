@@ -1146,16 +1146,8 @@ def test_workbench_verification_needs_the_private_ui_qa_kit(path):
             "requires the private UI QA browser and kit from its embedded Node.js program",
         ),
         (
-            "tests/integration/portfolio_strategy_lab/test_workbench_portfolio_provenance.py",
-            "runs the private Portfolio provenance harness and UI QA page census",
-        ),
-        (
             "tests/integration/task_control/test_workbench_recovery_stack.py",
             "runs the private recovery-stack harness and UI QA stack census",
-        ),
-        (
-            "tests/portfolio_strategy_lab/workbench_portfolio_provenance.cjs",
-            "reads the private UI QA page census and pinned-browser runtime",
         ),
         (
             "tests/portfolio_strategy_lab/workbench_recovery_stack.cjs",

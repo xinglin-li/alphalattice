@@ -94,12 +94,19 @@ def numerical(request):
 
 
 def seed_update(
-    service, n, *, previous=None, observed=False, legacy_settlement=False, stored_before=False
+    service,
+    n,
+    *,
+    previous=None,
+    day=0,
+    observed=False,
+    legacy_settlement=False,
+    stored_before=False,
 ):
     """Publish through existing owners, capture exact Task input and stage evidence."""
     owner, registry = service.session.operations.updates, service.registry
     store = owner.store
-    index = n.first + int(observed)
+    index = n.first + day + int(observed)
     market = snapshot_for(n, index)
     prepared = None if observed else prepared_for(n, index)
     plan = PortfolioUpdatePlan.create(
@@ -264,6 +271,19 @@ def test_updated_book_uses_exact_source_not_the_default_result(updated, monkeypa
     from alphalattice.interface.local_application.client import continued
 
     readback = service.get(update_url)
+    # Home shows the book before its review, and claims nothing of the review.
+    waiting = service.get("/api/workbench/today?language=zh")
+    assert (waiting["review"], waiting["verdict"], waiting["watch"]) == (
+        "REVIEW_UNFINISHED",
+        None,
+        [],
+    )
+    assert waiting["selector"] == c.selector and waiting["late"] == [
+        {"what": "open_passed", "words": "已过建仓时间"}
+    ]
+    shown = [row["now"] for row in waiting["holdings"] if row["move"] != "exited"]
+    assert sorted(shown) == sorted(row["weight"] for row in readback["position_rows"])
+    assert waiting["counts"]["exited"] == len(readback["exit_rows"])
     positions = portfolio_update_positions(c.value)
     expected_held = {
         k
@@ -481,6 +501,12 @@ def test_updated_book_uses_exact_source_not_the_default_result(updated, monkeypa
     assert delivery["html"].index("All holdings") < delivery["html"].index("Full record")
     shares = [row["weight"] for row in readback["position_rows"]]
     assert all(f"<b>{share}</b>" in delivery["html"] for share in shares)
+    # Its review published, the date still waits for the committee opened on it.
+    today = service.get("/api/workbench/today")
+    assert (today["review"], today["verdict"]) == ("COMMITTEE_OPEN", None)
+    assert today["reviewed"]["publication"] == published["review_publication_hash"]
+    assert today["holdings"] == [{**row, "why": "", "line": ""} for row in waiting["holdings"]]
+    assert f"<b>{today['top']['now']}</b>" in delivery["html"]
     code, body = service.request(
         "/api/research/delivery",
         method="POST",

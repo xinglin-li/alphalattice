@@ -774,6 +774,12 @@ def field_contract(
         }
     if operation in recovery:
         allowed |= {"recovery_task_id", "recovery_task_hash"}
+    if operation in {
+        "EVIDENCE_PREPARE",
+        "EVIDENCE_ANALYSIS_SUBMIT",
+        "AGENT_BUNDLE_PREPARE",
+    }:
+        allowed |= {"tryout_ranking_hash"}
     if operation in person_decisions:
         allowed |= {"person_confirmation"}
     return required, frozenset(allowed)

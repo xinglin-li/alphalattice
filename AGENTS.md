@@ -222,10 +222,7 @@ continue, cite or hand on, independently of summary. In summary mode give
 compact and their output contains the full profile. Follow the pointer for omitted
 data; omission is not empty.
 
-Refusal `error_info` names the category and owner domain from the registry;
-`reason` keeps the exact code. Read the catalog message and safe field paths.
-Unknown keys are `<unrecognized>`. A category grants neither retry nor authority;
-follow the unchanged offer or ask where required.
+For "Show me a five-minute trial.", follow the Skill's trial path; it is no first use.
 
 A project has one first use. Read its binding and `workspace show` each new session.
 Once its `FIRST_USE` Goal is complete and its strategy runs forward, a date's

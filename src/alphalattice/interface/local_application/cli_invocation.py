@@ -15,6 +15,9 @@ from pathlib import Path
 from typing import NamedTuple, TextIO
 
 from alphalattice.capabilities.domain_contracts.project_layout import (
+    WorkspacePurpose,
+)
+from alphalattice.capabilities.domain_contracts.project_layout import (
     command_prefix as layout_command_prefix,
 )
 from alphalattice.interface.local_application.thin_cli import CLI_ENVIRONMENT, CLI_OPERATION, select
@@ -28,6 +31,7 @@ class Call(NamedTuple):
     environment: dict[str, str]
     stdout: TextIO
     stderr: TextIO
+    workspace_purpose: WorkspacePurpose | None = None
 
 
 CLI_CALL: ContextVar[Call | None] = ContextVar("cli_invocation", default=None)
@@ -168,6 +172,8 @@ def invoke(
     served_workspace: Path,
     dispatch: Callable[[list[str]], int],
     bound: Callable[[], Path | None],
+    *,
+    workspace_purpose: WorkspacePurpose | None = None,
 ) -> dict[str, object]:
     """Admit the same forms as the client, then run the ordinary CLI with local streams; a form
     that names no workspace runs only where its agent session's binding (`bound`) names this
@@ -199,7 +205,7 @@ def invoke(
         return {"cli": "local"}
 
     with stdout, stderr:
-        scope = CLI_CALL.set(Call(caller, settings, stdout, stderr))
+        scope = CLI_CALL.set(Call(caller, settings, stdout, stderr, workspace_purpose))
         try:
             if selected.workspace is None and bound() != served_workspace:
                 return {"cli": "local"}
@@ -224,3 +230,4 @@ class ForwardedCli(NamedTuple):
 
     document: dict[str, object]
     workspace: Path
+    workspace_purpose: WorkspacePurpose

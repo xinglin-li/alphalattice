@@ -4,8 +4,15 @@ from __future__ import annotations
 
 import html
 import json
+from pathlib import Path
 from typing import Any
 
+from alphalattice.capabilities.domain_contracts.page_frame import (
+    DOCUMENT_OPEN_SLOT,
+    TITLE_SLOT,
+    matches_research_page,
+    page_frame,
+)
 from alphalattice.interface.local_application.cli_contract import ANSWER_LANGUAGE, worded
 from alphalattice.interface.local_application.evidence_cro import render_review_export
 from alphalattice.interface.local_application.person_report import Reading, person_page
@@ -173,14 +180,24 @@ def _facts(values: dict[str, Any]) -> str:
     )
 
 
-def render_goal(body: dict[str, Any]) -> str:
+def render_goal(body: dict[str, Any], *, workspace: Path) -> str:
     """A goal's reading surface: its declaration, evidence, statements and end; no winner."""
+    return page_frame(workspace, _goal_page(body))
+
+
+def matches_research_goal_page(body: dict[str, Any], document: str) -> bool:
+    """Check the exact archived Goal document used by the ordinary Daily grader."""
+    return matches_research_page(document, _goal_page(body))
+
+
+def _goal_page(body: dict[str, Any]) -> str:
     goal = body["goal"]
     declaration = goal["declaration"]
     parts = [
-        '<!doctype html><html lang="en"><meta charset="utf-8">'
+        f'{DOCUMENT_OPEN_SLOT}<meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        "<title>Goal</title><style>body{font:16px system-ui;margin:2rem auto;"
+        f"{TITLE_SLOT}Goal</title><style>"
+        "body{font:16px system-ui;margin:2rem auto;"
         "max-width:1100px;padding:1rem}pre{white-space:pre-wrap}dd,pre,p{overflow-wrap:anywhere}"
         "article{border-top:1px solid #aaa;margin:1rem 0;padding:1rem 0}</style><body>",
         f"<h1>{_text(declaration['title'])}</h1><p>{_text(declaration['objective'])}</p>",
@@ -405,7 +422,7 @@ def _next_steps(body: dict[str, Any]) -> str:
     )
 
 
-def render_experiment_report(body: dict[str, Any]) -> str:
+def render_experiment_report(body: dict[str, Any], *, workspace: Path) -> str:
     """Render a published experiment or its current Task status as HTML.
 
     Args:
@@ -415,10 +432,10 @@ def render_experiment_report(body: dict[str, Any]) -> str:
         A complete HTML document for the answer.
     """
     if body.get("status") not in {"EXPERIMENT_PUBLISHED", "REUSED_EXACT"}:
-        return (
-            '<!doctype html><html lang="en"><meta charset="utf-8">'
+        document = (
+            f'{DOCUMENT_OPEN_SLOT}<meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
-            "<title>Research Task status</title><h1>Research Task status</h1>"
+            f"{TITLE_SLOT}Research Task status</title><h1>Research Task status</h1>"
             "<p>No published numerical result is supplied for this Task.</p>"
             + _facts(
                 {
@@ -430,24 +447,25 @@ def render_experiment_report(body: dict[str, Any]) -> str:
             + _next_steps(body)
             + "</html>"
         )
+        return page_frame(workspace, document)
     if body.get("program", {}).get("kind") == "risk.return-surface":
-        return _risk_return_report(body)
+        return page_frame(workspace, _risk_return_report(body))
     if body.get("program", {}).get("kind") == "risk.covariance-development":
-        return _risk_report(body)
+        return page_frame(workspace, _risk_report(body))
     if body.get("program", {}).get("kind") == "portfolio.policy-development":
-        return _portfolio_report(body)
+        return page_frame(workspace, _portfolio_report(body))
     if body.get("program", {}).get("kind") == "alpha.model-development":
-        return _alpha_report(body)
-    return _factor_report(body)
+        return page_frame(workspace, _alpha_report(body))
+    return page_frame(workspace, _factor_report(body))
 
 
 def _risk_return_report(body: dict[str, Any]) -> str:
     binding = body["risk_input"]
     formations = binding["formation_sessions"]
     return (
-        '<!doctype html><html lang="en"><meta charset="utf-8">'
+        f'{DOCUMENT_OPEN_SLOT}<meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        "<title>Sealed Risk returns</title><style>"
+        f"{TITLE_SLOT}Sealed Risk returns</title><style>"
         "body{font:16px system-ui;margin:2rem;max-width:1100px}dd{overflow-wrap:anywhere}</style>"
         "<h1>Sealed Risk returns</h1>"
         + _study_context(body)
@@ -563,9 +581,9 @@ def risk_report_section(body: dict[str, Any], projection: dict[str, Any] | None 
 
 def _risk_report(body: dict[str, Any]) -> str:
     return (
-        '<!doctype html><html lang="en"><meta charset="utf-8">'
+        f'{DOCUMENT_OPEN_SLOT}<meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        "<title>Risk development diagnostics</title><style>"
+        f"{TITLE_SLOT}Risk development diagnostics</title><style>"
         "body{font:16px system-ui;margin:1rem;max-width:1100px}"
         "dl,p{overflow-wrap:anywhere}.table-scroll{overflow-x:auto}"
         "td,th{padding:.4rem;border:1px solid #bbb}table{border-collapse:collapse}</style>"
@@ -577,7 +595,7 @@ def _risk_report(body: dict[str, Any]) -> str:
     )
 
 
-def render_linked_risk_report(snapshot: dict[str, Any]) -> str:
+def render_linked_risk_report(snapshot: dict[str, Any], *, workspace: Path) -> str:
     """Append an explicitly selected reference; never change the original book."""
     link = snapshot["link"]
     notice = (
@@ -598,13 +616,14 @@ def render_linked_risk_report(snapshot: dict[str, Any]) -> str:
             "not every historical Portfolio name or retained holding. Names outside those "
             "scopes have no covariance assessment in this reference.</p>"
         )
-    return _portfolio_report(snapshot["portfolio"]).replace(
+    document = _portfolio_report(snapshot["portfolio"]).replace(
         "</html>",
         notice
         + risk_report_section(snapshot["risk"], snapshot.get("report_projection"))
         + "</html>",
         1,
     )
+    return page_frame(workspace, document)
 
 
 def _portfolio_report(body: dict[str, Any]) -> str:
@@ -662,9 +681,9 @@ def _portfolio_report(body: dict[str, Any]) -> str:
         for row in body["series"]
     )
     return (
-        '<!doctype html><html lang="en"><meta charset="utf-8">'
+        f'{DOCUMENT_OPEN_SLOT}<meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        "<title>Portfolio development replay</title><style>"
+        f"{TITLE_SLOT}Portfolio development replay</title><style>"
         "body{font:16px system-ui;margin:1rem;max-width:1100px}"
         "dl,p{overflow-wrap:anywhere}.table-scroll{overflow-x:auto}"
         "td,th{padding:.4rem;border:1px solid #bbb}table{border-collapse:collapse}</style>"
@@ -694,9 +713,9 @@ def _portfolio_report(body: dict[str, Any]) -> str:
 
 def _factor_report(body: dict[str, Any]) -> str:
     return (
-        '<!doctype html><html lang="en"><meta charset="utf-8">'
+        f'{DOCUMENT_OPEN_SLOT}<meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        "<title>Factor research evidence</title><style>"
+        f"{TITLE_SLOT}Factor research evidence</title><style>"
         "body{font:16px system-ui;margin:2rem;max-width:1100px}table{border-collapse:collapse}"
         "td,th{padding:.5rem;border:1px solid #bbb;text-align:left}dl{overflow-wrap:anywhere}"
         ".table-scroll{overflow-x:auto}p{line-height:1.5}</style>"
@@ -774,9 +793,9 @@ def factor_report_section(body: dict[str, Any]) -> str:
 
 def _alpha_report(body: dict[str, Any]) -> str:
     return (
-        '<!doctype html><html lang="en"><meta charset="utf-8">'
+        f'{DOCUMENT_OPEN_SLOT}<meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        "<title>Alpha development evidence</title><style>"
+        f"{TITLE_SLOT}Alpha development evidence</title><style>"
         "body{font:16px system-ui;margin:1rem;max-width:1100px}"
         "dl,p{overflow-wrap:anywhere}.table-scroll{overflow-x:auto}"
         "td,th{padding:.5rem;border:1px solid #bbb}table{border-collapse:collapse}"
@@ -913,7 +932,9 @@ def _data_decisions(decisions: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def render_research_delivery(snapshot: dict[str, Any], reading: Reading | None = None) -> str:
+def render_research_delivery(
+    snapshot: dict[str, Any], reading: Reading | None = None, *, workspace: Path
+) -> str:
     """Compose existing verified content; commentary stays escaped and non-authoritative.
 
     A date's positions are a page written for the person, whose full record is this module's
@@ -922,6 +943,7 @@ def render_research_delivery(snapshot: dict[str, Any], reading: Reading | None =
     Args:
         snapshot: The delivery, whole, before its page.
         reading: The language, company names and filings a date's page is read with.
+        workspace: The workspace whose purpose frames the page.
 
     Returns:
         One self-contained HTML document.
@@ -956,9 +978,10 @@ def render_research_delivery(snapshot: dict[str, Any], reading: Reading | None =
                 + "</section>",
                 [],
                 snapshot,
-                render_review_export,
+                workspace,
             )
-            return person_page(snapshot, record, reading or Reading())
+            page = person_page(snapshot, record, reading or Reading())
+            return page_frame(workspace, page)
         primary = _portfolio_report(sections["portfolio"]["value"])
         notice = (
             '<section id="delivery-context"><h2>Research delivery</h2><p>'
@@ -1046,7 +1069,7 @@ def render_research_delivery(snapshot: dict[str, Any], reading: Reading | None =
         else:
             parts.append(_facts(risk))
         parts.append("</section>")
-        return _delivered(primary, notice, parts, snapshot, render_review_export)
+        return _delivered(primary, notice, parts, snapshot, workspace)
     finally:
         ANSWER_LANGUAGE.reset(token)
 
@@ -1056,7 +1079,7 @@ def _delivered(
     notice: str,
     parts: list[str],
     snapshot: dict[str, Any],
-    render_review_export: Any,
+    workspace: Path,
 ) -> str:
     """The delivery's subject page with its notice, sections, Evidence/CRO state and the
     attributed commentary, then the exact review appended when one was named."""
@@ -1097,11 +1120,11 @@ def _delivered(
         "</html>", "".join(parts) + "</html>", 1
     )
     if "value" in review:
-        result = render_review_export(review["value"], result)
-    return str(result)
+        return render_review_export(review["value"], result, workspace=workspace)
+    return page_frame(workspace, result)
 
 
-def render_handoff_report(body: dict[str, Any]) -> str:
+def render_handoff_report(body: dict[str, Any], *, workspace: Path) -> str:
     """A readable decision and preparation receipt, never a performance claim."""
     decision = body["curation"]
     rows = "".join(
@@ -1110,10 +1133,10 @@ def render_handoff_report(body: dict[str, Any]) -> str:
         + "</tr>"
         for choice in decision["submission"]["proposal"]["choices"]
     )
-    return (
-        '<!doctype html><html lang="en"><meta charset="utf-8">'
+    document = (
+        f'{DOCUMENT_OPEN_SLOT}<meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        "<title>Factor development handoff</title><style>"
+        f"{TITLE_SLOT}Factor development handoff</title><style>"
         "body{font:16px system-ui;margin:1rem;max-width:1100px}"
         "td,th{padding:.5rem;border:1px solid #aaa}table{border-collapse:collapse}"
         "div{overflow-x:auto}"
@@ -1128,3 +1151,4 @@ def render_handoff_report(body: dict[str, Any]) -> str:
         f"<p>{_text('; '.join(body['limitations']))}</p><h2>Exact preparation</h2>"
         f"<pre>{_text(json.dumps(body, ensure_ascii=False, sort_keys=True, indent=2))}</pre></html>"
     )
+    return page_frame(workspace, document)

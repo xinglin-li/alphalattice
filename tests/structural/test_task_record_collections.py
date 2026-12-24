@@ -21,8 +21,9 @@ STRICT_READERS = {
     ),
     COMPOSITION + "evidence_review_application.py": (
         "EvidenceReviewApplication",
+        # Trial preparation must establish whether the exact ranking already owns a Task.
         "_run_tasks _active_refresh_task offered_installs _completed_task "
-        "_accepted_answer_delivery recovery_commands risk_lines",
+        "_accepted_answer_delivery recovery_commands risk_lines prepare_tryout",
     ),
     # Continuation chooses a retained preparation only from complete canonical authority.
     COMPOSITION + "evidence_review_resume.py": ("", "resumable_preparation"),
@@ -101,7 +102,7 @@ STRICT_READERS = {
         "WorkspaceDataUpdateApplication",
         # DUPD: select the exact retained Human approval/journal only from complete authority.
         "_approved_plans _unfinished confirm.approve receipt_task "
-        "readback reusable prepare admit _step _planned _audit_parent _supplemented",
+        "_latest_task reusable prepare admit _step _planned _audit_parent _supplemented",
     ),
     "control/product_host/storage/input_references.py": ("ResearchInputStorage", "_holding_tasks"),
     "control/task_control/registry.py": ("DuckDbTaskControlRegistry", "active_task"),

@@ -37,7 +37,7 @@ function fixture(responses = {}, initial = '#page=evidence', inspector = '') {
     LiveViews: {studyFacts: () => ({}), inputState: () => ({}), savedObjectLink: () => '', existing() {}},
     Lab: {markDraftChanged() {}},
     clone: value => JSON.parse(JSON.stringify(value)),
-    readPreference: () => null, savePreference() {}, closeDialog() {}, hideToast() {}, scrollTo() {},
+    readPreference: () => null, savePreference() {}, closeDialog() {}, hideToast() {},
     t: (value, args = {}) => String(value).replace(/\{(\w+)\}/g, (_, key) => String(args[key] ?? '')),
     html: (parts, ...values) => parts.reduce((out, part, index) => out + part + (values[index] ?? ''), ''),
     notify() {}, alertDialog() {}, openDialog() {}, btn: () => '', dayOf: value => String(value).slice(0, 10),

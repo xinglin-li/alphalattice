@@ -32,6 +32,7 @@ RULE_WORDS: Final = {
     "TURN": "A PASS yields this member's one discussion turn: it comes from a member whose stance "
     "is on the floor, before it challenged or replied, and names no target or position; after it "
     "the member sends nothing more.",
+    "ONE_PASS": catalog_words()["committee.one_pass.detail"]["en"],
     "TARGET": "A target, position or alias names nothing on the floor; name only the points, "
     f"holdings, messages and facts `aliases` lists (`{COMMAND} committee show` shows them). A "
     "member's role is never a target: answer its message by M alias. A point typed by its kind, "

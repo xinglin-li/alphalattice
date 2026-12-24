@@ -186,7 +186,6 @@ RULES = [
             "tests/integration/testing/test_ui_qa_conditions.py",
             "tests/integration/product_host/test_ui_qa_launch_session.py",
             "tests/integration/product_host/test_ui_goal_composer.py",
-            "tests/integration/portfolio_strategy_lab/test_workbench_portfolio_provenance.py",
             "tests/integration/task_control/test_workbench_recovery_stack.py",
             "tests/integration/portfolio_strategy_lab/test_workbench_home_recent.py",
             "tests/integration/portfolio_strategy_lab/test_workbench_hover_witness.py",
@@ -199,7 +198,6 @@ RULES = [
             "tests/portfolio_strategy_lab/workbench_hover_witness.cjs",
             "tests/portfolio_strategy_lab/workbench_minor_ui.cjs",
             "tests/portfolio_strategy_lab/workbench_pointer_and_copy.cjs",
-            "tests/portfolio_strategy_lab/workbench_portfolio_provenance.cjs",
             "tests/portfolio_strategy_lab/workbench_recovery_stack.cjs",
             "tests/portfolio_strategy_lab/workbench_review_publication.cjs",
             "tests/portfolio_strategy_lab/workbench_shared_readers.cjs",
@@ -365,14 +363,8 @@ RULES = [
             "tests/integration/product_host/test_ui_goal_composer.py": (
                 "requires the private UI QA browser and kit from its embedded Node.js program"
             ),
-            "tests/integration/portfolio_strategy_lab/test_workbench_portfolio_provenance.py": (
-                "runs the private Portfolio provenance harness and UI QA page census"
-            ),
             "tests/integration/task_control/test_workbench_recovery_stack.py": (
                 "runs the private recovery-stack harness and UI QA stack census"
-            ),
-            "tests/portfolio_strategy_lab/workbench_portfolio_provenance.cjs": (
-                "reads the private UI QA page census and pinned-browser runtime"
             ),
             "tests/portfolio_strategy_lab/workbench_recovery_stack.cjs": (
                 "requires the private UI QA stack census and pinned-browser runtime"

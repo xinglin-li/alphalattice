@@ -40,7 +40,7 @@ function makeContext({hash='#page=overview', body=null, catalog=[],historyRows=[
     portfolioEntries:()=>historyRows.map(row=>row.raw).filter(entry=>entry && ['portfolio.policy-development','INSTALLED_RESULT'].includes(entry.kind) && entry.status==='SUCCEEDED'),
     inputVersion:()=>({available:true,date:'2026-08-03',cutoff:'2026-08-03'}), subject:()=>null, notice:()=>'',
     actionableTasks:()=>[], unrecoverableTasks:()=>[], tasks:()=>[], runs:()=>[], runsOf:()=>[], updates:()=>[], decisions:()=>[], versions:()=>[],
-    homeOutcome:()=>({selection:null,value:null,error:null,loading:false}),
+    today:()=>({value:{status:'NO_BOOK',date:null},error:null,loading:false}),todayAsked:()=>'',
     holdings:()=>[], series:()=>[], studies:()=>[], books:()=>[], recent:()=>[], riskLinks:()=>[], researchUpdate:()=>null, cpuBudget:()=>({}),
     lifecycleOf:(_id,fallback)=>fallback, declaredOf:id=>catalog.find(v=>v.task_id===id)||null,
     offers:()=>false, route:op=>library.hostRoutes()[op]?.path || '/fixture/'+op,
@@ -64,7 +64,7 @@ function makeContext({hash='#page=overview', body=null, catalog=[],historyRows=[
     navigator:{platform:'Win32'},innerWidth:1100,innerHeight:1000,matchMedia:()=>({matches:false,addEventListener(){}}),
     addEventListener(){},removeEventListener(){},requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame(){},queueMicrotask(){},setTimeout:()=>1,clearTimeout(){},setInterval:()=>1,clearInterval(){},
     MutationObserver:class{observe(){} disconnect(){}},ResizeObserver:class{observe(){} disconnect(){}},HTMLElement:class{},
-    clone, $:s=>selectors.get(s)||null,$$:()=>[],getSelection:()=>'',scrollTo(){},async fetch(endpoint,options={}){
+    clone, $:s=>selectors.get(s)||null,$$:()=>[],getSelection:()=>'',async fetch(endpoint,options={}){
       if(!realData)throw Error('network forbidden in routing prototype');if(options.method&&options.method!=='GET')throw Error('business write forbidden in routing harness');records.requests.push(endpoint);
       const value=endpoint.startsWith('/api/session')?{session_token:'fixture-only',workspace_id:'Routing fixture',routes:library.hostRoutes(),research_context:{inputs:{versions:[]},tasks:{tasks:[]}}}:endpoint.startsWith('/api/research-history')?{entries:rawHistory,next_cursor:null}:endpoint==='/api/experiments'?{experiments:catalog}:endpoint==='/api/decisions'?{decisions:[]}:typeof body==='function'?body(endpoint):body || {};
       const resolved = await value;
@@ -78,7 +78,7 @@ function makeContext({hash='#page=overview', body=null, catalog=[],historyRows=[
   // Loading a replacement dictionary afterwards silently tested English in zh mode.
   fixedScript('../data/zh.js').runInContext(c);c.window.ALPHA_ZH_READY=true;
   for(const file of files) if(realData || file!=='data.js')fixedScript(file).runInContext(c);
-  vm.runInContext('globalThis.probe={Data,app,ROUTES,PAGES,PAGE_TABS,OBJECT_KEYS,Inspect,Window,LiveViews,LiveStudy,LiveGoals,LiveModels,LiveFeatureResearch,LiveTeam,LiveActivity,LiveActivation,LiveReview,LiveWorkspace,LiveFeatures,LiveResearch,LiveTasks,Settings,ACTIONS,PRODUCT_ACTIONS,readRoute,routeUrl,routeObject,routeObjectId,listUrl,navigate,objectEntry,render,renderFailure,failureCard};',c);
+  vm.runInContext('globalThis.probe={Data,app,ROUTES,PAGES,PAGE_TABS,OBJECT_KEYS,Inspect,Window,LiveViews,LiveStudy,LiveGoals,LiveModels,LiveFeatureResearch,LiveTeam,LiveActivity,LiveActivation,LiveReview,LiveVerdict,LiveWorkspace,LiveFeatures,LiveResearch,LiveTasks,Settings,ACTIONS,PRODUCT_ACTIONS,readRoute,routeUrl,routeObject,routeObjectId,listUrl,navigate,objectEntry,render,renderFailure,failureCard};',c);
   const realRender = c.probe.render;
   c.render = ()=>{}; // Navigation calls retain all production route mechanics; layout itself is read explicitly below.
   c.closeDialog = ()=>{}; c.hideToast = ()=>{}; c.notify = ()=>{}; // Primitive chrome only; never replace route or reader logic.
@@ -149,7 +149,7 @@ function reviewBody(){return {state:'EVIDENCE_AUTHORITY_NOT_ADMITTED',book:{auth
 // : use production renderPage for visit teardown, with only the content/chrome reduced.
 // The read owners, route methods, generations and navigation remain the production ones.
 function lifecycleContext(options={}) {
-  const c=makeContext({...options,inspectorDom:true});c.scrollX=0;c.scrollY=0;c.main.contains=()=>false;c.main.style={};
+  const c=makeContext({...options,inspectorDom:true});c.main.contains=()=>false;c.main.style={};
   c.probe.LiveViews.page=()=>'<section>Read lifetime fixture</section>';
   c.probe.Window.afterRender=()=>{};c.probe.Window.markDetail=()=>{};
   c.probe.Inspect.closePeek=()=>{};c.probe.Inspect.refreshFacts=()=>{};

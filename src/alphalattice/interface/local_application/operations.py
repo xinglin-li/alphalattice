@@ -341,8 +341,8 @@ GRAMMAR: Final[dict[str, Command]] = {
     "EVIDENCE_PREPARE": Command(
         "evidence",
         "run",
-        "Prepares a book's evidence packets as a Task: acquires, reads and seals sources; no "
-        "findings.",
+        "Prepares Evidence for a book or the five-minute trial's ranked holdings as a Task: "
+        "acquires, reads and seals sources; no findings.",
     ),
     "EVIDENCE_INSTALL": Command(
         "evidence",
@@ -1254,6 +1254,7 @@ FLAGS: Final[dict[str, str]] = {
     "research_input_id": "input",
     "research_input_plan_hash": "plan",
     "result_hash": "result",
+    "tryout_ranking_hash": "tryout-ranking",
     "review_dossier_hash": "dossier",
     "review_policy_hash": "policy",
     "review_publication_hash": "review",
@@ -1424,6 +1425,7 @@ HELP_GROUPS: Final[tuple[tuple[str, tuple[tuple[str, str], ...]], ...]] = (
             ("goal", "A goal an agent works for: open or take it, note it, submit it."),
             ("road", "A registered road the Host walks: propose it, run it, cancel it."),
             ("first-use", "The first use from the person's sentence: its goal and its data."),
+            ("tryout", "The five-minute trial in its own workspace."),
             ("task", "A Task, the work a command started: show it, wait on it, cancel it."),
             ("reflection", "The recorded digest of a closed question."),
             ("activity", "The activity feed, and a wait on a Task or a goal."),

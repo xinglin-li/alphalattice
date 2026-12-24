@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from bisect import bisect_left
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import closing, contextmanager
+from contextlib import AbstractContextManager, closing, contextmanager
 from dataclasses import dataclass, field
 from datetime import date
 from functools import partial
@@ -38,7 +38,10 @@ from alphalattice.control.workspace_runtime.artifacts import (
     artifact_metadata_hash,
     feature_panel_manifest_identity,
 )
-from alphalattice.control.workspace_runtime.content_store import verified_request_value
+from alphalattice.control.workspace_runtime.content_store import (
+    verified_array_read_scope,
+    verified_request_value,
+)
 from alphalattice.control.workspace_runtime.verified_facts import (
     file_read_stamp,
     file_value_reuse_stamp,
@@ -59,6 +62,7 @@ from alphalattice.foundation.data_layer.panel_catalog import (
     _array_seal_as,
     _DigestSink,
     admit_panel_files,
+    panel_admissions,
     panel_part_projection,
     panel_reconciliation,
     require_panel_extents,
@@ -650,33 +654,9 @@ class PanelCatalogChunk:
     row_count: int
     byte_count: int
 
-    @contextmanager
-    def _verified_connection(self) -> Iterator[Any]:
+    def _verified_connection(self) -> AbstractContextManager[Any]:
         """Hold one catalog transaction across the full seal and the bounded projection."""
-        from duckdb import Error as DuckDBError  # lazy: only a catalog body needs this reader
-
-        from alphalattice.foundation.data_layer import history_runtime  # lazy: live catalog owner
-
-        artifact = self.binding.artifact_id
-        try:
-            with history_runtime.catalog_session(self.root, verify_attachment=True) as session:
-                cursor, identity = session
-                if cursor is None:
-                    raise ValueError(f"feature_panel.chunk_unserved: {artifact}")
-                with storage.transaction(cursor, begin="BEGIN TRANSACTION READ ONLY"):
-                    files = verify_panel_body(
-                        cursor,
-                        artifact,
-                        self.schema,
-                        self._body_digest,
-                        self.row_count,
-                        root=self.root,
-                        attachment=identity,
-                    )
-                    yield cursor
-                    require_panel_files(artifact, files)
-        except (DataError, DuckDBError, OSError, pa.ArrowException) as error:
-            raise ValueError(f"feature_panel.chunk_commitment_conflict: {artifact}") from error
+        return _verified_bodies(self.root, (self,))
 
     @property
     def body_committed(self) -> bool:
@@ -754,6 +734,43 @@ class PanelCatalogChunk:
         ):
             for batch in rows:
                 yield batch.rename_columns(schema.names).cast(schema)
+
+
+@contextmanager
+def _verified_bodies(root: Path, parts: Sequence[PanelCatalogChunk]) -> Iterator[Any]:
+    """Hold one catalog transaction across every part's full seal and what reads them after."""
+    from duckdb import Error as DuckDBError  # lazy: only a catalog body needs this reader
+
+    from alphalattice.foundation.data_layer import history_runtime  # lazy: live catalog owner
+
+    artifact = parts[0].binding.artifact_id
+    try:
+        with history_runtime.catalog_session(root, verify_attachment=True) as session:
+            cursor, identity = session
+            if cursor is None:
+                raise ValueError(f"feature_panel.chunk_unserved: {artifact}")
+            with storage.transaction(cursor, begin="BEGIN TRANSACTION READ ONLY"):
+                checked = []
+                with verified_array_read_scope():
+                    # The transaction holds one snapshot, so its admissions are read once.
+                    admissions = panel_admissions(cursor, root, identity)
+                    for part in parts:
+                        artifact = part.binding.artifact_id
+                        files = verify_panel_body(
+                            cursor,
+                            artifact,
+                            part.schema,
+                            part._body_digest,
+                            part.row_count,
+                            root=root,
+                            admissions=admissions,
+                        )
+                        checked.append((artifact, files))
+                yield cursor
+                for artifact, files in checked:
+                    require_panel_files(artifact, files)
+    except (DataError, DuckDBError, OSError, pa.ArrowException) as error:
+        raise ValueError(f"feature_panel.chunk_commitment_conflict: {artifact}") from error
 
 
 def _authorize_panel_catalog_part(
@@ -1204,14 +1221,19 @@ def open_panel_manifest_parts(
 def verify_panel_manifest_parts(
     resolver: ArtifactResolver, chunks: Sequence[Mapping[str, object]]
 ) -> tuple[PanelPart, ...]:
-    """Verify each admitted body before accepting a manifest without projecting rows."""
+    """Verify each admitted body before accepting a manifest without projecting rows.
+
+    The bodies of one catalog are checked on one held snapshot of it, each against its own seal.
+    """
     with stage_digests(open_stage_digests()):
         parts = open_panel_manifest_parts(resolver, chunks)
-        checked: set[str] = set()
+        held: dict[Path, dict[str, PanelCatalogChunk]] = {}
         for part in parts:
-            if isinstance(part, PanelCatalogChunk) and part.binding.artifact_id not in checked:
-                with part._verified_connection():
-                    checked.add(part.binding.artifact_id)
+            if isinstance(part, PanelCatalogChunk):
+                held.setdefault(part.root, {}).setdefault(part.binding.artifact_id, part)
+        for root, bodies in held.items():
+            with _verified_bodies(root, tuple(bodies.values())):
+                pass
     return parts
 
 

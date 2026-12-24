@@ -133,8 +133,6 @@
     "src/alphalattice/evidence/live_evidence/online_sources.py::_span_count::from lxml import etree": 1,
     "src/alphalattice/evidence/live_evidence/online_sources.py::_table_decisions::from lxml import etree": 1,
     "src/alphalattice/evidence/live_evidence/online_sources.py::_table_rows::from lxml import etree": 1,
-    "src/alphalattice/evidence/live_evidence/online_sources.py::extract_canonical_markdown::from trafilatura import extract": 1,
-    "src/alphalattice/evidence/live_evidence/online_sources.py::extract_canonical_markdown::from trafilatura.settings import use_config": 1,
     "src/alphalattice/evidence/live_evidence/online_sources.py::not_carried_tables::from lxml import etree": 1,
     "src/alphalattice/capabilities/validation/return_model_statistics.py::diebold_mariano_hac::from statsmodels.stats.sandwich_covariance import cov_hac": 1,
     "src/alphalattice/capabilities/validation/return_model_statistics.py::diebold_mariano_hac::import statsmodels.api as sm": 1,

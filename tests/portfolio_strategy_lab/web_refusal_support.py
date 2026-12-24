@@ -18,7 +18,7 @@ from alphalattice.control.product_host.composition.local_web_session import (
     OPERATION_ROUTES,
 )
 from alphalattice.control.research_program.authoring import document as authoring_document
-from alphalattice.interface.local_application import call_span, native_setup
+from alphalattice.interface.local_application import call_span, native_setup, workbench_assets
 from alphalattice.interface.local_application.activity import (
     ACTIVITY_MAXIMUM_LIMIT,
     ActivityReadQuery,
@@ -206,8 +206,11 @@ PUBLIC_SEAMS = frozenset(
     {
         "execute",
         "session_projection",
+        "today",
         "token_urlsafe",
+        "workbench_review",
         "open_html",
+        "page_frame",
         "load_authoring_document",
         "read",
         "read_external",
@@ -341,8 +344,12 @@ def registered_route_probes(live: Any) -> tuple[RouteProbe, ...]:
                 "execute",
                 "PORTFOLIO_READBACK",
             ),
+            ("GET", "/api/workbench/today"): ({}, "today", None),
+            ("GET", "/api/workbench/review"): ({}, "workbench_review", None),
             ("GET", "/api/session"): ({}, "session_projection", None),
             ("POST", WORKBENCH_LINK_PATH): ({}, "token_urlsafe", None),
+            ("GET", "/"): ({}, "page_frame", None),
+            ("GET", "/workbench.html"): ({}, "page_frame", None),
             ("GET", "/report"): ({"result_hash": HASH}, "open_html", None),
             ("GET", "/api/client/report"): ({"result_hash": HASH}, "open_html", None),
             ("POST", "/api/experiments/declaration"): (
@@ -398,6 +405,8 @@ def public_seam(live: Any, seam: str) -> tuple[Any, str, Any | None]:
     """Find the public method a route calls, with its owner when one instance is held."""
     if seam == "token_urlsafe":
         return secrets, seam, None
+    if seam == "page_frame":
+        return workbench_assets, seam, None
     if seam == "publish":
         from alphalattice.investment.sector_research.experiments.service import (
             SectorResearchDevelopmentService,
@@ -410,7 +419,11 @@ def public_seam(live: Any, seam: str) -> tuple[Any, str, Any | None]:
         return native_setup, seam, None
     if seam == "record":  # a CLI call's end, recorded in the Host's history
         return call_span, seam, None
-    if seam in {"execute", "session_projection"}:
+    if seam == "workbench_review":
+        from alphalattice.control.product_host.composition import workbench_review
+
+        return workbench_review, seam, None
+    if seam in {"execute", "session_projection", "today"}:
         owner = live.operations
     elif seam == "open_html":
         owner = live.service

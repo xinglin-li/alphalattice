@@ -50,6 +50,7 @@ from alphalattice.control.product_host.composition.local_web_connection import (
     remove_client_connection,
     workspace_web,
 )
+from alphalattice.control.product_host.composition.local_web_query import _optional
 from alphalattice.control.product_host.composition.local_web_recovery import (
     _evidence_install_recovery,
     _experiment_recovery,
@@ -199,7 +200,6 @@ from alphalattice.interface.local_application.web import (
     LocalWebError,
     LocalWebResponse,
     LocalWebService,
-    report_policy,
 )
 from alphalattice.interface.local_application.workbench_assets import serve_assets
 from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
@@ -726,8 +726,12 @@ class LocalPortfolioWebSession:
             workspace_manifest=admitted.manifest,
             # Composed with or without an installed strategy: an installation sets its
             # catalog on the running Host, so no restart is needed.
-            resolver=StrategyPortfolioResolver(
-                shared=SharedPortfolioInputResolver(), catalog=admitted.catalog
+            resolver=(
+                None
+                if admitted.manifest.purpose == "TRYOUT"
+                else StrategyPortfolioResolver(
+                    shared=SharedPortfolioInputResolver(), catalog=admitted.catalog
+                )
             ),
             port=port,
             review_authority=review_authority,
@@ -876,7 +880,8 @@ class LocalPortfolioWebSession:
         `upgrade acknowledge` reach through /api/client/operations. Every other path and
         operation refuses `upgrade.in_progress` with the progress."""
         web = workspace_web(self.workspace, self.host_instance)
-        serve_assets(web, ASSET_ROOT)
+        web.workspace_purpose = self.workspace_manifest.purpose
+        serve_assets(web, ASSET_ROOT, workspace=self.workspace)
         workspace_serve_command = join(terminal_serve_command(None), shell())
         # Nothing it answers writes the log: a span or a CLI call's end would land between the
         # data root's backup and the run's check that the backup holds the log's head. A CLI's
@@ -895,6 +900,7 @@ class LocalPortfolioWebSession:
                 "workspace_id": self.workspace_id,
                 "workspace_name": self.workspace.name,
                 "workspace_manifest_hash": self.workspace_manifest.manifest_hash,
+                "workspace_purpose": self.workspace_manifest.purpose,
                 "execution_mode": "UPGRADE",
                 "session_token": web.session_token,
                 "workspace_serve_command": workspace_serve_command,
@@ -1345,6 +1351,7 @@ class LocalPortfolioWebSession:
                     self.workspace,
                     clock=self.clock,
                     read_observations=partial(read_sec_observations, self._plugin_registry()),
+                    tryout=self.workspace_manifest.purpose == "TRYOUT",
                 )
                 if self._workspace_review_authority and self._official_source is None
                 else None
@@ -1924,7 +1931,7 @@ def read_workbench_portfolio(
     caller: OperationCaller = "HUMAN",
 ) -> dict[str, Any]:
     """Translate the browser's exact selectors into the shared Portfolio read."""
-    if set(query) - {"task_id", "portfolio_session", "performance", "scope"}:
+    if set(query) - {"task_id", "portfolio_session", "performance", "scope", "update_task_id"}:
         raise LocalWebError("workbench.query_field_unknown")
     task = _optional(query, "task_id")
     if task is None:
@@ -1942,6 +1949,12 @@ def read_workbench_portfolio(
         performance="latest" if performance == "latest" else None,
         portfolio_scope="holdings" if scope == "holdings" else None,
     )
+    if (update := _optional(query, "update_task_id")) is not None:
+        # The page's own read of an earlier day: the book as that update left it.
+        from .portfolio_result_context import read_portfolio  # lazy: on use
+
+        with operations.dispatcher.serving_request():
+            return read_portfolio(operations, request, update_task_id=_task_uuid(update))
     body = (
         operations.execute(request)
         if caller == "HUMAN"
@@ -1950,6 +1963,30 @@ def read_workbench_portfolio(
     if caller == "SERVICE_AUTOMATION" and (returned_status(body) or "").startswith("REFUSED"):
         raise LocalWebError(safe_failure_code(refusal_code(body)) or FAILURE_DETAIL_WITHHELD)
     return body
+
+
+def read_workbench_today(
+    operations: PortfolioResearchOperations, query: Mapping[str, list[str]]
+) -> dict[str, object]:
+    """Home's one read: the latest delivered date's first screen, or a named day's; of one saved
+    book's own updates when the query names it."""
+    if set(query) - {"book", "date", "language"}:
+        raise LocalWebError("workbench.query_field_unknown")
+    day, language = _optional(query, "date"), _optional(query, "language")
+    book = _optional(query, "book")
+    if day is not None:
+        try:
+            day = date.fromisoformat(day).isoformat()
+        except ValueError as error:
+            raise LocalWebError("local_web.query_parameter_invalid:date") from error
+    if book is not None:
+        try:
+            book = str(UUID(book))
+        except ValueError as error:
+            raise LocalWebError("local_web.query_parameter_invalid:book") from error
+    if language not in {None, "en", "zh"}:
+        raise LocalWebError("local_web.query_parameter_invalid:language")
+    return operations.today(day, "zh" if language == "zh" else "en", book)
 
 
 def mount_sector_development_publish(
@@ -2021,6 +2058,7 @@ def build_local_web_application(
     web = workspace_web(
         operations.workspace_session.workspace, activity.instance if activity else None
     )
+    web.workspace_purpose = operations.workspace_manifest.purpose
     if activity is not None:
         web.wake_delivery = activity.wake_delivery
         _activity_routes(web, activity)
@@ -2062,7 +2100,9 @@ def build_local_web_application(
         action: Callable[[], object]
         if named == CLI_OPERATION:
             action = partial(
-                operations.door.dispatch, CLI_OPERATION, ForwardedCli(payload, session.workspace)
+                operations.door.dispatch,
+                CLI_OPERATION,
+                ForwardedCli(payload, session.workspace, operations.workspace_manifest.purpose),
             )
         else:
             try:
@@ -2077,7 +2117,7 @@ def build_local_web_application(
         writes = not route.admits_read(named, command_table()["reads"])
         return action() if web.admission is None else web.admission(action, writes)
 
-    serve_assets(web, ASSET_ROOT)
+    serve_assets(web, ASSET_ROOT, workspace=session.workspace)
     workspace_serve_command = join(terminal_serve_command(None), shell())
 
     # The token goes only to the browser holding the cookie the launch URL set (HB).
@@ -2098,6 +2138,16 @@ def build_local_web_application(
     @web.route("GET", "/api/workbench/portfolio")
     def _workbench_portfolio(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
         return read_workbench_portfolio(operations, query)
+
+    @web.route("GET", "/api/workbench/today")
+    def _workbench_today(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        return read_workbench_today(operations, query)
+
+    @web.route("GET", "/api/workbench/review")
+    def _workbench_review(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        from .workbench_review import read_workbench_review  # lazy: the review's records, on use
+
+        return read_workbench_review(operations, query)
 
     @web.route(*_HANDLED_ROUTE["DATA_UPDATE_PLAN"], mutates=True)
     def _data_plan(_query: Mapping[str, list[str]], payload: dict[str, Any]) -> object:
@@ -2543,25 +2593,12 @@ def _dispatch_routes(
     @web.route("GET", "/report")
     @web.route("GET", "/api/client/report", external_client=True)
     def _html(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
-        """The page the executor already sealed, read back and served as-is.
-
-        Not re-rendered. There is one renderer and it ran at publication time;
-        rendering again here would be a second report owner with a different
-        input set.
-        """
-
+        """Serve the sealed report with the workspace's presentation frame."""
         service = operations.service
         if service is None:
             raise LocalWebError("research_workspace.strategy_not_installed")
         page = service.open_html(_one(query, "result_hash"))
-        return LocalWebResponse(
-            HTTPStatus.OK,
-            page.encode("utf-8"),
-            "text/html; charset=utf-8",
-            # The sealed page styles itself inline, and the default policy forbids inline style.
-            # Naming its exact style by hash keeps the page byte-identical and the policy narrow.
-            content_security_policy=report_policy(page),
-        )
+        return LocalWebResponse.report(operations.workspace_session.workspace, page)
 
     def operation_route(operation: Any):  # type: ignore[no-untyped-def]
         def handle(query: Mapping[str, list[str]], payload: dict[str, Any]) -> object:
@@ -2879,15 +2916,6 @@ def _citation_fields(query: Mapping[str, list[str]]) -> dict[str, Any]:
     }
 
 
-def _optional(query: Mapping[str, list[str]], key: str) -> str | None:
-    values = query.get(key) or []
-    if not values:
-        return None
-    if len(values) != 1 or not values[0]:
-        raise LocalWebError(f"local_web.query_parameter_invalid:{key}")
-    return values[0]
-
-
 def _optional_field(payload: Mapping[str, Any], key: str) -> str | None:
     value = payload.get(key)
     if value is None:
@@ -2945,6 +2973,7 @@ __all__ = [
     "build_evidence_review_application",
     "build_local_web_application",
     "read_workbench_portfolio",
+    "read_workbench_today",
     "runs_beside",
     "runs_beside_others",
 ]

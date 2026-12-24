@@ -474,6 +474,14 @@ def test_each_flow_names_its_prerequisites_and_the_way_on(tmp_path):
     assert review["next_requests"] == {
         "book": {"operation": "EXPERIMENT_READBACK", "task_id": "p-1"}
     }
+    from alphalattice.control.product_host.composition.research_experiments import (
+        ResearchExperimentApplication,
+    )
+
+    tryout = SimpleNamespace(manifest=SimpleNamespace(purpose="TRYOUT"))
+    no_book = ResearchExperimentApplication.prerequisites_of(tryout, "BOOK_REVIEW")["prerequisites"]
+    assert no_book["detail"] == "The five-minute trial has no book to review."
+    assert no_book["present"] == no_book["next_requests"] == {}
     start = datetime(2026, 9, 30, tzinfo=UTC)
     folder = "research-experiments/factor-one"
     receipts = tmp_path / folder / FACTOR_DEVELOPMENT_CURATION_CATEGORY / "checkpoint"

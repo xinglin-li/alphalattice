@@ -18,6 +18,8 @@ asset directory's `.codex/config.toml` is the same published declaration.
 from __future__ import annotations
 
 import argparse
+import base64
+import bz2
 import functools
 import hashlib
 import http.server
@@ -36,6 +38,7 @@ import xml.etree.ElementTree as ET
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 from zipfile import ZipFile
 
 from packaging.markers import Marker, default_environment
@@ -57,6 +60,7 @@ PYPI = "https://pypi.org/simple"
 UV_INSTALL = "https://docs.astral.sh/uv/getting-started/installation/"
 PLUGIN = "alphalattice@alphalattice-tools"
 FIRST_USE_WALL_SECONDS = 600
+SERVER_WALL_SECONDS = 300
 FIRST_USE_NODE = (
     "tests/integration/product_host/test_first_use_goal.py::"
     "test_a_first_use_decides_its_own_preparations_data_issue_and_its_preparation_goes_on"
@@ -402,88 +406,38 @@ NATIVE_STARTUP_SECONDS = 600
 """Codex's wait for the server's start: a first start builds the tool environment and may fetch
 Python. Measured cold start with margin, at most 600."""
 
-RELEASE_BOOT = """\
-import contextlib, hashlib, http.client, os, subprocess, sys, tempfile, time
-import urllib.parse, urllib.request
-from pathlib import Path
-project, pins = Path.cwd().resolve(), sys.argv[1:]
-AGAIN = "then open a new session in this folder"
-REPAIR = f"reinstall the plugin or the project configuration, {AGAIN}"
-uv = Path(os.environ.get("UV") or ".")
-for tool in (uv, Path(sys.executable)):
-    if not tool.is_absolute() or tool.resolve().is_relative_to(project):
-        sys.exit(f"release_boot.untrusted_tool: {tool} is not uv's own, outside {project}; "
-                 "open a new session in a folder that holds no uv or Python of its own")
-if len(pins) not in (5, 6):
-    sys.exit("release_boot.declaration_unreadable: a release file is named without its sha256; "
-             f"{REPAIR}")
-selector, files = (pins[0], pins[1:]) if len(pins) == 5 else (None, pins)
-names = [Path(urllib.parse.unquote(urllib.parse.urlsplit(at).path)).name for at in files[::2]]
-index = ("UV_INDEX", "UV_DEFAULT_INDEX", "UV_INDEX_URL", "UV_EXTRA_INDEX_URL", "UV_FIND_LINKS",
-         "UV_NO_INDEX", "UV_INDEX_STRATEGY")
-env = {key: value for key, value in os.environ.items() if key not in index}
-def standing(name, expected):
-    for path in (project / name, project / ".alphalattice" / name):
-        with contextlib.suppress(OSError):
-            if hashlib.sha256(data := path.read_bytes()).hexdigest() == expected:
-                return data
-def fetched(location):
-    for left in (2, 1, 0):
-        try:
-            with urllib.request.urlopen(location, timeout=30) as response:
-                return response.read()
-        except (OSError, http.client.HTTPException) as error:
-            if not left or location.startswith("file:"):
-                sys.exit(f"release_boot.download_failed: {location}: {error}; no copy of this "
-                         f"release file stands in the folder: check the network, {AGAIN}")
-        time.sleep(10)
-with tempfile.TemporaryDirectory(prefix="alphalattice-boot-", ignore_cleanup_errors=True) as copy:
-    for name, location, expected in zip(names, files[::2], files[1::2]):
-        if (data := standing(name, expected)) is None:
-            data = fetched(location)
-            if hashlib.sha256(data).hexdigest() != expected:
-                sys.exit(f"release_boot.hash_mismatch: {location} is not the file this release "
-                         f"declares; {REPAIR}")
-        Path(copy, name).write_bytes(data)
-    requirements, overrides = (f"./{name}" for name in names[-2:])
-    serve = ("import os, sys; os.chdir(sys.argv.pop(1)); from alphalattice.control."
-             "product_host.composition.mcp_entry import main; sys.exit(main())")
-    run = [str(uv), "tool", "run"]
-    release = ["--no-config", "--isolated", "--managed-python",
-               "--default-index", PYPI_INDEX, "--python", PYTHON_SERIES,
-               "--from", selector or f"./{names[0]}", "--with-requirements", requirements,
-               "--constraints", requirements, "--overrides", overrides, "python", "-I", "-c"]
-    windowless = dict(env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    os.chdir(copy)
-    silent = dict.fromkeys(("stdin", "stdout", "stderr"), subprocess.DEVNULL)
-    held = not subprocess.call([*run, "--offline", *release, ""], **windowless, **silent)
-    code = subprocess.call(
-        [*run, *["--offline"][:held], *release, serve, str(project)],
-        **windowless, stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr,
-    )
-    os.chdir(project)
-if code:
-    print(f"release_boot.server_failed: uv or the server ended with exit code {code}, for the "
-          f"reason printed above; check the network, {AGAIN}", file=sys.stderr)
-sys.exit(code)
-"""
-"""The native hosts' MCP boot. A published release names its exact PyPI version and its two
-runtime files; a local release names its wheel too. The boot takes each named file from the
+CODEX_TOOLS = ("wait_task", "serve_workspace")
+"""The tools Codex enables of the server: its shell runs the other commands."""
+
+RELEASE_BOOT = re.sub(
+    r'(?<!\(Exception\):\n)^ *""".*?"""\n',
+    "",
+    Path(__file__).with_name("release_boot.py").read_text(encoding="utf-8"),
+    flags=re.MULTILINE | re.DOTALL,
+)
+"""The native hosts' MCP boot, less its docstrings, since a Windows command line holds 32,767
+characters; an exception's is its body and stays. A published release names its exact PyPI
+version and its two runtime files; a local release names its wheel too. The boot takes each
+named file from the
 folder, or from the copy the product keeps beside the project's record (`keep_release_files`),
-when it has the named sha256, and only else fetches it, three tries at most. It writes nothing
+when it has the named sha256, and only else fetches it. It writes nothing
 into the project: the checked bytes go to a private directory, and uv reads only those
 copies: the local wheel by its verified copy, the published one from PyPI alone, with every
 inherited index setting removed. uv is named by the absolute path the outer `uv run` gives it
 (`UV`), never searched for, and the boot refuses a uv or interpreter inside the opened
 folder. uv reads no
 configuration there and gets relative names in the private copy, since it splits a path at its
-spaces; the server returns to the project folder before it starts. A windowless child has no
-console to inherit its standard handles through, so the boot passes them, or the server never
-hears the client. A changed file is never used. When uv's cache holds the whole release, the
-server starts from it with no network: uv would otherwise ask PyPI about each package again, and
-a network away for a minute would cost the session its server. A first start needs the network.
-Each failure names its cause and the new session that tries again: a host starts the server
-only with a session."""
+spaces; the server returns to the project folder before it starts. A changed file is never
+used. The server always starts from uv's cache with no network, once the cache holds the whole
+release: uv would otherwise ask PyPI about each package again, and a network away for a minute
+would cost the session its server. A first start needs the network, and tries again while the
+session is open. Each failure names its cause and what to do, in the answer to the call that
+met it."""
+
+COMMAND_CHARACTERS = 32_000
+"""The longest start command a cut writes: Windows starts none past 32,767 characters, and uv
+starts this one again with the longer path of its Python. It is read as JSON, whose quoting is a
+little longer than Windows' own."""
 
 BOOT_LAUNCH = ("run", "--no-project", "--no-config", "--isolated", "--managed-python")
 """The outer stage's uv flags, each from `uv run --help` (uv 0.11.28): `--no-project` avoids
@@ -495,8 +449,21 @@ the folder runs."""
 
 def boot_script(python: str) -> str:
     """The release boot the hosts run, as the cut writes it and parity reads it: RELEASE_BOOT
-    with the wheel's Python series and PyPI's index rendered in."""
-    return RELEASE_BOOT.replace("PYTHON_SERIES", repr(python)).replace("PYPI_INDEX", repr(PYPI))
+    started with the wheel's Python series, PyPI's index and the release's tools. bzip2 packs
+    them, since its output is one on every platform; zlib's is not."""
+    packed = base64.b64encode(bz2.compress(release_tools(), 9)).decode()
+    given = ", ".join(map(repr, (python, PYPI, packed)))
+    return f"{RELEASE_BOOT}\n\nmain({given})\n"
+
+
+def release_tools() -> bytes:
+    """The list of every tool, as the release's server answers it."""
+    from alphalattice.interface.local_application.mcp_stdio import (  # lazy: loads the MCP SDK
+        tool_list,
+    )
+
+    tools = [tool.model_dump(by_alias=True, mode="json", exclude_none=True) for tool in tool_list()]
+    return json.dumps(tools, separators=(",", ":")).encode()
 
 
 def boot(files: list[tuple[str, bytes]], python: str, selector: str = "") -> dict[str, object]:
@@ -507,6 +474,11 @@ def boot(files: list[tuple[str, bytes]], python: str, selector: str = "") -> dic
     script = boot_script(python)
     named = [selector] if selector else []
     launch = [*BOOT_LAUNCH, "--python", python, "python", "-I", "-c", script, *named, *pinned]
+    if (length := len(json.dumps(["uv", *launch]))) > COMMAND_CHARACTERS:
+        raise ValueError(
+            f"install_smoke.start_command_too_long: {length} characters, and Windows starts no "
+            f"more than {COMMAND_CHARACTERS} here; shorten release_boot.py or a tool's description"
+        )
     return {"command": "uv", "args": launch}
 
 
@@ -545,7 +517,7 @@ def write_plugin(folder: Path, server: dict[str, object], version: str | None = 
     """Set the plugin manifest's server, and its version and the marketplace's when given."""
     path = folder / ".claude-plugin/plugin.json"
     manifest = json.loads(path.read_text(encoding="utf-8"))
-    manifest["mcpServers"]["alphalattice"] = server
+    manifest["mcpServers"]["alphalattice"] = {**server, "enabled_tools": [*CODEX_TOOLS]}
     if version is not None:
         manifest["version"] = version
         market = folder / ".claude-plugin/marketplace.json"
@@ -845,33 +817,54 @@ def plugin_server(
 
 
 def initialize_mcp(command: list[str], folder: Path, environment: dict[str, str]) -> dict[str, str]:
-    """Read the installed MCP server's initialize answer and wait for its clean exit."""
-    packet = {
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "initialize",
-        "params": {
-            "protocolVersion": "2025-06-18",
-            "capabilities": {},
-            "clientInfo": {"name": "release-smoke", "version": "1"},
-        },
+    """Open a session as a host does and hold it open until the installed server itself answers,
+    then read its clean exit. A start that is still installing answers the opening, and each
+    early call, by itself; only the server refuses an unknown tool."""
+    opening = {
+        "protocolVersion": "2025-06-18",
+        "capabilities": {},
+        "clientInfo": {"name": "release-smoke", "version": "1"},
     }
-    result = spawn.run(
-        command,
-        cwd=folder,
-        text=True,
-        input=json.dumps(packet) + "\n",
-        capture_output=True,
-        timeout=300,
-        env={
-            **environment,
-            "ALPHALATTICE_NETWORK_DISABLED": "1",
-        },
-    )
-    assert result.returncode == 0, result.stderr
-    reply = json.loads(result.stdout)
-    assert reply["id"] == 1 and reply["result"]["serverInfo"]["name"] == "alphalattice"
-    return reply["result"]["serverInfo"]
+    with tempfile.TemporaryFile() as log:
+        process = subprocess.Popen(
+            command,
+            cwd=folder,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=log,
+            env={**environment, "ALPHALATTICE_NETWORK_DISABLED": "1"},
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        assert process.stdin is not None and process.stdout is not None
+        bound = threading.Timer(SERVER_WALL_SECONDS, process.kill)
+        bound.start()
+        try:
+
+            def ask(key: int, method: str, params: dict[str, object]) -> dict[str, Any]:
+                packet = {"jsonrpc": "2.0", "id": key, "method": method, "params": params}
+                process.stdin.write(json.dumps(packet).encode() + b"\n")
+                process.stdin.flush()
+                reply = json.loads(process.stdout.readline() or b"{}")
+                if reply.get("id") != key:
+                    log.seek(0)
+                    raise AssertionError(log.read().decode("utf-8", "replace"))
+                return reply
+
+            server: dict[str, str] = ask(0, "initialize", opening)["result"]["serverInfo"]
+            process.stdin.write(b'{"jsonrpc": "2.0", "method": "notifications/initialized"}\n')
+            for key in range(1, SERVER_WALL_SECONDS):
+                reply = ask(key, "tools/call", {"name": "release_smoke", "arguments": {}})
+                if "error" in reply:
+                    break
+            assert reply["error"]["code"] == -32602, reply
+            process.stdin.close()
+            assert process.wait(SERVER_WALL_SECONDS) == 0
+        finally:
+            bound.cancel()
+            process.kill()
+            process.wait(SERVER_WALL_SECONDS)
+    assert server["name"] == "alphalattice"
+    return server
 
 
 def index_rehearsal(wheel: Path, output: Path) -> dict[str, object]:

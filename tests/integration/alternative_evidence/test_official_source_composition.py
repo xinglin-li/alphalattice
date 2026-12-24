@@ -1930,7 +1930,7 @@ def test_a_short_unit_is_delivered_whole_without_an_index(tmp_path: Path) -> Non
             )
             assert delivered == content.decode("utf-8"), "the filing, whole and unchanged"
         index = dict(render_analyst_bundle(packet, task_procedure="").files)["README.md"]
-        assert "Each filing is here whole" in index
+        assert "Each filing's kept text is here whole, in pieces at line breaks." in index
     finally:
         service.session.stop()
 

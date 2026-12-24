@@ -8,7 +8,7 @@
     "scripts/create_gpu_environment.py::call-without-timeout": 3,
     "scripts/release/public_manifest.py::swallowed-in-loop": 1,
     "src/alphalattice/control/data_platform/delegation.py::swallowed-in-loop": 2,
-    "src/alphalattice/control/data_platform/remediation_case.py::swallowed-in-loop": 2,
+    "src/alphalattice/control/data_platform/remediation_case.py::swallowed-in-loop": 1,
     "src/alphalattice/control/guanyin/tasks/supervision.py::swallowed-in-loop": 1,
     "src/alphalattice/control/observation_runtime/telemetry/process_metrics.py::call-without-timeout": 1,
     "src/alphalattice/control/observation_runtime/telemetry/process_metrics.py::swallowed-in-loop": 2,

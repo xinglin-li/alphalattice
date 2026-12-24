@@ -66,6 +66,11 @@ LOCAL_COMMANDS = (
         ),
     ),
     LocalCommand(
+        ("tryout", "run"),
+        "Open or resume a five-minute trial in its own workspace.",
+        fields=(("--sentence", "objective"),),
+    ),
+    LocalCommand(
         ("first-use", "prepare"),
         "Open the first use from the person's sentence and named date and, under its "
         "delegation, prepare its data and, given --dir, build the strategy, run and activate its "

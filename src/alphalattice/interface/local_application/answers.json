@@ -136,6 +136,12 @@
     "meaning": "The requests that read, take, submit or revise the goal, each ready to send. Not carried by `REUSED_EXACT`."
    },
    {
+    "name": "delegation",
+    "kind": "object",
+    "required": false,
+    "meaning": "The trial's steps its sentence delegates to the calling agent (`steps`) and until when (`ends_at`, `ends_at_reading`); absent once they are the person's."
+   },
+   {
     "name": "goal_prompt",
     "kind": "string",
     "required": false,
@@ -3504,13 +3510,13 @@
     "name": "candidate_count",
     "kind": "integer|null",
     "required": false,
-    "meaning": "How many candidate listings the sources name; none until the sources are captured."
+    "meaning": "How many candidate listings the sources name: a trial's shipped list from the start, otherwise none until the sources are captured."
    },
    {
     "name": "candidate_count_basis",
     "kind": "string",
     "required": false,
-    "meaning": "The count's basis: `VERIFIED_SOURCE_CHECKPOINT` when reusing captured membership, otherwise `KNOWN_AFTER_SOURCE_CAPTURE`."
+    "meaning": "The count's basis: `SHIPPED_LIST` for a trial, `VERIFIED_SOURCE_CHECKPOINT` when reusing captured membership, otherwise `KNOWN_AFTER_SOURCE_CAPTURE`."
    },
    {
     "name": "universe",
@@ -3652,7 +3658,7 @@
     "name": "network_use",
     "kind": "object",
     "required": false,
-    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES` or `FIRST_USE_DELEGATION`), and `words`, the one line to say to the person."
+    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES`, `FIRST_USE_DELEGATION` or `TRYOUT_DELEGATION`), and `words`, the one line to say to the person."
    },
    {
     "name": "ask_now",
@@ -6333,7 +6339,7 @@
     "name": "network_use",
     "kind": "object",
     "required": false,
-    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES` or `FIRST_USE_DELEGATION`), and `words`, the one line to say to the person."
+    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES`, `FIRST_USE_DELEGATION` or `TRYOUT_DELEGATION`), and `words`, the one line to say to the person."
    },
    {
     "name": "ask_now",
@@ -6627,7 +6633,7 @@
     "name": "network_use",
     "kind": "object",
     "required": false,
-    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES` or `FIRST_USE_DELEGATION`), and `words`, the one line to say to the person."
+    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES`, `FIRST_USE_DELEGATION` or `TRYOUT_DELEGATION`), and `words`, the one line to say to the person."
    },
    {
     "name": "ask_now",
@@ -7683,7 +7689,7 @@
     "name": "network_use",
     "kind": "object",
     "required": false,
-    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES` or `FIRST_USE_DELEGATION`), and `words`, the one line to say to the person."
+    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES`, `FIRST_USE_DELEGATION` or `TRYOUT_DELEGATION`), and `words`, the one line to say to the person."
    },
    {
     "name": "ask_now",
@@ -7753,7 +7759,7 @@
     "name": "network_use",
     "kind": "object",
     "required": false,
-    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES` or `FIRST_USE_DELEGATION`), and `words`, the one line to say to the person."
+    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES`, `FIRST_USE_DELEGATION` or `TRYOUT_DELEGATION`), and `words`, the one line to say to the person."
    },
    {
     "name": "ask_now",
@@ -9071,7 +9077,7 @@
     "name": "network_use",
     "kind": "object",
     "required": false,
-    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES` or `FIRST_USE_DELEGATION`), and `words`, the one line to say to the person."
+    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES`, `FIRST_USE_DELEGATION` or `TRYOUT_DELEGATION`), and `words`, the one line to say to the person."
    },
    {
     "name": "ask_now",
@@ -10001,7 +10007,7 @@
     "name": "network_use",
     "kind": "object",
     "required": false,
-    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES` or `FIRST_USE_DELEGATION`), and `words`, the one line to say to the person."
+    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES`, `FIRST_USE_DELEGATION` or `TRYOUT_DELEGATION`), and `words`, the one line to say to the person."
    },
    {
     "name": "ask_now",
@@ -10295,7 +10301,7 @@
     "name": "network_use",
     "kind": "object",
     "required": false,
-    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES` or `FIRST_USE_DELEGATION`), and `words`, the one line to say to the person."
+    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES`, `FIRST_USE_DELEGATION` or `TRYOUT_DELEGATION`), and `words`, the one line to say to the person."
    },
    {
     "name": "ask_now",
@@ -11045,7 +11051,7 @@
     "name": "update_task_id",
     "kind": "string",
     "required": true,
-    "meaning": "The research update Task that published it."
+    "meaning": "The research update Task or the trial's published Analyst review Task that owns this floor."
    },
    {
     "name": "strategy_package_id",
@@ -11057,7 +11063,19 @@
     "name": "schedule",
     "kind": "object",
     "required": false,
-    "meaning": "The positions' formation and entry sessions, as the publication sealed them."
+    "meaning": "The research formation and entry sessions or the trial ranking's formation session."
+   },
+   {
+    "name": "coverage",
+    "kind": "string",
+    "required": false,
+    "meaning": "The trial's review coverage, including holdings outside it and the document limit."
+   },
+   {
+    "name": "tryout_review",
+    "kind": "object",
+    "required": false,
+    "meaning": "The trial's verified analysis publication and counts for holdings, Evidence units, Analyst bundles and completed committee passes, with the prices and filings it read in words (`read`), absent from a report saved without it."
    },
    {
     "name": "holdings_count",
@@ -11815,7 +11833,7 @@
     "name": "network_use",
     "kind": "object",
     "required": false,
-    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES` or `FIRST_USE_DELEGATION`), and `words`, the one line to say to the person."
+    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES`, `FIRST_USE_DELEGATION` or `TRYOUT_DELEGATION`), and `words`, the one line to say to the person."
    },
    {
     "name": "ask_now",
@@ -11862,7 +11880,7 @@
     "name": "network_use",
     "kind": "object",
     "required": false,
-    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES` or `FIRST_USE_DELEGATION`), and `words`, the one line to say to the person."
+    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES`, `FIRST_USE_DELEGATION` or `TRYOUT_DELEGATION`), and `words`, the one line to say to the person."
    },
    {
     "name": "ask_now",

@@ -35,6 +35,7 @@ from alphalattice.interface.local_application.goals import (
     GoalDeclaration,
     GoalSession,
     declaration_hash,
+    is_first_use,
 )
 from alphalattice.interface.local_application.message_catalog import language_of
 from alphalattice.interface.local_application.operations import GRAMMAR
@@ -551,12 +552,17 @@ class GoalStore:
             else ()
         )
 
+    def tryout(self) -> Goal | None:
+        """The workspace's one five-minute trial goal, if already opened."""
+        heads = (self.head(goal_id) for goal_id in self.goal_ids())
+        return next((goal for goal in heads if goal and goal.declaration.kind == "TRYOUT"), None)
+
     def first_use(self) -> Goal | None:
         """The workspace's first-use goal; past an abandoned one, the goal that resumed it."""
         found = None
         for goal_id in self.goal_ids():
             head = self.head(goal_id)
-            if head is not None and head.declaration.kind == "FIRST_USE":
+            if head is not None and is_first_use(head.declaration.kind):
                 found = head
                 if head.state != "ABANDONED":
                     break

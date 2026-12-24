@@ -19,7 +19,7 @@
 :is(.panel-body, .panel.pad, .dialog-body, .es-page, .team-scene, .lane-main, .controls-content, .inspector-section, .subpanel, .reading-pane-body, .detail-section > div, .section-empty, .lab-guide-option, .form-group, .overview-main, .first-use, [data-overview=reading]) > * + * { margin-top: var(--stack-text); }
 :is(.panel-body, .panel.pad, .dialog-body, .es-page, .team-scene, .lane-main, .controls-content, .inspector-section, .subpanel, .reading-pane-body, .detail-section > div, .section-empty, .lab-guide-option, .form-group, .overview-main, .first-use, [data-overview=reading], .banner > .grow, .review-banner-words) > * + :is(.button, .text-btn, .flow, .ui-segments, .actions) { margin-top: var(--stack-control); }
 :is(.panel-body, .panel.pad, .dialog-body, .es-page, .team-scene, .lane-main, .controls-content, .inspector-section, .subpanel, .reading-pane-body, .detail-section > div, .section-empty, .lab-guide-option, .form-group, .overview-main, .first-use, [data-overview=reading]) > :is(* + :is([data-box], [data-stack-box], .panel, .subpanel, .verdict, .review-stage, .card-list, .table-scroll, table, .kv, .term-list, .stat-strip, .banner, .note-line, .refusal, .section-empty, .choice-list, .code-block, pre, details, .field, .form-grid, .feature-row, .list-row, .grid-2, .diff-header, .tp-identity, article, .team-current-states), :is([data-box], [data-stack-box], .panel, .subpanel, .verdict, .review-stage, .card-list, .table-scroll, table, .kv, .term-list, .stat-strip, .banner, .note-line, .refusal, .section-empty, .choice-list, .code-block, pre, details, .field, .form-grid, .feature-row, .list-row, .grid-2, .diff-header, .tp-identity, article, .team-current-states) + *) { margin-top: var(--stack-box); }
-:is(.panel-body, .panel.pad, .dialog-body, .es-page, .team-scene, .lane-main, .controls-content, .inspector-section, .subpanel, .reading-pane-body, .detail-section > div, .section-empty, .lab-guide-option, .form-group, .overview-main, .first-use, [data-overview=reading]) > * + :is(h2, h3, h4) { margin-top: var(--stack-heading); }
+:is(.panel-body, .panel.pad, .dialog-body, .es-page, .team-scene, .lane-main, .controls-content, .inspector-section, .subpanel, .reading-pane-body, .detail-section > div, .section-empty, .lab-guide-option, .form-group, .overview-main, .first-use, [data-overview=reading]) > * + :is(h2, h3, h4, .panel-head) { margin-top: var(--stack-heading); }
 :is(.panel-body, .panel.pad, .dialog-body, .es-page, .team-scene, .lane-main, .controls-content, .inspector-section, .subpanel, .reading-pane-body, .detail-section > div, .section-empty, .lab-guide-option, .form-group, .overview-main, .first-use, [data-overview=reading]) > :is(h2, h3, h4) + * { margin-top: var(--stack-text); }
 :is(.panel-body, .panel.pad, .dialog-body, .es-page, .team-scene, .lane-main, .controls-content, .inspector-section, .subpanel, .reading-pane-body, .detail-section > div, .section-empty, .lab-guide-option, .form-group, .overview-main, .first-use, [data-overview=reading]) > :is(.group-head, .panel-head, .table-toolbar, .form-label) + * { margin-top: 0; }
 /* A figure's owner marks a caption beside a box or compound field. The marker describes
@@ -31,7 +31,6 @@ figure[data-stack-caption] { row-gap: var(--stack-box); }
 }
 .panel {
   min-width: 0;
-  overflow: hidden;
 }
 .panel-head {
   display: flex;
@@ -48,22 +47,17 @@ figure[data-stack-caption] { row-gap: var(--stack-box); }
 }
 .form-group {
   max-width: var(--width-xl);
-  margin: 0 0 var(--space-8);
-}
-body[data-page=settings],
-body[data-page=advanced] {
-  --layout-max: 1004px;
+  margin: 0 0 var(--gap-block);
 }
 .form-label {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 0 0 var(--space-3);
+  padding: 0 0 var(--space-2);
   color: var(--text);
-  font-size: var(--style-title-3-size);
-  line-height: var(--style-title-3-leading);
-  letter-spacing: var(--style-title-3-tracking);
-  font-weight: var(--weight-strong);
+  font-size: var(--section-size);
+  line-height: var(--section-leading);
+  font-weight: var(--weight-section);
 }
 .form-label > .group-head-tools {
   margin-left: auto;
@@ -75,7 +69,7 @@ body[data-page=advanced] {
   border-top: 1px solid var(--edge-hair);
 }
 .form-box > :not(.form-row) {
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-3) 0;
 }
 .form-row {
   display: flex;
@@ -83,7 +77,7 @@ body[data-page=advanced] {
   gap: var(--space-4);
   width: 100%;
   min-height: var(--form-row-height);
-  padding: calc((var(--row-regular) - var(--control-md)) / 2) var(--space-4);
+  padding: var(--space-2) 0;
   font-size: var(--style-callout-size);
   line-height: var(--style-callout-leading);
   color: var(--text);
@@ -139,7 +133,7 @@ body[data-page=advanced] {
   height: var(--icon-sm);
 }
 .form-note {
-  margin: var(--space-2) var(--space-4) 0;
+  margin: var(--space-2) 0 0;
   color: var(--muted);
   font-size: var(--style-footnote-size);
   line-height: var(--style-footnote-leading);
@@ -433,12 +427,12 @@ code.literal { font-family: var(--font-mono); overflow-wrap: anywhere; }
 .context-fact > b { color: var(--text); font-weight: var(--weight-body); }
 .context-sep { margin: 0 var(--space-2); color: var(--faint); }
 .title-line .picker-switch { color: var(--muted); }
-.status-box { margin: 0 0 var(--gap-block); overflow: hidden; } /* a box: its material is the one box's */
-.status-head { display: grid; grid-template-columns: var(--slot-lead) minmax(0, 1fr); column-gap: var(--slot-gap); align-items: start; padding: var(--inset-card); }
-.status-head h2 { margin: 0; font-size: var(--style-title-3-size); line-height: var(--style-title-3-leading); letter-spacing: var(--style-title-3-tracking); font-weight: var(--weight-label); }
+.status-box { margin: 0 0 var(--gap-block); }
+.status-head { display: grid; grid-template-columns: var(--slot-lead) minmax(0, 1fr); column-gap: var(--slot-gap); align-items: start; padding: 0 0 var(--space-3); }
+#main .status-head h2 { margin: 0; }
 .status-caption, .status-reasons { margin: var(--space-1) 0 0; color: var(--muted); font-size: var(--style-callout-size); line-height: var(--style-callout-leading); }
 .status-reasons { color: var(--text); }
-.status-mark { display: grid; place-items: center; width: var(--slot-lead); height: var(--style-title-3-leading); }
+.status-mark { display: grid; place-items: center; width: var(--slot-lead); height: var(--section-leading); }
 .status-mark .icon { width: var(--icon-lg); height: var(--icon-lg); }
 .status-mark.good { color: var(--good-ink); }
 .status-mark.warning { color: var(--warning-ink); }
@@ -448,7 +442,7 @@ code.literal { font-family: var(--font-mono); overflow-wrap: anywhere; }
 .status-mark.review { color: var(--review-ink); }
 .status-checks { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--edge-hair); }
 .status-checks > li + li { border-top: 1px solid var(--edge-hair); }
-.status-row { display: grid; grid-template-columns: var(--slot-lead) var(--status-name-width) minmax(0, 1fr) auto; column-gap: var(--slot-gap); align-items: center; width: 100%; min-height: var(--row-dense); margin: 0; padding: 0 var(--inset-card); border: 0; border-radius: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--style-callout-size); line-height: var(--style-callout-leading); text-align: left; }
+.status-row { display: grid; grid-template-columns: var(--slot-lead) var(--status-name-width) minmax(0, 1fr) auto; column-gap: var(--slot-gap); align-items: center; width: 100%; min-height: var(--row-dense); margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--style-callout-size); line-height: var(--style-callout-leading); text-align: left; }
 button.status-row { cursor: pointer; }
 button.status-row:hover { background: var(--ds-control-hover); }
 button.status-row[aria-pressed="true"] { background: var(--fill-selected); }
@@ -457,7 +451,7 @@ button.status-row:focus-visible { outline-offset: var(--focus-ring-inset); }
 .status-row .status-mark .icon, .status-foot .status-mark .icon { width: var(--icon-size); height: var(--icon-size); }
 .status-name { font-weight: var(--weight-label); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .status-why { min-width: 0; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.status-row time { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.status-row time { color: var(--muted); white-space: nowrap; }
 /* The rail (component.rail): the bar at a row's left edge -- the exchange being read.
    One width, one inset, the colour the row gives it (`--rail`, none by default). A border, so it
    snaps to whole device pixels: a 2 px fill at a 125 % text size is 2.5 px and was drawn 2 or 3
@@ -476,7 +470,7 @@ button.status-row:focus-visible { outline-offset: var(--focus-ring-inset); }
 .status-row { grid-template-columns: var(--slot-lead) minmax(0, 1fr) auto; }
 .status-row > .status-why { display: none; }
 }
-.status-foot { display: grid; grid-template-columns: var(--slot-lead) minmax(0, 1fr) auto; column-gap: var(--slot-gap); align-items: center; min-height: var(--row-regular); padding: var(--space-2) var(--inset-card); border-top: 1px solid var(--edge-hair); font-size: var(--style-callout-size); line-height: var(--style-callout-leading); }
+.status-foot { display: grid; grid-template-columns: var(--slot-lead) minmax(0, 1fr) auto; column-gap: var(--slot-gap); align-items: center; min-height: var(--row-regular); padding: var(--space-2) 0; border-top: 1px solid var(--edge-hair); font-size: var(--style-callout-size); line-height: var(--style-callout-leading); }
 .status-foot p { margin: 0; }
 .status-foot b { font-weight: var(--weight-label); margin-right: var(--space-1); }
 .status-foot b.danger { color: var(--danger-ink); }
@@ -539,9 +533,6 @@ button.status-row:focus-visible { outline-offset: var(--focus-ring-inset); }
   align-items: flex-start;
   gap: var(--space-2);
   margin: var(--space-3) 0;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--edge-hair);
-  border-radius: var(--radius-control);
   color: var(--muted);
   font-size: var(--style-callout-size);
   line-height: var(--style-callout-leading);
@@ -1007,6 +998,16 @@ body[data-page] :is(code,pre,.mono) {
   letter-spacing: 0;
   font-weight: var(--weight-body);
 }
+/* A section of a page lies on the sheet, which alone carries depth: a heading and room set it apart, never
+   a face, an edge or a shadow. A box inside a raised layer keeps its material. */
+body[data-page] #main [data-box] {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  --muted: color-mix(in srgb, var(--text) var(--muted-mix), var(--surface-face));
+  --ground: var(--surface-face);
+}
 body[data-page] [data-box] {
   background: var(--surface-box);
   border: 1px solid var(--edge-card);
@@ -1024,14 +1025,17 @@ body[data-page] #main .panel:not([data-box]) {
   --muted: color-mix(in srgb, var(--text) var(--muted-mix), var(--surface-page));
   --ground: var(--surface-face);
 }
-body[data-page] #main .panel:not([data-box]) > .panel-head { padding: 0 0 var(--space-3); border-bottom: 1px solid var(--edge-hair); margin-bottom: var(--space-4); }
-body[data-page] #main .panel:not([data-box]) > .panel-body { padding: 0; }
-body[data-page] #main [data-box="table"] { padding: var(--inset-card) var(--inset-card) var(--space-3); }
+body[data-page] #main [data-box="table"] { padding: 0; }
+body[data-page] #main .panel-head { padding: 0 0 var(--space-2); }
+body[data-page] #main .panel > .panel-body { padding: 0; }
+body[data-page] #main .panel.pad { padding: 0; }
+body[data-page] #main .banner[data-box] { padding-inline: 0; }
 body[data-page] #main [data-box="table"] > :is(.panel-head, .table-toolbar, .holdings-toolbar) { padding: 0 0 var(--space-3); margin: 0; border: 0; }
 body[data-page] #main [data-box="table"] > .panel-body { padding: 0; }
-body[data-page] #main [data-box="table"] .table-scroll { margin-inline: calc(-1 * var(--inset-card)); width: calc(100% + 2 * var(--inset-card)); max-width: none; scrollbar-gutter: auto; } /* a table's box never scrolls it down: no gutter held at its right (the rows and the head's rule stopped 10 px short of the box's edge; 这里 ... 左右也没对齐) */
-body[data-page] #main [data-box="table"] .data-table :is(th, td):first-child { padding-left: var(--inset-card); }
-body[data-page] #main [data-box="table"] .data-table :is(th, td):last-child { padding-right: var(--inset-card); }
+body[data-page] #main [data-box="table"] .table-scroll { border-radius: 0; scrollbar-gutter: auto; } /* a table's box never scrolls it down: no gutter held at its right (the rows and the head's rule stopped 10 px short of the box's edge; 这里 ... 左右也没对齐) */
+body[data-page] #main .data-table:not(.grid) :is(th, td):first-child { padding-left: 0; }
+body[data-page] #main .data-table:not(.grid) :is(th, td):last-child { padding-right: 0; }
+body[data-page] #main :is(.table-foot, .table-note) { padding-inline: 0; }
 :is(.panel.pad) {
   padding: var(--inset-card);
 }
@@ -1043,7 +1047,7 @@ body[data-page] #main [data-box="table"] .data-table :is(th, td):last-child { pa
 .c-str { color: var(--code-string); }
 :is(.c-num, .c-const) { color: var(--code-constant); }
 .c-cmt { color: var(--muted); }
-.data-table { width: 100%; min-width: var(--table-min); border-collapse: separate; border-spacing: 0; white-space: nowrap; font: var(--style-body-size)/var(--style-body-leading) var(--font-ui); font-variant-numeric: tabular-nums; background: transparent; }
+.data-table { width: 100%; min-width: var(--table-min); border-collapse: separate; border-spacing: 0; white-space: nowrap; font: var(--style-body-size)/var(--style-body-leading) var(--font-ui); background: transparent; }
 /* A table takes the ground it stands on, the lane or a box (the user, 2026-09-23: a table painted the
    lane's colour stood in a white box as a grey block ringed with white) */
 .data-table th { padding: var(--space-2) var(--space-3); text-align: left; vertical-align: bottom; font: var(--weight-label) var(--style-callout-size)/var(--style-callout-leading) var(--font-ui); letter-spacing: 0; text-transform: none; color: var(--muted); background: transparent; border-bottom: 1px solid var(--ds-edge); }
@@ -1058,6 +1062,9 @@ body[data-page] #main [data-box="table"] .data-table :is(th, td):last-child { pa
 .data-table tr:last-child td { box-shadow: none; }
 .data-table td:first-child, .data-table .main-cell { font-weight: var(--weight-label); }
 .data-table :is(th, td):is(.col-num, .num) { text-align: right; white-space: nowrap; }
+/* Figures stand in columns of equal digits; running words and dates do not, since the equal hyphen opens a
+   gap inside every date (Inter's) */
+:is(.num, .col-num) { font-variant-numeric: tabular-nums; }
 /* The substance column takes the slack; short word columns before figures keep their natural measure so no seam doubles. */
 .data-table:not(.grid) :is(th, td):is(.col-num, .num) { width: 1%; min-width: var(--col-wide); }
 .data-table:not(.grid) :is(th, td):is(.col-num, .num).col-tight { min-width: var(--col-tight); } /* layout: a short figure (a percentage, bps, a count) */
@@ -1106,8 +1113,8 @@ body[data-page] .data-table td > .cell-opener { padding-inline: 0; font-weight: 
 .table-scroll { overflow: auto; width: 100%; scrollbar-width: thin; overscroll-behavior-inline: contain; max-width: 100%; min-width: 0; scrollbar-gutter: stable; scrollbar-color: var(--scroll-thumb) transparent; box-shadow: none; background: transparent; }
 .table-scroll * { scrollbar-color: var(--scroll-thumb) transparent; }
 .table-scroll:focus-visible { outline-offset: var(--focus-ring-inset); }
-.panel > .table-scroll, .portfolio-detail-surface > .table-scroll { border: 0; border-radius: 0; }
-.report-scroll, .panel > .table-scroll.report-scroll, .portfolio-detail-surface .table-scroll.report-scroll { max-height: none; }
+.panel > .table-scroll { border: 0; border-radius: 0; }
+.report-scroll, .panel > .table-scroll.report-scroll { max-height: none; }
 .report-count { margin: 0; padding: var(--space-3) var(--space-3) var(--space-2); color: var(--muted); }
 /* The scrollbar is the hint; its tint appears only while there is overflow, so a table that fits shows no bar. */
 .table-scroll[data-edge] { scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) color-mix(in srgb, var(--text) var(--tint-faint), transparent); padding-bottom: var(--space-1); }
@@ -1223,12 +1230,6 @@ body[data-page] .performance-surface .stat-strip {
 ) {
   margin-top: var(--gap-block);
 }
-#main > :is([data-box], [data-stack-box="box"]):where(:not(template, script, style, [hidden])) + :is(.panel, .lane-split, [data-box], [data-stack-box="box"], [data-stack-box="section"]):not(.section-gap):where(
-  :nth-child(n + 2 of :not(template, script, style, [hidden]))
-),
-#main > :is(.panel, .lane-split, [data-box], [data-stack-box="box"], [data-stack-box="section"]):where(:not(template, script, style, [hidden])) + :is([data-box], [data-stack-box="box"]):not(.section-gap):where(
-  :nth-child(n + 2 of :not(template, script, style, [hidden]))
-) { margin-top: var(--stack-box); }
 /* A long saved-object name or identifier breaks inside its own column, never across the next. */
 body[data-page][data-reading][data-work-first] .performance-surface .stat-strip {
   padding-top: var(--space-4);

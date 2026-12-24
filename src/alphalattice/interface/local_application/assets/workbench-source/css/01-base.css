@@ -7,7 +7,6 @@ body {
   color: var(--text);
   font: var(--style-body-size)/var(--style-body-leading) var(--font-ui);
   -webkit-font-smoothing: antialiased;
-  font-variant-numeric: tabular-nums;
   font-weight: var(--weight-body);
   text-rendering: optimizeLegibility;
   letter-spacing: 0;

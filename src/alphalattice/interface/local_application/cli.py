@@ -69,6 +69,7 @@ from alphalattice.interface.local_application.cli_contract import (
     WORKSPACE_FROM,
     ClientRefusal,
     Outcome,
+    WorkspaceSource,
     add_residency_options,
     agent_session,
     agent_surface_manifest,
@@ -585,6 +586,8 @@ def _client_command(child: argparse.ArgumentParser, row: LocalCommand) -> None:
             default=0,
             help="The last floor message seen, as the floor names it or its number (M7 or 7).",
         )
+    elif (noun, verb) == ("tryout", "run"):
+        child.add_argument("--sentence", dest="objective", help="The person's trial request.")
     elif (noun, verb) == ("first-use", "prepare"):
         _first_use_options(child)
     elif (noun, verb) == ("strategy-book", "review"):
@@ -1098,6 +1101,8 @@ def _field_help(name: str, required: set[str] | frozenset[str]) -> str | None:
 def _client_fields(parser: argparse.ArgumentParser, args: argparse.Namespace) -> dict[str, Any]:
     """The client's own waiter or agent verb, in the fields the research client's `run`
     reads."""
+    if args.client_command == ("tryout", "run"):
+        return {"command": "tryout", "objective": args.objective}
     if args.client_command == ("storage", "reclaim"):
         plan = args.storage_reclaim_confirmation
         if plan is None and (args.asked is not None or args.person_said is not None):
@@ -1711,7 +1716,11 @@ def execute_forwarded(call: cli_invocation.ForwardedCli) -> dict[str, object]:
         raise ValueError("the Host does not serve its own launcher through CLI_INVOKE")
 
     return cli_invocation.invoke(
-        call.document, call.workspace, lambda argv: main(argv, serve=refuse_serve), bound_workspace
+        call.document,
+        call.workspace,
+        lambda argv: main(argv, serve=refuse_serve),
+        bound_workspace,
+        workspace_purpose=call.workspace_purpose,
     )
 
 
@@ -1722,7 +1731,8 @@ def main(
     restore: Callable[..., dict[str, Any]] | None = None,
     sandbox: Callable[..., dict[str, Any]] | None = None,
     plugin: Callable[..., dict[str, Any]] | None = None,
-    bind_data_root: Callable[[Path], None] | None = None,
+    bind_data_root: Callable[[Path, bool], None] | None = None,
+    open_tryout_workspace: Callable[[Path, Path | None], Path] | None = None,
     original_line: Sequence[str] | None = None,
 ) -> int:
     """Run one command line and print its envelope; the invocation is one span, ended at the
@@ -1739,6 +1749,7 @@ def main(
                 sandbox=sandbox,
                 plugin=plugin,
                 bind_data_root=bind_data_root,
+                open_tryout_workspace=open_tryout_workspace,
                 original_line=original_line,
             )
         return code
@@ -1758,7 +1769,8 @@ def _command_line(
     restore: Callable[..., dict[str, Any]] | None,
     sandbox: Callable[..., dict[str, Any]] | None,
     plugin: Callable[..., dict[str, Any]] | None,
-    bind_data_root: Callable[[Path], None] | None,
+    bind_data_root: Callable[[Path, bool], None] | None,
+    open_tryout_workspace: Callable[[Path, Path | None], Path] | None,
     original_line: Sequence[str] | None,
 ) -> int:
     """Run one command line and print its envelope.
@@ -1851,19 +1863,26 @@ def _command_line(
                 else getattr(args, "operations", ())
             )
             args.answer_bundle = directory if "AGENT_ANSWER_SUBMIT" in operations else None
-            args.workspace, bound, chosen_by = _workspace(
-                named,
-                directory,
-                args.request_timeout,
-                creates_workspace=(
-                    recovering_backup
-                    or args.noun == "serve"
-                    or selected == ("first-use", "prepare")
-                ),
-                defer_bundle_check=selected == ("review", "continue")
-                or "AGENT_ANSWER_SUBMIT" in operations,
-                review_bundle="AGENT_BUNDLE_PREPARE" in operations,
-            )
+            chosen_by: WorkspaceSource
+            if selected == ("tryout", "run"):
+                if open_tryout_workspace is None:
+                    raise LocalResearchClientError("local_client.service_not_running")
+                args.workspace = open_tryout_workspace(cli_invocation.cwd(), named)
+                bound, chosen_by = None, "TRYOUT"
+            else:
+                args.workspace, bound, chosen_by = _workspace(
+                    named,
+                    directory,
+                    args.request_timeout,
+                    creates_workspace=(
+                        recovering_backup
+                        or args.noun == "serve"
+                        or selected == ("first-use", "prepare")
+                    ),
+                    defer_bundle_check=selected == ("review", "continue")
+                    or "AGENT_ANSWER_SUBMIT" in operations,
+                    review_bundle="AGENT_BUNDLE_PREPARE" in operations,
+                )
         except LocalResearchClientError as error:
             if error.workspace_absence is not None:
                 stdin = None
@@ -1875,8 +1894,12 @@ def _command_line(
             return _refused(error, started, line=arguments)
         if args.workspace is not None:
             # The offline restore owner reads its own backup root and can recover a lost manifest.
-            if bind_data_root is not None and not recovering_backup:
-                bind_data_root(Path(args.workspace))
+            if (
+                bind_data_root is not None
+                and not recovering_backup
+                and selected != ("tryout", "run")
+            ):
+                bind_data_root(Path(args.workspace), selected == ("first-use", "prepare"))
             call_span.at(Path(args.workspace))  # where the call's span ends
         bound_token = BOUND_WORKSPACE.set(bound)
         args.bound_workspace = bound
@@ -2368,6 +2391,8 @@ def refuse_workspace_data_root(arguments: list[str], error: WorkspaceDataRootRef
     reading = READ_VIEW.set(READ_VIEW.get())
     language = ANSWER_LANGUAGE.set(_line_context(arguments))
     try:
+        if error.failure_code == "tryout.not_first_use":
+            return _refused(error.failure_code, time.perf_counter(), line=arguments)
         print(json.dumps(workspace_data_root_refusal(error)))
         return 2
     finally:
@@ -2756,6 +2781,12 @@ def _command(
                     operation="WORKBENCH_LINK",
                     outcome=outcome,
                     body=answer,
+                    context=client._context(
+                        transport.workspace,
+                        transport.goal,
+                        answer,
+                        purpose=transport.workspace_purpose,
+                    ),
                     elapsed_seconds=time.perf_counter() - started,
                     **_saved(args, answer),
                 )

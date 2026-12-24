@@ -56,8 +56,13 @@ function context(initial,{address='#page=overview&follow='+scope,typing=false,di
         // Labelled transport fixture: routing only, not a captured-input acceptance claim.
         value={status:'SUCCEEDED',task_id:fixture.factor,input_binding_hash:hash};break;
       case '/api/experiments/readback':value=readback(q.get('task_id'));break;
+      case '/api/experiments/preview':value={plan_hash:q.get('experiment_plan_hash'),status:'AVAILABLE',document:{},yaml:''};break;
       case '/api/experiments/curation':value={choices:[],receipt_hash:hash,limitations:[]};break;
       case '/api/workbench/portfolio':value={subject:{task_id:q.get('task_id'),session:fixture.book.portfolio_session,input_id:'qa-follow-fixture',input_hash:hash},series:[],metrics:{},holdings:[],sessions:[fixture.book.portfolio_session]};break;
+      case '/api/workbench/review':
+        assert.equal(q.get('review_publication_hash'),fixture.publication,'the verdict pins the exact published review');
+        for(const [key,value]of Object.entries(fixture.book))assert.equal(q.get(key),value,'the verdict retains exact book field '+key);
+        value={status:'NOT_REVIEWED',selector:fixture.book};break;
       case '/api/evidence-cro':
         assert.equal(q.get('review_publication_hash'),fixture.publication,'the reader pins the exact published review');
         for(const [key,value]of Object.entries(fixture.book))assert.equal(q.get(key),value,'the review retains exact book field '+key);
@@ -74,7 +79,7 @@ function context(initial,{address='#page=overview&follow='+scope,typing=false,di
     navigator:{platform:'Win32'},innerWidth:900,innerHeight:1000,matchMedia:()=>({matches:false,addEventListener(){}}),addEventListener(){},removeEventListener(){},
     requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame(){},queueMicrotask:fn=>Promise.resolve().then(fn),setTimeout:()=>1,clearTimeout(){},setInterval:()=>1,clearInterval(){},
     MutationObserver:class{observe(){}disconnect(){}},ResizeObserver:class{observe(){}disconnect(){}},HTMLElement:class{},
-    $:s=>nodes.get(s)||null,$$:()=>[],getSelection:()=>'',scrollTo(){},clone,...library(appDir)};
+    $:s=>nodes.get(s)||null,$$:()=>[],getSelection:()=>'',clone,...library(appDir)};
   library.context(c);script('../data/zh.js').runInContext(c);c.window.ALPHA_ZH_READY=true;
   for(const file of files)script(file).runInContext(c);
   vm.runInContext('globalThis.probe={Data,app,LiveActivity,LiveTasks,LiveStudy,LiveReview,LiveViews,LiveWorkspace,LiveResearch,Inspect,Window,Geometry,Events,ACTIONS,PRODUCT_ACTIONS,dispatchAction,readRoute,hashParams,t,codeWords,stageOf,durationOf};',c);
@@ -89,7 +94,7 @@ function context(initial,{address='#page=overview&follow='+scope,typing=false,di
   p.Window.closeInspector=()=>{const onClose=shown.onClose;Object.assign(shown,{mode:null,by:null,onClose:null});onClose?.();return true;};
   p.Window.closeDetail=()=>{};p.LiveResearch.ready=()=>{};
   p.readRoute();
-  return {c,p,shown,dialog,nodes,requests,moves,toasts,renders,checkpoint:name=>{checkpoint=clone(phase(name));},feed:name=>p.LiveActivity.absorbPage(clone(phase(name).activity)),
+  return {c,p,shown,dialog,nodes,requests,moves,toasts,renders,checkpoint:name=>{checkpoint=clone(phase(name));},stand:value=>{checkpoint=clone(value);},feed:name=>p.LiveActivity.absorbPage(clone(phase(name).activity)),
     setNarrative:value=>{overrideNarrative=value;},setDecisions:value=>{overrideDecisions=value;},
     hold:route=>{let release;const held={promise:new Promise(r=>{release=r;}),entered:false,release:()=>release()};gates.set(route,held);return held;},
     connect:async()=>{await p.Data.connect();assert.equal(p.Data.workspaceStatus,'ready',p.Data.workspaceError);await settle();},
@@ -117,9 +122,9 @@ async function check(name,fn){await fn();checks.push(name);}
     await until(()=>ctx.p.app.page==='data'&&q(ctx).get('page')==='issues','the actual attributed data decision opens its offered Data maintenance section');
     assert.ok(ctx.p.Data.decisions().some(v=>v.case_token===fixture.case_token&&v.waits_on==='PERSON'&&v.goal_ids.includes(fixture.goal_id)));followed(ctx);
     ctx.checkpoint('review');ctx.feed('review');
-    await until(()=>q(ctx).get('review_publication')===fixture.publication,'the published CRO review opens its exact publication');await settle();
+    await until(()=>q(ctx).get('review_publication')===fixture.publication,'the published CRO review opens its exact publication');await settle();ctx.p.LiveViews.page();await settle();ctx.p.LiveViews.page();await settle();
     for(const [key,value]of Object.entries(fixture.book))assert.equal(JSON.parse(q(ctx).get('review_selector'))[key],value);
-    assert.ok(ctx.requests.some(v=>v.startsWith('/api/evidence-cro?')),'the actual review consumer read its pinned publication');followed(ctx);
+    assert.equal(ctx.requests.filter(v=>v.startsWith('/api/workbench/review?')).length,1,'the verdict page read its pinned publication once');assert.ok(!ctx.requests.some(v=>v.startsWith('/api/evidence-cro?')),'the review desk is not read behind the verdict');followed(ctx);
   });
   await check('paused following retains moving rows and closing preserves the recorded Task',async()=>{
     const ctx=context(phase('running'));await ctx.connect();await until(()=>ctx.shown.by?.[1]===fixture.factor,'progress opened');
@@ -222,8 +227,72 @@ async function check(name,fn){await fn();checks.push(name);}
     const ctx=context(phase('factor'),{narrative:none,decisions:[]});await ctx.connect();ctx.feed('factor');await settle();
     assert.equal(ctx.p.app.page,'overview');assert.equal(ctx.shown.opens,0);
   });
-  await check('cold latest and paused launch addresses retain their declared meaning',async()=>{
-    const ctx=context(phase('factor'),{address:'#page=overview&follow=latest'});await ctx.connect();await until(()=>ctx.p.app.page==='factor','latest selects the actual active Goal');assert.equal(q(ctx).get('follow'),'latest');
+  /* The printed launch link follows the latest work: only a Task that runs moves the page, once, and never
+   * after the reader chose a page, scrolled or typed. A named Goal's follow is the cases above. */
+  const latest=(name,options={})=>context(phase(name),{address:'#page=overview&follow=latest',decisions:[],...options});
+  const stayed=(ctx,why)=>{assert.equal(ctx.p.app.page,'overview',why);assert.equal(ctx.shown.opens,0,why);assert.equal(ctx.moves.length,0,why);};
+  await check('the latest follow leaves a finished journey on Home, whatever finished or waits there',async()=>{
+    for(const name of ['factor','portfolio','review']){
+      const ctx=latest(name);await ctx.connect();ctx.feed(name);await settle();
+      stayed(ctx,name+': finished work moves nobody');assert.equal(q(ctx).get('follow'),'latest');assert.ok(!q(ctx).has('follow_paused'),'nothing was refused, so nothing is paused');
+      assert.ok(ctx.requests.some(v=>v.startsWith('/api/goals/narrative')),'the actual active Goal is read');
+    }
+    const waiting=latest('decision',{decisions:phase('decision').decisions,narrative:{...clone(phase('factor').narrative)}});await waiting.connect();waiting.feed('decision');await settle();
+    stayed(waiting,'a question that waited before the page opened is Home\'s to say');
+  });
+  await check('the latest follow opens a running Task once and not again when it ends',async()=>{
+    const ctx=latest('running');await ctx.connect();await until(()=>ctx.shown.by?.[1]===fixture.factor,'the running Task opens');
+    assert.equal(ctx.shown.opens,1);ctx.checkpoint('factor');ctx.feed('factor');await settle();
+    assert.equal(ctx.p.app.page,'overview','the Task that moved the page once does not move it again');assert.equal(ctx.shown.opens,1);assert.equal(q(ctx).get('follow'),'latest');
+    ctx.setDecisions(phase('decision').decisions);ctx.checkpoint('decision');ctx.feed('decision');
+    await until(()=>ctx.p.app.page==='data'&&q(ctx).get('page')==='issues','a first use it follows still brings the person its question');
+  });
+  for(const [act,does] of [['chose a page',ctx=>ctx.p.dispatchAction('go','history')],['scrolled or typed',ctx=>ctx.p.LiveActivity.acted()]])await check('the latest follow moves nobody who '+act,async()=>{
+    // Labelled absence before the work starts; the Task that runs afterwards and its events are real.
+    const quiet=clone(phase('running'));quiet.tasks=[];quiet.narrative.record.tasks=[];quiet.activity={...quiet.activity,items:[],tasks:{}};
+    const ctx=context(quiet,{address:'#page=overview&follow=latest',decisions:[]});await ctx.connect();ctx.p.LiveActivity.absorbPage(clone(quiet.activity));await settle();
+    await does(ctx);await settle();const page=ctx.p.app.page,address=ctx.c.location.hash;
+    ctx.checkpoint('running');ctx.feed('running');await settle();
+    assert.equal(ctx.p.app.page,page);assert.equal(ctx.shown.opens,0,'the running Task leaves the page alone');
+    assert.equal(q(ctx).get('page'),new URLSearchParams(address.slice(1)).get('page'));assert.equal(ctx.p.LiveActivity.followPaused(),'latest','and the way back to following is offered');
+    await ctx.p.dispatchAction('activity-follow-again','');await until(()=>ctx.shown.by?.[1]===fixture.factor,'Follow again opens the running Task');
+  });
+  await check('an act while the latest answer is still being read keeps the page',async()=>{
+    const ctx=latest('running'),held=ctx.hold('/api/goals/narrative'),connecting=ctx.connect();await until(()=>held.entered,'the narrative is held');
+    ctx.p.LiveActivity.acted();held.release();await connecting;await settle();stayed(ctx,'the late answer moves nobody');
+  });
+  await check('the latest follow leaves work that only waits for its place on Home, and its question',async()=>{
+    const queued=clone(phase('running'));queued.tasks[0].lifecycle='QUEUED';for(const task of queued.narrative.record.tasks)task.state='QUEUED';
+    for(const decisions of [[],phase('decision').decisions]){const ctx=context(queued,{address:'#page=overview&follow=latest',decisions});await ctx.connect();await settle();stayed(ctx,'a queued Task has not started');}
+    const ctx=context(queued,{address:'#page=overview&follow=latest',decisions:[]});await ctx.connect();await settle();
+    ctx.checkpoint('running');ctx.feed('running');await until(()=>ctx.shown.by?.[1]===fixture.factor,'it opens once it runs');
+  });
+  for(const [last,options] of [['/api/tasks/recovery',{}],['/api/research-history',{decisions:[{...phase('decision').decisions.find(v=>v.kind==='DATA_ISSUE'),review_publication_hash:fixture.publication}]}]])await check('an act while an opening\'s last read is out keeps the page: '+last,async()=>{
+    // The opening has begun: the Task's record, or the History a review's question needs, is still being read.
+    const quiet=clone(phase('running'));quiet.tasks=[];quiet.narrative.record.tasks=[];quiet.activity={...quiet.activity,items:[],tasks:{}};
+    const ctx=context(quiet,{address:'#page=overview&follow=latest',...{decisions:[],...options}});await ctx.connect();ctx.p.LiveActivity.absorbPage(clone(quiet.activity));await settle();stayed(ctx,'nothing runs yet');
+    ctx.checkpoint('running');const judged=ctx.hold('/api/decisions');ctx.feed('running');await until(()=>judged.entered,'the follow is about to judge');
+    const held=ctx.hold(last);judged.release();await until(()=>held.entered,'the opening reads '+last);
+    ctx.p.LiveActivity.acted();held.release();await settle();stayed(ctx,'its late answer moves nobody');
+    ctx.feed('running');await settle();assert.equal(ctx.p.LiveActivity.followPaused(),'latest','the next beat offers the way back');stayed(ctx,'and still moves nobody');
+  });
+  await check('a followed PLAN settles its panel while the person types in the Lab',async()=>{
+    const plan={kind:'PLAN_PREVIEW',plan_hash:hash,study_kind:'factor.screening-development',previewed_by:'HUMAN',waits_on:'PERSON',goal_ids:[fixture.goal_id]};
+    const ctx=context(phase('running'),{decisions:[plan]}),held=ctx.hold('/api/experiments/preview');
+    const connecting=ctx.connect();await until(()=>held.entered,'the Lab reads the followed PLAN');
+    assert.equal(ctx.p.app.page,'lab');assert.equal(ctx.p.LiveResearch.shared().loading,true);
+    ctx.c.document.activeElement={matches:()=>true};held.release();await connecting;await settle();
+    const lab=ctx.p.LiveResearch;assert.equal(lab.shared().loading,false,'the panel says what came');assert.equal(lab.shared().body.plan_hash,hash);assert.equal(lab.closeReader(),false,'nothing opened over the editor');
+    ctx.c.document.activeElement=null;ctx.feed('running');await settle();assert.equal(lab.closeReader(),false,'nor once they stop typing');assert.equal(lab.shared().loading,false);
+  });
+  await check('the latest follow brings a question only of the Goal whose work moved the page',async()=>{
+    const ctx=latest('running');await ctx.connect();await until(()=>ctx.shown.by?.[1]===fixture.factor,'the first Goal\'s Task opens');
+    const other=clone(phase('decision')),id='another-goal';other.listing.current_goal={...other.listing.current_goal,goal_id:id};other.narrative.goal.goal_id=id;other.narrative.record.tasks=[];
+    ctx.p.LiveTasks.close();ctx.setDecisions(other.decisions.map(v=>({...v,goal_id:id,goal_ids:[id]})));ctx.stand(other);ctx.feed('decision');await settle();
+    assert.ok(ctx.requests.some(v=>v.endsWith('goal_id='+id)),'the Goal that became current is read');
+    assert.equal(ctx.p.app.page,'overview','its waiting question is Home\'s to say');assert.equal(ctx.moves.length,0);
+  });
+  await check('a paused launch address keeps its declared meaning',async()=>{
     const paused=context(phase('factor'),{address:'#page=history&follow='+scope+'&follow_paused=1'});await paused.connect();paused.feed('factor');await settle();
     assert.equal(paused.p.app.page,'history');assert.equal(paused.p.LiveActivity.followPaused(),scope);assert.equal(paused.shown.opens,0);
   });

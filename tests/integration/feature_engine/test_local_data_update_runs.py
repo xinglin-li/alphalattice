@@ -24,6 +24,8 @@ from alphalattice.control.product_host.composition.local_web_session import Loca
 from alphalattice.control.product_host.maintenance.data_update import (
     WorkspaceDataUpdateApplication,
     bind_existing_data_workspace,
+    read_data_head,
+    read_workspace_inputs,
 )
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.foundation.feature_engine.contracts import (
@@ -282,6 +284,21 @@ def test_failed_price_history_keeps_source_facts_without_admitting_rows(tmp_path
     }
     assert market.raw_bar_tables({"listing-aapl": None})["listing-aapl"] == before
     assert market.manifest_raw_through(manifest) == date(2026, 7, 30)
+
+
+def _is_the_readbacks_head(service):
+    """The data head says what the whole readback says, and nothing where that one is refused."""
+    head = service.operations.data_update.published_state()
+    readback = _json(service, "/api/data-update")
+    named = ("receipt", "task_id", "task_lifecycle", "plan_hash")
+    assert {key: head[key] for key in named} == {key: readback[key] for key in named}
+    if readback["inputs"] is None:
+        assert head["inputs"] is None
+        return
+    assert head["manifest"].revision_sha256 == head["inputs"]["manifest_revision"]
+    inputs = dict(head["inputs"])
+    assert inputs.pop("data_revision_hash") is None, "no update published this data"
+    assert inputs == {key: readback["inputs"][key] for key in inputs}
 
 
 @pytest.mark.parametrize("source_unavailable", (False, True))
@@ -2202,6 +2219,15 @@ def test_update_authority_and_missing_input_refuse_before_work(qualified, tmp_pa
             / "artifacts/feature-panel/chunks"
             / f"{blake3_filename(panel['chunks'][0]['chunk_hash'])}.parquet"
         )
+        _is_the_readbacks_head(service)
+        # The revision is read only while a publication's own session and Panel are current.
+        published = read_workspace_inputs(workspace, manifest.data_update)
+        for told, revision in (
+            (published, published.data_revision_hash),
+            (published.model_copy(update={"data_through": date(2020, 1, 2)}), None),
+        ):
+            _, head = read_data_head(workspace, manifest.data_update, published=told)
+            assert head["data_revision_hash"] == revision
         held = chunk.with_suffix(".held")
         chunk.rename(held)
         try:
@@ -2217,6 +2243,7 @@ def test_update_authority_and_missing_input_refuse_before_work(qualified, tmp_pa
                 _json(service, "/api/data-update")["current_input_failure"]
                 == missing["failure_code"]
             )
+            _is_the_readbacks_head(service)
         finally:
             held.rename(chunk)
         market = MarketDataRepository(workspace)
@@ -2234,6 +2261,7 @@ def test_update_authority_and_missing_input_refuse_before_work(qualified, tmp_pa
         app.plan()
         app.admit(app.last_plan)
         assert app.provider.calls == []
+        _is_the_readbacks_head(service)
         # An onboarding no update's approved change owns: an ordinary update is never named.
         market.readiness.save(**{**state, "status": "ONBOARDING_IN_PROGRESS"})
         waits = app.plan(fresh=True)

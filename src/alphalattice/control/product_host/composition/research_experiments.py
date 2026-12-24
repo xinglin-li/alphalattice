@@ -1270,6 +1270,7 @@ class ResearchExperimentApplication:
                             binding_hash=binding.binding_hash,
                         )
                         for flow in FLOWS
+                        if flow != "BOOK_REVIEW" or self.manifest.purpose != "TRYOUT"
                     },
                 }
             )
@@ -1294,6 +1295,10 @@ class ResearchExperimentApplication:
         Returns:
             `{"prerequisites": ...}`, or empty when the request's input does not resolve.
         """
+        if flow == "BOOK_REVIEW" and self.manifest.purpose == "TRYOUT":
+            from .research_prerequisites import no_tryout_book  # lazy: direct review read
+
+            return {"prerequisites": no_tryout_book()}
         try:
             if task_id is not None:
                 binding = self._of(self.session.task_control_registry.task(task_id))[0].binding
@@ -4564,7 +4569,8 @@ class ResearchExperimentApplication:
             }
             preview["json"] = json.dumps(preview, ensure_ascii=False, sort_keys=True, indent=2)
             preview["html"] = render_handoff_report(
-                {k: v for k, v in preview.items() if k != "json"}
+                {k: v for k, v in preview.items() if k != "json"},
+                workspace=self.session.workspace,
             )
             return preview
         if op == "EXPERIMENT_REPLAY" and body["status"] == "EXPERIMENT_PUBLISHED":
@@ -4579,7 +4585,7 @@ class ResearchExperimentApplication:
                 "status": body["status"],
                 "json": document,
                 "yaml": yaml.safe_dump(body.get("document", {}), sort_keys=False),
-                "html": render_experiment_report(body),
+                "html": render_experiment_report(body, workspace=self.session.workspace),
             }
             return {**exported, "export_hash": canonical_hash(exported)}
         return body

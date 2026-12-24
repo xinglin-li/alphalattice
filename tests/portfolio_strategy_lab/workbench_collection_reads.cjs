@@ -461,7 +461,8 @@ async function servedWire(launch) {
     const headers={...init.headers,Cookie:cookie,...(method==='POST' ? {Origin:origin} : {})};
     if(legacyOnly)headers.Accept='application/json';
     const response=await fetch(origin+url,{...init,headers});
-    exchanges.push({url,method,accept:init.headers.Accept,media:response.headers.get('content-type'),status:response.status});
+    // The decisions' own read answers in its own time, beside these exchanges.
+    if(url!=='/api/decisions')exchanges.push({url,method,accept:init.headers.Accept,media:response.headers.get('content-type'),status:response.status});
     if(url!=='/api/session?context=1')return response;
     // Hold the valid launch cookie while the Workbench starts with an older write token.
     const session=await response.json();

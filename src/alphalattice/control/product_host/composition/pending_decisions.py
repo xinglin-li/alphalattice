@@ -17,7 +17,7 @@ Advice stops nothing: the agent reports it.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any, Final
 from uuid import UUID
 
@@ -26,6 +26,7 @@ from alphalattice.control.product_host.composition.task_recovery import (
     task_attention,
 )
 from alphalattice.control.task_control.contracts import TaskRecord
+from alphalattice.interface.local_application.goals import is_first_use
 from alphalattice.kernel.door import Decision
 
 PERSON: Final = "PERSON"
@@ -99,31 +100,6 @@ def _data_issues(readback: Mapping[str, Any]) -> list[dict[str, Any]]:
         }
         for case, requests in sorted(cases.items())
     ]
-
-
-def all_data_issues(read_page: Callable[[str | None], Mapping[str, Any]]) -> dict[str, Any]:
-    """Every page of the data issues' readback, its offered requests merged.
-
-    The owner pages its cases; a case past the first page that needs a person is
-    pending too, so every page is read by the owner's own cursor.
-
-    Args:
-        read_page: The owner's readback for one cursor, None for the first page.
-
-    Returns:
-        One readback whose `next_requests` hold every page's.
-    """
-    offered: dict[str, Any] = {}
-    seen: set[str] = set()
-    page = read_page(None)
-    offered.update(page.get("next_requests") or {})
-    following = page.get("next_cursor")
-    while isinstance(following, str) and following not in seen:
-        seen.add(following)
-        page = read_page(following)
-        offered.update(page.get("next_requests") or {})
-        following = page.get("next_cursor")
-    return {"next_requests": offered}
 
 
 def _upgrade(overview: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -217,13 +193,17 @@ def _studies(awaiting: Mapping[str, list[str]]) -> list[dict[str, Any]]:
     ]
 
 
+def input_versions(inputs: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """Every version the research inputs' answer lists, whatever its input."""
+    return [v for item in inputs.get("inputs") or () for v in item.get("versions") or ()]
+
+
 def _workspace(
     preparation: Mapping[str, Any], inputs: Mapping[str, Any], data_update: Mapping[str, Any]
 ) -> list[dict[str, Any]]:
     """The workspace's own state, from its owners' answers: no verified research input and
     no preparation under way, or market data newer than the newest input version's end."""
-    versions = [v for item in inputs.get("inputs") or () for v in item.get("versions") or ()]
-    if not versions:
+    if not input_versions(inputs):
         if preparation.get("task_id") or preparation.get("status") in {None, "REFUSED"}:
             return []
         return [
@@ -370,7 +350,7 @@ def pending_decisions(
     ]
     counts: dict[str, int] = {}
     for item in items:
-        goal_ids = {str(item["goal_id"])} if item["kind"] == "FIRST_USE" else set()
+        goal_ids = {str(item["goal_id"])} if is_first_use(item["kind"]) else set()
         for key in ("task_id", "plan_hash", "review_publication_hash", "review_key", "case_token"):
             if (value := item.get(key)) is not None:
                 goal_ids.update((goal_attribution or {}).get((key, str(value)), ()))
@@ -420,4 +400,4 @@ def _first_use(first_use: Mapping[str, Any] | None) -> list[dict[str, Any]]:
     ]
 
 
-__all__ = ["all_data_issues", "pending_decisions"]
+__all__ = ["input_versions", "pending_decisions"]

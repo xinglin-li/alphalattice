@@ -137,7 +137,7 @@ def carried_issue_words(issue: CarriedIssueRead) -> str:
 MAXIMUM_COVERAGE_LINES = 12
 """Coverage entries previewed in the index; complete long lists are filed."""
 MAXIMUM_UNREPORTED_NAMES = 40
-"""Issuers with no finding previewed in the index; complete long lists are filed."""
+"""Issuers named in one line of the index; complete long lists are filed."""
 
 
 def carried_issue_body(issue: CarriedIssueRead) -> dict[str, object]:
@@ -224,6 +224,15 @@ def _unreported(dossier: PortfolioReviewDossier) -> list[str]:
     ]
 
 
+def _uncounted(dossier: PortfolioReviewDossier) -> list[str]:
+    """Name every issuer some of whose filings have no record of the passages missing."""
+    return [
+        f"{value.entity_id} ({value.filings_uncounted})"
+        for value in dossier.issuers
+        if value.filings_uncounted
+    ]
+
+
 def _coverage_overflow(dossier: PortfolioReviewDossier) -> tuple[BundleFile, ...]:
     """Retain every entry of a coverage list that exceeds its inline preview."""
     sections = [
@@ -241,6 +250,7 @@ def _coverage_overflow(dossier: PortfolioReviewDossier) -> tuple[BundleFile, ...
                 MAXIMUM_COVERAGE_LINES,
             ),
             ("Analysis gaps", dossier.coverage.missing_evidence, MAXIMUM_COVERAGE_LINES),
+            ("Filings with no record", _uncounted(dossier), MAXIMUM_UNREPORTED_NAMES),
             ("Issuers with no finding", _unreported(dossier), MAXIMUM_UNREPORTED_NAMES),
         )
         if len(values) > bound
@@ -498,6 +508,23 @@ def _index(
                 f"  - and {len(missing) - MAXIMUM_COVERAGE_LINES} more. "
                 f"The complete gap list is in {coverage_location}."
             )
+    partly = [
+        f"{value.entity_id} ({value.missing_passages})"
+        for value in dossier.issuers
+        if value.missing_passages
+    ]
+    if partly:
+        lines.append(
+            f"- Read, with this many passages of its filings missing: {', '.join(partly)}."
+        )
+    uncounted = _uncounted(dossier)
+    if uncounted:
+        rest = len(uncounted) - MAXIMUM_UNREPORTED_NAMES
+        lines.append(
+            "- Read, with no record of the passages missing from this many of its filings: "
+            + ", ".join(uncounted[:MAXIMUM_UNREPORTED_NAMES])
+            + (f", and {rest} more. All are in {coverage_location}." if rest > 0 else ".")
+        )
     unreported = _unreported(dossier)
     if unreported:
         shown = ", ".join(unreported[:MAXIMUM_UNREPORTED_NAMES])

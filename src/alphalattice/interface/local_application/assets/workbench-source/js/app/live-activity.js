@@ -14,9 +14,9 @@ const LiveActivity = (() => {
   const INTERVAL = 3000, HIDDEN_INTERVAL = 15000, BACKOFF = 10000, CATCH_UP = 250;
   const S = {cursor: null, epoch: null, watermark: 0, groups: new Map(), tasks: {}, calls: {}, error: '', observer: null,
     notice: '', unavailable: 0, unseen: 0, primed: false, fetching: null, timer: null, cost: null, disposition: null, stopped: false,
-    stale: false, following: null, paused: null, followGeneration: 0, pendingOpen: null, pendingNoticed: null, opening: null, reconciled: 0};
+    stale: false, following: null, paused: null, followGeneration: 0, pendingOpen: null, pendingNoticed: null, opening: null, reconciled: 0, acted: false};
   // A Goal follows only the Tasks and decisions its owners attributed, never a similar name.
-  const G = {scope: '', id: '', body: null, stamp: '', reading: null, shown: new Set(), error: ''};
+  const G = {scope: '', id: '', body: null, stamp: '', reading: null, shown: new Set(), moved: '', error: ''}; // `moved`: the Goal whose running work last moved the page
   const scopeOf = () => S.following || S.paused;
   const goalScope = () => scopeOf() === 'latest' || scopeOf()?.startsWith('goal:');
   const followedTasks = () => goalScope() ? (G.body?.record?.tasks || []).map(v => v.task_id) : scopeOf() ? [scopeOf()] : [];
@@ -25,7 +25,7 @@ const LiveActivity = (() => {
   /* The declared Team event kinds the feed can name in words; any other kind is shown as declared.
    * The raw kind and payload stay in the row's exact observations. */
   // Whose setting let admitted work reach the network: the Host names it on the answer and the row.
-  const NETWORK_USE = {PERSON: 'Network on by your setting', RELAYED_YES: 'Network on by your daily yes', FIRST_USE_DELEGATION: "Network on by the first use's delegation"};
+  const NETWORK_USE = {PERSON: 'Network on by your setting', RELAYED_YES: 'Network on by your daily yes', FIRST_USE_DELEGATION: "Network on by the first use's delegation", TRYOUT_DELEGATION: 'Network on by your trial'};
   const DECLARED_KINDS = {NATIVE_COORDINATION_MESSAGE: 'Team message', NATIVE_SUBAGENT_START_HOOK: 'Team hook · start', NATIVE_SUBAGENT_STOP_HOOK: 'Team hook · stop'};
   const declaredWords = (p) => { const kind = p?.event_kind; if (!DECLARED_KINDS[kind]) return {operation: kind || 'DECLARED', state: kind || 'DECLARED'}; const s = p.subject || {}; return {operation: t(DECLARED_KINDS[kind]), state: kind === 'NATIVE_COORDINATION_MESSAGE' ? (s.message_kind || t('message kind not declared')) : (s.native_hook_event || t('hook event not declared'))}; };
   const mayChange = (life) => stateMoving(life) || stateHeld(life);
@@ -177,7 +177,7 @@ const LiveActivity = (() => {
    * would actually move the reader. The hash records the choice so a reload restores it. */
   function setFollowing(taskId, paused = false) {
     S.paused = paused ? taskId : null;
-    S.following = paused ? null : taskId || null; S.followGeneration += 1; S.pendingOpen = S.pendingNoticed = null; S.reconciled = 0;
+    S.following = paused ? null : taskId || null; S.followGeneration += 1; S.pendingOpen = S.pendingNoticed = null; S.reconciled = 0; S.acted = false;
     if (paused) replaceHash({follow: taskId, follow_paused: '1'});
     else if (typeof hashParams === 'function' && hashParams().has('follow_paused')) replaceHash({follow_paused: ''});
     if (!paused) {
@@ -194,7 +194,10 @@ const LiveActivity = (() => {
     if (S.following) setFollowing(scope, true);
     else replaceHash({follow: scope, follow_paused: '1'}); // Back or a pre-painted link keeps the pause
   }
-  function followAgain() { const scope = S.paused; if (scope) { G.stamp = ''; G.shown.clear(); setFollowing(scope); } }
+  /* A scroll or a typed word makes the page the reader's, as choosing one does: the latest work no longer
+   * moves it, and following pauses once some would have. */
+  const acted = () => { S.acted = true; };
+  function followAgain() { const scope = S.paused; if (scope) { G.stamp = ''; G.shown.clear(); G.moved = ''; setFollowing(scope); } }
   const SETTLED = new Set(['SUCCEEDED', 'FAILED', 'BLOCKED', 'CANCELLED']);
   const busy = () => Boolean((typeof LiveResearch !== 'undefined' && LiveResearch.dirty && LiveResearch.dirty()) || document.querySelector('#dialog')?.open || document.activeElement?.matches?.('input, textarea, select, [contenteditable="true"]'));
   const route = () => app.page + '|' + (app.book || '') + '|' + (typeof location !== 'undefined' ? location.hash.replace(/([#&])follow(?:_paused)?=[^&]*/g, '$1') : '');
@@ -255,7 +258,7 @@ const LiveActivity = (() => {
     let origin = route();
     let stamp = goalStamp();
     const wanted = () => scopeOf() === scope && S.followGeneration === generation && route() === origin && goalStamp() === stamp && !busy();
-    if (G.scope !== scope) Object.assign(G, {scope, id: scope.startsWith('goal:') ? scope.slice(5) : '', body: null, stamp: '', shown: new Set(), error: ''});
+    if (G.scope !== scope) Object.assign(G, {scope, id: scope.startsWith('goal:') ? scope.slice(5) : '', body: null, stamp: '', shown: new Set(), moved: '', error: ''});
     G.reading = true;
     return (async () => {
       try {
@@ -276,21 +279,26 @@ const LiveActivity = (() => {
         // Decisions can finish their own bounded read after this Goal's last Task event.
         await Data.refreshDecisions();
         if (!wanted()) return;
-        const decision = (Data.decisions() || []).find(v => v.waits_on !== 'AGENT' && v.kind !== 'FIRST_USE' && (v.goal_ids || [v.goal_id]).includes(G.id));
-        const task = [...(G.body.record?.tasks || [])].reverse().find(v => stateMoving(v.state) || v.state === 'SUCCEEDED');
-        const key = decision ? JSON.stringify(['decision', decision.kind, decision.task_id, decision.task_record_hash, decision.plan_hash, decision.review_publication_hash, decision.case_token, decision.research_input_id, decision.input_through, decision.data_through]) : task ? task.task_id + ':' + task.state : '';
+        // The latest work moves the page only while it runs, a Task once; what waits for its place, had finished or
+        // asked before is Home's to say. A question comes only of the Goal whose work runs or moved the page.
+        const latest = scope === 'latest', tasks = G.body.record?.tasks || [], runs = v => latest ? v.state === 'RUNNING' : stateMoving(v.state);
+        const decision = (!latest || tasks.some(runs) || G.moved === G.id ? Data.decisions() || [] : []).find(v => v.waits_on !== 'AGENT' && v.kind !== 'FIRST_USE' && (v.goal_ids || [v.goal_id]).includes(G.id));
+        const task = [...tasks].reverse().find(v => runs(v) || !latest && v.state === 'SUCCEEDED');
+        const key = decision ? JSON.stringify(['decision', decision.kind, decision.task_id, decision.task_record_hash, decision.plan_hash, decision.review_publication_hash, decision.case_token, decision.research_input_id, decision.input_through, decision.data_through]) : task ? latest ? task.task_id : task.task_id + ':' + task.state : '';
         if (!key || G.shown.has(key) || !wanted()) return;
+        if (latest && S.acted) { pauseFollowing(); return; }
+        const free = () => wanted() && !(latest && S.acted); // through the opening's own last read
         let opening;
-        if (decision) opening = openDecision(decision, wanted);
-        else if (stateMoving(task.state)) opening = LiveTasks.open(task.task_id, wanted);
-        else if (task.kind === 'chief_risk_officer.portfolio_review') opening = publishedReview(task.task_id, wanted);
-        else opening = LiveTasks.openResult(task.task_id, wanted);
+        if (decision) opening = openDecision(decision, free);
+        else if (runs(task)) opening = LiveTasks.open(task.task_id, free);
+        else if (task.kind === 'chief_risk_officer.portfolio_review') opening = publishedReview(task.task_id, free);
+        else opening = LiveTasks.openResult(task.task_id, free);
         origin = route();
         // Progress opens its inspector synchronously, then checks its own wanted boundary.
         // The scope generation still protects every late read from a manual navigation.
         const opened = await opening;
         if (S.following === scope && S.followGeneration === generation && opened !== false) {
-          G.shown.add(key);
+          G.shown.add(key); G.moved = G.id;
           if (G.shown.size > MAX_GROUPS) G.shown.delete(G.shown.values().next().value);
         }
       } catch (e) { if (scopeOf() === scope && S.followGeneration === generation && e.name !== 'AbortError' && G.error !== e.message) { G.error = e.message; notify(e.message); } }
@@ -575,8 +583,10 @@ const LiveActivity = (() => {
     document.addEventListener('visibilitychange', () => { if (!document.hidden && !S.stopped) refresh(); });
     window.addEventListener('pagehide', stop);
     window.addEventListener('pageshow', (event) => { if (event.persisted) resume(); });
+    document.querySelector('#lane')?.addEventListener('scroll', (event) => { if (event.target.scrollTop > 0) acted(); }, {passive: true});
+    document.addEventListener('input', (event) => { if (event.isTrusted) acted(); }, true);
   }
-  return {currentGoal: () => G.body ? {...G.body.goal, question: G.body.record?.question} : null, section, logLines, starterOf, recordOf, refresh, markSeen, bind, facts, nextRead, absorbPage, open, openSavedResult, cadence, stop, resume, follow, pin, setFollowing, pauseFollowing, followAgain, followWord, followPaused: () => S.paused, taskSettled, setNotices, noticesState, readSessionUsage,
+  return {currentGoal: () => G.body ? {...G.body.goal, question: G.body.record?.question} : null, section, logLines, starterOf, recordOf, refresh, markSeen, bind, facts, nextRead, absorbPage, open, openSavedResult, cadence, stop, resume, follow, pin, acted, setFollowing, pauseFollowing, followAgain, followWord, followPaused: () => S.paused, taskSettled, setNotices, noticesState, readSessionUsage,
     retained: () => [...S.groups.values()],
     nativeUsageState: usageOf, usageNote,
     state: () => ({cursor: S.cursor, epoch: S.epoch, groups: S.groups.size, unseen: S.unseen, error: S.error, notice: S.notice, tasks: Object.keys(S.tasks).length, watermark: S.watermark, disposition: S.disposition, stale: S.stale, stopped: S.stopped, fetching: Boolean(S.fetching), timer: S.timer !== null, following: S.following, pendingOpen: S.pendingOpen, opening: Boolean(S.opening), generation: S.followGeneration}),

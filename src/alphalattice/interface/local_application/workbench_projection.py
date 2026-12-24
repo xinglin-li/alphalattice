@@ -3,7 +3,14 @@
 from __future__ import annotations
 
 import math
+from collections import defaultdict
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Literal, TypedDict
+
+from alphalattice.interface.local_application.person_report import Move, day_counts, moved
+from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
+    HELD_WEIGHT_EPSILON,
+)
 
 if TYPE_CHECKING:
     from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
@@ -26,6 +33,14 @@ class HoldingDisplay(TypedDict):
     current_weight: float | None
     weight_change: float | None
     disposition: str | None
+    move: Move
+
+
+class SectorWeight(TypedDict):
+    """What a dated book holds of one sector, as a fraction of the book."""
+
+    sector: str
+    weight: float
 
 
 class ForwardHoldingsDisplay(TypedDict):
@@ -50,8 +65,40 @@ class ForwardHoldingsDisplay(TypedDict):
     publication_is_previous: bool
     cash: float | None
     holding_count: int
+    counts: dict[str, int]
     sectors: dict[str, Any]
     holdings: list[HoldingDisplay]
+
+
+def _sector_weights(rows: Sequence[HoldingDisplay]) -> list[SectorWeight]:
+    """What the dated book holds of each classified sector, the largest first."""
+    parts: defaultdict[str, list[float]] = defaultdict(list)
+    for row in rows:
+        if row["sector"] and row["current_weight"]:
+            parts[str(row["sector"])].append(row["current_weight"])
+    weights: list[SectorWeight] = [
+        {"sector": name, "weight": math.fsum(held)} for name, held in parts.items()
+    ]
+    return sorted(weights, key=lambda part: (-part["weight"], part["sector"]))
+
+
+def _move(weight: float | None, before: float | None, change: float | None) -> Move:
+    """What the date did to a row, by the report's own rule; a target it never held is no exit."""
+    held, carried = (weight or 0.0) > HELD_WEIGHT_EPSILON, None
+    if before is not None:
+        carried = before > HELD_WEIGHT_EPSILON
+    return moved(held=held or not carried, carried=carried, change=1e4 * (change or 0.0))
+
+
+def _counted(rows: Sequence[HoldingDisplay]) -> dict[str, int]:
+    """The dated book's own counts, by what the date did to each row it holds or sold."""
+    compared = any(row["preceding_weight"] is not None for row in rows)
+    counted = (
+        row["move"]
+        for row in rows
+        if row["move"] == "exited" or (row["current_weight"] or 0.0) > HELD_WEIGHT_EPSILON
+    )
+    return day_counts(counted, compared=compared)
 
 
 def forward_holdings_view(
@@ -121,6 +168,7 @@ def forward_holdings_view(
                 "current_weight": weight,
                 "weight_change": None if changes is None else changes[index],
                 "disposition": None,
+                "move": _move(weight, before, None if changes is None else changes[index]),
             }
         )
     return {
@@ -148,7 +196,11 @@ def forward_holdings_view(
         # A proposal records close cash, not an estimated cash allocation.
         "cash": publication.book.cash if positions.basis == "OBSERVED_RESEARCH_ENTRY" else None,
         "holding_count": sum(weight != 0 for weight in positions.weights),
-        "sectors": sectors or {"status": "UNAVAILABLE", "by_listing": {}},
+        "counts": _counted(rows),
+        "sectors": {
+            **(sectors or {"status": "UNAVAILABLE", "by_listing": {}}),
+            "weights": _sector_weights(rows),
+        },
         "holdings": rows,
     }
 
@@ -302,6 +354,9 @@ def portfolio_view(body: dict[str, Any], sectors: dict[str, Any] | None = None) 
         owner_row = book_rows.get(listing_id)
         if owner_row is None and weight == 0 and (target is None or target == 0):
             continue
+        recorded = owner_row or {"weight": weight}
+        now, before = recorded.get("weight"), recorded.get("preceding_weight")
+        change = recorded.get("weight_change")
         holdings.append(
             {
                 "ticker": label,
@@ -311,12 +366,11 @@ def portfolio_view(body: dict[str, Any], sectors: dict[str, Any] | None = None) 
                 "mapped": None,
                 "target": percent(target),
                 "executed": percent(weight),
-                "preceding_weight": None
-                if owner_row is None
-                else owner_row.get("preceding_weight"),
-                "current_weight": weight if owner_row is None else owner_row.get("weight"),
-                "weight_change": None if owner_row is None else owner_row.get("weight_change"),
-                "disposition": None if owner_row is None else owner_row.get("disposition"),
+                "preceding_weight": before,
+                "current_weight": now,
+                "weight_change": change,
+                "disposition": recorded.get("disposition"),
+                "move": _move(now, before, change),
             }
         )
 
@@ -432,12 +486,14 @@ def portfolio_view(body: dict[str, Any], sectors: dict[str, Any] | None = None) 
             "formation_session": book.get("formation_session", position.get("session")),
             "entry_session": None,
             "observed_through": position.get("session"),
+            "counts": _counted(holdings),
         },
         "sectors": {
             "status": sector_map.get("status"),
             "sector_revision": sector_map.get("sector_revision"),
             "coverage_hash": sector_map.get("coverage_hash"),
             "reason": sector_map.get("reason"),
+            "weights": _sector_weights(holdings),
         },
         "universe": {
             "eligible": quality.get("effective_listing_count"),

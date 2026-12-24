@@ -421,7 +421,9 @@ def committee_problems(
         problems.append("the report's positions are not the ones the committee opened on")
     if positions["date_risk"].get("risk_status") != "EVALUATED":
         problems.append("the report's positions carry no evaluated Risk")
-    if not page.lower().startswith("<!doctype html") or not page.rstrip().endswith("</html>"):
+    if not re.match(r"^<[!]doctype html", page, re.IGNORECASE) or not page.rstrip().endswith(
+        "</html>"
+    ):
         problems.append("the report does not render as a page")
     return problems
 

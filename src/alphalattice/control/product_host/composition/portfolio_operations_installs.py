@@ -418,6 +418,7 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
                 caller=caller,
                 workspace=self.workspace_session.workspace,
                 first_use_ready=lambda: self.goals.first_use_ready_to_complete(),
+                one_pass=self.workspace_manifest.purpose == "TRYOUT",
             )
 
         if request.operation != "COMMITTEE_READ" or request.wait_seconds is None:
@@ -443,6 +444,10 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
         floor's opening asks for the entered book's night, which its PM's facts read."""
         from . import committee  # lazy: this operation reads the committee
 
+        if self.workspace_manifest.purpose == "TRYOUT":
+            if self.review is None or task == "None":
+                return None
+            return self.review.tryout_committee_material(UUID(task))
         if not committee.research_update(
             self.workspace_session.task_control_registry, task, task_required=task_required
         ):

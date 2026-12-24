@@ -29,8 +29,13 @@ import pytest
 
 import alphalattice.interface.local_application.portfolio_research as research_requests
 from alphalattice.capabilities.domain_contracts import project_layout, spawn
+from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.project_layout import recorded_research_workspace
-from alphalattice.control.product_host.composition import evidence_review_bundles
+from alphalattice.control.product_host.composition import (
+    entry,
+    evidence_review_bundles,
+    first_use_road,
+)
 from alphalattice.control.product_host.composition.entry import serve
 from alphalattice.control.product_host.composition.evidence_review_bundles import (
     set_analyst_reads,
@@ -40,15 +45,18 @@ from alphalattice.control.product_host.composition.evidence_source_ways import (
     source_ways,
 )
 from alphalattice.control.product_host.composition.goals import GoalApplication
+from alphalattice.control.product_host.composition.local_web_session import LocalPortfolioWebSession
 from alphalattice.control.product_host.composition.research_update_automation import (
     first_update,
     resume_first_use_review,
 )
 from alphalattice.control.product_host.composition.research_workspace import (
+    RESEARCH_WORKSPACE_MANIFEST_NAME,
     ResearchWorkspaceManifest,
     initialize_research_workspace,
     publish_research_workspace_manifest,
     read_research_workspace_manifest,
+    select_tryout_workspace,
 )
 from alphalattice.control.product_host.data_preparation.application import (
     WorkspacePreparationApplication,
@@ -75,15 +83,19 @@ from alphalattice.interface.local_application.goals import (
     NEW_RESEARCH_SCOPE,
     Goal,
     GoalCompletion,
+    GoalDeclaration,
     GoalSession,
     GoalSubmission,
+    declaration_hash,
     target_sessions,
 )
 from alphalattice.kernel.config import data_root
 from alphalattice.kernel.door.decisions import question_key
 from tests._support.history_fixtures import native_first_use
 from tests._support.identity_fixtures import fixture_digest
+from tests._support.workspace_reporting import assert_tryout_page
 from tests.portfolio_strategy_lab.host_requests import _json, _request
+from tests.portfolio_strategy_lab.local_web_support import _resolved, _Resolver
 from tests.portfolio_strategy_lab.node_runner import run_node
 from tests.researcher_methodology_surface.real_workspace import _source_loader_for
 from tests.workspace_maintenance.local_data_provider import recording_provider
@@ -694,7 +706,12 @@ def test_the_persons_own_record_wins_over_a_first_uses_delegation(
         )
     }
     assert "next_requests" not in ways["source_ways"], ways
-    assert short_source_action(ways) == "ASK_FOR_OFFICIAL_ACQUISITION_OR_A_COVERING_PACKAGE"
+    assert short_source_action(ways, delegation) == (
+        "ASK_FOR_OFFICIAL_ACQUISITION_OR_A_COVERING_PACKAGE"
+    )
+    offered = {"source_ways": {"next_requests": {}}}
+    assert short_source_action(offered, delegation) == "ACQUIRE_UNDER_THE_FIRST_USE_DELEGATION"
+    assert short_source_action(offered, "tryout-goal:G") == "ACQUIRE_UNDER_THE_TRIALS_DELEGATION"
     code, again = _cli(live, *consent)
     assert code == 2 and again["failure_code"] == "evidence_review.consent_beyond_delegation"
     assert _cli(live, "goal", "abandon", opened["goal_id"], "--reason", "Stopped")[0] == 0
@@ -2186,7 +2203,9 @@ def test_the_evidence_install_fetches_its_packs_only_under_its_own_network_autho
         if case == "preflight":  # the standalone setup's own steps, consented and allowed
             from alphalattice.control.product_host.composition import portfolio_result_context
 
-            manifest = SimpleNamespace(strategy_installation="INSTALLED", evidence_review=None)
+            manifest = SimpleNamespace(
+                strategy_installation="INSTALLED", evidence_review=None, purpose="RESEARCH"
+            )
             monkeypatch.setattr(setup, "read_research_workspace_manifest", lambda _: manifest)
             monkeypatch.setattr(portfolio_result_context, "universe_listing_ids", lambda _: {})
             monkeypatch.setattr(setup, "load", lambda: False)  # the model is not ready
@@ -2223,12 +2242,21 @@ def test_the_evidence_install_fetches_its_packs_only_under_its_own_network_autho
     assert tuple(fetched) == expected.get(case, ())
 
 
+@pytest.mark.proves("product_host.the_tryout_has_its_own_goal_and_workspace")
+@pytest.mark.parametrize("order", ["prepared", "tryout-first", "first-use-first"])
 def test_a_first_use_is_the_one_before_the_first_preparation(
-    live: Any, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+    capsys: pytest.CaptureFixture[str],
+    order: str,
 ) -> None:
-    """requirement: a workspace already prepared has had its first use, so a first-use
-    goal is refused there and the person decides each step."""
+    """At the CLI and Host boundary, only a research workspace can own first use."""
 
+    if order != "prepared":
+        _tryout_and_first_use(tmp_path, monkeypatch, capsys, order)
+        return
+    live = request.getfixturevalue("live")
     succeeded = SimpleNamespace(lifecycle=SimpleNamespace(value="SUCCEEDED"))
     monkeypatch.setattr(live.operations.preparation, "tasks", lambda: [succeeded])
     answer = live.operations.execute(
@@ -2236,6 +2264,220 @@ def test_a_first_use_is_the_one_before_the_first_preparation(
         caller="EXTERNAL_AUTOMATION",
     )
     assert answer["failure_code"] == "goal.first_use_after_preparation", answer
+
+
+def _tryout_and_first_use(
+    project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    order: str,
+) -> None:
+    """Use the CLI and Host goal door with a sealed research neighbor in the same project."""
+    monkeypatch.chdir(project)
+    monkeypatch.setattr(first_use_road, "session_project", lambda *_: project)
+    research = project / "workspaces" / "research"
+    research.mkdir(parents=True)
+    old_record = {
+        "kind": "ResearchWorkspaceManifest",
+        "manifest_schema": "research-workspace-manifest-v2",
+        "workspace_id": "sealed-before-tryout",
+        "strategy_artifacts": [],
+        "strategy_installation": "NOT_INSTALLED",
+    }
+    sealed = canonical_hash(old_record)
+    original = json.dumps({**old_record, "manifest_hash": sealed}).encode("utf-8")
+    path = research / RESEARCH_WORKSPACE_MANIFEST_NAME
+    path.write_bytes(original)
+    manifest = read_research_workspace_manifest(research)
+    assert (manifest.purpose, manifest.manifest_hash, path.read_bytes()) == (
+        "RESEARCH",
+        sealed,
+        original,
+    )
+
+    now = datetime(2026, 11, 6, tzinfo=UTC)
+    app = GoalApplication(
+        GoalStore(research / "artifacts", manifest.workspace_id),
+        lambda: now,
+        lambda *_: {},
+        lambda _: now,
+        lambda _: None,
+        workspace=research,
+    )
+    first_use = Request(operation="GOAL_OPEN", goal_declaration=FIRST_USE)
+
+    def command(*args: str) -> tuple[int, dict[str, Any]]:
+        result = entry.main(["--view", "full", *args])
+        answer = json.loads(capsys.readouterr().out)
+        if result == 0 and args[:2] == ("tryout", "run"):
+            assert answer["context"]["purpose"] == "TRYOUT"
+        return result, answer["data"] or answer
+
+    if order == "first-use-first":
+        with LocalPortfolioWebSession(
+            workspace=research, workspace_manifest=manifest, resolver=None
+        ) as research_host:
+            assert research_host.operations is not None
+            first = research_host.operations.execute(first_use)
+            assert first["state"] == "OPEN", first
+            read_text = Path.read_text
+            reads: list[Path] = []
+
+            def count_manifest(candidate: Path, *args: Any, **kwargs: Any) -> str:
+                if candidate == path:
+                    reads.append(candidate)
+                return read_text(candidate, *args, **kwargs)
+
+            with monkeypatch.context() as reading:
+                reading.setattr(Path, "read_text", count_manifest)
+                _, invalid = command(
+                    "--workspace",
+                    str(research),
+                    "first-use",
+                    "prepare",
+                    "--sentence",
+                    "Prepare my first use.",
+                    "--date",
+                    "not-a-date",
+                )
+                assert invalid["failure_code"] == "local_client.first_use_date_invalid"
+                assert reads == [path]
+            code, blocked = command("tryout", "run")
+            assert (code, blocked["failure_code"], blocked["next_action"]) == (
+                2,
+                "data_layer.host_running",
+                "USE_THE_SERVING_HOST_OR_NAME_A_FRESH_DATA_ROOT",
+            ), blocked
+            result, served = command("--workspace", str(research), "goal", "show", first["goal_id"])
+            assert (result, served["goal_id"]) == (0, first["goal_id"]), served
+        assert first["goal_id"] == str(app.first_use().goal_id)
+
+    assert command("--workspace", str(research), "tryout", "run")[1]["failure_code"] == (
+        "tryout.first_use_workspace"
+    )
+    workspace = select_tryout_workspace(project, None)
+    initialize_research_workspace(workspace, purpose="TRYOUT")
+    trial_manifest = read_research_workspace_manifest(workspace)
+    assert workspace == project / "workspaces" / "tryout-1"
+    assert trial_manifest.purpose == "TRYOUT"
+    higher_research = project / "workspaces" / "tryout-2"
+    with LocalPortfolioWebSession(
+        workspace=workspace,
+        workspace_manifest=trial_manifest,
+        resolver=_Resolver(_resolved()) if order == "tryout-first" else None,
+    ) as host:
+        operations = host.operations
+        assert operations is not None
+        if order == "first-use-first":
+            ordinary = operations.execute(
+                Request(operation="GOAL_OPEN", goal_declaration={**FIRST_USE, "kind": "RESEARCH"})
+            )
+            wrapped = {**FIRST_USE, "kind": "TRYOUT"}
+            collision = Request(
+                operation="GOAL_OPEN", goal_id=UUID(ordinary["goal_id"]), goal_declaration=wrapped
+            )
+            key = declaration_hash(GoalDeclaration.model_validate(wrapped), "HUMAN")
+            assert operations.execute(collision)["failure_code"] == "goal.already_open_revise_it"
+            assert operations.goals.store.declared(key) is None
+
+        # The CLI finds the running Host and uses its real GOAL_OPEN operation.
+        opened = command("tryout", "run")
+        assert (opened[0], opened[1]["state"]) == (0, "OPEN"), opened
+        assert _json(host, "/api/session")["workspace_purpose"] == "TRYOUT"
+        status, _, page = _request(host, "/workbench.html")
+        assert status == 200
+        assert_tryout_page(page.decode("utf-8"))
+        exported = operations.execute(
+            Request(operation="GOAL_EXPORT", goal_id=UUID(opened[1]["goal_id"]))
+        )
+        assert_tryout_page(exported["html"])
+        if order == "tryout-first":
+            assert entry.main(["--workspace", str(workspace), "workbench", "link"]) == 0
+            assert json.loads(capsys.readouterr().out)["context"]["purpose"] == "TRYOUT"
+            sealed_page = "<title>Saved Portfolio report</title><main>Sealed result</main>"
+            service = operations.service
+            assert service is not None
+            with monkeypatch.context() as served:
+                served.setattr(service, "open_html", lambda _: sealed_page)
+                status, _, page = _request(host, "/report?result_hash=sealed-result")
+            assert status == 200
+            report_page = page.decode("utf-8")
+            assert_tryout_page(report_page)
+            assert "<main>Sealed result</main>" in report_page
+            initialize_research_workspace(higher_research)
+        else:
+            assert operations.execute(collision)["failure_code"] == "goal.already_open_revise_it"
+            explicit = operations.execute(replace(collision, goal_id=UUID(opened[1]["goal_id"])))
+            assert explicit["goal_id"] == opened[1]["goal_id"]
+        again = command("tryout", "run", "--sentence", "Continue the five-minute trial.")
+        assert (again[0], again[1].get("goal_id")) == (0, opened[1]["goal_id"]), again
+        assert (
+            command(
+                "--workspace",
+                str(workspace),
+                "first-use",
+                "prepare",
+                "--sentence",
+                "Prepare my first use.",
+                "--date",
+                "not-a-date",
+            )[1]["failure_code"]
+            == "tryout.not_first_use"
+        )
+        monkeypatch.setattr(
+            operations.preparation, "tasks", lambda: pytest.fail("read trial Tasks")
+        )
+        assert operations.goals.first_use() is None and not operations.goals.preparation_completed()
+        trial = operations.goals.store.tryout()
+        assert trial is not None and trial.declaration.kind == "TRYOUT"
+        assert operations.execute(first_use)["failure_code"] == "tryout.not_first_use"
+        for prohibited in (
+            Request(operation="RUN", spec={}),
+            Request(operation="STRATEGY_ACTIVATE_RUN", task_id=UUID(SESSION)),
+        ):
+            assert operations.execute(prohibited)["failure_code"] == ("tryout.write_refused")
+        assert operations.workspace_session.task_control_registry.tasks() == ()
+        completion = Request(
+            operation="GOAL_SUBMIT",
+            goal_id=trial.goal_id,
+            goal_submission={
+                "outcome": "NOT_ACHIEVED",
+                "summary": "The trial left a closing report.",
+                "criteria": [
+                    {
+                        "criterion_id": criterion.criterion_id,
+                        "answer": "NOT_ASSESSED",
+                        "note": "Closed.",
+                    }
+                    for criterion in trial.declaration.criteria
+                ],
+            },
+        )
+        if order == "first-use-first":
+            assert operations.execute(completion)["state"] == "COMPLETE"
+    if order == "tryout-first":
+        with LocalPortfolioWebSession(
+            workspace=workspace, workspace_manifest=trial_manifest, resolver=None
+        ) as reopened:
+            status, resumed = command("tryout", "run")
+            assert (status, resumed["goal_id"]) == (0, str(trial.goal_id)), resumed
+            assert reopened.operations is not None
+            assert reopened.operations.execute(completion)["state"] == "COMPLETE"
+    successor = project / "workspaces" / ("tryout-3" if order == "tryout-first" else "tryout-2")
+    assert select_tryout_workspace(project, None) == successor
+    if order == "tryout-first":
+        initialize_research_workspace(successor, purpose="TRYOUT")
+        with LocalPortfolioWebSession(
+            workspace=successor,
+            workspace_manifest=read_research_workspace_manifest(successor),
+            resolver=None,
+        ):
+            status, new_trial = command("tryout", "run")
+            assert (status, new_trial["state"]) == (0, "OPEN"), new_trial
+            assert new_trial["goal_id"] != str(trial.goal_id)
+    assert first_use_road.completed_first_use(research) is None
+    assert app.operate(first_use, "HUMAN")["state"] == "OPEN"
+    assert app.first_use() is not None and app.store.tryout() is None
 
 
 def test_a_first_use_decides_its_own_preparations_data_issue_and_its_preparation_goes_on(
@@ -2806,7 +3048,9 @@ def _completed_outside(
         roles = ("alphalattice_cro",)
         bind_session(release, host="codex", session_id="bound", workspace=outside, roles=roles)
     read: list[Path] = []
-    done = SimpleNamespace(workspace_id=None, decision_updates=[Mock(strategy_package_id="run")])
+    done = SimpleNamespace(
+        workspace_id=None, purpose="RESEARCH", decision_updates=[Mock(strategy_package_id="run")]
+    )
 
     def manifest(workspace: Path) -> Any:
         read.append(workspace)
@@ -3094,8 +3338,8 @@ def test_an_open_first_use_is_resumed_before_a_later_date_and_past_its_hours(tmp
     # Its book was activated: the review road and the update are on the ended goal's record.
     held = UUID(str(opened["goal_id"]))
     update = {"operation": "RESEARCH_UPDATE_RUN", "task_id": str(UUID(int=5, version=4))}
-    for entry in (update, {"review_road": "road-one"}):
-        first.store.attribute(held, entry)
+    for attribution in (update, {"review_road": "road-one"}):
+        first.store.attribute(held, attribution)
     now[0] += timedelta(hours=FIRST_USE_HOURS)
     first.preparation_completed = lambda: True
     for worked in ("one", "two"):  # each is bound to the goal whose hours ended

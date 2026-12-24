@@ -73,7 +73,7 @@ body {
 .prep-work .prep-unit.ui-arrived {
     animation: none;
   }
-html {
+.lane {
     scroll-behavior: auto;
   }
 #toast {

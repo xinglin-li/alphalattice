@@ -266,6 +266,7 @@ class AlternativeEvidenceDocumentPublisher:
                     workspace_revision=1,
                     character_count=value.character_count,
                     byte_count=value.byte_count,
+                    missing_passages=value.missing_passages,
                     published_precision=value.published_precision,
                     report_period_end=value.report_period_end,
                 )

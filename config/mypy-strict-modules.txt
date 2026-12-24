@@ -30,6 +30,7 @@ src/alphalattice/kernel/clock
 src/alphalattice/kernel/config
 src/alphalattice/kernel/door
 src/alphalattice/capabilities/domain_contracts/source_identity.py
+src/alphalattice/capabilities/domain_contracts/page_frame.py
 src/alphalattice/capabilities/domain_contracts/project_layout.py
 src/alphalattice/capabilities/domain_contracts/runtime_resources.py
 src/alphalattice/capabilities/domain_contracts/identity_successors.py
