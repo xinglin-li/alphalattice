@@ -505,7 +505,9 @@ def test_a_command_a_text_names_is_one_the_cli_has(
         )
         return 4
 
-    client = SimpleNamespace(CLIENT_COMMANDS={}, OFFLINE_COMMANDS={}, main=answer)
+    client = SimpleNamespace(
+        CLIENT_COMMANDS={}, OFFLINE_COMMANDS={}, main=answer, _same_line=lambda line, _: str(line)
+    )
     assert registry._walk(tmp_path, client) == []
     leak = True
     assert registry._walk(tmp_path, client) == [
@@ -517,6 +519,9 @@ def test_every_documented_command_line_parses(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Every documented invocation parses through the CLI command grammar."""
+    from alphalattice.interface.local_application.cli import command_parser
+
+    assert "alphalattice --version or -V" in command_parser(frozenset()).format_help()
     repository = SCRIPT.parents[1]
     guide = (repository / "AGENTS.md").read_text(encoding="utf-8")
     references = [
@@ -710,6 +715,8 @@ def test_every_documented_command_line_parses(
             "binding": "1" * 64,
             "reason": "Documentation example",
             "sentence": "Prepare the research workspace",
+            "their own words": "Prepare the research workspace",
+            "your own words": "Prepare the research workspace",
             "date": "2026-10-12",
             "verdict": "success",
             "hash": "1" * 64,

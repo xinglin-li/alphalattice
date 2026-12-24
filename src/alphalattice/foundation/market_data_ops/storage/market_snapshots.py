@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import struct
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, wait
 from contextlib import closing, contextmanager
 from contextvars import ContextVar, copy_context
@@ -1031,13 +1031,15 @@ def write_back(
     return written
 
 
-def bind_market_reads(connection: Any, database: Path) -> None:
+def bind_market_reads(
+    connection: Any, database: Path, *, listings: Collection[str] | None = None
+) -> None:
     """Bind a workspace connection's market relations to its committed selection, once the
     workspace has published one (`anchored`), read through this process's data root."""
     if anchored(connection):
         port = history.store()
         root = history.data_root() if port is None else port.root
-        bind_pending_reads(connection, database, root, fresh=True)
+        bind_pending_reads(connection, database, root, fresh=True, listings=listings)
 
 
 # Every repository's connection to a workspace file reads its market relations through the
@@ -1046,12 +1048,16 @@ bind_each_connection(bind_market_reads)
 
 
 @contextmanager
-def transaction(database: Any) -> Iterator[Any]:
+def transaction(database: Any, listings: Collection[str] | None = None) -> Iterator[Any]:
     """A writable transaction of the workspace database `database` whose market relations read
     the pending rows over the committed selection (`bind_market_reads`): committed on success,
-    rolled back on failure, its connection closed."""
+    rolled back on failure, its connection closed. With `listings`, a batch's own, the
+    committed rows are theirs alone, so no statement of the batch reads the whole market; a
+    transaction that asks for any other listing names none."""
     connection = database.connect(read_only=False)  # bound at its open (`bind_market_reads`)
     try:
+        if listings is not None:
+            bind_market_reads(connection, database.path, listings=listings)
         with connection.snapshot():
             yield connection
     finally:
@@ -1059,11 +1065,18 @@ def transaction(database: Any) -> Iterator[Any]:
 
 
 def bind_pending_reads(
-    connection: Any, database: Path, root: Path, *, fresh: bool = False, live: bool = False
+    connection: Any,
+    database: Path,
+    root: Path,
+    *,
+    fresh: bool = False,
+    live: bool = False,
+    listings: Collection[str] | None = None,
 ) -> None:
     """Read each key from the staged delta first, then the workspace's committed selection: the
     instance's held projection, or the catalog's `live` rows, which a publishing transaction
-    reads since it moves the selection. A `fresh` connection, just opened, has bound nothing."""
+    reads since it moves the selection. A `fresh` connection, just opened, has bound nothing.
+    With `listings`, the held projection's rows are those listings' alone."""
     if (
         not fresh
         and not live
@@ -1091,7 +1104,7 @@ def bind_pending_reads(
             ";".join(view(table, f"({committed[body]})") for table, (body, _) in OVERLAYS.items())
         )
         return
-    held: list[Mapping[str, pa.Table] | None] = []
+    held: list[MarketProjection | None] = []
 
     def bound(table: str) -> None:
         if not held:  # a connection that reads no market row attaches no catalog
@@ -1110,7 +1123,8 @@ def bind_pending_reads(
             relation = f"({committed[body]})"
         else:
             relation = f"market_selection_{body}"
-            connection.register(relation, held[0][body])
+            rows = held[0][body] if listings is None else held[0].of_listings(body, listings)
+            connection.register(relation, rows)
         connection.execute(view(table, relation))
 
     # Most opens read none of them: a view costs about half a millisecond to create.

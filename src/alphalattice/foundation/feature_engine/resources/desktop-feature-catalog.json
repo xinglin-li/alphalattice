@@ -1,5 +1,6 @@
 {
   "stable_id": "feature-catalog.desktop-core-equity",
+  "adjusted_close_method": "dividend-adjusted-close.stored-close-and-actions",
   "observation_clock": {
     "policy_id": "feature-observation-clock.true-observation-session",
     "observation_session": "FORMULA_FORMATION_SESSION",

@@ -1663,7 +1663,7 @@ def test_unopenable_activity_store_degrades_observation_not_the_product(
         monkeypatch.setattr(LogSpanExporter, "export", lambda *_: SpanExportResult.FAILURE)
     else:
         monkeypatch.setattr(
-            local_web_session.WorkspaceApplicationSession, "open_history", lambda *_: None
+            local_web_session.WorkspaceApplicationSession, "open_history", lambda *_, **__: None
         )
         monkeypatch.setattr(local_web_session, "release_history", lambda: None)
         monkeypatch.setattr(history, "recording", lambda: False)

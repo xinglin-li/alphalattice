@@ -16,7 +16,10 @@ from alphalattice.capabilities.domain_contracts import spawn
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "scripts"
 
-HELPER_MODULES = frozenset({"broad_ensemble_research_closure.py", "model_sandbox.py"})
+HELPER_MODULES = frozenset({"broad_ensemble_research_closure.py", "model_sandbox.py"}) | (
+    # the fault walk and its helper stay in the workshop: a public tree holds neither
+    {"host_faults.py"} if (SCRIPTS / "fault_lanes.py").exists() else set()
+)
 """Modules under `scripts/` that other scripts import instead of starting."""
 PARSER_BUILT_ELSEWHERE = frozenset(
     {

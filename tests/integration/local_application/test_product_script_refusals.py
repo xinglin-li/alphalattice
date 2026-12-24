@@ -79,6 +79,27 @@ def test_the_pack_installer_refuses_an_unwritable_store_by_name(
         assert refused["failure_code"].startswith("model_store.pointer_unreadable:")
         assert str(pointer) in refused["detail"]
         assert refused["next_action"] == "REPAIR_THE_MODEL_STORE_POINTER"
+        # A process that forbids default folders names the variable it lacks, and no store: no
+        # pointer is read and no status of the default store is offered.
+        patch.setenv("ALPHALATTICE_ROOTS_EXPLICIT", "1")
+        assert installer.main(["--status"]) == 2
+        unpinned = _refusal(capsys)
+        assert unpinned["failure_code"] == "config.root_unpinned:ALPHALATTICE_MODEL_STORE"
+        assert unpinned["detail"].startswith("The root variable this refusal's code names is unset")
+        assert unpinned["next_action"] == "SET_THE_NAMED_ROOT_VARIABLE"
+        assert "store" not in unpinned and "next_commands" not in unpinned
+        assert str(home) not in json.dumps(unpinned)
+        # A named store it cannot resolve is refused with that name and value, and no store.
+        patch.setenv("ALPHALATTICE_MODEL_STORE", str(tmp_path / "no-store"))
+        assert installer.main(["--status"]) == 2
+        unresolved = _refusal(capsys)
+        assert unresolved["failure_code"] == "config.root_unresolvable:ALPHALATTICE_MODEL_STORE"
+        assert unresolved["root"] == {
+            "variable": "ALPHALATTICE_MODEL_STORE",
+            "value": str(tmp_path / "no-store"),
+        }
+        assert "store" not in unresolved and "next_commands" not in unresolved
+        assert str(home) not in json.dumps(unresolved)
 
     inside = installer.PLAYPEN / "models-never-here"
     assert installer.main(["--store", str(inside), *arguments]) == 2

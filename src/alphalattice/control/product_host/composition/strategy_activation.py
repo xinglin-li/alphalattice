@@ -41,7 +41,7 @@ from alphalattice.capabilities.data.calendar import materialize_calendar_schedul
 from alphalattice.capabilities.data.errors import DataQualityError
 from alphalattice.capabilities.domain_contracts.host_stop import checkpoint as stop_checkpoint
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.control.data_platform.readiness import _latest_common_us_session
+from alphalattice.control.data_platform.readiness import latest_settled_us_session
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
@@ -464,7 +464,8 @@ class StrategyActivation:
             source.manifest.selected_book is None
             and len(sessions) <= recipe.sizing_activation_formation
         ):
-            raise ValueError("strategy_activation.book_shorter_than_its_activation")
+            held = f"{len(sessions)}:{recipe.sizing_activation_formation + 1}"  # has:needs
+            raise ValueError(f"strategy_activation.book_shorter_than_its_activation:{held}")
         return _Book(task_id, package, recipe, source, execution, boundary)
 
     def standing(self, task_id: UUID | None, *, result_hash: str | None = None) -> ResultStanding:
@@ -535,7 +536,7 @@ class StrategyActivation:
         self, last: date, now: datetime
     ) -> tuple[CausalExecutionSchedulePoint, tuple[CausalExecutionSchedulePoint, ...]]:
         """The same activation calendar for its admission and its conditional date read."""
-        through = _latest_common_us_session(on_or_before=now.date(), observed_at=now)
+        through = latest_settled_us_session(now)
         through += FORWARD_HORIZON
         points = planned_local_qa_schedule(last, through)
         if not points or points[0].formation_session != last:

@@ -43,6 +43,7 @@ def test_evaluation_imports_no_product_or_private_implementation(tmp_path):
         ("from alphalattice.kernel.files import replace_with_retry\n", False),
         ("from alphalattice.kernel.identity import seal_bytes\n", True),
         ("from alphalattice.kernel.identity import change_xxh3_128_hex\n", False),
+        ("from alphalattice.kernel.identity import whole_digest\n", False),
         ("from alphalattice.capabilities.domain_contracts import spawn\n", False),
         ("from alphalattice.capabilities.domain_contracts import runtime_resources\n", True),
         (
@@ -69,6 +70,7 @@ def test_evaluation_imports_no_product_or_private_implementation(tmp_path):
         "kernel-files-owner",
         "other-kernel-port",
         "the-change-digest-door",
+        "sealed-transcript-integrity",
         "process-tree-owner",
         "other-domain-contract",
         "digest-pure-summary",

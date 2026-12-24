@@ -882,8 +882,12 @@ def test_no_newer_plan_and_no_admitted_task_waits_behind_an_update_that_has_not_
     assert "self._watched" in inspect.getsource(automation.command_completed)
     operations = portfolio_research_operations.PortfolioResearchOperations
     way = inspect.getsource(operations._inputs_way)
-    assert "read_workspace_inputs(" in way and "readiness_status" in way
-    assert "running_place_holder()" in way and '"DATA_UPDATE_PLAN"' in way
+    readiness = inspect.getsource(operations._inputs_readiness)
+    assert "read_workspace_inputs(" in readiness and "readiness_status" in readiness
+    assert "self._inputs_readiness()" in way
+    assert "self._settling()" in way and '"DATA_UPDATE_PLAN"' in way
+    way = inspect.getsource(operations._settling)
+    assert "running_place_holder()" in way
     assert "DATA_UPDATE_TASK_KIND" in way and "DecisionAdvancementApplication.task_kind" in way
     assert "operations._inputs_way(" in inspect.getsource(portfolio_operations.execute)
     held = dispatcher.LocalBackgroundDispatcher

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import datetime
-from typing import Any, Protocol
+from typing import Any, NamedTuple, Protocol
 from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts.project_layout import runtime_json
@@ -41,40 +41,14 @@ def restore_orphaned_membership(
     Task (0.2.3 and earlier): a plan passes it, and a bind it cannot prove is refused by name. A
     cancel passes none: it restores only a proved owner's bind, and never refuses.
     """
-    binds = registry.working_binds()
-    last = binds[-1] if binds else None
-    if last is None or (last.owner_task is None and derived is None):
+    owed = _unpublished_bind(registry, derived)
+    if owed is None or _lifecycle(tasks, owed.owner) != "CANCELLED":
         return {}
-    cycle = registry.cycle(last.cycle_id)
-    profile, before = cycle.request.market_profile_id, cycle.request.membership_revision
-    market = MarketDataRepository(registry.database_path.parent)
-    record = market.readiness.load(profile)
-    state = PanelStateRepository(market.database, market_data=market)
-    panel = state.feature_panel_snapshot_for_active(profile)
-    if (
-        record is None
-        or panel is None
-        or record.active_manifest_revision != last.manifest_revision
-        or panel["manifest_revision"] != before
-        or before == last.manifest_revision
-        or cycle.status in {MaintenanceStatus.COMPLETED, MaintenanceStatus.NOOP}
-        or any(
-            e.manifest_revision == last.manifest_revision for e in market.membership_events(profile)
-        )
-    ):
-        return {}
-    owners = {b.owner_task for b in binds if b.cycle_id == last.cycle_id}
-    if derived is not None and None in owners:
-        owners = (owners - {None}) | {derived(last.cycle_id)}
-    if len(owners) != 1 or None in owners:
-        if derived is None:
-            return {}
-        raise ValueError(f"{UNPROVED}:{last.cycle_id}")
-    if not _cancelled(tasks, owner := str(owners.pop())):
-        return {}
+    last, before, market, record = owed.bind, owed.before, owed.market, owed.record
+    profile = record.market_profile_id
     details = {
         "reason": RESTORED,
-        "owner_task": owner,
+        "owner_task": owed.owner,
         "from_revision": last.manifest_revision,
         "restored_revision": before,
     }
@@ -97,8 +71,62 @@ def restore_orphaned_membership(
     return {"restored_membership": {"cycle_id": last.cycle_id, **details, "words": words}}
 
 
-def _cancelled(tasks: _Tasks, owner: str) -> bool:
+def stopped_holder(registry: DuckDbWorkspaceMaintenanceRegistry, tasks: _Tasks) -> Any | None:
+    """The stopped Task whose cancel would return the membership it left active: the restore's own
+    proof, of a Task that is blocked and not yet cancelled. None where no cancel would."""
+    owed = _unpublished_bind(registry, None)
+    if owed is None or _lifecycle(tasks, owed.owner) != "BLOCKED":
+        return None
+    return tasks.task(UUID(owed.owner))
+
+
+class _Unpublished(NamedTuple):
+    """A working membership left active that no Panel published, and the one Task that bound it."""
+
+    bind: Any
+    before: str
+    owner: str
+    market: MarketDataRepository
+    record: Any
+
+
+def _unpublished_bind(
+    registry: DuckDbWorkspaceMaintenanceRegistry, derived: Callable[[str], str | None] | None
+) -> _Unpublished | None:
+    binds = registry.working_binds()
+    last = binds[-1] if binds else None
+    if last is None or (last.owner_task is None and derived is None):
+        return None
+    cycle = registry.cycle(last.cycle_id)
+    profile, before = cycle.request.market_profile_id, cycle.request.membership_revision
+    market = MarketDataRepository(registry.database_path.parent)
+    record = market.readiness.load(profile)
+    state = PanelStateRepository(market.database, market_data=market)
+    panel = state.feature_panel_snapshot_for_active(profile)
+    if (
+        record is None
+        or panel is None
+        or record.active_manifest_revision != last.manifest_revision
+        or panel["manifest_revision"] != before
+        or before == last.manifest_revision
+        or cycle.status in {MaintenanceStatus.COMPLETED, MaintenanceStatus.NOOP}
+        or any(
+            e.manifest_revision == last.manifest_revision for e in market.membership_events(profile)
+        )
+    ):
+        return None
+    owners = {b.owner_task for b in binds if b.cycle_id == last.cycle_id}
+    if derived is not None and None in owners:
+        owners = (owners - {None}) | {derived(last.cycle_id)}
+    if len(owners) != 1 or None in owners:
+        if derived is None:
+            return None
+        raise ValueError(f"{UNPROVED}:{last.cycle_id}")
+    return _Unpublished(last, before, str(owners.pop()), market, record)
+
+
+def _lifecycle(tasks: _Tasks, owner: str) -> str | None:
     try:
-        return str(tasks.task(UUID(owner)).lifecycle.value) == "CANCELLED"
+        return str(tasks.task(UUID(owner)).lifecycle.value)
     except (KeyError, ValueError):
-        return False
+        return None

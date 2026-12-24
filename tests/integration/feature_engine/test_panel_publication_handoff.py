@@ -1115,11 +1115,6 @@ def _check_a_catalog_part_requires_its_exact_hold(tmp_path, monkeypatch) -> None
         # The descriptor seals the caller's Arrow values. The committed file has its own bytes.
         with monkeypatch.context() as publication:
             publication.setattr(type(store), "publish_results", publish_different_body)
-            publication.setattr(
-                type(store),
-                "panel_catalog_reader",
-                property(lambda owner: owner._read_panel_catalog_parts),
-            )
             replaced = store.publish_panel_part(
                 rows, content_hash=_hash("different committed body"), workspace=workspace_id
             )
@@ -1241,7 +1236,7 @@ data_root.attach_catalog(lake, root, read_only=True)
 with closing(lake.cursor()) as reader, storage.transaction(reader):
     storage.first(reader.execute("SELECT count(*) FROM lake.results.panel_part"))
     before = guarded()
-    panel_catalog.require_panel_extents(reader, root, [(artifact, 1)], (("turn",), None))
+    panel_catalog.require_panel_extents(reader, root, [(artifact, 1)], ("turn",))
     read = guarded()
     backup.backup_data_root(root, repository)
     print(len(reads), before, read, guarded())

@@ -258,12 +258,12 @@ const LiveWorkspace = (() => {
   function offer(title, preview, steps, page=here(), kind='') {
     S.pending={title,preview,steps,page,revision:S.revision,kind};
     const preparing=steps.some(([p])=>p==='/api/workspace/preparation/confirm');
-    const summary=preparing ? preparationSummary(preview) : kind==='update' ? updateSummary(preview) : kind==='capture' ? captureSummary(preview) : kind==='issue' || kind==='delegate' ? issueSummary(preview,kind==='delegate') : kind==='cleanup' ? cleanupSummary(preview) : kind==='backup' ? backupSummary(preview) : kind==='continue' || kind==='continue-update' || kind==='continue-preparation' ? continueSummary(preview) : [['Status',preview.status],['Task',preview.task_id]];
+    const summary=preparing ? preparationSummary(preview) : kind==='update' ? updateSummary(preview) : kind==='capture' ? captureSummary(preview) : kind==='issue' || kind==='delegate' ? issueSummary(preview,kind==='delegate') : kind==='cleanup' ? cleanupSummary(preview) : kind==='delete-missing' ? missingSummary(preview) : kind==='backup' ? backupSummary(preview) : kind==='continue' || kind==='continue-update' || kind==='continue-preparation' ? continueSummary(preview) : [['Status',preview.status],['Task',preview.task_id]];
     if(kind==='delegate') summary.push(['Task',preview.preparation_task_id]);
     if(kind==='revoke-delegation') summary.splice(0,summary.length,
       ['Grant',short(preview.grant_hash,SHORT.hash)],['Task',preview.preparation_task_id],
       ['Permitted response',optionText({option_id:preview.option_id})],['Expires',when(preview.expires_at)]);
-    const CAPTIONS={cleanup:'Cleanup removes only the approved unrooted files. Metadata remains, but removed input files cannot be replayed.',update:'Confirming admits one update Task through the data owner. It may reach the configured source for the target session; saved research, published input versions and every selection stay unchanged. Nothing is downloaded before this confirmation, and an unchanged workspace is reused exactly rather than rebuilt.',capture:'Confirming admits one publication Task: the prepared data is sealed as a separate immutable version. Existing versions, configured defaults and saved research stay unchanged; selecting the new version is a further explicit step.',issue:'Confirming records your decision for this case. The data owner re-evaluates the source evidence when the update continues; a decision is not proof of qualified data.',delegate:'This Human authorization permits an external executor to confirm only the displayed case, evidence, option and target for the named blocked preparation Task. No effect is applied by issuing it; the executor remains EXTERNAL_AUTOMATION and the owner revalidates at confirmation.',pin:'Retention only decides what cleanup may release; nothing is deleted or downloaded by this change.',backup:'Backing up copies the held state outside the workspace as one new generation, sealed by its hash; nothing in the workspace changes. The owner keeps its newest generations and removes older ones.'};
+    const CAPTIONS={'delete-missing':'storage.missing_consequence',cleanup:'Cleanup removes only the approved unrooted files. Metadata remains, but removed input files cannot be replayed.',update:'Confirming admits one update Task through the data owner. It may reach the configured source for the target session; saved research, published input versions and every selection stay unchanged. Nothing is downloaded before this confirmation, and an unchanged workspace is reused exactly rather than rebuilt.',capture:'Confirming admits one publication Task: the prepared data is sealed as a separate immutable version. Existing versions, configured defaults and saved research stay unchanged; selecting the new version is a further explicit step.',issue:'Confirming records your decision for this case. The data owner re-evaluates the source evidence when the update continues; a decision is not proof of qualified data.',delegate:'This Human authorization permits an external executor to confirm only the displayed case, evidence, option and target for the named blocked preparation Task. No effect is applied by issuing it; the executor remains EXTERNAL_AUTOMATION and the owner revalidates at confirmation.',pin:'Retention only decides what cleanup may release; nothing is deleted or downloaded by this change.',backup:'Backing up copies the held state outside the workspace as one new generation, sealed by its hash; nothing in the workspace changes. The owner keeps its newest generations and removes older ones.'};
     const caption=kind==='revoke-delegation' ? 'Revoking stops future delegated confirmations and continuations; recorded decisions and admitted Tasks are not undone.' : preparing ? 'Confirming admits one Task through the preparation owner. It may access the declared sources; saved research, defaults and selections stay unchanged, and nothing else starts.' : CAPTIONS[kind] || 'Only the displayed operation is sent; nothing else is planned or run.';
     openDialog(t('Workspace · explicit confirmation'),t(title),html`${kv(summary.filter(([,v])=>v!=null).map(([k,v])=>[t(k),typeof v==='string'||typeof v==='number'?String(v):v]))}${detail(preview)}<p class="caption">${t(caption)}</p>`,
       html`${action('Confirm','commit','','','button primary')}`);
@@ -337,6 +337,8 @@ const LiveWorkspace = (() => {
     return [['Files selected for cleanup',targets.length],['Reclaimable',bytesText(p.reclaimable_bytes)],['Retained',bytesText(p.retained_bytes)],['Exact targets',targets.length ? html`${targets.slice(0,12).map(v=>html`<span class="mono">${v}</span><br>`)}${targets.length>12 ? t('… and {n} more, all listed in the exact plan below',{n:targets.length-12}) : ''}` : t('none: nothing is eligible')],['Kept by policy',html`${(p.limitations || []).map(v=>html`${t(LIMITATION_TEXT[v] || v)}<br>`)}`],
       ...(relinks(p).length ? [['Linked to the model store',html`${t('The retrieval model\'s copy becomes links to this machine\'s model store; nothing is lost.')}<br>${relinks(p).map(([path,bytes])=>html`<span class="mono">${path}</span> · ${bytesText(bytes)}<br>`)}`]] : [])];
   }
+  const missingBackups=(v)=>v.backup_bytes==null ? t('storage.missing_backups_unread') : bytesText(v.backup_bytes);
+  const missingSummary=(v)=>[['Workspace',v.name],['storage.missing_since',dayOf(v.missing_since)],['storage.missing_folder',v.last_folder ? locatorCell(v.last_folder) : ''],['storage.missing_results',bytesText(v.results_bytes)],['Backups',missingBackups(v)]];
   const relinks=(p)=>Object.entries(p?.relinks || {}); // {path: bytes} of a retained model copy the plan links to the store
   async function preview(kind, value='') {
     if(S.busy)return;
@@ -386,6 +388,10 @@ const LiveWorkspace = (() => {
       } else if(kind==='cleanup') {
         body=await Data.post('/api/workspace/storage/plan',{});states.set('cleanup',{body});title='Confirm displayed cleanup';
         if(body.plan_hash&&(Object.keys(body.targets || {}).length || relinks(body).length))steps=[['/api/workspace/storage/confirm',{storage_plan_hash:body.plan_hash}]];
+      } else if(kind==='delete-missing') { // one missing workspace, by its own plan and question
+        const plan=await Data.post('/api/workspace/storage/plan',{});body=(plan.missing_workspaces || []).find(v=>v.workspace_id===value);
+        if(!body)throw Error(t('storage.missing_returned'));
+        title='storage.missing_confirm';steps=[requestStep(body.next_requests.confirm,'STORAGE_CONFIRM')];
       } else if(kind==='issue') {
         const issue=get('issues')?.issues?.find(v=>v.case.case_token===value);
         const option=issue?.case.options.find(v=>v.option_id===S.options.get(value));
@@ -474,7 +480,7 @@ const LiveWorkspace = (() => {
       if(last==='/api/workspace/data-issues/confirm') setNotice(t(body.status==='CONFIRMED_PENDING_REVALIDATION' ? 'Your decision is recorded. It is applied when the data update continues; the owner revalidates the source evidence then.' : body.status==='ALREADY_APPLIED' ? 'This decision was already recorded; nothing changed.' : body.status || 'Completed'));
       // Storage says what it did in bytes and files, never a promise about space: the deleted
       // paths are the owner's count, and a pin is retention until the person lifts it.
-      if(last==='/api/workspace/storage/confirm') setNotice(body.status==='COMPLETED' ? t(body.relinked ? 'Cleanup completed: {n} released, and the retrieval model\'s copy linked to the model store ({size}). Every retained version and the working database are as they were.' : 'Cleanup completed: {n} released. Every retained version and the working database are as they were.',{n:countText(body.deleted_paths ?? 0,'{n} file path','{n} file paths'),size:textOf(bytesText(Object.values(body.relinked || {}).reduce((a,b)=>a+Number(b || 0),0)))}) : t(body.status || 'Completed'));
+      if(last==='/api/workspace/storage/confirm') setNotice(body.deleted_workspace ? t('storage.missing_deleted') : body.status==='COMPLETED' ? t(body.relinked ? 'Cleanup completed: {n} released, and the retrieval model\'s copy linked to the model store ({size}). Every retained version and the working database are as they were.' : 'Cleanup completed: {n} released. Every retained version and the working database are as they were.',{n:countText(body.deleted_paths ?? 0,'{n} file path','{n} file paths'),size:textOf(bytesText(Object.values(body.relinked || {}).reduce((a,b)=>a+Number(b || 0),0)))}) : t(body.status || 'Completed'));
       if(last==='/api/workspace/backup') setNotice(t('Backed up as generation {g}; nothing in the workspace changed.',{g:short(body.generation_hash,SHORT.hash)}));
       if(last==='/api/workspace/storage/pin') setNotice(body.status==='PINNED' ? t('Version {v} is retained until you unpin it.',{v:short(body.binding_hash,SHORT.hash)}) : body.status==='UNPINNED' ? t('Version {v} is no longer pinned; the owner\'s retention roots decide again.',{v:short(body.binding_hash,SHORT.hash)}) : t(body.status || 'Completed'));
       await refresh(pending.page);
@@ -1293,7 +1299,7 @@ const LiveWorkspace = (() => {
     const refused=s?.error ? notRead(t('Backups not read'),s.error,explain(String(s.error).split(':')[0])) : '';
     if(!bk) return panel(t('Backups'),caption,refused || skeleton('rows'),make,'data-storage="backups"');
     const a=bk.last_automatic_attempt, gens=bk.generations || [], refusedGenerations=(bk.refusals || []).map(r=>refusal(r,'warning',{catalog:true,more:html`<p>${t('Generation')} ${locatorCell(r.generation_file || r.generation_hash || '')}</p>`,next:prerequisiteWays(r.next_requests)}));
-    const last=!a ? t('None attempted yet; one follows each data update') : a.status==='FAILED' ? html`${t('Failed {when}',{when:when(a.at)})} · ${coded(a.failure_code)}` : a.status==='PENDING' ? t('Waiting since {when}; taken once the Host is idle',{when:when(a.at)}) : t('Backed up {when}',{when:when(a.at)});
+    const last=!a ? t('None attempted yet; one follows each data update') : a.status==='FAILED' ? html`${t('Failed {when}',{when:when(a.at)})} · ${coded(a.failure_code)}` : a.status==='PENDING' ? t('Waiting since {when}; taken once the Host is idle',{when:when(a.at)}) : html`${t('Backed up {when}',{when:when(a.at)})}${a.pruning_failure_code ? html` · ${coded(a.pruning_failure_code)}` : ''}`;
     const failed=a?.status==='FAILED' ? banner(t('The last automatic backup failed'),t('The data update it followed stays published; back up now once the failure is resolved.'),'warning') : '';
     const {shown,start,page,pages}=pageOf(gens,S.backupPage);
     const rows=shown.map((g,i)=>tr([count(start+i+1),when(g.created_at),t(BACKUP_REASON[g.reason] || g.reason),count(g.files),count(g.tables),count(g.listed),count((g.absent || []).length),hashCell(g.generation_hash,SHORT.hash)]));
@@ -1305,6 +1311,12 @@ const LiveWorkspace = (() => {
     const restore=[t('Restore'),html`${t('A command of the client, onto a new or empty directory, with no Host')}${codeRef(t('Restore command'),command,'text')}`];
     // MA2, MA4: the generations are a table's box; a warning or a refusal stands on the ground above it
     return html`${refused}${refusedGenerations}${failed}${panel(t('Backups'),caption,html`${kv([[t('Backup root'),locatorCell(bk.backup_root)],[t('storage.backup_bytes'),bytesText(bk.bytes)],[t('Last automatic backup'),last],restore],'kv-columns')}${list}${notHeld}${detail(bk,'Exact backup listing')}`,make,gens.length ? 'data-storage="backups" data-box="table"' : 'data-storage="backups"')}`;
+  }
+  /* The workspaces whose folder is gone: each kept whole until the person lets it go here, one at a time. */
+  function missingPanel(rows) {
+    if(!rows?.length) return '';
+    return panel(t('storage.missing_title'),t('storage.missing_kept'),table([{label:t('Workspace'),type:'text',absorb:true},{label:t('storage.missing_results'),type:'num',cls:'col-tight'},{label:t('Backups'),type:'num',cls:'col-tight'},{label:'',type:'text',cls:'col-tight'}],
+      rows.map(v=>tr([html`${v.name}<p class="caption">${t('storage.missing_since')} ${dayOf(v.missing_since)}${v.last_folder ? html` · <code class="literal">${v.last_folder}</code>` : ''}</p>`,bytesText(v.results_bytes),missingBackups(v),action('storage.missing_delete','delete-missing',v.workspace_id)])),'',{report:true,countLine:false}),'','data-storage="missing" data-box="table"');
   }
   const turnBackups=(way)=>{S.backupPage=Math.max(0,(S.backupPage || 0)+(way==='next' ? 1 : -1));patchMain();};
   function storage(b) {
@@ -1320,7 +1332,7 @@ const LiveWorkspace = (() => {
     const resume=(b.pending_cleanup || []).map(hash=>banner(t('An approved cleanup did not finish'),t('Resume it before anything else changes here; it removes only the targets it was approved for.'),'warning',action('Resume approved cleanup','resume-cleanup',hash,'','button primary')));
     const cleanup=plan ? panel(t('Cleanup preview'),t('The exact files an approved cleanup would remove and what stays; nothing is deleted without your confirmation.'),html`${planLedger}${kv(planFacts.map(([k,v])=>[t(k),v]))}`) : '';
     // what cleanup never removes is the page's (i) (`storageInfo`)
-    return html`${resume}${summary}${cleanup}${breakdown}${evidencePanel(b.evidence)}${backupsPanel()}${detail(b,'Exact inventory and references')}`;
+    return html`${resume}${summary}${missingPanel(b.missing_workspaces)}${cleanup}${breakdown}${evidencePanel(b.evidence)}${backupsPanel()}${detail(b,'Exact inventory and references')}`;
   }
   function page() {
     const name=here(),state=sceneState(name);

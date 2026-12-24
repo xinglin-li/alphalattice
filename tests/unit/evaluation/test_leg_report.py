@@ -5,11 +5,36 @@ import json
 
 import pytest
 
-from devtools.evaluation.leg_report import GRADES, gate_verdicts
+from devtools.evaluation.leg_report import GRADES, day_table, gate_verdicts
 
 TEST_SOURCE = "src/devtools/evaluation/leg_report.py"
 pytestmark = pytest.mark.proves("evaluation.native_gate_verdicts_follow_the_release_lane_rules")
 SHA = "a" * 40
+
+
+@pytest.mark.proves("evaluation.a_real_uses_report_reads_its_days_own_records")
+@pytest.mark.parametrize("close", ["Host proved stopped: True", "Host proved stopped: False"])
+def test_a_real_uses_table_reads_each_days_own_report_whatever_its_close(tmp_path, close):
+    report = {
+        "minutes_to_report": 51.4, "wall_minutes": 54.3, "alphalattice_minutes": 37.6,
+        "agent_only_minutes": 16.6, "span": {"turns": [[], [], []]}, "journey_status": "COMPLETE",
+        "cost": {"usd_total": 0.3005, "unpriced_models": [], "incomplete_usage_records": 0},
+    }  # fmt: skip
+    partial = report | {
+        "minutes_to_report": None,
+        "span": {"turns": []},
+        "cost": {"usd_total": 0.1, "unpriced_models": ["new"], "incomplete_usage_records": 0},
+    }
+    for day, kept in (("first-day", report), ("next-day", partial)):
+        (tmp_path / day / "report").mkdir(parents=True)
+        (tmp_path / day / "report/report.json").write_text(json.dumps(kept), encoding="utf-8")
+    assert day_table(tmp_path, ["first-day", "next-day", "next-day-2"], close)[2:] == [
+        "| first-day | 51.4 | 54.3 | 37.6 | 16.6 | 0.3005 | 3 | COMPLETE |",
+        "| next-day | unmeasured | 54.3 | 37.6 | 16.6 | 0.1 (partial) | 0 | COMPLETE |",
+        "| next-day-2 | unmeasured | unmeasured | unmeasured | unmeasured | unmeasured "
+        "| unmeasured | unmeasured |",
+        f"| close | {close} | | | | | | |",
+    ]
 
 
 def leg(

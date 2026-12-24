@@ -1,0 +1,55 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:f16311c014e283d0a5289b540160038c0ed42e9a20264e902bfaa28737cf1fde",
+   "successor": "blake3:14d4f6fb5d081bc3ee7829d8ad9ac895dd5456a8813ba81e04ff05f81cc31f91",
+   "change": "A stored close is the session's own closing price",
+   "reason": "The newest row alone changes. On the morning after a session the price provider's row had no close yet, and the close stored was a later after-hours trade. It is now the session's own closing price; while the next session trades, that row's volume is an estimate until the provider settles it, and the next update replaces it. A settled day gives the same values as before, and no scoring, calibration or feature rule changes."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:c9e54abd24e76898b7b9f3d1ea2d34e7a6e0dbbde148f1c51ee4220fd4c41d67",
+   "successor": "blake3:c95bac8c344e9457d3fa83fa29f2b581fc09d9300a8d190b6b9517780ecfe2ca",
+   "change": "A stored close is the session's own closing price",
+   "reason": "The newest row alone changes. On the morning after a session the price provider's row had no close yet, and the close stored was a later after-hours trade. It is now the session's own closing price; while the next session trades, that row's volume is an estimate until the provider settles it, and the next update replaces it. A settled day gives the same values as before, and no scoring, calibration or feature rule changes."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:8dc7fa30cd0c625826432879e90056adcbc4d446875259df979a314f0069df38",
+   "successor": "blake3:cbf46f1e1e8967fe24266e8c70dce4f644526baba61e528481ce8a3343c40368",
+   "change": "A stored close is the session's own closing price",
+   "reason": "The newest row alone changes. On the morning after a session the price provider's row had no close yet, and the close stored was a later after-hours trade. It is now the session's own closing price; while the next session trades, that row's volume is an estimate until the provider settles it, and the next update replaces it. A settled day gives the same values as before, and no scoring, calibration or feature rule changes."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:3af727d28de185c85d0cd72d6688ae3536b11dae23af4f243b3d9ad198116445",
+   "successor": "blake3:f2331bed1158a4fee536c9a29fafe658da601c566c592e7863e03929f27b5d37",
+   "change": "A stored close is the session's own closing price",
+   "reason": "The newest row alone changes. On the morning after a session the price provider's row had no close yet, and the close stored was a later after-hours trade. It is now the session's own closing price; while the next session trades, that row's volume is an estimate until the provider settles it, and the next update replaces it. A settled day gives the same values as before, and no scoring, calibration or feature rule changes."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:d351643b99c572d60f48a5540546589c79de6179d0a810a4ef9ec5f0cd7fd1d4",
+   "successor": "blake3:4f11960d3b707f8c975c0ed98ae30ff1435e81b86f3cc5df40d8889d2a6bc102",
+   "change": "A stored close is the session's own closing price",
+   "reason": "The newest row alone changes. On the morning after a session the price provider's row had no close yet, and the close stored was a later after-hours trade. It is now the session's own closing price; while the next session trades, that row's volume is an estimate until the provider settles it, and the next update replaces it. A settled day gives the same values as before, and no scoring, calibration or feature rule changes."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:13959dd026914f4aa096cf56e14b3c4ae7142515eeb163576c4ec62f93d240d5",
+   "successor": "blake3:461fa5400aa9814803bfc78e4b4424840ae7d14808d22adaee4f08a6f525edaf",
+   "change": "A stored close is the session's own closing price",
+   "reason": "The newest row alone changes. On the morning after a session the price provider's row had no close yet, and the close stored was a later after-hours trade. It is now the session's own closing price; while the next session trades, that row's volume is an estimate until the provider settles it, and the next update replaces it. A settled day gives the same values as before, and no scoring, calibration or feature rule changes."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:c04ca0f1b359d9398841d5b106ebc9116f3979c2716f11a5c67357fb5337ca68",
+   "successor": "blake3:3ce4d3e1199caad473726e15c6f26a209104cfa4145b9b2c2bbf679c24f46e86",
+   "change": "A stored close is the session's own closing price",
+   "reason": "The newest row alone changes. On the morning after a session the price provider's row had no close yet, and the close stored was a later after-hours trade. It is now the session's own closing price; while the next session trades, that row's volume is an estimate until the provider settles it, and the next update replaces it. A settled day gives the same values as before, and no scoring, calibration or feature rule changes."
+  }
+ ]
+}

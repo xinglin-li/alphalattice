@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, cast
 
 from alphalattice.control.product_host.composition.decision_advancement import (
     DecisionAdvancementCommand,
+    RecoveryStartHeld,
 )
 from alphalattice.control.product_host.composition.plain_refusals import explain, refused
 from alphalattice.control.product_host.composition.portfolio_research_operations import (
@@ -161,7 +162,22 @@ def execute(
                         "lifecycle": sent.lifecycle,
                         **({} if way_on is None else {"next_requests": way_on}),
                     }
-                return operations._run_answer(sent, plan.data_plan)
+                again = {
+                    "operation": request.operation,
+                    "update_plan_hash": request.update_plan_hash,
+                }
+                return operations._run_answer(sent, plan.data_plan, again=again)
+            except RecoveryStartHeld as error:
+                offer = operations._task_replan(error.stopped) or {}
+                return {
+                    **refused(public_failure(error, "research_update.refused"), for_stop=True),
+                    "running_place_holder": None if error.holder is None else str(error.holder),
+                    "next_requests": (
+                        {"replan": offer}
+                        if "operation" in offer
+                        else offer.get("next_requests", {})
+                    ),
+                }
             except (ValueError, KeyError, FileNotFoundError) as error:
                 body = update_refusal(
                     error,

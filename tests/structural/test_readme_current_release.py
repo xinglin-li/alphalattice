@@ -1,6 +1,11 @@
+import io
 import json
 import re
+import subprocess
+import sys
+import time
 import tomllib
+import urllib.request
 import zipfile
 from pathlib import Path
 
@@ -218,3 +223,75 @@ def test_a_correct_first_published_cut_passes_parity(tmp_path: Path) -> None:
     install_smoke.pin_checkout(tmp_path, wheel)
 
     assert _launch_mismatches(tmp_path, version, "3.14", runtime) == {}
+
+
+@pytest.mark.proves("pipeline.a_later_session_starts_with_the_network_away")
+def test_a_later_session_starts_the_server_with_the_network_away(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A project's next session starts the server from the release files the product kept there."""
+    from scripts.release import install_smoke
+
+    from alphalattice.capabilities.domain_contracts import project_layout
+
+    project, release = tmp_path / "project", tmp_path / "_runtime"
+    first = f"alphalattice-{install_smoke.SIDECARS[0]}"
+    args = install_smoke.published_boot("9.8.7", [b"one", b"two"], "3.14")["args"]
+    assert isinstance(args, list)
+    script, kept = args.index("-c") + 1, project / ".alphalattice" / first
+    project.mkdir()
+    (release / "config/release").mkdir(parents=True)
+    for name, data in zip(install_smoke.SIDECARS, (b"one", b"two"), strict=True):
+        (release / "config/release" / name).write_bytes(data)
+    monkeypatch.setattr(project_layout, "resolve_playpen_root", lambda _: release)
+    network: list[bytes | None] = []
+    seen: list[object] = []
+    codes = {"cached": 1, "server": 0}
+
+    def urlopen(location: str, timeout: float) -> io.BytesIO:
+        seen.append(location.rsplit("/", 1)[-1])
+        if network and (answer := network.pop(0)):
+            return io.BytesIO(answer)
+        raise OSError("away")
+
+    def call(command: list[str], **options: object) -> int:
+        if options["stdout"] is subprocess.DEVNULL:  # the look at uv's cache
+            return codes["cached"]
+        seen.append(("--offline" in command, sorted(p.read_bytes() for p in Path().iterdir())))
+        return codes["server"]
+
+    def boot() -> str:
+        seen.clear()
+        with pytest.raises(SystemExit) as ended:
+            exec(args[script], {"__name__": "__main__"})
+        said = str(ended.value.code) + capsys.readouterr().err
+        assert said == "0" or "open a new session in this folder" in said
+        return said.split(":")[0]
+
+    monkeypatch.chdir(project)
+    monkeypatch.setenv("UV", str(tmp_path / "uv.exe"))
+    monkeypatch.setattr(sys, "argv", ["-c", *args[script + 1 :]])
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(subprocess, "call", call)
+    monkeypatch.setattr(time, "sleep", lambda seconds: seen.append("wait"))
+
+    assert (boot(), seen) == ("release_boot.download_failed", [first, "wait"] * 2 + [first])
+    network[:] = [None, b"one", b"two"]
+    assert (boot(), seen[:3]) == ("0", [first, "wait", first])
+    project_layout.keep_release_files(project)
+    assert list(project.iterdir()) == []  # no project of ours yet: nothing is written
+    project_layout.record_research_workspace(project, project / "workspaces" / "first-use")
+    codes["cached"] = 0
+    assert (boot(), seen) == ("0", [(True, [b"one", b"two"])])
+    codes["server"] = 2
+    assert boot() == "2release_boot.server_failed"
+    kept.write_bytes(b"changed")
+    network[:] = [b"changed"]
+    assert (boot(), seen) == ("release_boot.hash_mismatch", [first])
+    project_layout.keep_release_files(project)
+    assert kept.read_bytes() == b"one"
+    kept.unlink()
+    kept.symlink_to(foreign := tmp_path / "theirs")
+    foreign.write_bytes(b"theirs")
+    project_layout.keep_release_files(project)
+    assert foreign.read_bytes() == b"theirs"

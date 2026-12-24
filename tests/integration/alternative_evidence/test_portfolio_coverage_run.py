@@ -1056,7 +1056,7 @@ def test_units_prepared_under_two_packages_say_why_they_cannot_be_reviewed_toget
 
 
 def test_official_acquisition_reviews_a_wide_book_with_quiet_holdings_at_one_cutoff(
-    book: Any, tmp_path: Path
+    book: Any, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Official acquisition reviews a wide book with quiet holdings at one cutoff."""
 
@@ -1100,6 +1100,14 @@ def test_official_acquisition_reviews_a_wide_book_with_quiet_holdings_at_one_cut
             ).encode()
     transport = SecScenarioTransport(registry=registry, filings=filings, bodies=bodies)
     transport.retrieved_at = _NOW
+    refused = {
+        entity: f"https://data.sec.gov/submissions/CIK{registry[entity][0]}.json"
+        for entity in ("QA10", "QA11")
+    }
+    raw = "invalid literal for int() with base 10: 'Content-Length: 9x<raw header>'"
+    transport.failures[refused["QA10"]] = lambda: ValueError(raw)  # what a source sent
+    code = "alternative_evidence.sec_response_too_large"
+    transport.failures[refused["QA11"]] = lambda: ValueError(code)  # a product refusal code
     recorded = coverage_authority(workspace, report, minimum_entity_coverage=1.0)
     assert recorded.evidence_resources is not None
     authority = replace(
@@ -1115,7 +1123,18 @@ def test_official_acquisition_reviews_a_wide_book_with_quiet_holdings_at_one_cut
         preview = run_one(service, {"operation": "EVIDENCE_PREVIEW"})
         assert preview["status"] == "EVIDENCE_PREPARATION_READY", preview
         assert preview.get("source_ways") is None
-        prepared = run_one(service, preview["next_requests"]["prepare"])
+        with caplog.at_level("WARNING"):
+            prepared = run_one(service, preview["next_requests"]["prepare"])
+        # Each issuer whose index the inventory could not read is named in the Host log with its
+        # reason's class, and its message only when that is a product code: never what the source
+        # sent, nor the request. It is packed on its reservation and read with its unit.
+        (unread,) = [r.getMessage() for r in caplog.records if "inventory_unread" in r.getMessage()]
+        assert "2 of " in unread and f"ValueError: {code} (1): QA11" in unread
+        assert "ValueError (1): QA10" in unread
+        assert "raw header" not in unread and "Content-Length" not in unread
+        assert "data.sec.gov" not in unread
+        for url in refused.values():
+            transport.failures.pop(url)
         assert prepared["disposition"] == "ADMITTED", prepared
         service.drain()
         task = service.registry.task(UUID(prepared["task_id"]))

@@ -64,6 +64,7 @@ from alphalattice.kernel.execution import (
     interruptible,
     stop_reason,
 )
+from alphalattice.kernel.execution.spawn import WORKER_NICENESS
 from alphalattice.kernel.identity import blake3_digest, blake3_from_filename, canonical_hash
 from alphalattice.kernel.resources import (
     NATIVE_THREAD_VARIABLES,
@@ -78,6 +79,7 @@ from alphalattice.protocols.plugin_contract import (
     ReceiptStatus,
 )
 from tests._support.identity_fixtures import fixture_digest
+from tests._support.process_end import has_ended
 
 HERE = __spec__.name if __spec__ else __name__
 
@@ -527,7 +529,7 @@ def test_calls_spread_over_kept_workers_answer_in_order_and_bring_back_large_ans
                 for answer in answers
             )
         else:
-            assert all(answer["priority"] >= 5 for answer in answers)
+            assert all(answer["priority"] >= WORKER_NICENESS for answer in answers)
         _check_falling_child_width(monkeypatch)
         return
     if case != "spread":
@@ -747,9 +749,9 @@ def _check_cancel_ends_tree(request) -> None:
         elapsed = time.monotonic() - began
         request.node.user_properties.append(("trusted_cancel_seconds", elapsed))
         assert 0 < elapsed < 1.0
-        assert not psutil.pid_exists(first)
+        assert has_ended(first, reaped=True)
         # The OS can keep the exited leaf's PID visible until its adoptive parent reaps it.
-        assert not (leaf_process.is_running() and child_process._running(leaf_process, psutil)), (
+        assert not leaf_process.is_running() or has_ended(leaf), (
             f"worker leaf {leaf} is still running"
         )
         assert not worker.is_alive()
@@ -1122,7 +1124,7 @@ def _check_cancel_at_commit_gate(tmp_path, monkeypatch) -> None:
         "cancelled artifact published"
     )
     assert completed.lifecycle is TaskLifecycle.CANCELLED
-    assert not process.is_running()
+    assert not process.is_running() or has_ended(process.pid, reaped=True)
     assert not list((tmp_path / "staging/plugin-runs").iterdir())
     assert registry.state("test.stage") is plugins.PluginState.EVICTED
 
@@ -1640,6 +1642,7 @@ def _check_late_spare(monkeypatch, caplog, case: str) -> None:
     the next start, one thread stopping it at a time. The start waits until it has exited, refuses
     by name past its bound and tries again, and ends at once with its Task's or its Host's stop.
     A finishing Task is never failed by it, and a kept worker of its own ends before its next call.
+    A further spare handed back meanwhile joins the start's wait and never renews its bound.
     """
     exits, stops, active, together = threading.Event(), [], [], []
 
@@ -1661,13 +1664,14 @@ def _check_late_spare(monkeypatch, caplog, case: str) -> None:
             self._processes = None
 
     def stop_pool(pool, *, deadline=None):
-        if pool is not late:
+        if pool not in (late, further):
             return
         stops.append(threading.current_thread().name)
         active.append(pool)
         together.append(len(active))
         try:
-            if not exits.wait(0.1 if deadline is None else max(0.0, deadline - time.monotonic())):
+            allowed = 0.1 if deadline is None else max(0.0, deadline - time.monotonic())
+            if not (exits if pool is late else further_exits).wait(allowed):
                 raise child_process.TreeNotStopped("spawn.tree_not_stopped: [4321]")
         finally:
             active.pop()
@@ -1705,6 +1709,7 @@ def _check_late_spare(monkeypatch, caplog, case: str) -> None:
         wait_until(lambda _: len(stops) >= count, timeout=10, what=f"{count} stops of the spare")
 
     late, worker = None, KeptWorker()
+    further, further_exits = None, threading.Event()
     try:
         late = Pool()
         timer = threading.Timer(0.0, child._retire_spare, (late,))
@@ -1741,6 +1746,18 @@ def _check_late_spare(monkeypatch, caplog, case: str) -> None:
                 monkeypatch.setattr(child, "RETIRING_WAIT_SECONDS", 10.0)
                 start(2)
                 assert ended[2] == "started"
+            elif case == "further-spare":
+                monkeypatch.setattr(child, "RETIRING_WAIT_SECONDS", 1.5)
+                began, thread = time.monotonic(), waiting(1)
+                tried(2)
+                further = Pool()  # another Task's, started otherwise, so this start retires it
+                child._SPARES[further] = child._Spare((9, ()), threading.Timer(0.0, print))
+                time.sleep(max(0.0, began + 1.0 - time.monotonic()))
+                first_ended = time.monotonic()
+                exits.set()
+                thread.join(10)
+                assert ended == {1: child_process.TreeNotStopped} and further in child._RETIRING
+                assert time.monotonic() < first_ended + 1.5  # a bound begun again ends later
             else:  # it is still running while each start waits
                 if case == "task-stop":  # its own signal ends the wait, not the next look
                     monkeypatch.setattr(child, "POLL_SECONDS", 10.0)
@@ -1767,13 +1784,16 @@ def _check_late_spare(monkeypatch, caplog, case: str) -> None:
                 outcome = {"task-stop": ExecutionStopped, "host-stop": HostStopping}
                 assert set(ended.values()) == {outcome.get(case, "started")}
                 assert len(ended) == len(starts)
-        (logged,) = [r.getMessage() for r in caplog.records if r.name == child.__name__]
-        assert "4321" in logged and "tree_not_stopped" in logged
+        logged = [r.getMessage() for r in caplog.records if r.name == child.__name__]
+        assert len(logged) == (1 if further is None else 2)
+        assert all("4321" in line and "tree_not_stopped" in line for line in logged)
         exits.set()
+        further_exits.set()
         child.retire_idle_workers()
         assert not child._RETIRING and set(together) == {1}  # one thread at a time
     finally:
         exits.set()
+        further_exits.set()
         child.install_memory_check(meter or (lambda: False))
         child.retire_idle_workers()
 
@@ -1782,10 +1802,12 @@ def _check_own_late_workers(monkeypatch, caplog, case: str) -> None:
     """A Task stops its own workers at once and waits for them together: one that outlives a
     stop's allowance is stopped again and logged once, and delays the Task without failing it or
     taking another's time. One past the bound, or past the deadline of the Task's or the Host's
-    stop, is refused by its process, stays the Task's, and the next stop ends it."""
-    fails = {"one-late": (1, 0, 0), "all-late": (1, 1, 1)}
+    stop, whichever is first, is refused by its process, stays the Task's, and the next stop ends
+    it."""
+    fails = {"one-late": (1, 0, 0), "all-late": (1, 1, 1), "retry-wakes": (1, 0, 0)}
     fails |= dict.fromkeys(("healthy", "past-cancel"), (0, 0, 0))
     ends, stops, joined, launched = threading.Event(), [], [], []
+    cancels = {"cancel", "cancel-after-host-stop", "cancel-before-the-wait"}
 
     class Pool:
         def __init__(self, pid, late):  # how many stops it outlives; None: each until `ends`
@@ -1818,6 +1840,11 @@ def _check_own_late_workers(monkeypatch, caplog, case: str) -> None:
         monkeypatch.setattr(threading.Thread, "start", begin)
     if case == "never":
         monkeypatch.setattr(child, "RETIRING_WAIT_SECONDS", 1.0)
+    if case == "retry-wakes":  # the pause's end wakes the wait, not the next look
+        monkeypatch.setattr(child, "POLL_SECONDS", 20.0)
+    if case == "cancel-after-host-stop":  # the Host stop's own allowance is far longer
+        monkeypatch.setattr(child, "CALL_CLOSE_SECONDS", 20.0)
+        monkeypatch.setattr(child, "POLL_SECONDS", 0.05)
     pools = [Pool(4321 + index, late) for index, late in enumerate(fails.get(case, (None, 0, 0)))]
     execution, stopping = UUID(int=7), threading.Event()
     lease = ResourceLease(execution, ResourceAmounts(cpu=4, workers=3))
@@ -1830,7 +1857,26 @@ def _check_own_late_workers(monkeypatch, caplog, case: str) -> None:
             child.stop_task_workers()
         return not owned.pools
 
+    def logged():
+        return [r.getMessage() for r in caplog.records if r.name == child.__name__]
+
+    def ended_by_another(frame, event, _):  # between a failed stop and its record
+        if (
+            event == "return"
+            and frame.f_code.co_name == "_stop_retiring"
+            and frame.f_locals["pool"] is pools[0]
+            and not ends.is_set()
+        ):
+            ends.set()
+            child._stop_retiring(pools[0], owned.retiring)
+
     def act():
+        if case == "cancel-after-host-stop":  # and the wait sees the cancel 0.7 s late
+            stopping.set()
+            time.sleep(0.3)
+            with child._WORKER_LOCK:
+                cancel_execution(execution)
+                time.sleep(0.7)
         if stop is not None:
             stop()
         if case.endswith("exits"):
@@ -1850,30 +1896,40 @@ def _check_own_late_workers(monkeypatch, caplog, case: str) -> None:
             cancel_execution(execution)
             passed = lambda _: time.monotonic() > (child.stop_deadline() or 0.0)
             wait_until(passed, timeout=10, what="the cancel's deadline")
+        if case == "cancel-before-the-wait":
+            cancel_execution(execution)
+            time.sleep(0.7)
+        if case == "ended-by-another":
+            threading.setprofile(ended_by_another)
         began = time.monotonic()
         try:
-            if case in {"never", "cancel", "host-stop"}:
+            if case in {"never", "host-stop"} or case in cancels:
                 with pytest.raises(child_process.TreeNotStopped, match=r"\[4321\] worker 4321"):
                     child.stop_task_workers()
-                # The bound; a cancel's own second or the Host stop's allowance, each from 0.3 s.
-                least = {"never": 1.0, "cancel": 1.2, "host-stop": 0.4}[case]
-                assert least <= time.monotonic() - began < 30
+                # The bound, the Host stop's allowance from 0.3 s, or a cancel's accepted deadline.
+                now, least = time.monotonic(), {"never": 1.0, "host-stop": 0.4}.get(case, 0.0)
+                assert least <= now - began < 15
+                assert case not in cancels or 0 <= now - child.stop_deadline() < 0.5
                 assert owned.pools == {1: pools[0]} and sorted(joined) == [4322, 4323]
                 ends.set()
                 wait_until(stopped, timeout=10, what="the late worker's exit at a later stop")
             else:
                 child.stop_task_workers()
+                assert time.monotonic() - began < 15
+                if case == "ended-by-another":  # its first stop's thread may still be logging
+                    wait_until(lambda _: logged(), timeout=5, what="the failed stop's log")
         finally:
+            threading.setprofile(None)
             ends.set()
         assert not owned.pools and not owned.retiring and sorted(joined) == [4321, 4322, 4323]
-    assert sorted(stops[:3]) == [4321, 4322, 4323]  # each is signalled before any is tried again
+    if case != "ended-by-another":  # each is signalled before any is tried again
+        assert sorted(stops[:3]) == [4321, 4322, 4323]
     if case == "one-late":
         assert joined[-1] == 4321
     if case == "healthy":  # one thread for each worker, however slow it is to begin
         assert len(launched) == len(stops) == 3
-    logged = [r.getMessage() for r in caplog.records if r.name == child.__name__]
     late = [pool.pid for pool in pools if pool.late != 0]
-    assert sorted(line.split(" has not exited ")[0] for line in logged) == [
+    assert sorted(line.split(" has not exited ")[0] for line in logged()) == [
         f"Worker ({pid},)" for pid in late
     ]
 
@@ -2018,6 +2074,7 @@ def _check_bounded_host_calls(case: str) -> None:
         "late-host-stop",
         "late-finish",
         "late-kept",
+        "late-further-spare",
         "own-one-late",
         "own-all-late",
         "own-never",
@@ -2027,6 +2084,10 @@ def _check_bounded_host_calls(case: str) -> None:
         "own-host-stop-then-exits",
         "own-past-cancel",
         "own-healthy",
+        "own-cancel-after-host-stop",
+        "own-cancel-before-the-wait",
+        "own-ended-by-another",
+        "own-retry-wakes",
     ],
 )
 def test_an_idle_kept_worker_retires_and_the_next_call_starts_it_again(
@@ -2216,6 +2277,121 @@ def _check_child_call_deadline(tmp_path, monkeypatch, finishes, entry):
         calls.close()
 
 
+def _check_settled_child_answers(tmp_path, monkeypatch, fault):
+    """Keep delivered data after an ordered-read failure until its handler succeeds."""
+    monkeypatch.setattr(child, "task_scratch_directory", lambda: tmp_path)
+    calls = child.ChildCalls("owner:call", workers=1)
+
+    class Pool:
+        def shutdown(self, **_options):
+            pass
+
+    class Queued(Future):
+        def result(self, timeout=None):
+            assert self.cancelled(), "a queued call was read before cancellation"
+            return super().result(timeout=timeout)
+
+    first, refusal, fit, queued = Future(), Future(), Future(), Queued()
+    if fault == "settled-beside-stop":
+        first.set_result(child._failed_call(ExecutionStopped(CANCELLED)))
+        expected = CANCELLED
+    else:
+        first.set_exception(BrokenProcessPool("worker lost its reply"))
+        expected = "task_control.child_process_ended"
+    refusal.set_result(child._failed_call(ValueError("REFIT_REFUSED")))
+    fit.set_result({"status": "OK"})
+    answer_path = Path(calls._folder.name) / "fit.answer"
+    answer_path.write_bytes(pickle.dumps("fitted"))
+    accounts = []
+
+    def record_refusal(take):
+        with pytest.raises(ChildRefused, match="REFIT_REFUSED") as refused:
+            take()
+        accounts.append(str(refused.value))
+
+    def publish(take):
+        accounts.append(take())
+
+    calls._pending.extend(
+        (
+            child._Submitted(1, Pool(), first),
+            child._Submitted(2, Pool(), refusal, on_close=record_refusal),
+            child._Submitted(3, Pool(), fit, answer_path, on_close=publish),
+            child._Submitted(4, Pool(), queued, on_close=publish),
+        )
+    )
+    with pytest.raises(ChildInterrupted, match=expected):
+        calls.answer()
+    calls.close()
+    assert accounts == ["REFIT_REFUSED", "fitted"]
+    assert queued.cancelled()
+    assert not answer_path.exists()
+
+
+def _check_held_fit_refusal_recovery(tmp_path):
+    """A refused write leaves the fit open for the next run of the same Task."""
+    from alphalattice.control.task_control.scratch import own_task_scratch
+    from alphalattice.investment.alpha_research.scores.model_renewal import AlphaRefitBudget
+    from alphalattice.kernel.identity import blake3_filename
+    from tests._support.identity_fixtures import fixture_digest
+
+    task, epoch = uuid4(), str(uuid4())
+    admission, operation = map(fixture_digest, ("stopped-study", "refused-fit"))
+    attempts = tmp_path / "current/lifecycle-fit-attempts" / blake3_filename(admission)
+    block_writes = False
+
+    def write(path, payload):
+        if block_writes and path.is_relative_to(attempts):
+            raise PermissionError("the entire admission is held")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(payload)
+
+    store = SimpleNamespace(
+        root=tmp_path, _atomic_write=write, has_model_fit_sidecar=lambda _: False
+    )
+
+    class Pool:
+        def shutdown(self, **_options):
+            pass
+
+    def remember_refusal(take):
+        with pytest.raises(ChildRefused, match="REFIT_REFUSED") as refused:
+            take()
+        budget.refuse(operation, str(refused.value))
+
+    def answered_fit():
+        future = Future()
+        future.set_result(child._failed_call(ValueError("REFIT_REFUSED")))
+        return child._Submitted(2, Pool(), future, on_close=remember_refusal)
+
+    budget = AlphaRefitBudget(1, store=store, admission_hash=admission)
+
+    def stop_with_a_delivered_refusal():
+        nonlocal block_writes
+        with own_task_scratch(tmp_path, task, epoch), child_calls("owner:fit", workers=1) as calls:
+            budget.charge(operation)
+            lost = Future()
+            lost.set_exception(BrokenProcessPool("the earlier worker ended"))
+            calls._pending.extend((child._Submitted(1, Pool(), lost), answered_fit()))
+            block_writes = True
+            calls.answer()
+
+    with pytest.raises(ChildInterrupted, match=r"task_control\.child_process_ended") as stop:
+        stop_with_a_delivered_refusal()
+
+    assert any("the entire admission is held" in note for note in stop.value.__notes__)
+    block_writes = False
+    with own_task_scratch(tmp_path, task, epoch), child_calls("owner:fit", workers=1) as recovered:
+        budget = AlphaRefitBudget(1, store=store, admission_hash=admission)
+        budget.require(1)
+        budget.charge(operation)
+        recovered._pending.append(answered_fit())
+        remember_refusal(recovered.answer)
+    assert not (tmp_path / "staging/task-scratch" / str(task)).exists()
+    record = attempts / f"{blake3_filename(operation)}.json"
+    assert json.loads(record.read_text(encoding="utf-8"))["refusals"] == ["REFIT_REFUSED"]
+
+
 @pytest.mark.proves("task_control.ahead_children_follow_their_owner")
 @pytest.mark.parametrize(
     "fault",
@@ -2228,12 +2404,21 @@ def _check_child_call_deadline(tmp_path, monkeypatch, finishes, entry):
         "close-deadline",
         "host-stop-reply",
         "host-stop-deadline",
+        "settled-beside-loss",
+        "settled-beside-stop",
+        "settled-refusal-admission-held",
     ],
 )
 def test_a_failed_child_call_close_removes_its_answer_folder(monkeypatch, tmp_path, fault):
     """Closing keeps shared paths until both live call users have drained despite a stop error."""
     from alphalattice.control.task_control.scratch import own_task_scratch, reclaim_task_scratch
 
+    if fault == "settled-refusal-admission-held":
+        _check_held_fit_refusal_recovery(tmp_path)
+        return
+    if fault.startswith("settled-"):
+        _check_settled_child_answers(tmp_path, monkeypatch, fault)
+        return
     if fault.endswith(("-reply", "-deadline")):
         entry, _, outcome = fault.rpartition("-")
         _check_child_call_deadline(tmp_path, monkeypatch, outcome == "reply", entry)

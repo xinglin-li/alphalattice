@@ -6,6 +6,7 @@ For the UI line's suite: tests/integration/local_application/test_status_follow.
 
 from __future__ import annotations
 
+import io
 import itertools
 import json
 import os
@@ -34,6 +35,7 @@ from alphalattice.control.product_host.composition.evidence_review_bundles impor
     set_analyst_reads,
 )
 from alphalattice.control.product_host.composition.goals import GoalApplication
+from alphalattice.control.product_host.composition.plain_refusals import explain
 from alphalattice.control.product_host.composition.portfolio_research_operations import (
     PortfolioResearchOperations,
 )
@@ -50,6 +52,7 @@ from alphalattice.evidence.alternative_evidence.publication.artifacts import (
 )
 from alphalattice.interface.local_application import (
     cli_contract,
+    host_lookup,
     native_bridge,
     native_setup,
     retrieval_environment,
@@ -63,6 +66,7 @@ from alphalattice.interface.local_application.cli_contract import (
     command,
     outcome_of,
 )
+from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.interface.local_application.portfolio_research import (
     LocalApplicationError,
     PortfolioResearchOperationRequest,
@@ -72,6 +76,7 @@ from alphalattice.interface.local_application.questions import (
     analyst_subagent_minutes,
 )
 from alphalattice.interface.local_application.review_evidence import REVIEW_DETAIL
+from alphalattice.interface.local_application.thin_cli import HostContact
 from alphalattice.protocols.actor_execution.bundles import (
     AgentBundleRecord,
     bundle_directory_key,
@@ -2249,7 +2254,6 @@ def _link_directory(link: Path, target: Path) -> None:
 
 def _assert_review_continue_host_loss(tmp_path, monkeypatch, capsys, accepted):
     """The full CLI may have filed an answer even though the review verb has returned no body."""
-    from alphalattice.interface.local_application.thin_cli import HostContact
 
     workspace = tmp_path / "workspace"
     workspace.mkdir()
@@ -2464,7 +2468,7 @@ def _first_use(
         target_date=named,
         max_wait=None,
         output=None,
-        **{"notify": None, **fields},
+        **{"command": "first-use", "notify": None, **fields},
     )
     if offered is not None:
         words = shlex.split(offered)
@@ -2601,9 +2605,12 @@ def _assert_first_use_continues_on_the_same_task(
         printed = answer["next_command"]
     if powershell:
         script = tmp_path / "continue.ps1"
+        steps = {step["step"]: step["command"] for step in saved_first_use["road"]}
+        booked = steps["book"]
         executable = sys.executable.replace("'", "''")
         script.write_text(
-            f"Set-Alias alphalattice-echo '{executable}'\n{printed}\n", encoding="utf-8-sig"
+            f"Set-Alias alphalattice-echo '{executable}'\n{printed}\n{booked}\n",
+            encoding="utf-8-sig",
         )
         ran = spawn.run(
             ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
@@ -2615,7 +2622,9 @@ def _assert_first_use_continues_on_the_same_task(
             check=True,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
-        words = json.loads(ran.stdout)
+        words, book = map(json.loads, ran.stdout.splitlines())
+        # The road's book run reaches the program with its document whole.
+        assert json.loads(book[book.index("--file") + 1]) == {"strategy_package_id": "<package>"}
     else:
         words = shlex.split(printed)
     assert words[words.index("--sentence") + 1] == sentence
@@ -2718,6 +2727,7 @@ class _RoadHost(_FirstUseHost):
         self.road = True  # the Host starts the review road on the activated book
         self.asks_analysts = False  # the road stops at its own question on who reads
         self.active = False  # the book's activation ended after the call's wait
+        self.short: dict[str, Any] | None = None  # the activation of a book too short to run on
         self.packages = ["pkg"]
         self.first_use: str | None = None  # the package the installation names for a first use
         self.evidence_stops: list[dict[str, Any]] = []
@@ -2757,6 +2767,8 @@ class _RoadHost(_FirstUseHost):
             case "RUN":
                 assert document["spec"] == {"strategy_package_id": "pkg"}
                 answer = {**task, "task_id": "t-book"}
+            case "CONTROLS" if self.short is not None:
+                answer = {"activation": self.short}
             case "CONTROLS" if self.active:
                 answer = {"activation": {"status": "ACTIVE", "book_task_id": "t-book"}}
             case "CONTROLS":
@@ -2904,7 +2916,7 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
     assert answer["first_use"]["other_packages"] == [{"strategy_package_id": "pkg-2", "book": book}]
     said = [*before_wait, *map(json.loads, capsys.readouterr().err.splitlines())]
     asks = [line for line in said if line.get("step") == "ask_now"]
-    assert len(asks) == 1 and asks[0]["person_questions"][0]["code"] == "network.daily_updates"
+    assert len(asks) == 1 and [ask["kind"] for ask in asks[0]["ask_now"]] == codes
     assert said.index(asks[0]) < next(
         i for i, line in enumerate(said) if line.get("operation") == "DATA_ISSUES"
     )
@@ -3059,6 +3071,57 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
         _take_the_road(tmp_path / case, case, *row)
 
 
+_TOO_SHORT = public_failure(  # as the workspace's read keeps the owner's refusal
+    ValueError("strategy_activation.book_shorter_than_its_activation:1201:1764"), "refused"
+)
+_SHORT = {
+    "status": "INACTIVE",
+    "held": {"failure_code": _TOO_SHORT, "detail": explain(_TOO_SHORT)["detail"]},
+}
+
+
+@pytest.mark.proves("local_application.a_first_use_goes_on_past_a_book_too_short")
+@pytest.mark.parametrize(
+    ("installed", "kept", "onward"),
+    [
+        pytest.param(["pkg", "pkg-2"], [], "pkg-2", id="built-now-another-goes-on"),
+        pytest.param(["pkg"], [], None, id="built-now-none-other"),
+        pytest.param([], [_SHORT, None], "pkg-2", id="met-again-another-goes-on"),
+        pytest.param([], [_SHORT, _SHORT], None, id="met-again-none-left"),
+    ],
+)
+def test_a_first_use_whose_book_is_too_short_names_the_package_that_goes_on(
+    tmp_path: Path, installed: list[str], kept: list[dict[str, Any] | None], onward: str | None
+) -> None:
+    """Its own answer says the sessions the book has and needs, and prints the next package's
+    first use as the command line reads it, or says that none is left."""
+    host = _RoadHost(tmp_path / "workspace")
+    host.packages, host.short = installed, _SHORT
+    names = ("pkg", "pkg-2")
+    host.forwards = [
+        {"flow": "RUN_FORWARD", "strategy_package_id": name}
+        | ({"activation": held} if held else {"status": "NO_BOOK_YET"})
+        for name, held in zip(names, kept, strict=False)
+    ]
+    answer = _first_use(host, command="first-use")
+    language = cli_contract.ANSWER_LANGUAGE.set("zh")
+    try:
+        chinese = _first_use(host, command="first-use")["detail"]
+    finally:
+        cli_contract.ANSWER_LANGUAGE.reset(language)
+    assert "交易日" in chinese  # the filled sentence reads in the person's language
+    for detail in (answer["detail"], chinese):
+        assert {"1201", "1764"} <= set(re.findall(r"\d+", detail)), detail
+    if onward is None:
+        assert "No other installed package" in answer["detail"], answer
+        assert "first-use" not in answer.get("next_command", ""), answer
+        return
+    assert answer["next_action"] == "RUN_THE_BOOK" and onward in answer["detail"], answer
+    words = shlex.split(answer["next_command"])
+    sent = command_parser().parse_args(words[words.index("first-use") :])
+    assert sent.strategy_package_id == onward, words
+
+
 _PAST_ITS_BOOK = {"flow": "RUN_FORWARD", "strategy_package_id": "pkg", "status": "ACTIVE"}
 _AT_ITS_BOOK = {**_PAST_ITS_BOOK, "status": "BOOK_NOT_ACTIVATED"}
 _NO_BOOK = {"flow": "RUN_FORWARD", "status": "NO_BOOK_YET"}
@@ -3138,6 +3201,10 @@ def _take_the_road(
         assert answer["next_command"].endswith("--package pkg"), (case, answer["next_command"])
     sent = {d["operation"] for d in host.sent}
     assert ("STRATEGY_ACTIVATE_RUN" in sent) is (ends == _JUDGED), (case, sent)
+    if case == "several-intents":  # sent as printed, it takes the road on the package it names
+        assert '"' not in answer["next_command"], answer["next_command"]
+        onward = _first_use(host, offered=answer["next_command"])
+        assert onward["status"] == "JUDGEMENT", onward
     if ends == _JUDGED:
         activated = next(d for d in host.sent if d["operation"] == "STRATEGY_ACTIVATE_RUN")
         own = host.workspace / client_module.FIRST_USE_REVIEW
@@ -3916,6 +3983,93 @@ def _check_road_delivery(case, tmp_path, monkeypatch, capsys):
         assert answer["detail"] == "the Host answered"
     if host.timeout == 1:
         assert pauses == [2, 4, 8, 16, 30, 30, 30]
+
+
+_UPDATE_RUN = ["research-update", "run", "--plan", "p"]
+
+
+@pytest.mark.proves("local_application.a_late_answer_is_never_no_host")
+@pytest.mark.parametrize(
+    ("line", "host", "code", "outcome", "way", "onward"),
+    [
+        (["study", "run", "--plan", "p"], "SERVING", 5, "NO_ANSWER", "read", "task list"),
+        (["workspace", "show"], "SERVING", 5, "NO_ANSWER", "read", "workspace show"),
+        (["strategy", "build"], "SERVING", 5, "NO_ANSWER", "read", "strategy build"),
+        (_UPDATE_RUN, "SERVING", 5, "NO_ANSWER", "retry", "research-update run --plan p"),
+        (["study", "run", "--plan", "p"], "ABSENT", 4, "NO_HOST", "read", "task list"),
+        (_UPDATE_RUN, "ABSENT", 4, "NO_HOST", "retry", "research-update run --plan p"),
+    ],
+    ids=["work", "read", "flow", "update", "host-silent", "update-host-silent"],
+)
+def test_an_answer_past_the_clients_wait_names_its_way_on_while_the_host_is_up(
+    tmp_path: Path, monkeypatch, capsys, line, host, code, outcome, way, onward
+) -> None:
+    """A Host that still answers is never called absent: the answer prints the read that finds
+    the work, or the same request where it changes nothing."""
+
+    def late(*_: Any, **__: Any) -> dict[str, Any]:
+        raise client_module.LocalResearchClientError(cli_contract.DELIVERY_LOST) from TimeoutError()
+
+    served = SimpleNamespace(workspace=tmp_path, timeout=1.0, goal=None, request=late)
+    served.exchange = late
+    monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
+    monkeypatch.setattr(client_module, "attached", lambda *_, **__: served)
+    monkeypatch.setitem(client_module.AGENT_STEPS, "strategy-build", late)
+    monkeypatch.setattr(
+        host_lookup, "connect_current_host", lambda *_, **__: HostContact(cast(Any, host))
+    )
+    assert main(["--workspace", str(tmp_path), *line], serve=lambda _: 99) == code
+    answer = json.loads(capsys.readouterr().out)
+    assert (answer["outcome"], list(answer["next_requests"])) == (outcome, [way]), answer
+    assert ("serve --no-browser" in answer["detail"]) is (host == "ABSENT"), answer
+    assert answer["next_command"].endswith(onward), answer
+
+
+@pytest.mark.proves("local_application.a_late_answer_is_never_no_host")
+def test_a_line_the_host_ran_whole_goes_again_when_its_answer_is_late(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    """The short road to the Host reads a late answer as the whole client does."""
+    from alphalattice.interface.local_application import cli
+
+    monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
+    monkeypatch.setattr(
+        host_lookup, "connect_current_host", lambda *_, **__: HostContact("SERVING")
+    )
+    lost = cli.DeliveryLost(cli_contract.DELIVERY_LOST, tmp_path, 1.0)
+    lost.__cause__ = TimeoutError()
+    assert cli.delivery_lost(["--workspace", str(tmp_path), "study", "list"], lost) == 5
+    answer = json.loads(capsys.readouterr().out)
+    assert answer["outcome"] == "NO_ANSWER" and answer["next_command"].endswith(" study list")
+
+
+@pytest.mark.proves("local_application.a_line_no_host_took_is_printed_again")
+@pytest.mark.parametrize(
+    ("line", "given"),
+    [
+        (["--goal", "g", "task", "show", "t"], None),
+        (["request", "--file", "-"], '{"operation": "TASKS"}'),
+    ],
+    ids=["read", "with-its-input"],
+)
+def test_a_line_no_host_took_is_printed_to_send_again_beside_the_start(
+    tmp_path: Path, monkeypatch, capsys, line, given
+) -> None:
+    """Nothing was sent, so the start and then the same line, with its input, are the way on."""
+
+    def absent(*_: Any, **__: Any) -> None:
+        raise client_module.LocalResearchClientError("local_client.service_not_running")
+
+    monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
+    monkeypatch.setattr(client_module, "attached", absent)
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO((given or "").encode())))
+    sent = ["--workspace", str(tmp_path), *line]
+    assert main(sent, serve=lambda _: 99) == 4
+    ways = json.loads(capsys.readouterr().out)["next_commands"]
+    assert list(ways) == ["serve", "retry"] and " serve --no-browser --detach" in ways["serve"]
+    again = shlex.split(ways["retry"])
+    assert again[-len(sent) :] == sent, ways
+    assert again[:3] == ["printf", "%s", given] if given else "printf" not in again, ways
 
 
 @pytest.mark.proves("local_application.strategy_build_bounds_flow_requests")

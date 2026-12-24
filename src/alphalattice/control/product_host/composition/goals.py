@@ -38,6 +38,7 @@ from alphalattice.control.data_platform.data_decision_rule import (
 from alphalattice.control.data_platform.data_decision_rule import attach as attach_rule
 from alphalattice.control.product_host.composition.first_use_road import (
     daily_road,
+    first_use_again,
     first_use_command,
     first_use_update_road,
     record_first_use,
@@ -59,6 +60,7 @@ from alphalattice.control.product_host.composition.plain_refusals import explain
 from alphalattice.control.product_host.composition.research_workspace import (
     read_research_workspace_manifest,
 )
+from alphalattice.control.product_host.composition.task_kinds import STRATEGY_ACTIVATION_TASK_KIND
 from alphalattice.control.product_host.publication.goals import (
     GoalRefusal,
     GoalStore,
@@ -590,6 +592,8 @@ write without its hash applies to the goal's current revision."""
 
 
 if TYPE_CHECKING:
+    from alphalattice.control.task_control.contracts import TaskRecord
+
     from .roads import RoadLedger
 
 
@@ -793,6 +797,30 @@ class GoalApplication:
             and goal.state == "OPEN"
             and self.clock() < self.delegation_ends(goal)
         )
+
+    def held_file_way(self, task: TaskRecord) -> dict[str, Any]:
+        """The way on of an activation another program's open file stopped: the open first use
+        that holds it, sent again, admits it anew. Nothing for any other stop."""
+        if (task.task_kind, task.failure_code) != (
+            STRATEGY_ACTIVATION_TASK_KIND,
+            "catalog.replace_blocked",
+        ) or not (first := self.first_use_intent(task.task_id)):
+            return {}
+        return {"next_command": first["next_command"]}
+
+    def first_use_intent(self, task_id: UUID | None = None) -> dict[str, object]:
+        """The open first use as the workspace's intent, its own command sent again; empty when
+        none is open, or when it neither started nor followed the Task named."""
+        goal = self.first_use()
+        if goal is None or not self.first_use_open(goal):
+            return {}
+        if task_id is not None and not any(
+            entry.get("task_id") == str(task_id)
+            for entry in self.store.first_use_attributed(goal.goal_id)
+        ):
+            return {}
+        command = first_use_again(self.workspace, goal)
+        return {"flow": "FIRST_USE", "status": "OPEN", "next_command": command}
 
     def first_use_delegation(self, goal: Goal) -> dict[str, Any]:
         """The delegation's authority and readable deadline."""

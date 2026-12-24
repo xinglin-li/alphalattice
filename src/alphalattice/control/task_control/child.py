@@ -482,7 +482,11 @@ class ChildCalls:
         return worker
 
     def make(
-        self, arguments: Mapping[str, Any], *, shared: Mapping[str, tuple[str, Any]] | None = None
+        self,
+        arguments: Mapping[str, Any],
+        *,
+        shared: Mapping[str, tuple[str, Any]] | None = None,
+        on_close: Callable[[Callable[[], Any]], None] | None = None,
     ) -> None:
         """Submit the next call, waiting for room when the Task has a live parallel policy.
 
@@ -490,7 +494,8 @@ class ChildCalls:
         Each of `shared` -- an argument's
         name to its content key and value, the same for many calls -- goes to each worker
         once in these calls: later calls name it by its key, and the worker holds it until
-        these calls close. A worker started again receives it again.
+        these calls close. A worker started again receives it again. On close, an unread reply
+        that has finished or refused is handed to its on_close reader without waiting for it.
         """
         worker = self._next_worker()
         if shared:
@@ -513,6 +518,7 @@ class ChildCalls:
                 answer=answer,
                 preload_models=self._preload_models,
                 opens=self._opens,
+                on_close=on_close,
             )
         )
 
@@ -536,6 +542,11 @@ class ChildCalls:
                 self._pending.popleft()
             raise
         self._pending.popleft()
+        return self._take(submitted, answer)
+
+    @staticmethod
+    def _take(submitted: _Submitted, answer: dict[str, Any]) -> Any:
+        """Read a delivered reply and account for it as an ordered answer does."""
         absorb(answer.get("spans"))
         _traced(answer)
         if answer["status"] != "OK" or submitted.answer is None:
@@ -544,6 +555,17 @@ class ChildCalls:
             result = pickle.load(source)
         submitted.answer.unlink()
         return result
+
+    def _take_at_close(self, item: _Submitted) -> None:
+        """Take only a reply already delivered by the worker, using no stop allowance."""
+        future = item.future
+        if (reader := item.on_close) is None or not future.done() or future.cancelled():
+            return
+        if future.exception() is not None:
+            return
+        answer = _answer(future, timeout=0.0)
+        if answer is not None and (answer["status"] == "OK" or answer.get("kind") == "REFUSED"):
+            reader(partial(self._take, item, answer))
 
     def _settlement_deadline(self) -> float:
         if self._stop_by is None:
@@ -593,9 +615,7 @@ class ChildCalls:
                     remember(error, "Draining child calls")
         pending, self._pending = self._pending, deque()
         for item in pending:
-            if item.settled():
-                continue
-            if item.pool not in unconfirmed and item.broken():
+            if not item.settled() and item.pool not in unconfirmed and item.broken():
                 try:
                     _retire_worker(
                         item.worker,
@@ -606,7 +626,12 @@ class ChildCalls:
                 except BaseException as error:
                     unconfirmed.add(item.pool)
                     remember(error, "Retiring a broken child worker")
-            if not item.settled():
+            if item.settled():
+                try:
+                    self._take_at_close(item)
+                except BaseException as error:
+                    remember(error, "Taking a settled child answer")
+            else:
                 self._pending.append(item)
         if self._pending:
             unsettled = tuple(self._pending)
@@ -651,9 +676,13 @@ class _HostCalls:
         self._pending: deque[dict[str, Any]] = deque()
 
     def make(
-        self, arguments: Mapping[str, Any], *, shared: Mapping[str, tuple[str, Any]] | None = None
+        self,
+        arguments: Mapping[str, Any],
+        *,
+        shared: Mapping[str, tuple[str, Any]] | None = None,
+        on_close: Callable[[Callable[[], Any]], None] | None = None,
     ) -> None:
-        """Retain only this call's input until its answer is due."""
+        """Retain the input until answer; the Host has no unread settled calls on close."""
         values = {name: value for name, (_, value) in (shared or {}).items()}
         self._pending.append({**arguments, **values})
 
@@ -736,6 +765,7 @@ class _Submitted:
     pool: ProcessPoolExecutor
     future: Future[dict[str, Any]]
     answer: Path | None = None
+    on_close: Callable[[Callable[[], Any]], None] | None = None
 
     def broken(self) -> bool:
         return (
@@ -762,6 +792,7 @@ def _submitted(
     preload_models: bool = True,
     opens: Iterable[Path] | None = None,
     scope: ExitStack | None = None,
+    on_close: Callable[[Callable[[], Any]], None] | None = None,
 ) -> _Submitted:
     """Hand one call to a kept worker; one that has ended answers as an interruption. The worker
     may open the files this process holds that `opens` names (None: any), so none of them is kept
@@ -804,7 +835,7 @@ def _submitted(
         raise
     future.add_done_callback(lambda _done: ended())
     _hold(worker, pool, future, scope=scope)
-    return _Submitted(worker, pool, future, answer)
+    return _Submitted(worker, pool, future, answer, on_close)
 
 
 def _release_phase(pool: ProcessPoolExecutor, phase: str) -> None:
@@ -1042,13 +1073,13 @@ def _stop_retiring(
 
 
 def _end_retiring(pool: ProcessPoolExecutor, held: dict[ProcessPoolExecutor, _Retirement]) -> None:
-    """Stop a worker of `held` where no caller can use its failure, which is logged once and
-    leaves the worker to the next stop."""
+    """Stop a worker of `held` where no caller can use its failure, which is logged once,
+    whichever thread ends the worker then, and leaves the worker to the next stop."""
+    retirement = held.get(pool)
     try:
         _stop_retiring(pool, held)
     except Exception as error:
         with _WORKER_LOCK:
-            retirement = held.get(pool)
             if retirement is None or retirement.failure:
                 return
             retirement.failure = str(error) or repr(error)
@@ -1056,20 +1087,19 @@ def _end_retiring(pool: ProcessPoolExecutor, held: dict[ProcessPoolExecutor, _Re
 
 
 def _await_retiring(
-    only: list[ProcessPoolExecutor] | None = None, *, own: _TaskWorkers | None = None
+    by: float, only: list[ProcessPoolExecutor] | None = None, *, own: _TaskWorkers | None = None
 ) -> None:
     """Wait until every retiring spare's process (or those of `only`) has exited, stopping again
     on a thread of its own each one no thread is stopping, so the Task's or the Host's stop ends
-    the wait at once. Past `RETIRING_WAIT_SECONDS`, refuse by name rather than start beside one;
-    the next start tries again.
+    the wait at once. Past `by`, refuse by name rather than start beside one; the next start
+    tries again.
 
-    With `own`, wait so for the workers that Task is stopping. A stop accepted before or during
-    the wait then bounds it by that stop's own deadline, as it bounds the Task's other teardown,
-    and one whose deadline has passed by `SETTLE_SECONDS`.
+    With `own`, wait so for the workers that Task is stopping. Each stop accepted before or during
+    the wait, a cancel after the Host's too, then bounds it by its own deadline, as it bounds the
+    Task's other teardown; one whose deadline had passed as the wait began, by `SETTLE_SECONDS`.
     """
+    began = time.monotonic()
     held = _RETIRING if own is None else own.retiring
-    by = time.monotonic() + RETIRING_WAIT_SECONDS
-    settling = False
     try:
         release = interrupt_on_execution_stop(_wake_starts)
     except ExecutionStopped:  # already timed out: the wait below raises it, or settles by it
@@ -1089,9 +1119,9 @@ def _await_retiring(
                 if own is None:
                     _check_cancelled(None)
                     checkpoint()
-                elif not settling and (stop_requested() or stop_reason() is not None):
-                    settled = time.monotonic() + SETTLE_SECONDS
-                    settling, by = True, min(by, max(settled, _new_close_deadline()))
+                elif stop_requested() or stop_reason() is not None:
+                    ends = _new_close_deadline()
+                    by = min(by, ends if ends > began else began + SETTLE_SECONDS)
                 if now >= by:
                     raise child_process.TreeNotStopped(
                         SPARE_REMAINS if own is None else _remaining(held[p] for p in waiting)
@@ -1391,7 +1421,7 @@ def stop_task_workers() -> None:
             exit_ = owned.retiring.setdefault(pool, _Retirement(_pids(pool), time.monotonic()))
             exit_.retry_at = 0.0  # each stop signals at once; the pause is between its own tries
     try:
-        _await_retiring(own=owned)
+        _await_retiring(time.monotonic() + RETIRING_WAIT_SECONDS, own=owned)
     finally:
         with _WORKER_LOCK:
             _drop_exited(owned)
@@ -1466,14 +1496,14 @@ def _worker(
     every spare has retired and its shutdown succeeded (`_await_retiring`), so no spare runs
     beside it and no caller sharing the place submits before then. A kept one leaves its idle
     wait, so it is not retired between its selection and the call `_hold` counts."""
-    kept = None
-    while kept is None:  # each pass waits, within its allowance, for the retiring shutdowns
+    kept, by = None, time.monotonic() + RETIRING_WAIT_SECONDS
+    while kept is None:  # each pass waits, by the start's one deadline, for the retiring shutdowns
         retired: list[ProcessPoolExecutor] = []
         try:
             kept = _kept_or_started(worker, threads, warm, retired)
         finally:  # before the started worker's process: it starts with its first call
             if kept is None or retired:
-                _await_retiring(None if kept is None else retired)
+                _await_retiring(by, None if kept is None else retired)
     return kept
 
 

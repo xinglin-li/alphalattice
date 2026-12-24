@@ -53,7 +53,11 @@ def test_prior_positions_keep_the_updates_own_next_requests(
     expiry_offset = {"PROPOSAL_PUBLISHED": -8400, "BLOCKED": 0, "DEFERRED": 3600}
     expiry = entry_open + timedelta(seconds=expiry_offset[status])
     publication = SimpleNamespace(
-        content_hash="a" * 64, review_name="a" * 64
+        content_hash="a" * 64,
+        review_name="a" * 64,
+        unpriced_holdings=(),
+        left_holdings=(),
+        provisional_session=None,
     )  # a pre-digest publication is named by its content hash
     monkeypatch.setattr(ops.PortfolioUpdatePublication, "model_validate", lambda _doc: publication)
     monkeypatch.setattr(
@@ -151,6 +155,35 @@ def test_prior_positions_keep_the_updates_own_next_requests(
         assert main(line, serve=lambda _: 99) == 2
         stopped = json.loads(capsys.readouterr().out)
         assert set(shown["omitted_sections"]) <= set(stopped["omitted_sections"])
+        # regression (12-23): both hosts gave the person the JSON that holds the date's report,
+        # never its page. Every form the hosts sent ends in the page, saved once.
+        page, output = "<!doctype html><p>2026-10-09 持仓</p>", tmp_path / "output"
+        delivered = {"status": "RESEARCH_DELIVERY_EXPORTED", "html": page}
+        fake_host.answer = {**delivered, "summary": {"entry_session": "2026-10-09"}}
+        chosen = answer["review_selector"]
+        export = ["--workspace", str(tmp_path), "book", "export", "--review", "c" * 64]
+        export += ["--update", chosen["update_task_id"], "--basis", chosen["position_basis"]]
+        export += ["--update-publication", chosen["update_publication_hash"]]
+
+        def exported(*options):
+            assert main([*export, *options], serve=lambda _: 99) == 0
+            said = json.loads(capsys.readouterr().out)
+            return said.get("report_page", {}).get("file"), said
+
+        first = output / "report-2026-10-09.html"
+        for options in ((), ("--output", str(output / "delivery.json"))):
+            file, said = exported(*options)
+            assert file == str(first) and first.read_text("utf-8") == page
+            assert list(said).index("report_page") < list(said).index("operation")
+        fake_host.answer["html"] = f"{page}<p>corrected</p>"  # another page keeps the first
+        assert exported()[0] == str(output / "report-2026-10-09-2.html")
+        assert first.read_text("utf-8") == page
+        kept = output / "mine.html"
+        assert exported("--format", "html", "--output", str(kept))[0] == str(kept)
+        assert len(list(output.glob("*.html"))) == 3 and "corrected" in kept.read_text("utf-8")
+        (output / "report-2026-10-12.html").mkdir()  # no page can stand there: the export does
+        fake_host.answer["summary"] = {"entry_session": "2026-10-12"}
+        assert exported()[0] is None
 
 
 @pytest.mark.real_evidence
@@ -319,12 +352,13 @@ def test_a_held_friday_runs_offline_on_saturday_and_a_missing_monday_names_its_n
             "feature_recheck": live.operations.data_update.last_plan.request.candidate_recheck
             is not None,
         }
-        # Friday's proposal is published; Saturday's plan has nothing new until Monday.
+        # Friday's proposal is published; until Monday settles, it answers Saturday's plan.
         code, planned = cli("research-update", "plan", "--package", package)
-        assert (code, planned["data"]["status"]) == (0, "OBSERVATIONS_PENDING"), {
+        assert code == 0 and planned["data"]["cached"] is True, {
             key: planned["data"].get(key)
             for key in ("status", "cached", "target_session", "decision_sessions", "source_access")
         }
+        assert planned["data"]["target_session"] == "2026-09-11"
         code, friday = cli(
             "research-update", "plan", "--package", package, "--through", "2026-09-11"
         )
@@ -343,6 +377,13 @@ def test_a_held_friday_runs_offline_on_saturday_and_a_missing_monday_names_its_n
         # declared network provider could fetch it.
         live.operations.data_update.provider = market_provider(workspace, "yfinance")
         now = datetime(2026, 9, 14, 23, tzinfo=UTC)
+        code, older = cli("research-update", "show", "--task", first["run"]["task_id"])
+        assert (code, older["data"]["latest_session"]) == (0, "2026-09-14"), older
+        assert older["next_requests"]["plan"] == {
+            "operation": "RESEARCH_UPDATE_PLAN",
+            "strategy_package_id": package,
+            "observed_through": "2026-09-14",
+        }
         code, missing = cli("research-update", "plan", "--package", package)
         assert code == 0, missing
         assert missing["data"]["target_session"] == "2026-09-14"

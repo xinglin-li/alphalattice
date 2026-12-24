@@ -448,7 +448,8 @@ def experience_class(
         independent = _effective_n(con, known)
         by_condition = _rows(
             con,
-            f"WITH cond AS (SELECT c.trial_id, ml.name AS condition, m.value AS level"
+            f"WITH cond AS (SELECT c.trial_id, ml.name AS condition,"
+            " m.metric_version AS condition_version, m.value AS level"
             " FROM class_now c JOIN log.artifact a ON a.selection_id = c.selection_id"
             " AND a.produced_seq <= $known JOIN log.definition_name tn"
             " ON tn.definition_id = a.type_id AND tn.family = 'artifact_type' AND tn.name = $type"
@@ -457,17 +458,18 @@ def experience_class(
             " JOIN log.definition_lineage ml ON ml.definition_id = m.metric_id"
             " QUALIFY row_number() OVER (PARTITION BY c.trial_id, ml.name"
             " ORDER BY a.produced_seq DESC) = 1),"
-            " cuts AS (SELECT condition, quantile_cont(level, 1 / 3) AS q1,"
-            " quantile_cont(level, 2 / 3) AS q2 FROM cond GROUP BY condition),"
-            " bucket AS (SELECT trial_id, condition, level, CASE WHEN level <= q1 THEN 'low'"
-            " WHEN level <= q2 THEN 'mid' ELSE 'high' END AS band"
-            " FROM cond JOIN cuts USING (condition))"
-            " SELECT b.condition, b.band, min(b.level) AS level_lo, max(b.level) AS level_hi,"
+            " cuts AS (SELECT condition, condition_version, quantile_cont(level, 1 / 3) AS q1,"
+            " quantile_cont(level, 2 / 3) AS q2 FROM cond GROUP BY condition, condition_version),"
+            " bucket AS (SELECT trial_id, condition, condition_version, level,"
+            " CASE WHEN level <= q1 THEN 'low' WHEN level <= q2 THEN 'mid' ELSE 'high' END AS band"
+            " FROM cond JOIN cuts USING (condition, condition_version))"
+            " SELECT b.condition, b.condition_version, b.band,"
+            " min(b.level) AS level_lo, max(b.level) AS level_hi,"
             " e.metric, e.metric_version, count(*) AS n, avg(e.value) AS mean,"
             " stddev_samp(e.value) AS sd FROM bucket b"
             f" JOIN ({measured}) e USING (trial_id) WHERE e.dims = '{{}}'"
-            " GROUP BY b.condition, b.band, e.metric, e.metric_version"
-            " ORDER BY b.condition, min(b.level), e.metric, e.metric_version",
+            " GROUP BY b.condition, b.condition_version, b.band, e.metric, e.metric_version"
+            " ORDER BY b.condition, b.condition_version, min(b.level), e.metric, e.metric_version",
             {"known": known, "type": CONDITION_TYPE},
         )
     finally:
@@ -504,28 +506,47 @@ CONDITION_METRICS = {
         " universe's members of their daily returns.",
     ),
 }
-"""A market's condition as registered, versioned metrics (version 1 each), never a tag: each with
-its spec and its definition's words. A metric with too few sessions known is undefined (null)."""
+"""A market's condition as registered, versioned metrics, never a tag: each with its spec and its
+definition's words. A metric with too few sessions known is undefined (null)."""
+CONDITION_METRIC_VERSION = 2
+"""The version a condition is measured under. Version 1 took a daily return from the provider's own
+adjusted close; version 2 takes it from the stored closes and dividends."""
+CONDITION_RETURN_WORDS = (
+    " A daily return is the close over the previous close less the day's dividend, from the stored"
+    " prices and actions."
+)
+"""What version 2 adds to each definition's words."""
 
 
-def market_condition(con: Any, *, universe: str, cutoff_us: int) -> dict[str, float | None]:
+def market_condition(
+    con: Any, *, universe: str, cutoff_us: int, metric_version: int = CONDITION_METRIC_VERSION
+) -> dict[str, float | None]:
     """The condition of `universe` (its lineage id) as known at `cutoff_us`: CONDITION_METRICS
-    over its members on the cutoff's date and their daily returns by the provider's adjusted
-    close, from world's point-in-time reads alone, so nothing known later moves it."""
+    over its members on the cutoff's date and their daily returns, dividends included, from
+    world's point-in-time bars and actions alone, so nothing known later moves it. Under
+    `metric_version` 1 a return comes from the provider's own adjusted close."""
+    price, dividend = ("b.close", "coalesce(p.dividend, 0)")
+    if metric_version == 1:  # contract: removed with FeatureCatalog.earlier
+        price, dividend = ("b.adjusted_close", "0")
     found = _rows(
         con,
         "WITH day AS (SELECT CAST(make_timestamptz($cutoff) AS DATE) AS d),"
         " members AS (SELECT DISTINCT listing_id FROM universe_member_asof($cutoff), day"
         " WHERE universe_id = $universe AND valid_from <= d"
         " AND (valid_to IS NULL OR valid_to > d)),"
-        " bars AS (SELECT b.listing_id, b.session_date, b.adjusted_close"
-        " FROM raw_bar_asof($cutoff) b JOIN members USING (listing_id), day"
-        " WHERE b.session_date <= d AND b.adjusted_close > 0"
+        " paid AS (SELECT provider_id, listing_id, effective_date AS session_date,"
+        " sum(amount) AS dividend FROM corporate_action_asof($cutoff)"
+        " WHERE kind = 'dividend' GROUP BY ALL),"
+        f" bars AS (SELECT b.listing_id, b.session_date, {price} AS close,"
+        f" {dividend} AS dividend"
+        " FROM raw_bar_asof($cutoff) b JOIN members USING (listing_id)"
+        " LEFT JOIN paid p USING (provider_id, listing_id, session_date), day"
+        f" WHERE b.session_date <= d AND {price} > 0"
         " QUALIFY row_number() OVER (PARTITION BY b.listing_id, b.session_date"
         " ORDER BY b.provider_id) = 1),"
         " days AS (SELECT DISTINCT session_date FROM bars ORDER BY session_date DESC LIMIT 253),"
-        " r AS (SELECT session_date, adjusted_close / lag(adjusted_close)"
-        " OVER (PARTITION BY listing_id ORDER BY session_date) - 1 AS r FROM bars"
+        " r AS (SELECT session_date, close / (lag(close)"
+        " OVER (PARTITION BY listing_id ORDER BY session_date) - dividend) - 1 AS r FROM bars"
         " WHERE session_date >= (SELECT min(session_date) FROM days)),"
         " d AS (SELECT session_date, avg(r) AS m, stddev_samp(r) AS x,"
         " row_number() OVER (ORDER BY session_date DESC) AS back"
@@ -547,12 +568,13 @@ def condition_events(
     cutoff_us: int,
     values: dict[str, float | None],
     type_version: int,
+    metric_version: int,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """The `artifact.produced` and `result.recorded` attributes that record `values`, a market's
     condition at `selection`'s cutoff: one artifact of the selection, its content digest over
     the values and what gives them their meaning (this universe at this cutoff, each metric at
-    version 1), so two different results of one question are two contents."""
-    asked = {"universe_id": universe, "cutoff_us": cutoff_us, "metric_version": 1}
+    `metric_version`), so two different results of one question are two contents."""
+    asked = {"universe_id": universe, "cutoff_us": cutoff_us, "metric_version": metric_version}
     asked["values"] = values
     produced = {
         "type": CONDITION_TYPE,
@@ -563,7 +585,7 @@ def condition_events(
         "meaning": f"The market's condition at selection {selection}'s cutoff.",
         "selection_id": selection,
     }
-    measures = [[name, 1, {}, value] for name, value in sorted(values.items())]
+    measures = [[name, metric_version, {}, value] for name, value in sorted(values.items())]
     return produced, {"measures": measures}
 
 
@@ -982,7 +1004,12 @@ _PART_ROWS = 500
 
 
 def brief(
-    con: Any, *, goal: str, budget: int = BRIEF_BUDGET, cutoff_us: int | None = None
+    con: Any,
+    *,
+    goal: str,
+    budget: int = BRIEF_BUDGET,
+    cutoff_us: int | None = None,
+    recorded: tuple[list[dict[str, Any]], int] | None = None,
 ) -> dict[str, Any]:
     """What an agent reads before new work on `goal`, as known at `cutoff_us`, fitted to
     `budget` tokens in priority order: the goal's current decision of each kind, newest first;
@@ -1040,8 +1067,13 @@ def brief(
             con.execute("DROP TABLE IF EXISTS class_now")
         similar = [_experience(member) for member in members]
         _conclude(con, similar, known)
+    reviews, reviews_found = recorded if recorded is not None else ([], 0)
     used, parts = 0, []
-    for name, items in (("decisions", decisions), ("lessons", lessons), ("experiences", similar)):
+    for name, items in (
+        ("decisions", decisions),
+        ("lessons", lessons),
+        ("experiences", [*reviews, *similar]),
+    ):
         taken, omitted = [], 0
         for item in items:
             cost = _tokens(item)
@@ -1050,6 +1082,8 @@ def brief(
                 used += cost
             else:
                 omitted += 1
+        if name == "experiences":
+            omitted += reviews_found - len(reviews)
         parts.append({"part": name, "items": taken, "omitted": omitted})
     return {
         "goal": goal,
@@ -1058,6 +1092,12 @@ def brief(
         "budget": budget,
         "used": used,
         "parts": parts,
+        "source_counts": {
+            "decisions": len(decisions),
+            "lessons": len(lessons),
+            "similar_trials": len(similar),
+            "recorded_experiences": reviews_found,
+        },
     }
 
 

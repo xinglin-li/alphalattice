@@ -52,6 +52,7 @@ import zipfile
 from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack, closing, contextmanager, nullcontext
 from dataclasses import dataclass
+from functools import partial
 from io import BytesIO
 from pathlib import Path
 from types import CodeType
@@ -89,11 +90,13 @@ from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.log import HostLog, decoded_array_bodies
 from alphalattice.foundation.data_layer.root import (
     MappedBody,
+    PlaceCarried,
     copy_body,
     make_body_directory,
     mapped_body,
     publish_body,
     sync_body,
+    write_carried,
 )
 from alphalattice.kernel import storage
 from alphalattice.kernel.identity import (
@@ -546,10 +549,13 @@ def _owned(
     return found.tobytes() if isinstance(found, memoryview) else found
 
 
-def carry(read: Read, root: Path, workspace: str, copy: Path) -> int:
+def carry(
+    read: Read, root: Path, workspace: str, copy: Path, *, place: PlaceCarried = write_carried
+) -> int:
     """Write each array `workspace` holds into the workspace copy `copy`,
     under CARRIED: a Parquet body as it is, a packed one as its bytes. A file the copy has is kept:
-    each gets independent storage under another name. Returns the arrays the copy now carries.
+    each gets independent storage under another name. `place` is asked for each file, by the
+    digest its body never changes under. Returns the arrays the copy now carries.
 
     contract: carried lanes retire when a copy carries its own segment of the log, as carried
     Tasks do (`carry_tasks`)."""
@@ -567,13 +573,22 @@ def carry(read: Read, root: Path, workspace: str, copy: Path) -> int:
         target = folder / f"{blake3_filename(content_digest)}{'.bin' if packed else '.parquet'}"
         if target.is_file():
             continue
-        if packed:
-            make_body_directory(folder)
-            _place(target, read_packed(root, read, content_digest))
-        else:
-            in_place(root, read, artifact, content_digest)
-            _copy_parquet(root, artifact, target)
+        carry_body = _carry_packed if packed else _carry_parquet
+        write = partial(carry_body, root, read, artifact, content_digest, target)
+        place(target, content_digest, write)
     return len(rows)
+
+
+def _carry_packed(root: Path, read: Read, artifact: str, content_digest: str, target: Path) -> None:
+    make_body_directory(target.parent)
+    _place(target, read_packed(root, read, content_digest))
+
+
+def _carry_parquet(
+    root: Path, read: Read, artifact: str, content_digest: str, target: Path
+) -> None:
+    in_place(root, read, artifact, content_digest)
+    _copy_parquet(root, artifact, target)
 
 
 def _copy_parquet(root: Path, artifact: str, target: Path) -> None:

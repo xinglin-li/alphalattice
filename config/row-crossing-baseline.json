@@ -18,7 +18,6 @@
     "src/alphalattice/control/product_host/research_authoring/frozen_portfolio.py::row-crossing[to_pylist]": 1,
     "src/alphalattice/control/product_host/research_authoring/portfolio_handoff.py::row-crossing[to_pylist]": 2,
     "src/alphalattice/control/product_host/research_authoring/timing.py::row-crossing[to_pylist]": 1,
-    "src/alphalattice/control/product_host/storage/backup.py::row-crossing[fetchall]": 1,
     "src/alphalattice/control/task_control/queue.py::row-crossing[fetchall]": 2,
     "src/alphalattice/control/task_control/registry.py::row-crossing[fetchall]": 18,
     "src/alphalattice/control/task_control/upgrade.py::row-crossing[fetchall]": 9,

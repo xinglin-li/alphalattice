@@ -47,9 +47,13 @@ class KeptCalls(Protocol):
     """An ordered set of task calls on kept workers."""
 
     def make(
-        self, arguments: Mapping[str, Any], *, shared: Mapping[str, tuple[str, Any]] | None = None
+        self,
+        arguments: Mapping[str, Any],
+        *,
+        shared: Mapping[str, tuple[str, Any]] | None = None,
+        on_close: Callable[[Callable[[], Any]], None] | None = None,
     ) -> None:
-        """Queue one call and share repeated arguments by their content keys."""
+        """Queue one call, optionally taking its completed answer when the calls close."""
         ...
 
     def answer(self) -> Any:

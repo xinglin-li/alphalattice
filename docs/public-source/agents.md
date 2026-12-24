@@ -1,9 +1,10 @@
 # Work with research agents
-Last checked: 2026-12-22 against 0.2.15.2 at develop `a694bb399a472e9a47a148291780dd2413a8bd55`
+Last checked: 2026-12-23 against 0.2.16 at develop `b427c08e0028fd70cdb85d9916fbdef4e600fdfc`
 
 Claude Code or Codex leads your research; AlphaLattice calculates, validates and
-records it. The installing agent continues in the same session, and a session
-binds itself when it first works on the workspace. The [agent guide](../../AGENTS.md)
+records it. With the Claude Code plugin, the installing agent continues in the same
+session; on Codex, a new session in the folder starts the server. A session binds itself
+when it first works on the workspace. The [agent guide](../../AGENTS.md)
 owns setup, delegation and person decisions. Its
 [Research Skill](../../.agents/skills/alphalattice-research/SKILL.md) owns research
 procedures. On Claude Code desktop, the agent can start the Host in the app's

@@ -893,7 +893,7 @@ Shows the workspace's data state and the latest data update Task, or the one nam
 
 ### experience brief
 
-Reads what to know before new work on a goal, as known at a time, fitted to a token budget in priority order: its current decisions, then lessons, then similar experiences.
+Reads what to know before new work on a goal within a token budget at the chosen time, with current decisions and lessons ahead of saved reviews and the goal's own reviews ahead of reviews from goals of the same kind in the workspace.
 
 - Required `--goal`.
 - Optional `--budget`, `--known-at`.
@@ -907,7 +907,7 @@ Reads every trial of a trial's class, across goals, workspaces and agents, as kn
 
 ### experience list
 
-Reads recorded trials, their measures and conclusions.
+Reads saved reviews alongside recorded trials, measures, conclusions and lessons.
 
 - Optional `--hypothesis`, `--method`, `--from-workspace`, `--goal`, `--limit`.
 
@@ -1145,7 +1145,7 @@ This command has no command-specific arguments.
 
 ### storage confirm
 
-Applies a storage clean-up plan, deleting the Panel chunks it names.
+Applies a storage clean-up plan: deletes the Panel chunks or missing workspace it names.
 
 - Required `--plan`.
 - Optional `--person-said`.
@@ -1159,7 +1159,7 @@ Refuses: a research input takes no pin and the retrieval store keeps no evidence
 
 ### storage plan
 
-Plans a storage clean-up of Panel chunks and saves it for confirmation.
+Plans a storage clean-up of Panel chunks, and one of each missing workspace, to confirm.
 
 This command has no command-specific arguments.
 
@@ -1177,7 +1177,7 @@ Sets the workspace storage cap to auto or a positive whole byte count; preserves
 
 ### storage show
 
-Shows storage use, evidence bytes and pending clean-up; inputs: `input list`.
+Shows storage use, evidence bytes, pending clean-up and missing workspaces.
 
 This command has no command-specific arguments.
 

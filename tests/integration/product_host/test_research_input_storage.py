@@ -987,7 +987,7 @@ def test_a_cleanup_takes_only_its_eligible_targets_never_an_input(
             )
             with pytest.raises(RuntimeError, match="outside input storage"):
                 storage.owner.apply_input_plan(
-                    plan["plan_hash"],
+                    storage.owner.input_plan(plan["plan_hash"]),
                     references_hash=plan["references_hash"],
                     eligible_targets=plan["targets"],
                 )
@@ -1002,10 +1002,19 @@ def test_a_cleanup_takes_only_its_eligible_targets_never_an_input(
                 removed.append(path)
             return unlink(path, *args, **kwargs)
 
+        opened: list[str] = []
+        open_file = Path.open
+
+        def counted(path, *args, **kwargs):
+            opened.append(path.parent.name)
+            return open_file(path, *args, **kwargs)
+
         with monkeypatch.context() as scoped:
             scoped.setattr(Path, "unlink", fail_after_one)
+            scoped.setattr(Path, "open", counted)
             with pytest.raises(OSError, match="interruption"):
                 storage.confirm(plan["plan_hash"], caller="HUMAN")
+        assert opened.count("input-plans") == 1  # one read serves the whole confirmation
         assert storage.readback()["status"] == "RECOVERY_REQUIRED"
         with pytest.raises(RuntimeError, match="Resume approved cleanup"):
             storage.pin(a.binding_hash, pinned=True, caller="HUMAN")
@@ -1016,12 +1025,16 @@ def test_a_cleanup_takes_only_its_eligible_targets_never_an_input(
         assert plan["references_hash"] != canonical_hash({"retired": plan["references_hash"]})
         (tmp_path / chunk("d")).unlink()  # another approved target disappeared before the retry
         resumed = storage.owner.apply_input_plan(
-            plan["plan_hash"],
+            storage.owner.input_plan(plan["plan_hash"]),
             references_hash=canonical_hash({"retired": plan["references_hash"]}),
             eligible_targets=plan["targets"],
         )
         assert resumed == 2
-        assert storage.confirm(plan["plan_hash"], caller="HUMAN")["deleted_paths"] == 0
+        opened.clear()
+        with monkeypatch.context() as scoped:  # a finished one answers from its receipt
+            scoped.setattr(Path, "open", counted)
+            assert storage.confirm(plan["plan_hash"], caller="HUMAN")["deleted_paths"] == 0
+        assert opened.count("input-plans") == 1
         for bundle in (a, b):  # the inputs are untouched by any cleanup
             assert read_factor_bundle(tmp_path, bundle.binding_hash) == bundle
 
@@ -1416,6 +1429,99 @@ def _check_reclaim_command(workspace: Path, monkeypatch: pytest.MonkeyPatch) -> 
                 assert not approvals and all((workspace / p).exists() for p in preview["targets"])
             else:
                 assert [(row["question"], row["words"]) for row in approvals] == [(question, words)]
+        history.open_history(str(host.workspace_manifest.workspace_id), "storage", workspace)
+        try:
+            gone = workspace.with_name("gone")
+            _check_missing_workspace(gone, monkeypatch, connection, Terminal, session.mutation_gate)
+        finally:
+            history.close_history()
+
+
+def _check_missing_workspace(folder: Path, monkeypatch, connection, terminal, gate) -> None:
+    """A workspace whose folder is gone is named by the storage read alone, asked about on its own,
+    and goes only on the person's yes to that question."""
+    from alphalattice.foundation.data_layer import governance
+    from alphalattice.foundation.data_layer import log as log_module
+    from alphalattice.interface.local_application import client
+    from alphalattice.interface.local_application.cli_contract import outcome_of
+    from alphalattice.kernel.config import backup_root
+
+    month = 31 * 86_400 * 10**9
+    clock = [log_module.wall_time_ns()]
+    monkeypatch.setattr(log_module, "wall_time_ns", lambda: clock[0])
+    folder.mkdir()
+    gone = history.workspace_on_log(folder, "gone")
+    generation = backup_root() / gone / "generations" / "0.json"
+    generation.parent.mkdir(parents=True)
+    generation.write_bytes(b"{}")
+    folder.rmdir()
+    assert history.mark_missing() == [gone]
+    clock[0] += month
+    (row,) = connection.request({"operation": "STORAGE_READBACK"})["missing_workspaces"]
+    # Every session reads this first: a drive that is away is never brought up there.
+    assert gone not in json.dumps(connection.request({"operation": "WORKSPACE_SHOW"}), default=str)
+    assert (row["workspace_id"], row["name"], row["last_folder"]) == (gone, "gone", str(folder))
+    assert (row["results"], row["results_bytes"], row["backup_bytes"]) == (0, 0, 2)
+    plan = connection.request({"operation": "STORAGE_PLAN"})
+    assert plan["status"] == "NOTHING_TO_CLEAN"  # this workspace's own files ask nothing
+    (offer,) = plan["missing_workspaces"]
+    assert offer.items() >= row.items() and offer["plan_hash"] != plan["plan_hash"]
+    said = offer["ask_now"]
+    assert all(word in said for word in ("gone", row["missing_since"][:10], str(folder)))
+    with pytest.raises(ValueError, match="human_confirmation_required"):
+        connection.request(offer["next_requests"]["confirm"])  # an agent's, with no words
+    monkeypatch.setattr(sys, "stdin", terminal("no\n"))
+    declined = client.reclaim_storage(connection, None)
+    nothing = {"status": "DECLINED", "plan_hash": offer["plan_hash"], "deleted_paths": 0}
+    assert declined == nothing | {"missing_workspaces": {gone: nothing}}
+
+    class Answering(terminal):  # its drive is back while the person answers
+        def readline(self, *_: object) -> str:
+            folder.mkdir()
+            return super().readline()
+
+    monkeypatch.setattr(sys, "stdin", Answering("yes\n"))
+    refused = client.reclaim_storage(connection, None)
+    told = refused["missing_workspaces"][gone]
+    assert outcome_of(refused) == "REFUSED" and refused.items() >= told.items()
+    assert told["failure_code"] == "storage.cleanup_plan_stale"
+    assert told["plan_hash"] == offer["plan_hash"] and told["detail"] and told["next_action"]
+    assert connection.request({"operation": "STORAGE_READBACK"})["missing_workspaces"] == []
+    assert connection.request({"operation": "STORAGE_PLAN"})["missing_workspaces"] == []
+    folder.rmdir()  # away again: missing from today, and asked about a month from now
+    assert history.mark_missing() == [gone]
+    assert connection.request({"operation": "STORAGE_PLAN"})["missing_workspaces"] == []
+    clock[0] += month
+    base, away = backup_root(), backup_root().with_name("unplugged")
+    base.rename(away)  # the backups' own drive is away when the person is asked, back at the yes
+    present, listed, read = governance.folder_present, os.listdir, []
+
+    def settled(path):
+        read.append((path, gate.holder()))
+        return present(path)
+
+    def listing(path="."):
+        read.append((str(path), gate.holder()))
+        return listed(path)
+
+    with monkeypatch.context() as watched:  # a share that is away answers before the gate is held
+        watched.setattr(governance, "folder_present", settled)
+        watched.setattr(os, "listdir", listing)
+        (offer,) = connection.request({"operation": "STORAGE_PLAN"})["missing_workspaces"]
+    assert [holder for path, holder in read if path in (str(folder), str(base))] == [None, None]
+    assert offer["backup_bytes"] is None and "which cannot be read now" in offer["ask_now"]
+    away.rename(base)
+    refused = client.reclaim_storage(connection, (offer["plan_hash"], offer["ask_now"], "Yes."))
+    assert refused["failure_code"] == "storage.cleanup_plan_stale" and generation.is_file()
+    (offer,) = connection.request({"operation": "STORAGE_PLAN"})["missing_workspaces"]
+    assert offer["backup_bytes"] == 2
+    monkeypatch.setattr(sys, "stdin", terminal("yes\n"))
+    answer = client.reclaim_storage(connection, None)
+    assert (answer["status"], answer["deleted_workspace"]) == ("COMPLETED", gone)
+    assert answer["missing_workspaces"][gone].items() <= answer.items()
+    again = (offer["plan_hash"], offer["ask_now"], "Yes, as I said.")  # a second yes finds it done
+    assert client.reclaim_storage(connection, again)["deleted_workspace"] == gone
+    assert connection.request({"operation": "STORAGE_PLAN"})["missing_workspaces"] == []
 
 
 @pytest.mark.parametrize("link_available", [True, False], ids=["link-first", "copy-fallback"])

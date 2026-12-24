@@ -8,6 +8,7 @@ import json
 import os
 from collections.abc import Callable, Mapping
 from contextlib import ExitStack, closing, nullcontext
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
@@ -42,18 +43,20 @@ from alphalattice.foundation.data_layer.history_surfaces import (
 from alphalattice.foundation.data_layer.panel_catalog import (
     PART_KIND,
     PanelStorageBinding,
-    _array_seal,
+    _array_seal_as,
     panel_carried_locators,
     publish_panel_part,
     record_panel_reconciliation,
 )
 from alphalattice.foundation.data_layer.panel_storage import open_panel_catalog_part
 from alphalattice.foundation.data_layer.root import (
+    PlaceCarried,
     data_root,
     duckdb_session,
     make_body_directory,
     mapped_body,
     publish_body,
+    write_carried,
 )
 from alphalattice.kernel.identity import (
     SealingOutput,
@@ -85,22 +88,24 @@ type CarriedCheck = Callable[[Path, str, Any, Any], object]
 workspace folder, the digest, the carried profile and rows; it raises when it is not."""
 
 
-def carry_results(workspace: Path, copy: Path, *, root: Path | None = None) -> int:
+def carry_results(
+    workspace: Path, copy: Path, *, root: Path | None = None, place: PlaceCarried = write_carried
+) -> int:
     """Write the execution outcomes, Portfolio results and surface chunks the catalog (`root`'s
     when named) keeps for `workspace` into its copy `copy` (`CARRIED_RESULTS`); the Host that
-    opens the copy (`open_history`) admits them onto its own catalog. Returns the results
-    carried."""
+    opens the copy (`open_history`) admits them onto its own catalog. `place` is asked for each
+    result's file. Returns the results carried."""
     where = data_root() if root is None else root
     log = holding()
     if log is not None and Path(_open["root"]) == Path(where):
-        return _carry_results(workspace, copy)
+        return _carry_results(workspace, copy, place)
     if not (where / "machine" / "log.sqlite").is_file():
         return 0
     with own_root(where):
-        return _carry_results(workspace, copy)
+        return _carry_results(workspace, copy, place)
 
 
-def _carry_results(workspace: Path, copy: Path) -> int:
+def _carry_results(workspace: Path, copy: Path, place: PlaceCarried) -> int:
     with _array_reader() as (_, read):
         known = read(
             "SELECT workspace_id FROM workspace WHERE folder = ? AND status = 'active'",
@@ -123,23 +128,26 @@ def _carry_results(workspace: Path, copy: Path) -> int:
         )
         for kind, digest, artifact, shape in rows:
             if kind == PART_KIND:
-                _carry_panel_part(read, workspace, copy, digest, artifact, shape)
+                _place_panel_part(read, workspace, copy, digest, artifact, shape, place)
     for kind, digest, _, shape in rows:
-        if kind == PART_KIND:
-            continue
-        result_table = _CARRIED_TABLES[kind]
-        if result_table is None:
-            profile, table = None, read_execution_outcome(digest)
-        elif result_table == "surface":
-            profile, table = None, read_surface_chunk(kind, digest)
-            if kind in ALPHA_PUBLICATION_KINDS:
-                profile = json.loads(shape)
-                prove_alpha_publication_metadata(kind, digest, table, profile)
-        else:
-            profile, table = read_portfolio_result(kind, digest, result_table=result_table)
-        target = copy / CARRIED_RESULTS / kind / f"{blake3_filename(digest)}.parquet"
-        _write_carried_result(target, profile, table)
+        if kind != PART_KIND:
+            target = copy / CARRIED_RESULTS / kind / f"{blake3_filename(digest)}.parquet"
+            place(target, (digest, shape), partial(_carry_result, kind, digest, shape, target))
     return len(rows)
+
+
+def _carry_result(kind: str, digest: str, shape: str, target: Path) -> None:
+    result_table = _CARRIED_TABLES[kind]
+    if result_table is None:
+        profile, table = None, read_execution_outcome(digest)
+    elif result_table == "surface":
+        profile, table = None, read_surface_chunk(kind, digest)
+        if kind in ALPHA_PUBLICATION_KINDS:
+            profile = json.loads(shape)
+            prove_alpha_publication_metadata(kind, digest, table, profile)
+    else:
+        profile, table = read_portfolio_result(kind, digest, result_table=result_table)
+    _write_carried_result(target, profile, table)
 
 
 def carry_panel_parts(root: Path, workspace: Path, copy: Path, artifacts: tuple[str, ...]) -> None:
@@ -162,28 +170,41 @@ def carry_panel_parts(root: Path, workspace: Path, copy: Path, artifacts: tuple[
                     code="data_layer.input_missing",
                 )
             digest, shape = found[0]
-            _carry_panel_part(read, workspace, copy, digest, artifact, shape)
+            _place_panel_part(read, workspace, copy, digest, artifact, shape)
 
 
-def _carry_panel_part(
+def _place_panel_part(
     read: Callable[..., Any],
     workspace: Path,
     copy: Path,
     digest: str,
     artifact: str,
     shape: str,
+    place: PlaceCarried = write_carried,
 ) -> None:
     binding = PanelStorageBinding(artifact, int(json.loads(shape)["catalog_snapshot"]))
+    # A part's file names its locators, which a later reconciliation adds to.
     sources = panel_carried_locators(read, binding)
-    part = open_panel_catalog_part(workspace, binding, digest)
     target = copy / CARRIED_RESULTS / PART_KIND / f"{blake3_filename(digest)}.parquet"
+    write = partial(_carry_panel_part, workspace, binding, digest, sources, target)
+    place(target, (digest, shape, *sources), write)
+
+
+def _carry_panel_part(
+    workspace: Path,
+    binding: PanelStorageBinding,
+    digest: str,
+    sources: list[PanelStorageBinding],
+    target: Path,
+) -> None:
+    part = open_panel_catalog_part(workspace, binding, digest)
     with part.value_reader() as ((_, _, body_digest), rows):
         if target.exists():
             table, locators, seal = _read_carried_panel_part(target, digest)
             if (
                 tuple(sources) != locators
                 or seal != body_digest
-                or _array_seal(table)[0] != body_digest
+                or _array_seal_as(table, body_digest)[0] != body_digest
             ):
                 raise DataError(
                     f"Invalid carried Panel part {target.name}",

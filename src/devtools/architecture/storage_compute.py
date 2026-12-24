@@ -7,6 +7,9 @@ read with ast.
   call, made once per turn of a loop or comprehension. Credited: ``executemany`` and the log's
   ``record_set``, the set forms, and a loop over a fixed statement list: a tuple literal of
   strings, or a name this module binds once, alone, to one (never a list, which may grow).
+  DuckDB runs ``executemany`` one statement a row, so under ``market_data_ops``, whose
+  connections are all DuckDB's, each mention of it is a site, in a loop or not: an
+  attribute, an import under any name, the bare name or its text.
 - ``unowned-io``, a codec or a connection opened outside its owner, in ``scripts/``: the
   converged-owner bypass kinds ``connect``, ``lake-file``, ``npz`` and ``attach-file``
   (``structural._owner_sites``), which refuse them in ``src/`` where their owners live.
@@ -48,7 +51,8 @@ CLASSES: Final = {
 }
 """Each class this module reads, by its key."""
 CREDITED: Final = {
-    "per-item": "executemany, the Host log's record_set, a loop over a literal statement list",
+    "per-item": "executemany off DuckDB, the Host log's record_set, a loop over a literal"
+    " statement list",
     "unowned-io": "the owner modules of structural's connect, lake-file, npz and attach-file kinds",
     "row-objects": "row_crossings.SINGLE_RECORD's single-record reads",
     "row-recurrence": "a loop whose element writes take no other element of the array they write",
@@ -56,6 +60,7 @@ CREDITED: Final = {
 """What each class credits, as its refusal names it."""
 
 _SQL_CALLS: Final = frozenset({"execute", "sql", "query"})
+_DUCKDB_ONLY: Final = "src/alphalattice/foundation/market_data_ops/"
 _EVENT_TYPE: Final = re.compile(r"[a-z_]+(?:\.[a-z_]+)+")
 _BYPASS_KINDS: Final = frozenset({"connect", "lake-file", "npz", "attach-file"})
 _DEFINITIONS: Final = (ast.FunctionDef, ast.AsyncFunctionDef)
@@ -390,12 +395,32 @@ def _visited(tree: ast.Module) -> tuple[list[tuple[int, str, str, str]], dict[in
     return rows, at_line
 
 
+def _names_executemany(node: ast.AST) -> bool:
+    """Whether a node mentions ``executemany``: an attribute, an import under any name, the bare
+    name or, for a ``getattr``, its text."""
+    match node:
+        case (
+            ast.Attribute(attr="executemany")
+            | ast.alias(name="executemany")
+            | ast.Name(id="executemany")
+            | ast.Constant(value="executemany")
+        ):
+            return True
+    return False
+
+
 def _rows(data: bytes, filename: str, module: str) -> list[list[Any]]:
     """One file's occurrences: [line, class, form, scope]; unowned-io and row-objects in
     scripts/ only. The file is parsed once; every visitor reads that tree."""
     text = file_text(data)
     tree = ast.parse(text, filename=filename)
     rows, at_line = _visited(tree)
+    if filename.startswith(_DUCKDB_ONLY):
+        rows.extend(
+            (node.lineno, "per-item", "executemany on DuckDB", at_line[node.lineno])
+            for node in ast.walk(tree)
+            if isinstance(node, ast.expr | ast.alias) and _names_executemany(node)
+        )
     if filename.startswith("scripts/"):
         for line, kind, where in _owner_sites(data, module, tree):
             if kind in _BYPASS_KINDS:

@@ -8,8 +8,11 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
+
+from devtools.evaluation.scenario_person import asking
 
 
 def product_reason(text: str) -> str | None:
@@ -116,6 +119,30 @@ def timing(out: Path) -> dict[str, Any] | None:
     )
 
 
+def day_table(real_use: Path, days: Iterable[str], close: str) -> list[str]:
+    """A real use's own measures, a day a row, each from that day's report, with its close as one
+    row beside them: a close that could not be proved hides no day's numbers."""
+    lines = [
+        "| Day | Minutes to report | Wall | Product | Agent alone | Dollars | Turns | Journey |",
+        "|---|---:|---:|---:|---:|---:|---:|---|",
+    ]
+    for day in days:
+        try:
+            read = json.loads((real_use / day / "report" / "report.json").read_bytes())
+        except (OSError, ValueError):
+            read = {}
+        cost, turns = read.get("cost") or {}, (read.get("span") or {}).get("turns")
+        dollars = cost.get("usd_total")
+        if cost.get("unpriced_models") or cost.get("incomplete_usage_records"):
+            dollars = f"{dollars} (partial)"
+        minutes = "minutes_to_report", "wall_minutes", "alphalattice_minutes", "agent_only_minutes"
+        row = [read.get(name) for name in minutes]
+        row += [dollars, None if turns is None else len(turns), read.get("journey_status")]
+        cells = ("unmeasured" if cell is None else str(cell) for cell in row)
+        lines.append(f"| {day} | {' | '.join(cells)} |")
+    return [*lines, f"| close | {close} | | | | | | |"]
+
+
 def graded(out: Path) -> str:
     """A closed Goal is not a clean grade: the grader's findings stay beside the state."""
     path = out / "summary.json"
@@ -124,6 +151,22 @@ def graded(out: Path) -> str:
     summary = json.loads(path.read_bytes())
     failures = sorted({row["code"] for row in summary.get("failures", [])})
     return ", ".join([*summary.get("findings", []), *failures]) or "clean"
+
+
+def measure_table(fresh: Path) -> list[str]:
+    """A first use's and its daily's times, grades and questions, from the leg's fresh folder."""
+    legs = fresh, fresh / "daily"
+    first, daily = (timing(path) or {} for path in legs)
+    lines = ["| Measure | First use | Daily |", "|---|---:|---:|"]
+    fields = "host_seconds", "phase_seconds", "rpc_seconds", "unattributed_seconds"
+    fields += "model_seconds", "cost_usd", "turns", "gaps", "slowest"
+    lines += [
+        f"| {field} | {first.get(field, 'unmeasured')} | {daily.get(field, 'unmeasured')} |"
+        for field in fields
+    ]
+    lines.append(f"| grade | {graded(legs[0])} | {graded(legs[1])} |")
+    lines.append(f"| asking | {asking(legs[0])} | {asking(legs[1])} |")
+    return lines
 
 
 GRADES = ("fresh/summary.json", "fresh/daily/summary.json", "fresh/chain-summary.json")

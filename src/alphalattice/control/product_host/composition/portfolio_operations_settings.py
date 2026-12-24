@@ -384,10 +384,8 @@ class PortfolioOperationsSettings(_PortfolioOperationsCore):
                     if make
                     else None
                 )
-                if (
-                    make
-                ):  # the machine's backups are held to their bound too, where a person sees them
-                    keep_machine_backups()
+                if make:  # the machine's backups are held to their bound too, where a person sees
+                    keep_machine_backups(backups)
             except (WorkspaceBackupError, ResearchWorkspaceError, DataError, OSError) as error:
                 return {"status": "REFUSED", **located_failure(error, "workspace_backup.refused")}
             return backup_answer(backups, generation)
@@ -601,7 +599,7 @@ class PortfolioOperationsSettings(_PortfolioOperationsCore):
             ),
         ]
         if request.operation == "WORKSPACE_SHOW":
-            body["intents"] = [*self._forward_intents(), *self.experiments.intents()]
+            body["intents"] = list(self._intents())
             body["committee_daily"] = committee.daily_answer(self.workspace_session.workspace)
             return body
         body.update(operation_schema=schema, operation_fields=contracts)

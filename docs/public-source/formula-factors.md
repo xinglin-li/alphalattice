@@ -1,5 +1,5 @@
 # Author a formula factor
-Last checked: 2026-12-22 against 0.2.15.2 at develop `a694bb399a472e9a47a148291780dd2413a8bd55`
+Last checked: 2026-12-23 against 0.2.16 at develop `b427c08e0028fd70cdb85d9916fbdef4e600fdfc`
 
 Ask for a declared expression on a qualified research input, with explicit preprocessing. The kernel parses and computes it; a plan, build, trial and review show what it means and supports. Activation on **Features** is a separate decision under the [research-agent guide](../../AGENTS.md#what-only-a-person-decides). This page describes the numerical contract.
 
@@ -7,7 +7,7 @@ Ask for a declared expression on a qualified research input, with explicit prepr
 
 The controls provide an editable declaration and authoritative `formula_language.operators`. Specify the expression, family, economic skip (`lag_sessions`), literature, tolerances, track and recipe. Planning canonicalizes the expression and derives its fields, window, minimum observations and return convention. A kept factor's tolerances cannot be changed by this path.
 
-Split-basis leaves are `open`, `high`, `low`, `close`, `volume` and `adjusted_close`. Provider prices and volumes use the current split basis. Price and volume exponents must match and adjusted-close exponent must be zero, preserving scale through later splits and dividends. Ratios and returns can pass; raw price levels or their logarithm fail scale invariance.
+Split-basis leaves are `open`, `high`, `low`, `close`, `volume` and `adjusted_close`. Provider prices and volumes use the current split basis. `adjusted_close` is computed from the stored closes and cash dividends: a return is the close over the previous close less that day's dividend. A workspace made by 0.2.15.2 or earlier keeps the provider's own adjusted close. Price and volume exponents must match and adjusted-close exponent must be zero, preserving scale through later splits and dividends. Ratios and returns can pass; raw price levels or their logarithm fail scale invariance.
 
 `open_pit`, `high_pit`, `low_pit`, `close_pit` and `volume_pit` reconstruct as-traded values re-based to the formula session. Prices use adjustment ratios; volume uses splits. The provider's volume behavior before a fractional price adjustment cannot be verified offline; controls disclose the assumption. These leaves admit levels; mixed expressions retain the split-basis scale rule.
 

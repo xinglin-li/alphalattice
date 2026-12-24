@@ -14,6 +14,7 @@ class HostStopping(Exception):
     """The Host asked its Task to stop at a safe point and retain its work."""
 
     failure_class = "HOST_STOP_REQUESTED"
+    expected_end = True
 
 
 def stop_predicate() -> Callable[[], bool]:

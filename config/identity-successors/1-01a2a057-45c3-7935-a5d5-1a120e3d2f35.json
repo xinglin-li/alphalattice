@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:f0841557e5fd1263bd8327e5c9c4c45c73ba38379471aac7dba8edf9208c7753",
+   "successor": "blake3:8ee05ec645cce924cd18d79445ffb0c00d12b89a019e89ba734f550140ab092d",
+   "change": "A research update stopped by its data step names that step's cause",
+   "reason": "A blocked data step carries its cause with the existing update result. Published result bytes and the calculation paths stay the same."
+  }
+ ]
+}

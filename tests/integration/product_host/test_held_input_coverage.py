@@ -1,6 +1,6 @@
 """Inclusive admitted-session coverage; refresh remains a separate operation."""
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -153,17 +153,24 @@ def test_a_feature_retry_names_missing_parent_data_even_when_the_qualified_child
     assert not owner.historical_inputs_cover(plan)
 
 
-@pytest.mark.parametrize("standing", [False, True], ids=["no-consent", "standing-consent"])
+@pytest.mark.parametrize(
+    ("standing", "staged"),
+    [(False, False), (True, False), (False, True)],
+    ids=["no-consent", "standing-consent", "complete-staging-no-consent"],
+)
 def test_a_due_candidate_sector_check_names_its_need_even_when_all_data_is_held(
-    qualified, standing, monkeypatch
+    qualified, standing, staged, monkeypatch, tmp_path
 ):
     from alphalattice.control.workspace_runtime.network_access import set_network_access
     from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
     from alphalattice.interface.local_application.goals import DAILY_NETWORK_ASK
 
-    parent = MarketDataRepository(qualified).source_admission_manifest(
-        market_profile_id="us-current-index-research"
-    )
+    if standing or staged:
+        from tests.researcher_methodology_surface.session_workspace import copy_workspace
+
+        qualified = copy_workspace(qualified, tmp_path / "workspace")
+    market = MarketDataRepository(qualified)
+    parent = market.source_admission_manifest(market_profile_id="us-current-index-research")
     plan = _plan()
     target = date(2026, 7, 31)
     plan.request.target_market_session = target
@@ -173,6 +180,34 @@ def test_a_due_candidate_sector_check_names_its_need_even_when_all_data_is_held(
     )
     owner = _owner()
     owner.session = SimpleNamespace(workspace=qualified)
+    if staged:
+        from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
+        from alphalattice.foundation.feature_engine.storage.repositories import (
+            FeatureStateRepository,
+        )
+        from tests.portfolio_strategy_lab.held_friday_provider import prepare_friday_sector
+        from tests.workspace_maintenance.local_data_provider import recording_provider
+
+        observed_at = plan.request.request_clock
+        prepare_friday_sector(
+            recording_provider(symbols=tuple(row.provider_symbol for row in parent.listings)),
+            market,
+            parent,
+            observed_at - timedelta(seconds=1),
+            WorkspaceMutationGate(),
+        )
+        store = FeatureStateRepository(market.database, market_data=market)
+        first = store.reusable_current_sector_observations(parent, observed_at=observed_at)[0]
+        store.stage_sector_observations(
+            manifest_revision=parent.revision_sha256,
+            observations=(dict(first, retrieved_at=observed_at),),
+            observed_at=observed_at,
+        )
+        assert store.sector_revision_refresh_due(parent, observed_at=observed_at)
+        assert owner.network_work(plan) == {}
+        assert owner.source_access(plan) == "LOCAL_ADMITTED_INPUTS"
+        return
+
     assert owner.network_work(plan) == {
         "SECTOR": "the candidate Sector source check for session 2026-07-31"
     }

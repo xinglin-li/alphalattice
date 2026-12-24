@@ -400,6 +400,9 @@ class _CommittedSourceWindow(NamedTuple):
     last: date
 
 
+_SectorAnswers = tuple[tuple[Mapping[str, object], ...], tuple[Mapping[str, object], ...]]
+
+
 @dataclass
 class _WrittenBaseInputs:
     """The first pass's committed receipts and the Market inputs they read."""
@@ -474,6 +477,8 @@ class FeatureFoundationService:
 
     prepare_in_host: bool = False
     _written_base: _WrittenBaseInputs | None = field(default=None, init=False, repr=False)
+    # What this cycle's candidate recheck was answered, observations and refusals, for its build.
+    rechecked_sectors: _SectorAnswers = field(default=((), ()), init=False, repr=False)
 
     def __post_init__(self) -> None:
         """Install the selected catalog and its Feature and Panel materializers."""
@@ -490,7 +495,7 @@ class FeatureFoundationService:
         )
 
     def observe_candidate_sectors(
-        self, listings: Sequence[ManifestListing]
+        self, listings: Sequence[ManifestListing], *, observed_at: datetime
     ) -> tuple[dict[str, dict[str, object]], dict[str, dict[str, object]], bool] | None:
         """The current Sector of a recheck's candidates alone, by the Sector refresh's rules.
 
@@ -510,7 +515,7 @@ class FeatureFoundationService:
             ),
             transport_policy=self.sector_transport_policy,
             activation_coordinator=self.sector_activation,
-        ).observe(listings)
+        ).observe(listings, observed_at=observed_at)
 
     def build(
         self,
@@ -625,9 +630,13 @@ class FeatureFoundationService:
         # DuckDB interaction is serialized by the shared mutation gate.
         sector = self.feature_state.current_sector_state(self.manifest)
         prior_sector_revision = sector.sector_revision if sector is not None else None
-        should_refresh_sector = refresh_sector and self.feature_state.sector_revision_refresh_due(
-            self.manifest, observed_at=now
-        )
+        recorded_sectors: list[dict[str, object]] = []
+        should_refresh_sector = False
+        if refresh_sector:
+            recorded_sectors, should_refresh_sector = self.feature_state._sector_refresh_inputs(
+                self.manifest, observed_at=now
+            )
+        (rechecked, refused), self.rechecked_sectors = self.rechecked_sectors, ((), ())
         sector_executor: ThreadWork | None = None
         sector_future: Future[SectorRefreshOutcome] | None = None
         sector_stager: SectorRefreshStager | None = None
@@ -651,6 +660,8 @@ class FeatureFoundationService:
                 ),
                 transport_policy=self.sector_transport_policy,
                 activation_coordinator=self.sector_activation,
+                recorded=[*recorded_sectors, *rechecked],
+                refused=refused,
             )
             sector_executor = execution_port().open_threads("feature-sector", workers=1)
             sector_digests = open_stage_digests()

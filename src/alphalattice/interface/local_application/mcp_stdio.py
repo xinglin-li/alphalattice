@@ -29,6 +29,7 @@ from alphalattice.capabilities.domain_contracts.environment import package_versi
 from alphalattice.capabilities.domain_contracts.project_layout import (
     WorkspaceDataRootRefusal,
     held_serve_data_root,
+    keep_release_files,
     recorded_research_workspace,
     workspace_in_project,
 )
@@ -53,6 +54,7 @@ from .client import (
     _bundle_directory,
     attached,
     compact_display,
+    report_page,
     saved_answer_bytes,
     saved_answer_json,
     whole_references,
@@ -409,6 +411,7 @@ def _request(
                         answer, raw = _issue_result(client, document, approval_task_id)
                     else:
                         answer, raw = client.exchange(document)
+                        answer = {**answer, **report_page(workspace, document, answer)}
                 return _OwnerReply(answer, raw, workspace_connection_key(workspace))
         except HostStartRefusal as error:
             if error.contact is None:
@@ -502,6 +505,7 @@ def _tool_result(reply: _OwnerReply, resources: _Resources) -> types.CallToolRes
             "lifecycle",
             "receipt_hash",
             "case_token",
+            "report_page",
         )
         summary = {
             **{key: answer[key] for key in fields if key in answer},
@@ -881,6 +885,7 @@ def run(protocol: TextIO, bind: Callable[[Path], AbstractContextManager[None]]) 
         "--workspace", type=Path, help="Workspace to serve. Defaults to the current agent binding."
     )
     named = parser.parse_args().workspace
+    keep_release_files(Path.cwd())  # an upgraded release's own, before the next session
     with TemporaryDirectory(prefix="alphalattice-mcp-") as scratch:
         work = execution_port().open_threads("mcp-stdio", workers=CONNECTION_WIDTH + 1)
         try:

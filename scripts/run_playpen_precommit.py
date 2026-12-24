@@ -127,9 +127,9 @@ def _format_staged() -> None:
     """Format staged Python in a private mirror, never a partially staged file."""
     sys.path.insert(0, str(PLAYPEN_ROOT / "src"))
     from check_playpen import _batched  # type: ignore[import-not-found]
-    from devtools.architecture.git_inputs import read_blobs, staged_changes
+    from devtools.architecture.git_inputs import own_changes, read_blobs
 
-    pairs = staged_changes(PLAYPEN_ROOT)
+    pairs = own_changes(PLAYPEN_ROOT)
     staged = [
         (meta[1], meta[3], path)
         for meta, path in pairs
@@ -210,8 +210,20 @@ def _format_staged() -> None:
                 file=sys.stderr,
             )
         if changes:
-            current = {path: (meta[1], meta[3]) for meta, path in staged_changes(PLAYPEN_ROOT)}
-            if any(current.get(path) != (mode, oid) for mode, oid, path, _ in changes):
+            listed = spawn.run(
+                ("git", "ls-files", "--stage", "-z"),
+                cwd=PLAYPEN_ROOT,
+                capture_output=True,
+                check=True,
+                timeout=60,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            ).stdout.split(b"\0")
+            current = {tuple(row.partition(b"\t")[::2]) for row in listed}
+            if any(
+                (f"{mode} {oid} 0".encode(), path.encode("utf-8", errors="surrogateescape"))
+                not in current
+                for mode, oid, path, _ in changes
+            ):
                 raise ValueError(
                     "playpen.format_index_changed: staged files changed during formatting; "
                     "retry the commit"

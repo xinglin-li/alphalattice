@@ -226,6 +226,11 @@ DAILY_VIEW: Final = {
 }
 """Added to the PM's view, by whether the person declined the daily committee."""
 
+DAILY_REPORT: Final = (
+    "Send `report` first: it saves the date's report as a page, which you give the person."
+)
+"""Added to the PM's view of a date with no committee: its report is a page all the same."""
+
 LEAD_PUBLISHED: Final = (
     "Nothing was submitted for this bundle; the date's review is already published, so its "
     "committee is offered."
@@ -249,10 +254,10 @@ ROUTE_STANCE: Final = (
     "its position on each {point} point (T1, never a question) is about the date's "
     "positions: SUPPORT, they may stand; OBJECT, they should not stand as they are; RESERVE, "
     "this bundle cannot tell, citing by S alias the facts it rests on. A standing OBJECT or "
-    "SUPPORT leads the report as a suggestion on the holdings its point names, less any you "
-    "set apart: give one its own position (H5: RESERVE), or name it in a sentence on that "
-    "point with that one position word. You may suggest avoiding, reducing or adding "
-    "specific holdings, with reasons from the materials; the person decides."
+    "SUPPORT leads the report as a suggestion on the holdings its point is about (turnover is "
+    "about none), less any you set apart: give one its own position (H5: RESERVE), or name it "
+    "in a sentence on that point with that one position word. You may suggest avoiding, "
+    "reducing or adding specific holdings, with reasons from the materials; the person decides."
 )
 """A member route's first step, its stance, for its role and the floor's kind of point."""
 

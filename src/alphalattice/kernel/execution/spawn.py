@@ -303,8 +303,15 @@ def below_normal_thread() -> Iterator[bool]:
             kernel.SetThreadPriority(thread, before)
 
 
+WORKER_NICENESS = 10
+"""A POSIX worker's niceness: below the person's foreground programs, as Windows' below-normal
+class is; the processes a worker starts inherit it."""
+
+
 def lower_worker_priority() -> None:
-    """Keep a worker below the person's foreground processes."""
+    """Keep a worker, or the Host, below the person's foreground processes, from its start: on
+    Windows the below-normal class, elsewhere `WORKER_NICENESS`; what it starts inherits either.
+    Linux keeps a niceness per thread, so every thread already running is lowered too."""
     if sys.platform == "win32":
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)
         kernel.GetCurrentProcess.restype = wintypes.HANDLE
@@ -320,8 +327,13 @@ def lower_worker_priority() -> None:
             raise ctypes.WinError(ctypes.get_last_error())
     else:
         current = os.nice(0)
-        if current < 5:
-            os.nice(5 - current)
+        if current < WORKER_NICENESS:
+            os.nice(WORKER_NICENESS - current)
+        if sys.platform.startswith("linux"):
+            for task in os.listdir("/proc/self/task"):
+                with suppress(ProcessLookupError):  # a thread that ended meanwhile
+                    if os.getpriority(os.PRIO_PROCESS, int(task)) < WORKER_NICENESS:
+                        os.setpriority(os.PRIO_PROCESS, int(task), WORKER_NICENESS)
 
 
 def watch_parent() -> None:
@@ -627,7 +639,11 @@ def detached(
 
     On Windows a ``held`` start asks no Job breakaway: the Host stays in its caller's Job and
     ends with it, as a Host started by a process its agent runs outside the turn's sandbox,
-    whose own Job admits no breakaway, does. Any other start must prove it left every Job."""
+    whose own Job admits no breakaway, does. Any other start must prove it left every Job.
+
+    The Host runs below the person's foreground programs for its life, as its workers do: on
+    Windows it is created below normal; everywhere it lowers itself where it enters serving,
+    before its own threads and children start (`lower_worker_priority`)."""
     args = _command(args)
     common: dict[str, Any] = {
         "stdin": subprocess.DEVNULL,
@@ -650,7 +666,11 @@ def detached(
         ctypes.POINTER(ctypes.c_int),
     ]
     in_job = ctypes.c_int()
-    flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
+    flags = (
+        subprocess.CREATE_NO_WINDOW
+        | subprocess.CREATE_NEW_PROCESS_GROUP
+        | subprocess.BELOW_NORMAL_PRIORITY_CLASS
+    )
     if not held:
         flags |= subprocess.CREATE_BREAKAWAY_FROM_JOB
     common["stdin"] = subprocess.PIPE
@@ -2461,6 +2481,12 @@ class ChildJob:
             return
         deadline = time.monotonic() + REAP_TIMEOUT
         held: dict[int, int] = {}
+        refused: dict[int, int] = {}  # each listed member Windows would not open, with its error
+
+        def unproved(reason: str) -> TreeNotStopped:
+            members = ", ".join(f"{pid} (error {code})" for pid, code in refused.items())
+            named = f"; cannot open member {members}" if members else ""
+            return TreeNotStopped(f"spawn.tree_not_stopped: {reason}{named}")
 
         def accounting() -> _Accounting:
             value = _Accounting()
@@ -2479,6 +2505,7 @@ class ChildJob:
             length = wintypes.DWORD.from_buffer(members, 4).value
             pids = (ctypes.c_size_t * length).from_buffer(members, 8)
             acquired = set()
+            refused.clear()
             for pid in pids:
                 if pid in held:
                     continue
@@ -2486,8 +2513,8 @@ class ChildJob:
                 if handle:
                     held[pid] = handle
                     acquired.add(pid)
-                elif ctypes.get_last_error() != 87:
-                    raise TreeNotStopped(f"spawn.tree_not_stopped: cannot open member {pid}")
+                elif (code := ctypes.get_last_error()) != 87:
+                    refused[pid] = code  # it may be ending: the active count proves the stop
             return acquired
 
         try:
@@ -2514,7 +2541,7 @@ class ChildJob:
                 for start in range(0, len(handles), 64):
                     remaining = deadline - time.monotonic()
                     if remaining <= 0:
-                        raise TreeNotStopped("spawn.tree_not_stopped: Job deadline")
+                        raise unproved("Job deadline")
                     batch = handles[start : start + 64]
                     result = self.kernel.WaitForMultipleObjects(
                         len(batch),
@@ -2523,7 +2550,7 @@ class ChildJob:
                         max(1, int(remaining * 1000)),
                     )
                     if result != 0:
-                        raise TreeNotStopped(f"spawn.tree_not_stopped: Job wait {result}")
+                        raise unproved(f"Job wait {result}")
 
             wait_held()
             # The Job's active count proves the stop. A member that joined after the first
@@ -2531,7 +2558,7 @@ class ChildJob:
             # TotalProcesses but never captured, so only an active member is waited for.
             while (after := accounting()).ActiveProcesses:
                 if not capture(after.ActiveProcesses) and time.monotonic() >= deadline:
-                    raise TreeNotStopped("spawn.tree_not_stopped: uncaptured Job members")
+                    raise unproved("uncaptured Job members")
                 wait_held()
         finally:
             for handle in held.values():

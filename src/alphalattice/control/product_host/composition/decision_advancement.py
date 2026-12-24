@@ -43,10 +43,11 @@ from alphalattice.capabilities.portfolio_inputs.tradability.surface import (
     decision_eligible_at_close,
 )
 from alphalattice.control.data_platform.maintenance.contracts import (
+    WorkingManifestBind,
     WorkspaceDataUpdatePlan,
     WorkspaceDataUpdateReceipt,
 )
-from alphalattice.control.data_platform.readiness import _latest_common_us_session
+from alphalattice.control.data_platform.readiness import latest_settled_us_session
 from alphalattice.control.product_host.composition.portfolio_application import (
     PLAN_FIELDS as PORTFOLIO_PLAN_FIELDS,
 )
@@ -56,6 +57,7 @@ from alphalattice.control.product_host.composition.portfolio_updates import (
 from alphalattice.control.product_host.composition.portfolio_updates import (
     PortfolioUpdateApplication,
     PortfolioUpdatePlan,
+    provisional_session,
     record_forward_days,
 )
 from alphalattice.control.product_host.composition.portfolio_updates import (
@@ -223,6 +225,16 @@ review binding, a model's training inputs) leaves a planned update startable."""
 _IMPLEMENTATION_ROLE = "product_host.conditional_decision_advancement"
 RESUMED_OWN_MOVE = "research_update.resumed_own_move"
 _COMPLETED_OWN_MOVE = "completed_data_update"
+
+
+class RecoveryStartHeld(ValueError):
+    """A stopped update waits for another Task's running place."""
+
+    def __init__(self, holder: UUID | None, stopped: TaskRecord) -> None:
+        """Retain the running Task's ID and the stopped Task's exact record."""
+        super().__init__("task_control.recovery_waits_for_the_running_task")
+        self.holder = holder
+        self.stopped = stopped
 
 
 def start_refusal(task: TaskRecord, error: ValueError) -> ValueError:
@@ -404,12 +416,25 @@ class _Cancelled(Exception):
     pass
 
 
-class _Deferred(Exception):
-    """The provider asked the data stage to wait: the update waits with it."""
+class _DataStopped(Exception):
+    """The data stage waits for its provider or blocks: the update stops with its result, the
+    stage's own retry time or the cause its owner saw beside its code."""
 
     def __init__(self, result: StageExecutionResult) -> None:
         super().__init__(result.failure_code)
         self.result = result
+
+
+def _blocked_by(result: StageExecutionResult) -> _DataStopped:
+    """A data step that did not finish, as the update's block: its code, fitted as a caught
+    refusal's (`failure_code_from`), and the cause its owner saw beside it."""
+    code = ValueError(result.failure_code or "research_update.inputs_incomplete")
+    blocked = StageExecutionResult(
+        StageDisposition.BLOCKED,
+        failure_code=failure_code_from(code),
+        failure_cause=result.failure_cause,
+    )
+    return _DataStopped(blocked)
 
 
 _DECISION_STAGES = CommittedKind(
@@ -659,7 +684,9 @@ class DecisionAdvancementApplication:
                 session.
 
         Returns:
-            Plan/task reuse view, or OBSERVATIONS_PENDING when no executable change is due;
+            Plan/task reuse view, or OBSERVATIONS_PENDING when no executable change is due; an
+            undated request an earlier session's unfinished update holds names the latest one
+            beside it (`latest_session`);
             first, the membership a cancelled update left, restored (`restored_membership`),
             its owner proved by its own plan (`_cycle_owner`) where its bind names none.
 
@@ -700,9 +727,8 @@ class DecisionAdvancementApplication:
 
     def _plan(self, package_id: str, target: date | None) -> dict[str, object]:
         checkpoint = self.updates._checkpoint(package_id)
-        now = self.clock()
-        latest = _latest_common_us_session(on_or_before=now.date(), observed_at=now)
-        reuse_completed = target is not None or latest == now.date()
+        latest = latest_settled_us_session(self.clock())
+        undated = target is None
         target = target or latest
         if target > latest:
             raise ValueError("research_update.target_not_completed")
@@ -716,8 +742,7 @@ class DecisionAdvancementApplication:
             if task.input.input_schema_id == SCHEMA
             and task.lifecycle is not TaskLifecycle.CANCELLED
         ]
-        # An undated request between sessions looks for work still due.
-        for task in tasks if reuse_completed else ():
+        for task in tasks:
             if task.lifecycle is not TaskLifecycle.SUCCEEDED:
                 continue  # only a finished update has a result; `_in_flight` reads a stopped one
             prior = self._plan_of(task, current=False)
@@ -737,6 +762,8 @@ class DecisionAdvancementApplication:
                     return self._plan_body(prior, True)
         owned = self._in_flight(tasks, package_id)
         if owned is not None:
+            if undated and str(owned["target_session"]) < latest.isoformat():
+                owned["latest_session"] = latest.isoformat()
             return owned
         history = self.updates.store.decision_history(checkpoint.history_hash)
         previous = history[-1] if history else None
@@ -1114,26 +1141,64 @@ class DecisionAdvancementApplication:
         its own data stage moved to (`_own_move`) is named in the ledger. Any other mover is
         refused.
         """
-        self._waiting.pop(identity, None)
-        self._confirmed.pop(identity, None)
         plan = self.prepare(identity)
         stopped = self._stopped(task_contract(plan)[0])
+        if stopped is not None and stopped.lifecycle is TaskLifecycle.RECOVERY_REQUIRED:
+            registry = self.session.task_control_registry
+            if not registry.may_start(stopped.task_id):
+                if registry.task(stopped.task_id).lifecycle is TaskLifecycle.RUNNING:
+                    return plan
+                holder = registry.running_place_holder()
+                raise RecoveryStartHeld(None if holder is None else holder.task_id, stopped)
+            self._resume_checkpoint(plan, stopped)
+            self._confirmed[plan.content_hash] = (stopped.task_id, stopped.record_hash)
+            return plan
+
+        self._waiting.pop(identity, None)
+        self._confirmed.pop(identity, None)
         if stopped is None:
             return plan
-        if moved := self._moves(plan):
+        moved = self._moves(plan)
+        latest_bind = None
+        if moved:
             # Each stopped resume revalidates the recorded move: no writer bound after its own.
-            last = self.data._registry().working_binds()[-1]
-            if (last.cycle_id, last.owner_task) != (moved[-1].cycle_id, moved[-1].owner_task):
+            latest_bind = self.data._registry().working_binds()[-1]
+            if (latest_bind.cycle_id, latest_bind.owner_task) != (
+                moved[-1].cycle_id,
+                moved[-1].owner_task,
+            ):
                 raise ValueError("research_update.binding_changed")
-        if (record := self._own_move(plan, stopped)) is None:
+        record = self._own_move(plan, stopped, moved=moved, latest_bind=latest_bind)
+        if record is None:
             return plan
         retry = self.data.retry_after(plan.data_plan)
         if stopped.lifecycle is TaskLifecycle.DEFERRED and retry and retry > self.clock():
             self._waiting[plan.content_hash] = (stopped.task_id, stopped.record_hash, retry)
         else:
-            self._record_move(plan, record)
+            self._record_move(plan, len(moved), record)
             self._confirmed[plan.content_hash] = (stopped.task_id, stopped.record_hash)
         return plan
+
+    def _resume_checkpoint(self, plan: DecisionAdvancementPlan, task: TaskRecord) -> None:
+        """Revalidate a stopped Task's last bind and record only a new checkpoint."""
+        moved = self._moves(plan)
+        last = moved[-1] if moved else None
+        binds = self.data._registry().working_binds()
+        latest_bind = binds[-1] if binds else None
+        if latest_bind is None or (
+            last is not None
+            and (latest_bind.cycle_id, latest_bind.owner_task) != (last.cycle_id, last.owner_task)
+        ):
+            raise ValueError("research_update.binding_changed")
+        record = self._own_move(
+            plan, task, moved=moved, verify_recorded=True, latest_bind=latest_bind
+        )
+        if record is None:
+            if last is not None and self._step(plan, STAGES[2]) is None:
+                raise ValueError("research_update.binding_changed")
+            self._require(plan)
+        elif last is None or record.to_checkpoint_hash != last.to_checkpoint_hash:
+            self._record_move(plan, len(moved), record)
 
     def _input(self, plan: DecisionAdvancementPlan) -> str:
         """The checkpoint the plan's stages read: its own, or its last own move's successor."""
@@ -1148,8 +1213,10 @@ class DecisionAdvancementApplication:
             moves.append(move)
         return moves
 
-    def _record_move(self, plan: DecisionAdvancementPlan, move: OwnMoveSuccessor) -> None:
-        self.index.commit(_OWN_MOVES, _move_key(plan, len(self._moves(plan))), move)
+    def _record_move(
+        self, plan: DecisionAdvancementPlan, slot: int, move: OwnMoveSuccessor
+    ) -> None:
+        self.index.commit(_OWN_MOVES, _move_key(plan, slot), move)
 
     def _waits(self, plan: DecisionAdvancementPlan) -> bool:
         """Whether a run before the retry time meets its deferral (`admit`), its Task unchanged."""
@@ -1204,6 +1271,9 @@ class DecisionAdvancementApplication:
         task: TaskRecord,
         *,
         completed: WorkspaceDataUpdateReceipt | None = None,
+        moved: list[OwnMoveSuccessor] | None = None,
+        verify_recorded: bool = False,
+        latest_bind: WorkingManifestBind | None = None,
     ) -> OwnMoveSuccessor | None:
         """The checkpoint this Task's latest bind moved to, with all other bindings held: a direct
         successor, or the plan's own again once its data stage excluded every name it added."""
@@ -1212,28 +1282,33 @@ class DecisionAdvancementApplication:
             return None
         current = self.updates._checkpoint(plan.package_id)
         returned = current.content_hash == plan.checkpoint_hash
-        if current.content_hash == self._input(plan) or not (
+        moved = self._moves(plan) if moved is None else moved
+        held = moved[-1].to_checkpoint_hash if moved else plan.checkpoint_hash
+        if (current.content_hash == held and not (verify_recorded and moved)) or not (
             returned or current.previous_checkpoint_hash == plan.checkpoint_hash
         ):
             return None
-        binds, cycle = self.data._registry().working_binds(), self.data._cycle_id(plan.data_plan)
-        if (
-            not binds
-            or (binds[-1].cycle_id, binds[-1].owner_task) != (cycle, str(task.task_id))
-            or not (returned or current.source_hashes[-1] == binds[-1].manifest_revision)
+        if latest_bind is None:
+            binds = self.data._registry().working_binds()
+            if not binds:
+                return None
+            latest_bind = binds[-1]
+        cycle = self.data._cycle_id(plan.data_plan)
+        if (latest_bind.cycle_id, latest_bind.owner_task) != (cycle, str(task.task_id)) or not (
+            returned or current.source_hashes[-1] == latest_bind.manifest_revision
         ):
             return None
-        if binds[-1].authority == "feature_input_gateway":
+        if latest_bind.authority == "feature_input_gateway":
             receipt = completed or self.data._receipt(plan.data_plan.content_hash)
             if (
                 receipt is None
                 or receipt.plan_hash != plan.data_plan.content_hash
                 or receipt.cycle_id != cycle
                 or receipt.before != plan.data_plan.before
-                or receipt.after.manifest_revision != binds[-1].manifest_revision
+                or receipt.after.manifest_revision != latest_bind.manifest_revision
             ):
                 return None
-        elif binds[-1].authority not in {"candidate_preparation", "sector_partial_exclusion"}:
+        elif latest_bind.authority not in {"candidate_preparation", "sector_partial_exclusion"}:
             return None
         self._require(plan, current.content_hash)
         before = self.updates.store.load_decision_checkpoint(plan.checkpoint_hash)
@@ -1272,7 +1347,11 @@ class DecisionAdvancementApplication:
         # moved binding; checked here, the refusal would leave it queued with nothing to run.
         # A stopped one a recovery starts takes up its own move first, as its run does.
         plan = self._plan_of(task, current=False)
-        if task.lifecycle is not TaskLifecycle.QUEUED:
+        if task.lifecycle is TaskLifecycle.RECOVERY_REQUIRED:
+            self._resume_checkpoint(plan, task)
+        elif task.lifecycle is TaskLifecycle.RUNNING:
+            self._require(plan)
+        elif task.lifecycle is not TaskLifecycle.QUEUED:
             self._require(self.resuming(plan.content_hash))
         # Its stages take the market snapshot it sealed once verified, and run as one request:
         # each frozen observation block it decoded, proved or wrote is held in the request's
@@ -1352,8 +1431,8 @@ class DecisionAdvancementApplication:
             return StageExecutionResult(StageDisposition.READY, evidence=self._evidence(value))
         except _Cancelled:
             return StageExecutionResult(StageDisposition.CANCELLED)
-        except _Deferred as deferred:
-            return deferred.result
+        except _DataStopped as stopped:
+            return stopped.result
         except ValueError as error:
             return StageExecutionResult(
                 StageDisposition.BLOCKED, failure_code=failure_code_from(error)
@@ -1375,7 +1454,7 @@ class DecisionAdvancementApplication:
             self._fresh(plan)
             result = self.data.execute_step(plan.data_plan, DATA_STAGES[0], cancelled=lambda: False)
             if result.disposition is not StageDisposition.READY:
-                raise ValueError(result.failure_code or "research_update.inputs_incomplete")
+                raise _blocked_by(result)
             self.data.verify_step(plan.data_plan, DATA_STAGES[0], result.evidence)
             return self._commit(plan, stage, (), plan.data_plan.content_hash)
         if stage == STAGES[1]:
@@ -1406,7 +1485,7 @@ class DecisionAdvancementApplication:
                 if result.disposition is StageDisposition.DEFERRED:
                     # The provider asked to wait: the update defers with the data stage's own
                     # retry time, and its plan run again once due resumes it.
-                    raise _Deferred(result)
+                    raise _DataStopped(result)
                 if result.disposition is not StageDisposition.READY:
                     if result.failure_code == "workspace_data_update.source_access_not_admitted":
                         raise ValueError(
@@ -1415,14 +1494,14 @@ class DecisionAdvancementApplication:
                             + ","
                             + ",".join(self.data.network_work(plan.data_plan))
                         )
-                    raise ValueError(result.failure_code or "research_update.inputs_incomplete")
+                    raise _blocked_by(result)
                 self.data.verify_step(plan.data_plan, s, result.evidence)
             completed = self.data._receipt(plan.data_plan.content_hash)
-            if (
-                completed is not None
-                and (move := self._own_move(plan, task, completed=completed)) is not None
-            ):
-                self._record_move(plan, move)
+            if completed is not None:
+                moved = self._moves(plan)
+                move = self._own_move(plan, task, completed=completed, moved=moved)
+                if move is not None:
+                    self._record_move(plan, len(moved), move)
             return self._commit(
                 plan,
                 stage,
@@ -1828,6 +1907,9 @@ class DecisionAdvancementApplication:
                             revised_source_hash=raw.content_hash if raw != prefix else None,
                             source_revision=self.updates.revision_impact(
                                 raw, previous, continued=prefix
+                            ),
+                            provisional_session=provisional_session(
+                                MarketDataRepository(self.session.workspace), raw
                             ),
                         )
                     with span("write", "decision_html"):

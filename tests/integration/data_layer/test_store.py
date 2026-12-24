@@ -29,13 +29,17 @@ from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.spans import collect, readout
 from alphalattice.control.workspace_runtime import content_store, reader_threads, verified_facts
-from alphalattice.foundation.data_layer import create_data_root, governance, panel_catalog
+from alphalattice.foundation.data_layer import create_data_root, governance, history, panel_catalog
 from alphalattice.foundation.data_layer import log as host
 from alphalattice.foundation.data_layer import root as data_root_module
 from alphalattice.foundation.data_layer import store as storeport
 from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.history_surfaces import SURFACE_TABLES
 from alphalattice.foundation.data_layer.log import HostLog, envelope, verify_whole
+from alphalattice.foundation.data_layer.panel_storage import (
+    PanelStorageBinding,
+    open_panel_catalog_part,
+)
 from alphalattice.foundation.data_layer.store import (
     RESULTS_KEYS,
     WORLD_KEYS,
@@ -1653,6 +1657,142 @@ def _a_later_member_changed_in_place_is_never_carried(root: Path) -> None:
         assert verified_facts.files_fact(observed(), "a-proof") == "sealed"
 
 
+@pytest.mark.parametrize(
+    ("empty", "earlier"),
+    [
+        pytest.param(
+            (61_440, 69_632),
+            "blake3:93015e907675b4c9654b9a18aff29bb41bd32ab4d050400bb0bad1f74c99a794",
+            id="across-the-readers-cut",
+        ),
+        pytest.param(
+            (8_192, 20_480),
+            "blake3:240a174134ad883c004d45ca45543c88632d166fc9017a64795ecb82f0f2b0a9",
+            id="within-one-read",
+        ),
+    ],
+)
+@pytest.mark.proves("data_layer.a_panel_digest_stored_before_its_canonical_form_still_reads")
+def test_a_one_buffer_digest_reads_back_past_an_empty_stretch(root, empty, earlier):
+    """requirement: a digest sealed from one buffer reads back past an empty stretch."""
+    count, (first, end) = 70_001, empty
+    text = ["" if first <= i < end else f"L{i % 997:04d}-{'x' * (i % 5)}" for i in range(count)]
+    rows = pa.table(
+        {
+            "session_date": pa.array([date(2024, 1, 2)] * count, type=pa.date32()),
+            "listing_id": text,
+            "value": pa.array([float(i % 97) for i in range(count)]),
+        }
+    )
+    # `earlier` is what develop's own panel_catalog.py sealed for these rows fed as one chunk:
+    # the batch before the empty rows took its padding from the text after them.
+    assert panel_catalog._array_seal(rows)[0] != earlier
+    with HostLog.open(root) as log, closing(open_store_fixture(root, log)) as port:
+        log.record("workspace.created", ("workspace", "w1"), {"name": "w1"})
+        part = port.publish_panel_part(rows, content_hash="blake3:" + "c" * 64, workspace="w1")
+        panel_catalog.verify_panel_body(port.lake, part.artifact_id, rows.schema, earlier, count)
+
+
+@pytest.mark.proves("data_layer.a_panel_digest_stored_before_its_canonical_form_still_reads")
+def test_a_digest_stored_from_a_readers_cuts_reads_back_and_a_changed_body_never_does(root):
+    """requirement: a digest stored from a reader's cuts reads back; a changed body never does."""
+    count = 70_001
+    rows = pa.table(
+        {
+            "session_date": pa.array([date(2024, 1, 2)] * count, type=pa.date32()),
+            "listing_id": [f"L{i % 997:04d}-{'x' * (i % 5)}" for i in range(count)],
+            "value": pa.array([float(i % 97) for i in range(count)]),
+        }
+    )
+    content = "blake3:" + "b" * 64
+    with HostLog.open(root) as log, closing(open_store_fixture(root, log)) as port:
+        log.record("workspace.created", ("workspace", "w1"), {"name": "w1"})
+        part = port.publish_panel_part(rows, content_hash=content, workspace="w1")
+        query, parameters, _ = panel_catalog.panel_part_projection(part.artifact_id, rows.schema)
+
+        def read() -> object:
+            with port.lake.sql(query, params=parameters).to_arrow_reader(
+                panel_catalog._SEAL_READ_ROWS
+            ) as batches:
+                cast_rows = (b.rename_columns(rows.schema.names).cast(rows.schema) for b in batches)
+                return panel_catalog._feed_cut_seal(rows.schema, cast_rows)[0]
+
+        stored = read()  # as the seal stored it before: cut where the reader cut its reads
+        canonical = panel_catalog._array_seal(rows)[0]
+        assert stored != canonical, "the reader's cuts must have moved the earlier seal"
+
+        def seal_reads(digest: str) -> int:
+            with collect() as ledger:
+                panel_catalog.verify_panel_body(
+                    port.lake, part.artifact_id, rows.schema, digest, count
+                )
+            return sum(
+                row["count"]
+                for row in readout(ledger)["spans"]
+                if (row["category"], row["detail"]) == ("verify", "panel_body_seal")
+            )
+
+        assert seal_reads(canonical) == 1, "a canonical digest never reaches the compatibility read"
+        assert seal_reads(stored) == 2
+        # What the writer before stored for these rows fed in reads of 4,096 with buffers of
+        # their own, as develop's own panel_catalog.py computed it; the store reads it back cut
+        # where its reader cuts.
+        earlier = "blake3:891ff67f596e3768ba63d34a01e538844be15567fb11f588cd13a16aca85b8d3"
+        assert seal_reads(earlier) == 3
+        listing = "value_" + b"listing_id".hex()
+        port.lake.execute(
+            f"UPDATE {panel_catalog.PART_ROWS} SET {listing} = ? WHERE artifact_id = ?"
+            " AND row_no = ?",
+            ("L0000-changed", part.artifact_id, count - 1),
+        ).complete()
+        for digest in (stored, canonical, earlier):
+            with pytest.raises(DataError, match="Panel part commitment conflict"):
+                panel_catalog.verify_panel_body(
+                    port.lake, part.artifact_id, rows.schema, digest, count
+                )
+
+
+def _a_panel_read_under_the_log_never_waits_for_a_commit(root):
+    """The Host that made the catalog reads its Panel under the log, as `workspace show` does,
+    while an admission stands between its catalog COMMIT and the event it owes: both end."""
+    rows = pa.table({"session_date": pa.array([date(2024, 1, 2)]), "listing_id": ["first"]})
+    kept, later = ("blake3:" + digit * 64 for digit in "ab")
+    folder = root.parent
+    assert not (root / "machine" / "catalog.sqlite").exists()  # this Host makes it
+    history.open_history("w1", "Workspace", folder, root)
+    port = history.store()
+    part = port.publish_panel_part(rows, content_hash=kept, workspace="w1")
+    committed, holding, answers = threading.Event(), threading.Event(), {}
+
+    def owing(*args):
+        committed.set()
+        assert holding.wait(20)
+        return repair(*args)
+
+    def admit():
+        answers["part"] = port.publish_panel_part(rows, content_hash=later, workspace="w1")
+
+    def read():
+        assert committed.wait(20)
+        with port.log.reading():
+            holding.set()
+            binding = PanelStorageBinding(part.artifact_id, part.catalog_snapshot)
+            answers["rows"] = open_panel_catalog_part(folder, binding, kept).rows()
+
+    # Daemons: a pair that waits for each other fails this test, never holds its process.
+    threads = [threading.Thread(target=target, daemon=True) for target in (admit, read)]
+    with ConfigMonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(storeport, "repair", owing)
+        for step in (threading.Thread.start, partial(threading.Thread.join, timeout=20)):
+            for thread in threads:
+                step(thread)
+    assert not any(thread.is_alive() for thread in threads), "each waits for the other"
+    owed = "SELECT count(*) FROM admission WHERE catalog_snapshot = ?"
+    assert answers["rows"].equals(rows)
+    assert port.log.read(owed, (answers["part"].catalog_snapshot,))[0][0] == 1
+    history.close_history()
+
+
 @pytest.mark.proves("data_layer.one_block_of_admissions_is_one_snapshot")
 @pytest.mark.parametrize(
     "scenario",
@@ -1664,6 +1804,13 @@ def _a_later_member_changed_in_place_is_never_carried(root: Path) -> None:
         pytest.param(_receipts_keep_their_bytes, id="receipt-bytes"),
         pytest.param(_check_arrow_results_publish_as_one_admission, id="results-arrow"),
         pytest.param(_check_panel_part_admission_and_workspace_holds, id="panel-holds"),
+        pytest.param(
+            _a_panel_read_under_the_log_never_waits_for_a_commit,
+            id="panel-read-under-the-log",
+            marks=pytest.mark.proves(
+                "data_layer.a_panel_read_under_the_log_never_waits_for_a_commit"
+            ),
+        ),
         pytest.param(
             _a_panel_body_is_proved_once_across_processes,
             id="panel-proof-carried",
@@ -2957,110 +3104,7 @@ def _holds(log: HostLog, holder: str) -> None:
     if holder == "unpinned":
         log.record("artifact.unpinned", ("artifact", "a"), {"pin_id": "p1"})
     if holder == "deleted workspace":
-        log.record("workspace.status_changed", ("workspace", "w1"), {"status": "deleted"})
-
-
-_REMOVAL = {
-    "missing within grace": "missing",
-    "missing after grace": "deleted",
-    "unreadable after grace": "missing",
-    "file returned in place of folder": "missing",
-    "returned within grace": "active",
-    "returned after deletion": "deleted",
-    "collection twice": "deleted",
-    "interrupted after deletion": "deleted",
-}
-
-
-def _removed_workspace(root, monkeypatch, case, kept):
-    from alphalattice.control.product_host.storage.backup import REMOVED_GRACE
-    from alphalattice.foundation.data_layer import history_runtime
-
-    folder, other = root.parent / "removed", root.parent / "shared"
-    unreadable = case == "unreadable after grace"
-    status_sql = "SELECT status FROM workspace WHERE workspace_id = 'w1'"
-    other.mkdir()
-    folders = {"w1": folder, "w2": other}
-    owners = {"a": "w1", "b": "w1"}
-    if unreadable:
-        folders["w3"] = root.parent / "also-removed"
-        owners["c"] = "w3"
-    with HostLog.open(root) as log, closing(open_store_fixture(root, log)) as port:
-        for workspace, path in folders.items():
-            log.record(
-                "workspace.created",
-                ("workspace", workspace),
-                {"name": workspace, "folder": str(path)},
-            )
-        for artifact, workspace in owners.items():
-            _produced(log, artifact, "blob")
-            (root / "blobs" / artifact).write_bytes(b"model")
-            log.record("artifact.held", ("artifact", artifact), {}, workspace=workspace)
-        log.record("artifact.held", ("artifact", "b"), {}, workspace="w2")
-        monkeypatch.setattr(history_runtime, "opened_log", lambda: (log, "w2"))
-        assert history_runtime.mark_missing() == (["w1", "w3"] if unreadable else ["w1"])
-        if case == "returned within grace":
-            folder.mkdir()
-        elif case == "file returned in place of folder":
-            folder.write_bytes(b"a regular file")
-        wall = host.wall_time_ns()
-        days = -1 if kept and not unreadable else 1
-        elapsed = (REMOVED_GRACE + timedelta(days=days)) // timedelta(microseconds=1)
-        monkeypatch.setattr(host, "wall_time_ns", lambda: wall + elapsed * 1000)
-        if unreadable:
-            stat = Path.stat
-
-            def deny_traversal(path, **kwargs):
-                if path == folder:
-                    raise PermissionError("fixture workspace cannot be traversed")
-                return stat(path, **kwargs)
-
-            monkeypatch.setattr(Path, "stat", deny_traversal)
-        if case == "interrupted after deletion":
-
-            def interrupted(*_):
-                raise RuntimeError("before collecting bodies")
-
-            with monkeypatch.context() as scoped:
-                scoped.setattr(governance, "unheld", interrupted)
-                with pytest.raises(RuntimeError, match="before collecting bodies"):
-                    port.collect_unheld()
-            with closing(host.attach(root)) as reader:
-                assert reader.execute(status_sql).fetchone()[0] == "deleted"
-            assert (root / "blobs" / "a").is_file()
-
-        try:
-            collected = port.collect_unheld()
-        except PermissionError as error:
-            pytest.fail(f"workspace collection stopped at an unreadable folder: {error}")
-        assert collected == (["c"] if unreadable else ([] if kept else ["a"]))
-        assert log.read(status_sql)[0][0] == _REMOVAL[case]
-        refs = log.read("SELECT artifact_id, root_id FROM live_ref ORDER BY artifact_id, root_id")
-        assert [tuple(row) for row in refs] == (
-            [("a", "w1"), ("b", "w1"), ("b", "w2")] if kept else [("b", "w2")]
-        )
-        assert (root / "blobs" / "a").is_file() is kept
-        assert (root / "blobs" / "b").is_file()
-        if unreadable:
-            assert (
-                log.read("SELECT status FROM workspace WHERE workspace_id = 'w3'")[0][0]
-                == "deleted"
-            )
-            assert not (root / "blobs" / "c").exists()
-            assert not history_runtime.admit_removal("w1", "workspace.backups_pruned", {})
-        if not kept:
-            eligible = history_runtime.removed_since(REMOVED_GRACE, "workspace.backups_pruned")
-            assert eligible == [("w1", [])]
-        if case == "returned after deletion":
-            folder.mkdir()
-            monkeypatch.setattr(history_runtime, "held", lambda *_: log)
-            with pytest.raises(DataError) as refused:
-                history_runtime.workspace_on_log(folder, folder.name, "w1")
-            assert refused.value.failure.code == "data_layer.workspace_deleted"
-        if case in ("collection twice", "returned after deletion"):
-            tip = log.read("SELECT max(seq) FROM event")[0][0]
-            assert port.collect_unheld() == []
-            assert log.read("SELECT max(seq) FROM event")[0][0] == tip
+        governance.record_workspace_status(log, "w1", "deleted", plan_hash="confirmed")
 
 
 @pytest.mark.proves("data_layer.a_body_goes_only_when_nothing_holds_it")
@@ -3068,10 +3112,6 @@ def _removed_workspace(root, monkeypatch, case, kept):
     ("holder", "unheld", "retention_days", "kept"),
     [
         pytest.param("workspace", timedelta(0), None, True, id="held by its workspace"),
-        *(
-            pytest.param(case, timedelta(0), None, status != "deleted", id=case)
-            for case, status in _REMOVAL.items()
-        ),
         pytest.param("pin", timedelta(0), None, True, id="held by a pin"),
         pytest.param("none", timedelta(days=7), None, True, id="held by the window"),
         pytest.param("none", timedelta(days=7), "30", True, id="held by the configured window"),
@@ -3089,9 +3129,6 @@ def test_the_collector_takes_a_body_only_when_no_reference_pin_or_window_holds_i
     """The collector takes a body no live reference, pin or window holds: its event first, then
     its file; a held one, or one younger than the window, stays."""
     monkeypatch.setattr(governance, "UNHELD", unheld)
-    if holder in _REMOVAL:
-        _removed_workspace(root, monkeypatch, holder, kept)
-        return
     with HostLog.open(root) as log:
         _produced(log, "a", "blob")
         _holds(log, holder)

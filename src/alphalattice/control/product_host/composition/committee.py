@@ -38,6 +38,7 @@ from alphalattice.control.product_host.composition.committee_materials import (
 )
 from alphalattice.control.product_host.composition.committee_materials import (
     QUESTIONS,
+    WHOLE_BOOK,
     agenda,
     below_findings,
     concentration,
@@ -61,6 +62,7 @@ from alphalattice.control.product_host.composition.committee_words import (
     COMPLETE_HERE,
     COMPLETE_HOW,
     DAILY_OFF,
+    DAILY_REPORT,
     DAILY_VIEW,
     DAILY_WORDS,
     GIVE_VERDICT,
@@ -99,7 +101,6 @@ from alphalattice.control.product_host.composition.plain_refusals import explain
 from alphalattice.control.product_host.publication.goals import GoalStore
 from alphalattice.control.task_control.registry import TaskNotFoundError
 from alphalattice.control.workspace_runtime.content_store import replace_shared_file
-from alphalattice.control.workspace_runtime.network_access import network_access
 from alphalattice.foundation.data_layer.history_surfaces import held_adv20
 from alphalattice.interface.local_application.activity import SUMMARY_MAXIMUM_CHARACTERS
 from alphalattice.interface.local_application.cli_contract import (
@@ -122,9 +123,9 @@ from alphalattice.interface.local_application.report_lines import (
     RISK_LINE,
     STANCE_LINES,
     is_line_ask,
-    latest_words,
     line_ask,
     short_line,
+    written_in,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
     ADVANCEMENT_TASK_KIND,
@@ -182,8 +183,9 @@ OUTCOMES: Final = {
 """Each kind's outcomes; a kind not named takes none (SHAPE, with what it answers)."""
 _VIEWS: Final = frozenset({"STANCE", "CHALLENGE", "REPLY"})
 """The kinds that carry a member's own view; a ruling, the verdict and a relay do not."""
-ALIAS: Final = re.compile(r"\b[CHMST][0-9]{1,4}\b")
-"""A floor alias: a component (C), a holding (H3), a message (M4), a fact (S) or a point (T2)."""
+ALIAS: Final = re.compile(r"\b[CHMST][0-9]{1,4}\b", re.ASCII)
+"""A floor alias: a component (C), a holding (H3), a message (M4), a fact (S) or a point (T2).
+It stands whole beside Chinese words, which are written with no space around it."""
 
 
 @dataclass(frozen=True)
@@ -424,8 +426,16 @@ def offer(host: Any, review: dict[str, Any], book: Any, caller: str) -> dict[str
                 "operation": "COMMITTEE_OPEN",
                 "update_task_id": task,
             }
-        if not convenes:  # the PM's view ends the date's road
-            review["detail"] = f"{review.get('detail', '')} {DAILY_VIEW[declined]}".strip()
+        if not convenes:  # the PM's view ends the date's road, beside the date's report
+            said = [review.get("detail", ""), DAILY_VIEW[declined]]
+            if held := review.get("review_publication_hash"):
+                said.append(DAILY_REPORT)
+                review["next_requests"]["report"] = {
+                    "operation": "EXPERIMENT_DELIVERY_EXPORT",
+                    **read,
+                    "review_publication_hash": held,
+                }
+            review["detail"] = " ".join(said).strip()
             return _complete(
                 _date_goal(host.goals),
                 review,
@@ -618,7 +628,8 @@ def published(host: Any, standing: Any, book: Any, caller: str) -> dict[str, Any
     """
     if (standing or {}).get("status") != "REVIEWED":
         return {"next_requests": {}}
-    return offer(host, {"state": "REVIEW_PUBLISHED", "next_requests": {}}, book, caller)
+    held = {key: standing[key] for key in ("review_publication_hash",) if standing.get(key)}
+    return offer(host, {"state": "REVIEW_PUBLISHED", "next_requests": {}, **held}, book, caller)
 
 
 def _update_book(fields: Mapping[str, Any]) -> Any:
@@ -917,8 +928,7 @@ def operate(
                 now=now,
                 agenda_limit=agenda_limit,
             )
-            said = () if workspace is None else persons_words(store, floor.goal_id, workspace, now)
-            return _opened(floor, session, task, now, said)
+            return _opened(floor, session, task, now, store.persons_words(floor.goal_id))
         found = floor_of(store, task)
         if found is None:
             raise ValueError("committee.not_open")
@@ -1075,7 +1085,7 @@ def _rulings(owed: Sequence[str], member: dict[str, Any]) -> dict[str, dict[str,
 
 
 def _opened(
-    floor: Floor, session: tuple[str, str], task: str, now: datetime, said: Sequence[str]
+    floor: Floor, session: tuple[str, str], task: str, now: datetime, said: str | None
 ) -> dict[str, Any]:
     """The open's answer, with the PM's key and route for the session that opened the floor.
 
@@ -1166,7 +1176,7 @@ def submit(
         spoken = sum(m["kind"] not in {"STANCE", "PASS"} for m in mine)
         named = _aliases_named(message)
         agenda_points = _agenda_points(floor, role, message)
-        typed = any(c.isnumeric() for c in ALIAS.sub("", message.text))
+        typed = _holds_figure(ALIAS.sub("", message.text))
         for rule, broken in (
             ("ROLE", role not in senders),
             (stage, stage not in stages),
@@ -1373,7 +1383,7 @@ def _owed(
     if rule == "TARGET" and floor is not None and message is not None:
         return _aliased(floor, message, member)
     renamed = _typed(floor, message)[1] if rule == "NUMBER" else None
-    if message is not None and renamed and not any(c.isnumeric() for c in ALIAS.sub("", renamed)):
+    if message is not None and renamed and not _holds_figure(ALIAS.sub("", renamed)):
         sent = message.model_dump(mode="json") | {"text": renamed}
         return {"corrected": {"operation": "COMMITTEE_SUBMIT", **member, "committee_message": sent}}
     owed = [] if floor is None or message is None or rule != "UNRULED" else _unruled(floor, message)
@@ -1439,14 +1449,26 @@ def _known(floor: Floor) -> set[str]:
     return known | {a for h in floor.opened["holdings"] for a in (h["alias"], *h.get("scores", {}))}
 
 
+_BETWEEN_WORDS: Final = re.compile(r"[\s\u3000-\u303f\u4e00-\u9fff\uff00-\uff0f\uff1a-\uff20]+")
+"""What stands between two typed words: space, or Chinese, which is written with none."""
+
+
+def _holds_figure(text: str) -> bool:
+    """Whether a text types a figure. A Chinese numeral is a word, as "one" is: 一 stands in
+    一致 and 进一步, which count nothing."""
+    return any(c.isnumeric() and not c.isalpha() for c in text)
+
+
 def _typed(floor: Floor | None, message: CommitteeMessage | None) -> tuple[list[str], str]:
     """The figures a message types outside an alias, and its text with each that is a
     holding's name on the floor replaced by the holding's alias."""
     text = "" if message is None else message.text
     names = {} if floor is None else {h["name"]: h["alias"] for h in floor.opened["holdings"]}
-    typed = [w.strip(".,;:!?()") for w in ALIAS.sub("", text).split() if any(map(str.isnumeric, w))]
+    words = (word.strip(".,;:!?()") for word in _BETWEEN_WORDS.split(ALIAS.sub("", text)))
+    typed = [word for word in words if _holds_figure(word)]
     for word in typed:
-        text = re.sub(rf"(?<!\w){re.escape(word)}(?!\w)", names.get(word, word), text)
+        whole = re.compile(rf"(?<!\w){re.escape(word)}(?!\w)", re.ASCII)
+        text = whole.sub(names.get(word, word), text)
     return typed, text
 
 
@@ -1923,17 +1945,22 @@ def standing_messages(floor: Floor) -> dict[str, dict[str, str]]:
 def other_objections(floor: Floor) -> list[dict[str, Any]]:
     """The objections `_suggestions` words none of, in its items' shape, with what became of each.
 
-    They are each challenge not adopted, and each position whose point another member's challenge
-    settled. Such a position names that challenge (`settled_by`): its point was adopted or handed
+    They are each challenge not adopted, and each objection on a point another member's challenge
+    settled. Such an objection names that challenge (`settled_by`): its point was adopted or handed
     to the person, and its own member was not answered.
     """
     said, ruled = {m["id"]: m for m in floor.messages}, ruled_messages(floor)
     settled: dict[tuple[str, str], dict[str, str]] = {}
     for message, point, position, by in _positions_taken(floor):
-        if position == "OBJECT" and by and said[by]["role"] != said[message]["role"]:
+        if by and said[by]["role"] != said[message]["role"]:
             settled.setdefault((message, by), {})[point] = position
     found: list[tuple[str, str, list[str], dict[str, str]]] = [
-        (m["id"], "CHALLENGE", _holdings(floor, m["targets"]), {})
+        (
+            m["id"],
+            "CHALLENGE",
+            _suggested(floor, m["id"], dict.fromkeys(m["targets"], "OBJECT"), "OBJECT"),
+            {},
+        )
         for m in floor.messages
         if m["kind"] == "CHALLENGE" and ruled.get(m["id"]) != "ADOPT"
     ]
@@ -2100,10 +2127,11 @@ def set_apart(text: str, positions: Mapping[str, str]) -> dict[Any, str]:
     """
     apart: dict[Any, str] = {h: p for h, p in positions.items() if h.startswith("H")}
     point = ""
-    for sentence in re.split(r"[.;!?]", text):
-        point = ([point, *re.findall(r"\bT\d+\b", sentence)])[-1]
-        said = set(re.findall(r"\b(?:SUPPORT|OBJECT|RESERVE)\b", sentence))
-        for holding in re.findall(r"\bH\d+\b", sentence) if len(said) == 1 else ():
+    for sentence in re.split(r"[.;!?\u3002\uff1b\uff01\uff1f]", text):
+        named = ALIAS.findall(sentence)
+        point = [point, *(alias for alias in named if alias[0] == "T")][-1]
+        said = set(re.findall(r"\b(?:SUPPORT|OBJECT|RESERVE)\b", sentence, re.ASCII))
+        for holding in (a for a in named if a[0] == "H") if len(said) == 1 else ():
             apart[(point, holding)] = next(iter(said))
     return apart
 
@@ -2130,18 +2158,22 @@ def _holdings(floor: Floor, targets: Iterable[str]) -> list[str]:
 
 
 def _suggested(floor: Floor, message: str, on: Mapping[str, str], position: str) -> list[str]:
-    """The holdings a message suggests a position for: those of the points it holds it on that
-    its own words did not set apart."""
+    """The holdings a message suggests a position for: those a point it holds it on is about, and
+    each its words give that position on a point, whatever that point is about or its side there.
+    One the message sets apart keeps its own; to keep or add reaches by a point only one held."""
     said = next(m for m in floor.messages if m["id"] == message)
     apart = set_apart(said["text"], said["positions"])
-    aliases = (
-        h
-        for point, p in on.items()
-        if p == position
-        for h in _holdings(floor, [point])
-        if apart.get((point, h), apart.get(h, p)) == p
-    )
-    return list(dict.fromkeys(aliases))
+    whole = {p["alias"] for p in floor.opened["tension_points"] if p["kind"] in WHOLE_BOOK}
+    left = {h["alias"] for h in floor.opened["holdings"] if h["weight"] <= 0}
+    named: dict[str, None] = {}
+    for point, side in on.items():
+        about = _holdings(floor, [point] if side == position and point not in whole else [])
+        for h in about:
+            own = apart.get((point, h), apart.get(h))
+            if own == position or (own is None and (position != "SUPPORT" or h not in left)):
+                named[h] = None
+        named |= {key[1]: None for key, p in apart.items() if key[0] == point and p == position}
+    return list(named)
 
 
 def _lines_on(floor: Floor, message: Mapping[str, Any], aliases: Sequence[str]) -> dict[str, Any]:
@@ -2153,7 +2185,7 @@ def _lines_on(floor: Floor, message: Mapping[str, Any], aliases: Sequence[str]) 
 
 def _suggestions(floor: Floor) -> list[tuple[Any, ...]]:
     """Each member's standing OBJECT, then SUPPORT, on holdings, as a suggestion: the holdings
-    its point targets (or the holding it names) that the member did not set apart, who holds
+    its point is about, or it names, that the member did not set apart (`_suggested`), who holds
     it and the message that says why."""
     said, held = {m["id"]: m for m in floor.messages}, standing_messages(floor)
     # An adopted challenge is the floor's objection to its targets: kept, never erased.
@@ -2343,12 +2375,12 @@ def bundle_parts(
         view = None
         named = getattr(REQUEST_PROVENANCE.get(), "goal_id", None)
         goal_id = None if named is None else UUID(named)
-        said = persons_words(store, goal_id, workspace, now) if role == "CRO" else ()
+        said = store.persons_words(goal_id)
         lines = review_route(store, role, directory, workspace=workspace, render=render, said=said)
     else:
         floor = floor_of(store, str(dated[0]["task_id"]))
         view = role_lines(role, *dated, floor, now)
-        said = () if floor is None else persons_words(store, floor.goal_id, workspace, now)
+        said = None if floor is None else store.persons_words(floor.goal_id)
         lines = route(role, floor, now, directory, workspace=workspace, render=render, said=said)
     if lines is None:
         return view, None
@@ -2356,23 +2388,7 @@ def bundle_parts(
     earlier = [line for line in lines if not is_line_ask(line)]
     for current, old in previous.items():
         earlier = [line.replace(current, old) for line in earlier]
-    return view, (BundleRoute(lines, tuple(earlier) if held else None),)
-
-
-def persons_words(
-    store: GoalStore, goal_id: UUID | None, workspace: Path, now: datetime
-) -> Sequence[str]:
-    """The person's own latest words the Host holds, for the language they write in: those
-    relayed with their answers in the goal's record, else their standing network consent's, else
-    the goal's sentence, which an agent or the product may have written."""
-    entries = () if goal_id is None else store.attributed(goal_id)
-    relayed = (entry.get("relayed") for entry in entries)
-    said = [str(r["words"]) for r in relayed if isinstance(r, Mapping) and r.get("words")]
-    if not said:
-        said = [(network_access(workspace, now=now).set_by or {}).get("words", "")]
-    if not any(said) and goal_id is not None and (goal := store.head(goal_id)) is not None:
-        said = [goal.declaration.objective]
-    return latest_words(said)
+    return view, (BundleRoute(lines, tuple(earlier) if held else None, written_in(said)),)
 
 
 def route(
@@ -2383,7 +2399,7 @@ def route(
     *,
     workspace: Path,
     render: Callable[[list[str]], str] = bundle_command,
-    said: Sequence[str] = (),
+    said: str | None = None,
 ) -> tuple[str, ...] | None:
     """The member's keyed route on an open floor, with the bundle path as supplied."""
     if floor is None or role not in ROLES[1:] or floor.stage(now) == "CLOSED":
@@ -2443,9 +2459,10 @@ def pm_citations(floor: Floor) -> dict[str, list[dict[str, str]]]:
     }
 
 
-def pm_route(floor: Floor, said: Sequence[str] = ()) -> tuple[str, ...]:
-    """The PM's own keyed route, returned with its key: nothing is read from source. The ask for
-    its short lines leads, where a PM that reads only the route's start still meets it."""
+def pm_route(floor: Floor, said: str | None = None) -> tuple[str, ...]:
+    """The PM's own keyed route, returned with its key: nothing is read from source. The language
+    it writes the person's lines in leads, then the ask for the short ones, where a PM that reads
+    only the route's start still meets them."""
     task, key = floor.opened["update_task_id"], floor.key("PM")
     launch = bundle_route_command()
     quoting = shell()
@@ -2456,6 +2473,7 @@ def pm_route(floor: Floor, said: Sequence[str] = ()) -> tuple[str, ...]:
         quoting,
     )
     return (
+        *filter(None, (written_in(said),)),
         line_ask(STANCE_LINES, said),
         MEMBER_START,
         "Right after starting them, before any wait and before you answer the person, send your "
@@ -2486,7 +2504,7 @@ def review_route(
     *,
     workspace: Path,
     render: Callable[[list[str]], str] = bundle_command,
-    said: Sequence[str] = (),
+    said: str | None = None,
 ) -> tuple[str, ...] | None:
     """A review bundle's submit, with its member's key when the bundle is issued on a goal."""
     goal = getattr(REQUEST_PROVENANCE.get(), "goal_id", None)

@@ -28,7 +28,7 @@ from __future__ import annotations
 import os
 import struct
 import threading
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import date
@@ -538,9 +538,10 @@ def _row(
 
 
 def original_locator_bodies(
-    artifact_root: Path, sources: Path, *, root: Path
+    artifact_root: Path, sources: Path, *, root: Path, ask: Callable[[], None] = lambda: None
 ) -> Iterator[tuple[str, bytes]]:
-    """Read each referenced original held on a data root, verifying its sealed bytes."""
+    """Read each referenced original held on a data root, verifying its sealed bytes. `ask` runs
+    before each original is read, and may raise to end the walk."""
     artifacts = AlternativeEvidenceArtifactStore(artifact_root)
     if not artifacts.root.is_dir() or not sources.is_dir():
         return
@@ -555,6 +556,7 @@ def original_locator_bodies(
         original = resolve_confined(sources, reference.content_object_path)
         if not original.is_file():
             continue
+        ask()
         stored = original.read_bytes()
         if (
             not stored.startswith(WORLD_OBJECT)
@@ -564,11 +566,17 @@ def original_locator_bodies(
         yield name, locator_body(stored, root, digest=name, size=reference.content_bytes)
 
 
-def carry_originals(workspace: Path, copy: Path, *, root: Path | None = None) -> Iterator[Path]:
+def carry_originals(
+    workspace: Path,
+    copy: Path,
+    *,
+    root: Path | None = None,
+    ask: Callable[[], None] = lambda: None,
+) -> Iterator[Path]:
     """Carry bodies addressed by this workspace's world locators into its copy or backup."""
     where = data_root() if root is None else root
     for name, content in original_locator_bodies(
-        workspace / "runtime/artifacts", workspace / _EVIDENCE_WORKSPACE, root=where
+        workspace / "runtime/artifacts", workspace / _EVIDENCE_WORKSPACE, root=where, ask=ask
     ):
         filename = blake3_filename(name)
         relative = f"{_EVIDENCE_WORKSPACE}/{_CARRIED_ORIGINALS}/{filename}"

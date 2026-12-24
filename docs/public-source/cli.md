@@ -1,5 +1,5 @@
 # Use the CLI
-Last checked: 2026-12-22 against 0.2.15.2 at develop `a694bb399a472e9a47a148291780dd2413a8bd55`
+Last checked: 2026-12-23 against 0.2.16 at develop `b427c08e0028fd70cdb85d9916fbdef4e600fdfc`
 
 Use `alphalattice <noun> <verb>`. Global `--workspace`, `--view`,
 `--goal` and `--lang` options work before the noun or after the action. Most
@@ -140,10 +140,10 @@ the session, before any install, only from verified copies of those files, and i
 start downloads their locked set. A changed or missing file refuses the start.
 First use from a release folder checks the release's own launcher. If the check fails,
 the reply names the launcher and the reason. The project's Codex settings make the first
-turn wait for the server. If Codex still lists no `serve_workspace`, the server may be
-starting: ask the person to send any message, then look again. If it is still absent,
-Codex has not loaded the server, which it does only in a trusted project: tell the
-person so, and stop.
+turn wait for the server. If Codex still lists no `serve_workspace`, it has not started
+the server, which it does only with a session in a trusted folder: trust the folder, open
+a new session in it and send the request there. If you have done both, the server could
+not start: check the network, then open another session.
 
 To run Portfolio research through ordinary MCP tools:
 
@@ -194,6 +194,7 @@ references and follow that continuation.
 | `REFUSED` | 2 | Read the allowed continuation or person decision. |
 | `PENDING` | 3 | Follow admitted work or its decision. |
 | `NO_HOST` | 4 | The Host did not answer. Follow the recovery named in the answer. If it offers a start and retry, use the named launcher and workspace. If it offers a Task read, inspect the work already sent. |
+| `NO_ANSWER` | 5 | The Host is running, but its answer did not come inside the command's wait. Send the command in `next_command`: it reads or resumes the same work. A keyed submission goes again as it was sent, with the same key and answer file. |
 
 Analyst and committee bundle READMEs use the verified command from the installation running the Host. The managed role's permission matches the bundle command.
 
@@ -336,7 +337,12 @@ person approves that plan, apply it with
 using the full saved `plan_hash`, the question as asked, and the person's own
 words that answer that question. If the person has not answered that question,
 leave it open and ask it again. The Host checks that the plan is still eligible before removing
-anything. The answer's `deleted_paths` counts the paths removed. See [storage and workspace care](data-and-care.md#storage).
+anything. The answer's `deleted_paths` counts the paths removed. The plan's
+`missing_workspaces` lists each workspace whose folder has been missing for over thirty
+days, with its own `plan_hash` and question; ask about each one on its own, and confirm it
+the same way. In a terminal the command asks about each one itself, and its answer's
+`missing_workspaces` says what each question came to. Unconfirmed, a workspace keeps its results
+and backups. See [storage and workspace care](data-and-care.md#storage).
 
 ## Dates and network permission
 

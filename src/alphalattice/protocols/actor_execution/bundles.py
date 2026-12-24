@@ -261,10 +261,12 @@ class BundleFile:
 
 @dataclass(frozen=True, slots=True)
 class BundleRoute:
-    """Two spellings of one held bundle's instructions."""
+    """Two spellings of one held bundle's instructions, and what the current one says at the
+    index's head, under its reading rule."""
 
     current: tuple[str, ...]
     previous: tuple[str, ...] | None
+    head: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -625,7 +627,8 @@ def _compose_index(
     index_lines: Sequence[str | BundleRoute], files: Sequence[BundleFile]
 ) -> AgentBundle:
     title, *task = index_lines
-    index = [title, "", READING_RULE, "", *task]
+    heads = [part.head for part in task if isinstance(part, BundleRoute) and part.head]
+    index = [title, "", READING_RULE, *heads, "", *task]
     wrapped = []
     for part in index:
         if isinstance(part, BundleRoute):

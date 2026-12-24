@@ -2197,9 +2197,9 @@ class ResearchExperimentApplication:
             )
         if code in INTERRUPTED_FIT_BLOCKS:
             return (
-                f"The stage stopped on {code}: {INTERRUPTED_FIT_BLOCKS[code]}. RECOVER with this "
-                "version counts only the fits that finished or were refused and reopens the same "
-                "Task; its finished fits are kept."
+                f"The stage stopped on {code}: {INTERRUPTED_FIT_BLOCKS[code]}. RECOVER counts "
+                "the fits again and reopens the same Task. Finished fits are kept, and refusals "
+                "stay spent. If too few attempts remain, the Task stops again with this code."
             )
         return (
             f"The stage stopped on {code}: a required artifact was missing or did not read. "

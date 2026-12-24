@@ -45,6 +45,17 @@ _FLAGS = 0x08004000 if sys.platform == "win32" else 0  # no window, below normal
 _PYTHON = str(Path(sys.base_prefix) / "python.exe") if sys.platform == "win32" else sys.executable
 
 
+@pytest.fixture(autouse=True)
+def _host_priority_recorded(monkeypatch):
+    """An in-process Host lowers its own process as it enters serving; here that process is the
+    test runner's, so the lowering is recorded instead of kept for the rest of the session."""
+    from alphalattice.capabilities.domain_contracts import spawn
+
+    lowered: list[str] = []
+    monkeypatch.setattr(spawn, "lower_worker_priority", lambda: lowered.append("lowered"))
+    return lowered
+
+
 def _private_bytes(process):
     """The process's private commit on Windows, else its resident set size.
 
@@ -383,11 +394,16 @@ def _check_attached_stop_deadline(tmp_path, monkeypatch):
         start=interrupt,
         stop=teardown,
     )
+    events: list[str] = []
+
+    def opened(*_a, **_k):
+        events.append("session")
+        return session
+
     monkeypatch.delenv(web_launcher.LAUNCH_KEY_VARIABLE, raising=False)
     monkeypatch.setattr(web_launcher.time, "monotonic", lambda: tick)
-    monkeypatch.setattr(
-        local_web_session.LocalPortfolioWebSession, "from_workspace", lambda *_a, **_k: session
-    )
+    monkeypatch.setattr(local_web_session.LocalPortfolioWebSession, "from_workspace", opened)
+    monkeypatch.setattr(web_launcher.spawn, "lower_worker_priority", lambda: events.append("low"))
     assert (
         web_launcher.main(
             ["--workspace", str(tmp_path), "--no-browser"], native_threads_prepared=True
@@ -395,6 +411,7 @@ def _check_attached_stop_deadline(tmp_path, monkeypatch):
         == 0
     )
     assert spent == [30.0, 0.0]
+    assert events == ["low", "session"]  # the attached Host is lowered before it serves
 
 
 @WINDOWS
@@ -747,6 +764,13 @@ def test_a_served_detached_host_expires_only_after_its_held_work_finishes(
             if held and self.turn == 2:
                 owner.held_host.run_once()
                 assert ran == [1]
+            # An answer reaches its caller before its request's scope ends: the look that
+            # follows this wait reads a Host at rest, however slow the machine.
+            door, served = live.dispatcher, threading.Event()
+            door.watch_foreground_idle(served.set)
+            assert served.wait(10)
+            with door._lock:
+                assert door._lock.wait_for(lambda: not door._idle_busy(), 10)
             return False
 
     if selection == "attached":

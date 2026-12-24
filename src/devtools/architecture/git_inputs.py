@@ -11,6 +11,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
+from typing import NamedTuple
 
 from alphalattice.capabilities.domain_contracts import spawn
 from devtools.testing.layout import rule_patterns  # the mover's own rule projection
@@ -50,6 +51,73 @@ def read_blobs(
     return found
 
 
+class MergeScope(NamedTuple):
+    """What a merge of the target into a card changes in the list of files its commit judges."""
+
+    left: frozenset[str] = frozenset()
+    """The target's own: it changed them, and Git staged them as it has them."""
+    kept: frozenset[str] = frozenset()
+    """Conflicts settled to the card's own version, which equals HEAD, so no diff lists them."""
+    dropped: frozenset[str] = frozenset()
+    """Conflicts settled to the card's own deletion, which no diff lists either."""
+
+    def own(self, listed: Iterable[str], *, gone: bool = True) -> set[str]:
+        """The files this commit judges, of a staged listing; `gone` with the deleted ones."""
+        return (set(listed) - self.left) | self.kept | (self.dropped if gone else frozenset())
+
+
+def merge_scope(root: Path | None = None, *, target: str = "develop") -> MergeScope:
+    """What a merge of ``target`` into a card leaves to the target's own checks, and the conflicts
+    its diff does not show. A file in conflict stays the commit's own however it was settled, and
+    so does any whose staged content is not the target's. All are empty, so the staged diff is
+    judged whole, for an ordinary commit, for a merge of anything not on ``target``, for more
+    than one other parent, and for a history Git cannot read."""
+    at = root or Path(__file__).resolve().parents[3]
+
+    def git(*args: str, expected: tuple[int, ...] = (0,)) -> str | None:
+        done = spawn.run(
+            ["git", *args],
+            cwd=at,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="surrogateescape",
+            timeout=60,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        return done.stdout if done.returncode in expected else None
+
+    def names(*args: str, expected: tuple[int, ...] = (0,)) -> set[str] | None:
+        listed = git(*args, expected=expected)
+        return None if listed is None else set(listed.split("\0")) - {""}
+
+    pending = git("rev-parse", "--git-path", "MERGE_HEAD")
+    try:
+        parents = (at / pending.strip()).read_text("ascii").split() if pending else []
+    except (OSError, UnicodeError):  # no merge in progress, or one Git itself will refuse
+        return MergeScope()
+    if len(parents) != 1 or git("merge-base", "--is-ancestor", parents[0], target) is None:
+        return MergeScope()
+    base = (git("merge-base", "HEAD", parents[0]) or "").strip()
+    if not base:
+        return MergeScope()
+    diff = ("diff", "--name-only", "-z", "--no-renames")
+    theirs = names(*diff, base, parents[0])
+    staged, settled = names(*diff, "--cached"), names(*diff, "--cached", parents[0])
+    # the merge made again from its two sides: exit 1 names its conflicts after the tree's ID
+    again = ("merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", "HEAD")
+    replay = git(*again, parents[0], expected=(0, 1))
+    if theirs is None or staged is None or settled is None or replay is None:
+        return MergeScope()
+    conflicts = set(replay.split("\0")[1:]) - {""}
+    hidden = conflicts - staged
+    held = names("--literal-pathspecs", "ls-files", "-z", "--", *hidden) if hidden else set()
+    if held is None:
+        return MergeScope()
+    left = theirs - settled - conflicts
+    return MergeScope(frozenset(left), frozenset(hidden & held), frozenset(hidden - held))
+
+
 Moves = dict[str, str]  # a staged new path to the deleted path it moved from
 
 
@@ -81,6 +149,16 @@ def staged_changes(
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     ).stdout.split("\0")
     return [(meta.split(), path) for meta, path in zip(rows[::2], rows[1::2], strict=False)]
+
+
+def own_changes(root: Path) -> list[tuple[list[str], str]]:
+    """`staged_changes` of the files this commit judges (`merge_scope`); a conflict settled to the
+    card's own version comes as its row against the merged side."""
+    scope = merge_scope(root)
+    rows = [row for row in staged_changes(root) if row[1] not in scope.left]
+    if scope.kept:
+        rows += [row for row in staged_changes(root, base="MERGE_HEAD") if row[1] in scope.kept]
+    return rows
 
 
 def staged_moves(
@@ -370,7 +448,9 @@ class CensusInputs:
     def __init__(self, root: Path, baseline: str | None, fixed: set[str], seed: set[str]) -> None:
         self.root, self.baseline, self.fixed = root, baseline, fixed
         self.stage = staged_tree(root) + ":"
-        self.paths = {path for _, path in self.changes} if baseline is not None else set()
+        moved = {path for _, path in self.changes} if baseline is not None else set()
+        # judged: this commit's own files; what a merge of develop brought was judged there
+        self.paths = merge_scope(root).own(moved) if baseline is not None else moved
         listing = (
             spawn.check_output(
                 ["git", "ls-tree", "-r", "-z", "--name-only", self.stage[:-1]],
@@ -412,7 +492,7 @@ class CensusInputs:
             ]
         )
         # The captured raw diff proves unchanged source paths share their HEAD blob.
-        for path in self.sources - self.paths:
+        for path in self.sources - moved:
             staged, prior = self.stage + path, "HEAD:" + path
             if staged in self.objects and prior not in self.known:
                 self.blobs[prior] = self.blobs[staged]

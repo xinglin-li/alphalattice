@@ -982,6 +982,23 @@ def _force_stop(row, process, processes) -> None:
         row["reason"] = f"process {row['pid']}: {type(error).__name__}"
 
 
+def unserved(root: Path, lease_path, lease_held) -> str:
+    """Proof that no Host serves a data root: the lock file a Host holds for its life, free when
+    its owner probes it. The probe makes no file, and the lock must be the same one before and
+    after it, so a lock absent, removed or replaced meanwhile proves nothing."""
+    lock = lease_path(root)
+    try:
+        before = lock.stat()
+        if lease_held(root):
+            raise ValueError(f"listener process unproved: a process still holds {lock}")
+        same = os.path.samestat(before, lock.stat())
+    except FileNotFoundError:
+        same = False
+    if not same:
+        raise ValueError("listener process unproved")
+    return f"{lock} is free: no Host serves this data root"
+
+
 def finish_stops(pinned, reported, wait, out: Path, processes, now, refused) -> None:
     """Stop each pinned (row, process, port, client) Host and confirm it and each reported (row,
     process) Host, whose pid and birth its launch record proved (`reported_host`). A leg that

@@ -2239,6 +2239,14 @@
       "timeout_seconds": 300
     },
     {
+      "pattern": "tests/integration/feature_engine/test_local_data_update.py::test_a_stopped_update_that_holds_the_stock_list_offers_its_cancel[[]holds-the-list]",
+      "owner": "tests.workspace_maintenance",
+      "reason": "Two real-Host updates over two days, the stop, the cancel and the new day's plan took 46.12 s in the call, solo on Windows, while the offer's own proof runs at every stage in test_a_cancelled_tasks_orphaned_candidate_list_returns_to_its_panels_own.",
+      "size_contract": "nightly_only",
+      "admitted": "2026-12-22: over the 30 s Medium admission when run alone on Windows by its own body, so it moves to the nightly at its measured size.",
+      "timeout_seconds": 300
+    },
+    {
       "pattern": "tests/integration/feature_engine/test_local_data_update.py::test_an_unknown_accumulated_listing_is_still_refused",
       "owner": "tests.workspace_maintenance",
       "reason": "The isolated Windows proof that a saved request cannot authorize an unknown listing took 37.76 s on develop f954cb7ea, including 28.40 s in setup for the maintained current-member workspace.",
@@ -2280,6 +2288,11 @@
       "budget": "large:tests/integration/task_control/test_tasks_at_once.py::test_preparation_tasks_release_market_selection_tables",
       "value": 900,
       "admitted": "2026-11-29: the nightly runs the two-kind retention guard above the commit-stage bound. The local two-pair guard took 437.22 seconds with setup, below the Large hang limit."
+    },
+    {
+      "budget": "large:tests/integration/feature_engine/test_local_data_update.py::test_a_stopped_update_that_holds_the_stock_list_offers_its_cancel[[]holds-the-list]",
+      "value": 300,
+      "admitted": "2026-12-22: the hang guard its neighbours in this file carry, on two real-Host updates over two days measured at 46.12 s solo on Windows."
     },
     {
       "budget": "large:tests/integration/feature_engine/test_real_workspace.py::test_a_golden_that_disagrees_with_its_sidecar_is_refused_not_repaired*",

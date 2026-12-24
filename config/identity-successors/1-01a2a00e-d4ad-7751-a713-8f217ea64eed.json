@@ -1,0 +1,90 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:317d601ac138c09e85d4cc5dc048dbbe2769bad15cf5234740321f2f7d03c982",
+   "successor": "blake3:370843c4e151c025f77cef35561001f7de0ffd4516a83c9a90723ffc6b074cd3",
+   "change": "Reuse sector answers and read Study fit budgets once",
+   "reason": "The Sector owner shares its verified selection through activation. The Study replay keeps the fitted models, scores, positions, and fit counts equal."
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:a0d1e4385487dad2013d554fec0096edffd22fca3a02daecb80d7987b06c8895",
+   "successor": "blake3:8b79c39e7e5021f56163aa47228ac3591ebd73221deb2302e54cf946112cfd0f",
+   "change": "Reuse sector answers and read Study fit budgets once",
+   "reason": "The Sector owner shares its verified selection through activation. The Study replay keeps the fitted models, scores, positions, and fit counts equal."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:0d2d2bd22340f97cfd9d6c81734461a36b204a959491d5a3e5f2e71b25abbe93",
+   "successor": "blake3:a5361a19e36c8fcfa687daf0619138fff5bf5e28a7a383ed327f53f2790bbe60",
+   "change": "Reuse sector answers and read Study fit budgets once",
+   "reason": "The Sector owner shares its verified selection through activation. The Study replay keeps the fitted models, scores, positions, and fit counts equal."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:1a9de6634aac2261508d8140cccf6d2bafa96a4e3e820bb51dc769604d07a0fc",
+   "successor": "blake3:215dd81e644cde0405497368cc040182d3d134604230ad4fb082f35b1c39d536",
+   "change": "Reuse sector answers and read Study fit budgets once",
+   "reason": "The Sector owner shares its verified selection through activation. The Study replay keeps the fitted models, scores, positions, and fit counts equal."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:fedb78ef212aa44a3d00de3535a0beef6cd7d0b17ff5fdf1eac1d401c4bd7fdd",
+   "successor": "blake3:c2f70f6ce5374b5cf9c73149b081310bb5585f00225dea3b0ca9f79c02fa576a",
+   "change": "Reuse sector answers and read Study fit budgets once",
+   "reason": "The Sector owner shares its verified selection through activation. The Study replay keeps the fitted models, scores, positions, and fit counts equal."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:3b679c24471858055b464a8eace80da30eb8e1bd60958658f3b91401d60601aa",
+   "successor": "blake3:343d0330b98f8f33e795e3de761c22a2bde6cbc3dca4123fe8575aedb8d1260e",
+   "change": "Reuse sector answers and read Study fit budgets once",
+   "reason": "The Sector owner shares its verified selection through activation. The Study replay keeps the fitted models, scores, positions, and fit counts equal."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:9339bb3d9b6d2fd67928856a876a8e10ea9ed5fe471c0acf30139b4648b450bb",
+   "successor": "blake3:a854432cecb363388a7182f9cc5b65b2a29f883aedb1b5a989b4af5348ff6272",
+   "change": "Reuse sector answers and read Study fit budgets once",
+   "reason": "The Sector owner shares its verified selection through activation. The Study replay keeps the fitted models, scores, positions, and fit counts equal."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:321dc31996bfbd412c3fd6f413d1c65e6f3365fc5a44bf343ca5ca6c00034be6",
+   "successor": "blake3:aaa4be46ebf39bed5652dea8ef6d9f81b1ca363876de2aed7fb27206e69b79dd",
+   "change": "Reuse sector answers and read Study fit budgets once",
+   "reason": "The Sector owner shares its verified selection through activation. The Study replay keeps the fitted models, scores, positions, and fit counts equal."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:5d5bb8f8f27acd54eaf5fb0233f56eac602dbbf7f9d9a30ce6b3985ebe51be3c",
+   "successor": "blake3:7f2861ad26a15b70a6dafde5ccb312d643f8a2deb6b3a9fafa13b6c281db55e4",
+   "change": "Reuse sector answers and read Study fit budgets once",
+   "reason": "The Sector owner shares its verified selection through activation. The Study replay keeps the fitted models, scores, positions, and fit counts equal."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:62b2de9dca11729858073193cc1eb42800f3e5ca87626aee98c88b3f36121000",
+   "successor": "blake3:f7589dd52b8db4d1390cb5f71e5d4b4c05445633b7ac4df884b1d5ce94592173",
+   "change": "Reuse sector answers and read Study fit budgets once",
+   "reason": "The Sector owner shares its verified selection through activation. The Study replay keeps the fitted models, scores, positions, and fit counts equal."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:89b92e79b15ae7b3d17e1faed303c5bf4f924f8feb5178d1d38136f6da53baa2",
+   "successor": "blake3:be43c79f1fac4b09d2400b78589e21ccb4e7e09ff7c3415474e578f0e8155f9c",
+   "change": "Reuse sector answers and read Study fit budgets once",
+   "reason": "The Sector owner shares its verified selection through activation. The Study replay keeps the fitted models, scores, positions, and fit counts equal."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:89b92e79b15ae7b3d17e1faed303c5bf4f924f8feb5178d1d38136f6da53baa2",
+   "successor": "blake3:be43c79f1fac4b09d2400b78589e21ccb4e7e09ff7c3415474e578f0e8155f9c",
+   "change": "Reuse sector answers and read Study fit budgets once",
+   "reason": "The Sector owner shares its verified selection through activation. The Study replay keeps the fitted models, scores, positions, and fit counts equal."
+  }
+ ]
+}

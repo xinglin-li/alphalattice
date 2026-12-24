@@ -1325,7 +1325,7 @@
         "alpha_research.publication.AlphaCurrentArtifactStore"
       ],
       "writers": [
-        "data_layer.history_runtime:_carry"
+        "data_layer.history_runtime:_write_index"
       ],
       "readers": [
         "alpha_research.candidates.committer",
@@ -1457,7 +1457,7 @@
         "feature_engine.PanelClosurePublisher"
       ],
       "writers": [
-        "data_layer.history_runtime:_carry_kept_files",
+        "data_layer.history_runtime:_write_index",
         "feature_engine.panels.closure:PanelClosurePublisher"
       ],
       "readers": [
@@ -3489,9 +3489,9 @@
         "product_host.storage.backup:WorkspaceBackups",
         "product_host.storage.backup:_Objects",
         "product_host.storage.backup:_copy_file",
-        "product_host.storage.backup:_export_rows",
         "product_host.storage.backup:_export_table",
-        "product_host.storage.backup:_record_attempt"
+        "product_host.storage.backup:_record_attempt",
+        "product_host.storage.backup:_restoring"
       ],
       "readers": [
         "product_host.composition.entry",
@@ -3753,13 +3753,14 @@
       ]
     },
     "research-workspace-record": {
-      "summary": "the agent project's record of its research workspace, written when its first use completes, which a later session on either host serves",
+      "summary": "the agent project's record of its research workspace, written when its first use completes, which a later session on either host serves, and the running release's two runtime files, which start its server",
       "class": "reference",
       "tier": 1,
       "home": "outside the data layer: the project's .alphalattice folder, beside the person's user layer, naming the workspace by its path inside the project",
       "location": "agent-project",
       "bytes": null,
       "writers": [
+        "domain_contracts.project_layout:keep_release_files",
         "domain_contracts.project_layout:record_research_workspace"
       ],
       "readers": [
@@ -3984,6 +3985,7 @@
     "domain_contracts.persistence:replace_with_retry": "the shared atomic replace; each caller is a family's writer",
     "files:replace_with_retry": "the kernel's one file replacement, retried past a reader's brief hold; each caller is a family's writer",
     "files:replace_durably": "the kernel's durable file replacement; each caller is a family's writer",
+    "files:rename_folder": "the kernel's rename of a finished folder onto its name; each caller is a family's writer",
     "identity.file_facts:SealingOutput": "the shared sealing write: a writer's new private file, hashed as each byte is written; each caller is a family's writer",
     "identity.file_facts:seal_bytes": "the shared sealing write of bytes in hand into a new private file; each caller is a family's writer",
     "identity.file_facts:seal_file": "the shared seal of a private file its publisher staged: hashed and synced off one open; each caller is a family's writer",

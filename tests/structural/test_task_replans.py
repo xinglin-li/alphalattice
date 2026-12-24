@@ -10,12 +10,22 @@ from __future__ import annotations
 import ast
 import importlib
 import inspect
+import re
 from dataclasses import dataclass, fields
+from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 from typing import get_args, get_type_hints
 from uuid import UUID
 
+import pytest
+
+from alphalattice.control.product_host.composition import (
+    portfolio_operations_core,
+    research_experiments,
+    task_recovery,
+)
+from alphalattice.control.product_host.composition.goals import GoalApplication
 from alphalattice.control.product_host.composition.local_web_session import (
     HANDLED_OPERATION_ROUTES,
     OPERATION_ROUTES,
@@ -23,8 +33,18 @@ from alphalattice.control.product_host.composition.local_web_session import (
 from alphalattice.control.product_host.composition.portfolio_research_operations import (
     PortfolioResearchOperations,
 )
+from alphalattice.control.product_host.composition.research_experiment_blocks import (
+    CAPACITY_BLOCKS,
+    INTERRUPTED_FIT_BLOCKS,
+    RETRYABLE_ARTIFACT_BLOCKS,
+)
+from alphalattice.control.product_host.composition.task_kinds import DECISION_ADVANCEMENT_SCHEMA
+from alphalattice.control.product_host.data_preparation.remediation import (
+    preparation_replan_refusal,
+)
 from alphalattice.control.task_control.contracts import TaskLifecycle, TaskReplan
-from alphalattice.interface.local_application.cli_contract import command_table
+from alphalattice.interface.local_application.cli_contract import command_table, refusal_words
+from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
     PortfolioResearchRequestDocument,
@@ -263,3 +283,294 @@ def test_a_new_composed_owner_reaches_recovery_without_a_second_owner_list() -> 
     filled = operations._task_replan(sentinel)
     assert filled == request and seen == [sentinel]
     PortfolioResearchRequestDocument.model_validate(filled)
+
+
+def _stopped_update(monkeypatch, readings, holders):
+    """A stopped dated update on a Host whose reads give each readiness and each holder of the
+    running place in turn: its operations, its Task, and what is left of both."""
+    from alphalattice.control.product_host.composition.decision_advancement import (
+        DecisionAdvancementApplication,
+    )
+    from alphalattice.control.product_host.maintenance import data_update
+
+    def read(*_named):
+        if (state := readings.pop(0)) is None:
+            raise ValueError("workspace_data_update.inputs_unread")
+        return SimpleNamespace(readiness_status=state)
+
+    def holder():
+        if (kind := holders.pop(0)) is None:
+            return None
+        schema = DECISION_ADVANCEMENT_SCHEMA if kind == "daily" else "data-update"
+        kinds = {
+            "daily": DecisionAdvancementApplication.task_kind,
+            "data": data_update.DATA_UPDATE_TASK_KIND,
+        }
+        return SimpleNamespace(
+            task_id=UUID(int=84),
+            task_kind=kinds.get(kind, kind),
+            input=SimpleNamespace(input_schema_id=schema),
+        )
+
+    monkeypatch.setattr(data_update, "installed_data_update_binding", lambda _workspace: None)
+    monkeypatch.setattr(data_update, "read_workspace_inputs", read)
+    request = {"operation": "RESEARCH_UPDATE_PLAN", "strategy_package_id": "synthetic"}
+    (declared,) = DecisionAdvancementApplication.replans
+
+    @dataclass
+    class OneOwner(PortfolioResearchOperations):
+        updates_owner: object = None
+
+    operations = object.__new__(OneOwner)
+    for item in fields(OneOwner):
+        setattr(operations, item.name, None)
+    operations.updates_owner = SimpleNamespace(
+        replans=(declared,), replan_request=lambda _task: request
+    )
+    registry = SimpleNamespace(running_place_holder=holder)
+    operations.workspace_session = SimpleNamespace(workspace=None, task_control_registry=registry)
+    task = SimpleNamespace(
+        task_kind=declared.task_kind,
+        lifecycle=TaskLifecycle.BLOCKED,
+        failure_code="feature.materialization_failed",
+        task_id=UUID(int=83),
+        record_hash=fixture_digest("a"),
+    )
+    return operations, task
+
+
+@pytest.mark.proves("product_host.a_stopped_update_offers_only_a_plan_its_inputs_admit")
+@pytest.mark.parametrize(
+    ("readiness", "holder", "offered", "said"),
+    [
+        ("FEATURE_BUILDING", None, ["DATA_UPDATE_PLAN"], "Update the data first"),
+        ("FEATURE_BUILDING", "study", ["DATA_UPDATE_PLAN"], "Update the data first"),
+        ("FEATURE_BUILDING", "data", ["STATUS", "TASK_RECOVERY"], "A data update is running"),
+        ("FEATURE_BUILDING", "daily", ["STATUS", "TASK_RECOVERY"], "Another strategy update"),
+        ("RESEARCH_READY", "data", ["RESEARCH_UPDATE_PLAN"], None),
+        (None, None, ["RESEARCH_UPDATE_PLAN"], None),
+    ],
+    ids=["free", "study-runs", "data-update-runs", "daily-runs", "ready", "inputs-unread"],
+)
+def test_a_stopped_update_offers_the_data_update_until_its_inputs_are_ready(
+    monkeypatch, readiness, holder, offered, said
+) -> None:
+    """The offer reads once the readiness the plan's refusal reads, and its words name the step
+    its command takes."""
+    readings, holders = [readiness], [holder]
+    operations, task = _stopped_update(monkeypatch, readings, holders)
+    offer = operations._task_replan(task)
+    held = offer.get("next_requests", {"replan": offer})
+    assert [request["operation"] for request in held.values()] == offered, offer
+    assert not readings and (said is None or offer["detail"].find(said) >= 0), offer
+    assert ("detail" in offer) is (said is not None), offer
+    if said is not None:  # its recovery view gives the same words as why no new plan is offered
+        replan = _recovery_choices(operations, task, replan_refusal=offer["detail"])["REPLAN"]
+        assert (replan.available, replan.reason) == (False, offer["detail"])
+
+
+def _recovery_choices(operations, task, **reasons):
+    """A stopped Task's recovery choices, as its view builds them."""
+    projection = SimpleNamespace(
+        lifecycle=task.lifecycle,
+        cancel_available=True,
+        cancel_pending=False,
+        verified_stage_count=2,
+    )
+    kinds = frozenset({task.task_kind})
+    actions = task_recovery._actions(
+        task, projection, kinds, False, operations.replans(), **reasons
+    )
+    return {action.action: action for action in actions}
+
+
+@pytest.mark.proves("product_host.a_stopped_update_offers_only_a_plan_its_inputs_admit")
+def test_every_reason_a_stopped_task_can_give_fits_its_recovery_view(monkeypatch) -> None:
+    """The words an owner gives for a choice are written elsewhere; one too long for the view
+    would refuse the whole view, so each is read here from where it is written."""
+    operations, task = _stopped_update(monkeypatch, [], [])
+    # The catalogue's: each message the recovery module names, a full Task id in it.
+    named = [
+        "".join(re.escape(part.value) if isinstance(part, ast.Constant) else ".+" for part in parts)
+        for node in ast.walk(ast.parse(inspect.getsource(task_recovery)))
+        if isinstance(node, ast.Subscript) and ast.unparse(node.value) == "catalog_words()"
+        for parts in [node.slice.values if isinstance(node.slice, ast.JoinedStr) else [node.slice]]
+    ]
+    catalog = [
+        text.replace("{subject}", str(task.task_id))
+        for name, words in catalog_words().items()
+        if any(re.fullmatch(pattern, name) for pattern in named)
+        for text in words.values()
+    ]
+    # The refusals': each code a stopped Task's plan is refused with, in its registered words.
+    codes = [
+        code
+        for code in preparation_replan_refusal.__code__.co_consts
+        if isinstance(code, str) and re.fullmatch(r"[a-z_]+\.[a-z_]+", code)
+    ]
+    refusals = [refusal_words(code)["detail"] for code in ("data.truth_review_required", *codes)]
+    assert len(catalog) == 6 and len(refusals) > 1
+    for text in (*catalog, *refusals):
+        choices = _recovery_choices(operations, task, replan_refusal=text)
+        assert choices["REPLAN"].reason == text
+    # The study's and the runner's: why each stop they retry may be resumed.
+    study = object.__new__(research_experiments.ResearchExperimentApplication)
+    blocks = RETRYABLE_ARTIFACT_BLOCKS | {*CAPACITY_BLOCKS, *INTERRUPTED_FIT_BLOCKS}
+    core = portfolio_operations_core
+    raised = (
+        core.MEMORY_INSUFFICIENT,
+        core.MEMORY_ALLOCATION_REFUSED,
+        "TASK_STAGE_RAISED:ValueError",
+    )
+    for owner, stops in (
+        (study.blocked_retry_reason, blocks),
+        (core._runner_retry_reason, raised),
+    ):
+        for code in stops:
+            stopped = SimpleNamespace(
+                task_kind=research_experiments.TASK_KIND,
+                lifecycle=TaskLifecycle.BLOCKED,
+                failure_code=code,
+            )
+            text = owner(stopped)
+            choices = _recovery_choices(operations, task, blocked_retry_reason=text)
+            assert choices["RECOVER"].reason == text
+
+
+@pytest.mark.proves("product_host.a_stopped_update_offers_only_a_plan_its_inputs_admit")
+def test_a_stopped_update_is_reached_again_past_the_update_that_settles_its_inputs(
+    monkeypatch,
+) -> None:
+    """A reader who sends only what is printed follows the running update to its end, then comes
+    back to the stopped one's own plan; one that ends between two answers leaves no false step."""
+    readings, holders = ["FEATURE_BUILDING", "RESEARCH_READY"], ["data"]
+    operations, task = _stopped_update(monkeypatch, readings, holders)
+    first = operations._task_replan(task)["next_requests"]
+    assert first["status"] == {"operation": "STATUS", "task_id": str(UUID(int=84))}
+    assert first["read_again"] == {"operation": "TASK_RECOVERY", "task_id": str(task.task_id)}
+    assert operations._task_replan(task)["operation"] == "RESEARCH_UPDATE_PLAN"
+    assert not readings and not holders
+
+
+@pytest.mark.proves("product_host.a_books_controls_name_an_installed_package")
+def test_every_offer_of_a_books_controls_names_an_installed_package() -> None:
+    """Controls without a package are refused once two are installed, as a first use installs."""
+    from alphalattice.control.product_host.composition.plain_refusals import named_books
+    from alphalattice.control.product_host.data_preparation.application import research_next
+
+    manifest = SimpleNamespace(strategy_installation="NON_DEFAULT_RESEARCH")
+    study = {"research_controls:b": {"operation": "EXPERIMENT_CONTROLS"}}
+    prepared = {"next_requests": {**research_next(manifest)[1], **study}}
+
+    def book(package):
+        return {"operation": "CONTROLS", "strategy_package_id": package}
+
+    each = {"strategy_book:first": book("first"), "strategy_book:second": book("second")}
+    installed = ("second", "first")
+    assert named_books(prepared, installed)["next_requests"] == {**each, **study}
+    asked = {"strategy_book": book("second"), **study}
+    assert named_books(prepared, installed, "second")["next_requests"] == asked
+    for unchanged in ({"next_requests": study}, {"status": "OK"}):
+        assert named_books(unchanged, installed) == unchanged
+    assert named_books(prepared, ()) == prepared
+
+
+_FIRST_USE = {"flow": "FIRST_USE", "status": "OPEN", "next_command": "first-use prepare"}
+_AGAIN = {"next_command": "first-use prepare"}
+
+
+def _strategy(package: str, name: str) -> dict[str, object]:
+    return {
+        "flow": "RUN_FORWARD",
+        "strategy_package_id": package,
+        "next_requests": {name: {"strategy_package_id": package}},
+    }
+
+
+@pytest.mark.proves("product_host.a_finished_task_names_the_workspaces_first_intent")
+@pytest.mark.parametrize(
+    ("kind", "lifecycle", "in_first_use", "updated", "offered"),
+    [
+        pytest.param("data", "SUCCEEDED", False, None, "second", id="data-update"),
+        pytest.param("dated", "SUCCEEDED", False, "third", "third", id="its-own-strategy"),
+        pytest.param("dated", "SUCCEEDED", False, "first", None, id="its-strategy-does-not-run"),
+        pytest.param("study", "SUCCEEDED", True, None, "first use", id="first-use-study"),
+        pytest.param("study", "SUCCEEDED", False, None, None, id="another-study"),
+        pytest.param("data", "BLOCKED", True, None, None, id="stopped"),
+    ],
+)
+def test_a_finished_task_names_the_workspaces_first_intent(
+    kind, lifecycle, in_first_use, updated, offered
+) -> None:
+    """Its way on is the first of `workspace show`'s intents that continues it."""
+    from alphalattice.control.product_host.maintenance.data_update import DATA_UPDATE_TASK_KIND
+
+    def studies():
+        raise AssertionError("the inputs' flows are read only past the intents before them")
+
+    forward = [_strategy("first", "books"), _strategy("second", "update")]
+    forward.append(_strategy("third", "update"))
+
+    class Workspace(PortfolioResearchOperations):
+        def _forward_intents(self):
+            return forward
+
+    operations = object.__new__(Workspace)
+    open_once = iter([_FIRST_USE] if in_first_use else [])  # it closes once it was read
+    operations.goals = SimpleNamespace(first_use_intent=lambda _task: next(open_once, {}))
+    operations.experiments = SimpleNamespace(intents=studies)
+    kinds = {"data": DATA_UPDATE_TASK_KIND, "dated": "update"}
+    task = SimpleNamespace(
+        task_id=UUID(int=84),
+        task_kind=kinds.get(kind, "research_experiment"),
+        lifecycle=TaskLifecycle(lifecycle),
+        input=SimpleNamespace(
+            input_schema_id=DECISION_ADVANCEMENT_SCHEMA if kind == "dated" else "other",
+            payload={"plan": {"package_id": updated}},
+        ),
+    )
+    ways = {i["strategy_package_id"]: {"next_requests": i["next_requests"]} for i in forward}
+    assert operations._onward(task) == (ways | {"first use": _AGAIN, None: {}})[offered]
+
+
+@pytest.mark.proves("product_host.a_held_file_leaves_an_activation_its_first_use")
+@pytest.mark.parametrize(
+    ("kind", "code", "held", "offered"),
+    [
+        ("strategy_activation", "catalog.replace_blocked", True, True),
+        ("strategy_activation", "catalog.replace_blocked", False, False),
+        ("strategy_activation", "storage.managed_capacity_exceeded", True, False),
+        ("research_experiment", "catalog.replace_blocked", True, False),
+    ],
+    ids=["first-use", "outside-it", "another-stop", "another-kind"],
+)
+def test_an_activation_a_held_file_stopped_offers_the_first_use_again(
+    tmp_path: Path, monkeypatch, kind, code, held, offered
+) -> None:
+    """The first use sent again admits the activation anew, so its stop names that command."""
+    monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
+    declared = SimpleNamespace(
+        objective="Positions, please.", target_date=date(2026, 8, 6), scope=None
+    )
+
+    open_once = iter([SimpleNamespace(declaration=declared, goal_id=UUID(int=2))])
+
+    class Goals(GoalApplication):
+        def first_use(self):
+            return next(open_once, None)  # it closes once it was read
+
+        def first_use_open(self, goal):
+            return True
+
+    goals = object.__new__(Goals)
+    goals.workspace = tmp_path
+    followed = [{"task_id": str(UUID(int=1))}] if held else []
+    goals.store = SimpleNamespace(first_use_attributed=lambda _goal: followed)
+    way = goals.held_file_way(
+        SimpleNamespace(task_id=UUID(int=1), task_kind=kind, failure_code=code)
+    )
+    assert list(way) == (["next_command"] if offered else [])
+    if offered:
+        assert way["next_command"].endswith(
+            "first-use prepare --sentence 'Positions, please.' --date 2026-08-06"
+        )

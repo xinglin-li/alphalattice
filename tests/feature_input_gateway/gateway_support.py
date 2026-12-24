@@ -10,14 +10,23 @@ from alphalattice.foundation.feature_engine.contracts import (
     canonical_hash,
 )
 from alphalattice.foundation.feature_engine.inputs.gateway import (
+    FeatureInputExecutionStatus,
+    FeatureInputGateway,
+    FeatureInputRemediationExecutor,
     ListingQualityEvidence,
     PanelImpactProjection,
+)
+from alphalattice.foundation.feature_engine.inputs.quality import (
+    FeatureInputQualityEvaluator,
+    FeatureInputQualityPolicy,
+    RawCloseSeries,
 )
 from alphalattice.foundation.market_data_ops.sources.manifest import (
     ManifestListing,
     MarketProfile,
     UniverseManifest,
 )
+from alphalattice.foundation.market_data_ops.storage.duckdb import CurrentUniverseQualityAdmission
 
 NOW = datetime(2026, 8, 3, 15, tzinfo=UTC)
 AS_OF = date(2026, 7, 31)
@@ -204,3 +213,77 @@ def mark_building(market, manifest, now):
         failure_code=None,
         observed_at=now,
     )
+
+
+def _anomaly_evidence(
+    *,
+    closes: tuple[tuple[date, float], ...],
+    actions: frozenset[date] = frozenset(),
+    audit_completed: bool = True,
+    identity_verified: bool = True,
+    correction: bool = False,
+    policy: FeatureInputQualityPolicy | None = None,
+) -> ListingQualityEvidence:
+    """The evaluator's own evidence over one raw history, as the coordinator builds it."""
+    admission = CurrentUniverseQualityAdmission(
+        onboarding_id="onboarding-a",
+        listing_id="listing-000",
+        eligible=True,
+        expected_sessions=len(closes),
+        observed_sessions=len(closes),
+        missing_sessions=0,
+        missing_ratio=0.0,
+        maximum_consecutive_gap=0,
+        reasons=(),
+        evaluated_at=NOW,
+    )
+    return FeatureInputQualityEvaluator(policy).evaluate(
+        admission=admission,
+        provider="fixture",
+        range_start=closes[0][0],
+        range_end=closes[-1][0],
+        raw_closes=RawCloseSeries.of(closes),
+        corporate_action_sessions=actions,
+        action_audit_completed=audit_completed,
+        adjusted_diagnostic_max_bps=1.0,
+        identity_verified=identity_verified,
+        retry_exhausted=True,
+        provider_correction_observed=correction,
+    )
+
+
+DAY_ONE = (
+    (date(2026, 7, 28), 100.0),
+    (date(2026, 7, 29), 101.0),
+    (date(2026, 7, 30), 102.0),
+    (date(2026, 7, 31), 204.0),  # the jump, kept from here on
+)
+DAY_TWO = (*DAY_ONE, (date(2026, 8, 3), 205.0))
+
+
+def _quarantine_decision(
+    gateway: FeatureInputGateway, evidence: ListingQualityEvidence, *, option_id: str
+):
+    """Day one: the case the Gateway raises and the executed quarantine for it."""
+    manifest = _manifest(20)
+    sectors = _sectors(manifest)
+    assert evidence.listing_id == manifest.listings[0].listing_id
+    result = gateway.assess(
+        candidate_manifest=manifest,
+        evidence=(evidence, *_evidence(manifest)[1:]),
+        sector_by_listing_id=sectors,
+        temporal_boundary=_temporal(),
+        observed_at=NOW,
+    )
+    (case,) = result.agent_cases
+    option = next(item for item in case.options if item.option_id == option_id)
+    execution = FeatureInputRemediationExecutor(gateway).execute(
+        case=case,
+        option=option,
+        evidence_by_listing_id={evidence.listing_id: evidence},
+        observed_at=NOW,
+        panel_impact_after_exclusion=_panel_impact(manifest, sectors),
+    )
+    assert execution.status is FeatureInputExecutionStatus.QUARANTINE_READY
+    (quarantine,) = execution.quarantines
+    return case, execution, quarantine

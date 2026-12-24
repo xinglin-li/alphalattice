@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import argparse
-from typing import Any
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, cast
+from uuid import NAMESPACE_URL, uuid5
 
 import pytest
 
-from alphalattice.interface.local_application import client
+from alphalattice.interface.local_application import cli_contract, client
 from alphalattice.interface.local_application.client import offers_task_wait
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/client.py"
@@ -83,3 +86,81 @@ def test_a_published_review_carries_its_next_actions_words() -> None:
         "COMPLETE_THE_GOAL",
         "Complete the Session's open goal now.",
     )
+
+
+@pytest.mark.proves("local_application.a_compact_answers_short_references_can_be_sent_back")
+def test_a_compact_answer_shows_references_short_and_they_can_be_sent_so() -> None:
+    """A compact answer shows references short and they can be sent so."""
+    task = str(uuid5(NAMESPACE_URL, "a shown task"))
+    note = f"run --task-id {task}; runtime/{task}/a.json, {task}.json"
+    bundle = f"D:/ws/bundles/cro-{task}-r1"
+    whole = {
+        "note": note,
+        "answer_file": f"{bundle}/answer.json",
+        "submit_arguments": ["bundle", "submit", "--dir", bundle],
+        "submit_command": f"alphalattice bundle submit --dir {bundle}",
+    }
+    shown = client.short_references(
+        {"data": {"task_id": task, "task_ids": [task], **whole}, "url": f"/?t={task}"}
+    )
+    assert shown == {
+        "data": {"task_id": task[:12], "task_ids": [task[:12]], **whole},
+        "url": f"/?t={task}",
+    }
+
+
+@pytest.mark.proves("local_application.a_tight_first_use_answer_keeps_its_next_command")
+def test_a_tight_answer_keeps_its_questions_and_its_next_command() -> None:
+    """What the envelope holds beside them is left out first, however early it stands."""
+    asks = [{"relay": [["set"]], "prompt": "p" * 3_000}]
+    head = {"status": None, "next_action": "RUN_THE_BOOK", "detail": "d" * 500}
+    answer = {**head, "context": "c" * 200, "next_command": "first-use prepare " + "n" * 300}
+    room = client._first_use_room(answer, asks, 4_400)
+    assert answer["next_command"].startswith("first-use prepare ") and "context" not in answer
+    shown = client.compact_display({"first_use": {"ask_now": asks}}, budget=room)
+    assert shown["data"]["first_use"]["ask_now"] == asks
+
+
+@pytest.mark.proves("local_application.a_first_use_waits_for_its_own_study")
+@pytest.mark.parametrize(
+    ("started", "submitted_by", "ended", "outcome", "asked"),
+    [
+        pytest.param(["t-own"], None, "SUCCEEDED", "OK", 2, id="this-call"),
+        pytest.param([], "session-1", "SUCCEEDED", "OK", 2, id="this-session"),
+        pytest.param([], "session-2", "SUCCEEDED", "REFUSED", 1, id="another-session"),
+        pytest.param(["t-own"], None, "BLOCKED", "REFUSED", 1, id="its-study-stopped"),
+    ],
+)
+def test_a_build_held_back_by_its_own_study_waits_for_it_then_asks_again(
+    tmp_path: Path, monkeypatch, started, submitted_by, ended, outcome, asked
+) -> None:
+    """A study another session started is refused as before, and one that stops is the stop."""
+    for name in ("CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "session-1")
+    sent: list[str] = []
+    task = {"task_id": "t-own", "task_kind": "research_experiment"}
+
+    def request(document: dict[str, Any], timeout: float | None = None) -> dict[str, Any]:
+        sent.append(document["operation"])
+        match document["operation"]:
+            case "MODEL_TRAINING_INPUT_PLAN":
+                prepare = {"operation": "MODEL_TRAINING_INPUT_PREPARE", "experiment_plan_hash": "p"}
+                return {"status": "PLANNED", "next_requests": {"prepare": prepare}}
+            case "STATUS" if document.get("wait_seconds"):
+                return {**task, "status": ended, "lifecycle": ended}
+            case "STATUS":
+                by = {"vendor": "claude-code", "session": submitted_by} if submitted_by else None
+                return {**task, "status": "RUNNING", "lifecycle": "RUNNING", "submitted_by": by}
+        if sent.count("MODEL_TRAINING_INPUT_PREPARE") == 2:
+            return {"status": "SUCCEEDED", "lifecycle": "SUCCEEDED", "task_id": "t-train"}
+        code = "model_training.finish_or_recover_existing_task:t-own"
+        return {"status": "REFUSED", "failure_code": code, "blocking_task_id": "t-own"}
+
+    host = SimpleNamespace(workspace=tmp_path, timeout=120.0, goal=None, request=request)
+    chain = client._Chain(cast(Any, host), "first_use", float("inf"), receipt=lambda *_: None)
+    route = {"operation": "MODEL_TRAINING_INPUT_PLAN"}
+    answer = client._started(chain, route, [{"task_id": t} for t in started], [])
+    assert cli_contract.outcome_of(answer) == outcome, answer
+    assert sent.count("MODEL_TRAINING_INPUT_PREPARE") == asked, sent
+    assert ("STATUS" in sent[3:]) is (asked == 2 or ended == "BLOCKED"), sent

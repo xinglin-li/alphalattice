@@ -1,12 +1,14 @@
 """The text loop finds a run's friction steps and reads each changed text's forks, offline."""
 
 import json
+from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from alphalattice.kernel.identity import change_xxh3_128_hex
+from alphalattice.kernel.identity import change_xxh3_128_hex, integrity_blake3_path
 from devtools.evaluation import codex_step, step_fork, text_loop
 from devtools.evaluation.step_fork import Key
 
@@ -51,7 +53,13 @@ def _run(tmp_path, *calls, name="lead.jsonl"):
     session = {"sessionId": path.stem}
     folder = {"cwd": str(tmp_path / "fresh" / "leg")}  # each step row records its own folder
     lines = (
-        json.dumps(row | session | (folder if row["type"] == "assistant" else {})) for row in rows
+        json.dumps(
+            row
+            | session
+            | {"timestamp": datetime.fromtimestamp(n, UTC).isoformat()}
+            | (folder if row["type"] == "assistant" else {})
+        )
+        for n, row in enumerate(rows)
     )
     path.write_text("".join(line + "\n" for line in lines), encoding="utf-8")
     return path
@@ -59,8 +67,7 @@ def _run(tmp_path, *calls, name="lead.jsonl"):
 
 @pytest.mark.proves("evaluation.text_loop_finds_friction_steps")
 def test_a_failed_result_the_run_recovered_from_is_a_friction_step(tmp_path):
-    """A product refusal names its code, a tool error without a product answer names none, and
-    an admitted answer under an exit code, or one only quoting a refusal, has not failed."""
+    """Only the recorded product's completed operation can prove recovery."""
     admitted = "Exit code 3\n" + json.dumps({"status": "ADMITTED", "outcome": "PENDING"})
     transcript = _run(
         tmp_path,
@@ -75,9 +82,8 @@ def test_a_failed_result_the_run_recovered_from_is_a_friction_step(tmp_path):
 
     assert [(f.at, f.action, f.code) for f in found] == [
         ("row1", "Bash:alphalattice road run", "local.output_exists"),
-        ("row3", "Read", None),
     ]
-    assert skipped == []
+    assert [(s["at"], s["skipped"]) for s in skipped] == [("row3", "no_recovery")]
 
 
 @pytest.mark.proves("evaluation.text_loop_finds_friction_steps")
@@ -185,7 +191,7 @@ DAILY = "Bash:alphalattice committee daily"
         ),
         pytest.param(
             "--asked x",
-            [_shell(2, f"{CLI} committee daily --output LEG/o/x.json", OK)],
+            [_shell(2, f'{CLI} committee daily --output "LEG/o/x.json"', OK)],
             (DAILY, "--output=o/x.json", "t2"),
             id="a-path-read-from-its-rows-folder",
         ),
@@ -283,8 +289,8 @@ DAILY = "Bash:alphalattice committee daily"
         pytest.param(
             "--asked x",
             [_daily(2, "Exit code 3\n" + PENDING)],
-            (DAILY, "--question-code=q", "t2"),
-            id="the-product-admission",
+            None,
+            id="a-pending-admission-proves-no-recovery",
         ),
     ],
 )
@@ -304,7 +310,11 @@ def test_the_key_is_the_runs_own_eventual_successful_call_of_that_action(
     leg = (tmp_path / "fresh" / "leg").as_posix()  # the folder each step row records
     later = json.loads(json.dumps(later).replace("LEG", leg))
     transcript = _run(tmp_path, first, *later)
-    found, _ = text_loop.frictions([transcript])
+    found, skipped = text_loop.frictions([transcript])
+    if key is None:
+        assert found == []
+        assert [(step["request"], step["skipped"]) for step in skipped] == [("t1", "no_recovery")]
+        return
 
     assert (found[0].at, found[0].key, found[0].key_arg, found[0].key_request) == ("row1", *key)
     exact = None if found[0].key_exact is None else frozenset(found[0].key_exact)
@@ -781,43 +791,94 @@ def _parallel(first, second):
     return [asked, other, usage, ended[0], ran[0], ran[1], ended[1]]
 
 
+def _yielded_into_next_response(command, text, *, code=0, later_output=OK):
+    """The first cell yields, then its command runs while a second exec cell is open."""
+    asked, usage, ran, answered = _cell(2, command, text, code=code)
+    yielded = _response(
+        "custom_tool_call_output", call_id="c2", output="Script running with cell ID 7"
+    )
+    later, later_usage, later_result = _cell(3, "goal show", later_output, ran=0)
+    waited = _response("function_call", call_id="wait2", name="wait", arguments='{"cell_id":"7"}')
+    waited_result = _response("function_call_output", call_id="wait2", output=answered[1]["output"])
+    return [
+        asked,
+        usage,
+        yielded,
+        later,
+        later_usage,
+        ran,
+        later_result,
+        waited,
+        ("token_usage_record", {}),
+        waited_result,
+    ]
+
+
 @pytest.mark.proves("evaluation.text_loop_finds_friction_steps")
 @pytest.mark.parametrize(
-    "unproven,requests,skipped",
+    "unproven,requests,skipped,unproved_key",
     [
-        pytest.param(_cell(2, SAID, OK, late=True), None, [], id="still-running-at-its-output"),
+        pytest.param(
+            _cell(2, SAID, OK, late=True), None, [], None, id="still-running-at-its-output"
+        ),
         pytest.param(
             _parallel(_cell(2, CONSENT, REFUSED, code=1), _cell(3, SAID, OK)),
             None,
             [("c2", "not_one_tool_request")],
+            None,
             id="parallel-commands-that-end-in-reverse",
         ),
         pytest.param(
             _parallel(_cell(2, CONSENT, REFUSED, code=1, envelope=True), _cell(3, SAID, OK)),
             ["c1", "c2"],
             [("c2", "not_one_tool_request")],
+            None,
             id="a-requested-parallel-refusal-in-an-envelope",
         ),
         pytest.param(
             _cell(2, CONSENT, REFUSED, code=1, ran=2),
             ["c1", "c2"],
             [("c2", "unresolved")],
+            None,
             id="a-requested-cell-that-ran-two-commands",
+        ),
+        pytest.param(
+            _yielded_into_next_response(CONSENT, REFUSED, code=1),
+            None,
+            [("wait2", "unresolved")],
+            None,
+            id="a-yielded-refusal-is-owned-by-its-recorded-output",
+        ),
+        pytest.param(
+            _yielded_into_next_response(SAID, OK),
+            None,
+            [],
+            "c3",
+            id="a-yielded-success-is-not-the-next-cells-key",
+        ),
+        pytest.param(
+            [*_cell(2, CONSENT, REFUSED, code=1)[:-1], _cell(2, CONSENT, OK)[-1]],
+            None,
+            [],
+            None,
+            id="a-command-needs-the-result-in-its-own-output",
         ),
     ],
 )
 def test_a_codex_command_its_cell_does_not_prove_recovers_nothing(
-    tmp_path, unproven, requests, skipped
+    tmp_path, unproven, requests, skipped, unproved_key
 ):
-    """The recovery is the next call whose own command had ended by its cell's output; a refusal
-    printed by one of several calls in a response is still named, and so is every requested call
-    that no one command can be read for."""
+    """The recovery is the next call whose own recorded output proves its command."""
     calls = [_cell(1, CONSENT, REFUSED, code=1), unproven, _cell(4, SAID, OK)]
     transcript = _rollout(tmp_path, _turn("first", *calls))
     found, left = text_loop.frictions([transcript], requests=requests)
 
     assert [(f.at, f.key_request) for f in found] == [("c1", "c4")]
     assert [(step["request"], step["skipped"]) for step in left] == skipped
+    assert all(step["code"] == "consent.human_only" for step in left)
+    if unproved_key is not None:
+        with pytest.raises(step_fork.StepRefused, match=r"step_fork\.key_request_unresolved"):
+            text_loop.frictions([transcript], requests=["c1"], keys={"c1": unproved_key})
 
 
 STARTED = _event(
@@ -977,7 +1038,9 @@ def test_a_codex_run_starts_at_most_eighteen_forks(tmp_path, monkeypatch):
     """A fourth step a plan names would pass the cap: it is named incomplete and never forked. One
     read of the rollout gives every step's key, injected items and comparison."""
     read, reads = codex_step.rollout, []
-    monkeypatch.setattr(codex_step, "rollout", lambda path: reads.append(path) or read(path))
+    monkeypatch.setattr(
+        codex_step, "rollout", lambda path, **kw: reads.append(path) or read(path, **kw)
+    )
     retries = [_cell(n, f"{CONSENT} --a {n}", REFUSED, code=1) for n in range(1, 5)]
     transcript = _rollout(tmp_path, _turn("first", *retries, _cell(5, SAID, OK)))
     names = ["c1", "c2", "c3", "c4"]
@@ -1034,6 +1097,374 @@ def test_a_plan_names_one_later_request_as_the_key(tmp_path, named, refused):
         return
     found, _ = text_loop.frictions([transcript], keys={"c2": named})
     assert (found[0].key, found[0].key_arg, found[0].key_request, found[0].key_replaced) == ROAD_KEY
+
+
+@pytest.mark.proves("evaluation.text_loop_finds_friction_steps")
+@pytest.mark.parametrize("host", ["claude-code", "codex"])
+def test_index_plan_names_the_judged_request_and_key_without_forking(tmp_path, host, monkeypatch):
+    """A successful substitute is chosen explicitly, and a cut answer is named."""
+    run = _workshop(tmp_path)
+    attached = json.dumps(
+        {
+            "surface_version": "1",
+            "outcome": "OK",
+            "attachment_preflight": {"outcome": "REFUSED", "failure_code": "gate.owed"},
+        }
+    )
+    unreadable = '{"surface_version": "1", "outcome":'
+    if host == "codex":
+        (tmp_path / "fresh" / "leg" / "AGENTS.md").touch()
+        transcript = _rollout(
+            tmp_path,
+            _turn(
+                "first",
+                _cell(1, "road run", attached),
+                _cell(2, "road run", unreadable),
+                _cell(3, "goal show g2", OK),
+            ),
+        )
+        at, request, key_request, cut = "c1", "c1", "c3", "c2"
+    else:
+        transcript = _run(
+            tmp_path,
+            _call(1, "road run", attached),
+            _call(2, "road run", unreadable),
+            _call(3, "goal show g2", OK),
+        )
+        at, request, key_request, cut = "row1", "t1", "t3", "t2"
+    index = tmp_path / "index.jsonl"
+    index.write_text(
+        json.dumps(
+            {
+                "id": "step-a",
+                "target": {
+                    "verb": f"{'PowerShell' if host == 'codex' else 'Bash'}:alphalattice goal show",
+                    "argument": "g2",
+                    "exact": None,
+                    "request": key_request,
+                },
+                "metadata": {
+                    "dataset_version": 1,
+                    "level": "step",
+                    "source": "recorded",
+                    "origin_run": "run-a",
+                    "split_group": "run-a",
+                    "split": "development",
+                    "setup": {
+                        "kind": "fork-step",
+                        "host": host,
+                        "at": at,
+                        "request": request,
+                        "folder": str(tmp_path / "fresh" / "leg"),
+                        "transcript": {
+                            "path": str(transcript),
+                            "blake3": integrity_blake3_path(transcript),
+                        },
+                    },
+                },
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    plan_path = run / "PLAN"
+    digest = integrity_blake3_path(transcript)
+    opens = []
+    original_open = type(transcript).open
+
+    def count_open(path, mode="r", *args, **kwargs):
+        if path == transcript and mode == "rb":
+            opens.append(path)
+        return original_open(path, mode, *args, **kwargs)
+
+    monkeypatch.setattr(type(transcript), "open", count_open)
+    text_loop.write_plan(index, "development", ["step-a"], plan_path, held_out=False)
+    assert opens == [transcript]
+    plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    assert plan == {
+        "transcripts": [str(transcript)],
+        "transcript_seals": {str(transcript): digest},
+        "requests": [request],
+        "key_requests": {at: key_request},
+        "changes": {},
+    }
+    found, skipped = text_loop.frictions(
+        [transcript], requests=[request, cut], keys=plan["key_requests"]
+    )
+    (friction,) = found
+    assert (friction.request, friction.code, friction.key_request, friction.key_arg) == (
+        request,
+        "gate.owed",
+        key_request,
+        "g2",
+    )
+    assert [(row["request"], row["skipped"]) for row in skipped] == [(cut, "unreadable")]
+
+    def unexpected_fork(*args, **kwargs):
+        pytest.fail("An unchanged plan started a fork")
+
+    opens.clear()
+    report = text_loop.run(
+        plan, run / "loop", runner=unexpected_fork, fresh_root=tmp_path / "fresh"
+    )
+    assert opens == [transcript]
+    assert [step["outcome"] for step in report["steps"]] == ["no proposal"]
+
+    with transcript.open("ab") as stream:
+        stream.write(b"\n")
+    with pytest.raises(step_fork.StepRefused, match=r"evaluation\.fork_transcript_changed"):
+        text_loop.run(plan, run / "replaced", runner=unexpected_fork, fresh_root=tmp_path / "fresh")
+    assert not (run / "replaced").exists()
+
+
+@pytest.mark.proves("evaluation.text_changes_have_replay_receipts")
+@pytest.mark.parametrize("case", ["mapped", "unread", "stale"])
+def test_text_replay_receipt_maps_recorded_inputs_without_starting_a_fork(
+    tmp_path, monkeypatch, case
+):
+    from devtools.evaluation import replay_receipt
+
+    dated = _workshop(tmp_path)
+    run = tmp_path / "run-artifacts" / "active" / "c1" / dated.parent.name / dated.name
+    run.parent.mkdir(parents=True)
+    dated.rename(run)
+    repo = tmp_path / "product"
+    folder = tmp_path / "fresh" / "leg"
+    claude = _run(
+        tmp_path,
+        [_ask("skill-row", "skill-call", "Skill", {"skill": "sample"}), _answer("skill-call", OK)],
+        _call(1, "goal show g1", _refusal("goal.absent", "Choose a recorded Goal.")),
+        _call(2, "goal show g2", OK),
+    )
+    (folder / "AGENTS.md").touch()
+    codex = _rollout(
+        tmp_path,
+        _turn(
+            "first",
+            _cell(1, "goal show g1", _refusal("goal.absent", "Choose a recorded Goal.")),
+            _cell(2, "goal show g2", OK),
+        ),
+    )
+    base, head = "a" * 40, "b" * 40
+    if case == "mapped":
+        changes = {
+            replay_receipt.REFUSALS: (
+                b'{"goal.absent": {"detail":"Choose a recorded Goal."}}',
+                b'{"goal.absent": {"detail":"Choose one of the listed Goals."}}',
+            ),
+            "CLAUDE.md": (b"Old guide\n", b"New guide\n"),
+            ".claude/skills/sample/SKILL.md": (b"Old Skill.\n", b"New Skill.\n"),
+            replay_receipt.COMMANDS: (b"### goal show\nOld help.\n", b"### goal show\nNew help.\n"),
+        }
+    else:
+        changes = {"notes/unused.md": (b"Old words.\n", b"New words.\n")}
+    for path, (_, new) in changes.items():
+        file = repo / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(new)
+    for name in replay_receipt.ENGINES:
+        file = repo / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(b"engine")
+
+    def git(command, **options):
+        program, flag, root, verb, *words = command
+        assert (program, flag, Path(root)) == ("git", "-C", repo)
+        if verb == "rev-parse":
+            output = (base if words[-1].startswith(base) else head).encode()
+        elif verb in {"diff", "ls-tree"}:
+            output = ("\0".join(changes) + "\0").encode()
+        else:
+            assert verb == "show"
+            ref, _, path = words[-1].partition(":")
+            output = changes[path][ref == head]
+        return SimpleNamespace(returncode=0, stdout=output)
+
+    monkeypatch.setattr("alphalattice.capabilities.domain_contracts.spawn.run", git)
+    monkeypatch.setattr(text_loop, "PRODUCT_ROOT", repo)
+    index = run / "index.jsonl"
+    rows = []
+    for host, path, shell, at, request, key in [
+        ("claude-code", claude, "Bash", "row1", "t1", "t2"),
+        ("codex", codex, "PowerShell", "c1", "c1", "c2"),
+    ]:
+        rows.append(
+            {
+                "id": host,
+                "target": {
+                    "verb": f"{shell}:alphalattice goal show",
+                    "argument": "g2",
+                    "exact": None,
+                    "request": key,
+                },
+                "metadata": {
+                    "dataset_version": 1,
+                    "source": "recorded",
+                    "level": "step",
+                    "origin_run": host,
+                    "split_group": host,
+                    "split": "development",
+                    "model": "m",
+                    "versions": {
+                        "native_cli": "1.2.3",
+                        "guide_source_sha256": (
+                            "3042e3848135c4fef473d91fbf5b3991c246d120891a8519979f41d0074d81d3"
+                            if host == "claude-code"
+                            else None
+                        ),
+                    },
+                    "failure_category": {"code": "goal.absent", "verb": "goal show"},
+                    "setup": {
+                        "kind": "fork-step",
+                        "host": host,
+                        "folder": str(folder),
+                        "at": at,
+                        "request": request,
+                        "transcript": {"path": str(path), "blake3": integrity_blake3_path(path)},
+                    },
+                },
+            }
+        )
+    index.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    receipt_path = run / "text-replay-receipt.json"
+    parses = Counter()
+    read = step_fork.recorded_lines
+
+    def tracked_read(transcript, content=None):
+        parses[transcript] += 1
+        return read(transcript, content)
+
+    for reader in (step_fork, codex_step):
+        monkeypatch.setattr(reader, "recorded_lines", tracked_read)
+    expected = "INCOMPLETE" if case == "mapped" else "UNREAD"
+    assert (
+        replay_receipt.receipt(repo, index, base, head, "CARD", receipt_path, [], text_loop.gain)
+        == expected
+    )
+    assert parses == {claude: 1, codex: 1}
+    document = json.loads(receipt_path.read_bytes())
+    assert document["index"] == {"kind": "run", "path": "index.jsonl"}
+    assert document["items_scanned"] == 2 and document["head"] == head
+    assert document["card"] == "CARD"
+    assert "Choose a recorded Goal." not in receipt_path.read_text(encoding="utf-8")
+    if case == "unread":
+        assert document["verdict"] == "UNREAD" and document["items"] == []
+        assert replay_receipt.current(repo, document, head=head, path=receipt_path)["mapped"] == []
+        return
+    if case == "stale":
+        assert document["verdict"] == "UNREAD"
+        (repo / "notes/unused.md").write_text("Changed again.")
+        with pytest.raises(ValueError, match="replay receipt is stale"):
+            replay_receipt.current(repo, document, head=head, path=receipt_path)
+        return
+
+    assert document["verdict"] == "INCOMPLETE"
+    reasons = {row["id"]: {why["kind"] for why in row["reason"]} for row in document["items"]}
+    assert reasons == {
+        "claude-code": {"refusal", "guide", "read", "help"},
+        "codex": {"refusal", "help"},
+    }
+    for host in ("codex", "claude-code"):
+        plan_path = run / f"{host}-plan.json"
+        text_loop.write_plan(
+            index, "development", [host], plan_path, held_out=False, receipt=receipt_path
+        )
+        plan = json.loads(plan_path.read_bytes())
+        setup = next(row["metadata"]["setup"] for row in rows if row["id"] == host)
+        plan["changes"] = {
+            setup["at"]: ["Choose a recorded Goal.", "Choose one of the listed Goals."]
+        }
+        binding, places = replay_receipt.checked_plan(repo, plan)
+        assert places == {setup["at"]: [replay_receipt.REFUSALS + ":1"]}
+        result = {
+            "receipt": binding,
+            "proposed": [setup["at"]],
+            "steps": [
+                {
+                    "step": 1,
+                    "friction": {
+                        "transcript": setup["transcript"]["path"],
+                        "request": setup["request"],
+                        "host": host,
+                        "at": setup["at"],
+                        "key_request": plan["key_requests"][setup["at"]],
+                    },
+                    "arms": {
+                        name: {
+                            "readings": 3,
+                            "matches": matches,
+                            "complete": True,
+                            "actions": ["recorded"] * 3,
+                            "own_cost_usd": [] if host == "codex" else [0.02, 0.03, 0.05],
+                        }
+                        for name, matches in (("recorded", 0), ("changed", 2))
+                    },
+                }
+            ],
+        }
+        report = run / f"{host}-report.json"
+        report.write_text(json.dumps(result), encoding="utf-8")
+        if host == "claude-code":
+            no_proposal = result["steps"][0]["friction"]
+            report.write_text(
+                json.dumps(
+                    {
+                        "receipt": binding,
+                        "proposed": [],
+                        "steps": [{"friction": no_proposal, "outcome": "no proposal"}],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            assert (
+                replay_receipt.receipt(
+                    repo, index, base, head, "CARD", receipt_path, [report], text_loop.gain
+                )
+                == "INCOMPLETE"
+            )
+            report.write_text(json.dumps(result), encoding="utf-8")
+        verdict = replay_receipt.receipt(
+            repo, index, base, head, "CARD", receipt_path, [report], text_loop.gain
+        )
+        assert verdict == ("INCOMPLETE" if host == "codex" else "PASS")
+        judged = json.loads(receipt_path.read_bytes())
+        assert judged["verdict"] == ("INCOMPLETE" if host == "codex" else "PASS")
+        assert [item["id"] for item in judged["items"] if item["verdict"] == "PASS"] == (
+            ["codex"] if host == "codex" else ["claude-code", "codex"]
+        )
+        item = next(item for item in judged["items"] if item["host"] == host)
+        assert item["cost"]["recorded"]["usd"] == (None if host == "codex" else 0.1)
+
+    for arm in result["steps"][0]["arms"].values():
+        arm.update(
+            readings=0,
+            matches=0,
+            complete=False,
+            actions=["refused"] * 3,
+            own_cost_usd=[0.0] * 3,
+        )
+    report.write_text(json.dumps(result), encoding="utf-8")
+    assert (
+        replay_receipt.receipt(
+            repo, index, base, head, "CARD", receipt_path, [report], text_loop.gain
+        )
+        == "UNREPLAYABLE"
+    )
+    refused = json.loads(receipt_path.read_bytes())["items"][0]
+    assert refused["id"] == "claude-code" and refused["verdict"] == "UNREPLAYABLE"
+    assert refused["cost"]["recorded"] == {"usd": 0.0, "tokens": None}
+
+    run.rename(dated)
+    (dated / "README.md").write_text("# c1\n\nState: complete\n", encoding="utf-8")
+    (dated / index.name).unlink()
+    relocated = dated / receipt_path.name
+    document = json.loads(relocated.read_bytes())
+    assert len(replay_receipt.current(repo, document, head=head, path=relocated)["mapped"]) == 2
+    retained = dated / "text-replay-receipt-index-evidence.jsonl"
+    with retained.open("ab") as stream:
+        stream.write(b"\n")
+    with pytest.raises(ValueError, match="replay receipt is stale"):
+        replay_receipt.current(repo, document, head=head, path=relocated)
 
 
 IN_FORCE = json.dumps({"status": "DONE", "detail": "Consent at a new path is in force."})

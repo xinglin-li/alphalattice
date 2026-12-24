@@ -1,5 +1,7 @@
 {
 "entries": {
+"evaluation.fork_held_out": {"owner": "devtools.evaluation", "category": "PERMISSION_DENIED", "classification_note": "Pass --held-out to plan or read held-out replay rows."},
+"evaluation.fork_transcript_seals_invalid": {"owner": "devtools.evaluation", "category": "INVALID_ARGUMENT", "classification_note": "Regenerate the indexed plan so every recorded transcript has its BLAKE3 seal."},
 "road.road_required": {"owner": "product_host", "category": "INVALID_ARGUMENT", "classification_note": "Name the road to approve with its inputs, or an approved road's id."},
 "road.unknown": {"owner": "product_host", "category": "NOT_FOUND", "classification_note": "Name a registered road (road propose) or an approval's id in this workspace."},
 "road.inputs_invalid": {"owner": "product_host", "category": "INVALID_ARGUMENT", "classification_note": "Give only the inputs the road declares; road propose lists them."},
@@ -47,6 +49,8 @@
 "local_client.flow_deadline": {"owner": "alphalattice.interface.local_application", "category": "DEADLINE_EXCEEDED", "classification_note": "The command spent its wait allowance before sending its next operation."},
 "local_client.first_use_progress_full": {"owner": "alphalattice.interface.local_application", "category": "RESOURCE_EXHAUSTED", "classification_note": "First use cannot fit another whole step in its progress room. The read offer names the work to inspect before continuing."},
 "spawn.memory_mode_invalid": {"owner": "alphalattice.kernel.config", "category": "INVALID_ARGUMENT", "classification_note": "Set the process memory policy to observe or enforce."},
+"config.root_unpinned": {"owner": "alphalattice.kernel.config", "category": "FAILED_PRECONDITION", "classification_note": "Set the named root variable to the folder this process may use; ALPHALATTICE_ROOTS_EXPLICIT=1 forbids every default folder."},
+"config.root_unresolvable": {"owner": "alphalattice.kernel.config", "category": "FAILED_PRECONDITION", "classification_note": "Set the named root variable to a folder this process can read; ALPHALATTICE_ROOTS_EXPLICIT=1 forbids any other folder."},
 "spawn.process_kind_unknown": {"owner": "alphalattice.kernel.execution", "category": "INVALID_ARGUMENT", "classification_note": "Use a production kind from the process budget registry."},
 "spawn.tree_memory_budget_invalid": {"owner": "alphalattice.kernel.execution", "category": "FAILED_PRECONDITION", "classification_note": "Repair the named registry row before launching its process tree."},
 "spawn.cgroup_admission_unproved": {"owner": "alphalattice.kernel.execution", "category": "UNAVAILABLE", "classification_note": "The user cgroup membership or memory cap could not be verified."},
@@ -231,6 +235,7 @@
 "experience.goal_unknown": {"owner": "alphalattice.foundation.data_layer", "category": "NOT_FOUND", "classification_note": "A brief named a goal the Host's history did not hold at its known time; nothing was read."},
 "experience.brief_budget_invalid": {"owner": "alphalattice.foundation.data_layer", "category": "INVALID_ARGUMENT", "classification_note": "A brief's budget was outside 100 to 32,000 tokens."},
 "experience.known_at_invalid": {"owner": "alphalattice.interface.local_application", "category": "INVALID_ARGUMENT", "classification_note": "A class read's known time was not an ISO-8601 time with its offset."},
+"experience.recovery_incomplete": {"owner": "alphalattice.foundation.data_layer", "category": "UNAVAILABLE", "message_id": "experience.recovery_incomplete", "classification_note": "The history opening could not recover pending reviews; read the rendered experiences still available."},
 "experience.history_unavailable": {"owner": "alphalattice.foundation.data_layer", "category": "UNAVAILABLE", "classification_note": "The Host's history is not open, so it cannot answer or register the hypothesis."},
 "experience.recall_model_unreadable": {"owner": "alphalattice.control.product_host.composition", "category": "FAILED_PRECONDITION", "classification_note": "A retrieval-store model pack is in the model store but does not verify, so a recall cannot embed its query; nothing was read."},
 "experience.recall_models_missing": {"owner": "alphalattice.control.product_host.composition", "category": "FAILED_PRECONDITION", "classification_note": "The retrieval-store model packs are not installed, so a recall cannot embed its query; nothing was read."},
@@ -8378,6 +8383,10 @@
 "category": "INVALID_ARGUMENT"
 },
 "feature.manifest_revision_mismatch": {
+"owner": "feature",
+"category": "FAILED_PRECONDITION"
+},
+"feature.materialization_failed": {
 "owner": "feature",
 "category": "FAILED_PRECONDITION"
 },
@@ -19219,6 +19228,10 @@
 "owner": "workspace_backup",
 "category": "INVALID_ARGUMENT"
 },
+"workspace_backup.attempt_unreadable": {
+"owner": "workspace_backup",
+"category": "FAILED_PRECONDITION"
+},
 "workspace_backup.generation_not_found": {
 "owner": "workspace_backup",
 "category": "NOT_FOUND",
@@ -19240,9 +19253,29 @@
 "owner": "workspace_backup",
 "category": "FAILED_PRECONDITION"
 },
+"workspace_backup.pruning_failed": {
+"owner": "workspace_backup",
+"category": "FAILED_PRECONDITION"
+},
+"workspace_backup.restore_blocked": {
+"owner": "workspace_backup",
+"category": "FAILED_PRECONDITION"
+},
+"workspace_backup.restore_leftover_unknown": {
+"owner": "workspace_backup",
+"category": "FAILED_PRECONDITION"
+},
+"workspace_backup.restore_running": {
+"owner": "workspace_backup",
+"category": "ABORTED"
+},
 "workspace_backup.restore_target_invalid": {
 "owner": "workspace_backup",
 "category": "PERMISSION_DENIED"
+},
+"workspace_backup.restore_target_is_volume": {
+"owner": "workspace_backup",
+"category": "INVALID_ARGUMENT"
 },
 "workspace_backup.restore_target_not_empty": {
 "owner": "workspace_backup",
@@ -19440,7 +19473,7 @@
 "workspace_data_update.proposal_stale": {
 "owner": "workspace_data_update",
 "category": "FAILED_PRECONDITION",
-"classification_note": "Required installed, stored, or bound evidence state cannot satisfy approve; repair/setup/replan before retry. IF state != plan.before or current != plan.change or (parent is None and plan.request.target_market_session != _latest_common_us_session(on_or_before=now.date(), observed_at=now))"
+"classification_note": "Required installed, stored, or bound evidence state cannot satisfy approve; repair/setup/replan before retry. IF state != plan.before or current != plan.change or (parent is None and plan.request.target_market_session != latest_settled_us_session(now))"
 },
 "workspace_data_update.qualified_workspace_required": {
 "owner": "workspace_data_update",

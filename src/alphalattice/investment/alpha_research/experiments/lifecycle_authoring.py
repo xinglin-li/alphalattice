@@ -426,6 +426,7 @@ class AlphaLifecycleExperiment:
                                 if "mom_252_21" in original.formula_values
                                 else None
                             ),
+                            budget=fitted,
                         )
                         plan = scopes.enter_context(
                             closing(

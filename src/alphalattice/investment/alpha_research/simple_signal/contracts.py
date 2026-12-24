@@ -31,6 +31,7 @@ from typing import Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 
 from .provenance import resolve_feature_clock
@@ -216,7 +217,9 @@ class SimpleSignedScoreBinding(BaseModel):  # type: ignore[misc]
         # Re-resolved from the Feature owner rather than trusted from the
         # payload. A binding whose declared clock disagrees with the installed
         # catalog is either stale or forged, and both are refusals.
-        declared = resolve_feature_clock(self.feature_id)
+        declared = resolve_feature_clock(
+            self.feature_id, FeatureCatalog.shipped(self.feature_catalog_binding_hash)
+        )
         if (
             declared.formula_ref != self.feature_formula_ref
             or declared.formula != self.feature_formula

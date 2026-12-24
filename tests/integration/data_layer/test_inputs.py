@@ -249,7 +249,7 @@ def test_a_binding_goes_with_its_last_workspace_and_its_views_with_it(
         port = open_store_fixture(root, log)
         try:
             assert port.collect_unheld() == []  # held while a workspace binds it
-            log.record("workspace.status_changed", ("workspace", "w1"), {"status": "deleted"})
+            governance.record_workspace_status(log, "w1", "deleted", plan_hash="confirmed")
             assert len(port.collect_unheld()) == 2  # its member and its manifest
         finally:
             port.close()

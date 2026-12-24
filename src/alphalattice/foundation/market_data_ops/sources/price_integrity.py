@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import math
+from bisect import bisect_right
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from itertools import pairwise
 from typing import Literal
 
@@ -161,6 +162,8 @@ class TradingSessionAuthority:
     sessions: tuple[date, ...]
     authority_hash: str
     calendar_range: tuple[date, date] | None = None
+    session_closes: tuple[datetime, ...] = ()
+    """Each session's own closing time, in the sessions' order; empty when the Host gave none."""
 
     def __post_init__(self) -> None:
         """Verify canonical sessions, calendars, and their authority hash.
@@ -179,6 +182,8 @@ class TradingSessionAuthority:
             start, end = self.calendar_range
             if not start <= self.first_session <= self.last_session <= end:
                 raise ValueError("trading session authority sessions exceed their calendar range")
+        if self.session_closes and len(self.session_closes) != len(self.sessions):
+            raise ValueError("trading session authority closes do not match its sessions")
 
     @property
     def first_session(self) -> date:
@@ -189,6 +194,15 @@ class TradingSessionAuthority:
     def last_session(self) -> date:
         """Return the last qualified session."""
         return self.sessions[-1]
+
+    def unsettled(self, session: date, read_at: datetime) -> bool:
+        """Whether `session`'s row, read at `read_at`, was read before the next session closed:
+        its source had not settled it for certain. A next session past this axis is not over.
+        False without closing times, or for a session off the axis."""
+        at = bisect_right(self.sessions, session)
+        if not self.session_closes or not at or self.sessions[at - 1] != session:
+            return False
+        return at == len(self.sessions) or read_at < self.session_closes[at]
 
     @property
     def session_set(self) -> frozenset[date]:
@@ -222,8 +236,10 @@ def build_trading_session_authority(
     calendar_ids: Sequence[str],
     sessions: Sequence[date],
     calendar_range: tuple[date, date] | None = None,
+    session_closes: Mapping[date, datetime] | None = None,
 ) -> TradingSessionAuthority:
-    """Seal one resolved session axis; the caller supplies sessions it qualified."""
+    """Seal one resolved session axis; the caller supplies sessions it qualified, and their
+    closing times when it has them."""
     ordered_calendars = tuple(sorted(set(calendar_ids)))
     ordered_sessions = tuple(sorted(set(sessions)))
     return TradingSessionAuthority(
@@ -231,6 +247,9 @@ def build_trading_session_authority(
         sessions=ordered_sessions,
         authority_hash=_trading_session_authority_hash(ordered_calendars, ordered_sessions),
         calendar_range=calendar_range,
+        session_closes=tuple(session_closes[session] for session in ordered_sessions)
+        if session_closes is not None
+        else (),
     )
 
 

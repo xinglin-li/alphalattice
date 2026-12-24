@@ -1,7 +1,86 @@
 # AlphaLattice release notes
-Last checked: 2026-12-22 against 0.2.15.2
+Last checked: 2026-12-23 against 0.2.16
 
-Latest released version: [0.2.15.2](#02152). Earlier measurements describe their own versions.
+Latest released version: [0.2.16](#0216). Earlier measurements describe their own versions.
+
+## 0.2.16
+
+**AlphaLattice 0.2.16 gives you the same portfolio for the same date, and keeps what is yours until you say otherwise. It is the last 0.2 release; 0.3 turns to the interface and the plugin.**
+
+**A report worth opening.**
+- The report has a new page, light and dark, for a wide screen, a phone and paper. It opens on the verdict, then what to watch and who disagrees, each with its reason and a link to its filing, and then the holdings.
+- Your coding agent hands it to you as a page: one file in your workspace's `output` folder, named by its date, that opens in any browser. A daily update without a committee gets its report too. Before, you mostly got the report's data file.
+- The report's verdict, headlines and reasons are in the language you write in. Before, a person who wrote Chinese often got an English report. The longer notes on a filing, which open under a headline, may still be in English.
+- Chinese written right beside a code is read as it was written. Before, the committee could refuse a correct citation, and a report could show a bare code or lose the words after it.
+
+**The right closing price, at any hour.**
+- A close is now the exchange's own, whenever you ask. Before, if you asked on the morning after a trading day, the newest close could be an after-hours trade: for 22 December 2026, NVIDIA's was 0.7% too high. A workspace that holds such a price puts it right at its next daily update, with no question to you.
+- While the US market trades, the last finished day's volume is an estimate, and the report says so. The next update corrects it.
+
+**The same date gives the same book.**
+- Two first uses for one date now end with the same holdings and weights, once the price provider has settled that date's prices. Before, the price provider's own adjusted close changed in its last digits from one download to the next, and one to six names of about a hundred could differ. AlphaLattice now works out the adjusted close itself, from the provider's raw prices and dividends.
+- Two pairs of real first uses, repeated on their own prices, now match to the last byte in features, models, scores and weights. Before, one pair differed in five names and 5.4% of the weight.
+- This is for research you begin on 0.2.16. A workspace you already have opens as before: it keeps its method and asks nothing new.
+
+**What is yours stays.**
+- A workspace folder that is away, on a drive you unplugged for instance, keeps its results and every backup until you say to remove them. Before, thirty days away removed them unasked.
+- A restore either stands whole or changes nothing.
+- A day's backup stores only the months that changed. Stopping the app or starting a task no longer waits for a whole backup.
+
+**Fewer days end early.**
+- A stock whose prices stop or come late no longer stops your day. It is held at its last close, marked with that date, and picked up again when its prices return. Before, one held stock without a price stopped every later Daily with no explanation, and two late prices in a first use could stop the next day's.
+- After five trading days without a price, such a stock leaves the portfolio at its last close, and its share stays in cash until the next portfolio is formed. What you would really receive may differ, and the report says so.
+- A Daily asked for again, at any hour, answers with the latest finished positions. A stopped Daily goes on when you ask for it again.
+- The background Host no longer comes to wait on itself, now and then, until it is restarted. Since 0.2.13 this could stop a first use on Windows while it read your stocks' filings, and since 0.2.8 a question about its state asked at the very moment a step ended. Nothing was lost.
+- One failure inside the background Host no longer ends it. A task never waits past one limit for an earlier worker to close.
+- The commands AlphaLattice prints run as printed in every Windows shell, and each finished step names the next one.
+- A blocked update names its cause.
+- The plugin you install in Claude Code starts its own local server, also with the network away. When Codex finds no server, it tells you to open a new session.
+- On Windows, a command that has finished is no longer reported, now and then, as one that could not be stopped.
+
+**A report that says what it does not know.**
+- The first line says so when the review left a serious objection open or could not read part of the filings, and "checked, nothing found" appears only where every filing was read.
+- A report for a past date says when its review was made and how many of its findings rest on filings that came later.
+- A committee member's view on a topic is no longer shown as advice on a stock the member did not speak of.
+- Ten Chinese messages that showed question marks have their words back.
+
+**Less work each day.**
+- A batch of prices reads only its own stocks. On a day when one stock's data is refused, the batch is no longer written one by one: 31 seconds against 234 in our offline measurement of 480 stocks.
+- Starting AlphaLattice no longer looks into every workspace folder you ever had, which could wait up to 21 seconds for a drive that is not there.
+- A sector is asked for only when it is missing or thirty days old.
+- AlphaLattice's work runs below your own programs, so the computer stays yours while it works.
+
+**Measured on one Windows desktop.**
+
+| | 0.2.16, Claude Code with Haiku | 0.2.16, Codex with GPT-6 Luna | 0.2.15.2, Claude Code with Haiku | 0.2.15.2, Codex with GPT-6 Luna |
+| --- | --- | --- | --- | --- |
+| First use, to the committee's report | 33.4 min | 41.9 min | 32.0 min | 34.2 min |
+| Agent usage, first use | $1.54 | $0.32 | $1.80 | $0.29 |
+| The next-day Daily, to its reviewed positions | 10.9 min | 12.4 min | 14.6 min | 14.2 min |
+| Agent usage, next day | $0.44 | $0.06 | $0.55 | $0.06 |
+
+- Both versions ran the same trade dates: the first use for 2026-12-17 and the Daily for 2026-12-18, the day after it. The day after that, 2026-12-21, took 0.2.16 9.8 minutes with Claude Code and 12.7 with Codex.
+- 0.2.16's first use is not faster than 0.2.15.2's. Of it, AlphaLattice's own work took 23.0 minutes against 22.0 with Claude Code and 25.3 against 22.3 with Codex, on a machine that was somewhat busier; the rest is the agent's own turns, which vary from run to run.
+- 0.2.16's figures come from an earlier build of the version, one host at a time. The final build was then checked with a first use for 2026-12-23 on both hosts at once, beside other work on the same machine. Both reached the committee's report, in 44.9 minutes with Claude Code and 48.8 with Codex.
+- Every run was online, in a new folder, with no outside help. These are single runs. Usage is priced at the provider's list prices.
+
+**Known limits.**
+- If you turned on scheduled Daily updates, a day can stop and say that a data decision is needed, most often for a stock with one unusual price jump in its past. Updating the data clears the stop. 0.2.15.2 does the same.
+- A portfolio formed while the US market trades can differ from one formed that night, since the last day's volume is still an estimate. In our test for 22 December, 5 of about 130 names came in and 4 went out, 3.2% of the weight. A portfolio already published stays as it is.
+- A filing larger than 10 MB is not read, and the report names the company.
+- With Claude Code, first use's three questions reach you about nine minutes after you begin, because the agent waits for its first step before it speaks. Your data is being prepared in the meantime. Codex asks within about two minutes. 0.2.15.2 does the same.
+- If the background Host is stopped by force while a first use prepares, its answer may not name the next command. Ask your agent to go on, and the first use continues from what it has.
+
+**Removing AlphaLattice** is described in [Install and start](install.md#remove-alphalattice--卸载-alphalattice), with what stays on your computer.
+
+<details><summary>For those who build on it</summary>
+
+- A workspace begun on 0.2.16 records its adjusted close under a method of its own; an older workspace keeps the provider's series and its recorded method.
+- A panel's seal depends on its rows alone, never on how its batches were cut.
+- The version flag answers without a workspace and before the client starts.
+- With `ALPHALATTICE_ROOTS_EXPLICIT=1`, a run that names no data folder of its own is refused instead of using the default one.
+- A change to the words an agent reads carries a receipt of the recorded steps replayed with it, and recorded refusals from real runs replay on Claude Code and Codex.
+</details>
 
 ## 0.2.15.2
 
@@ -948,7 +1027,7 @@ These are new and still being proven. 0.2.0 will promote them once they run end 
 
 - Public CI installs AlphaLattice and runs an offline first use on Windows, macOS and Linux.
 - A numbered [first-run checklist](getting-started.md) covers the locked environment, the doctor and its repair commands, source and wheel installation, agent configuration, the workspace and the goal a non-agent shell must name. ([#3](https://github.com/xinglin-li/alphalattice/issues/3))
-- The [README](../../README.md#two-ways-to-use-alphalattice) distinguishes first use in a new folder from daily updates in a new session in the same folder, and shows first-use and committee views in the coding app.
+- The [README](../../README.md#what-you-can-say-to-it) distinguishes first use in a new folder from daily updates in a new session in the same folder, and shows first-use and committee views in the coding app.
 - `doctor` names the system libraries a platform needs, with the command that installs them: the OpenMP runtime (`libomp`) on macOS, and `libatomic1` and `libgomp1` on Linux.
 - `research-update plan --date <date>` plans a named date's positions on the daily road. Every plan answer states which date's positions it holds, when they are decided and when they are entered.
 - A first use pauses for a yes or no on keeping the workspace network on for daily market updates and SEC filings within the default budget: 3 per issuer, 600 documents and 3 GB overall. A yes remains in force until revoked. Each network use is disclosed in its answer and recorded in activity, including scheduled updates.

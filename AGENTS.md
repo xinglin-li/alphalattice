@@ -1,5 +1,5 @@
 # AlphaLattice: guide for your research agent
-Last checked: 2026-12-22 against 0.2.15.2 at develop `a694bb399a472e9a47a148291780dd2413a8bd55`
+Last checked: 2026-12-22 against 0.2.16 at develop `b2352d391b705537c1c15daf84174abd37bd76aa`
 
 **Once a session, at its start:** run `Get-Content
 .alphalattice/user/memory/MEMORY.md, .alphalattice/user/guide.md` (or `cat`),
@@ -98,10 +98,10 @@ independent validation or trades.
 
 ## Read earlier research
 
-For earlier findings or what to avoid repeating, read the selected workspace's Host
+For earlier findings or mistakes to avoid, read the selected workspace's Host
 history. Start with `alphalattice experience recall --query "<sentence>"` for a
 question or `alphalattice experience brief --goal <goal-id>` for a Goal.
-`alphalattice experience list` reads trials and notes. For a read-only method
+`alphalattice experience list` reads trials, notes and recorded experiences. For method
 comparison use
 `alphalattice experience sql --statement "SELECT method, count(*) FROM experience GROUP BY method"`.
 Use an ISO-8601 `--known-at` time with its offset for dated research. See the
@@ -166,9 +166,9 @@ On Claude Code desktop, use `run_in_terminal`; after a refused detach, follow
 `terminal_routes`. Only without a Terminal panel route, offer the command for the person's terminal.
 In other Windows Codex folders, use a serve refusal's
 `mcp_tool` arguments with `serve_workspace` and retry.
-If `serve_workspace` is absent, its server may still be starting: say so and end your turn
-with one line asking the person to send any message. Then look again and do their first
-request; if it is still absent, say so and stop.
+If `serve_workspace` is absent, end your turn with one line: Codex starts the server only with a
+session in a trusted folder; trust this folder, open a new session in it and send the request
+there; having done both, check the network.
 
 Use a new workspace for new research. Read or restore a store this release refuses in its
 original release.
@@ -235,13 +235,13 @@ Trying `serve` elsewhere or `first-use prepare` again refuses
 `research-update plan`. One still open: run its `next_commands` in
 order. Only retry with `--new-research` when the person asks for separate research.
 
-Use the exact sentence and date (default today). On Claude Code, run first use,
+Use their exact sentence, untranslated, and date (default today). On Claude Code, run first use,
 continuations and waits in the foreground (`--max-wait 540`, Bash `timeout` 600000).
 At the cap, run the printed continuation with its fresh `--output`.
 On Codex, add `--notify codex-queue` if no goal is active. With a goal, use the Codex wait below.
 
 ```powershell
-alphalattice --workspace "workspaces/my-research" first-use prepare --sentence "Positions for 2026-10-09, reviewed." --date 2026-10-09 --output "<workspace>/output/<session>/first-use.json"
+alphalattice --workspace "workspaces/my-research" first-use prepare --sentence "<their own words>" --date 2026-10-09 --output "<workspace>/output/<session>/first-use.json"
 ```
 
 First use opens after it checks the retrieval environment and the specialist launcher:

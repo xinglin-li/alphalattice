@@ -150,7 +150,7 @@ def extract_canonical_markdown(
     config = use_config()
     config["DEFAULT"]["MAX_TREE_SIZE"] = str(MAX_TREE_SIZE)
 
-    def read(prepared: bytes) -> str | None:
+    def read(prepared: bytes, *, recall: bool = False) -> str | None:
         return extract(
             prepared,
             output_format="markdown",
@@ -161,6 +161,7 @@ def extract_canonical_markdown(
             with_metadata=False,
             deduplicate=False,
             fast=False,
+            favor_recall=recall,
             prune_xpath="//table",
             config=config,
         )
@@ -171,8 +172,9 @@ def extract_canonical_markdown(
         lost = whole_document and extracted is not None and _lost_body(extracted, prepared)
         if lost:
             # The extractor's main-content rule keeps the first of a filing's repeated
-            # page containers, so it is read once more with their names removed.
-            extracted = read(_CONTAINER_NAMES.sub(b"", prepared))
+            # page containers, or its paragraph pages alone, so it is read once more with
+            # the containers' names removed and every block of text kept.
+            extracted = read(_CONTAINER_NAMES.sub(b"", prepared), recall=True)
             lost = extracted is not None and _lost_body(extracted, prepared)
     except (MemoryError, RecursionError, UnicodeError, ValueError) as exc:
         raise _schema("online evidence HTML extraction failed") from exc

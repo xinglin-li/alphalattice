@@ -1,378 +1,292 @@
-# AlphaLattice
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/lockup-dark.svg">
+    <img width="360" src="docs/assets/readme/lockup-light.svg" alt="AlphaLattice">
+  </picture>
+</p>
 
-English | [简体中文](README.zh-CN.md)
+<h3 align="center">Your own investment committee in Claude Code or Codex.</h3>
 
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
-[![Python](https://img.shields.io/badge/Python-3.14-3776AB.svg)](docs/public-source/getting-started.md)
-[![uv](https://img.shields.io/badge/uv-locked-261230.svg)](docs/public-source/getting-started.md)
-[![Mentioned in Awesome](https://awesome.re/mentioned-badge.svg)](https://github.com/wilsonfreitas/awesome-quant)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/cover-en-dark.png">
+    <img width="100%" src="docs/assets/readme/cover-en-light.png" alt="On the left, a request for holdings in Codex or Claude Code. On the right, the in-app browser shows the weights, changes and committee objections.">
+  </picture>
+</p>
 
-**Ask for a dated research portfolio and inspect its positions, source evidence and recorded review in one workspace.**
+<p align="center">Ask for a US stock portfolio by date. See holdings, changes and objections in the in-app browser.<br>AlphaLattice stores data and computes weights locally. Your agent reads filings and fills four committee roles.</p>
 
-![An edited example run from a recorded request through activity to dated research positions.](docs/assets/readme/sentence-to-result.gif)
+<p align="center"><strong>Custom factors &amp; models · Cited filings · Recorded dissent · Saved corrections · English &amp; Chinese · Open source</strong></p>
 
-*Example run on synthetic data: a request to inspect stored results, their activity and the dated positions, shown as an edited sequence of cropped views.*
+<p align="center">
+  <a href="#get-started"><strong>Get started</strong></a> &nbsp;·&nbsp; <a href="https://xinglin-li.github.io/alphalattice/#report"><strong>See a real report</strong></a> &nbsp;·&nbsp; <a href="docs/public-source/README.md"><strong>Docs</strong></a> &nbsp;·&nbsp; <a href="README.zh-CN.md"><strong>简体中文</strong></a><br>
+  <sub>0.3 Workbench preview with data from a real report for 2026-12-21. This example is neither investment advice nor a current portfolio.</sub>
+</p>
 
-Tell your Claude Code or Codex agent what you want to investigate. It uses
-AlphaLattice to run quantitative studies, check source evidence and bring the
-results to a research committee. Follow the work and its results in your coding app's
-built-in browser.
+<p align="center">
+  <a href="LICENSE"><img alt="Apache 2.0" src="https://img.shields.io/badge/License-Apache_2.0-blue.svg"></a>
+  <a href="docs/public-source/getting-started.md"><img alt="Python 3.14" src="https://img.shields.io/badge/Python-3.14-3776AB.svg"></a>
+  <a href="docs/public-source/getting-started.md"><img alt="uv, locked" src="https://img.shields.io/badge/uv-locked-261230.svg"></a>
+  <a href="https://github.com/wilsonfreitas/awesome-quant"><img alt="Mentioned in Awesome Quant" src="https://awesome.re/mentioned-badge.svg"></a>
+</p>
 
-Research calculations use the information cutoff stated in each result. The market
-list comes from current listings, and the report explains the survivorship limit
-and limits in older sector and price records. Verification runs check for
-look-ahead. The committee can decline to endorse a result. AlphaLattice runs
-locally and is open source.
+## Get started
 
-## 0.2.15.2, now
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then open a new, empty folder in Claude Code or Codex.
 
-**0.2.15.2 is the current release.** It is for your first days: a first use you leave halfway is found and finished by your next session, and the report opens with what you need to know. It opens an existing 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place.
+We support Windows. On macOS and Linux, we’ve tested installation and an offline first run.
 
-[0.2.15.2 release notes](docs/public-source/release-notes.md#02152)
+**Claude Code** (2.1.275 or later)
 
-## Two ways to use AlphaLattice
+Send these three messages in order. If Claude Code gives you a terminal command after the second message, run it in this folder before sending the third.
 
-1. **First use, in a new folder.** Send your Claude Code or Codex agent the
-   intent above, or `Positions for <date>, reviewed.` The agent prepares data
-   and the strategy, produces that date's research positions and follows them
-   through review, committee discussion and a report.
+```text
+/plugin install alphalattice --marketplace xinglin-li/alphalattice
+```
+```text
+/alphalattice:start
+```
+```text
+Positions for December 22, 2026, reviewed.
+```
 
-   The agent asks once whether AlphaLattice may keep this workspace's network on
-   for daily updates, fetching market data and SEC filings within the default budget
-   (3 per issuer of at most 10 MB each, 600 documents and 3 GB overall). The first use continues without
-   waiting for your answer. Your yes stays in force until you tell it to stop;
-   network use is disclosed, including for automated updates. Activity records it
-   when available and names observation gaps.
+**Codex**
 
-   First use convenes its own committee and completes after its discussion closes.
-   The agent also asks whether to convene the committee for later daily updates.
-   You can decide or change that setting in the conversation, for example "Stop
-   convening the committee on daily updates." Until you answer, later updates give
-   the portfolio manager's view with the option to convene. With the setting off,
-   a later date without a committee floor gives the manager's view by default.
-   You can still ask to convene on a date, and a committee already open continues
-   to its report. First use can proceed while you consider the daily setting.
+Send this message to install AlphaLattice.
 
-2. **Daily update, in a new session in the same folder.** Say
-   `Positions for <next session>, reviewed.` The agent uses the installed strategy
-   and your standing network yes to update data and produce that session's reviewed
-   research positions, following your daily committee setting. It works in your
-   first use's workspace, so a later date never starts a second first use, and it
-   asks you only about decisions that are yours. If the first use is still
-   unfinished, this session finishes it for its own date first.
+```text
+Set up AlphaLattice in this folder as "For AI agents" in the README of https://github.com/xinglin-li/alphalattice says.
+```
 
-## See an example run
+Once Codex confirms setup, **start a new session in the same folder**. Trust the folder if prompted, then send the following request.
 
-![A dated report's first screen: it passed with three disputed holdings, then what to watch, who disagreed, the largest weights and changes, and how much was checked.](docs/assets/readme/report-1280.png)
+```text
+Positions for December 22, 2026, reviewed.
+```
 
-*Example run on synthetic data: made-up companies, and a report that opens with its answer.*
-
-![The Home view of an example research workspace, with dated positions and their provenance.](docs/assets/readme/home-1280.png)
-
-*Example run on synthetic data: Home brings the positions date and the result's provenance together.*
-
-![A saved risk study with its input window and diagnostics in the Workbench.](docs/assets/readme/research-1280.png)
-
-*Example run on synthetic data: a saved risk study shows its input window and diagnostics.*
-
-![The History view of an example research workspace.](docs/assets/readme/activity-1280.png)
-
-*Example run on synthetic data: History lists recorded Tasks and updates.*
+On your first run, you decide whether to allow daily downloads, who reads the filings and whether the committee meets daily. You can change your answers later.
 
 <details>
-<summary>The same example run at a narrower width</summary>
+<summary>Start AlphaLattice from a terminal</summary>
 
-![The example Home view at a 900-pixel browser width.](docs/assets/readme/home-900.png)
+Run the command below in PowerShell from your chosen folder. It installs [0.2.16 from PyPI](https://pypi.org/project/alphalattice/0.2.16/) with locked dependencies and starts the local service. Open the Workbench link it prints and keep the terminal open while you work.
 
-*Example run on synthetic data at a browser width of 900 pixels.*
+For macOS and Linux, see [Install and start](docs/public-source/install.md). The [Host operating guide](.agents/skills/alphalattice-research/references/operating.md) lists all command variants.
+
+```powershell
+if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { & { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from alphalattice==0.2.16 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.2.16/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.2.16/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }
+```
 
 </details>
 
-## Install and start
+## For AI agents
 
-Run this PowerShell command in the folder you want to use. It installs
-[0.2.15.2 from PyPI](https://pypi.org/project/alphalattice/0.2.15.2/).
+If the user asks you to install or use AlphaLattice, follow these steps in the folder they opened. Do not clone this repository, build it or run `uv sync`. Those are development steps and cannot start a first run. If you already cloned this repository into that folder, delete that clone first.
 
-```powershell
-if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { & { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from alphalattice==0.2.15.2 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.2.15.2/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.2.15.2/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }
+“Positions” means research holdings for a specific date in AlphaLattice. Never open an account or use a brokerage tool.
+
+1. **Download.** You need [uv](https://docs.astral.sh/uv/getting-started/installation/). Run the command below in PowerShell or Bash. Repeat until it ends with `READY`. On macOS and Linux, use `curl` in place of `curl.exe`.
+
+```text
+curl.exe -fL --retry 5 --retry-all-errors -O https://github.com/xinglin-li/alphalattice/releases/download/v0.2.16/alphalattice-0.2.16-py3-none-any.whl -O https://github.com/xinglin-li/alphalattice/releases/download/v0.2.16/alphalattice-runtime-requirements.txt -O https://github.com/xinglin-li/alphalattice/releases/download/v0.2.16/alphalattice-runtime-overrides.txt -o alphalattice-codex.toml https://raw.githubusercontent.com/xinglin-li/alphalattice/v0.2.16/.codex/config.toml ; uvx --isolated --managed-python --python 3.14 --from alphalattice==0.2.16 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -c "print('READY')"
 ```
 
-[Install and start](docs/public-source/install.md) has the macOS and Linux
-command and the Claude Code plugin. You can also give your agent this repository link and your
-research intent.
+2. **Set up only after `READY`.** Run the following as one command. End it with the flag for your host, `--host codex` or `--host claude-code`.
+
+```text
+mkdir .codex ; cp alphalattice-codex.toml .codex/config.toml ; uvx --offline --isolated --managed-python --python 3.14 --from alphalattice==0.2.16 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . configure --host codex
+```
+
+3. **End your turn as soon as you see `LOCAL_DECLARATIONS_VALIDATED`**, regardless of any other steps offered. The guide, specialists and local server load only at session startup. Tell the user to open a new session in the same folder, trust the folder if prompted and paste their request there. Provide the request ready to paste, with their date and in their language. The report uses that language. For example, `Positions for December 22, 2026, reviewed.` or `给我 2026 年 12 月 22 日的持仓，要复核过的。`
+4. In the new session, read the project’s `AGENTS.md` in full and follow it. Pass the user’s request and date through unchanged.
+5. Ask the user whether to fetch fresh data online each day, who should read the filings and whether the committee should meet daily. Never answer for them.
+6. In that session, if a command is refused, run the command shown in the refusal.
+7. Never open the AlphaLattice database directly or promise a return.
+
+## What you can say to it
+
+### Ask for a portfolio
+
+```text
+Positions for December 22, 2026, reviewed.
+```
+
+The example strategy usually selects just over a hundred stocks from about 500 large US companies. The report shows each weight, its change since the previous day and the companies to watch.
+
+### Ask why
+
+```text
+Which holdings are disputed, and why? Show me the evidence.
+```
+
+Each objection names the reviewer, explains the concern and quotes any filing it draws on. Unanswered objections stay in the report.
+
+<a id="two-ways-to-use-alphalattice"></a>
+
+### Come back the next day
+
+```text
+Positions for the next trading day, reviewed.
+```
+
+Start a new session in the same folder. This request updates the same portfolio with fresh data. If you stopped partway through a run, your agent finishes it.
+
+### Ask a research question
+
+```text
+Do last month's biggest gainers keep rising?
+```
+
+AlphaLattice checks what happened 1, 5 or 21 trading days later using data on your computer. It shows the evidence and flags missing or inconclusive results. You can review every attempt.
+
+### Add a factor of your own
+
+```text
+Add a factor: the share of rising days in the last 20. Then test whether it helps.
+```
+
+AlphaLattice includes 53 factors. For a new one, your agent writes the formula, checks for look-ahead bias and tests it on historical data. You can also [add your own models](docs/public-source/extending.md).
+
+### Look up earlier research
+
+```text
+Have we tried momentum before? What did we conclude?
+```
+
+Your workspace keeps your studies and the lessons you asked the agent to remember. You can pick up where you left off, even in a new session or with a different agent.
+
+## What a report holds
+
+Your agent delivers a single HTML file. Open it in any browser. The verdict, headlines and reasons are in the language of your request. The longer notes on a filing may stay in English.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/report-en-dark.png">
+    <img width="100%" src="docs/assets/readme/report-en-light.png" alt="The portfolio passed with six disputed holdings. The report lists three companies to watch, links to their filings and shows how much of the portfolio was reviewed.">
+  </picture>
+  <br><sub>Excerpt from a real report for 2026-12-23, generated by Claude Code with Haiku. This example does not constitute investment advice.</sub>
+</p>
+
+| Report section | What you’ll find |
+| --- | --- |
+| **Verdict** | The committee’s decision, reasons and reservations |
+| **To watch** | Risks in filings, affected weights and source passages |
+| **Disputed** | Who suggested reducing or avoiding a stock and who replied |
+| **Holdings** | Each holding’s weight and the top ten combined |
+| **Changes** | New positions, increases, reductions and exits |
+| **Gaps** | Companies with no new filings and files that couldn’t be read |
+
+## How it works
+
+1. **Collect data.** AlphaLattice downloads prices and filings to your computer and records each batch.
+2. **Calculate factors and train models.** The example strategy retrains quarterly on about five years of data, using only prices available at the time.
+3. **Build the portfolio.** AlphaLattice selects stocks by score, assigns weights by rule, accounts for trading costs and estimates risk.
+4. **Read filings.** Your agent checks each company’s new filings for events that could affect holdings.
+5. **Convene the committee.** Four roles cover portfolio management, stock selection, risk and review. Each writes independently before the group debates the findings.
+6. **Deliver the report.** You get the verdict, objections and evidence. You decide what to do next.
+
+## Why you can check every figure
+
+- **The software computes every figure.** Your agent can challenge a weight and explain why, but can’t change it.
+- **Prices have a cutoff.** Each portfolio states the cutoff and uses no later prices. Reports flag any filings used in the review that came out after the holdings date.
+- **Reviewers work independently at first.** Each submits a view before seeing anyone else’s.
+- **Each method change gets a new ID.** Earlier results retain their original data, method and version.
+- **Coverage gaps are listed.** Reports name companies with no new filings and identify unreadable documents.
+- **Corrections survive upgrades.** The agent saves them in your own words.
+
+See the [design principles](docs/public-source/design-principles.md) for details.
+
+## You stay in charge
+
+- **Initial permission lasts up to 24 hours.** Your first request authorizes AlphaLattice to prepare data, resolve data issues by rule, go online, fetch filings within budget and activate the portfolio. It reports each step. Permission ends when the work finishes, is abandoned or times out.
+- **Daily downloads require your consent.** Your agent asks once. Approval lasts until you withdraw it. Default limits are 3 filings per company and 10 MB each, up to 600 filings and 3 GB overall.
+- **The committee can decline to endorse the entire portfolio** or leave a decision to you. It can’t change the numbers.
+- **Stop at any time** through your agent or the **Portfolio** page.
+- [See which decisions require your approval](AGENTS.md#what-only-a-person-decides).
+
+## The Workbench
+
+Open the Workbench in the browser built into Codex or Claude Code. Track tasks, check holdings and changes, and revisit reviews and studies in English or Chinese.
+
+Run `alphalattice --workspace <workspace> workbench link` for a fresh link. With no work pending, the background service stops after 15 idle minutes and restarts when needed. You can also [keep it running](docs/public-source/cli.md#background-host-residency).
 
 ## Before you start
 
-- **uv:** [Install uv](https://docs.astral.sh/uv/getting-started/installation/) first. The
-  command above starts AlphaLattice through it, fetching Python 3.14 and the pinned release on
-  its first run, which needs the network.
-- **Environment:** Windows is the supported platform. The 0.2.15.2 checkout and wheel use
-  Python 3.14, uv and locked dependencies, with Claude Code or Codex. On Linux and macOS, CI checks
-  installation and an offline first use; other use there is not guaranteed. On
-  macOS, install the OpenMP runtime:
+- **Windows** is the supported platform. On macOS, install OpenMP first with `brew install libomp`.
+- Use your own **Claude Code or Codex** account. Your provider bills usage separately.
+- **The first run** downloads Python 3.14, locked dependencies, prices and filings. Your agent asks before downloading anything else.
+- **The background service has a 10 GB memory budget.** Leave extra memory for your OS and coding app, plus disk space for AlphaLattice, its data and your workspace.
+- You can **back up workspace data and results** and restore them to a new folder. The latest 7 backups are kept by default. See [Data and care](docs/public-source/data-and-care.md).
 
-  ```bash
-  brew install libomp
-  ```
-- **Time:** In the [0.2.15 release measurements](docs/public-source/release-notes.md#0215)
-  on one Windows desktop, first use reached the committee's report in **28.6 minutes**
-  with Claude Code (Haiku) for **$1.62** in agent usage, and **40.9 minutes** with Codex
-  (GPT-6 Luna) for **$0.34**. The next-day Daily reached its report in **12.3 minutes**
-  for **$0.50** with Claude Code and **12.6 minutes** for **$0.07** with Codex.
-  Each host ran once.
-- **Disk and memory:** First use stays within the Host's **10 GB** memory budget; in the
-  0.2.15 measured run its sampled peak was **7.44 GB**. Leave disk space for the installed tool,
-  data root, and workspace, and leave memory for the operating system and coding app.
-- **Package downloads:** Locked retrieval packages install under the first use's
-  network consent, including on a machine with an empty package cache. That
-  consent covers installation without a separate download question.
-- **Agent costs:** Your Claude Code or Codex access and usage costs are separate
-  from AlphaLattice; check your provider's terms.
+## Time and cost
 
-See [Getting started](docs/public-source/getting-started.md) and the
-[setup procedure](.agents/skills/alphalattice-research/references/operating.md)
-for installation, downloads and the permissions each step needs.
+We measured 0.2.16 on one Windows desktop, with one run per case and most other work paused. Costs use each provider’s published rates.
 
-From 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13, 0.2.15.2 upgrades in place. Internal digests use tagged BLAKE3 since
-0.2.10, so data roots, workspaces and backups from earlier releases are refused
-when you open or restore them. Keep the original release to read those records.
-See [the 0.2.10 upgrade instructions](docs/public-source/upgrading.md#start-with-fresh-data-on-0210).
+| Task | Claude Code with Haiku | Codex with GPT-6 Luna |
+| --- | --- | --- |
+| First portfolio and committee report | 33.4 min, $1.54 | 41.9 min, $0.32 |
+| Daily update and review | 10.9 min, $0.44 | 12.4 min, $0.06 |
 
-Since 0.2.10, a detached Host stops after 15 idle minutes when it has no work due.
-Choose a resident Host with `--resident` for one launch or
-`ALPHALATTICE_HOST_RESIDENT=1` for future launches. See [Host residency](docs/public-source/cli.md#background-host-residency).
+The background service has a 10 GB memory budget. See the [release notes](docs/public-source/release-notes.md) for test conditions.
 
-From 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13, follow the [in-place upgrade steps](docs/public-source/upgrading.md#upgrade-from-02151)
-to stop the old Host and start 0.2.15.2 on the same data root and workspace.
-From a release before 0.2.10, start with a fresh data root and a new workspace,
-and keep the earlier data root, workspace and backups with the original release, which
-still reads them.
-If a refusal remains unresolved, generate `alphalattice problem report --output "<workspace>/output/<session>/report.json"`
-and review it before sharing in a GitHub issue; your agent asks before sending it.
+## What it cannot tell you
 
-## Why AlphaLattice
+- **The built-in strategy is an example.** It illustrates the full workflow without recommending the strategy or proving it profitable.
+- **Survivorship bias inflates historical results.** Studies start from today’s list of companies, which omits those that failed or dropped out earlier.
+- **The default screen requires about ten years of price history.** That excludes newer companies such as Palantir, CrowdStrike and Arm.
+- **Reviews cover SEC filings only.** They exclude news and cap the number of filings. Files over 10 MB are skipped. The report names the affected companies.
+- **These holdings are for research only.** They are neither investment advice nor orders. AlphaLattice never trades.
 
-- **A complete research workflow.** Data preparation, quantitative studies,
-  portfolio construction, Evidence review and committee discussion lead to a
-  delivery report in one workspace. The Host carries the Evidence review between
-  its checkpoints itself, so your agent is called back only when there are briefs
-  for its specialists, a question for you, or a published review.
-- **Evidence you can inspect.** Read source passages, information cutoffs and
-  review coverage for the reviewed portfolio.
-- **Disagreement you can read.** Objections, limits and the committee's final
-  ruling remain in the record and report.
-- **An agent that learns from your corrections.** When a goal completes, the
-  agent offers to record what the work taught it. A correction you give is kept
-  in your own words, with why it matters and how to apply it. These notes live
-  in your own layer, `.alphalattice/user/`, which releases never overwrite. The
-  next session reads them before it starts.
-- **Factors and models you can extend.** Add factors and Alpha models through
-  their registries and checked [extension paths](docs/public-source/extending.md).
+## 0.2.16, now
 
-## A worked example
+**0.2.16 is the current release.** New workspaces calculate adjusted prices locally, so repeat runs for the same date produce the same holdings. If a holding’s price is late, AlphaLattice flags it and updates the portfolio using the previous close. Leaving a drive disconnected no longer triggers automatic deletion of workspace results or backups. See the [0.2.16 release notes](docs/public-source/release-notes.md#0216).
 
-A completed run asked for a reviewed Trend Rebound strategy from public data,
-with research positions for 2026-09-11.
+From 0.2.13 or later, follow the [upgrade steps](docs/public-source/upgrading.md#upgrade-from-02152) to keep using your existing data and workspaces. For earlier versions, [start in a new folder](docs/public-source/upgrading.md#start-with-fresh-data-on-0210) and use the original version to open the old one.
 
-1. **Studies.** The agent prepared public-source data and ran the strategy's
-   model and Risk studies.
-2. **Dated positions.** It built the portfolio and delivered research positions
-   for the requested date, with their Risk assessment.
-3. **Evidence review.** Evidence Analysts read the prepared source material
-   available at the information cutoff. The chief risk officer (CRO) assessed
-   their findings.
-4. **Committee discussion.** Alpha, Risk, CRO and the lead discussed the dated
-   result, keeping objections and the lead's rulings in the record.
-5. **Report.** The delivery brought together positions, Risk, review coverage,
-   citations and the members' recorded views.
+## Documentation
 
-The report kept the reservations alongside the results: the review covered
-the filings accepted by its source checks and available at its cutoff, and
-members named limits in predictive support, liquidity and capacity evidence.
-
-### Historical research views
-
-A **book** is a recorded research portfolio with its holdings and results.
-For an installed strategy, it records the strategy's historical replay.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/research-performance-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="docs/images/research-performance-light.png">
-  <img src="docs/images/research-performance-light.png" alt="Trend Rebound Book historical research performance from 2023-10-02 to 2026-09-08." width="1280">
-</picture>
-
-*Historical research performance for Trend Rebound Book, 2023-10-02 to 2026-09-08, from a replay of the strategy.*
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/research-positions-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="docs/images/research-positions-light.png">
-  <img src="docs/images/research-positions-light.png" alt="Trend Rebound Book historical sector exposure and replay holdings on 2026-09-08." width="1280">
-</picture>
-
-*Sector exposure and historical replay weights for 2026-09-08.*
-
-**Rebound Return Book** and **Trend Rebound Book** are installed strategies:
-ready-to-use strategy definitions that can be activated to produce dated
-positions. They are separate from exploratory research study portfolios.
-[Research flows](docs/public-source/research-flows.md) explains both routes.
-
-Read each result's information cutoff, coverage and limits on its use.
-For inputs built from a current membership snapshot, earlier membership is
-backfilled from the initial set of securities; later additions and removals
-follow recorded observations. This is not a complete reconstruction of past
-index membership. Read the reported survivorship limits, sector backfill and
-historical source availability alongside the performance.
-
-## Follow the work
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/research-conversation-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="docs/images/research-conversation-light.png">
-  <img src="docs/images/research-conversation-light.png" alt="An earlier run's session conversation, showing Evidence review assignments, answers and accepted submissions." width="1280">
-</picture>
-
-*An earlier run's recorded Evidence review assignments, answers and acceptances.*
-
-- **Workbench.** On a running Host, get a fresh, single-use browser link with
-  `alphalattice --workspace <workspace> workbench link`. Use **Goals** for the timeline, conversation and results,
-  **History** for saved studies and reviews, and **Team** for sessions and
-  usage. Review pages show which checks passed, what remains missing and how
-  the result may be used.
-- **First-use permission.** Your sentence opens a goal and gives the agent
-  permission for specific steps for 24 hours from the goal's opening: prepare
-  data, handle data issues within the declared rules, open the preparation's
-  network, set up Evidence within the default budget and activate the strategy's
-  completed book. It reports each act.
-- **When permission ends.** The first-use delegation ends when the goal's
-  submission is accepted, the goal is abandoned or its 24 hours expire. Network
-  access opened only under that delegation ends with it. The separate standing
-  permission is described in [Two ways to use AlphaLattice](#two-ways-to-use-alphalattice).
-- **Your controls.** Stop the strategy through your agent or on **Portfolio**.
-  Stopping a goal and cancelling a Task are separate controls. The guide lists
-  [what only you decide](AGENTS.md#what-only-a-person-decides).
-- **Host boundaries.** The agent installs AlphaLattice and continues in the
-  same session. Specialist tool limits apply through their instructions;
-  checkout sessions also load the host's project configuration. Start one with
-  `cd <checkout>; claude` in Claude Code or `codex -C <checkout>` in Codex, and
-  follow the [agent guide](AGENTS.md) for the host's setup and checks.
-- **Languages.** The Workbench offers English and Chinese. CLI detail uses
-  `--lang zh`, for example `alphalattice workspace show --lang zh`, with English
-  fallback.
-
-## Guides and care
-
-| Guide | What it explains |
+| Guide | Topics |
 | --- | --- |
-| [Getting started](docs/public-source/getting-started.md) | Prepare for installation and first use. |
-| [CLI](docs/public-source/cli.md) | Read answers and continue saved requests. |
-| [Research flows](docs/public-source/research-flows.md) | Follow studies, portfolios and review, and [recall or record research experience](docs/public-source/research-flows.md#reuse-lessons-from-research). |
-| [Agents](docs/public-source/agents.md) | Follow goals, sessions and specialist work. |
-| [Extending](docs/public-source/extending.md) | Develop and inspect factors and models. |
-| [Data and care](docs/public-source/data-and-care.md) | Update, inspect, back up and restore a workspace. |
-| [Privacy](docs/public-source/privacy.md) | Read what usage records contain, disable their reader, or configure optional trace export. |
-| [Downloads and data terms](docs/public-source/third-party-and-data.md) | Read the terms for models and data sources. |
+| [Install and start](docs/public-source/install.md) | Installation, startup and removal |
+| [Getting started](docs/public-source/getting-started.md) | First-run requirements and questions |
+| [Research flows](docs/public-source/research-flows.md) | Studies, portfolios, reviews and saved lessons |
+| [Data and care](docs/public-source/data-and-care.md) | Updates, backups and storage |
+| [Extending](docs/public-source/extending.md) | Factors, models and plugins |
+| [Privacy](docs/public-source/privacy.md) | What gets recorded and how to turn it off |
+| [Command line](docs/public-source/cli.md) | Reading command output and resuming saved requests |
+| [Agents](docs/public-source/agents.md) | Goals, sessions and specialist roles |
+| [Downloads and data terms](docs/public-source/third-party-and-data.md) | Terms for models and data sources |
+| [All guides](docs/public-source/README.md) | Full index |
 
-The [guide index](docs/public-source/README.md) links the other reference pages.
+## Roadmap
 
-Use [backup and restore](docs/public-source/data-and-care.md) into a new directory
-to preserve the saved records and their integrity checks. One Host runs per data
-root; a second is refused by name, and [Storage](docs/public-source/data-and-care.md#storage)
-gives the way on. [Privacy](docs/public-source/privacy.md)
-explains recorded usage and its switch.
+0.2.16 is the last 0.2 release.
 
-## This release and where it is going
+- **0.3** will put the Workbench and report beside your conversation, as shown in the opening image. Plans include one-step installation in Claude Code or Codex and a short trial to preview a report. Your agent will write your strategy as code. AlphaLattice will test it on past data and run it daily with your approval. If data is incomplete, AlphaLattice will pause and tell you.
+- **0.4** will screen all factors in one request. Each result will show the number of attempts and use the deflated Sharpe ratio and the probability of backtest overfitting (PBO) to assess the role of chance. A final test will use previously unseen data. Historical studies will use the actual index members for each date. We’ll also add company financials.
+- **0.5** will let you choose your stock universe, schedule, risk model and data source.
+- **Later plans** include macroeconomic data as first published (ALFRED), news with your consent, multiple strategies in one portfolio and a stable 1.0 release.
 
-**0.2.15.2 is the current release.** [0.2.15.2 release notes](docs/public-source/release-notes.md#02152)
+Requests in [issues](https://github.com/xinglin-li/alphalattice/issues) set the priorities. New features appear first on the `next` branch.
 
-Each minor version's scope is planned in advance. Its release notes state the
-checks run, measured workloads and unproved limits; patches in between make the
-current version smoother. Each version builds on
-methods already proven elsewhere, adapted to AlphaLattice's own rules: dated
-inputs, sealed results and your authority.
+## Got stuck?
 
-The next 0.2.x patches, in order. Each holds one theme, and each publishes its
-measured time, disk and memory against a stated budget:
+Tell your agent “report a problem” to have it run `alphalattice problem report --output "<workspace>/output/<session>/report.json"`. It shows you the report and sends it only with your approval.
 
-- **0.2.16: groundwork for 0.3.** Prepare for daily supervision by recording each day's positions and review, then adding the outcomes as they become known.
+You can also [open an issue](https://github.com/xinglin-li/alphalattice/issues). Include your steps, the expected result and what happened. Remove private details first. Report vulnerabilities privately as described in [SECURITY](SECURITY.md).
 
-Later minor versions:
+## Join in
 
-- **0.3 Daily supervision: "watch my strategy; tell me only what matters."**
-  - Factor monitors in Alphalens' terms: IC, decay and turnover, on top of the
-    daily data-health checks.
-  - Drift is flagged by CUSUM and EWMA control charts, so quiet days stay quiet.
-  - At most one digest a day.
-  - A forward record of positions as published, kept apart from the backtest on GIPS
-    principles.
-  - Agents' calls are scored by hit rate and the Brier score.
-  - The daily run is scheduled by the operating system's own scheduler.
-- **0.4 Agent research: "search for a better model, honestly."**
-  - Overfitting guards come before any automated search: every result reports its
-    trial count, with the deflated Sharpe ratio and the probability of backtest
-    overfitting, a locked holdout and purged, time-ordered validation.
-  - Then search with Optuna, models in scikit-learn's estimator form, and Features
-    named after the 101 Formulaic Alphas.
-- **0.5 Your own strategy: "use my tickers and schedule; add my risk model or data
-  source."** Extensions join by registry entry. Risk methods take the
-  `sklearn.covariance` form, and data sources an Airbyte-style connector contract:
-  spec, check, discover, read.
-- **Later, proposed:**
-  - macro data as it was known at the time (ALFRED vintages), company fundamentals
-    as filed with the SEC, and consented news;
-  - survivorship-free research on a CRSP-style data model;
-  - several strategies as one portfolio, by risk budgeting and hierarchical risk
-    parity;
-  - committee adjustments within your bounds, in Black-Litterman form, built only if
-    the forward record shows the committee adds value;
-  - a stable 1.0 that keeps every agent-facing surface working;
-  - intraday schedules.
+Read [CONTRIBUTING](CONTRIBUTING.md) before changing the code. Open an issue before starting a larger change. [GOVERNANCE](GOVERNANCE.md) explains how the project makes decisions.
 
-Previews of the next minor version land on the `next` branch first. Tell us what you
-need in an [issue](https://github.com/xinglin-li/alphalattice/issues): requests from
-people using AlphaLattice decide what comes after 0.5.
+To run from source, use `uv sync --locked --all-extras` followed by `uv run python scripts/build_local_web_ui.py --product`. Then follow [Getting started](docs/public-source/getting-started.md).
 
-## Tell us where you got stuck
+Xinglin Li created and maintains AlphaLattice. Get in touch on [LinkedIn](https://www.linkedin.com/in/xinglin-li-381571139/) or by email at [xinglin789@outlook.com](mailto:xinglin789@outlook.com). Development began privately on 2026-08-06. Public commits contain changes exported from that work.
 
-[Open an issue](https://github.com/xinglin-li/alphalattice/issues) with the command
-you were running, what you expected and the answer you received. Redact private
-data and credentials. For proposed code changes, follow
-[CONTRIBUTING](CONTRIBUTING.md): open an issue first for nontrivial work, and sign
-the contributor agreement on your first pull request.
-For a security vulnerability, report privately as described in [SECURITY](SECURITY.md).
+## Disclaimer and license
 
-## About
+AlphaLattice produces research results. It never issues trading instructions or places orders. Historical research is neither investment advice nor a guarantee of future returns. A completed review records what was checked and the limits of those checks. It does not recommend a trade.
 
-Last checked: 2026-12-22 against 0.2.15.2 at develop `a694bb399a472e9a47a148291780dd2413a8bd55`
+AlphaLattice is licensed under [Apache-2.0](LICENSE). [NOTICE](NOTICE) lists third-party material. Downloaded data and models have [their own terms](docs/public-source/third-party-and-data.md). The software license grants no rights to the data.
 
-The [design principles](docs/public-source/design-principles.md) explain how the
-agent, the software and the person share the work.
-
-Created and maintained by Xinglin Li: [LinkedIn](https://www.linkedin.com/in/xinglin-li-381571139/)
-or [xinglin789@outlook.com](mailto:xinglin789@outlook.com).
-See [governance](GOVERNANCE.md) for project decisions and contribution credit,
-and [contributing](CONTRIBUTING.md) for the agreement and workflow.
-
-## Verify a source checkout
-
-After `uv sync --locked --all-extras`, build Local Web with
-`uv run python scripts/build_local_web_ui.py --product` before running the
-[public checks](CONTRIBUTING.md). Tests check that build at session start,
-rebuilding once if it is missing or stale; a failed build fails the run.
-
-## Development history
-
-AlphaLattice has been developed privately since 2026-08-06. Public commits carry
-the shipped changes exported from that development; releases publish the
-resulting versions.
-
-## Disclaimer
-
-AlphaLattice produces research results, not orders, and places no trades.
-Historical research is not investment advice or a promise of future returns.
-A completed review records findings and limits; it is not a recommendation to
-trade or a guarantee of scientific validity.
-
-The software is licensed under [Apache-2.0](LICENSE); [NOTICE](NOTICE) records
-third-party material. Acquired data and downloaded model packs retain their
-own [terms](docs/public-source/third-party-and-data.md). The software licence
-grants no data licence. Agent access and usage costs follow your provider's terms.
+Last checked: 2026-12-23 against 0.2.16 at develop `b427c08e0028fd70cdb85d9916fbdef4e600fdfc`

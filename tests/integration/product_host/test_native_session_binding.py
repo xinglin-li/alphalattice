@@ -20,7 +20,7 @@ from alphalattice.capabilities.domain_contracts.project_layout import command_pr
 from alphalattice.control.product_host.composition.local_web_session import LocalPortfolioWebSession
 from alphalattice.interface.local_application import cli
 from alphalattice.interface.local_application.cli_contract import client_refusal
-from alphalattice.interface.local_application.client import LocalResearchClient
+from alphalattice.interface.local_application.client import LocalResearchClient, lead_readings
 from alphalattice.interface.local_application.native_bridge import (
     BINDING_NAME,
     NativeBridgeError,
@@ -423,10 +423,10 @@ def test_a_project_binding_a_sandbox_denies_is_kept_in_the_workspace_and_said(
     _session(monkeypatch, "codex", "sandboxed")
     _usage_files(tmp_path, monkeypatch, "sandboxed")
     _usage_observation(live, "codex", "sandboxed")
-    reading = LocalResearchClient(live.workspace).publish_native_event(
-        root, {"source": "native_usage_read"}
-    )
-    assert reading["status"] == "DELIVERED"
+    monkeypatch.chdir(live.workspace.parent)  # the workspace named relatively, as the guide does
+    named_here = Path(live.workspace.name)
+    (reading,) = lead_readings(Path.cwd(), dict(os.environ), workspace=named_here)
+    assert reading["status"] == "DELIVERED", reading
     assert (
         cli.main(["--workspace", str(live.workspace), "session", "unbind"], serve=lambda _: 99) == 0
     )

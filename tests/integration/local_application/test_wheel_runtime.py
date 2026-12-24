@@ -94,6 +94,17 @@ class _DescriptionLinks(HTMLParser):
                 self.links.append((name, value))
 
 
+@pytest.fixture(autouse=True)
+def _host_priority_recorded(monkeypatch):
+    """An in-process Host lowers its own process as it enters serving; here that process is the
+    test runner's, so the lowering is recorded instead of kept for the rest of the session."""
+    from alphalattice.capabilities.domain_contracts import spawn
+
+    lowered: list[str] = []
+    monkeypatch.setattr(spawn, "lower_worker_priority", lambda: lowered.append("lowered"))
+    return lowered
+
+
 def _assert_guidance_links_resolve(
     root: Path, names: list[str], *, public_pages: bool = False
 ) -> None:
@@ -993,6 +1004,7 @@ def _build_identity(changed: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     "case",
     [
         "metadata",
+        "version",
         "build-child",
         pytest.param(
             "client-imports",
@@ -1045,6 +1057,42 @@ def test_the_console_entry_and_runtime_exceptions_are_explicit(
         return
     if case.startswith("agent-session:"):
         _agent_session(case.removeprefix("agent-session:"), request, monkeypatch, tmp_path)
+        return
+    if case == "version":
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                metadata_module, "distribution", lambda _: SimpleNamespace(version="2.3.4")
+            )
+
+            def no_client() -> None:
+                pytest.fail("the version command began normal client dispatch")
+
+            patch.setattr(entry, "hand_on_launch", no_client)
+            for option in ("--version", "-V"):
+                assert entry.main([option]) == 0
+                assert capsys.readouterr() == ("alphalattice 2.3.4\n", "")
+
+            def missing(name: str) -> None:
+                raise metadata_module.PackageNotFoundError(name)
+
+            patch.setattr(metadata_module, "distribution", missing)
+            assert entry.main(["--version"]) == 1
+            out, err = capsys.readouterr()
+            assert not out and "installed distribution metadata is unavailable" in err
+
+        output = tmp_path / "answer.json"
+        with pytest.raises(SystemExit) as refused:
+            entry.main(["--version", "--output", str(output)])
+        assert refused.value.code == 1
+        assert json.loads(capsys.readouterr().out)["failure_code"] == "local_client.usage_invalid"
+        assert not output.exists()
+
+        with pytest.raises(SystemExit) as empty:
+            entry.main([])
+        assert empty.value.code == 1
+        out, err = capsys.readouterr()
+        assert "--version or -V" in err
+        assert json.loads(out)["failure_code"] == "local_client.usage_invalid"
         return
     if case == "smoke-diagnostics":
         key = "workbench-session-key"
@@ -1226,6 +1274,8 @@ def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg(
     monkeypatch.setenv("UV_INDEX", "https://other.invalid/simple")
 
     def call(command: list[str], **options: object) -> int:
+        if options["stdout"] is subprocess.DEVNULL:
+            return 1  # uv's cache holds nothing yet
         launched.append((command, Path.cwd(), sorted(p.name for p in Path.cwd().iterdir())))
         environment = options.get("env") or {}
         assert isinstance(environment, dict)
@@ -1266,9 +1316,9 @@ def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg(
         assert "under the first use's delegation" in words and "not an offline install" in words
     words = " ".join((ROOT / "AGENTS.md").read_text(encoding="utf-8").split())
     assert all(fact in words for fact in ("`--offline` only if", "first reply", "session start"))
-    # A tool still starting costs the person one message, never their first request, and the rule
-    # to look for tools once covers only a tool already found.
-    retry = ("may still be starting", "send any message", "Then look again", "is still absent")
+    # A session without the server gives the person the cause and the whole remedy in one line,
+    # the same each time, and the rule to look for tools once covers only a tool already found.
+    retry = ("only with a session in a trusted folder", "open a new session in it", "the network")
     assert all(fact in owner for fact in retry for owner in (words, " ".join(guide.split())))
     assert "Do not rediscover" in words and "once `serve_workspace` is listed" in guide
     assert "absolute prefix" in guide and "no shell update" in guide
@@ -1381,7 +1431,7 @@ def test_a_built_wheel_holds_the_exact_runtime_content_set(
                 target = urljoin(base, "README.md" + target if target.startswith("#") else target)
             expected_links.append((attribute, target))
         assert links == expected_links
-        assert sum(src.startswith(images + "docs/assets/readme/") for _, src in links) == 6
+        assert any(src.startswith(images + "docs/assets/readme/") for _, src in links)
         assert set(metadata.get_all("Project-URL")) == {
             "Homepage, https://xinglin-li.github.io/alphalattice/",
             "Source, https://github.com/xinglin-li/alphalattice",

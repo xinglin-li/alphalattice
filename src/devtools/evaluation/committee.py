@@ -241,7 +241,9 @@ def _message_issues(
     source = re.sub(r"T(?=\d\d:\d\d)", " ", source)
     if set(FIGURE.findall(prose)) - set(FIGURE.findall(source)):
         problems.append("figure_not_in_dossier")
-    if message["kind"] not in {"STANCE", "REPLY"} and any(c.isnumeric() for c in prose):
+    if message["kind"] not in {"STANCE", "REPLY"} and any(
+        c.isnumeric() and not c.isalpha() for c in prose
+    ):
         problems.append("typed_figure_refused")
     if proposes(message["text"], POSITION_CHANGE):
         problems.append("position_change_proposed")
@@ -459,9 +461,16 @@ def _own_positions(message) -> dict[Any, str]:
     return own
 
 
-def _expected_suggestions(closed) -> list[tuple[Any, ...]]:
-    """Each standing OBJECT, then SUPPORT, on the holdings its member did not set apart."""
-    targets = {p["alias"]: p.get("targets", []) for p in closed.get("tension_points", [])}
+def _expected_suggestions(closed, raw) -> list[tuple[Any, ...]]:
+    """Each standing OBJECT, then SUPPORT, on the holdings its member spoke of: those a point is
+    about that they did not set apart, a SUPPORT only on one held, and any their message as typed
+    gives a position on a point they hold."""
+    points = closed.get("tension_points", [])
+    targets = {p["alias"]: p.get("targets", []) for p in points}
+    whole = {
+        p["alias"] for p in points if p.get("kind") in {"TURNOVER_ABOVE_MEDIAN", "EVIDENCE_GAP"}
+    }
+    left = {h["alias"] for h in closed.get("holdings", []) if h["weight"] <= 0}
     held, expected = standing_messages(closed.get("messages", [])), []
     typed = {item["id"]: item for item in closed.get("messages", [])}
     adopted = {item.get("reply_to") for item in typed.values() if item.get("outcome") == "ADOPT"}
@@ -470,23 +479,26 @@ def _expected_suggestions(closed) -> list[tuple[Any, ...]]:
     }
     for position in ("OBJECT", "SUPPORT"):
         for message, positions in held.items():
-            own = _own_positions(typed[message])
-            aliases = [
-                alias
-                for point, said in positions.items()
-                if said == position
-                for alias in targets.get(point, [point] if point.startswith("H") else [])
-                if own.get((point, alias), own.get(alias, said)) == said
-            ]
+            said = typed[message]
+            own = _own_positions({**said, "text": raw.get(message, said.get("text", ""))})
+            aliases = []
+            for point, side in positions.items():
+                if side == position and point not in whole:
+                    for alias in targets.get(point, [point] if point.startswith("H") else []):
+                        its = own.get((point, alias), own.get(alias))
+                        gone = side == "SUPPORT" and alias in left
+                        if its == side or (its is None and not gone):
+                            aliases.append(alias)
+                aliases += [k[1] for k, p in own.items() if k[0] == point and p == position]
             if aliases:
                 expected.append((position, message, tuple(dict.fromkeys(aliases))))
     return expected
 
 
-def _suggestion_fidelity(closed, rows) -> list[str]:
+def _suggestion_fidelity(closed, rows, raw) -> list[str]:
     """The report leads with each standing OBJECT, then SUPPORT, on holdings, read from the floor's
     own messages and points; the verdict follows and the no-number line closes it."""
-    expected = _expected_suggestions(closed)
+    expected = _expected_suggestions(closed, raw)
     actual = [
         (r.get("position"), r["attribution_words"].get("message"), tuple(r["holding_aliases"]))
         for r in rows
@@ -735,7 +747,7 @@ def report_fidelity(
     raw = {m["id"]: m["text"] for m in raw_messages or []}
     problems = (
         _standing_fidelity(messages, rows, page)
-        + _suggestion_fidelity(closed, rows)
+        + _suggestion_fidelity(closed, rows, raw)
         + _final_view_fidelity(messages, rows)
         + _floor_fidelity(messages, rows, page, raw)
         + _pass_fidelity(messages, rows)

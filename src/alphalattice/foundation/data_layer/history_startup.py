@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
 import alphalattice.foundation.data_layer.return_series as return_series
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.foundation.data_layer import experiences
 from alphalattice.foundation.data_layer.history_alpha_arrays import (
     _import_alpha_parts,
 )
@@ -28,6 +30,7 @@ from alphalattice.foundation.data_layer.history_runtime import (
     EVIDENCE_TYPE,
     FACTS,
     STEPS,
+    _held_log,
     _import_kept_files,
     _lifecycle,
     _lock,
@@ -42,7 +45,9 @@ from alphalattice.foundation.data_layer.history_runtime import (
 )
 from alphalattice.foundation.data_layer.panel_storage import verify_legacy_input_file
 from alphalattice.foundation.data_layer.reading import (
+    CONDITION_METRIC_VERSION,
     CONDITION_METRICS,
+    CONDITION_RETURN_WORDS,
     CONDITION_TYPE,
     CatalogReader,
     LogReader,
@@ -66,6 +71,8 @@ def open_history(
     can_export: Callable[[bool], bool] | None = None,
     carried_checks: Mapping[str, CarriedCheck] | None = None,
     duckdb_threads: int | None = None,
+    defer_review_recovery: bool = False,
+    provider_series: Callable[[], bool] | None = None,
 ) -> None:
     """Open this Host's history: the held log, its reading views and its workspace's row.
 
@@ -74,10 +81,13 @@ def open_history(
     The first Host sets the shared catalog's pool width for its lifetime. Opening an open history
     again records the workspace only. The results a copy carries are admitted once their owners'
     `carried_checks` prove them; a refusal releases this opening. `can_export(loopback)` says
-    whether telemetry may be sent now, to a loopback receiver or to any other.
+    whether telemetry may be sent now, to a loopback receiver or to any other. `provider_series()`
+    says whether this workspace's features read the provider's own adjusted closes.
     """
     with _lifecycle:
         log = held(root)
+        if not defer_review_recovery:
+            recover_open_reviews()
         if "reading" not in _open:
             where = data_root() if root is None else root
             catalog_reader = None
@@ -141,8 +151,13 @@ def open_history(
                 close_history()
             raise
         with _lock:
-            bound = _open.get("workspace")  # an open Host's, kept if this opening is refused
-            _open.update(workspace=workspace, hosts=_open.get("hosts", 0) + 1)
+            # an open Host's, kept if this opening is refused
+            bound = {name: _open.get(name) for name in ("workspace", "provider_series")}
+            _open.update(
+                workspace=workspace,
+                provider_series=provider_series,
+                hosts=_open.get("hosts", 0) + 1,
+            )
         try:
             import alphalattice.foundation.data_layer.arrays as arrays  # lazy: array storage
 
@@ -163,6 +178,13 @@ def open_history(
             define("artifact_type", return_series.TYPE, _RETURN_SERIES_TEXT, kept)
             for metric, (metric_spec, words) in CONDITION_METRICS.items():
                 define("metric", metric, words, metric_spec)
+                define(
+                    "metric",
+                    metric,
+                    words + CONDITION_RETURN_WORDS,
+                    metric_spec,
+                    version=CONDITION_METRIC_VERSION,
+                )
             condition = {"storage": "none", "table": None, "keep": "forever"}
             condition["measures"] = sorted(CONDITION_METRICS)
             define("artifact_type", CONDITION_TYPE, _CONDITION_TEXT, condition)
@@ -196,11 +218,30 @@ def open_history(
         raise
 
 
-def _release_failed_opening(workspace: str, bound: str | None, error: BaseException) -> None:
+def recover_open_reviews() -> None:
+    """Publish pending first versions once as the open log becomes available for ordinary reads."""
+    with _held_log() as opened:
+        if opened is None or "experience_recovery_failed" in _open:
+            return
+        log, _, root = opened
+        failed = False
+        try:
+            if experiences.render_pending(log, root / "blobs", refresh=False):
+                log.flush()
+        except Exception:
+            failed = True
+            logging.getLogger(__name__).exception(
+                "The open history could not recover saved reviews"
+            )
+        with _lock:
+            _open["experience_recovery_failed"] = failed
+
+
+def _release_failed_opening(workspace: str, bound: Mapping[str, Any], error: BaseException) -> None:
     with _lifecycle:
         with _lock:
             if _open.get("hosts", 0) > 1 and _open.get("workspace") == workspace:
-                _open["workspace"] = bound
+                _open.update(bound)
         try:
             release_history()  # this opening's reference alone
         except BaseException as cleanup:

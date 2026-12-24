@@ -65,11 +65,44 @@ from alphalattice.kernel.execution import interruptible
 from alphalattice.kernel.resources import TaskResource, register_task_resource, task_resource_owner
 
 if TYPE_CHECKING:
+    import numpy as np
     import pyarrow as pa
 
 
 class MarketProjection(dict[str, "pa.Table"]):
     """A selection's Arrow bodies, held by its reader and indexed weakly by the instance."""
+
+    def __init__(self, bodies: Mapping[str, pa.Table]) -> None:
+        super().__init__(bodies)
+        self._runs: dict[str, tuple[pa.ChunkedArray, np.ndarray]] = {}
+
+    def of_listings(self, body: str, listings: Iterable[str]) -> pa.Table:
+        """The rows of `body` of these listings, as slices of it: its rows are in listing order,
+        so each listing's stand together, and where each run of them ends is found once."""
+        import numpy as np  # lazy: loads with the first projection read by listing
+        import pyarrow as pa  # lazy: the optional data extra, as DuckDB's Arrow output
+        import pyarrow.compute as pc  # lazy: the data extra is optional
+
+        table = self[body]
+        if (held := self._runs.get(body)) is None:
+            chunks = pc.run_end_encode(table.column("listing_id")).chunks  # a run ends at a chunk's
+            before = np.cumsum([0, *map(len, chunks)])
+            ends = [
+                run.run_ends.to_numpy() + first for run, first in zip(chunks, before, strict=False)
+            ]
+            runs = pa.chunked_array([run.values for run in chunks], pa.string())
+            held = self._runs[body] = runs, np.concatenate([before[:1], *ends])
+        runs, bounds = held
+        wanted = pc.is_in(runs, value_set=pa.array(listings, pa.string())).to_numpy()
+        return pa.concat_tables(
+            [
+                table.slice(0, 0),
+                *(
+                    table.slice(first, end - first)
+                    for first, end in zip(bounds[:-1][wanted], bounds[1:][wanted], strict=True)
+                ),
+            ]
+        )
 
 
 WORKSPACE_MARKET_DATA_DATABASE_FILENAME = "market-data.duckdb"
@@ -274,7 +307,9 @@ class WorkspaceConnection:
         "_ddl",
         "_guarded",
         "_instance",
+        "_names_its_own",
         "_on_use",
+        "_own_answers",
         "_owner",
         "_path",
         "_pinned",
@@ -283,6 +318,7 @@ class WorkspaceConnection:
         "_since",
         "_task_relations",
         "_task_resource",
+        "_temporary",
         "_top",
         "_transacted",
         "_transaction_binds",
@@ -323,6 +359,15 @@ class WorkspaceConnection:
         self._task_relations: storage.TaskRelations | None = None
         self._task_resource: TaskResource | None = None
         self._ddl = False  # a schema change since this handle's last revision mark
+        # The temporary tables this handle made since its last transaction statement or change of
+        # the file's schema: a DROP of one leaves that schema as it is (`_only_temporary`).
+        self._temporary: set[str] = set()
+        # This handle made a temporary object or registered a relation, which only it sees: a
+        # name alone may mean that one, so what a name means here is asked of this handle.
+        self._names_its_own = False
+        # What it answered of them, by question and the file's schema revision, until one is
+        # made, dropped or ended.
+        self._own_answers: dict[tuple[object, int], Any] = {}
         # A guarded snapshot's: the file's schema revision when it began; None while each statement
         # sees the file's latest catalog (`table_columns`).
         self._view: int | None = None
@@ -411,6 +456,7 @@ class WorkspaceConnection:
         """Bind a relation family on the first statement that uses its unqualified name stem.
         A bind that attaches a store must also be tried before a transaction. A temporary
         relation that can be created inside the transaction is bound only when used."""
+        self._own_answers.clear()
         if binds:
             self._on_use.update((name, (bind, before_transaction)) for name, bind in binds.items())
         else:
@@ -418,7 +464,8 @@ class WorkspaceConnection:
             self._transaction_binds.clear()
 
     def _finish_binds(self) -> None:
-        # A rollback can discard a relation bound after BEGIN.
+        # A rollback can discard a relation bound after BEGIN, and a temporary object made there.
+        self._own_answers.clear()
         self._on_use.update(self._transaction_binds)
         self._transaction_binds.clear()
 
@@ -539,13 +586,13 @@ class WorkspaceConnection:
 
     def _refuse_unguardable(
         self, query: object
-    ) -> tuple[set[duckdb.StatementType], duckdb.Statement | None]:
+    ) -> tuple[set[duckdb.StatementType], duckdb.Statement | None, set[str] | None]:
         """Refuse, by the engine's classification, what its read-only transaction cannot stop.
 
         The exposed methods accept SQL text (one or several statements) or a
         statement object the engine extracted earlier; both are classified
         here before anything reaches the transaction. A single text statement carries
-        its parsed form into execution.
+        its parsed form into execution. The last answer is `_only_temporary`'s.
         """
 
         if isinstance(query, str):
@@ -553,7 +600,7 @@ class WorkspaceConnection:
         elif isinstance(query, duckdb.Statement):
             statements = [query]
         else:
-            return set(), None
+            return set(), None, None
         for statement in statements:
             if not self._guarded and statement.type == duckdb.StatementType.LOAD:
                 raise RuntimeError(
@@ -566,7 +613,38 @@ class WorkspaceConnection:
                     f"workspace_database.read_only_handle_refuses_statement:{statement.type.name}"
                 )
         single = statements[0] if isinstance(query, str) and len(statements) == 1 else None
-        return {statement.type for statement in statements}, single
+        kinds = {statement.type for statement in statements}
+        return kinds, single, self._only_temporary(statements, kinds)
+
+    def _only_temporary(
+        self, statements: list[duckdb.Statement], kinds: set[duckdb.StatementType]
+    ) -> set[str] | None:
+        """This handle's temporary tables once a call has run, when its schema statements each make
+        a temporary table or view, or drop such a table of this handle: none reaches the file's
+        own schema. None for any other call, for a form `_TEMPORARY_OBJECT` does not read, and
+        for one sent with a transaction statement."""
+        if not kinds & _SCHEMA_STATEMENTS:
+            return None
+        self._own_answers.clear()
+        if any("temp" in statement.query.lower() for statement in statements):
+            self._names_its_own = True  # before any form is read, so none is missed
+        if duckdb.StatementType.TRANSACTION in kinds:
+            return None
+        made = set(self._temporary)
+        for statement in statements:
+            if statement.type not in _SCHEMA_STATEMENTS:
+                continue
+            found = _TEMPORARY_OBJECT.fullmatch(statement.query)
+            if found is None:
+                return None
+            name = found["name"].strip('"').lower()
+            if found["table"]:
+                made.add(name)
+            elif found["dropped"]:
+                if name not in made:
+                    return None
+                made.remove(name)
+        return made
 
     def _began(self, began: bool) -> None:
         """A guarded snapshot began on this handle, reading the file's catalog now, or ended."""
@@ -591,15 +669,21 @@ class WorkspaceConnection:
         self._transacted = held
         return held
 
-    def _mark(self, kinds: set[duckdb.StatementType]) -> None:
+    def _mark(self, kinds: set[duckdb.StatementType], *, temporary: bool = False) -> None:
         """After a statement ran: a schema change moves the file's schema revision at once, and
-        again when its transaction ends, so a schema read between the two is not kept."""
+        again when its transaction ends, so a schema read between the two is not kept. One of
+        `temporary` objects alone leaves the file's schema as it is."""
+        ends = duckdb.StatementType.TRANSACTION in kinds
+        if temporary:
+            return
         if kinds & _SCHEMA_STATEMENTS:
-            self._ddl = self._transacted or duckdb.StatementType.TRANSACTION in kinds
+            self._ddl = self._transacted or ends
             _changed(self._path)
-        elif self._ddl and duckdb.StatementType.TRANSACTION in kinds:
+        elif self._ddl and ends:
             self._ddl = False
             _changed(self._path)
+        if ends or kinds & _SCHEMA_STATEMENTS:
+            self._temporary = set()  # a rollback or a rename may have ended one
 
     @contextmanager
     def snapshot(self, *, bind_relations: bool = True) -> Iterator[WorkspaceConnection]:
@@ -653,8 +737,10 @@ class WorkspaceConnection:
             with interruptible(self._raw.interrupt):
                 self._raw.complete()
         kinds: set[duckdb.StatementType] = set()
+        temporary: set[str] | None = None
         if name in _SQL_DOORS:
-            kinds, parsed = self._refuse_unguardable(args[0] if args else kwargs.get("query"))
+            query = args[0] if args else kwargs.get("query")
+            kinds, parsed, temporary = self._refuse_unguardable(query)
             if parsed is not None:
                 if args:
                     args = (parsed, *args[1:])
@@ -662,6 +748,9 @@ class WorkspaceConnection:
                     kwargs = {**kwargs, "query": parsed}
         elif name in {"begin", "commit", "rollback"}:
             kinds = {duckdb.StatementType.TRANSACTION}
+        elif name in {"register", "unregister"}:
+            self._names_its_own = True
+            self._own_answers.clear()
         if self._guarded:
             refused = _REFUSED_METHODS.get(name)
             if refused is not None:
@@ -688,10 +777,12 @@ class WorkspaceConnection:
             raise
         finally:
             if not self._guarded:
-                self._mark(kinds)
+                self._mark(kinds, temporary=temporary is not None)
                 if duckdb.StatementType.TRANSACTION in kinds:
                     self._began_writing(kinds)
                     self._finish_binds()
+        if temporary is not None:
+            self._temporary = temporary
         if isinstance(result, duckdb.DuckDBPyRelation):
             return GuardedRelation(self, result)
         return self if result is self._raw else result
@@ -1044,6 +1135,14 @@ _SCHEMA_STATEMENTS = frozenset(
     {duckdb.StatementType.CREATE, duckdb.StatementType.ALTER, duckdb.StatementType.DROP}
 )
 """The statements that change a table's schema, which move the file's schema revision."""
+_TEMPORARY_OBJECT: Final = re.compile(
+    r"""\s*(?:(?P<table>CREATE\s+(?:OR\s+REPLACE\s+)?TEMP(?:ORARY)?\s+TABLE\s)
+    |CREATE\s+(?:OR\s+REPLACE\s+)?TEMP(?:ORARY)?\s+VIEW\s|(?P<dropped>DROP\s+TABLE\s))
+    \s*(?:IF\s+(?:NOT\s+)?EXISTS\s+)?(?P<name>"[^".]+"|\w+)
+    \s*(?:;?\s*|(?(dropped)(?!)|(?:\(|AS\s).*))""",
+    re.IGNORECASE | re.DOTALL | re.VERBOSE,
+)
+"""A statement naming one temporary table or view, or one table to drop, by its bare name."""
 
 
 class GuardedRelation:
@@ -1948,17 +2047,22 @@ def _workspace_catalog_read[T](
     connection: duckdb.DuckDBPyConnection,
     key: str | tuple[str, str],
     read: Callable[[], T],
+    *,
+    by_name: bool = False,
 ) -> T:
-    """Share reads of the latest committed workspace catalog at its schema revision."""
+    """Share reads of the latest committed workspace catalog at its schema revision. `by_name`: the
+    read names a relation without its database, so a connection's own temporary one may answer:
+    a connection that made any reads for itself alone, once while they stand."""
     if not isinstance(connection, WorkspaceConnection):
         return read()
     with _STATE:
         revision = _REVISIONS.get(connection._path, 0)
     # A writer's open transaction reads its own catalog once a schema statement ran on the file
     # after it began (its own uncommitted change among them); until then it is the latest one.
-    private = (
+    unsettled = (
         connection.in_transaction() and connection._since != revision
     ) or connection._view not in (None, revision)
+    private = unsettled or (by_name and connection._names_its_own)
     catalog_input = (
         connection._path,
         key,
@@ -1972,18 +2076,28 @@ def _workspace_catalog_read[T](
             # The census uses the catalog identity, including the private writer or pinned view.
             return read()
 
-    if private:
+    if unsettled:
         return measured()
+    if private:
+        kept = connection._own_answers
+        if (key, revision) not in kept:
+            kept[key, revision] = measured()
+        return cast("T", kept[key, revision])
     return storage.schema(str(catalog_input[0]), key, revision, measured)
 
 
 def catalog_answer[T](
-    connection: duckdb.DuckDBPyConnection, question: str, read: Callable[[], T]
+    connection: duckdb.DuckDBPyConnection,
+    question: str,
+    read: Callable[[], T],
+    *,
+    by_name: bool = False,
 ) -> T:
     """`read`'s answer about the connection's catalog, by its `question` name: a workspace
     file's is kept as `table_columns` keeps its columns, until a schema change moves its
-    revision."""
-    return _workspace_catalog_read(connection, ("question", question), read)
+    revision. `by_name` when `read` names a relation without its database, so a connection
+    that made temporary ones is answered from its own."""
+    return _workspace_catalog_read(connection, ("question", question), read, by_name=by_name)
 
 
 def table_info(
@@ -1994,7 +2108,7 @@ def table_info(
     def read() -> tuple[tuple[int, str, str, bool, str | None, bool], ...]:
         return tuple(connection.execute("SELECT * FROM pragma_table_info(?)", [table]).fetchall())
 
-    return _workspace_catalog_read(connection, ("table_info", table), read)
+    return _workspace_catalog_read(connection, ("table_info", table), read, by_name=True)
 
 
 def table_columns(connection: duckdb.DuckDBPyConnection, table: str) -> tuple[tuple[str, str], ...]:

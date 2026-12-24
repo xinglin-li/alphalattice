@@ -15,13 +15,17 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
 )
 from alphalattice.interface.local_application import cli_invocation
 from alphalattice.interface.local_application.cli_contract import (
+    RESEND_KEYED,
     ClientRefusal,
     agent_session,
     client_failure,
     worded,
 )
 from alphalattice.interface.local_application.failure_codes import WorkspaceAbsence
-from alphalattice.interface.local_application.thin_cli import connect_current_host
+from alphalattice.interface.local_application.thin_cli import (
+    DELIVERY_LOST,
+    connect_current_host,
+)
 
 WORKSPACE_SCAN_LIMIT: Final = 64
 """Maximum project workspaces checked; overflow is reported as partial."""
@@ -199,4 +203,14 @@ def failure_with_hosts(
     )
     if no_host:
         refusal = refusal._replace(detail=refusal.detail + serving_workspace_notice(cwd))
+    if (
+        code == DELIVERY_LOST
+        and isinstance(cause, TimeoutError)
+        and ((keyed := refusal.next_action == RESEND_KEYED) or "next_requests" in facts)
+        and connect_current_host(workspace, 1, mode="discover").status == "SERVING"
+    ):
+        # The Host is up and still at work: its answer is late, and nothing needs a start. A keyed
+        # submission keeps its own words, which send it again as it is.
+        late = refusal.detail if keyed else str(worded("local_client.answer_late"))
+        refusal = ClientRefusal("NO_ANSWER", refusal.next_action, late)
     return refusal, facts

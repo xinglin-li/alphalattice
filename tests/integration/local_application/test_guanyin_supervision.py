@@ -81,26 +81,79 @@ def test_the_supervisor_opens_an_incident_the_task_read_names_and_the_recovery_c
 
 
 @pytest.mark.proves("task_control.dead_worker_reads_failed")
-def test_a_task_whose_command_died_with_its_failure_write_is_owed_a_recovery(live) -> None:
-    """A dead worker's Task stops reading RUNNING on the next pass, and a live one is left alone."""
+def test_a_task_whose_command_died_with_its_failure_write_is_owed_a_recovery(
+    live, monkeypatch
+) -> None:
+    """A dead worker's Task stops reading RUNNING on the next pass, and a live one is left alone.
+    A stopped update's incident offers no new plan the pass cannot check, and names the read that
+    checks it: a person's own request, which reads the inputs once."""
 
+    from alphalattice.control.product_host.composition.decision_advancement import (
+        DecisionAdvancementApplication,
+    )
+    from alphalattice.control.product_host.composition.task_kinds import (
+        DECISION_ADVANCEMENT_SCHEMA,
+    )
+    from alphalattice.control.product_host.maintenance import data_update
     from tests.workspace_task_runner.task_control_support import compatibility, task_contract
 
     registry, dispatcher = live.session.task_control_registry, live.dispatcher
     now = dispatcher.clock()
-    envelope, goal, plan = task_contract(salt="died")
-    task = registry.admit(input_envelope=envelope, goal=goal, plan=plan, observed_at=now).record
-    registry.start_next(
-        compatibility=compatibility(plan), worker_instance_id=uuid4(), observed_at=now
+    reads: list[object] = []
+    inputs = SimpleNamespace(readiness_status="FEATURE_BUILDING")
+
+    def read_inputs(workspace, _binding):
+        reads.append(workspace)
+        return inputs
+
+    monkeypatch.setattr(data_update, "installed_data_update_binding", lambda _workspace: None)
+    monkeypatch.setattr(data_update, "read_workspace_inputs", read_inputs)
+    replanned = {"operation": "RESEARCH_UPDATE_PLAN", "strategy_package_id": "synthetic"}
+    monkeypatch.setattr(
+        DecisionAdvancementApplication, "replan_request", lambda _self, _task: replanned
     )
+
+    def running_update(salt: str) -> contracts.TaskRecord:
+        envelope, goal, plan = task_contract(
+            salt=salt,
+            study={"package_id": "synthetic", "target": "2026-12-21"},
+            kind=DecisionAdvancementApplication.task_kind,
+            schema=DECISION_ADVANCEMENT_SCHEMA,
+        )
+        registry.admit(input_envelope=envelope, goal=goal, plan=plan, observed_at=now)
+        return registry.start_next(
+            compatibility=compatibility(plan), worker_instance_id=uuid4(), observed_at=now
+        )[0]
+
+    held = registry.mark_recovery_required(
+        task_id=running_update("stopped").task_id, failure_code="TASK_INTERRUPTED", observed_at=now
+    )
+    task = running_update("died")
     with dispatcher._lock:
-        dispatcher._running.add(task.task_id)
+        dispatcher._running[task.task_id] = None
         dispatcher._failures[task.task_id] = "PermissionError: [WinError 5] Access is denied"
     live.operations.supervisor.supervise_once()
     assert registry.task(task.task_id).lifecycle is TaskLifecycle.RUNNING  # its command still runs
     with dispatcher._lock:
-        dispatcher._running.discard(task.task_id)
+        dispatcher._running.pop(task.task_id)
     live.operations.supervisor.supervise_once()
+    assert reads == []
+    found = {record.task_id: record for record in live.operations.supervisor.store.records()}
+    offered = {remedy.action for remedy in found[str(held.task_id)].remedies}
+    assert offered == {"CANCEL", "RECOVER"}
+    recovery = {"operation": "TASK_RECOVERY", "task_id": str(held.task_id)}
+    listed = live.operations.supervisor.incidents()["incidents"]
+    assert recovery in [incident.get("read") for incident in listed]
+
+    def replan_offered() -> bool:
+        """Whether the person's own read of the stopped update offers its new plan."""
+        view = live.operations.recovery_view(held.task_id)
+        return {action["action"]: action for action in view["actions"]}["REPLAN"]["available"]
+
+    assert (replan_offered(), len(reads)) == (False, 1)
+    inputs.readiness_status = "RESEARCH_READY"
+    assert (replan_offered(), len(reads)) == (True, 2)
+    assert live.operations.status(held.task_id)["incident"]["read"] == recovery
     stopped = registry.task(task.task_id)
     assert stopped.lifecycle is TaskLifecycle.RECOVERY_REQUIRED
     assert stopped.failure_code == "TASK_EXECUTION_INTERRUPTED"
@@ -277,7 +330,7 @@ def test_a_remedys_receipt_answers_for_the_task_it_acted_on(tmp_path) -> None:
 
     operations = SimpleNamespace(
         workspace_session=SimpleNamespace(workspace=tmp_path),
-        recovery_view=lambda _t: {
+        recovery_view=lambda _t, *, inputs: {
             "actions": [action("RECOVER", "RECOVER"), action("REPLAN", "EXPERIMENT_PLAN")],
             "task_record_hash": "blake3:" + "a" * 64,
             "next_requests": {"replan": {"operation": "EXPERIMENT_PLAN"}},

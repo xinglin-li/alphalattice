@@ -189,12 +189,9 @@ def test_a_reopened_first_use_only_asks_while_the_daily_answer_is_missing(
     retry = app.operate(request, "HUMAN")
     codes = ["network.daily_updates", "review.analyst_reads", "committee.daily"]
     assert [q["code"] for q in opened["person_questions"]] == codes
-    asked = opened["person_questions"][1]  # the standing scope its relay records, both languages
-    assert (
-        "512" in asked["words"]
-        and "512" in asked["words_zh"]
-        and asked["words_zh"] != asked["words"]
-    )
+    asked = opened["person_questions"][1]  # its relay records the scope; its words name no ceiling
+    assert not re.search(r"\d", asked["words"] + asked["words_zh"])
+    assert asked["words_zh"] != asked["words"]
     assert asked["analyst_reads_bundles"] == 512
     assert retry["person_questions"] == opened["person_questions"]
     set_network_access(tmp_path, enabled=True, relayed=("agent", "Yes", DAILY_NETWORK_ASK), now=now)
@@ -799,7 +796,9 @@ def test_the_daily_yes_relayed_as_offered_outlives_the_first_use(
     assert (accepted["analyst_reads"], accepted["answered_for"]) == (mode, 512)
     saved = evidence_review_bundles.analyst_reading_record(live.workspace)
     assert saved["estimated_minutes"] == asked[1]["analyst_reads_estimated_minutes"]
-    assert str(saved["estimated_minutes"]) in asked[1]["words"]
+    # regression (12-23): the opening told a new person "up to 220 minutes", its answer's ceiling;
+    # the choice read back names none either.
+    assert not re.search(r"\d", evidence_review_bundles.analyst_standing_words(saved))
     goal = live.operations.goals.first_use()
     if network_yes:
         # A later collection within the answer's limits reads it as the workspace's standing

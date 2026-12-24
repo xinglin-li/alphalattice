@@ -875,6 +875,7 @@ class AlphaRefitBudget:
     calls: int = 0
     numerical_calls: int = 0
     _read: bool = field(default=False, init=False, repr=False)
+    _refusals: dict[str, list[str]] = field(default_factory=dict, init=False, repr=False)
 
     def _folder(self) -> Path:
         assert self.store is not None
@@ -893,7 +894,7 @@ class AlphaRefitBudget:
         """The attempts spent, read from their results once, then kept with this run's charges."""
         if self.store is None or self._read:
             return self.attempts
-        named: set[str] = set()
+        recorded: dict[str, list[str]] = {}
         refused = unnamed = 0
         for path in self._folder().glob("*.json"):
             try:
@@ -901,16 +902,17 @@ class AlphaRefitBudget:
                 if isinstance(record, int):  # 0.2.15 and earlier: a number, naming no fit
                     unnamed += 1
                     continue
-                named.add(record["operation"])
+                recorded[record["operation"]] = record["refusals"]
                 refused += len(record["refusals"])
             except (ValueError, KeyError, TypeError) as error:
                 raise AlphaLifecycleError(
                     "alpha_research.refit_budget_admission_invalid"
                 ) from error
-        published = sum(self.store.has_model_fit_sidecar(operation) for operation in named)
+        published = sum(self.store.has_model_fit_sidecar(operation) for operation in recorded)
         if unnamed:
-            unnamed = min(unnamed, len(self._published_operations() - named))
+            unnamed = min(unnamed, len(self._published_operations() - recorded.keys()))
         self.attempts = refused + published + unnamed
+        self._refusals = recorded
         self._read = True
         return self.attempts
 
@@ -970,8 +972,11 @@ class AlphaRefitBudget:
             reason: The fit's own refusal.
         """
         if self.store is not None:
-            record = json.loads(self._record(operation).read_text(encoding="utf-8"))
-            self._write(operation, [*record["refusals"], reason])
+            refusals = self._refusals.get(operation)
+            if refusals is None:
+                record = json.loads(self._record(operation).read_text(encoding="utf-8"))
+                refusals = record["refusals"]
+            self._write(operation, [*refusals, reason])
 
     def _write(self, operation: str, refusals: list[str]) -> None:
         assert self.store is not None
@@ -979,6 +984,7 @@ class AlphaRefitBudget:
             self._record(operation),
             (json.dumps({"operation": operation, "refusals": refusals}) + "\n").encode(),
         )
+        self._refusals[operation] = refusals
 
 
 def verified_prepared_values(
@@ -1184,12 +1190,16 @@ def _publish_refit_model(
     operation: str,
     answer: Callable[[], AlphaModelFitExecutionResult],
     budget: AlphaRefitBudget,
+    *,
+    settling: bool = False,
 ) -> None:
-    """Take one charged fit's answer and publish it, or keep the refusal it ended with."""
+    """Publish a completed fit or retain its refusal. Close preserves the original stop."""
     try:
         fitted = answer()
     except ValueError as refusal:  # a stop or a lost worker is no refusal: the fit was cut
         budget.refuse(operation, str(refusal)[:200])
+        if settling:
+            return
         raise
     budget.numerical_calls += (
         fitted.provenance.fit_call_count + fitted.provenance.predict_call_count
@@ -1396,7 +1406,10 @@ def _fit_missing_models(
                     "operation": operation,
                     "features": values["features"],
                     "targets": values["targets"],
-                }
+                },
+                on_close=partial(
+                    _publish_refit_model, store, operation, budget=budget, settling=True
+                ),
             )
             pending.append(operation)
         for operation in pending:
@@ -2172,6 +2185,7 @@ class AdmittedRenewingInference:
         eligible: npt.NDArray[np.bool_],
         surfaces: tuple[HeterogeneousVintageFeatureSurface, ...],
         raw_12_1_momentum: FloatArray | None,
+        budget: AlphaRefitBudget | None = None,
     ) -> tuple[HeterogeneousComponentScoringRecipe, HeterogeneousFormationScoreInput]:
         """Verify and bind one formation before its ordered prediction dispatch."""
         authority = self.authority
@@ -2184,15 +2198,16 @@ class AdmittedRenewingInference:
             for surface in surfaces
         ):
             raise AlphaLifecycleError("alpha_research.lifecycle_scoring_axis_invalid")
-        budget = authority.refit_budget(self.store)
+        budget = budget if budget is not None else authority.refit_budget(self.store)
+        calls, numerical_calls = budget.calls, budget.numerical_calls
         with span("compute", "renew_children"):
             publication = authority.children_for(
                 self.store,
                 formation,
                 budget=budget,
             )
-        self.fit_calls = budget.calls
-        self.fit_numerical_calls = budget.numerical_calls
+        self.fit_calls = budget.calls - calls
+        self.fit_numerical_calls = budget.numerical_calls - numerical_calls
         self.model_set_publication_hash = publication.content_hash
         models = []
         for child in publication.children:

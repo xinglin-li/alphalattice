@@ -6,6 +6,7 @@ import psutil
 import pytest
 
 from devtools.evaluation import codex_step, step_fork
+from tests._support.process_end import has_ended
 
 TEST_SOURCE = "src/devtools/evaluation/step_fork.py"
 
@@ -30,7 +31,7 @@ record.with_suffix(".session").write_text("fork-session")
 
 def _alive(pid, started):
     try:
-        return psutil.Process(pid).create_time() == started
+        return psutil.Process(pid).create_time() == started and not has_ended(pid, reaped=True)
     except psutil.NoSuchProcess:
         return False
 

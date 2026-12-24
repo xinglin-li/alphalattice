@@ -5,7 +5,8 @@ unfinished Task's recovery view and work board, lets Guanyin's rules classify it
 (`guanyin/supervision.py`) and keeps the incident records: a new incident opens a record, a
 seen one is marked seen again with the remedies offered now, and one whose condition cleared is
 resolved. A Task's read carries its open incident, so an agent following the Task wakes on it
-(WK).
+(WK). The pass reads no workspace inputs, so an incident lists no remedy only they can check (a
+stopped update's new plan) and names the Task's recovery read, which checks it.
 
 Two states nothing else can end are settled here. A Task whose command raised while it read
 RUNNING has no worker, and when its own failure write died with it the Task is marked as owed its
@@ -49,6 +50,7 @@ from alphalattice.control.product_host.composition.application_session import (
 from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.composition.task_recovery import (
     TaskAttentionFact,
+    asked_work,
     task_attention,
 )
 from alphalattice.control.task_control.contracts import TaskLifecycle, TaskRecord, WorkItemLifecycle
@@ -64,7 +66,7 @@ from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
 from alphalattice.kernel.clock import utc_now
-from alphalattice.kernel.execution import TIMERS, Timers
+from alphalattice.kernel.execution import TIMERS, Loop, Timers
 
 
 class _Host(Protocol):
@@ -76,7 +78,7 @@ class _Host(Protocol):
     @property
     def dispatcher(self) -> LocalBackgroundDispatcher: ...
 
-    def recovery_view(self, task_id: UUID) -> dict[str, object]: ...
+    def recovery_view(self, task_id: UUID, *, inputs: bool = True) -> dict[str, object]: ...
 
     def status(self, task_id: UUID, *, wait_seconds: float | None = None) -> dict[str, object]: ...
 
@@ -117,6 +119,7 @@ class TaskSupervisor:
         # clock owner's time: a Host whose dispatcher clock is held (an as-of Host) is still
         # supervised every `interval` that passes.
         self._timer = timers.job("guanyin-supervisor", utc_now, self._wake.set)
+        self._passes = Loop("guanyin-supervisor", first=interval, stopped=self._stop.is_set)
         self._thread: Thread | None = None
         self._lock = Lock()
         # The passes share one digest holder: a slot is keyed by its exact payload, so a Task
@@ -132,7 +135,6 @@ class TaskSupervisor:
         self._stop.clear()
         self._thread = Thread(target=self._run, name="guanyin-supervisor", daemon=True)
         self._thread.start()
-        self._arm()
 
     def stop(self) -> None:
         """Stop supervising and join the thread."""
@@ -147,16 +149,20 @@ class TaskSupervisor:
         self._timer.arm(utc_now() + timedelta(seconds=self.interval))
 
     def _run(self) -> None:
+        with self._passes:
+            self._arm()
         while not self._stop.is_set():
-            # The timer at the next pass, or `stop`; an hour with neither blocks again.
-            if not self._wake.wait(CEILING):
+            # The timer at the next pass, or `stop`; an hour with neither blocks again. A pass
+            # that failed, or whose next time could not be armed, waits its own pause instead.
+            owed = self._passes.owed
+            if not self._wake.wait(self._passes.left() if owed else CEILING) and not owed:
                 continue
             self._wake.clear()
             if self._stop.is_set():
                 return
-            with suppress(Exception):  # a failed pass is tried again at the next
+            with self._passes:  # a pass and the arming of the next are one turn
                 self.operations.dispatcher.observe_while_awake(self.supervise_once)
-            self._arm()
+                self._arm()
 
     # ------------------------------------------------------------------ the rules' pass
 
@@ -175,7 +181,7 @@ class TaskSupervisor:
                 if task.lifecycle in _FINISHED:
                     continue
                 self._settle_dead_worker(task, now)
-                view = self.operations.recovery_view(task.task_id)
+                view = self.operations.recovery_view(task.task_id, inputs=False)
                 observed_hash = view.get("task_record_hash")
                 if isinstance(observed_hash, str):
                     observed_hashes[str(task.task_id)] = observed_hash
@@ -318,7 +324,7 @@ class TaskSupervisor:
         completed: dict[tuple[str, str], TaskRecord] = {}
         for record in by_id.values():
             if record.lifecycle is TaskLifecycle.SUCCEEDED:
-                key = (record.task_kind, record.plan.plan_hash)
+                key = asked_work(record)
                 previous = completed.get(key)
                 if previous is None or (
                     admission_order.get(record.task_id, -1)
@@ -349,10 +355,9 @@ class TaskSupervisor:
                 successors=successors,
                 links=links,
                 incidents=incidents,
-                superseded_by=completed.get((record.task_kind, record.plan.plan_hash)),
+                superseded_by=completed.get(asked_work(record)),
                 superseded_is_later=(
-                    (candidate := completed.get((record.task_kind, record.plan.plan_hash)))
-                    is not None
+                    (candidate := completed.get(asked_work(record))) is not None
                     and record.task_id in admission_order
                     and candidate.task_id in admission_order
                     and admission_order[candidate.task_id] > admission_order[record.task_id]
@@ -379,7 +384,15 @@ class TaskSupervisor:
         records = self.store.records()
         return {
             "status": "TASK_INCIDENTS",
-            "incidents": [record.model_dump(mode="json") for record in records],
+            "incidents": [
+                record.model_dump(mode="json")
+                | (
+                    {"read": {"operation": "TASK_RECOVERY", "task_id": record.task_id}}
+                    if record.state == "OPEN"
+                    else {}
+                )
+                for record in records
+            ],
             "open": sum(record.state == "OPEN" for record in records),
             "detail": (
                 f"{sum(record.state == 'OPEN' for record in records)} open of {len(records)}."
@@ -401,7 +414,9 @@ class TaskSupervisor:
             return _refused("guanyin.incident_unknown", request)
         if record.state != "OPEN":
             return _refused("guanyin.incident_resolved", request)
-        view = self.operations.recovery_view(request.task_id)
+        view = self.operations.recovery_view(
+            request.task_id, inputs=selected_by != "HOST_SUPERVISOR"
+        )
         offered = {remedy.action: remedy for remedy in _remedies(view)}
         chosen = offered.get(cast(Remedy, request.remedy))
         if chosen is None or not chosen.available:

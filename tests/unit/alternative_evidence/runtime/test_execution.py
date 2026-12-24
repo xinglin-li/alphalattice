@@ -269,6 +269,38 @@ def test_a_lease_that_would_pass_the_budget_waits_for_cores(monkeypatch, places,
         assert leases.current() == leases.capacity == 2
 
 
+@pytest.mark.proves("alternative_evidence.task_cpu_leases_wait_within_budget")
+@pytest.mark.parametrize("processors", [1, 4, 16])
+def test_a_grant_leaves_the_declared_processor_headroom_free(processors) -> None:
+    """requirement: the width a grant gives, its live workers' included, never reaches into
+    the processor the capacity request keeps for the person's foreground; one processor still
+    runs the Task at one worker."""
+    from alphalattice.evidence.alternative_evidence.runtime.execution import (
+        CpuBudget,
+        MachineLoad,
+        TaskCpuLeases,
+    )
+    from alphalattice.kernel.resources import current_resource_lease
+
+    machine = MachineLoad(
+        processors=processors,
+        busy_processors=None,
+        total_memory_bytes=0,
+        available_memory_bytes=0,
+        preparations_running=0,
+    )
+    policy = (CpuBudget(cpu_budget=processors), machine)  # a set budget: no room of its own
+    leases = TaskCpuLeases()
+    with leases.lease(
+        UUID(int=1), processors, policy=policy, workers=processors, live_workers=True
+    ):
+        lease = current_resource_lease()
+        assert lease is not None
+        granted = lease.amounts
+    width = max(1, processors - 1)
+    assert (granted.cpu, granted.workers) == (width, width)
+
+
 @pytest.mark.proves("alternative_evidence.memory_boundaries_are_kept_in_order")
 def test_each_memory_boundary_is_kept_and_read_back_in_order(monkeypatch, tmp_path) -> None:
     """Each boundary keeps the reading taken at its moment, oldest first; a refused write is

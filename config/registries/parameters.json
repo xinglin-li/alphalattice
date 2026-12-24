@@ -145,6 +145,11 @@
 "count": 1,
 "description": "Keep the installed Factor review policy and seven checkout fingerprints warm."
 },
+"src/alphalattice/foundation/feature_engine/catalog/contracts.py::maxsize::2": {
+"class": "LIMIT",
+"count": 1,
+"description": "Keep the installed Feature catalog and the earlier releases' one, all there are, for the process."
+},
 "src/alphalattice/foundation/feature_engine/producers/arithmetic_identity.py::maxsize::64": {
 "class": "LIMIT",
 "count": 2,
@@ -4648,16 +4653,13 @@
 "class": "METHOD",
 "count": 1
 },
-"src/alphalattice/foundation/feature_engine/storage/repositories.py::reusable_current_sector_observations::30": {
+"src/alphalattice/foundation/feature_engine/storage/repositories.py::_SECTOR_OBSERVATION_MAX_AGE_DAYS::30": {
 "class": "METHOD",
-"count": 1
+"count": 1,
+"description": "Reuse a verified sector answer for 30 days from its retrieval time."
 },
 "src/alphalattice/foundation/feature_engine/storage/repositories.py::seconds::2": {
 "class": "LIMIT",
-"count": 1
-},
-"src/alphalattice/foundation/feature_engine/storage/repositories.py::sector_revision_refresh_due::30": {
-"class": "METHOD",
 "count": 1
 },
 "src/alphalattice/foundation/market_data_ops/publication/projection.py::ADJUSTED_CLOSE_DIAGNOSTIC_POLICY_HASH::5.0": {
@@ -8217,6 +8219,11 @@
 "class": "METHOD",
 "count": 1
 },
+"src/alphalattice/investment/portfolio_strategy_lab/application/decision_updates.py::SESSIONS_WITHOUT_A_BAR::5": {
+"class": "LIMIT",
+"count": 1,
+"description": "A holding with no bar for five sessions in a row, one trading week, leaves the book at its last official close."
+},
 "src/alphalattice/investment/portfolio_strategy_lab/application/decision_updates.py::book_effect_bps::10000": {
 "class": "METHOD",
 "count": 1,
@@ -11637,7 +11644,42 @@
 "count": 1,
 "description": "The longest a later unit waits for its book's first unit before it takes its share of the cores."
 },
-"src/alphalattice/foundation/market_data_ops/sources/providers.py::_YAHOO_DST_MIDNIGHT_HOUR::22": {
+"src/alphalattice/foundation/market_data_ops/sources/newest_row.py::CLOSE_AGREEMENT::0.01": {
+"class": "METHOD",
+"count": 1,
+"description": "How far a proved close may stand from the session's last regular bar: the closing auction moved it by at most 0.25% over 516 names, and past 1% the two are in different units."
+},
+"src/alphalattice/foundation/market_data_ops/sources/newest_row.py::_own_close::1000": {
+"class": "METHOD",
+"count": 1,
+"description": "A quote dates its corporate actions in milliseconds, its sessions in seconds."
+},
+"src/alphalattice/foundation/market_data_ops/sources/newest_row.py::_SHARE_SESSIONS::5": {
+"class": "METHOD",
+"count": 1,
+"description": "The settled sessions whose volume says what share of a day a name's regular hours carry."
+},
+"src/alphalattice/foundation/market_data_ops/sources/newest_row.py::_SHARES_NEEDED::3": {
+"class": "METHOD",
+"count": 1,
+"description": "The fewest settled sessions whose median is a name's own share: one odd day, such as an expiry, cannot move it."
+},
+"src/alphalattice/foundation/market_data_ops/sources/newest_row.py::_ALL_NAMES_SHARE::1.4": {
+"class": "METHOD",
+"count": 1,
+"description": "A day's volume over its regular hours' for a name with fewer settled sessions: the median over 516 names."
+},
+"src/alphalattice/foundation/market_data_ops/sources/providers.py::asked::500": {
+"class": "METHOD",
+"count": 1,
+"description": "An HTTP status from here on is the source being down, which says nothing of a row: the request is asked again."
+},
+"src/alphalattice/foundation/market_data_ops/sources/providers.py::_NEWEST_ROW_TIMEOUT::10": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Seconds for each request of a newest row its source has not settled, the library's own bound."
+},
+"src/alphalattice/foundation/market_data_ops/sources/newest_row.py::_DST_MIDNIGHT_HOUR::22": {
 "class": "METHOD",
 "count": 1,
 "description": "Match yfinance's daily chart normalization: its DST-shifted 22:00 and 23:00 timestamps belong to the following local session."
@@ -13155,7 +13197,7 @@
 "src/alphalattice/foundation/data_layer/governance.py::days::30": {
 "class": "METHOD",
 "count": 1,
-"description": "A missing workspace keeps its live references and backups for thirty days while its folder may return."
+"description": "A missing workspace keeps its live references and backups; after thirty days the person is asked whether it may go."
 },
 "src/alphalattice/foundation/data_layer/governance.py::days::7": {
 "class": "METHOD",
@@ -13527,6 +13569,11 @@
 "count": 1,
 "description": "The bit position of a UUIDv7's 48-bit timestamp, at the top of its 128-bit id."
 },
+"src/alphalattice/foundation/data_layer/reading.py::CONDITION_METRIC_VERSION::2": {
+"class": "METHOD",
+"count": 1,
+"description": "Measure a market's condition under version 2 of its metrics, whose daily return comes from stored closes and dividends."
+},
 "src/alphalattice/foundation/data_layer/reading.py::BRIEF_BUDGET::2000": {
 "class": "LIMIT",
 "count": 1,
@@ -13876,6 +13923,11 @@
 "class": "EXECUTION",
 "count": 1,
 "description": "Pause at most 0.2 s, plus the owner's jitter of at most 0.05 s, between checks of a wait a person or a Task start sits behind."
+},
+"src/alphalattice/foundation/data_layer/panel_catalog.py::_SEAL_PAD::64": {
+"class": "LIMIT",
+"count": 1,
+"description": "An Arrow stream pads a value buffer to 64 bytes, so a text batch written from one chunk carries up to 63 following bytes."
 },
 "src/alphalattice/foundation/data_layer/panel_catalog.py::_SEAL_READ_ROWS::16": {
 "class": "EXECUTION",

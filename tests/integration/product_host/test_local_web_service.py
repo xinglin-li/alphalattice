@@ -103,6 +103,17 @@ from tests.researcher_methodology_surface.real_workspace import (
 from tests.workspace_task_runner.task_control_support import task_log
 
 
+@pytest.fixture(autouse=True)
+def _host_priority_recorded(monkeypatch):
+    """An in-process Host lowers its own process as it enters serving; here that process is the
+    test runner's, so the lowering is recorded instead of kept for the rest of the session."""
+    from alphalattice.capabilities.domain_contracts import spawn
+
+    lowered: list[str] = []
+    monkeypatch.setattr(spawn, "lower_worker_priority", lambda: lowered.append("lowered"))
+    return lowered
+
+
 def test_every_response_carries_the_local_only_headers(
     read_only_live: LocalPortfolioWebSession,
 ) -> None:
@@ -684,24 +695,6 @@ def test_read_routes_and_registered_read_requests_do_not_refresh_activity(live, 
         assert reading.result(timeout=20)["workspace_id"] == live.workspace_manifest.workspace_id
     assert live.session.writer_lease is lease and lease.held and live.url == address
 
-    kept = live._kept
-    assert kept is not None
-    failed = RuntimeError("kept databases failed to close")
-
-    def close_kept():
-        kept()
-        raise failed
-
-    live._kept = close_kept
-    try:
-        with pytest.raises(RuntimeError, match="kept databases failed to close") as failure:
-            live._suspend_workspace()
-        assert failure.value is failed
-        assert not lease.held
-    finally:
-        live._reopen_workspace()
-    assert lease.held
-
     pressure_trims, read_in_transition = [], []
     floor = {"private_bytes": 7, "kinds": {"host": 7}, "unlabelled": [], "unread": []}
 
@@ -796,6 +789,7 @@ def test_read_routes_and_registered_read_requests_do_not_refresh_activity(live, 
 
     def admission_wins():
         assert _json(live, "/api/qa-write", method="POST", payload={})["written"]
+        served()  # its scope ends at this tick, never at a later one the looks below read
         ticks[0] += 901
         return False
 

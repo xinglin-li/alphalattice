@@ -106,6 +106,11 @@ VALUED = frozenset({"--from", "--with", "--with-requirements", "--overrides", "-
 REDIRECT = re.compile(r"[\d*]*[<>]{1,2}\S*")  # >, 2>&1, 2>/dev/null, *>&1
 MODULE = re.compile(r"alphalattice(?:\.\w+)*")
 VERB_WORD = re.compile(r"[a-z][\w-]*")
+PS_QUOTED = re.compile(
+    r"""@(?P<here>['"])|<#[\s\S]*?#>|(?<![^\s;{}|&])#[^\r\n]*|`[^\r\n]|"""
+    r"""'(?:''|[^'])*'|"(?:`[\s\S]|""|[^"`])*["]"""
+)
+PS_HERE_LINE = re.compile(r"[ \t]*\r?\n")
 CACHES = frozenset({".venv", "__pycache__", "uv-cache", ".uv-cache", "uv-tools"})
 HASHED_BELOW = 1 << 20  # a manifest digests each file smaller than this
 DIRECTORY, LINK = -1, -2  # a manifest entry's size field for a directory, and for a link
@@ -162,25 +167,37 @@ def transcript_rows(transcript: Path) -> list[Record]:
     return transcript_lines(transcript)[1]
 
 
-def transcript_lines(transcript: Path) -> tuple[list[str], list[Record]]:
+def transcript_lines(
+    transcript: Path, content: bytes | None = None
+) -> tuple[list[str], list[Record]]:
     """A session transcript's non-blank lines as read and each one's row, read once."""
-    try:
-        lines = [
-            line for line in transcript.read_text(encoding="utf-8").splitlines() if line.strip()
-        ]
-        rows = [json.loads(line) for line in lines]
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
-        raise StepRefused(
-            f"step_fork.transcript_unreadable: {transcript}: {type(error).__name__}; "
-            "name a lead session's .jsonl transcript"
-        ) from error
+    lines, rows = recorded_lines(transcript, content)
     require_session(rows, transcript.stem)
     return lines, rows
 
 
-def read_step(transcript: Path, at: str) -> Step:
+def recorded_lines(
+    transcript: Path, content: bytes | None = None
+) -> tuple[list[str], list[Record]]:
+    """The JSONL shared by both hosts. A caller that sealed the bytes can pass that same read."""
+    try:
+        if content is None:
+            content = transcript.read_bytes()
+        lines = [line for line in content.decode("utf-8").splitlines() if line.strip()]
+        rows = [json.loads(line) for line in lines]
+        if not rows or not all(isinstance(row, dict) for row in rows):
+            raise ValueError("expected JSONL records")
+    except (OSError, UnicodeError, ValueError) as error:
+        raise StepRefused(
+            f"step_fork.transcript_unreadable: {transcript}: {type(error).__name__}; "
+            "name a lead session's .jsonl transcript"
+        ) from error
+    return lines, rows
+
+
+def read_step(transcript: Path, at: str, *, content: bytes | None = None) -> Step:
     """Read the tool request ``at`` of a lead transcript, refusing a fork-point hazard by name."""
-    lines, rows = transcript_lines(transcript)
+    lines, rows = transcript_lines(transcript, content)
     index, use, block = fork_point(rows, transcript.stem, at)
     content = block.get("content")
     recorded = (
@@ -352,8 +369,14 @@ def _through_launcher(words: list[str]) -> tuple[str, list[str]] | None:
 
 
 def _shell(command: str, *, powershell: bool, here: str | None) -> tuple[str, tuple[str, ...]]:
+    literals: dict[str, str] = {}
+    if powershell:
+        command, literals = _powershell_here_strings(command)
     first: tuple[str, tuple[str, ...]] | None = None
     for words, _, _ in shell_commands(command, powershell=powershell):
+        if words[0] in literals:
+            continue  # a standalone here-string is a value, not a command
+        words = [literals.get(word, word) for word in words]
         places = [word for word in words[1:] if not word.startswith("-")]
         if words[0].lower() in MOVES and places:  # cd moves where paths are read from
             moved = _path(places[-1], None)
@@ -378,6 +401,39 @@ def _shell(command: str, *, powershell: bool, here: str | None) -> tuple[str, tu
             verb.append(word)
         return " ".join([name, *verb]), _arguments(options + product[len(verb) :], here)
     return first or ("", ())
+
+
+def _powershell_here_strings(command: str) -> tuple[str, dict[str, str]]:
+    """Give the command splitter one word per literal while keeping its exact body."""
+    marker = "\x01"
+    while marker in command:
+        marker += "\x01"
+    chunks: list[str] = []
+    literals = {}
+    copied = scanned = 0
+    while (token := PS_QUOTED.search(command, scanned)) is not None:
+        scanned = token.end()
+        if not (quote := token["here"]):
+            continue
+        opening = PS_HERE_LINE.match(command, scanned)
+        if opening is None:
+            raise StepRefused(
+                "request_capture.unreadable: a here-string opening mark must end the line"
+            )
+        closing = re.compile(
+            r"(?m)^" + re.escape(quote + "@") + r"(?=$|[ \t\r\n;&|,.)\]}<>])"
+        ).search(command, opening.end())
+        if closing is None:
+            raise StepRefused(
+                "request_capture.unreadable: a here-string closing mark must start the line"
+            )
+        key = f"{marker}{len(literals)}{marker}"
+        body = command[opening.end() : closing.start()]
+        literals[key] = body.removesuffix("\n").removesuffix("\r")
+        chunks.extend((command[copied : token.start()], f"'{key}'"))
+        copied = scanned = closing.end()
+    chunks.append(command[copied:])
+    return "".join(chunks), literals
 
 
 def _path(value: str, here: str | None) -> str:
@@ -675,6 +731,7 @@ def evaluate(
     fresh_root: Path,
     config_dir: Path | None = None,
     dollars: float | None = None,
+    content: bytes | None = None,
 ) -> Record:
     """Fork the request's step N times per arm and report each arm's actions and agreement.
 
@@ -687,7 +744,7 @@ def evaluate(
             f"step_fork.over_budget: {repeats} repeats make {repeats * len(ARMS)} forks; "
             f"a call makes 2 to {FORK_BUDGET}"
         )
-    step = read_step(Path(request["transcript"]), request["at"])
+    step = read_step(Path(request["transcript"]), request["at"], content=content)
     old, new = request["change"]
     # a text the result lacks is changed before the step, the result as recorded
     answer = request.get("answer")  # the changed arm's whole result, in place of the one text
@@ -716,7 +773,10 @@ def evaluate(
         out.mkdir(parents=True)
         copy = out / "recorded" / step.transcript.name
         copy.parent.mkdir()
-        shutil.copy2(step.transcript, copy)
+        if content is None:
+            shutil.copy2(step.transcript, copy)
+        else:
+            copy.write_bytes(content)
         copies = dict.fromkeys(ARMS, copy)
         if early is not None:  # the changed arm reads its own copy, with the earlier text changed
             copies["changed"] = out / "changed" / step.transcript.name

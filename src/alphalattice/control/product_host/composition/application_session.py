@@ -10,6 +10,7 @@ from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from threading import Lock
 from typing import Any, BinaryIO
@@ -20,7 +21,6 @@ from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.environment import recorded_environment
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.project_layout import installation
-from alphalattice.capabilities.domain_contracts.source_identity import release_parsed_trees
 from alphalattice.control.observation_runtime.telemetry.process_metrics import (
     ProcessCapacityError,
     busy_logical_processors,
@@ -80,6 +80,7 @@ from alphalattice.foundation.data_layer.backup import verify_data_root
 from alphalattice.foundation.data_layer.history import open_history
 from alphalattice.foundation.data_layer.history_carried_results import CarriedCheck
 from alphalattice.foundation.data_layer.history_runtime import start_log_reader
+from alphalattice.foundation.data_layer.history_startup import recover_open_reviews
 from alphalattice.foundation.data_layer.history_surfaces import (
     ALPHA_CANDIDATE_SCORE,
     ALPHA_SECTOR_EMA,
@@ -185,7 +186,6 @@ def _apply_task_reader_policy() -> int:
         if widest is None:
             clear_reader_threads()
             release_idle_workspace_databases()
-            release_parsed_trees()
             return 1  # No Task remains to use the DuckDB grant.
         threads: int = apply_reader_threads(widest)
         return threads
@@ -316,6 +316,15 @@ def verify_upgrade_backups(
     )
 
 
+def _reads_provider_series(workspace: Path) -> bool:
+    """Whether this workspace's features read the provider's own adjusted closes."""
+    from ..research_authoring.feature_activations import (  # lazy: a new selection asks
+        workspace_feature_catalog,
+    )
+
+    return workspace_feature_catalog(workspace).reads_provider_series
+
+
 def carried_result_checks() -> dict[str, CarriedCheck]:
     """Each result type a copy carries, with its owner's proof that a carried body is the one its
     digest names; a Host's history runs it before admitting the body (`open_history`)."""
@@ -422,7 +431,13 @@ class WorkspaceApplicationSession:
     """The center's proofs this session's Tasks share while their files' identity and stamp hold."""
 
     @staticmethod
-    def open_history(workspace_id: str, workspace: Path, clock: Callable[[], datetime]) -> None:
+    def open_history(
+        workspace_id: str,
+        workspace: Path,
+        clock: Callable[[], datetime],
+        *,
+        defer_review_recovery: bool = False,
+    ) -> None:
         """Open Host history with the workspace's network control at the export boundary: a
         loopback receiver asks the workspace's control alone, any other its whole network access."""
         open_history(
@@ -435,10 +450,17 @@ class WorkspaceApplicationSession:
                 else network_access(workspace, now=clock()).allowed
             ),
             carried_checks=carried_result_checks(),
+            defer_review_recovery=defer_review_recovery,
+            provider_series=partial(_reads_provider_series, workspace),
             duckdb_threads=workspace_cpu_ceiling(
                 CpuBudgetStore(workspace / "runtime").read().cpu_budget
             ),
         )
+
+    @staticmethod
+    def complete_history_opening() -> None:
+        """Recover saved reviews before a fully admitted Host serves requests."""
+        recover_open_reviews()
 
     def execute_admitted(
         self,

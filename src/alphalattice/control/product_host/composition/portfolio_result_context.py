@@ -58,6 +58,7 @@ from alphalattice.interface.local_application.failure_codes import (
     public_failure,
     safe_failure_code,
 )
+from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.interface.local_application.portfolio_research import (
     OperationCaller,
     PortfolioResearchOperationRequest,
@@ -148,6 +149,8 @@ def position_rows(
             positions,
             labels,
             basis=position_basis(positions.basis, positions.schedule.entry_open_at, now),
+            unpriced=value.unpriced_holdings,
+            left=value.left_holdings,
         )
         session = (
             positions.schedule.formation_session
@@ -164,8 +167,13 @@ def position_rows(
         if before is not None and positions.preceding is not None:
             shares = (format_book_weight(share, precision=2) for share in positions.preceding)
             before.update(zip(labels.values(), shares, strict=True))
+            for item in value.left_holdings:  # gone before the date's comparison began
+                before[labels[item.listing_id]] = format_book_weight(item.weight, precision=2)
         body.update(groups)
         body["summary"] = position_summary(positions, labels, rows)
+        if (day := value.provisional_session) is not None:
+            words = catalog_words()["report.provisional"]["en"].format(date=day)
+            body["provisional_data"] = {"session": day.isoformat(), "words": words}
         body["review_selector"] = {
             "update_task_id": body["task_id"],
             "update_publication_hash": value.review_name,

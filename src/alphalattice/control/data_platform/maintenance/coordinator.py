@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import gc
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import ExitStack
-from dataclasses import asdict, dataclass, field
+from contextlib import ExitStack, closing
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from itertools import pairwise
 from typing import Any, Protocol
@@ -39,6 +39,9 @@ from alphalattice.control.data_platform.maintenance.contracts import (
 )
 from alphalattice.control.data_platform.maintenance.invalidation import FeatureInvalidationTopology
 from alphalattice.control.data_platform.maintenance.rebase_reach import rebase_reach
+from alphalattice.control.data_platform.maintenance.waiting_candidates import (
+    leave_out_waiting_candidates,
+)
 from alphalattice.control.data_platform.preflight import (
     resolve_trading_session_authority,
 )
@@ -91,7 +94,10 @@ from alphalattice.foundation.feature_engine.storage.repositories import (
     FeatureStateRepository,
     PanelStateRepository,
 )
-from alphalattice.foundation.market_data_ops.returns.semantic_revisions import set_change_explained
+from alphalattice.foundation.market_data_ops.returns.semantic_revisions import (
+    moved_returns,
+    set_change_explained,
+)
 from alphalattice.foundation.market_data_ops.runtime.remediation import (
     PolicyDecision,
     RemediationAction,
@@ -870,6 +876,15 @@ class WorkspaceMaintenanceCoordinator:
                 return self._audit_stop(
                     cycle.cycle_id, request, approval_required, now, maintenance_change_set
                 )
+            if leave_out_waiting_candidates(self, request, maintenance.maintenance_id, now):
+                return self._finish(
+                    cycle.cycle_id,
+                    phase=MaintenancePhase.MARKET_DATA,
+                    status=MaintenanceStatus.RUNNING,
+                    observed_at=now,
+                    failure_code="sector.recoverable_exclusion_applied",
+                    change_set=maintenance_change_set,
+                )
             governance = (
                 self._govern_quality(
                     maintenance.maintenance_id,
@@ -1054,12 +1069,23 @@ class WorkspaceMaintenanceCoordinator:
         spy_correction_start = None
         spy_return_change_sessions: tuple[date, ...] = ()
         spy_action_receipt = current_spy.get("action_audit_receipt_hash")
-        if spy_changed and spy_action_receipt:
-            adjusted_revision = self.market_data.provider_adjusted_revision(str(spy_action_receipt))
-            if adjusted_revision is not None:
-                spy_return_change_sessions = adjusted_revision.changed_return_sessions
-                if spy_return_change_sessions:
-                    spy_correction_start = min(spy_return_change_sessions)
+        # Counted from the Panel that last read the reference: a cycle that refreshed it and
+        # stopped before its Features leaves its corrections owed.
+        read_at = active_panel["activated_at"] if active_panel is not None else None
+        if self.feature_foundation.catalog.reads_provider_series:
+            if spy_changed and spy_action_receipt:
+                adjusted_revision = self.market_data.provider_adjusted_revision(
+                    str(spy_action_receipt)
+                )
+                if adjusted_revision is not None:
+                    spy_return_change_sessions = adjusted_revision.changed_return_sessions
+                    spy_correction_start = min(spy_return_change_sessions, default=None)
+        elif spy_changed and isinstance(read_at, datetime):
+            spy = str(current_spy["listing_id"])
+            spy_return_change_sessions = self._moved_returns(
+                {spy: read_at}, through=request.target_market_session
+            ).get(spy, ())
+            spy_correction_start = min(spy_return_change_sessions, default=None)
         change_set = MarketDataChangeSet(
             listing_changes=rebase_reach(self, cycle, maintenance_change_set, active_panel, now),
             spy_correction_start=spy_correction_start,
@@ -1651,11 +1677,13 @@ class WorkspaceMaintenanceCoordinator:
         revision inside its refresh interval, only the candidates are fetched. When none of
         them has a Sector, they stay quarantined by the recoverable exclusion over the members'
         carried evidence, which keeps its observation time; the answer is (True, its refusal or
-        None). Every other case answers (False, None) and the full refresh runs as before: no
-        recheck, a stale or incomplete reference, a candidate outside the recheck, a provider
-        failure other than a missing Sector, a candidate that now has a Sector, or a reduction
-        that would not be the active membership.
+        None). Every other case answers (False, None) and the Feature build's refresh runs over
+        what the recheck was answered (``rechecked_sectors``): no recheck, a stale or incomplete
+        reference, a candidate outside the recheck or with a recorded Sector, a provider failure
+        other than a missing Sector, a candidate that now has a Sector, or a reduction that would
+        not be the active membership.
         """
+        self.feature_foundation.rechecked_sectors = ((), ())
         scope = request.candidate_recheck
         if scope is None or self.feature_input is None:
             return False, None
@@ -1671,10 +1699,19 @@ class WorkspaceMaintenanceCoordinator:
             or self.feature_state.sector_revision_refresh_due(active, observed_at=observed_at)
             or self._sector_reduced_manifest(working, tuple(sorted(member_ids))).revision_sha256
             != active.revision_sha256
+            or {item.listing_id for item in candidates}
+            & {
+                str(item["listing_id"])
+                for item in self.feature_state.reusable_current_sector_observations(
+                    working, observed_at=observed_at
+                )
+            }
         ):
             return False, None
         evidence = self.feature_state.bindable_sector_evidence(active)
-        observed = self.feature_foundation.observe_candidate_sectors(candidates)
+        observed = self.feature_foundation.observe_candidate_sectors(
+            candidates, observed_at=observed_at
+        )
         if evidence is None or observed is None:
             return False, None
         observations, failures, provider_wide = observed
@@ -1687,6 +1724,10 @@ class WorkspaceMaintenanceCoordinator:
                 for item in failures.values()
             )
         ):
+            self.feature_foundation.rechecked_sectors = (
+                tuple(observations.values()),
+                tuple(failures.values()),
+            )
             return False, None
         return True, self._apply_sector_partial_exclusion(
             request=request, observed_at=observed_at, carried=evidence.observations
@@ -2179,6 +2220,7 @@ class WorkspaceMaintenanceCoordinator:
             adjusted_tolerance=tolerance,
             adjusted_append_scale=routine_adjusted_append_scale,
             rebase_agreement=agreement,
+            provider_series=self.feature_foundation.catalog.reads_provider_series,
             mutation_gate=self.mutation_gate,
             progress_sink=self.feature_foundation.progress_sink,
         )
@@ -2303,6 +2345,19 @@ class WorkspaceMaintenanceCoordinator:
         ).members
         return bool(set_change_explained(changed, through, lambda day: listing_id in held(day)))
 
+    def _moved_returns(
+        self, observed_after: Mapping[str, datetime], *, through: date
+    ) -> dict[str, tuple[date, ...]]:
+        """The dividend-adjusted returns the stored rows moved since each listing's observation."""
+        with closing(self.market_data._connect(read_only=True)) as connection:
+            moved: dict[str, tuple[date, ...]] = moved_returns(
+                connection,
+                observed_after,
+                provider=self.manifest.profile.provider,
+                through=through,
+            )
+        return moved
+
     def _unconsumed_feature_source_change_set(
         self,
         active_panel: dict[str, object],
@@ -2377,6 +2432,8 @@ class WorkspaceMaintenanceCoordinator:
         raw_by_listing: dict[str, set[date]] = {}
         adjusted_by_listing: dict[str, set[date]] = {}
         receipts_by_listing: dict[str, set[str]] = {}
+        audited: dict[str, set[str]] = {}
+        provider_series = self.feature_foundation.catalog.reads_provider_series
 
         def ensure(listing_id: str) -> None:
             new_by_listing.setdefault(listing_id, set())
@@ -2416,11 +2473,26 @@ class WorkspaceMaintenanceCoordinator:
                 )
             ):
                 raise ValueError("provider session-set change unexplained", revision.listing_id)
-            if not changed_sessions:
+            if provider_series:
+                if changed_sessions:
+                    ensure(revision.listing_id)
+                    adjusted_by_listing[revision.listing_id].update(changed_sessions)
+                    receipts_by_listing[revision.listing_id].add(revision.receipt_hash)
                 continue
-            ensure(revision.listing_id)
-            adjusted_by_listing[revision.listing_id].update(changed_sessions)
-            receipts_by_listing[revision.listing_id].add(revision.receipt_hash)
+            audited.setdefault(revision.listing_id, set()).add(revision.receipt_hash)
+        # What owes a recompute is what the stored rows moved, never the provider's own series.
+        moved_by_listing = (
+            {}
+            if provider_series
+            else self._moved_returns(
+                dict.fromkeys(sorted(prior_listing_ids | current_listing_ids), activated_at),
+                through=through,
+            )
+        )
+        for listing_id, moved in moved_by_listing.items():
+            ensure(listing_id)
+            adjusted_by_listing[listing_id].update(moved)
+            receipts_by_listing[listing_id].update(audited.get(listing_id, ()))
 
         listing_changes = []
         receipt_hashes: set[str] = set()
@@ -2579,6 +2651,27 @@ class WorkspaceMaintenanceCoordinator:
                 observed_workers=observed_workers,
             )
 
+    def failed_listing_evidence(
+        self,
+        listing_id: str,
+        failure_code: str | None,
+        request: WorkspaceMaintenanceRequest,
+        *,
+        since: date | None = None,
+    ) -> ListingQualityEvidence:
+        """What a request's failed refresh of one listing says of it, from its first bar on."""
+        code = failure_code or "data.quality_evidence_missing"
+        return ListingQualityEvidence(
+            listing_id=listing_id,
+            provider=self.provider.name,
+            range_start=since or request.target_market_session,
+            range_end=request.target_market_session,
+            evidence_hash=canonical_hash([listing_id, failure_code, request.request_hash]),
+            failure_code=code,
+            reason_codes=(code.upper().replace(".", "_"),),
+            retry_exhausted=True,
+        )
+
     def _quality_evidence(
         self,
         maintenance_id: str | None,
@@ -2654,36 +2747,17 @@ class WorkspaceMaintenanceCoordinator:
             admission = inputs.admissions.get(listing.listing_id)
             closes = raw_closes.get(listing.listing_id)
             if admission is None or closes is None or not len(closes):
-                evidence.append(
-                    ListingQualityEvidence(
-                        listing_id=listing.listing_id,
-                        provider=self.provider.name,
-                        range_start=request.target_market_session,
-                        range_end=request.target_market_session,
-                        evidence_hash=canonical_hash(
-                            [listing.listing_id, observed_failure_code, request.request_hash]
-                        ),
-                        failure_code=observed_failure_code or "data.quality_evidence_missing",
-                        reason_codes=("QUALITY_EVIDENCE_MISSING",),
-                        retry_exhausted=True,
-                    )
+                unread = self.failed_listing_evidence(
+                    listing.listing_id, observed_failure_code, request
                 )
+                evidence.append(replace(unread, reason_codes=("QUALITY_EVIDENCE_MISSING",)))
                 continue
             change = (item.change_document if item is not None else None) or {}
             failure_code = observed_failure_code
             if failure_code is not None:
                 evidence.append(
-                    ListingQualityEvidence(
-                        listing_id=listing.listing_id,
-                        provider=self.provider.name,
-                        range_start=closes.session(0),
-                        range_end=request.target_market_session,
-                        evidence_hash=canonical_hash(
-                            [listing.listing_id, failure_code, request.request_hash]
-                        ),
-                        failure_code=failure_code,
-                        reason_codes=(failure_code.upper().replace(".", "_"),),
-                        retry_exhausted=True,
+                    self.failed_listing_evidence(
+                        listing.listing_id, failure_code, request, since=closes.session(0)
                     )
                 )
                 continue

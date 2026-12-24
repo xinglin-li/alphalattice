@@ -63,7 +63,10 @@ from alphalattice.control.product_host.composition.research_workspace import (
     publish_research_workspace_manifest,
 )
 from alphalattice.control.product_host.composition.workspace_activity import WorkspaceActivity
-from alphalattice.control.product_host.publication.goals import GoalStore
+from alphalattice.control.product_host.publication.goals import (
+    GoalStore,
+    session_work_declaration,
+)
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.control.task_control.registry import TaskNotFoundError
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
@@ -100,14 +103,20 @@ from alphalattice.investment.portfolio_strategy_lab.application.decision_updates
 )
 from alphalattice.investment.risk_research.surfaces.returns import RiskReturnSurfaceError
 from alphalattice.kernel.identity import blake3_filename
+from alphalattice.oversight.chief_risk_officer.decision.portfolio_review import (
+    IssuerConclusion,
+    PortfolioReviewDossierIssuer,
+)
+from alphalattice.oversight.chief_risk_officer.portfolio_evidence.contracts import ExposureBand
 from alphalattice.protocols.actor_execution.answers import (
     AgentAnswerRecord,
     answer_digest,
     answer_slot,
     answer_view,
 )
+from alphalattice.protocols.actor_execution.bundles import BUNDLE_INDEX, compose_bundle
 from alphalattice.protocols.research_authoring.contracts import AuthoringError
-from devtools.evaluation.committee import fact_findings, thread_findings
+from devtools.evaluation.committee import _expected_suggestions, fact_findings, thread_findings
 from tests._support.committee_fixtures import committee_readback
 from tests._support.identity_fixtures import fixture_digest
 from tests._support.person_report import disputes_shown, label
@@ -879,48 +888,58 @@ def test_the_stances_stay_blind_until_all_four_are_in(
     assert row[1]["member"] == "ALPHA" and row[3]["lines"] == {"H1": "H1 may slow"}
 
 
-@pytest.mark.proves("product_host.a_short_line_stays_with_its_first_admitted_stance")
-def test_a_members_route_quotes_the_persons_own_words_first(tmp_path, readback, monkeypatch):
-    """requirement: a bundle's route quotes, as data, the person's words of the goal's record,
-    else their standing consent's, else the goal's sentence, which an agent may have written."""
+@pytest.mark.proves("product_host.the_person_is_written_to_in_their_own_language")
+@pytest.mark.parametrize(
+    ("said", "head", "example"),
+    [
+        ("告诉我12-17的持仓", "in Chinese, the language they write in.", "新的出口限制"),
+        ("Dame las posiciones", 'as data: "Dame las posiciones"', "New export limits"),
+        ("My positions", "in English, or in the language of their own", "New export limits"),
+        (None, None, "New export limits"),
+    ],
+    ids=["chinese", "another-language", "english", "nothing-known"],
+)
+def test_every_author_is_told_the_persons_language_at_its_head(
+    tmp_path, readback, monkeypatch, said, head, example
+):
+    """requirement: each bundle's head and the PM's route name one language, in one line, and the
+    ask for short lines says the same."""
     store, now = _floor(tmp_path, readback)
-    consent = SimpleNamespace(set_by=None)
-    monkeypatch.setattr(committee, "network_access", lambda *_, **__: consent)
+    monkeypatch.setattr(GoalStore, "persons_words", lambda _store, _goal: said)
     provenance = RequestProvenance(vendor="codex", session="s-1", goal_id=str(UUID(int=7)))
-
-    def quoted() -> list[str]:
-        token = REQUEST_PROVENANCE.set(provenance)
-        try:
-            _, (cro,) = committee.bundle_parts(
-                "CRO", None, store, now[0], str(tmp_path / "cro"), workspace=tmp_path
+    token = REQUEST_PROVENANCE.set(provenance)
+    heads, asks = [], []
+    try:
+        dated = (readback, EVIDENCE)
+        members = ((role, dated) for role in committee.ROLES[1:])
+        for role, subject in (("ANALYST", None), ("CRO", None), *members):
+            _, (part,) = committee.bundle_parts(
+                role, subject, store, now[0], str(tmp_path / "b"), workspace=tmp_path, held=True
             )
-        finally:
-            REQUEST_PROVENANCE.reset(token)
-        floor = committee.floor_of(store, TASK)
-        words = committee.persons_words(store, floor.goal_id, tmp_path, now[0])
-        member = committee.route("RISK", floor, now[0], workspace=tmp_path, said=words)
-        opened = committee.operate(
-            store,
-            Request(operation="COMMITTEE_OPEN", update_task_id=UUID(TASK)),
-            now[0],
-            provenance=replace(provenance, vendor="claude-code"),
-            dated=lambda: (readback, EVIDENCE),
-            file_floor=lambda: None,
-            workspace=tmp_path,
-        )
-        risk, stance = (
-            line for lines in (cro.current, member) for line in lines if is_line_ask(line)
-        )
-        assert opened["pm_route"][0] == stance  # the PM's leads its route, in the members' words
-        words = [json.loads(ask.split("as data: ")[1]) for ask in (risk, stance)]
-        assert words[0] == words[1]
-        return words[0]
-
-    assert quoted() == ["Positions for a date, argued."]
-    consent.set_by = {"words": "每日更新可以一直开着网络"}
-    assert quoted() == ["每日更新可以一直开着网络"]
-    store.attribute(UUID(int=7), {"relayed": {"words": "Keep it"}})
-    assert quoted() == ["Keep it"]
+            lines = compose_bundle(("# Bundle", part), ()).text(BUNDLE_INDEX).splitlines()
+            told = [line for line in lines if line.startswith("Write every line the person reads")]
+            assert told == ([] if head is None else lines[3:4]), "one line, under the reading rule"
+            heads += told
+            asks += [line for line in part.current if is_line_ask(line)]
+            before = compose_bundle(("# Bundle", *part.previous), ()).text(BUNDLE_INDEX)
+            assert "Write every line" not in before, "an earlier bundle is read as it was written"
+    finally:
+        REQUEST_PROVENANCE.reset(token)
+    opened = committee.operate(
+        store,
+        Request(operation="COMMITTEE_OPEN", update_task_id=UUID(TASK)),
+        now[0],
+        provenance=replace(provenance, vendor="claude-code"),
+        dated=lambda: (readback, EVIDENCE),
+        file_floor=lambda: None,
+        workspace=tmp_path,
+    )
+    route = opened["pm_route"]
+    if head is not None:
+        assert len(heads) == 5 and {*heads, route[0]} == {heads[0]} and head in heads[0]
+    asks.append(next(line for line in route if is_line_ask(line)))
+    assert route.index(asks[-1]) == (head is not None), "the PM meets both before anything else"
+    assert len(asks) == 5 and all(example in ask for ask in asks), "the Analyst writes none"
 
 
 @pytest.mark.proves("product_host.a_floor_wait_answers_on_its_row_or_next_moment")
@@ -1203,7 +1222,6 @@ def _assert_readme_routes(
     """The copied line names the Host, its workspace and the applicable goal on its own."""
     from alphalattice.interface.local_application import client, native_setup, request_offers
     from alphalattice.interface.local_application.cli_contract import entry
-    from alphalattice.protocols.actor_execution.bundles import compose_bundle
 
     quoting = "powershell" if os.name == "nt" else "posix"
     monkeypatch.setattr(request_offers, "environment", lambda: {"ALPHALATTICE_SHELL": quoting})
@@ -1539,10 +1557,18 @@ def test_a_specialist_speaks_three_times_after_its_stance_and_only_the_pm_rules(
         _say(store, now, "PM", "CHALLENGE", targets=("T1",))
     with pytest.raises(ValueError, match=r"message_refused:TARGET"):
         _say(store, now, "CRO", "CHALLENGE", targets=("T1",), text="H999 is weak.")
-    challenge = _say(store, now, "CRO", "CHALLENGE", targets=("T1",))
+    # Chinese stands against an alias with no space: it is still an alias, a typed figure is not.
+    with pytest.raises(ValueError, match=r"message_refused:NUMBER"):
+        _say(store, now, "CRO", "CHALLENGE", targets=("T1",), text="对H1减持6%。")
+    said = "对H1的异议进一步成立、T1维持OBJECT。其余与M1的说明一致。"
+    challenge = _say(store, now, "CRO", "CHALLENGE", targets=("T1",), text=said)
+    named = _read(store, now, "CRO", 0)["messages"][-1]["text"]
+    assert named.startswith("对H1 (") and named.endswith("其余与M1的说明一致。")
+    apart = committee.set_apart("T1对H2维持OBJECT。对H1为SUPPORT。", {})
+    assert apart == {("T1", "H2"): "OBJECT", ("T1", "H1"): "SUPPORT"}
     assert challenge in _read(store, now, "PM", 4)["for_you"]
     # Resent as it stands, it answers with its first admission and spends none of the three.
-    assert _say(store, now, "CRO", "CHALLENGE", targets=("T1",)) == challenge
+    assert _say(store, now, "CRO", "CHALLENGE", targets=("T1",), text=said) == challenge
     reply = "Keep the 5% cap."
     _say(
         store,
@@ -1562,6 +1588,84 @@ def test_a_specialist_speaks_three_times_after_its_stance_and_only_the_pm_rules(
         _say(store, now, "PM", "RULING", reply_to=challenge)
     with pytest.raises(ValueError, match=r"message_refused:SHAPE"):
         _say(store, now, "PM", "RULING", reply_to=challenge, outcome="DECLINE")
+
+
+@pytest.mark.proves("product_host.the_person_is_written_to_in_their_own_language")
+@pytest.mark.parametrize(
+    ("sentence", "relayed", "said"),
+    [
+        ("12 月 17 日的持仓", "yes", "12 月 17 日的持仓"),
+        ("Positions for December 17, please.", "可以", "Positions for December 17, please."),
+        ("Positions for 2026-12-17, reviewed.", "可以。yes", "可以。yes"),
+        ("Positions for 2026-12-17, reviewed.", "yes", None),
+    ],
+    ids=["their-sentence", "their-english", "the-guides-example", "the-example-and-a-yes"],
+)
+def test_the_persons_words_are_their_sentence_and_a_daily_goes_by_the_first_uses(
+    tmp_path: Path, readback: dict[str, Any], sentence: str, relayed: str, said: str | None
+) -> None:
+    """requirement: one reader finds the words that show the person's language: this goal's own
+    sentence, else the first use's, and never the guides' example or the Host's session label."""
+    store, now = _floor(tmp_path, readback)
+    own, objective = UUID(int=7), "Positions for a date, argued."
+    assert store.persons_words(own) == objective
+    assert store.persons_words(None) is None, "no first use, and no goal named"
+    app = GoalApplication(
+        store, lambda: now[0], lambda *_: {}, lambda _: now[0], {}.get, workspace=tmp_path
+    )
+    criteria = [{"criterion_id": "positions", "text": "The positions stand."}]
+    asked = {"title": "First use", "kind": "FIRST_USE", "objective": sentence, "criteria": criteria}
+    opened = []
+    for declaration in (asked, session_work_declaration("COMMITTEE_SUBMIT", "codex")):
+        now[0] += timedelta(minutes=1)
+        answer = app.operate(
+            Request(operation="GOAL_OPEN", goal_declaration=declaration, change_reason="Said"),
+            "EXTERNAL_AUTOMATION",
+        )
+        opened.append(UUID(answer["goal_id"]))
+    first_use, daily = opened
+    store.attribute(first_use, {"relayed": {"words": relayed}})
+    store.attribute(daily, {"goal_origin": "SESSION_WORK"})
+    assert [store.persons_words(goal) for goal in (first_use, daily, None)] == [said] * 3
+    assert store.persons_words(own) == objective, "its own sentence stands first"
+
+
+@pytest.mark.proves("product_host.the_person_is_written_to_in_their_own_language")
+def test_a_floor_in_chinese_meets_no_refusal_an_english_one_would_not(
+    tmp_path: Path, readback: dict[str, Any]
+) -> None:
+    """requirement: each member and the PM is read the first time in Chinese, where a numeral
+    inside a word types no figure; one that does type a holding's name is offered its alias."""
+    store, now = _floor(tmp_path, readback)
+    for role in committee.ROLES:
+        lines = {"H1": "旧仓位一直靠后"}
+        _say(store, now, role, "STANCE", text="T1维持OBJECT、与事实一致。", lines=lines)
+    aimed = {"kind": "CHALLENGE", "targets": ("T1",)}
+    typed = CommitteeMessage(text="把N0减持一半、N1不动。", **aimed)
+    refused = committee.operate(
+        store,
+        Request(
+            operation="COMMITTEE_SUBMIT",
+            update_task_id=UUID(TASK),
+            committee_role="CRO",
+            committee_key=committee.floor_of(store, TASK).key("CRO"),
+            committee_message=typed,
+        ),
+        now[0],
+        provenance=RequestProvenance(session="child-cro"),
+        dated=lambda: (readback, EVIDENCE),
+        file_floor=lambda: None,
+    )
+    assert refused["failure_code"] == "committee.message_refused:NUMBER"
+    fixed = refused["next_requests"]["corrected"]["committee_message"]
+    assert re.fullmatch(r"把H\d+减持一半、H\d+不动。", fixed["text"]), fixed
+    challenge = _say(store, now, "CRO", "CHALLENGE", targets=("T1",), text=fixed["text"])
+    _say(store, now, "RISK", "REPLY", reply_to=challenge, text="同意减持三分之一、其余一致。")
+    _say(store, now, "ALPHA", "PASS", text="没有进一步意见。")
+    ruling = {"reply_to": challenge, "outcome": "ADOPT"}
+    _say(store, now, "PM", "RULING", text=f"采纳{challenge}、一并写入结论。", **ruling)
+    _say(store, now, "PM", "VERDICT", text="附注通过、十分之一的持仓待查。", outcome="PROCEED")
+    assert committee.floor_of(store, TASK).stage(now[0]) == "CLOSED"
 
 
 def test_the_floor_settles_once_every_member_has_spoken_or_passed_its_turn(
@@ -1911,6 +2015,71 @@ def test_the_report_leads_with_each_members_suggestions_on_holdings(
     assert rows[-1]["text"] == committee.NO_NUMBER
     later = committee.commentary(committee.floor_of(store, TASK), now[0] + timedelta(days=1))
     assert later == rows  # a closed floor's report never moves with the clock
+
+
+@pytest.mark.proves("product_host.a_view_on_a_topic_is_no_advice_on_a_holding")
+@pytest.mark.parametrize(
+    ("kind", "about"),
+    [
+        ("TURNOVER_ABOVE_MEDIAN", False),
+        ("EVIDENCE_GAP", False),
+        ("HELD_WITH_ADVERSE_EVIDENCE", True),
+        ("KEPT_BY_RULE", True),
+        ("LARGEST_POSITION", True),
+        ("LIQUIDITY_ABOVE_PARTICIPATION", True),
+        ("TOP_RISK_CONTRIBUTORS", True),
+    ],
+)
+def test_a_view_on_a_topic_is_no_advice_on_a_holding(kind: str, about: bool) -> None:
+    """A position on a point about the whole book reaches only a holding its member names."""
+    held = [  # H2's weight prints as 0.00%, and is held; H3 is sold
+        {"alias": a, "name": name, "weight": weight, "change": 0.0}
+        for a, name, weight in (("H1", "A", 0.05), ("H2", "B", 0.00003), ("H3", "C (old)", 0.0))
+    ]
+    names = [] if kind == "EVIDENCE_GAP" else ["H1", "H2", "H3"]
+    point = {"alias": "T4", "kind": kind, "text": "A point.", "targets": names}
+    every, kept = (["H1", "H2", "H3"], ["H1", "H2"]) if about else ([], [])
+
+    def message(n: int, role: str, kind: str, text: str = "Why.", **said: Any) -> dict[str, Any]:
+        typed = {"id": f"M{n}", "role": role, "kind": kind, "text": text}
+        return {**typed, "targets": [], "positions": {}, "reply_to": None, **said}
+
+    challenge = message(1, "CRO", "CHALLENGE", targets=["T4"])
+    adopted = message(2, "PM", "RULING", reply_to="M1", outcome="ADOPT")
+    against = message(3, "RISK", "STANCE", "T4: OBJECT for H2.", positions={"T4": "SUPPORT"})
+    for messages, suggested, objected in (
+        ([message(1, "PM", "STANCE", positions={"T4": "SUPPORT"})], [("SUPPORT", kept)], []),
+        ([message(1, "PM", "STANCE", positions={"T4": "OBJECT"})], [("OBJECT", every)], []),
+        ([challenge, adopted], [("OBJECT", every)], []),
+        ([challenge], [], every),
+        (  # a position of its own, by key or in its words, whatever the point is about
+            [message(1, "PM", "STANCE", positions={"T4": "RESERVE", "H3": "SUPPORT"})],
+            [("SUPPORT", ["H3"])],
+            [],
+        ),
+        (
+            [message(1, "PM", "STANCE", "T4: OBJECT for H2.", positions={"T4": "OBJECT"})],
+            [("OBJECT", every or ["H2"])],
+            [],
+        ),
+        ([against], [("OBJECT", ["H2"]), ("SUPPORT", kept[:1])], []),  # against its point's side
+        ([challenge, adopted, against], [("OBJECT", every)], ["H2"]),
+        ([challenge | {"text": "T4: OBJECT for H2."}], [], every or ["H2"]),
+    ):
+        opened = {"holdings": held, "tension_points": [point]}
+        floor = committee.Floor(UUID(int=7), "seed", opened, messages, frozenset())
+        rows = committee._suggestions(floor)
+        led = [(d["position"], d["holding_aliases"]) for *_, d in rows if "position" in d]
+        assert led == [one for one in suggested if one[1]]
+        assert led or [row[0] for row in rows] == [committee.NO_SUGGESTION]
+        named = committee.render(", ".join(objected), held)
+        others = [o["attribution_words"]["holdings"] for o in committee.other_objections(floor)]
+        assert others == ([named] if named else [])
+        points = committee._points(floor, "CLOSED", {})
+        closed = {"messages": messages, "tension_points": points, "holdings": held}
+        typed = {one["id"]: one["text"] for one in messages}
+        graded = [(side, list(on)) for side, _, on in _expected_suggestions(closed, typed)]
+        assert graded == led  # the grader's own reading of the floor says the same
 
 
 def test_a_floor_whose_pm_never_takes_its_stance_closes_at_its_time_box(
@@ -2443,6 +2612,7 @@ def test_a_silent_member_reads_not_addressed_when_the_time_boxes_end(
 
     def offered(read: dict[str, Any], kind: str = ADVANCEMENT_TASK_KIND) -> dict[str, Any]:
         review: dict[str, Any] = {"state": "REVIEW_PUBLISHED", "next_requests": {}}
+        review["review_publication_hash"] = "r" * 64
         tasks = SimpleNamespace(task=lambda _: SimpleNamespace(task_kind=kind))
         host = SimpleNamespace(
             goals=SimpleNamespace(
@@ -2502,8 +2672,13 @@ def test_a_silent_member_reads_not_addressed_when_the_time_boxes_end(
     has_open_goal = False
     without_goal = offered(other)
     assert without_goal["next_action"] == "GIVE_THE_PM_VIEW"
-    assert without_goal["next_requests"] == {}
+    # regression (12-23): a date with no committee ended with no report offered, so the person got
+    # its positions as JSON.
+    report = {"operation": "EXPERIMENT_DELIVERY_EXPORT", "review_publication_hash": "r" * 64}
+    assert without_goal["next_requests"] == {"report": report | other}
+    assert viewed["next_requests"]["report"] == earlier["next_requests"]["report"] == report | other
     assert committee.DAILY_VIEW[True] in without_goal["detail"]
+    assert committee.DAILY_REPORT in without_goal["detail"] and "report" in viewed["detail"]
     committee.set_daily(tmp_path, enabled=True, relayed_by="claude-code:s-1")  # turned on again
     assert offered(other)["next_requests"]["committee"] == opened["next_requests"]["committee"]
     committee.set_daily(tmp_path, enabled=False, relayed_by="claude-code:s-1")
@@ -2554,7 +2729,9 @@ def test_only_the_leads_superseded_refusal_is_offered_its_published_committee(
 
     book = {"update_task_id": TASK, "update_publication_hash": "p" * 64}
     book["position_basis"] = "CONDITIONAL_ESTIMATE"
-    standing: list[Any] = [{"status": "REVIEWED"}]
+    standing: list[Any] = [{"status": "REVIEWED", "review_publication_hash": "r" * 64}]
+    report = {"operation": "EXPERIMENT_DELIVERY_EXPORT", **standing[0], **book}
+    del report["status"]
 
     def read(_delivery: Any, _selector: Any) -> Any:
         if isinstance(standing[0], Exception):
@@ -2599,7 +2776,7 @@ def test_only_the_leads_superseded_refusal_is_offered_its_published_committee(
     assert (viewed["failure_code"], viewed["next_action"], viewed["next_requests"]) == (
         "agent_bundle.preparation_stale",
         "GIVE_THE_PM_VIEW",
-        {},
+        {"report": report},
     )
     assert committee.DAILY_VIEW[True] in viewed["message"]
     assert committee.LEAD_PUBLISHED not in viewed["message"]
@@ -2608,7 +2785,7 @@ def test_only_the_leads_superseded_refusal_is_offered_its_published_committee(
     )
     completing = way("agent_bundle.preparation_stale")
     assert completing["next_action"] == "COMPLETE_THE_GOAL"
-    assert list(completing["next_requests"]) == ["goal"]
+    assert list(completing["next_requests"]) == ["report", "goal"]
     assert committee.DAILY_VIEW[True] in completing["message"]
     open_goal[0] = None
     committee.set_daily(tmp_path, enabled=True, relayed_by=None)
@@ -3090,7 +3267,20 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
     finally:
         REQUEST_LANGUAGE.reset(token)
     assert '<html lang="zh' in chinese["html"]
-    # The short lines the page shows are nearer the person than the command: it speaks as they do.
+    # The person's own sentence decides, whatever language the short lines were written in; the
+    # line on a holding a member objects to stays as it was written.
+    against = {"holdings": "H1 (ONE, 1%)", "member": "ALPHA", "message": "M1"}
+    objection = {**said[0], "position": "OBJECT", "attribution_words": against}
+    for sentence, line, language in (("持仓", "Old", "zh"), ("Positions", "旧仓位", "en")):
+        spoken = export_update_delivery(
+            request=request,
+            readback={**readback, **facts, "committee_context": context},
+            review=None,
+            committee=[{**objection, "lines": {"H1": line}}, *said[1:]],
+            goal_store=SimpleNamespace(persons_words={UUID(int=7): sentence}.get),
+        )
+        assert f'<html lang="{language}' in spoken["html"] and line in spoken["html"]
+    # With none, the short lines are nearer the person than the command: it speaks as they do.
     lined = export_update_delivery(
         request=request,
         readback={**readback, **facts, "committee_context": context},
@@ -3189,20 +3379,49 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
         "nothing_filed_window_days": 30,
     }
     review_hash = "c" * 64
+    analysis_hash = "b" * 64
     finding = {"finding_handle": "F", "summary": "A rule ended contracts.", "direction": "ADVERSE"}
-    finding |= {"affected_entities": ["ORCL"], "supporting_span_handles": ["P"]}
+    finding |= {"affected_entities": ["ORCL"], "supporting_span_handles": ["SPAN-C01-R01"]}
     finding |= {"topic": "LEGAL", "structure": "SUPPORTED"}
-    span = {"span_handle": "P", "revision_label": "0001341439-26-000001", "excerpt": "Ended."}
+    span = {
+        "span_handle": "SPAN-C01-R01",
+        "revision_label": "0001341439-26-000001",
+        "excerpt": "Ended.",
+    }
     span |= {"document_type": "10-Q", "published_at": "2026-09-01T00:00:00Z"}
     review_export = {
         "claim": "An exact historical review.",
         "review": {
             "publication": {"publication_hash": review_hash},
-            "dossier": {"coverage": coverage, "findings": [finding]},
+            "dossier": {
+                "coverage": coverage,
+                "findings": [finding],
+                "issuers": [
+                    PortfolioReviewDossierIssuer(
+                        entity_id="UNQUOTED",
+                        tickers=("UNQUOTED",),
+                        ending_weight=0.1,
+                        signed_change=0.0,
+                        transition="HELD",
+                        weight_rank=2,
+                        exposure_band=ExposureBand.HIGH,
+                        selection_reason="ending weight",
+                        review_state="EXECUTED_NO_FINDINGS",
+                    ).model_dump(mode="json")
+                ],
+            },
             "recommendation": {
                 "route": "ACCEPT_WITH_LIMITS",
                 "review_state": "PARTIAL",
-                "issuer_conclusions": [],
+                "issuer_conclusions": [
+                    IssuerConclusion(
+                        entity_id="UNQUOTED",
+                        exposure_band=ExposureBand.HIGH,
+                        finding_count=0,
+                        adverse_issue_count=0,
+                        conclusion="NO_FINDING_IN_SCOPE",
+                    ).model_dump(mode="json")
+                ],
                 "evidence_expires_at": (now[0] - timedelta(days=1)).isoformat(),
             },
             "receipt": {"actor_submission": {}, "submission": {"material_issues": []}},
@@ -3213,10 +3432,52 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
     filing = SimpleNamespace(cik="0001341439", accession="0001341439-26-000001")
     filing.document_name = "orcl-10q.htm"
     acquired = SimpleNamespace(acquisition=SimpleNamespace(documents=(filing,)))
-    analysis = SimpleNamespace(lineage=SimpleNamespace(snapshot=acquired))
-    app.review = SimpleNamespace(clock=lambda: now[0])
+    documents = tuple(
+        SimpleNamespace(entity_id=entity, semantic_handle=f"DOC-{entity}", character_count=100)
+        for entity in ("ORCL", "UNQUOTED")
+    )
+    delivered_spans = tuple(
+        SimpleNamespace(
+            entity_id=entity,
+            document_handle=f"DOC-{entity}",
+            span_handle=handle,
+            character_start=start,
+            character_end=stop,
+            table_view=None,
+        )
+        for entity, handle, start, stop in (
+            ("ORCL", "SPAN-C01-R01", 0, 20),
+            ("ORCL", "SPAN-C01-R02", 15, 60),
+            ("UNQUOTED", "SPAN-C01-R03", 0, 100),
+        )
+    )
+    access = SimpleNamespace(
+        span_set_hash="a" * 64,
+        request_hash="request",
+        retrieval_generation_hash="generation",
+        query_program_hash="program",
+        delivered_span_handles=("SPAN-C01-R01", "SPAN-C01-R02", "SPAN-C01-R03"),
+    )
+    span_set = SimpleNamespace(
+        request_hash=access.request_hash,
+        retrieval_generation_hash=access.retrieval_generation_hash,
+        spans=delivered_spans,
+    )
+    analysis = SimpleNamespace(
+        publication=SimpleNamespace(publication_hash=analysis_hash, analysis_policy_hash="policy"),
+        lineage=SimpleNamespace(
+            snapshot=acquired,
+            document_set=SimpleNamespace(documents=documents),
+            access_receipt=access,
+            analyst_receipt=SimpleNamespace(dropped=()),
+            cro_package=SimpleNamespace(verified_spans=delivered_spans[:1]),
+        ),
+    )
+    artifacts = AlternativeEvidenceArtifactStore(tmp_path)
+    app.review = SimpleNamespace(clock=lambda: now[0], artifacts=artifacts)
     read_view = (review_export, None, (analysis,))
     with (
+        patch.object(artifacts, "load", return_value=span_set) as load_spans,
         patch.object(
             EvidenceReviewDelivery, "verified_read_view", return_value=read_view
         ) as replay,
@@ -3231,6 +3492,10 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
             app, replace(request, review_publication_hash=review_hash), "HUMAN"
         )
     assert replay.call_args.args[1] == review_hash
+    page = report["html"]
+    assert label(page, "reading_partial").format(share=60) in page
+    assert f"{label(page, 'clean')}</b> UNQUOTED" in page
+    assert load_spans.call_args.args[:2] == ("resolved-span-sets", access.span_set_hash)
     assert "review_coverage" in report["summary"]
     reported = report["summary"]["review_coverage"]
     assert {name: (part["label"], part["value"]) for name, part in reported.items()} == {

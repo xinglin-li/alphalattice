@@ -1955,7 +1955,7 @@
       "consumers": [
         "cli:experience brief"
       ],
-      "description": "Reads what to know before new work on a goal, as known at a time, fitted to a token budget in priority order: its current decisions, then lessons, then similar experiences.",
+      "description": "Reads what to know before new work on a goal within a token budget at the chosen time, with current decisions and lessons ahead of saved reviews and the goal's own reviews ahead of reviews from goals of the same kind in the workspace.",
       "implementations": [
         "alphalattice.control.product_host.composition.experience_read:route"
       ],
@@ -2009,7 +2009,7 @@
       "consumers": [
         "cli:experience list"
       ],
-      "description": "Reads recorded trials, their measures and conclusions.",
+      "description": "Reads saved reviews alongside recorded trials, measures, conclusions and lessons.",
       "implementations": [
         "alphalattice.control.product_host.composition.experience_read:route"
       ],
@@ -4875,7 +4875,7 @@
       "consumers": [
         "cli:storage confirm"
       ],
-      "description": "Applies a storage clean-up plan, deleting the Panel chunks it names.",
+      "description": "Applies a storage clean-up plan: deletes the Panel chunks or missing workspace it names.",
       "implementations": [
         "alphalattice.control.product_host.composition.data_operations:route"
       ],
@@ -4954,7 +4954,7 @@
       "consumers": [
         "cli:storage plan"
       ],
-      "description": "Plans a storage clean-up of Panel chunks and saves it for confirmation.",
+      "description": "Plans a storage clean-up of Panel chunks, and one of each missing workspace, to confirm.",
       "implementations": [
         "alphalattice.control.product_host.composition.data_operations:route"
       ],
@@ -4975,7 +4975,7 @@
       "consumers": [
         "cli:storage show"
       ],
-      "description": "Shows storage use, evidence bytes and pending clean-up; inputs: `input list`.",
+      "description": "Shows storage use, evidence bytes, pending clean-up and missing workspaces.",
       "implementations": [
         "alphalattice.control.product_host.composition.data_operations:route"
       ],
@@ -5769,7 +5769,7 @@
           "__call__(self, target: str, *, workers: int, cancelled: Callable[[], bool] | None=None, opens: Iterable[Path] | None=None, preload_models: bool=True) -> AbstractContextManager[KeptCalls]"
         ],
         "KeptCalls": [
-          "make(self, arguments: Mapping[str, Any], *, shared: Mapping[str, tuple[str, Any]] | None=None) -> None",
+          "make(self, arguments: Mapping[str, Any], *, shared: Mapping[str, tuple[str, Any]] | None=None, on_close: Callable[[Callable[[], Any]], None] | None=None) -> None",
           "answer(self) -> Any"
         ],
         "ThreadWork": [
@@ -5788,7 +5788,8 @@
         "domain_contracts",
         "execution",
         "identity",
-        "kernel_resources"
+        "kernel_resources",
+        "product_host"
       ],
       "description": "File replacement through the kernel files port: a replace a reader briefly holds is retried, then refused by name.",
       "implementations": [

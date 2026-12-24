@@ -1150,7 +1150,7 @@ def standing_quarantine_seed(quarantine_scale_seed, tmp_path_factory):
     return session_workspace(tmp_path_factory, "standing_quarantine", build)
 
 
-@pytest.mark.parametrize("day_two", ["unchanged", "new_anomaly", "explained"])
+@pytest.mark.parametrize("day_two", ["unchanged", "new_anomaly", "explained", "without_bars"])
 def test_a_standing_quarantine_is_continued_across_an_unchanged_anomaly_and_not_otherwise(
     standing_quarantine_seed, tmp_path, monkeypatch, day_two
 ):
@@ -1193,6 +1193,18 @@ def test_a_standing_quarantine_is_continued_across_an_unchanged_anomaly_and_not_
             ]
 
         monkeypatch.setattr(provider, "bars_for", with_second_jump)
+    elif day_two == "without_bars":
+        # The set-aside listing's source has no bar of the new session.
+        every = provider.bars_for
+        monkeypatch.setattr(
+            provider,
+            "bars_for",
+            lambda symbol: [
+                row
+                for row in every(symbol)
+                if symbol != QUARANTINE_SYMBOLS[0] or row.session < day_two_clock.date()
+            ],
+        )
     elif day_two == "explained":
         # The provider now reports the split behind the jump.
         fetch_actions = provider.fetch_action_history
@@ -1278,9 +1290,16 @@ def test_a_standing_quarantine_is_continued_across_an_unchanged_anomaly_and_not_
         ]
         latest = chain["continuations"][-1]
         assert latest["continued_from_quarantine_hash"] == original.quarantine_hash
-        assert latest["rule"] == "recoverable_quarantine.unchanged_unexplained_move.v1"
+        rule = (
+            "source_still_without_bars"
+            if day_two == "without_bars"
+            else "unchanged_unexplained_move"
+        )
+        assert latest["rule"] == f"recoverable_quarantine.{rule}.v1"
         assert latest["current_evidence_hash"] != original.evidence_hash
-        assert latest["unexplained_sessions"] == [day_one.date().isoformat()]
+        assert latest["unexplained_sessions"] == (
+            [] if day_two == "without_bars" else [day_one.date().isoformat()]
+        )
         assert len(live.session.task_control_registry.tasks()) == 2
         # The CLI operation and the page's route read the same disposition object.
         from alphalattice.interface.local_application.client import LocalResearchClient
@@ -1902,8 +1921,83 @@ def test_a_feature_build_that_failed_names_its_cause_beside_its_code(
             cause["traceback"] = list(failure["traceback"])
         assert status["failure_cause"] == cause
         assert _json(service, "/api/data-update")["failure_cause"] == cause
+        if stop == "build":  # the Daily's research update stops with the data stage's cause
+            record, item = _research_update_task(service, UUID(sent["task_id"]), tmp_path)
+            assert record.failure_code == item.failure_code == status["failure_code"]
+            assert item.failure_cause.model_dump(mode="json", exclude_none=True) == cause
     finally:
         service.stop()
+
+
+def _research_update_task(service, data_task: UUID, root: Path) -> tuple[object, object]:
+    """A research update Task whose update_inputs reads this data update's blocked result, run
+    by the real Task runner: its record and BLOCKED work item, read back from its registry."""
+    from alphalattice.control.product_host.composition import decision_advancement
+    from alphalattice.control.task_control.contracts import TaskLifecycle, WorkItemLifecycle
+    from alphalattice.control.task_control.registry import (
+        DuckDbTaskControlRegistry,
+        resolve_task_control_database,
+    )
+    from alphalattice.control.task_control.runner import (
+        StageDisposition,
+        StageExecutionResult,
+        TaskControlRunner,
+    )
+    from tests.workspace_task_runner.task_control_support import FixtureTaskAdapter, task_contract
+
+    (data_item,) = [
+        item
+        for item in service.session.task_control_registry.work_items(data_task)
+        if item.lifecycle is WorkItemLifecycle.BLOCKED
+    ]
+    blocked = StageExecutionResult(
+        StageDisposition.BLOCKED,
+        failure_code=data_item.failure_code,
+        failure_cause=data_item.failure_cause,
+    )
+    registry = DuckDbTaskControlRegistry(
+        resolve_task_control_database(root / "research-update"), gate=WorkspaceMutationGate()
+    )
+    stages = decision_advancement.DecisionAdvancementApplication
+    owner = object.__new__(stages)
+    owner._inputs, owner.session = None, SimpleNamespace(task_control_registry=registry)
+    owner.data = SimpleNamespace(
+        historical_inputs_cover=lambda _plan: False, execute_step=lambda *_, **__: blocked
+    )
+    owner._plan_of = lambda _task: SimpleNamespace(data_plan=None)
+    owner._cancel = owner._step = lambda *_: None
+
+    class ResearchUpdate(FixtureTaskAdapter):
+        def execute_stage(self, *, task, execution, work_item):
+            self.executed.append(work_item.stage_id)
+            update_inputs = SimpleNamespace(stage_id=decision_advancement.STAGES[1])
+            return stages.execute_stage(
+                owner, task=task, execution=execution, work_item=update_inputs
+            )
+
+    envelope, goal, plan = task_contract(salt="research-update")
+    task = registry.admit(input_envelope=envelope, goal=goal, plan=plan, observed_at=NOW).record
+    adapter = ResearchUpdate()
+    runner = TaskControlRunner(
+        registry=registry,
+        adapters={adapter.task_kind: adapter},
+        runtime_path=str(root / "research-update-runtime.sqlite"),
+        clock=lambda: NOW,
+        heartbeat_seconds=0.01,
+    )
+    try:
+        runner.run_next()
+    finally:
+        runner.close()
+    record = registry.task(task.task_id)
+    assert record.lifecycle is TaskLifecycle.BLOCKED, record.failure_code
+    (item,) = [
+        state
+        for state in registry.work_items(task.task_id)
+        if state.lifecycle is WorkItemLifecycle.BLOCKED
+    ]
+    assert (item.failure_code, item.failure_cause) == (blocked.failure_code, blocked.failure_cause)
+    return record, item
 
 
 def _cancelled_cycle(tmp_path_factory, qualified, root: Path) -> dict[str, object]:

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 from types import SimpleNamespace
 
+import numpy as np
 import pyarrow as pa
 import pytest
 
@@ -344,3 +346,33 @@ def test_session_authority_judges_only_the_range_it_covers() -> None:
         "data.sentinel.bar_session_not_trading",
         "data.sentinel.action_session_not_trading",
     }
+
+
+@pytest.mark.proves("market_data_ops.adjusted_closes_follow_the_stored_rows")
+def test_adjusted_closes_follow_the_stored_closes_and_dividends() -> None:
+    """An adjusted return is the close over the previous close less its dividend, exactly zero on
+    a flat day, and a later session without a dividend leaves every earlier value as it was."""
+    days = np.array(["2026-01-02", "2026-01-05", "2026-01-06", "2026-01-07"], "datetime64[D]")
+    closes = np.array([100.1, 100.1, 98.6, 98.6])
+    paid = CorporateActionEvent(
+        "listing-aapl", "fixture", date(2026, 1, 6), "CASH_DIVIDEND", cash_amount=0.7
+    )
+    held = projection.dividend_adjusted_closes(
+        days, closes, (paid,), daily_price_basis="split_adjusted"
+    )
+    returns = held[1:] / held[:-1]
+    assert returns[0] == returns[2] == 1.0
+    assert returns[1] == pytest.approx(98.6 / (100.1 - 0.7), rel=1e-15)
+    earlier = projection.dividend_adjusted_closes(
+        days[:-1], closes[:-1], (paid,), daily_price_basis="split_adjusted"
+    )
+    assert np.array_equal(earlier, held[:-1])
+    split = CorporateActionEvent(
+        "listing-aapl", "fixture", date(2026, 1, 6), "SPLIT", new_shares_per_old_share=2.0
+    )
+    halved = projection.dividend_adjusted_closes(
+        days, np.array([100.0, 100.0, 50.0, 50.0]), (split,)
+    )
+    assert np.array_equal(halved, np.full(4, 50.0))
+    with pytest.raises(ValueError, match="not smaller than the close before it"):
+        projection.dividend_adjusted_closes(days, closes, (replace(paid, cash_amount=100.1),))

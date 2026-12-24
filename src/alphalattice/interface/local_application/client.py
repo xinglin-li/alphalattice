@@ -65,6 +65,7 @@ from alphalattice.interface.local_application.cli_contract import (
     display_answer,
     entry,
     envelope,
+    host_checked,
     join,
     named_read,
     offered_requests,
@@ -574,6 +575,7 @@ def lead_readings(
     session = agent_session(environ)
     if session is None:
         return []
+    workspace = workspace and workspace.resolve()  # the Host takes no relative binding folder
     # The project's binding, else the one the Host kept in the workspace (sandboxed).
     found = session_binding(project, workspace, session)
     if found is None:
@@ -584,7 +586,7 @@ def lead_readings(
     # The session as every reader of it reads it: an agent inside another names none.
     if agent_session(environ) != (binding.host, binding.session_id):
         return []
-    if workspace is not None and workspace.resolve() != binding.workspace.resolve():
+    if workspace is not None and workspace != binding.workspace.resolve():
         return [{"status": "UNAVAILABLE", "reason": "native_bridge.workspace_mismatch"}]
 
     return [
@@ -1441,6 +1443,44 @@ def _save_output(
     _write_new(path, payload, replace=replace)
 
 
+def report_page(
+    workspace: Path, document: Mapping[str, Any], body: Mapping[str, Any], saved: Path | None = None
+) -> dict[str, Any]:
+    """The page of a dated delivery as a file of its own, which a person opens.
+
+    It stands in the workspace's `output` folder by its holding day, whatever form the answer
+    itself is kept in; ``saved`` is the file where the answer was kept as that page. The same page
+    exported again is the file already there, and another page of the day takes the next number.
+    A page that cannot be written leaves the export as it stands and names no file.
+    """
+    page = body.get("html")
+    dated = document.get("operation") == "EXPERIMENT_DELIVERY_EXPORT" and document.get(
+        "update_publication_hash"
+    )
+    if not dated or not isinstance(page, str):
+        return {}
+    if saved is None:
+        day = (body.get("summary") or {}).get("entry_session") or "positions"
+        names = (f"report-{day}{f'-{n}' if n > 1 else ''}.html" for n in count(1))
+        try:
+            saved = next(
+                path
+                for path in (workspace / "output" / name for name in names)
+                if _holds(path, page.encode("utf-8"))
+            )
+        except (LocalResearchClientError, OSError):
+            return {}
+    said = worded("research_delivery.report_page")
+    return {"report_page": {"file": str(saved.resolve()), "detail": said}}
+
+
+def _holds(path: Path, payload: bytes) -> bool:
+    """Whether the file holds these bytes, written now where no file stands."""
+    if not path.exists():
+        _write_new(path, payload)
+    return path.read_bytes() == payload
+
+
 def _save_declaration(path: Path, body: dict[str, Any]) -> None:
     """The answer's editable declaration, for an author to edit: its ``yaml`` part, or
     its ``template`` in the declaration loader's dialect, as `feature controls` answers.
@@ -1657,13 +1697,17 @@ _WITHHELD = json.dumps(
     }
 )
 _PROGRESS_ROOM = PRINTED_BYTES - _ANSWER_FLOOR_BYTES - len(_WITHHELD) - 1
-_FIRST_USE_DETAIL_ROOM = 15 * 1024
+_FIRST_USE_DETAIL_ROOM = 12 * 1024
 """First use's optional lines can spend this much of the existing room. The rest stays
-available for its request and road steps and the withholding count."""
+available for its request and road steps, the withholding count and an answer that holds its
+questions and its next command together."""
 BOUNDED_READ_BYTES = 12_000
 """What the compact and summary answers of `BOUNDED_READS` print at most: the parts their next
 command reads, their offered commands and the --section path of each part left to the full
 answer, which --view full and --output keep."""
+_FIRST_USE_QUESTIONS_ROOM = PRINTED_BYTES - BOUNDED_READ_BYTES - 2 * 1024
+"""What a first use may have printed once its opening questions stand: the answer keeps its
+bound, and the steps still to come 2 KB."""
 BOUNDED_READS: Final = frozenset(
     {("first-use", "prepare"), ("research-update", "show"), ("strategy-book", "controls")}
 )
@@ -1682,8 +1726,10 @@ def read_bound(args: argparse.Namespace) -> int:
 class _PrintAllowance:
     """One command's shared print allowance, including the timer's progress.
 
-    First use reserves room for the flow's own short steps and exact road offer. The optional
-    lines can use only their share. Other commands retain their existing progress cut.
+    First use reserves room for the flow's own short steps and exact road offer. Its questions
+    print past the optional lines' share, up to the answer's own bound: left out, the person is
+    asked only when the review stops for them. The other optional lines take what they leave.
+    Other commands retain their existing progress cut.
     """
 
     def __init__(self, bound: int = PRINTED_BYTES, *, first_use: bool = False) -> None:
@@ -1700,7 +1746,11 @@ class _PrintAllowance:
                 if kind == "step":
                     if size > available:
                         raise LocalResearchClientError("local_client.first_use_progress_full")
-                elif size > available or self.detail_spent + size > _FIRST_USE_DETAIL_ROOM:
+                elif (
+                    self.spent + size > _FIRST_USE_QUESTIONS_ROOM
+                    if kind == "prompt"
+                    else size > available or self.detail_spent + size > _FIRST_USE_DETAIL_ROOM
+                ):
                     self.withheld[kind] = self.withheld.get(kind, 0) + 1
                     return
                 else:
@@ -1919,7 +1969,8 @@ def _first_use_frame(
 
 
 def _first_use_room(answer: dict[str, Any], asks: list[Any], budget: int) -> int:
-    """Spend the envelope's room only after holding the first-use relay display."""
+    """Spend the envelope's room only after holding the first-use relay display, on the next
+    command first."""
     room = budget - _size(short_references(answer))
     intact = _compact_frame({"first_use": {"ask_now": asks}}, ["first_use"])
     if _size(intact) <= room:
@@ -1930,9 +1981,10 @@ def _first_use_room(answer: dict[str, Any], asks: list[Any], budget: int) -> int
     used = _size(short_references(head))
     offer = _first_use_frame(asks, budget - used, answer.get("output_file"))
     available = budget - _size(offer)
-    for key, value in answer.items():
-        if key in head:
+    for key in dict.fromkeys(("next_command", *answer)):
+        if key in head or key not in answer:
             continue
+        value = answer[key]
         size = _size(key) + _size(short_references(value, key)) + 4
         if used + size <= available:
             head[key] = value
@@ -3154,6 +3206,9 @@ def _flow_allowance(deadline: float, document: dict[str, Any], *, repeated: bool
 
 _ROAD_REQUEST: ContextVar[bool] = ContextVar("road_request", default=False)
 _ROAD_REPEAT: Final = READ_OPERATIONS | {"EXPERIMENT_PLAN", "PLAN", "WORKSPACE_PREPARE_PLAN"}
+_SENT_AGAIN: Final = _ROAD_REPEAT | {"RESEARCH_UPDATE_PLAN", "RESEARCH_UPDATE_RUN"}
+"""What a reader sends again when its answer was late: what changes nothing, and a dated update's
+plan and run, which read or join the one already sent."""
 _ROAD_RETRY_PAUSE: Final = 2.0
 _ROAD_RETRY_PAUSE_CAP: Final = 30.0
 
@@ -4443,6 +4498,17 @@ _FIRST_USE_ELSEWHERE: Final = frozenset(
 """Goal openings answered with the project's own first use: that answer is the whole way on."""
 
 
+def _opening_questions(flow: str, asks: Mapping[str, Any]) -> dict[str, Any]:
+    """The opening's progress line: each question's prompt and relay once; the final answer
+    keeps the questions' own records beside them."""
+    return {
+        "flow": flow,
+        "step": "ask_now",
+        "ask_now": asks["ask_now"],
+        "before_first_use": asks["before_first_use"],
+    }
+
+
 def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, Any]:
     """Run first use."""
     from alphalattice.interface.local_application.goals import (  # lazy: first-use orchestration
@@ -4506,15 +4572,7 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
         if not opened.get("goal_id"):
             return
         asks.update(opening_asks(_entry_of(client)))
-        _write_progress(
-            {
-                "flow": chain.name,
-                "step": "ask_now",
-                "ask_now": asks["ask_now"],
-                "before_first_use": asks["before_first_use"],
-                "person_questions": asks["person_questions"],
-            }
-        )
+        _write_progress(_opening_questions(chain.name, asks))
 
     def continue_at_cap(answer: dict[str, Any]) -> dict[str, Any]:
         if not _at_wait_cap(answer) or outcome_of(answer) != "PENDING":
@@ -4608,6 +4666,8 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
                     _held_first_use_analyst(answer)
                     if (run := answer["next_requests"].get("run")) is not None:
                         answer["next_command"] = command(run, prefix=tuple(prefix))
+                stood = (answer[chain.name].get("strategy_package_id"), ended.get("activation"))
+                _past_a_short_book(answer, *stood, forwards, prefix, args)
                 if "next_command" in answer:
                     answer["next_command_launch"] = FIRST_USE_LAUNCH
                 return continue_at_cap(answer)
@@ -4615,6 +4675,10 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
             words = [*prefix, "strategy-book", "controls", "--package", str(package)]
             controls = join(words, shell())
             answer.update(next_action="READ_THE_STRATEGY_BOOK_CONTROLS", next_command=controls)
+            _past_a_short_book(answer, package, forward.get("activation"), forwards, prefix, args)
+        elif package and note is None:  # the road, on the package whose book comes next
+            taken = argparse.Namespace(**{**vars(args), "strategy_package_id": package})
+            answer.update(next_action="RUN_THE_BOOK", next_command=_rerun(prefix, taken))
         else:
             answer["next_action"] = "RUN_THE_BOOK" if package else "BUILD_THE_STRATEGY"
             answer["next_command"] = road[2 if package else 1]["command"].replace(
@@ -4623,6 +4687,36 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
     if "next_command" in answer:
         answer["next_command_launch"] = FIRST_USE_LAUNCH
     return continue_at_cap(answer)
+
+
+def _past_a_short_book(
+    answer: dict[str, Any],
+    package: object,
+    activation: dict[str, Any] | None,
+    forwards: list[dict[str, Any]],
+    prefix: tuple[str, ...],
+    args: argparse.Namespace,
+) -> None:
+    """Where `package`'s book is too short to run forward, say so in the first use's own answer,
+    with the first use of the next installed package whose book is not held, or that none is
+    left."""
+    held = (activation or {}).get("held") or {}
+    code = str(held.get("failure_code") or "").partition(":")[0]
+    if code != "strategy_activation.book_shorter_than_its_activation":
+        return
+    short = worded(held.get("detail"))
+    stopped = [i for i in forwards if (i.get("activation") or {}).get("held")]
+    past = {package, *(i.get("strategy_package_id") for i in stopped)}
+    others = (answer.get("first_use") or {}).get("other_packages") or []
+    listed = [i.get("strategy_package_id") for i in (*forwards, *others)]
+    onward = next((p for p in listed if p and p not in past), None)
+    if onward is None:
+        answer["detail"] = f"{short} {worded('local_client.first_use_no_package_left')}"
+        return
+    said = str(worded("local_client.first_use_next_package")).format(package=onward)
+    answer["detail"] = f"{short} {said}"
+    taken = argparse.Namespace(**{**vars(args), "strategy_package_id": onward})
+    answer.update(next_action="RUN_THE_BOOK", next_command=_rerun(prefix, taken))
 
 
 def _prepared(
@@ -5142,6 +5236,17 @@ def _study_order(study: dict[str, Any]) -> tuple[bool, str]:
     return study["component_id"] is None, study["component_id"] or ""
 
 
+def _own_study(chain: _Chain, task: object, studies: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The status of the Task a refusal names, when this call or this agent session started it;
+    None for no Task, or another session's."""
+    if task is None:
+        return None
+    read = chain.send("study", {"operation": "STATUS", "task_id": task})
+    by, session = read.get("submitted_by") or {}, agent_session(cli_invocation.environment())
+    mine = session is not None and (by.get("vendor"), by.get("session")) == session
+    return read if mine or any(study["task_id"] == task for study in studies) else None
+
+
 def _started(
     chain: _Chain,
     route: dict[str, Any],
@@ -5153,7 +5258,14 @@ def _started(
     if route["operation"] == "MODEL_TRAINING_INPUT_PLAN":
         planned = chain.send("training_plan", route)
         prepare = chain.offered(planned, "prepare")
-        return chain.send("training", prepare) if prepare else chain.stop("training", planned)
+        if prepare is None:
+            return chain.stop("training", planned)
+        sent = chain.send("training", prepare)
+        running = _own_study(chain, sent.get("blocking_task_id"), studies)
+        if running is None:
+            return sent
+        # Its own study holds the preparation back: followed to its end, then asked again.
+        return chain.followed("study", running) or chain.send("training", prepare)
     drafted = chain.send("study_controls", route)
     template = drafted.get("template")
     if not isinstance(template, dict):
@@ -5389,7 +5501,8 @@ AGENT_STEPS: Final[dict[str, AgentStep]] = {
 def reclaim_storage(
     client: LocalResearchClient, confirmation: tuple[str, str, str] | None
 ) -> dict[str, Any]:
-    """Present the Host's exact plan and relay consent only for that offered request."""
+    """Present the Host's exact plan, then each missing workspace's own, and relay consent only for
+    the request each one offered."""
     from alphalattice.interface.local_application.portfolio_research import (  # lazy: consent
         decision_hash,
     )
@@ -5411,41 +5524,58 @@ def reclaim_storage(
         # The person already saw this retained plan. Confirming it lets the Host
         # recheck eligibility without replacing the approved plan with a new one.
         return confirm(*confirmation)
-    plan = client.request({"operation": "STORAGE_PLAN"})
-    plan_hash = plan.get("plan_hash")
-    if plan.get("status") == "NOTHING_TO_CLEAN":  # nothing to delete, so nothing to ask
-        return {"status": "NOTHING_TO_CLEAN", "plan_hash": plan_hash, "deleted_paths": 0}
-    if plan.get("status") != "CONFIRMATION_REQUIRED" or not isinstance(plan_hash, str):
+
+    def ask(offered: dict[str, Any]) -> dict[str, Any] | None:
+        """One offered plan, asked in the terminal; None when it offers no exact confirmation."""
+        plan_hash, question = offered.get("plan_hash"), offered.get("ask_now")
+        offer = {"operation": "STORAGE_CONFIRM", "storage_plan_hash": plan_hash}
+        if offered_requests(offered).get("confirm") != offer or not isinstance(question, str):
+            return None
+        stderr = cli_invocation.stream(error=True)
+        print(
+            answer_json(
+                {field: offered[field] for field in _RECLAIM_FIELDS if field in offered},
+                default=_json_value,
+            ),
+            file=stderr,
+        )
+        print(f"{question} [y/N] ", end="", file=stderr, flush=True)
+        words = sys.stdin.readline().rstrip("\r\n")
+        if words.strip().casefold() not in {"y", "yes", "是", "同意"}:
+            return {"status": "DECLINED", "plan_hash": plan_hash, "deleted_paths": 0}
+        return confirm(str(plan_hash), question, words)
+
+    plan: dict[str, Any] = client.request({"operation": "STORAGE_PLAN"})
+    missing, status = plan.get("missing_workspaces") or [], plan.get("status")
+    # Nothing to delete, so nothing to ask.
+    clean = {"status": status, "plan_hash": plan.get("plan_hash"), "deleted_paths": 0}
+    if status == "NOTHING_TO_CLEAN" and not missing:
+        return clean
+    if status not in {"NOTHING_TO_CLEAN", "CONFIRMATION_REQUIRED"} or (
+        not cli_invocation.interactive()
+    ):
         return plan
-    offer = {"operation": "STORAGE_CONFIRM", "storage_plan_hash": plan_hash}
-    question = plan.get("ask_now")
-    if offered_requests(plan).get("confirm") != offer or not isinstance(question, str):
+    files = clean if status == "NOTHING_TO_CLEAN" else ask(plan)
+    if files is None:
         return plan
-    if not cli_invocation.interactive():
-        return plan
-    stderr = cli_invocation.stream(error=True)
-    print(
-        answer_json(
-            {
-                field: plan[field]
-                for field in (
-                    "plan_hash",
-                    "targets",
-                    "relinks",
-                    "reclaimable_bytes",
-                    "retained_bytes",
-                )
-                if field in plan
-            },
-            default=_json_value,
-        ),
-        file=stderr,
-    )
-    print(f"{question} [y/N] ", end="", file=stderr, flush=True)
-    words = sys.stdin.readline().rstrip("\r\n")
-    if words.strip().casefold() not in {"y", "yes", "是", "同意"}:
-        return {"status": "DECLINED", "plan_hash": plan_hash, "deleted_paths": 0}
-    return confirm(plan_hash, question, words)
+    if not missing:
+        return files
+    decided = {
+        row["workspace_id"]: {"plan_hash": row.get("plan_hash")} | (ask(row) or row)
+        for row in missing
+    }
+    asked = [*([] if files is clean else [files]), *decided.values()]
+    # The command's own outcome: a yes the Host refused, with its way on, before what was done.
+    first = min(asked, key=lambda a: (not refused(a), a.get("status") != "COMPLETED"))
+    return files | first | {"missing_workspaces": decided}
+
+
+_RECLAIM_FIELDS: Final = (
+    *("plan_hash", "targets", "relinks", "reclaimable_bytes", "retained_bytes"),
+    *("workspace_id", "name", "missing_since", "last_folder"),
+    *("results", "results_bytes", "backup_bytes"),
+)
+"""What the terminal shows of a plan before its question."""
 
 
 def run(
@@ -5474,6 +5604,7 @@ def run(
     next_from = int(getattr(args, "next_from", 0) or 0)
     selected: dict[str, Any] = {}  # the --section part, once read from the answer
     saved_declaration: list[Path] = []  # the --save-declaration file, once written
+    page: dict[str, Any] = {}  # a dated delivery's page, saved for the person
 
     def answered(client: LocalResearchClient, outcome: Outcome, **extra: Any) -> int:
         """Print the owner's answer in its envelope, ``extra`` beside it; return its exit code."""
@@ -5549,6 +5680,7 @@ def run(
             **({"next_command": next_command} if next_command is not None else {}),
             context=_context(client.workspace, client.goal, body),
             **output_fields(saved_output[0], replaced=replaced_output),
+            **page,
             **(
                 {"declaration_file": str(saved_declaration[0].resolve())}
                 if saved_declaration
@@ -5773,6 +5905,8 @@ def run(
                 replace=replaced_output or saved_output[0] is not None,
             )
             saved_output[:] = [output]
+        kept = saved_output[0] if getattr(args, "format", "json") == "html" else None
+        page.update(report_page(client.workspace, document, body, kept))
         if getattr(args, "declaration", None) is not None:
             _save_declaration(args.declaration, body)
             saved_declaration.append(args.declaration)
@@ -5836,6 +5970,32 @@ def run(
                 **transport,
             }
             return answered(client, refusal.outcome, wait_status=body["wait_status"])
+        if (
+            code == DELIVERY_LOST
+            and isinstance(error.__cause__, TimeoutError)
+            and "next_requests" in transport  # never a keyed submission, which has its own words
+        ):  # the same request where it is safe, else the read that finds the work
+            prefix, operation = _entry_of(client), failed_document.get("operation")
+            again, flow = operation in _SENT_AGAIN, args.command in AGENT_STEPS
+            read = (
+                failed_document
+                if again
+                else cast(dict[str, Any], transport["next_requests"]["read"])
+            )
+            transport["next_command"] = (
+                _rerun(prefix, args) if flow else command(read, prefix=prefix)
+            )
+            if flow or (again and operation not in READ_OPERATIONS):
+                transport["next_requests"] = {"retry" if again else "read": read}
+                del transport["guidance"]
+                refusal = refusal._replace(
+                    next_action="SEND_THE_OFFERED_REQUEST",
+                    detail=refusal.detail
+                    if refusal.outcome == "NO_ANSWER"
+                    else host_checked(
+                        str(worded("local_client.host_silent")), Path(args.workspace)
+                    ),
+                )
         print(
             answer_json(
                 envelope(
@@ -5849,7 +6009,7 @@ def run(
                     detail=refusal.detail,
                     next_action=refusal.next_action,
                     next_requests=transport.pop("next_requests", None),
-                    next_commands=error.next_commands,
+                    next_commands=transport.pop("next_commands", error.next_commands),
                     context=_context(args.workspace, getattr(args, "goal", None)),
                     **client_recovery_fields(error),
                     **transport,

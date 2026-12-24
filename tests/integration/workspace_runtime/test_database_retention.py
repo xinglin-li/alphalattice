@@ -51,6 +51,7 @@ from alphalattice.control.workspace_runtime.database import (
     retain_workspace_database,
     retained_workspace_database,
     table_columns,
+    table_info,
 )
 from alphalattice.control.workspace_runtime.reader_threads import apply_reader_threads
 from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
@@ -1077,6 +1078,119 @@ DECLARED = frozenset(
 """The session cases whose session declares it writes the first file."""
 
 
+_TEMPORARY_UNIT = "CREATE TEMP TABLE unit (x INTEGER)"
+_TEMPORARY_CASES: dict[str, tuple[tuple[str, ...], int, bool]] = {
+    "made": (("BEGIN TRANSACTION", "CREATE TEMP TABLE batch AS SELECT 1 AS x"), 0, True),
+    "made-and-dropped": (
+        ("BEGIN TRANSACTION", "CREATE TEMPORARY TABLE batch (x INTEGER)", "DROP TABLE batch"),
+        0,
+        True,
+    ),
+    "outside-a-transaction": (("CREATE OR REPLACE TEMP TABLE batch AS SELECT 1 AS x",), 0, True),
+    "views-in-one-call": (
+        ("CREATE OR REPLACE TEMP VIEW unit AS SELECT 1 AS x; CREATE TEMP VIEW other AS SELECT 2",),
+        0,
+        True,
+    ),
+    "registered": ((), 0, True),
+    "of-the-same-name": (("BEGIN TRANSACTION", _TEMPORARY_UNIT), 0, True),
+    "beside-a-table-of-the-file": (
+        ("BEGIN TRANSACTION", _TEMPORARY_UNIT, "CREATE TABLE late (x INTEGER)"),
+        1,
+        True,
+    ),
+    "with-the-begin-in-one-call": ((f"BEGIN TRANSACTION; {_TEMPORARY_UNIT}",), 1, True),
+    "with-the-commit-in-one-call": (
+        (
+            "BEGIN TRANSACTION",
+            "DROP TABLE unit",
+            "CREATE TEMP TABLE batch AS SELECT 1 AS x; COMMIT",
+        ),
+        1,
+        False,
+    ),
+    "rolled-back": (
+        ("BEGIN TRANSACTION", _TEMPORARY_UNIT, "ROLLBACK", "DROP TABLE unit"),
+        1,
+        False,
+    ),
+    "dropped-twice": ((_TEMPORARY_UNIT, "DROP TABLE unit; DROP TABLE unit"), 1, False),
+    "renamed": (
+        (_TEMPORARY_UNIT, "ALTER TABLE unit RENAME TO moved", "DROP TABLE unit"),
+        1,
+        False,
+    ),
+}
+"""What a writer runs (nothing: it registers a relation), the engine catalog reads its next look
+at `unit` takes, and whether the file still holds `unit`: the last four drop the file's own
+table, three of them by a temporary one's name."""
+
+
+def _its_own_names_are_asked_once(writer: WorkspaceConnection) -> None:
+    """A connection that named its own asks what a name means once, and again when one of its
+    own is registered, made, dropped or ended by a rollback."""
+
+    def reads() -> list[int]:
+        named = tuple(writer.execute("SELECT * FROM pragma_table_info('unit')").fetchall())
+        with collect() as ledger:
+            assert [table_info(writer, "unit") for _ in range(3)] == [named] * 3
+        return [row["count"] for row in ledger.rows() if row["detail"] == "workspace_catalog"]
+
+    shadow = "CREATE TEMP VIEW unit AS SELECT 1 AS shadow"
+    assert reads() == [1]
+    writer.register("unit", pa.table({"registered": [1]}))
+    assert reads() == [1]
+    writer.unregister("unit")
+    assert reads() == [1]
+    writer.execute(shadow)
+    assert reads() == [1]
+    writer.execute("DROP VIEW temp.unit")
+    assert reads() == [1]
+    writer.execute("BEGIN TRANSACTION")
+    writer.execute(shadow)
+    assert reads() == [1]
+    writer.execute("ROLLBACK")
+    assert reads() == [1]
+    with suppress(ZeroDivisionError), writer.snapshot():
+        writer.execute(shadow)
+        assert reads() == [1]
+        raise ZeroDivisionError
+    assert reads() == [1]
+
+
+def _temporary_beside_the_file(database: WorkspaceDatabase, case: str) -> None:
+    """A writer's temporary table or view leaves the file's kept catalog in use, and a read by
+    bare name still finds what the engine finds."""
+    statements, engine_reads, stands = _TEMPORARY_CASES[case]
+    writer, reader = database.connect(read_only=False), database.connect(read_only=True)
+    try:
+        columns = table_columns(writer, "unit")
+        assert columns
+        assert table_info(writer, "unit") == table_info(reader, "unit")
+        for statement in statements:
+            if statement.endswith("COMMIT"):  # kept as the file is until the commit
+                assert table_columns(reader, "unit") == columns
+            writer.execute(statement)
+        if not statements:
+            writer.register("unit", pa.table({"registered": [1]}))
+        with collect() as ledger:
+            seen = table_columns(writer, "unit")
+        reads = [row["count"] for row in ledger.rows() if row["detail"] == "workspace_catalog"]
+        assert (seen, sum(reads)) == (columns if stands else (), engine_reads)
+        if stands:
+            for handle in (writer, reader):
+                named = handle.execute("SELECT * FROM pragma_table_info('unit')").fetchall()
+                assert table_info(handle, "unit") == tuple(named)
+        if writer.in_transaction():
+            writer.execute("COMMIT")
+        assert table_columns(reader, "unit") == (columns if stands else ())
+        if case == "made":
+            _its_own_names_are_asked_once(writer)
+    finally:
+        reader.close()
+        writer.close()
+
+
 @pytest.mark.proves("workspace_runtime.a_held_file_is_released_where_another_reader_needs_it")
 @pytest.mark.parametrize(
     "scenario",
@@ -1133,6 +1247,18 @@ DECLARED = frozenset(
         "killed-after-a-retained-unit-ends",
         "killed-after-a-direct-open-closes",
         "killed-after-an-explicit-checkpoint",
+        "temporary-made",
+        "temporary-made-and-dropped",
+        "temporary-outside-a-transaction",
+        "temporary-views-in-one-call",
+        "temporary-registered",
+        "temporary-of-the-same-name",
+        "temporary-beside-a-table-of-the-file",
+        "temporary-with-the-begin-in-one-call",
+        "temporary-with-the-commit-in-one-call",
+        "temporary-rolled-back",
+        "temporary-dropped-twice",
+        "temporary-renamed",
     ],
 )
 def test_a_held_file_is_released_where_another_reader_needs_it(
@@ -1156,6 +1282,9 @@ def test_a_held_file_is_released_where_another_reader_needs_it(
         return
     if scenario.startswith("killed-after-"):
         _killed_inside_a_held_unit(database, scenario.removeprefix("killed-after-"))
+        return
+    if scenario.startswith("temporary-"):
+        _temporary_beside_the_file(database, scenario.removeprefix("temporary-"))
         return
     if scenario == "device-path":
         _device_path_refused(database, monkeypatch)

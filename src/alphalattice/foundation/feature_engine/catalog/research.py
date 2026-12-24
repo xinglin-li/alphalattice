@@ -11,7 +11,10 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.sealing import seal_model
 from alphalattice.capabilities.quant.factor_contracts import FactorSpec
-from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
+from alphalattice.foundation.feature_engine.catalog.contracts import (
+    FeatureCatalog,
+    catalog_payload_shaped,
+)
 from alphalattice.foundation.feature_engine.catalog.crud_contracts import (
     FeatureCatalogDelta,
     FeatureCatalogRevision,
@@ -103,12 +106,7 @@ class ResearchFeaturePlan(BaseModel):  # type: ignore[misc]
     def verify(self) -> Self:
         """Verify the plan identity and edit scope."""
         factors = self.candidate_payload.get("factors")
-        if not isinstance(factors, list) or set(self.candidate_payload) != {
-            "stable_id",
-            "observation_clock",
-            "factors",
-            "maintenance_policy",
-        }:
+        if not isinstance(factors, list) or not catalog_payload_shaped(self.candidate_payload):
             raise ValueError("feature_research.plan_binding_invalid")
         needed = set(self.work.base_compute_factor_ids)
         required = tuple(

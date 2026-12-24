@@ -2,10 +2,11 @@
 
 import json
 from contextlib import nullcontext
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from types import SimpleNamespace
 from unittest.mock import Mock
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
 from pydantic import ValidationError
@@ -40,7 +41,7 @@ from alphalattice.control.task_control.contracts import (
     TaskStartRefused,
 )
 from alphalattice.interface.local_application.answers import continuation_problem
-from alphalattice.interface.local_application.cli_contract import command_table
+from alphalattice.interface.local_application.cli_contract import command_table, refusal_problem
 from alphalattice.interface.local_application.client import continued
 from alphalattice.interface.local_application.dispatcher import CommandSubmission
 from alphalattice.interface.local_application.portfolio_research import (
@@ -378,7 +379,9 @@ def test_a_stopped_portfolio_update_retains_the_requested_input_not_its_resolved
     )
 
 
-def _research_update_plan(manifest_hash: str) -> decision_advancement.DecisionAdvancementPlan:
+def _research_update_plan(
+    manifest_hash: str, target: date = date(2026, 9, 30)
+) -> decision_advancement.DecisionAdvancementPlan:
     """A research update planned for one package and session, its manifest fields named."""
     from alphalattice.capabilities.domain_contracts.identity import canonical_hash
     from alphalattice.control.data_platform.maintenance.contracts import (
@@ -389,7 +392,6 @@ def _research_update_plan(manifest_hash: str) -> decision_advancement.DecisionAd
         WorkspaceMaintenanceRequest,
     )
 
-    target = date(2026, 9, 30)
     fixture = fixture_digest("research update authority")
     binding = WorkspaceDataUpdateBinding.seal(
         profile_file_hash=fixture,
@@ -417,7 +419,7 @@ def _research_update_plan(manifest_hash: str) -> decision_advancement.DecisionAd
         membership_revision="r1",
         data_policy_hash=fixture,
         feature_policy_hash=canonical_hash({"catalog": fixture, "invalidation": "domain-topology"}),
-        requested_at=datetime(2026, 10, 2, tzinfo=UTC),
+        requested_at=datetime.combine(target + timedelta(days=2), time.min, UTC),
     )
     plan = decision_advancement.DecisionAdvancementPlan.create(
         workspace_manifest_hash=manifest_hash,
@@ -475,18 +477,11 @@ def test_a_stopped_research_update_retains_the_selected_package_and_target(tmp_p
     )
 
 
-def _planned_update(tmp_path, monkeypatch):
-    """A research update sealed by its own plan on a fresh workspace, with its owners' doubles."""
-    from alphalattice.control.product_host.composition.research_workspace import (
-        initialize_research_workspace,
-        read_research_workspace_manifest,
-    )
-
-    initialize_research_workspace(tmp_path)
-    manifest = read_research_workspace_manifest(tmp_path)
+def _planned_update(tmp_path, monkeypatch, *, target=date(2026, 9, 30)):
+    """A research update sealed by its own plan, its owners, manifest and kept plans in memory."""
+    manifest = ResearchWorkspaceManifest.research_only("fixture")
     fixture = fixture_digest("research update authority")
-    template = _research_update_plan(fixture)  # its score binding and data plan
-    target = template.target
+    template = _research_update_plan(fixture, target)  # its score binding and data plan
     checkpoint = SimpleNamespace(
         content_hash=fixture,
         history_hash=fixture,
@@ -513,7 +508,7 @@ def _planned_update(tmp_path, monkeypatch):
         session=SimpleNamespace(
             workspace=tmp_path, task_control_registry=SimpleNamespace(tasks=list)
         ),
-        clock=lambda: datetime(2026, 10, 2, tzinfo=UTC),
+        clock=lambda: datetime.combine(target + timedelta(days=2), time.min, UTC),
         calibration=SimpleNamespace(scoring=scoring),
         application=SimpleNamespace(resolver=SimpleNamespace(strategy_catalog_hash=fixture)),
         store=SimpleNamespace(
@@ -535,10 +530,125 @@ def _planned_update(tmp_path, monkeypatch):
     status = SimpleNamespace(source_identity=fixture)  # the workspace's score source
     monkeypatch.setattr(decision_advancement, "workspace_input_status", lambda workspace: status)
     app = decision_advancement.DecisionAdvancementApplication(updates, data)
+    kept: dict[str, decision_advancement.DecisionAdvancementPlan] = {}
+    app._save = lambda category, value: kept.setdefault(value.content_hash, value).content_hash
+    app.prepare = kept.__getitem__
     planned = app.plan(template.package_id, target)  # sealed by the update's own plan
     assert planned["status"] == "PLANNED"
     plan = app.prepare(str(planned["update_plan_hash"]))
     return app, plan, updates, data, checkpoint
+
+
+@pytest.mark.proves("product_host.an_undated_daily_answers_the_latest_settled_session")
+@pytest.mark.parametrize(
+    ("stamp", "zone", "fold", "prior", "latest", "lifecycle", "named"),
+    [
+        ("2026-09-30T18:30", "America/New_York", 0, "2026-09-30", "2026-09-30", "SUCCEEDED", False),
+        ("2026-09-30T20:30", "America/New_York", 0, "2026-09-30", "2026-09-30", "SUCCEEDED", False),
+        ("2026-10-01T02:00", "America/New_York", 0, "2026-09-30", "2026-09-30", "SUCCEEDED", False),
+        ("2026-10-03T12:00", "America/New_York", 0, "2026-10-02", "2026-10-02", "SUCCEEDED", False),
+        ("2026-11-26T14:00", "America/New_York", 0, "2026-11-25", "2026-11-25", "SUCCEEDED", False),
+        ("2026-11-01T01:30", "America/New_York", 0, "2026-10-30", "2026-10-30", "SUCCEEDED", False),
+        ("2026-11-01T01:30", "America/New_York", 1, "2026-10-30", "2026-10-30", "SUCCEEDED", False),
+        ("2026-10-01T08:30", "Asia/Shanghai", 0, "2026-09-30", "2026-09-30", "SUCCEEDED", False),
+        (
+            "2026-10-01T18:30",
+            "America/New_York",
+            0,
+            "2026-09-30",
+            "2026-10-01",
+            "RECOVERY_REQUIRED",
+            False,
+        ),
+        ("2026-10-01T18:30", "America/New_York", 0, "2026-09-30", "2026-10-01", "DEFERRED", False),
+        ("2026-10-01T18:30", "America/New_York", 0, "2026-09-30", "2026-10-01", "RUNNING", False),
+        ("2026-10-01T18:30", "America/New_York", 0, "2026-09-30", "2026-10-01", "SUCCEEDED", False),
+        ("2026-10-01T18:30", "America/New_York", 0, "2026-09-30", "2026-10-01", "RUNNING", True),
+    ],
+    ids=[
+        "1830",
+        "2030",
+        "0200",
+        "saturday",
+        "holiday",
+        "clock-repeat-first",
+        "clock-repeat-second",
+        "shanghai",
+        "stopped",
+        "deferred",
+        "running",
+        "ended",
+        "named",
+    ],
+)
+def test_an_undated_daily_answers_the_latest_settled_session(
+    tmp_path, monkeypatch, stamp, zone, fold, prior, latest, lifecycle, named
+):
+    """A fixed clock sees the latest settled session and the Task that holds a later request."""
+    from alphalattice.control.product_host.composition.portfolio_operations_plans import (
+        PortfolioOperationsPlans,
+    )
+    from alphalattice.control.product_host.composition.research_update_automation import dated_plan
+    from alphalattice.interface.local_application.portfolio_research import (
+        PortfolioResearchOperationRequest,
+    )
+
+    wall = datetime.fromisoformat(stamp).replace(tzinfo=ZoneInfo(zone), fold=fold)
+    now = wall.astimezone(UTC) if zone == "America/New_York" else wall
+    app, plan, updates, _data, _checkpoint = _planned_update(
+        tmp_path, monkeypatch, target=date.fromisoformat(prior)
+    )
+    app.clock = lambda: now
+    task = _stopped_task(decision_advancement.task_contract(plan), TaskLifecycle(lifecycle))
+    updates.session.task_control_registry.tasks = lambda: [task]
+    app.reusable = lambda held: task.task_id if held == plan else None
+    request = PortfolioResearchOperationRequest(
+        operation="RESEARCH_UPDATE_PLAN",
+        strategy_package_id=plan.package_id,
+        observed_through=prior if named else None,
+    )
+    answer = dated_plan(app.plan, request, now)
+
+    if prior == latest:
+        assert answer["cached"] is True and answer["update_plan_hash"] == plan.content_hash
+        assert answer["positions_for"]["as_of_session"] == latest
+        if wall.weekday() == 5:  # Saturday: its sources revised since, it plans the work now due
+            app._step = lambda held, stage: SimpleNamespace(source_hash=plan.catalog_hash)
+            assert app.plan(plan.package_id)["cached"] is True
+            revised = SimpleNamespace(source_identity=fixture_digest("revised sources"))
+            monkeypatch.setattr(decision_advancement, "workspace_input_status", lambda _w: revised)
+            due = app.plan(plan.package_id)
+            assert (due["cached"], due["target_session"]) == (False, latest)
+    elif named:
+        assert answer["target_session"] == prior and "plan" not in answer["next_requests"]
+    else:
+        later = {
+            "operation": "RESEARCH_UPDATE_PLAN",
+            "strategy_package_id": plan.package_id,
+            "observed_through": latest,
+        }
+        if lifecycle == "SUCCEEDED":
+            assert answer["target_session"] == latest and answer["cached"] is False
+            operations = SimpleNamespace(research_updates=app)
+            read = PortfolioOperationsPlans._research_update_way(
+                operations,
+                task.task_id,
+                {
+                    "status": "ENTRY_SETTLED",
+                    "publication_is_previous": False,
+                    "strategy_package_id": plan.package_id,
+                    "update": {"target_session": prior},
+                },
+            )
+            assert read.get("next_requests", {}).get("plan") == later
+        else:
+            assert (answer["target_session"], answer.get("latest_session")) == (prior, latest)
+            assert prior in answer["detail"] and latest in answer["detail"]
+            assert answer["next_requests"]["plan"] == later
+            assert answer["next_requests"]["task"] == {
+                "operation": "TASK_RECOVERY" if lifecycle == "RECOVERY_REQUIRED" else "STATUS",
+                "task_id": str(task.task_id),
+            }
 
 
 @pytest.mark.proves("product_host.a_research_update_plan_binds_only_the_fields_it_reads")
@@ -616,11 +726,79 @@ def test_a_queued_update_whose_binding_moved_is_refused_at_its_start_for_good(
         assert started == [task.task_id]
 
 
+def _send_two_replans(app, plan, task, monkeypatch):
+    """Two submissions of one stopped version write one move and start one command."""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier, Event
+
+    from alphalattice.interface.local_application.dispatcher import LocalBackgroundDispatcher
+
+    barrier = Barrier(2, timeout=10)
+    commit = app.index.commit
+    registry = app.session.task_control_registry
+    dispatcher = LocalBackgroundDispatcher(registry)
+    entered, release = Event(), Event()
+    starts = []
+
+    def wait_at_commit(kind, key, value):
+        if isinstance(value, decision_advancement.OwnMoveSuccessor):
+            barrier.wait()
+        return commit(kind, key, value)
+
+    def hold_execution(admitted, _runner, _clock, version):
+        starts.append((admitted.task_id, version))
+        entered.set()
+        assert release.wait(10)
+
+    def send():
+        prepared = app.resuming(plan.content_hash)
+        return dispatcher.submit(decision_advancement.DecisionAdvancementCommand(app, prepared))
+
+    monkeypatch.setattr(app.session, "execute_admitted", hold_execution, raising=False)
+    monkeypatch.setattr(app.ledger, "task_observation_reads", nullcontext)
+    monkeypatch.setattr(
+        app.updates.store, "task_observation_reads", lambda **_: nullcontext(), raising=False
+    )
+    try:
+        with monkeypatch.context() as patch, ThreadPoolExecutor(2) as requests:
+            patch.setattr(app.index, "commit", wait_at_commit)
+            one, two = (requests.submit(send) for _ in range(2))
+            answers = (one.result(timeout=15), two.result(timeout=15))
+        assert {answer.task_id for answer in answers} == {task.task_id}
+        assert {answer.disposition for answer in answers} == {"ADMITTED", "JOINED"}
+        assert len(app._moves(plan)) == 2  # the previous move and this one
+        assert entered.wait(10)
+        assert send().disposition == "JOINED"  # the start of this stopped version is still owned
+
+        running = task.model_copy(update={"lifecycle": TaskLifecycle.RUNNING})
+        with monkeypatch.context() as patch:
+            patch.setattr(registry, "tasks", lambda: [running])
+            patch.setattr(registry, "task", lambda _id: running)
+            patch.setattr(
+                registry,
+                "duplicate_admission",
+                lambda **_scope: SimpleNamespace(record=running, duplicate_active=True),
+            )
+            assert send().disposition == "JOINED"
+            release.set()
+            assert dispatcher.close(timeout=10)
+            assert starts == [(task.task_id, task.record_hash)]
+            app.execute(task.task_id)
+            assert len(app._moves(plan)) == 2 and app._confirmed == {}
+    finally:
+        release.set()
+        dispatcher.close(timeout=10)
+
+
 @pytest.mark.proves("product_host.a_resumed_update_follows_every_bind_of_its_own_data_stage")
 @pytest.mark.parametrize(
     ("authority", "moved", "followed"),
     [
         ("feature_input_gateway", {}, True),
+        ("feature_input_gateway", {"held": True}, True),
+        ("feature_input_gateway", {"held": True, "timed_retry": True}, True),
+        ("feature_input_gateway", {"simultaneous": True}, True),
+        ("feature_input_gateway", {"bind_missing": True}, False),
         ("sector_partial_exclusion", {}, True),
         ("candidate_preparation", {}, True),
         ("sector_partial_exclusion", {"returned": True}, True),
@@ -633,6 +811,10 @@ def test_a_queued_update_whose_binding_moved_is_refused_at_its_start_for_good(
     ],
     ids=[
         "completed",
+        "held",
+        "held-with-timed-resend",
+        "simultaneous",
+        "bind-missing",
         "excluded",
         "again",
         "returned",
@@ -654,12 +836,14 @@ def test_a_resumed_update_follows_every_bind_of_its_own_data_stage(
     updates.session.task_control_registry = SimpleNamespace(
         tasks=lambda: [task],
         task=lambda _id: task,
+        may_start=lambda _id: True,
         duplicate_admission=lambda **_scope: SimpleNamespace(record=task, duplicate_active=True),
     )
     planned_on.ordered_listing_ids = ("held",)
     updates.store.load_decision_checkpoint = lambda _hash: planned_on
     binds: list[SimpleNamespace] = []
-    data._registry = lambda: SimpleNamespace(working_binds=lambda: tuple(binds))
+    working_binds = Mock(side_effect=lambda: tuple(binds))
+    data._registry = lambda: SimpleNamespace(working_binds=working_binds)
     data._cycle_id, data.retry_after = lambda _plan: "cycle", lambda _plan: None
 
     def bind(revision: str, by: str, **changed: object) -> str:
@@ -693,7 +877,68 @@ def test_a_resumed_update_follows_every_bind_of_its_own_data_stage(
         return app.resumed(task.task_id)["resumed_on_own_move"]["to_checkpoint_hash"]
 
     first = bind("first", "candidate_preparation")
+    if moved.get("held"):
+        from alphalattice.control.product_host.composition import portfolio_operations
+        from alphalattice.control.product_host.composition.portfolio_operations_recovery import (
+            PortfolioOperationsRecovery,
+        )
+        from alphalattice.interface.local_application.portfolio_research import (
+            PortfolioResearchOperationRequest,
+        )
+
+        registry = updates.session.task_control_registry
+        holder_id = uuid4()
+        registry.may_start = lambda _id: False
+        registry.running_place_holder = lambda: SimpleNamespace(task_id=holder_id)
+        operations = SimpleNamespace(
+            service=True,
+            research_updates=app,
+            _inputs_readiness=lambda: "RESEARCH_READY",
+            _task_replan_owner=lambda _task: (app.replans[0], app),
+        )
+        operations._task_replan = lambda record: PortfolioOperationsRecovery._task_replan(
+            operations, record
+        )
+        offered = operations._task_replan(task)
+        assert offered is not None
+        run = {"operation": "RESEARCH_UPDATE_RUN", "update_plan_hash": plan.content_hash}
+        if moved.get("timed_retry"):
+            now = updates.clock()
+            retry_at = now + timedelta(minutes=5)
+            deferred = CommandSubmission(
+                task.task_kind, "REFUSED", now, refusal_detail="workspace_data_update.retry_not_due"
+            )
+            timed = SimpleNamespace(
+                service=True,
+                research_updates=SimpleNamespace(resuming=lambda _: plan, reusable=lambda _: None),
+                dispatcher=SimpleNamespace(submit=lambda _: deferred),
+                data_update=SimpleNamespace(retry_after=lambda _: retry_at),
+            )
+            timed._run_answer = lambda *args, **kwargs: PortfolioOperationsRecovery._run_answer(
+                timed, *args, **kwargs
+            )
+            before_due = portfolio_operations.execute(
+                timed, PortfolioResearchOperationRequest(**run), caller="INSTALLED_AGENT"
+            )
+            assert before_due["retry_after_at"] == retry_at.isoformat()
+            assert before_due["next_requests"] == {"run": run}
+            run = before_due["next_requests"]["run"]
+        answer = portfolio_operations.execute(
+            operations, PortfolioResearchOperationRequest(**run), caller="INSTALLED_AGENT"
+        )
+        assert answer["failure_code"] == "task_control.recovery_waits_for_the_running_task"
+        assert answer["running_place_holder"] == str(holder_id)
+        assert answer["next_requests"] == {"replan": offered}
+        _assert_request(answer["next_requests"]["replan"], offered)
+        assert refusal_problem(answer, operation="RESEARCH_UPDATE_RUN") is None
+        assert app._moves(plan) == [] and app._confirmed == {}
+        registry.may_start = lambda _id: True
     assert resumed_on() == first
+    if moved.get("bind_missing"):
+        binds.clear()
+        with pytest.raises(ValueError, match=_MOVED):
+            resumed_on()
+        return
     last = bind("last", authority, **moved)
     if not followed:
         with pytest.raises(ValueError, match=_MOVED):
@@ -707,7 +952,9 @@ def test_a_resumed_update_follows_every_bind_of_its_own_data_stage(
         plan.content_hash,
         str(task.task_id),
     )
-    if moved.get("recovered"):  # the recovery its answer offers beside the replan
+    if moved.get("simultaneous"):
+        _send_two_replans(app, plan, task, monkeypatch)
+    elif moved.get("recovered"):  # the recovery its answer offers beside the replan
         started: list[object] = []
         updates.session.execute_admitted = lambda admitted, *_: started.append(admitted.task_id)
         monkeypatch.setattr(app.ledger, "task_observation_reads", nullcontext)
@@ -715,9 +962,12 @@ def test_a_resumed_update_follows_every_bind_of_its_own_data_stage(
         app.execute(task.task_id, expected_task_hash=task.record_hash)
         assert started == [task.task_id]
     else:  # its run starts that Task's own recovery, joining no other command
-        admitted = app.admit(app.resuming(plan.content_hash))
-        assert (admitted.joined, admitted.expected_task_hash) == (False, task.record_hash)
+        for _ in range(2):
+            admitted = app.admit(app.resuming(plan.content_hash))
+            assert (admitted.joined, admitted.expected_task_hash) == (False, task.record_hash)
+    observations = working_binds.call_count
     assert [resumed_on(), resumed_on()] == [last, last]  # a repeated resume moves nothing further
+    assert working_binds.call_count - observations == 2
 
 
 @pytest.mark.parametrize("preprocess", [False, True])

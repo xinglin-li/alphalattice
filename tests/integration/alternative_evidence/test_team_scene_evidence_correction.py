@@ -533,6 +533,7 @@ def test_the_two_commands_carry_each_specialist_from_its_bundle_to_a_receipt(
 
     from alphalattice.evidence.alternative_evidence.analysis.views import render_analyst_bundle
     from alphalattice.interface.local_application.cli import main
+    from alphalattice.interface.local_application.report_lines import written_in
     from alphalattice.oversight.chief_risk_officer.decision.views import render_review_bundle
     from tests.alternative_evidence_desk.review_dossiers import REPO_ROOT
 
@@ -577,12 +578,16 @@ def test_the_two_commands_carry_each_specialist_from_its_bundle_to_a_receipt(
         }
         return files
 
+    language = written_in("Review the book.")
+
     def unrouted(files: dict[str, str]) -> tuple[str, str]:
-        """Compare the task and all material apart from the member's keyed route."""
+        """Compare the task and all material apart from what the goal adds: the member's keyed
+        route, and at the head the language of the person whose goal it is."""
         (text,) = files.values()
         task, boundary, material = text.partition("\n## Material\n")
         assert boundary
-        return task.partition("\n## Your route\n")[0].rstrip(), material.rstrip()
+        task = task.partition("\n## Your route\n")[0].replace(f"{language}\n", "", 1)
+        return task.rstrip(), material.rstrip()
 
     def keyed(bundle: dict[str, Any]) -> list[str]:
         """The member's own submit: the bundle's submit with the key its route names."""
@@ -654,6 +659,9 @@ def test_the_two_commands_carry_each_specialist_from_its_bundle_to_a_receipt(
     )
     assert unrouted(files_of(analyst)) == unrouted(dict(view.files))
     readme = files_of(analyst)["README.md"]
+    assert language in readme.splitlines()[:5], (
+        "the person's language stands under the reading rule"
+    )
     assert "reads three an issuer" in readme and "32 in one answer" in readme
     full = _CitingActor(topics=topics)(packet=packet).answer.model_dump(mode="json")
     subset = {**full, "findings": full["findings"][:2]}
@@ -707,7 +715,8 @@ def test_the_two_commands_carry_each_specialist_from_its_bundle_to_a_receipt(
         patch.setattr(LocalResearchClient, "exchange", lost_reply)
         code = main(["--view", "full", *exact_submit], serve=lambda _: 99)
         stopped = json.loads(capsys.readouterr().out)
-    assert code == 4 and stopped["next_action"] == "RESEND_THE_SAME_KEYED_SUBMISSION"
+    assert (code, stopped["outcome"]) == (5, "NO_ANSWER")  # its Host is still up
+    assert stopped["next_action"] == "RESEND_THE_SAME_KEYED_SUBMISSION", stopped
     assert len(accepted) == 1 and accepted[0]["status"] == "ACCEPTED"
     task_count = len(service.registry.tasks())
     code, verdict = run(*exact_submit)

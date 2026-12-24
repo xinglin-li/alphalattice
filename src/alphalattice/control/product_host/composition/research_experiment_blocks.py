@@ -27,11 +27,10 @@ CAPACITY_BLOCKS = {
 
 
 INTERRUPTED_FIT_BLOCKS = {
-    "alpha_research.refit_budget_insufficient": "0.2.15 and earlier counted a model fit that an "
-    "interruption cut as one of the admitted fits",
+    "alpha_research.refit_budget_insufficient": "the remaining admitted budget cannot cover the "
+    "missing fits",
 }
-"""Budget stops an interruption caused. The fits are counted again from their results, so one that
-was refused stays spent and the Task stops again by name."""
+"""Budget stops whose attempt counts are recomputed when the same Task is recovered."""
 
 
 def retryable_block(failure_code: str | None) -> str | None:

@@ -104,6 +104,63 @@ SCENARIOS: dict[str, dict[str, Any]] = {
                     "scale": 0.001,
                 }
             ],
+            # The 29th read on the 30th, before its close settles; the day's real row comes later.
+            "unsettled-before-the-open": [
+                {
+                    "kind": "unsettled",
+                    "symbol": "AAPL",
+                    "on": "2026-07-30",
+                    "phase": "before-the-open",
+                }
+            ],
+            "unsettled-in-the-session": [
+                {"kind": "unsettled", "symbol": "AAPL", "on": "2026-07-30", "phase": "in-session"}
+            ],
+            "unsettled-with-an-ex-day": [
+                {"kind": "unsettled", "symbol": "AAPL", "on": "2026-07-30", "phase": "in-session"},
+                {
+                    "kind": "dividend",
+                    "symbol": "AAPL",
+                    "ex": "2026-07-30",
+                    "amount": 0.26,
+                    "known": "2026-07-30",
+                },
+            ],
+            "unsettled-before-a-split": [
+                {
+                    "kind": "unsettled",
+                    "symbol": "AAPL",
+                    "on": "2026-07-30",
+                    "phase": "before-the-open",
+                },
+                {
+                    "kind": "split",
+                    "symbol": "AAPL",
+                    "ex": "2026-07-30",
+                    "known": "2026-07-30",
+                    "ratio": 4,
+                },
+            ],
+            "unsettled-with-its-quote-refused": [
+                {"kind": "unsettled", "symbol": "AAPL", "on": "2026-07-30", "phase": "in-session"},
+                {
+                    "kind": "outage",
+                    "symbol": "AAPL",
+                    "on": "2026-07-30",
+                    "phase": "quote",
+                    "status": 503,
+                    "count": 2,
+                },
+            ],
+            "late-older-close": [
+                {
+                    "kind": "late-close",
+                    "symbol": "AAPL",
+                    "ex": "2026-07-28",
+                    "known": "2026-07-30",
+                    "scale": 0.001,
+                }
+            ],
             "dividend-late": [
                 {
                     "kind": "dividend",

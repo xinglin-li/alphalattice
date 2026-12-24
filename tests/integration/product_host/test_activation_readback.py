@@ -23,6 +23,7 @@ from tests.portfolio_strategy_lab.activation_review_support import (
 )
 from tests.portfolio_strategy_lab.cli_support import _cli
 from tests.portfolio_strategy_lab.host_requests import _activation_result, _json
+from tests.portfolio_strategy_lab.local_web_support import TEST_PACKAGE
 
 pytestmark = pytest.mark.usefixtures("review_on_the_store")  # its review runs on the Host's store
 
@@ -417,7 +418,8 @@ def test_an_absent_or_inactive_book_keeps_its_selected_way_on(live):
     absent = _json(live, "/api/strategy/activate", method="POST", payload={"task_id": str(uuid4())})
     assert absent["status"] == "REFUSED", absent
     assert absent["failure_code"] == "strategy_activation.book_task_absent"
-    assert absent["detail"] and absent["next_requests"] == {"books": {"operation": "CONTROLS"}}
+    installed = {"operation": "CONTROLS", "strategy_package_id": TEST_PACKAGE.strategy_id}
+    assert absent["detail"] and absent["next_requests"] == {"books": installed}
     idle = _json(
         live,
         "/api/strategy/deactivate",

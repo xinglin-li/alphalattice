@@ -276,7 +276,14 @@ def daily_source_ready_at(session_close: datetime) -> datetime:
     return session_close + timedelta(hours=2)
 
 
-def _latest_common_us_session(*, on_or_before: date, observed_at: datetime) -> date:
+def us_exchange_session_day(observed_at: datetime) -> date:
+    """The New York session day this instant falls on, whatever the clock's own zone; on a day
+    without a session, the last one before it."""
+    day: date = us_session_day_window(observed_at)[0].date()
+    return day
+
+
+def latest_settled_us_session(observed_at: datetime) -> date:
     """Return the latest common session whose Yahoo daily bar has settled.
 
     Exchange close is not provider finality.  Live dogfood showed a mixed
@@ -286,10 +293,11 @@ def _latest_common_us_session(*, on_or_before: date, observed_at: datetime) -> d
     asking an Agent to reinterpret partial market truth.
     """
 
+    day = us_exchange_session_day(observed_at)
     schedule = materialize_calendar_schedule(
         ("XNAS", "XNYS"),
-        start=on_or_before - timedelta(days=14),
-        end=on_or_before,
+        start=day - timedelta(days=14),
+        end=day,
         as_of_timestamp=observed_at,
     )
     calendar_count_by_session: dict[date, int] = {}
@@ -627,7 +635,7 @@ class WorkspaceReadinessGate:
             )
             proposal = self._pending_proposal(record, bootstrap)
             inherited_listing_ids = self._inherited_listing_ids(record, bootstrap)
-        latest = _latest_common_us_session(on_or_before=now.date(), observed_at=now)
+        latest = latest_settled_us_session(now)
         if target_session is not None and target_session > latest:
             raise ValueError("workspace_readiness.target_not_available_at_approval")
         qualification_start = (
@@ -992,11 +1000,7 @@ class WorkspaceReadinessGate:
         target_session: date | None = None,
         operation_started_at: datetime | None = None,
     ) -> bool:
-        reference = (
-            target_session
-            if target_session is not None
-            else _latest_common_us_session(on_or_before=now.date(), observed_at=now)
-        )
+        reference = target_session if target_session is not None else latest_settled_us_session(now)
         return source_check_due(
             record.last_checked_at,
             now,

@@ -4,6 +4,8 @@ import re
 from copy import deepcopy
 from dataclasses import replace
 from html import unescape
+from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -137,6 +139,11 @@ def _text(page):
     return unescape(re.sub(r"\s*\n\s*", "\n", re.sub(r"<[^>]+>", "\n", front)))
 
 
+def _columns(page):
+    """The lists the page shows, by the name its look is chosen by: a date may have one alone."""
+    return re.findall(r'<section class="(watch|disputes)"><h2>', page)
+
+
 def _without(part):
     """The fixture's date without its committee, its review or both, as a delivery omits them."""
     snapshot = _snapshot()
@@ -150,13 +157,16 @@ def _without(part):
 
 @pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")
 def test_the_first_screen_answers_in_the_persons_order():
-    """The verdict, all holdings, those to watch, the disputes, the largest, then coverage."""
-    text = _text(person_page(_snapshot(), RECORD, READING))
-    parts = ["Passed, 2 disputed", "3 holdings", "To watch", "Disputed\n", "Largest weight"]
-    parts += ["Largest change", "Checked", "All holdings", "What the filings say"]
-    tables = text.index("Disputed\n")  # past the brief, which names the same facts first
-    at = [text.index(part, 0 if n < 4 else tables) for n, part in enumerate(parts)]
-    assert at == sorted(at)
+    """The verdict, those to watch, the disputes, how many it holds and what was checked, then the
+    tables: written as shown, which a screen reader follows."""
+    page = person_page(_snapshot(), RECORD, READING)
+    assert _columns(page) == ["watch", "disputes"]
+    text = _text(page)
+    parts = ["Passed, 2 disputed", "To watch", "Disputed\n", "3 holdings", "Checked"]
+    parts += ["Largest weight", "Largest change", "All holdings"]
+    at = 0
+    for part in (*parts, "What the filings say"):
+        at = text.index(part, at) + len(part)
     watched = text[text.index("To watch") : text.index("Disputed\n")]
     assert "Oracle Corporation" in watched and "Everpure" not in watched  # LOW is not to watch
     assert "60%" in text and "Not checked" not in text
@@ -182,6 +192,8 @@ def test_the_headline_is_the_committees_outcome(outcome, disputed, headline):
     page = person_page(snapshot, RECORD, READING)
     assert f"</i>{headline}</h1>" in page
     assert ("Plan unchanged" in page) is disputed
+    snapshot["sections"]["evidence_cro"] = {"status": "NOT_SELECTED"}
+    assert _columns(person_page(snapshot, RECORD, READING)) == ["disputes"]
 
 
 @pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")
@@ -201,7 +213,220 @@ def test_without_a_committee_the_headline_is_the_reviews_route(route, headline):
     value = snapshot["sections"]["evidence_cro"]["value"]
     value["review"]["recommendation"]["route"] = route
     page = person_page(snapshot, RECORD, READING)
-    assert f"</i>{headline}</h1>" in page and "Disputed" not in _text(page)
+    assert f"</i>{headline}</h1>" in page and _columns(page) == ["watch"]
+
+
+@pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")
+@pytest.mark.parametrize(
+    ("case", "english", "chinese"),
+    [
+        ("objection", "The review raised a material objection.", "复核提出了重大异议。"),
+        ("person", "The review asked you to decide.", "复核请你作决定。"),
+        ("refresh", "The review asked for fresh evidence.", "复核要求补充新证据。"),
+        ("unread", "Not checked", "没查成"),
+        ("small-unread", "0.43%", "0.43%"),
+        ("subprecision-unread", "Not checked\n<0.01%", "没查成\n<0.01%"),
+        (
+            "carried-finding",
+            "Read as of 2026-12-11 (expired)",
+            "截至 2026-12-11 的查阅\uff08已过期\uff09",
+        ),
+        ("partial", "Partly read (40% of the filing text)", "部分查阅\uff08占文件正文的 40%\uff09"),
+        ("unstated", "Reading not recorded", "未记录查阅情况"),
+        ("omitted", "2 findings were left out by the limit.", "有 2 条发现因达到上限而未列出。"),
+        ("carried", "Read as of 2026-12-11 (expired)", "截至 2026-12-11 的查阅\uff08已过期\uff09"),
+        ("quote", "The quote could not be confirmed.", "无法确认该引文。"),
+    ],
+)
+def test_a_dossier_only_claims_the_review_it_records(case, english, chinese):
+    snapshot = _snapshot()
+    value = snapshot["sections"]["evidence_cro"]["value"]
+    review = value["review"]
+    dossier = review["dossier"]
+    recommendation = review["recommendation"]
+    facts = {}
+    routes = {
+        "objection": "MATERIAL_OBJECTION",
+        "person": "HUMAN_REVIEW_REQUIRED",
+        "refresh": "REQUEST_EVIDENCE_REFRESH",
+    }
+    if case in routes:
+        recommendation["route"] = routes[case]
+    elif case == "unread":
+        del dossier["coverage"]["nothing_filed_ending_weight_coverage"]
+        del dossier["coverage"]["unreached_ending_weight_coverage"]
+    elif case == "small-unread":
+        dossier["coverage"].update(
+            reviewed_ending_weight_coverage=0.54542,
+            nothing_filed_ending_weight_coverage=0.45028,
+            unreached_ending_weight_coverage=0.0043,
+        )
+    elif case == "subprecision-unread":
+        dossier["coverage"].update(
+            reviewed_ending_weight_coverage=0.600051,
+            nothing_filed_ending_weight_coverage=0.39994,
+        )
+    elif case in {"partial", "unstated"}:
+        recommendation["issuer_conclusions"].append(
+            {"entity_id": "P", "conclusion": "NO_FINDING_IN_SCOPE"}
+        )
+        dossier["issuers"] = [
+            {
+                "entity_id": "P",
+                **({"review_state": "EXECUTED_NO_FINDINGS"} if case == "partial" else {}),
+            }
+        ]
+        if case == "partial":
+            facts["passage_share"] = {"P": 0.4}
+    elif case == "omitted":
+        facts["findings_left_out"] = {"ORCL": 2}
+    elif case in {"carried", "carried-finding"}:
+        dossier["evidence_children"] = [
+            {
+                "unit_id": "c01",
+                "ordered_entity_ids": ["ORCL"] if case == "carried" else [],
+                "read_as_of": "2026-12-11T12:00:00Z",
+                "evidence_expires_at": "2026-12-17T12:00:00Z",
+            }
+        ]
+        facts.update(expired=True, expired_children=frozenset({"c01"}))
+        if case == "carried-finding":
+            facts["carried_findings"] = {dossier["findings"][0]["finding_handle"]: "c01"}
+            facts["passage_share"] = {"ORCL": 0.4}
+    else:
+        dossier["findings"][0]["supporting_span_handles"].append("SPAN-MISSING")
+    for language, expected in (("en", english), ("zh", chinese)):
+        reading = cast(Reading, SimpleNamespace(**{**vars(READING), **facts, "language": language}))
+        page = person_page(snapshot, RECORD, reading)
+        words = _text(page)
+        assert expected in words
+        if case in routes:
+            assert '<i class="mark warn"' in page
+            assert ("Passed, 2 disputed" if language == "en" else "2 只持仓有异议") in words
+        elif case in {"partial", "unstated"}:
+            assert "Checked, nothing found" not in words
+            assert "Everpure" in words
+        elif case == "unread":
+            assert "40%" in words
+        elif case == "carried-finding":
+            card = page.partition('<div class="cards">')[2].partition("</article>")[0]
+            finding, _, issuer = card.partition("</ul>")
+            assert expected in finding and expected not in issuer
+            assert "40%" in issuer
+        elif case == "quote":
+            assert FILING in page
+
+
+OPENED = "2026-12-18T14:30:00Z"
+EARLY, THAT_EVENING, LATER = "2026-12-15T21:00:00Z", "2026-12-19T02:00:00Z", "2026-12-21T21:05:00Z"
+
+
+def _reviewed(cutoff, findings, opened=OPENED, against=()):
+    """The fixture's date, its review's cutoff and each finding's passages at these times, those
+    against the first finding apart."""
+    snapshot = _snapshot()
+    snapshot["sections"]["positions"]["value"]["schedule"]["entry_open_at"] = opened
+    evidence = snapshot["sections"]["evidence_cro"]["value"]
+    dossier, [span] = evidence["review"]["dossier"], evidence["evidence"]["verified_spans"]
+    dossier["evidence_as_of"], [finding] = cutoff, dossier["findings"]
+    spans = {f"SPAN-{n}-{m}": at for n, f in enumerate(findings, 1) for m, at in enumerate(f)}
+    contrary = {f"AGAINST-{m}": at for m, at in enumerate(against)}
+    dossier["findings"] = [
+        finding
+        | {
+            "finding_handle": f"FIND-{n}",
+            "supporting_span_handles": [h for h in spans if h.startswith(f"SPAN-{n}-")],
+            "contradicting_span_handles": list(contrary) if n == 1 else [],
+        }
+        for n in range(1, len(findings) + 1)
+    ]
+    evidence["evidence"]["verified_spans"] = [
+        span | {"span_handle": h, "available_at": at, "published_at": at}
+        for h, at in (spans | contrary).items()
+    ]
+    return snapshot
+
+
+@pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")
+@pytest.mark.parametrize(
+    ("snapshot", "line", "marked"),
+    [
+        (_reviewed("2026-12-18T14:30:00Z", [[EARLY]]), None, None),
+        (
+            _reviewed("2026-12-19T03:00:00Z", [[THAT_EVENING]]),
+            (
+                "Reviewed after the market opened on the holding day: "
+                "1 of 1 findings uses a later filing.",
+                "复核做于持仓日开盘之后\uff1a1 条发现中有 1 条用到更晚的文件。",
+            ),
+            ("2026-12-19", "after the open", "开盘之后"),
+        ),
+        (
+            _reviewed("2026-12-23T03:00:00Z", [[EARLY, LATER], [LATER], [EARLY]]),
+            (
+                "Reviewed on 2026-12-22, after the holding day: 2 of 3 findings use later filings.",
+                "复核做于 2026-12-22\uff0c晚于持仓日\uff1a3 条发现中有 2 条用到更晚的文件。",
+            ),
+            ("2026-12-21", "after the holding day", "晚于持仓日"),
+        ),
+        (
+            _reviewed("2026-12-22T20:03:00Z", [[EARLY]]),
+            (
+                "Reviewed on 2026-12-22, after the holding day: no finding uses a later filing.",
+                "复核做于 2026-12-22\uff0c晚于持仓日\uff1a所有发现都没有用到更晚的文件。",
+            ),
+            None,
+        ),
+        (
+            _reviewed("2026-12-22T20:03:00Z", [[EARLY], [EARLY]], against=[EARLY, LATER]),
+            (
+                "Reviewed on 2026-12-22, after the holding day: "
+                "1 of 2 findings uses a later filing.",
+                "复核做于 2026-12-22\uff0c晚于持仓日\uff1a2 条发现中有 1 条用到更晚的文件。",
+            ),
+            None,
+        ),
+        (_reviewed("2026-12-22T20:03:00Z", [[LATER]], against=[None]), None, None),
+        (_reviewed(None, [[LATER]]), None, None),
+        (_reviewed("2026-12-22T20:03:00Z", [[LATER]], opened=None), None, None),
+        (_reviewed("2026-12-22T20:03:00Z", [[LATER], [None]]), None, None),
+    ],
+    ids=[
+        "before",
+        "that-day",
+        "later-day",
+        "none-later",
+        "contrary-later",
+        "contrary-no-filed",
+        "no-cutoff",
+        "no-open",
+        "no-filed",
+    ],
+)
+def test_a_review_made_after_its_day_opened_says_so_and_marks_each_later_filing(
+    snapshot, line, marked
+):
+    """By the market's clock; a delivery that lacks one of the times says nothing new."""
+    for at, language in enumerate(("en", "zh")):
+        page = person_page(snapshot, RECORD, replace(READING, language=language))
+        front = page.partition('<details class="record">')[0]
+        if line is None:
+            untimed = deepcopy(snapshot)
+            del untimed["sections"]["positions"]["value"]["schedule"]["entry_open_at"]
+            assert page == person_page(untimed, RECORD, replace(READING, language=language))
+            continue
+        assert f'<p class="review-notice">{line[at]}</p></header>' in front
+        risk = re.search(r"</details>(.*?)</li>", front.partition('<div class="two answers">')[2])
+        if marked is None:
+            assert 'class="tag late"' not in front
+            continue
+        # The one filing beside the risk is a later one, and no earlier filing carries the mark.
+        assert risk and marked[0] in risk[1] and marked[1 + at] in risk[1]
+        times = [
+            s["available_at"]
+            for s in snapshot["sections"]["evidence_cro"]["value"]["evidence"]["verified_spans"]
+        ]
+        assert front.count(f">{marked[1 + at]}</span>") == 1 + sum(t != EARLY for t in times)
 
 
 @pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")
@@ -251,39 +476,92 @@ def test_a_holding_without_a_recorded_name_is_its_ticker_alone():
     assert '<b class="co">Oracle Corporation</b> <small>ORCL</small></th>' in page
 
 
+@pytest.mark.proves("local_application.a_holding_with_no_price_says_since_when")
+@pytest.mark.parametrize(("language", "words"), [("en", "en"), ("zh", "zh-CN")])
+def test_a_holding_with_no_price_says_since_when_beside_its_name(language, words):
+    """The holding's own line says since when it has no price and what it is held at."""
+    said = catalog_words()["report.no_price"][words].format(date="12-22")
+    assert (said == "No price since 12-22, held at its last close") is (language == "en")
+    snapshot = _snapshot()
+    held = snapshot["sections"]["positions"]["value"]["position_rows"]
+    before = _text(person_page(snapshot, RECORD, replace(READING, language=language)))
+    held[-1]["no_price_since"] = "2026-12-22"
+    text = _text(person_page(snapshot, RECORD, replace(READING, language=language)))
+    lines = [line for line in text.split("\n") if line]
+    ticker = held[-1]["name"]
+    assert said in lines and said not in before
+    assert {lines[at - 1] for at, line in enumerate(lines) if line == said} == {ticker}
+    # One that left the book is an exit that says at which close it left.
+    gone = {**held.pop(), "weight": "0.00%", "left_at_close_of": "2026-12-22"}
+    del gone["no_price_since"]
+    snapshot["sections"]["positions"]["value"]["exit_rows"].append(gone)
+    text = _text(person_page(snapshot, RECORD, replace(READING, language=language)))
+    left = catalog_words()["report.left_book"][words].format(date="12-22")
+    assert left in text.split("\n") and said not in text
+    assert catalog_words()["report.left"][words] in text.split("\n")
+
+
+@pytest.mark.proves("local_application.a_book_on_an_unsettled_session_says_so")
+@pytest.mark.parametrize(("language", "words"), [("en", "en"), ("zh", "zh-CN")])
+def test_a_book_on_an_unsettled_session_says_its_volume_will_move(language, words):
+    """The page's head says once that the session's volume is not final and who corrects it."""
+    said = catalog_words()["report.provisional"][words].format(date="2026-12-22")
+    snapshot = _snapshot()
+    reading = replace(READING, language=language)
+    assert said not in _text(person_page(snapshot, RECORD, reading))
+    snapshot["sections"]["positions"]["value"]["provisional_data"] = {"session": "2026-12-22"}
+    page = person_page(snapshot, RECORD, reading)
+    assert _text(page[: page.index("</header>")]).count(said) == 1
+
+
 @pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")
-def test_a_narrow_window_reads_the_tables_and_the_coverage_first_in_a_line_each():
-    """The brief says the largest holding, the largest change and the coverage; it is shown on a
-    narrow window alone, after the disputes, and leaves out what a date does not have."""
+def test_what_to_watch_stands_first_and_the_largest_and_the_coverage_are_said_once():
+    """What to watch and the disputes stand directly under the verdict. The largest holding and
+    the largest change are their tables' first rows, and a change no date has is left out; the
+    coverage is one line. A narrow window folds rows and print shows every one."""
+
+    def tables(page):
+        after = page.partition('<section class="book">')[2].partition('<section class="all">')[0]
+        return [
+            [" ".join(re.sub(r"<[^>]+>", " ", part).split()) for part in found]
+            for found in re.findall(r"<caption>(.*?)</caption>.*?<tbody>(<tr.*?</tr>)", after)
+        ]
+
     page = person_page(_snapshot(), RECORD, READING)
-    order = ["<h2>To watch</h2>", "<h2>Disputed</h2>", '<ul class="brief">', "<table>"]
-    at = [page.index(part) for part in order]
-    assert at == sorted(at)
-    brief = re.search(r'<ul class="brief">(.*?)</ul>', page, re.S)[1]
-    said = [
-        " ".join(re.sub(r"<[^>]+>", " ", line).split()) for line in brief.split("</li>") if line
+    assert page.partition("</header>")[2].startswith('<div class="two answers">')
+    assert tables(page) == [
+        ["Largest weight", "Marathon Petroleum MPC 2.45% 2.44%"],
+        ["Largest change", "WDC 0.56% exit"],
     ]
-    assert said == [
-        "Largest weight Marathon Petroleum MPC 2.45% → 2.44%",
-        "Largest change WDC 0.56% → exit",
-        "Review Checked 60% · No new filing 40%",
+    assert re.findall(r"Checked 60%|No new filing 40%", " ".join(_text(page).split())) == [
+        "Checked 60%",
+        "No new filing 40%",
     ]
-    bare = person_page(_without({"committee", "review"}), RECORD, READING)
-    assert bare.partition('<ul class="brief">')[2].partition("</ul>")[0].count("<li>") == 2
-    style = person_page(_snapshot(), RECORD, READING).partition("</style>")[0]
-    wide, narrow = style.split("@media screen and (max-width:960px)")
-    hidden = ".brief,.answers input,.answers label{display:none}"
-    assert hidden in wide.replace("\n", "") and ".brief{display:block" in narrow
-    assert ".fold{display:none}" in narrow and ".fold{" not in wide
-    assert ".over{display:none}" in wide.partition("@media screen{")[2]  # so print shows them all
+    bare = _snapshot()["sections"]["positions"]["value"]
+    still = {"position_rows": [_row("MPC", "2.44%", "+0.00")], "exit_rows": []}
+    unmoved = _without("committee and review")
+    unmoved["sections"]["positions"]["value"] = bare | still
+    alone = person_page(unmoved, RECORD, READING)
+    assert [name for name, _row in tables(alone)] == ["Largest weight"]
+    # Rows are hidden under a screen's own rules alone, the three-row fold under a narrow one's.
+    media, kept = "", {}
+    for line in page.partition("<style>")[2].partition("</style>")[0].split("\n"):
+        media = line if line.startswith("@media") else "" if not line.startswith(" ") else media
+        for mark in ("li.fold{display:none}", "li.over{display:none}"):
+            if mark in line:
+                kept.setdefault(mark, set()).add(media)
+    assert kept == {
+        "li.fold{display:none}": {"@media screen and (max-width:960px){"},
+        "li.over{display:none}": {"@media screen{"},
+    }
 
 
 @pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")
 def test_a_share_that_prints_the_same_is_marked_and_never_coloured():
     page = person_page(_snapshot(), RECORD, READING)
     rows = {row: page[page.rindex(f"<small>{row}</small></th>") :][:260] for row in ("P", "MPC")}
-    assert "unchanged" in rows["P"] and 'class="still"' in rows["P"]
-    assert "2.45%" in rows["MPC"] and 'class="still"' not in rows["MPC"]
+    assert '<i class="same">unchanged</i>' in rows["P"]
+    assert "2.45%" in rows["MPC"] and 'class="same"' not in rows["MPC"].partition("</tr>")[0]
 
 
 @pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")
@@ -439,14 +717,33 @@ def test_the_largest_to_watch_stand_and_the_rest_wait_behind_a_count(severe, res
 
 @pytest.mark.proves("local_application.a_disputed_holding_opens_its_members_words_on_it")
 def test_an_authors_short_line_stands_before_their_first_sentence():
-    """A risk's line and a stance's line for a holding are shown as written, in their language."""
+    """A risk's line and a stance's line for a holding are shown as written, in their language:
+    on paper and beside the open paragraph too, however near it comes to the paragraph's words."""
     snapshot = _snapshot()
     review = snapshot["sections"]["evidence_cro"]["value"]["review"]
     review["lines"] = {"ISSUE-002": "合同被取消"}
     snapshot["commentary"][1]["lines"] = {"H1": "已过卖出线"}
-    lines = _text(person_page(snapshot, RECORD, READING)).split("\n")
+    page = person_page(snapshot, RECORD, READING)
+    assert '<span class="why">合同被取消</span>' in page and 'class="why again"' not in page
+    hides = re.findall(r"([^{}]+)\{[^{}]*display:none", page.partition("</style>")[0])
+    assert not [rule for rule in hides if ".watch" in rule and ".why" in rule]
+    lines = _text(page).split("\n")
     assert lines[lines.index("合同被取消") - 1] == "0.53%"  # beside its holding's share
     assert lines[lines.index("已过卖出线") - 1] == "says reduce"
+    issue = next(
+        one
+        for one in review["receipt"]["submission"]["material_issues"]
+        if one["issue_handle"] == "ISSUE-002"
+    )
+    issue["causal_channel"] = "Exposure is materially lower after the sale. It may rise."
+    review["lines"] = {"ISSUE-002": "Exposure is material"}
+    page = person_page(snapshot, RECORD, READING)
+    assert '<span class="why">Exposure is material</span>' in page
+    # The paragraph's first sentence whole says nothing twice, whoever wrote it there.
+    for lines in ({}, {"ISSUE-002": "Exposure is materially lower after the sale."}):
+        review["lines"] = lines
+        page = person_page(snapshot, RECORD, READING)
+        assert '<span class="why again">Exposure is materially lower after the sale.</span>' in page
 
 
 TWO = "H1 (ORCL, 0.53%), H2 (P, 1.48%)"
@@ -633,7 +930,7 @@ def test_a_chinese_persons_first_screen_is_chinese_whole():
     questions = {"T7": Question("KEPT_BY_RULE", tuple(kept))}
     spoken = page_language(snapshot, (), "en")
     page = person_page(snapshot, RECORD, Reading(language=spoken, questions=questions))
-    summaries = re.findall(r"<summary>(.*?)</summary>", page.partition('<ul class="brief">')[0])
+    summaries = re.findall(r"<summary>(.*?)</summary>", page.partition('<div class="two">')[0])
     said = [re.sub(r"<[^>]+>", " ", re.sub(r"<(b|small)\b.*?</\1>", "", one)) for one in summaries]
     assert len(said) == 13 and not re.search("[A-Za-z]", " ".join(said))
     whys = re.findall(r'<span class="why one">.*?</i> (.*?)</span>', page)
@@ -643,14 +940,26 @@ def test_a_chinese_persons_first_screen_is_chinese_whole():
 
 
 @pytest.mark.proves("local_application.a_dated_report_keeps_codes_to_its_full_record")
-def test_no_code_or_alias_stands_outside_the_record():
-    """What names a record or a message by code is in the full record alone."""
+@pytest.mark.parametrize(
+    ("said", "kept"),
+    [
+        ("H1, T4, T6, T9 and M7 rest on S24 and ISSUE-002: noted.", ["noted."]),
+        (
+            "对H1的担忧见ISSUE-002的说明、S22、S23有负面事项、维持OBJECT立场。FIND-7收入下降。",
+            ["的担忧见的说明", "记录有负面事项", "立场。收入下降"],
+        ),
+    ],
+    ids=["english", "chinese-beside-a-code"],
+)
+def test_no_code_or_alias_stands_outside_the_record(said, kept):
+    """What names a record or a message by code is in the full record alone; Chinese stands
+    against a code with no space, and every word of it stays."""
     snapshot = _snapshot()
-    snapshot["commentary"][0]["text"] += " H1, T4, T6, T9 and M7 rest on S24 and ISSUE-002: noted."
+    snapshot["commentary"][0]["text"] = said
     page = person_page(snapshot, RECORD, READING)
     text = _text(page)
     codes = r"\b[HTSM]\d+\b|\b(?:ISSUE|FIND|SPAN)-|blake3|[A-Z]+_[A-Z]+|\b(?:OBJECT|HIGH|RESERVE)\b"
-    assert re.findall(codes, text) == []
+    assert re.findall(codes, text, re.ASCII) == [] and all(words in text for words in kept)
     assert "update_publication_hash blake3:0a1b" in page and "Sealed positions" in page
     assert page.index("Sealed positions") > page.index('<details class="record">')
 

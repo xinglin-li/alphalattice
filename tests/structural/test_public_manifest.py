@@ -167,6 +167,21 @@ def test_public_manifest_prioritizes_private_rules_and_never_guesses(path, kind,
     assert decision[2]
 
 
+@pytest.mark.proves("pipeline.readme_pictures_are_public")
+@pytest.mark.parametrize("page", ["README.md", "README.zh-CN.md"])
+def test_every_picture_a_readme_shows_is_public(page):
+    """A picture no rule settles stops the public copy of the page that shows it."""
+    shown = set(
+        re.findall(
+            r"docs/[\w./-]+\.(?:png|svg|gif|webp|jpg)",
+            (Path(__file__).resolve().parents[2] / page).read_text("utf-8"),
+        )
+    )
+    assert shown
+    settled = {path: classify(path, set(), set(), set())[:2] for path in shown}
+    assert set(settled.values()) == {("PUBLIC", "PUBLIC_ASSET")}, settled
+
+
 PUBLISHED, PRIVATE = (
     "tests/unit/x/test_ids.py::test_one",
     "tests/unit/agent_eval/test_x.py::test_one",

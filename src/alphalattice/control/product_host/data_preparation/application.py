@@ -47,8 +47,8 @@ from alphalattice.control.data_platform.readiness import (
     WorkspaceConsentAction,
     WorkspaceReadinessConsent,
     WorkspaceReadinessGate,
-    _latest_common_us_session,
     build_workspace_readiness,
+    latest_settled_us_session,
 )
 from alphalattice.control.data_platform.task_telemetry import (
     TaskTelemetry,
@@ -998,7 +998,7 @@ class WorkspacePreparationApplication:
             if predecessor is not None
             else existing_inputs.panel_through
             if existing_inputs is not None
-            else _latest_common_us_session(on_or_before=now.date(), observed_at=now)
+            else latest_settled_us_session(now)
         )
         return WorkspacePreparationPlan.create(
             workspace_manifest=manifest,
@@ -1490,11 +1490,7 @@ class WorkspacePreparationApplication:
             if (
                 resume is None
                 and plan.existing_inputs is None
-                and plan.target_changed(
-                    _latest_common_us_session(
-                        on_or_before=approved_at.date(), observed_at=approved_at
-                    )
-                )
+                and plan.target_changed(latest_settled_us_session(approved_at))
             ):
                 raise ValueError("workspace_preparation.preview_stale")
             if resume is not None:

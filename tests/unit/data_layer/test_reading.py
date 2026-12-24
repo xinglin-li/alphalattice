@@ -84,18 +84,19 @@ def test_a_brief_budget_out_of_range_is_refused_by_name_before_any_read(budget):
 
 @pytest.mark.proves("data_layer.a_condition_digest_names_its_content")
 @pytest.mark.parametrize(
-    ("other", "same"),
+    ("other", "version", "same"),
     [
-        pytest.param({"market_vol_63d": 0.2}, True, id="equal-values"),
-        pytest.param({"market_vol_63d": 0.3}, False, id="another-value"),
-        pytest.param({"market_vol_63d": None}, False, id="undefined"),
+        pytest.param({"market_vol_63d": 0.2}, 2, True, id="equal-values"),
+        pytest.param({"market_vol_63d": 0.3}, 2, False, id="another-value"),
+        pytest.param({"market_vol_63d": None}, 2, False, id="undefined"),
+        pytest.param({"market_vol_63d": 0.2}, 1, False, id="another-version"),
     ],
 )
-def test_a_condition_digest_is_its_values_and_their_question(other, same):
-    """A market condition's content digest binds its values, so equal values of one question
-    share it and different ones do not."""
-    first, _ = reading.condition_events("s1", "u1", 5, {"market_vol_63d": 0.2}, 1)
-    second, _ = reading.condition_events("s2", "u1", 5, other, 1)
+def test_a_condition_digest_is_its_values_and_their_question(other, version, same):
+    """A market condition's content digest binds its values and their metric's version, so equal
+    values of one question share it and different ones do not."""
+    first, _ = reading.condition_events("s1", "u1", 5, {"market_vol_63d": 0.2}, 1, 2)
+    second, _ = reading.condition_events("s2", "u1", 5, other, 1, version)
     assert (first["content_digest"] == second["content_digest"]) is same
 
 

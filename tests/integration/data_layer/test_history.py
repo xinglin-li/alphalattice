@@ -12,9 +12,11 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing, contextmanager
 from contextvars import copy_context
 from datetime import UTC, datetime
+from multiprocessing import get_context
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import patch
 from uuid import uuid4
 
 import pyarrow as pa
@@ -165,10 +167,178 @@ def _unread(path: object, *_args: object, **_kwargs: object) -> Any:
 _SQLITE = {"Connection": sqlite3.Connection, "Error": sqlite3.Error}
 
 
+def _read_legacy_surface(surface: str) -> dict[str, Any]:
+    if surface == "brief":
+        answer = read_experience_brief(
+            SimpleNamespace(goal_id="g", experience_budget=None, experience_known_at=None)
+        )
+        rows = [
+            item for part in answer["parts"] for item in part["items"] if "experience_id" in item
+        ]
+    elif surface == "recall":
+        answer = recall_experience(
+            SimpleNamespace(
+                experience_query="legacywitness",
+                experience_workspace=None,
+                experience_known_at=None,
+                experience_limit=None,
+            )
+        )
+        rows = answer["hits"]
+        assert "legacywitness" in rows[0]["text"]
+    else:
+        answer = read_experience(
+            SimpleNamespace(
+                goal_id="g",
+                experience_hypothesis=None,
+                experience_method=None,
+                experience_workspace=None,
+                history_limit=25,
+            )
+        )
+        rows = answer["experiences"]
+    return {"ids": [row["experience_id"] for row in rows], "error": answer.get("error_info")}
+
+
+def _legacy_reader_process(
+    root: Path, folder: Path, surface: str, reports: Any, overlap: tuple[Any, ...] = ()
+) -> None:
+    try:
+        if surface == "contender":
+            recovering, attempted, released = overlap
+            assert recovering.wait(30)
+            with pytest.raises(DataError) as locked:
+                history.open_history("w1", "one", folder, root)
+            reports.put(("contended", locked.value.failure.code))
+            attempted.set()
+            assert released.wait(30)
+
+        log = history.held(root)
+        statements = []
+        with log.reading() as connection:
+            connection.set_trace_callback(statements.append)
+
+        def scans() -> int:
+            return sum(
+                "NULL AS experience_id" in sql and "review.completed" in sql for sql in statements
+            )
+
+        with ExitStack() as stack:
+            if surface == "degraded":
+                stack.enter_context(
+                    patch.object(
+                        experiences,
+                        "render_pending",
+                        side_effect=OSError("legacy body unavailable"),
+                    )
+                )
+            if surface == "list" and overlap:
+                recovering, attempted, _ = overlap
+                render = experiences.render_pending
+
+                def in_opening(*args, **kwargs):
+                    recovering.set()
+                    assert attempted.wait(30)
+                    return render(*args, **kwargs)
+
+                stack.enter_context(patch.object(experiences, "render_pending", in_opening))
+            history.open_history("w1", "one", folder, root)
+
+        opening = scans()
+        if surface == "list" and overlap:
+            overlap[0].set()  # controls which do not recover at opening still release the contender
+        initial = _read_legacy_surface(surface)
+        if surface == "list":
+            for _ in range(100):
+                assert _read_legacy_surface(surface) == initial
+            history.open_history("w1", "one", folder, root)
+            history.release_history()
+        reports.put(
+            (surface, initial | {"opening_scans": opening, "later_scans": scans() - opening})
+        )
+    except BaseException as error:
+        reports.put(("worker_error", f"{surface}: {type(error).__name__}: {error}"))
+        raise
+    finally:
+        history.close_history()
+        if surface == "list" and overlap:
+            overlap[2].set()
+
+
+def _assert_legacy_reviews_recovered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, first: str
+) -> None:
+    root, folder = tmp_path / "data", tmp_path / "workspace"
+    monkeypatch.setenv(history.DATA_ROOT_ENV, str(root))
+    monkeypatch.setenv("ALPHALATTICE_MODEL_STORE", str(tmp_path / "empty-models"))
+    history.open_history("w1", "one", folder, root)
+    try:
+        history.record("goal.set", ("goal", "g"), {"title": "Legacy review"})
+        if first == "degraded":
+            history.record_review(
+                "goal", "g", "success", experiences.note_text("H", "M", "Available", ["L"]), "A"
+            )
+        log = history.held()
+        pending = experiences.record_note(
+            log,
+            "goal",
+            "g",
+            "success",
+            experiences.note_text("H", "M", "legacywitness", ["L"]),
+            workspace="w1",
+            actor=("agent", "A"),
+        )
+        log.flush()
+        assert not log.read("SELECT 1 FROM experience_version WHERE note_seq = ?", (pending,))
+    finally:
+        history.close_history()
+
+    processes = get_context("spawn")
+    messages = processes.Queue()
+    overlap = tuple(processes.Event() for _ in range(3)) if first == "list" else ()
+    roles = (first, "contender") if overlap else (first,)
+    children = [
+        processes.Process(
+            target=_legacy_reader_process, args=(root, folder, role, messages, overlap)
+        )
+        for role in roles
+    ]
+    started = []
+    try:
+        for child in children:
+            child.start()
+            started.append(child)
+        results = dict(messages.get(timeout=75) for _ in range(len(roles) + bool(overlap)))
+        assert "worker_error" not in results, results.get("worker_error")
+        response = results[first]
+        assert len(response["ids"]) == 1
+        assert response["later_scans"] == 0
+        if first == "degraded":
+            assert response["opening_scans"] == 0
+            assert response["error"]["reason"] == "experience.recovery_incomplete"
+        else:
+            assert response["opening_scans"] == 1
+            assert response["error"] is None
+        if overlap:
+            assert results["contended"] == "data_layer.host_running"
+            contender = results["contender"]
+            assert contender == response
+    finally:
+        for child in started:
+            child.join(timeout=5)
+            if child.is_alive():
+                child.terminate()
+                child.join()
+        messages.close()
+    assert all(child.exitcode == 0 for child in started)
+
+
 @pytest.mark.proves("data_layer.host_history_records_or_refuses")
 @pytest.mark.proves("data_layer.a_class_read_is_a_search_memory_span")
+@pytest.mark.proves("data_layer.recorded_experiences_read_back")
+@pytest.mark.parametrize("first", ["host", "list", "brief", "recall", "degraded"])
 def test_a_host_records_its_workspace_and_a_second_host_is_refused_by_name(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, first: str
 ) -> None:
     """requirement: a Host records its workspace once by its folder, its steps and facts as given,
     and closes its history with its process's last Host; a Host that cannot hold or open its log is
@@ -177,6 +347,10 @@ def test_a_host_records_its_workspace_and_a_second_host_is_refused_by_name(
     from alphalattice.kernel.resources import task_parallel_width, worker_width
 
     history.close_history()  # the process's own root, if a test before this one took it
+    if first != "host":
+        _assert_legacy_reviews_recovered(tmp_path, monkeypatch, first)
+        return
+
     root = tmp_path / "o'brien" / "data"  # a quote in the path is text in DuckDB's ATTACH
     monkeypatch.setenv(history.DATA_ROOT_ENV, str(root))  # the data root this process names
     folder = tmp_path / "workspace"
@@ -234,7 +408,9 @@ def test_a_host_records_its_workspace_and_a_second_host_is_refused_by_name(
             # trial the log does not hold, is refused by name.
             note = {"hypothesis": "H", "method": "M", "conclusion": "C", "lessons": ["L"]}
             review = SimpleNamespace(review_subject="goal:g", review_verdict="success")
-            recorded = record_experience(SimpleNamespace(**vars(review), review_note=note), "A")
+            with monkeypatch.context() as delayed:
+                delayed.setattr(history_runtime, "render_in_background", lambda: None)
+                recorded = record_experience(SimpleNamespace(**vars(review), review_note=note), "A")
             recorded = ExperienceRecordAnswer.model_validate(recorded)
             assert (recorded.status, recorded.verdict, recorded.place) == (
                 "RECORDED",
@@ -289,7 +465,38 @@ def test_a_host_records_its_workspace_and_a_second_host_is_refused_by_name(
                         tuple(float(len(passage)) for passage in passages), timed_out=False
                     )
 
-            history.render_experiences()  # the note's experience, unless its renderer wrote it
+            listed = read_experience(
+                SimpleNamespace(**(vars(request) | {"goal_id": "g", "history_limit": 25}))
+            )
+            briefed = read_experience_brief(
+                SimpleNamespace(goal_id="g", experience_budget=None, experience_known_at=None)
+            )
+            listed_ids = [item["experience_id"] for item in listed.get("experiences", [])]
+            briefed_ids = [
+                item["experience_id"]
+                for part in briefed["parts"]
+                for item in part["items"]
+                if "experience_id" in item
+            ]
+            assert len(listed_ids) == 1 and listed_ids == briefed_ids
+            ((experience_id,),) = history.held().read(
+                "SELECT DISTINCT v.experience_id FROM experience_version v"
+                " JOIN event n ON n.seq = v.note_seq WHERE n.event_id = ?",
+                (recorded.note_id,),
+            )
+            assert listed_ids == [experience_id]
+            projected = listed["experiences"][0]
+            assert (projected["subject"], projected["verdict"], projected["standing"]) == (
+                {"kind": "goal", "id": "g"},
+                "success",
+                "CURRENT",
+            )
+            assert projected["conclusion"] == note["conclusion"]
+            assert projected["lessons"] == note["lessons"]
+            assert listed["source_counts"]["recorded_experiences"] == 1
+            assert briefed["source_counts"]["recorded_experiences"] == 1
+            assert "recorded experiences 1" in listed["source_summary"]
+            assert "recorded experiences 1" in briefed["source_summary"]
             ask = SimpleNamespace(
                 experience_query="C",
                 experience_workspace=None,
@@ -303,7 +510,19 @@ def test_a_host_records_its_workspace_and_a_second_host_is_refused_by_name(
                 models.setattr(model_store, "default_store_root", lambda: store)
                 models.setattr(encoders, "StaticEncoder", Encoder)
                 models.setattr(encoders, "Reranker", Reranker)
-                lexical = ExperienceRecallAnswer.model_validate(recall_experience(ask))
+                raw_recall = recall_experience(ask)
+                assert set(raw_recall["hits"][0]) == {
+                    "experience_id",
+                    "version",
+                    "score",
+                    "recency",
+                    "importance",
+                    "standing",
+                    "stale",
+                    "text",
+                    "classes",
+                }
+                lexical = ExperienceRecallAnswer.model_validate(raw_recall)
                 assert len(lexical.hits) == 1 and lexical.vector_half is not None
                 assert lexical.vector_half["state"] == "NOT_INSTALLED"
                 assert "not installed" in lexical.vector_half["detail"]
@@ -340,7 +559,7 @@ def test_a_host_records_its_workspace_and_a_second_host_is_refused_by_name(
                 return []
 
             with monkeypatch.context() as patch:
-                patch.setattr(experiences, "render_pending", render_pending)
+                patch.setattr(experiences, "refresh_rendered", render_pending)
                 render = threading.Thread(target=history.render_experiences, daemon=True)
                 render.start()
                 assert inside.wait(5)
@@ -551,9 +770,8 @@ def test_a_host_records_its_workspace_and_a_second_host_is_refused_by_name(
     with closing(sqlite3.connect(root / "machine" / "log.sqlite")) as con:
         assert con.execute(
             "SELECT count(*) FROM event WHERE type = 'experience.read'"
-        ).fetchone() == (5,)
-        # The class read and the brief are one search_memory step each in the log, failed with
-        # their reads, holding neither the query nor the records.
+        ).fetchone() == (6,)
+        # Class and brief reads each record their result and omit the query and records.
         found = con.execute(
             "SELECT phase, json_remove(attrs, '$.definition_ids')"
             " FROM event WHERE type = 'search_memory' ORDER BY seq"
@@ -566,7 +784,13 @@ def test_a_host_records_its_workspace_and_a_second_host_is_refused_by_name(
             (made,),
         ).fetchall()
         assert made is not None and condition == []
-        assert [(phase, json.loads(attrs)) for phase, attrs in found] == [("failed", memory)] * 2
+        assert [(phase, json.loads(attrs)) for phase, attrs in found if phase == "failed"] == [
+            ("failed", memory),
+            ("failed", memory),
+        ]
+        assert [json.loads(attrs) for phase, attrs in found if phase == "completed"] == [
+            {**memory, "gen_ai.memory.record.count": 1}
+        ]
         rows = con.execute(
             "SELECT workspace_id, name, folder FROM workspace ORDER BY workspace_id"
         ).fetchall()
@@ -885,6 +1109,11 @@ def _check_carried_panel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scenar
                 assert [tuple(row) for row in pairs] == [
                     (first.storage.artifact_id, existing.storage.artifact_id)
                 ]
+                keys: list[Any] = []  # a part's file names its locators, so its key does too
+                history.carry_results(
+                    copy, tmp_path / "again", place=lambda target, key, write: keys.append(key)
+                )
+                assert [key[2:] for key in keys] == [(existing.storage, first.storage)]
         admissions = history.held().read(
             "SELECT count(*) FROM artifact a JOIN definition_name d ON d.definition_id = a.type_id"
             " WHERE d.name = 'feature_panel_part' AND a.content_digest = ?",

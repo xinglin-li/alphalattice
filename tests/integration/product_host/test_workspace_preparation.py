@@ -153,8 +153,8 @@ def test_new_preparation_plan_and_exact_task_reuse_ignore_the_operator_cap(
             targets = {relative: file_content_hash(chunk)}
             retention = BoundedStorageRetentionOwner(tmp_path)
             references = fixture_digest("cleanup references")
-            plan_hash = retention.publish_input_plan(
-                {"references_hash": references, "targets": targets}
+            cleanup = retention.input_plan(
+                retention.publish_input_plan({"references_hash": references, "targets": targets})
             )
             unlink = Path.unlink
 
@@ -167,7 +167,7 @@ def test_new_preparation_plan_and_exact_task_reuse_ignore_the_operator_cap(
                 held.setattr(Path, "unlink", chunk_in_use)
                 with pytest.raises(PermissionError, match="chunk held open"):
                     retention.apply_input_plan(
-                        plan_hash, references_hash=references, eligible_targets=targets
+                        cleanup, references_hash=references, eligible_targets=targets
                     )
             with pytest.raises(StorageRetentionError, match="Resume approved cleanup") as refused:
                 app.confirm(previews[0]["plan_hash"], caller="HUMAN")
@@ -175,7 +175,7 @@ def test_new_preparation_plan_and_exact_task_reuse_ignore_the_operator_cap(
             assert session.task_control_registry.tasks() == ()
             assert (
                 retention.apply_input_plan(
-                    plan_hash, references_hash=references, eligible_targets=targets
+                    cleanup, references_hash=references, eligible_targets=targets
                 )
                 == 1
             )
@@ -710,7 +710,7 @@ def test_a_delegated_data_decision_carries_its_preparation_past_a_storage_stop(
             {"operation": "WORKSPACE_PREPARE_READBACK", "task_id": str(stopped.task_id)}
         )
         assert held["failure_code"] == "catalog.replace_blocked", held
-        assert "another program" in held["detail"], held
+        assert held["detail"] == refusal_words(held["failure_code"])["detail"], held
         assert held["next_requests"]["confirm"]["operation"] == "WORKSPACE_PREPARE_CONFIRM", held
         readback = tmp_path / "stopped.json"
         readback.write_text(json.dumps(held), encoding="utf-8")

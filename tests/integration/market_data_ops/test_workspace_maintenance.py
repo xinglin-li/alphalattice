@@ -37,6 +37,7 @@ from alphalattice.control.data_platform.maintenance.contracts import (
 )
 from alphalattice.control.data_platform.maintenance.coordinator import (
     WorkspaceMaintenanceCoordinator,
+    routine_adjusted_append_scale,
 )
 from alphalattice.control.data_platform.maintenance.invalidation import (
     FeatureInvalidationTopology,
@@ -81,6 +82,7 @@ from alphalattice.foundation.feature_engine.inputs.gateway import (
 from alphalattice.foundation.feature_engine.publication.current_storage import (
     canonical_cutoff_set,
 )
+from alphalattice.foundation.feature_engine.storage import repositories
 from alphalattice.foundation.feature_engine.storage.repositories import (
     FeatureStateRepository,
     PanelStateRepository,
@@ -117,6 +119,7 @@ from alphalattice.foundation.market_data_ops.sources.providers import (
 from alphalattice.foundation.market_data_ops.sources.sanitization import (
     sanitize_payload,
 )
+from alphalattice.foundation.market_data_ops.storage import market_snapshots
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     ActionAuditScopeInsufficient,
     FeatureSourceDelta,
@@ -134,7 +137,11 @@ from alphalattice.kernel.execution import (
 )
 from tests._support.identity_fixtures import fixture_digest
 from tests._support.stepped_clocks import stepped_walls, writer_wall
-from tests.workspace_maintenance.acquisition_manifest import NOW, acquisition_manifest
+from tests.workspace_maintenance.acquisition_manifest import (
+    NOW,
+    acquisition_manifest,
+    stored_actions,
+)
 from tests.workspace_maintenance.audit_workspace import (
     audit_one,
     full_action_audit_anchor,
@@ -939,7 +946,10 @@ def test_deferred_market_change_prefix_is_merged_without_losing_sessions() -> No
     assert merged.receipt_hashes == ("1" * 64, "2" * 64)
 
 
-def test_unconsumed_feature_source_change_set_survives_cycle_and_manifest_change() -> None:
+@pytest.mark.parametrize("older", [False, True])
+def test_unconsumed_feature_source_change_set_survives_cycle_and_manifest_change(
+    older: bool,
+) -> None:
     prior_manifest = acquisition_manifest()
     active_manifest = build_quality_filtered_research_manifest(
         prior_manifest,
@@ -1031,6 +1041,16 @@ def test_unconsumed_feature_source_change_set_survives_cycle_and_manifest_change
             assert _args[0] == prior_manifest
             return frozenset({"listing-aapl"})
 
+        def _connect(self, *, read_only):
+            assert read_only and not older  # an earlier release's catalog follows the provider
+            # A dividend learned late, and one the active Panel already read.
+            return stored_actions(
+                "listing-aapl",
+                prior_manifest.profile.provider,
+                held=(raw_correction, adjusted_correction, append_session),
+                learned={adjusted_correction: NOW, raw_correction: NOW - timedelta(hours=2)},
+            )
+
         def current_sector_state(self, _manifest):
             return SimpleNamespace(sector_revision="new-sector")
 
@@ -1039,7 +1059,8 @@ def test_unconsumed_feature_source_change_set_survives_cycle_and_manifest_change
     coordinator.feature_state = coordinator.market_data
     coordinator.manifest = active_manifest
     coordinator.feature_foundation = SimpleNamespace(
-        catalog=FeatureCatalog.load(), panel=SimpleNamespace(policy_hash="legacy")
+        catalog=FeatureCatalog.earlier() if older else FeatureCatalog.load(),
+        panel=SimpleNamespace(policy_hash="legacy"),
     )
 
     change_set = coordinator._unconsumed_feature_source_change_set(
@@ -1059,8 +1080,7 @@ def test_unconsumed_feature_source_change_set_survives_cycle_and_manifest_change
     assert change.new_sessions == (append_session,)
     assert change.raw_correction_sessions == (raw_correction,)
     assert change.adjusted_return_change_sessions == (
-        adjusted_correction,
-        append_session,
+        (adjusted_correction, append_session) if older else (adjusted_correction,)
     )
     assert "5" * 64 not in change.source_receipt_hashes
 
@@ -1167,6 +1187,9 @@ def test_feature_source_appends_require_raw_and_adjusted_authority(tmp_path: Pat
         through=date(2026, 8, 3),
     ) == frozenset({"listing-aapl"})
 
+    projected, _, _ = feature_state.projected_feature_frame(
+        manifest, listing_id="listing-aapl", through=date(2026, 8, 3)
+    )
     connection = market_data._connect()
     try:
         connection.execute(
@@ -1193,18 +1216,27 @@ def test_feature_source_appends_require_raw_and_adjusted_authority(tmp_path: Pat
     )
     assert incomplete[0].sessions == appends[0].sessions
     assert incomplete[0].evidence_hash != appends[0].evidence_hash
-    with pytest.raises(ValueError, match="provider adjusted series does not cover"):
-        feature_state.projected_feature_frame(
-            manifest, listing_id="listing-aapl", through=date(2026, 8, 3)
-        )
-    projected, _, _ = feature_state.projected_feature_frame(
-        manifest,
-        listing_id="listing-aapl",
-        through=date(2026, 8, 3),
-        allow_missing_adjusted=True,
+    without, _, _ = feature_state.projected_feature_frame(
+        manifest, listing_id="listing-aapl", through=date(2026, 8, 3)
     )
-    assert projected[-1]["close_raw"] == 101.0
-    assert math.isnan(projected[-1]["provider_adjusted_close"])
+    assert without == projected  # the frame reads the stored closes, never the provider's series
+    assert without[-1]["provider_adjusted_close"] == without[-1]["close_raw"] == 101.0
+
+    # A workspace of an earlier release reads the provider's series, as that release does.
+    older = FeatureStateRepository(
+        market_data.database, market_data=market_data, installed_catalog=FeatureCatalog.earlier()
+    )
+    asked = {"listing_id": "listing-aapl", "through": date(2026, 8, 3)}
+    with pytest.raises(ValueError, match="provider adjusted series does not cover"):
+        older.projected_feature_frame(manifest, **asked)
+    rows, _, _ = older.projected_feature_frame(manifest, **asked, allow_missing_adjusted=True)
+    assert rows[-1]["close_raw"] == 101.0 and math.isnan(rows[-1]["provider_adjusted_close"])
+    span = {"daily_price_basis": "unadjusted", "start": date(2026, 7, 31), "through": NOW.date()}
+    closes = [
+        repositories.reference_adjusted_closes(state, "listing-aapl", **span)
+        for state in (feature_state, older)
+    ]
+    assert closes == [{date(2026, 7, 31): 100.0, NOW.date(): 101.0}, {date(2026, 7, 31): 100.0}]
 
 
 def test_child_sector_binding_preserves_evidence_time_and_is_idempotent(
@@ -1389,6 +1421,9 @@ def test_partial_sector_result_quarantines_missing_listing_and_activates_safe_su
         == "workspace_maintenance.derived_manifest_evidence_incomplete"
     )
     assert coordinator.manifest is manifest and len(coordinator.manifest.listings) == 50
+    from alphalattice.control.data_platform.maintenance.waiting_candidates import (
+        leave_out_waiting_candidates,
+    )
     from alphalattice.foundation.market_data_ops.runtime.universe_maintenance import (
         current_universe_maintenance_id,
     )
@@ -1445,6 +1480,77 @@ def test_partial_sector_result_quarantines_missing_listing_and_activates_safe_su
     assert not panel_state.admits_feature_candidate_subset(
         **admission_scope, allow_sector_preparation=True, qualification_hash="a" * 64
     )
+
+    # A later recheck leaves an answered candidate to the build that follows, and asks for none
+    # whose recorded Sector is still current.
+    members, candidate = coordinator.manifest, listings[-1]
+    recheck = request.with_changes(
+        membership_revision=members.revision_sha256,
+        candidate_recheck=FeatureCandidateRecheck(
+            parent_manifest_revision=fixture_digest("feature-parent"),
+            listing_ids=(candidate.listing_id,),
+        ),
+    )
+    coordinator.manifest = manifest
+    answer = {
+        **observations[-1],
+        "listing_id": candidate.listing_id,
+        "provider": manifest.profile.provider,
+        "provider_symbol": candidate.provider_symbol,
+    }
+    asked = []
+
+    def observe(candidates, *, observed_at):
+        asked.append([item.listing_id for item in candidates])
+        return {candidate.listing_id: answer}, {}, False
+
+    feature_foundation.observe_candidate_sectors = observe
+    assert coordinator._candidate_only_sector_recheck(recheck, observed_at=NOW) == (False, None)
+    assert asked == [[candidate.listing_id]]
+    assert feature_foundation.rechecked_sectors == ((answer,), ())
+    alone = replace(
+        manifest, manifest_id="candidate-alone", listings=(candidate,), revision_sha256="6" * 64
+    )
+    market_data.bootstrap(alone)
+    feature_state.activate_sector_revision(manifest=alone, observations=(answer,), observed_at=NOW)
+    asked.clear()
+    assert coordinator._candidate_only_sector_recheck(recheck, observed_at=NOW) == (False, None)
+    assert asked == []
+    assert feature_foundation.rechecked_sectors == ((), ())  # an earlier answer never outlives it
+
+    # A candidate whose source has no bar of the session leaves the day's membership, whatever its
+    # Sector; one whose bars came back stays in it, and so does a member that failed the same way.
+    core = coordinator._sector_reduced_manifest(
+        manifest, tuple(item.listing_id for item in listings[:-2])
+    )
+    market_data.bootstrap(core)
+    pair = tuple(item.listing_id for item in listings[-2:])
+    both = recheck.with_changes(
+        membership_revision=core.revision_sha256,
+        candidate_recheck=FeatureCandidateRecheck(fixture_digest("feature-parent"), pair),
+    )
+    receipts, later = {}, NOW + timedelta(days=1)
+    assert not leave_out_waiting_candidates(coordinator, both, maintenance_id, later)
+    for waits, left in ((pair[1], members), (pair[0], core)):
+        market_data.update_current_universe_maintenance_listing(
+            maintenance_id=maintenance_id,
+            listing_id=waits,
+            state="FAILED",
+            failure_code="data.empty_payload",
+            observed_at=later,
+        )
+        coordinator.manifest = manifest
+        assert leave_out_waiting_candidates(coordinator, both, maintenance_id, later)
+        assert coordinator.manifest.revision_sha256 == left.revision_sha256
+        assert not leave_out_waiting_candidates(coordinator, both, maintenance_id, later)
+        held = panel_state.active_listing_quarantines(manifest.revision_sha256)
+        (kept,) = [item for item in held if item.listing_id == waits]
+        assert kept.recheck_after_at > later
+        receipts[waits] = kept.execution_receipt_hash, kept.evidence_hash
+    # The one a decision had set aside stays under it, over the day's own failed observation.
+    assert receipts[pair[1]][0] == quarantines[0].execution_receipt_hash
+    assert receipts[pair[1]][1] != quarantines[0].evidence_hash
+    assert len({value for row in receipts.values() for value in row}) == 4
 
     # Once these names are U0 members, the same partial Sector evidence must
     # not derive a smaller active manifest that a later bind could journal.
@@ -1652,9 +1758,10 @@ def _bars(start: date, end: date) -> tuple[dict[str, object], ...]:
     )
 
 
-def _seed_two_sessions(manifest, market_data, symbols) -> None:
-    """Store each symbol's first two sessions and their provider adjusted closes."""
-    initial = {symbol: _bars(date(2026, 7, 29), date(2026, 7, 30)) for symbol in symbols}
+def _seed_two_sessions(manifest, market_data, symbols, start: date = date(2026, 7, 29)) -> None:
+    """Store each symbol's sessions from `start` through July 30, two by default, and their
+    provider adjusted closes."""
+    initial = {symbol: _bars(start, date(2026, 7, 30)) for symbol in symbols}
     market_data.apply_validated_batch(
         manifest,
         sanitize_payload(manifest, "fixture", initial, symbols),
@@ -1692,6 +1799,41 @@ def _three_sessions(listing_id: str, start: date, end: date) -> HydrationEvidenc
             for row in rows
         ),
     )
+
+
+class _RecordingProvider:
+    """A fixture provider of the sessions of `_CLOSES`, recording where each window starts; it
+    sends the `restated` listing's last held adjusted close changed."""
+
+    name = "fixture"
+
+    def __init__(self, restated: str = "") -> None:
+        self.starts: list[date] = []
+        self.restated = restated
+
+    def fetch_hydration(self, *, listing_id, provider_symbol, start, end):
+        self.starts.append(start)
+        answer = _three_sessions(listing_id, start, end)
+        if listing_id != self.restated:
+            return answer
+        *held, last, new = answer.adjusted_closes
+        return replace(answer, adjusted_closes=(*held, replace(last, adjusted_close=99.0), new))
+
+
+def _longer_than_a_window(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, symbols: tuple[str, ...] = ("AAPL",)
+) -> tuple[Any, Any, Any]:
+    """A workspace that holds each symbol's 91 flat sessions, and those with the next one."""
+    days = [date(2026, 5, 1) + timedelta(days=offset) for offset in range(92)]
+    monkeypatch.setitem(globals(), "_CLOSES", dict.fromkeys(days, 100.0))
+    listings = tuple(ManifestListing(f"listing-{s.casefold()}", s, "XNAS", s) for s in symbols)
+    manifest, market_data, _, _ = _maintenance_workspace(
+        tmp_path,
+        eligible_listing_ids=tuple(item.listing_id for item in listings),
+        acquisition=replace(acquisition_manifest(), listings=listings),
+    )
+    _seed_two_sessions(manifest, market_data, symbols, days[0])
+    return manifest, market_data, days
 
 
 @pytest.mark.parametrize(
@@ -1761,7 +1903,7 @@ def test_daily_transport_workers_fetch_only_and_main_thread_persists(
 
     for name in (
         "actions_by_listing",
-        "_adjusted_closes_by_listing",
+        "_adjusted_sessions_by_listing",
         "_adjusted_revisions",
     ):
         monkeypatch.setattr(market_data, name, counted(name))
@@ -1794,9 +1936,9 @@ def test_daily_transport_workers_fetch_only_and_main_thread_persists(
     assert len(provider.worker_ids) == 2 and not hasattr(runner, "_refresh_listing")
     assert main_thread not in provider.worker_ids
     assert sorted(reads) == [
-        ("_adjusted_closes_by_listing", 2),
-        ("_adjusted_closes_by_listing", 2),
         ("_adjusted_revisions", 2),
+        ("_adjusted_sessions_by_listing", 2),  # before the writes and after the audit
+        ("_adjusted_sessions_by_listing", 2),
         ("actions_by_listing", 2),
         ("actions_by_listing", 2),
     ]
@@ -2277,8 +2419,17 @@ def test_interrupted_pending_listing_at_attempt_limit_is_not_fetched(
     for minute in (0, 1):
         market_data.begin_current_universe_maintenance_listing_attempt(
             maintenance_id=maintenance.maintenance_id,
-            listing_id="listing-aapl",
+            listing_ids=("listing-aapl",),
             observed_at=NOW + timedelta(minutes=minute),
+        )
+    # A set naming a listing the run does not hold is refused whole: nothing counted or updated.
+    run = {"maintenance_id": maintenance.maintenance_id, "observed_at": NOW}
+    named = ("listing-aapl", "listing-absent")
+    with pytest.raises(ValueError, match="maintenance listing is not pending"):
+        market_data.begin_current_universe_maintenance_listing_attempt(listing_ids=named, **run)
+    with pytest.raises(ValueError, match="maintenance listing does not exist"):
+        market_data._complete_maintenance_listings(
+            [(listing, date(2026, 7, 31), {}) for listing in named], **run
         )
 
     outcome = maintenance.run(observed_at=NOW + timedelta(minutes=2))
@@ -2372,7 +2523,7 @@ def _two_exhausted_listings(tmp_path: Path):
         for minute in (0, 1):
             market_data.begin_current_universe_maintenance_listing_attempt(
                 maintenance_id=seed.maintenance_id,
-                listing_id=listing_id,
+                listing_ids=(listing_id,),
                 observed_at=NOW + timedelta(minutes=minute),
             )
         market_data.update_current_universe_maintenance_listing(
@@ -2482,7 +2633,7 @@ def test_a_consumed_grant_is_not_spent_again_and_a_new_wait_grants_once_more(
     )
     market_data.begin_current_universe_maintenance_listing_attempt(
         maintenance_id=maintenance_id,
-        listing_id="listing-aapl",
+        listing_ids=("listing-aapl",),
         observed_at=NOW + timedelta(minutes=21),
     )
     interrupted = runner(**third_wait).run(observed_at=NOW + timedelta(minutes=22))
@@ -2962,58 +3113,7 @@ def test_a_batched_action_audit_keeps_every_per_event_outcome(tmp_path: Path) ->
 def test_rolling_action_ambiguity_uses_one_full_history_hydration(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    manifest, market_data, _, _ = _maintenance_workspace(tmp_path)
-    sessions = tuple(date(2026, 5, 1) + timedelta(days=offset) for offset in range(92))
-
-    def rows_between(start: date, end: date) -> tuple[dict[str, object], ...]:
-        return tuple(
-            {
-                "session_date": session.isoformat(),
-                "open": 100.0,
-                "high": 101.0,
-                "low": 99.0,
-                "close": 100.0,
-                "volume": 1_000_000,
-            }
-            for session in sessions
-            if start <= session <= end
-        )
-
-    market_data.apply_validated_batch(
-        manifest,
-        sanitize_payload(
-            manifest,
-            "fixture",
-            {"AAPL": rows_between(sessions[0], date(2026, 7, 30))},
-            ("AAPL",),
-        ),
-        ingestion_id="initial",
-        observed_at=NOW,
-    )
-
-    class RecordingProvider:
-        name = "fixture"
-
-        def __init__(self) -> None:
-            self.starts: list[date] = []
-
-        def fetch_hydration(self, *, listing_id, provider_symbol, start, end):
-            self.starts.append(start)
-            rows = rows_between(start, end)
-            return HydrationEvidence(
-                daily_rows=rows,
-                actions=(),
-                adjusted_closes=tuple(
-                    ProviderAdjustedClosePoint(
-                        listing_id=listing_id,
-                        provider=self.name,
-                        session_date=date.fromisoformat(str(row["session_date"])),
-                        adjusted_close=float(row["close"]),
-                    )
-                    for row in rows
-                ),
-            )
-
+    manifest, market_data, sessions = _longer_than_a_window(tmp_path, monkeypatch)
     original_audit = market_data.complete_action_audit
     audits: list[date] = []
 
@@ -3024,7 +3124,7 @@ def test_rolling_action_ambiguity_uses_one_full_history_hydration(
         return original_audit(manifest, *observations, **kwargs)
 
     monkeypatch.setattr(market_data, "complete_action_audit", ambiguous_when_rolling)
-    provider = RecordingProvider()
+    provider = _RecordingProvider()
     outcome = CurrentUniverseMaintenance(
         store=market_data,
         manifest=manifest,
@@ -3046,81 +3146,36 @@ def test_rolling_action_ambiguity_uses_one_full_history_hydration(
 
 
 @pytest.mark.parametrize(
-    ("error_type", "full"),
+    ("case", "error_type", "failure"),
     [
-        pytest.param(ActionAuditScopeInsufficient, False, id="rolling-needs-approval"),
-        pytest.param(ActionAuditScopeInsufficient, True, id="full-ambiguous"),
-        pytest.param(ValueError, False, id="invalid-audit"),
+        ("rolling", ActionAuditScopeInsufficient, "data.full_history_audit_approval_required"),
+        ("full", ActionAuditScopeInsufficient, "data.action_audit_invalid"),
+        ("invalid", ValueError, "data.action_audit_invalid"),
+        ("held-close-restated", None, "data.full_history_audit_approval_required"),
+        ("held-close-missing", None, "data.provider_adjusted_series_incomplete"),
+        ("re-sent", None, None),
     ],
+    ids=("rolling", "full", "invalid", "held-close-restated", "held-close-missing", "re-sent"),
 )
 def test_rolling_ambiguity_never_expands_to_full_history_without_authorization(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    error_type: type[ValueError],
-    full: bool,
+    case: str,
+    error_type: type[ValueError] | None,
+    failure: str | None,
 ) -> None:
-    """Audit refusal records its cause while the original fetch authority holds."""
-    manifest, market_data, _, _ = _maintenance_workspace(tmp_path)
-    sessions = tuple(date(2026, 5, 1) + timedelta(days=offset) for offset in range(92))
-    rows = tuple(
-        {
-            "session_date": session.isoformat(),
-            "open": 100.0,
-            "high": 101.0,
-            "low": 99.0,
-            "close": 100.0,
-            "volume": 1_000_000,
-        }
-        for session in sessions
-        if session <= date(2026, 7, 30)
-    )
-    market_data.apply_validated_batch(
-        manifest,
-        sanitize_payload(manifest, "fixture", {"AAPL": rows}, ("AAPL",)),
-        ingestion_id="initial",
-        observed_at=NOW,
-    )
-
-    class RecordingProvider:
-        name = "fixture"
-
-        def __init__(self) -> None:
-            self.starts: list[date] = []
-
-        def fetch_hydration(self, *, listing_id, provider_symbol, start, end):
-            del provider_symbol
-            self.starts.append(start)
-            observed = tuple(
-                {
-                    "session_date": session.isoformat(),
-                    "open": 100.0,
-                    "high": 101.0,
-                    "low": 99.0,
-                    "close": 100.0,
-                    "volume": 1_000_000,
-                }
-                for session in sessions
-                if start <= session <= end
+    """Audit refusal records its cause while the original fetch authority holds: so does a held
+    session's restated adjusted close, or a session without one; a window re-sent updates."""
+    manifest, market_data, sessions = _longer_than_a_window(tmp_path, monkeypatch)
+    provider = _RecordingProvider("listing-aapl" if case == "held-close-restated" else "")
+    if error_type is not None:
+        refuse = Mock(side_effect=error_type("recorded audit mismatch"))
+        monkeypatch.setattr(market_data, "complete_action_audit", refuse)
+    if case == "held-close-missing":  # before the window, so no answer fills it
+        with closing(market_data._connect()) as connection:
+            connection.execute(
+                "DELETE FROM provider_adjusted_close_current WHERE session_date = ?", [sessions[3]]
             )
-            return HydrationEvidence(
-                daily_rows=observed,
-                actions=(),
-                adjusted_closes=tuple(
-                    ProviderAdjustedClosePoint(
-                        listing_id=listing_id,
-                        provider=self.name,
-                        session_date=date.fromisoformat(str(row["session_date"])),
-                        adjusted_close=100.0,
-                    )
-                    for row in observed
-                ),
-            )
-
-    def refuse(*_args: object, **_kwargs: object) -> None:
-        raise error_type("recorded audit mismatch")
-
-    monkeypatch.setattr(market_data, "complete_action_audit", refuse)
-    provider = RecordingProvider()
     outcome = CurrentUniverseMaintenance(
         store=market_data,
         manifest=manifest,
@@ -3128,16 +3183,13 @@ def test_rolling_ambiguity_never_expands_to_full_history_without_authorization(
         as_of_session=date(2026, 7, 31),
         max_workers=1,
         mutation_gate=WorkspaceMutationGate(),
-        full_audit_listing_ids=frozenset({"listing-aapl"}) if full else frozenset(),
+        full_audit_listing_ids=frozenset({"listing-aapl"} if case == "full" else ()),
     ).run(observed_at=NOW)
 
     listing = market_data.current_universe_maintenance_listings(outcome.maintenance_id)[0]
-    assert outcome.failed == 1
-    assert provider.starts == [sessions[0] if full else date(2026, 6, 15)]
-    if error_type is ActionAuditScopeInsufficient and not full:
-        assert listing.failure_code == "data.full_history_audit_approval_required"
-    else:
-        assert listing.failure_code == "data.action_audit_invalid"
+    assert (outcome.failed, listing.failure_code) == (int(failure is not None), failure)
+    assert provider.starts == [sessions[0] if case == "full" else date(2026, 6, 15)]
+    if failure == "data.action_audit_invalid":
         cause = listing.change_document["failure_cause"]
         assert (cause["exception_type"], cause["detail"], cause["step"]) == (
             error_type.__name__,
@@ -3681,8 +3733,9 @@ def test_unauthorized_restatement_never_reaches_qualification(tmp_path: Path) ->
     assert (after_close, after_revisions, after_sessions) == (100.5, 1, 3)
 
 
+@pytest.mark.parametrize("older", [False, True])
 def test_maintenance_observes_restatement_before_explicit_qualification(
-    tmp_path: Path,
+    tmp_path: Path, older: bool
 ) -> None:
     """Maintenance observes restatement before explicit qualification."""
 
@@ -3695,6 +3748,7 @@ def test_maintenance_observes_restatement_before_explicit_qualification(
         as_of_session=date(2026, 7, 31),
         max_workers=1,
         full_audit_listing_ids=frozenset({"listing-aapl"}),
+        provider_series=older,
         mutation_gate=WorkspaceMutationGate(),
     ).run(observed_at=NOW)
     assert (outcome.updated, outcome.failed) == (1, 0)
@@ -3702,6 +3756,9 @@ def test_maintenance_observes_restatement_before_explicit_qualification(
     listing = market_data.current_universe_maintenance_listings(outcome.maintenance_id)[0]
     document = listing.change_document
     assert document is not None
+    # The corrected close moves its returns; the provider's series, first stored here, moved none.
+    moved = ["2026-07-29", "2026-07-30", "2026-07-31"]
+    assert document["adjusted_return_change_sessions"] == ([] if older else moved)
     observation = document["restatement_observation"]
     assert observation["exact_reuse_count"] == 1
     assert observation["new_session_count"] == 1
@@ -3868,44 +3925,74 @@ def _maintenance_rows(market_data: MarketDataRepository) -> dict[str, list[tuple
         connection.close()
 
 
+@pytest.mark.parametrize("refused", ["", "approval", "full-history"])
 def test_a_listing_that_fails_inside_its_transaction_is_rolled_back_and_applied_again(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path, monkeypatch, refused: str
 ) -> None:
-    """A listing that fails inside its transaction is rolled back and applied again."""
+    """A batch that fails after its bars, audit and updated states is rolled back whole, and
+    each listing is applied again, each transaction naming the listings it reads. One that a
+    listing refuses is applied again without it, and each gets what it gets alone."""
+    transaction, last = market_snapshots.transaction, "listing-msft"
 
     def run(root: Path, *, fault: bool) -> dict[str, list[tuple[object, ...]]]:
-        manifest, market_data, provider, as_of = _listings_one_session_due(root, dividend=True)
-        update = market_data.update_current_universe_maintenance_listing
+        if refused:
+            manifest, market_data, days = _longer_than_a_window(
+                root, monkeypatch, ("AAPL", "KO", "MSFT")
+            )
+            provider, as_of, step = _RecordingProvider(last), days[-1], "complete_action_audit"
+        else:
+            manifest, market_data, provider, as_of = _listings_one_session_due(root, dividend=True)
+            step = "_complete_maintenance_listings"
         faults: list[str] = []
+        named: list[list[str]] = []
 
-        def failing(**kwargs):  # type: ignore[no-untyped-def]
-            if (
-                fault
-                and not faults
-                and kwargs.get("_connection") is not None
-                and kwargs["state"] == "UPDATED"
-            ):
-                faults.append(kwargs["listing_id"])
-                raise RuntimeError("fault after the listing's batch and audit")
-            return update(**kwargs)
+        def naming(database, listings=()):
+            named.append(sorted(listings))
+            return transaction(database, listings)
 
-        monkeypatch.setattr(market_data, "update_current_universe_maintenance_listing", failing)
+        monkeypatch.setattr(market_snapshots, "transaction", naming)
+
+        class Gate(WorkspaceMutationGate):
+            def run(self, operation, /, *args, **kwargs):  # type: ignore[no-untyped-def]
+                result = super().run(operation, *args, **kwargs)
+                if (
+                    fault
+                    and not faults
+                    and operation.__name__ == step
+                    and kwargs["_connection"] is not None
+                ):
+                    faults.append(step)
+                    raise RuntimeError("fault after the batch's bars and audit")
+                return result
+
         outcome = CurrentUniverseMaintenance(
             store=market_data,
             manifest=manifest,
             provider=provider,
             as_of_session=as_of,
             max_workers=1,
-            mutation_gate=WorkspaceMutationGate(),
+            mutation_gate=Gate(),
+            adjusted_append_scale=routine_adjusted_append_scale if refused else None,
+            full_history_escalation_listing_ids=frozenset(
+                {last} if refused == "full-history" else ()
+            ),
         ).run(observed_at=NOW)
+        every = sorted(item.listing_id for item in manifest.listings)
+        failed = [last] if refused == "approval" else []
         assert (outcome.status, outcome.updated, outcome.failed) == (
             CurrentUniverseMaintenanceStatus.COMPLETED,
-            2,
-            0,
+            len(every) - len(failed),
+            len(failed),
         )
-        assert faults == (["listing-aapl"] if fault else [])
+        again = [[each] for each in every] if fault else [every[:-1], [last]] if refused else []
+        assert (named, faults) == ([every, every, *again], [step] if fault else [])
         units = market_data.current_universe_maintenance_listings(outcome.maintenance_id)
-        assert [(u.state, u.attempt_count) for u in units] == [("UPDATED", 1)] * 2
+        assert [(u.listing_id, u.attempt_count) for u in units if u.state == "FAILED"] == [
+            (each, 1) for each in failed
+        ]
+        # A listing that waits for its approval keeps the history it had.
+        waits = {each: market_data.raw_bar_sessions(each)[-1] < as_of for each in every}
+        assert waits == {each: each in failed for each in every}
         return _maintenance_rows(market_data)
 
     assert run(tmp_path / "faulted", fault=True) == run(tmp_path / "clean", fault=False)

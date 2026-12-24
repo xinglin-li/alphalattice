@@ -714,6 +714,85 @@ def test_new_source_member_is_feature_qualified_before_entry_and_its_history_sta
         assert sum(item[0] == entrant.listing_id and item[2] > FULL_HISTORY for item in calls) == 1
 
 
+@pytest.mark.private_data  # it updates its copy's market data
+@pytest.mark.proves("product_host.a_stopped_update_holding_the_list_offers_its_cancel")
+@pytest.mark.parametrize("holds", [True, False], ids=["holds-the-list", "holds-no-list"])
+def test_a_stopped_update_that_holds_the_stock_list_offers_its_cancel(
+    entrant_seed, tmp_path, monkeypatch, holds
+):
+    """A stopped update whose recheck moved the stock list is named by the next day's plan with its
+    read and its cancel; the cancel sent as printed, the same request plans the new day. One that
+    moved no list is neither named nor cancelled: the next day is planned beside it."""
+    workspace = tmp_path / "stopped-recheck"
+    copy_workspace(entrant_seed, workspace)
+    binding = bind_existing_data_workspace(workspace)
+    members = development_universe.MAINTENANCE_LISTINGS
+    if holds:  # set aside by its zero-volume days, so rechecked, and set aside again, every day
+        set_aside = ("NEW", "SP500", "Technology", ("zero-volume",))
+        members = (*members, development_universe.Listing(*set_aside))
+    days = [NOW]
+    provider = development_universe.DevelopmentProvider(
+        clock=lambda: days[-1],
+        sessions=development_universe.calendar_sessions(end=development_universe.THROUGH),
+        listings=members,
+    )
+    bars, second_day = provider.bars_for, NOW + timedelta(days=1)
+
+    def jumped(symbol):  # an unexplained move on the second day stops its update for a review
+        newest = max(day for day in provider.sessions if day <= second_day.date())
+        moved = symbol == members[0].symbol and days[-1] > NOW
+        return [
+            row.rescaled(2.0) if moved and row.session == newest else row for row in bars(symbol)
+        ]
+
+    monkeypatch.setattr(provider, "bars_for", jumped)
+
+    with LocalPortfolioWebSession(
+        workspace=workspace,
+        workspace_manifest=binding,
+        resolver=_Resolver(_resolved()),
+        data_provider=provider,
+        data_source_loader=lambda **_: development_universe.bootstrap(listings=members),
+        clock=lambda: days[-1],
+    ) as live:
+        app = live.operations.data_update
+
+        def plan():
+            return _json(live, "/api/data-update/plan", method="POST", payload={})
+
+        def run(planned):
+            request = {"update_plan_hash": planned["plan_hash"]}
+            if planned["status"] == "CONFIRMATION_REQUIRED":
+                _json(live, "/api/data-update/confirm", method="POST", payload=request)
+            return data_update_support.run_update_to_status(live, request)[1]
+
+        if holds:
+            readiness = app._readiness(MarketDataRepository(workspace))
+            readiness.refresh_sources_if_due(observed_at=NOW)
+            assert run(plan())["lifecycle"] == "SUCCEEDED"
+        days.append(second_day)
+        stopped = run(plan())
+        assert stopped["latest_failure_code"] == "data.truth_review_required", stopped
+        days.append(second_day + timedelta(days=1))
+        offered, days_own = plan(), app.plan(fresh=True)  # a day's positions plan its own stage
+        if holds:
+            read = {"operation": "STATUS", "task_id": stopped["task_id"]}
+            for answer in (offered, days_own):
+                assert (answer["failure_code"], answer["blocking_task_id"]) == (
+                    "workspace_data_update.existing_owner_action_required",
+                    stopped["task_id"],
+                )
+                assert answer["next_requests"]["read"] == read
+            cancel = offered["next_requests"]["cancel"]
+            assert cancel.pop("operation") == "CANCEL"
+            _json(live, "/api/cancel", method="POST", payload=cancel)
+            offered, days_own = plan(), app.plan(fresh=True)
+        assert (offered["status"], days_own["status"]) == ("PLANNED", "PLANNED"), offered
+        assert "blocking_task_id" not in offered
+        state = _json(live, "/api/status?task_id=" + stopped["task_id"])["lifecycle"]
+        assert state == ("CANCELLED" if holds else "BLOCKED")
+
+
 def test_a_stale_member_on_the_entrant_recheck_day_is_governed_before_any_feature_work(
     qualified, tmp_path, monkeypatch
 ):

@@ -24,6 +24,8 @@ ring (the parent's cancel, the call's own end) wakes it at once."""
 class ExecutionStopped(RuntimeError):
     """The current execution reached its accepted cancellation or deadline."""
 
+    expected_end = True
+
 
 class Bell(Protocol):
     """A kept worker's doorbell, shared with its parent: a process-wide event either side sets."""

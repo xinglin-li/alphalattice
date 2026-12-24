@@ -8,6 +8,7 @@ route the first thing used.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -481,6 +482,14 @@ def test_the_score_clock_comes_from_the_feature_owner_not_from_this_package() ->
     # The 21 is the Formula's own economic skip, not a portfolio's tradability
     # margin. The Feature remediation exists to keep those separable.
     assert owner.formula_skip_sessions == 21
+
+    # A score of a workspace an earlier release made names that release's catalog, and nothing else
+    # of its clock differs, so its sealed binding still answers for itself.
+    released = FeatureCatalog.earlier()
+    older = resolve_feature_clock(
+        "mom_252_21", FeatureCatalog.shipped(released.binding.catalog_hash)
+    )
+    assert older == replace(resolved, catalog_binding_hash=released.binding.catalog_hash)
 
     # A feature the catalog does not carry has no owner-derived clock, and a
     # default of zero would be indistinguishable from a verified one.

@@ -5,6 +5,7 @@ from contextlib import closing, contextmanager
 from dataclasses import asdict, replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pyarrow as pa
 import pytest
@@ -23,8 +24,12 @@ from alphalattice.foundation.market_data_ops.sources.sanitization import (
     sanitize_columns,
     sanitize_payload,
 )
+from alphalattice.foundation.market_data_ops.storage import market_snapshots
 from alphalattice.foundation.market_data_ops.storage.action_audit import ActionAuditObservation
-from alphalattice.foundation.market_data_ops.storage.duckdb import CurrentUniverseQualityAdmission
+from alphalattice.foundation.market_data_ops.storage.duckdb import (
+    CurrentUniverseQualityAdmission,
+    record_scope,
+)
 from tests._support.identity_fixtures import fixture_digest
 from tests.workspace_maintenance.acquisition_manifest import NOW
 from tests.workspace_maintenance.audit_workspace import audit_one
@@ -291,9 +296,8 @@ def _statements(market_data) -> Iterator[list[str]]:
 
 @pytest.mark.proves("market_data_ops.market_writes_take_one_statement_per_table")
 def test_failures_membership_and_retractions_take_one_statement_per_table(tmp_path: Path) -> None:
-    """Two listings' failures, membership events, retracted actions and corrected bars: one
-    statement per table each, the journal's included, the events in journal order and each
-    retraction counted for its listing."""
+    """Failures, membership events, retractions, corrected bars, maintenance attempts and states,
+    and a write's changed keys take one statement per table each, journaled in their order."""
     manifest, market, _, _ = _maintenance_workspace(tmp_path, eligible_listing_ids=HELD)
     payload = sanitize_payload(
         manifest, "fixture", dict.fromkeys(("AAPL", "MSFT"), ROWS), ("AAPL", "MSFT")
@@ -343,6 +347,17 @@ def test_failures_membership_and_retractions_take_one_statement_per_table(tmp_pa
     with _statements(market) as revised:
         at = NOW + timedelta(seconds=2)
         market.apply_validated_batch(manifest, corrected, ingestion_id="fix", observed_at=at)
+    run = {"maintenance_id": "run", "observed_at": NOW}
+    market.admit_current_universe_maintenance(manifest, as_of_session=SESSIONS[-1], **run)
+    with _statements(market) as begun:
+        market.begin_current_universe_maintenance_listing_attempt(listing_ids=HELD, **run)
+    with _statements(market) as updated:
+        market._complete_maintenance_listings(
+            [(listing, SESSIONS[-1], {"end": SESSIONS[-1]}) for listing in HELD], **run
+        )
+    keys = [(f"listing-{n}", "fixture", SESSIONS[0]) for n in range(5000, 0, -1)]
+    with _statements(market) as keyed, market.database.transaction() as connection:
+        record_scope(connection, "reference", "keyed", NOW, keys)
 
     def into(logged: list[str], table: str) -> int:
         return sum(f"INTO {table}" in s for s in logged)
@@ -360,7 +375,19 @@ def test_failures_membership_and_retractions_take_one_statement_per_table(tmp_pa
         sum("INTO market_delta" in s and "session_date" not in s for s in retracted),
         into(revised, "bar_revision"),
         into(revised, "market_delta"),
-    ] == [1] * 8
+        into(keyed, "market_delta"),
+        *(
+            sum(s.startswith("UPDATE current_universe_maintenance_listing") for s in logged)
+            for logged in (begun, updated)
+        ),
+    ] == [1] * 11
+    assert [
+        (unit.listing_id, unit.state, unit.attempt_count, unit.raw_through, unit.change_document)
+        for unit in market.current_universe_maintenance_listings("run")
+    ] == [(listing, "UPDATED", 1, SESSIONS[-1], {"end": str(SESSIONS[-1])}) for listing in HELD]
+    with closing(market._connect(read_only=True)) as connection:
+        journaled = "SELECT listing_id, provider, day FROM market_delta WHERE scope = 'keyed'"
+        assert connection.execute(f"{journaled} ORDER BY seq").fetchall() == keys
     assert [counts["retracted"] for _receipt, counts in audited] == [1, 1]
     assert market.membership_events(profile) == events
 
@@ -434,9 +461,11 @@ def test_a_reapplying_batch_journals_at_the_seqs_separate_inserts_gave(tmp_path:
 
 
 @pytest.mark.proves("market_data_ops.market_writes_take_one_statement_per_table")
-def test_an_onboarding_audit_writes_every_listing_at_its_own_time_at_once(tmp_path: Path) -> None:
+def test_an_onboarding_audit_writes_every_listing_at_its_own_time_at_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Two listings staged at different times publish in one write, each attempt dated by
-    its own stage's time."""
+    its own stage's time, in a transaction that names the two it reads."""
     manifest, market, _, _ = _maintenance_workspace(tmp_path, eligible_listing_ids=HELD)
     market.admit_current_universe_onboarding(
         manifest,
@@ -454,8 +483,17 @@ def test_an_onboarding_audit_writes_every_listing_at_its_own_time_at_once(tmp_pa
         market.stage_onboarding_batch(
             manifest, [(staged, symbol)], onboarding_id="staged", observed_at=at
         )
+    named: list[list[str]] = []
+    transaction = market_snapshots.transaction
+
+    def naming(database: Any, listings: Any = ()) -> Any:
+        named.append(sorted(listings))
+        return transaction(database, listings)
+
+    monkeypatch.setattr(market_snapshots, "transaction", naming)
     with _statements(market) as logged:
         market.complete_onboarding_audit(manifest, _observed(3), onboarding_id="staged")
+    assert named == [sorted(HELD)]
     assert sum(s.startswith("MERGE") and "raw_daily_bar_current" in s for s in logged) == 1
     with closing(market._connect(read_only=True)) as connection:
         attempts = "SELECT listing_id, observed_at FROM provider_attempt ORDER BY listing_id"

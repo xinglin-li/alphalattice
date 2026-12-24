@@ -74,6 +74,7 @@ from alphalattice.foundation.market_data_ops.publication.projection import (
     FeatureAdmissionBlocked,
     ProjectedBar,
     adjusted_ratio_from_columns,
+    dividend_adjusted_closes,
     project_as_traded_series,
     project_research_series,
 )
@@ -169,6 +170,8 @@ _INELIGIBILITY_FACT_COLUMNS = (
 )
 """One diagnostic fact per session and factor, as ``_compress_ineligibility_rows`` takes them."""
 
+
+_SECTOR_OBSERVATION_MAX_AGE_DAYS: Final = 30
 
 _SECTOR_CURRENT: Final = (
     "listing_id",
@@ -407,9 +410,10 @@ class FeatureSourceInputs:
     """Its raw bars over the block's sessions, as ``MarketDataRepository.raw_bar_tables`` reads."""
     actions: tuple[CorporateActionEvent, ...]
     """Every recorded corporate action of the listing."""
-    adjusted_close: pa.Table
+    adjusted_close: pa.Table | None
     """The provider's adjusted closes over the bars' sessions (``session_date``,
-    ``adjusted_close``), in session order."""
+    ``adjusted_close``), in session order, where the catalog reads them; None where the adjusted
+    closes are computed from the bars and actions."""
     daily_price_basis: DailyPriceBasis
     allow_missing_adjusted: bool
     as_traded: bool
@@ -435,7 +439,9 @@ def projected_feature_frames(
         inputs = held.pop(listing_id, None) or feature.feature_source_inputs(
             manifest, listing_id=listing_id, through=through, start=start
         )
-        projected, _adjusted = _projected_feature_values(inputs)
+        projected = _projected_bars(inputs)
+        if inputs.adjusted_close is not None:
+            _provider_closes(inputs, inputs.adjusted_close)  # a session it misses is refused here
         returns = pa.table(
             {
                 "session_date": pa.array([item.session_date for item in projected], pa.date32()),
@@ -444,7 +450,7 @@ def projected_feature_frames(
             }
         )
         raw_hash, action_hash = inputs.raw_hash, inputs.action_hash
-        del projected, _adjusted, inputs
+        del projected, inputs
         yield listing_id, returns, raw_hash, action_hash
 
 
@@ -455,15 +461,28 @@ def projected_feature_rows(inputs: FeatureSourceInputs) -> list[dict[str, object
         inputs: What ``FeatureStateRepository.feature_source_inputs`` read.
 
     Returns:
-        One row per bar: the projected bar, the provider's adjusted close (NaN where an
-        availability-aware read carries a missing one) and, for an as-traded read, the
-        session's as-traded prices and re-basing indices.
+        One row per bar: the projected bar, its adjusted close under the name every recorded
+        formula reads it by and, for an as-traded read, the session's as-traded prices and
+        re-basing indices. A provider's series carries NaN where an availability-aware read
+        misses a close.
 
     Raises:
         ValueError: The provider's adjusted series does not cover the bars' sessions.
     """
+    import numpy as np  # lazy: a listing's closes become columns only during projection
+
     bars = inputs.bars
-    projected, adjusted_close = _projected_feature_values(inputs)
+    projected = _projected_bars(inputs)
+    adjusted_close = (
+        dividend_adjusted_closes(
+            np.array([item.session_date for item in projected], "datetime64[D]"),
+            np.fromiter((item.close_raw for item in projected), np.float64, len(projected)),
+            _scoped_actions(inputs),
+            daily_price_basis=inputs.daily_price_basis,
+        )
+        if inputs.adjusted_close is None
+        else _provider_closes(inputs, inputs.adjusted_close)
+    )
     traded = (
         {
             item.session_date: item
@@ -490,40 +509,107 @@ def projected_feature_rows(inputs: FeatureSourceInputs) -> list[dict[str, object
     return payload
 
 
-def _projected_feature_values(
-    inputs: FeatureSourceInputs,
-) -> tuple[tuple[ProjectedBar, ...], np.ndarray]:
-    """Project the trading series and prove the provider's adjusted-close coverage."""
-    import numpy as np  # lazy: align the provider's date axis only during projection
-
-    bars = inputs.bars
-    sessions = bars.column("session_date")
+def _scoped_actions(inputs: FeatureSourceInputs) -> tuple[CorporateActionEvent, ...]:
+    """The listing's actions inside the bars' sessions."""
+    sessions = inputs.bars.column("session_date")
     first, last = sessions[0].as_py(), sessions[-1].as_py()
-    scoped_actions = tuple(item for item in inputs.actions if first <= item.effective_date <= last)
-    projected = project_research_series(
-        bars,
+    return tuple(item for item in inputs.actions if first <= item.effective_date <= last)
+
+
+def _projected_bars(inputs: FeatureSourceInputs) -> tuple[ProjectedBar, ...]:
+    """Project the trading series from its stored bars and actions."""
+    scoped_actions = _scoped_actions(inputs)
+    return project_research_series(
+        inputs.bars,
         scoped_actions,
         daily_price_basis=inputs.daily_price_basis,
         action_digest=inputs.action_hash if len(scoped_actions) == len(inputs.actions) else None,
     )
+
+
+def _closes_by_listing(adjusted: pa.Table, listings: Iterable[str]) -> dict[str, pa.Table]:
+    """Each listing's rows of the provider's closes, read in listing order; none is an empty one."""
+    import pyarrow.compute as pc  # lazy: the listing axis stays in Arrow
+
+    bounds: dict[str, tuple[int, int]] = {}
+    offset = 0
+    for chunk in pc.run_end_encode(adjusted.column("listing_id")).chunks:
+        start = offset
+        for listing, end in zip(chunk.values.to_pylist(), chunk.run_ends.to_pylist(), strict=True):
+            stop = offset + end
+            bounds[listing] = (bounds[listing][0] if listing in bounds else start, stop)
+            start = stop
+        offset += len(chunk)
+    values = adjusted.select(["session_date", "adjusted_close"])
+    return {
+        listing: values.slice(first, last - first)
+        for listing in listings
+        for first, last in (bounds.get(listing, (0, 0)),)
+    }
+
+
+def _provider_closes(inputs: FeatureSourceInputs, adjusted: pa.Table) -> np.ndarray:
+    """The provider's adjusted closes on the bars' sessions, once their coverage is proved."""
+    import numpy as np  # lazy: align the provider's date axis only during projection
+
     raw_sessions = np.sort(inputs.bars["session_date"].to_numpy())
-    adjusted_sessions = inputs.adjusted_close["session_date"].to_numpy()
-    adjusted_values = inputs.adjusted_close["adjusted_close"]
+    adjusted_sessions = adjusted["session_date"].to_numpy()
+    adjusted_values = adjusted["adjusted_close"]
     if adjusted_values.null_count:
         raise ValueError("provider adjusted series contains a null close")
     adjusted_close = adjusted_values.to_numpy()
     if np.array_equal(raw_sessions, adjusted_sessions):
-        return projected, adjusted_close
+        return adjusted_close
     positions = np.searchsorted(raw_sessions, adjusted_sessions)
     if (positions == len(raw_sessions)).any() or not np.array_equal(
         raw_sessions[positions], adjusted_sessions
     ):
         raise ValueError("provider adjusted series does not cover the feature input sessions")
-    aligned = np.full(len(projected), np.nan)
+    aligned = np.full(len(raw_sessions), np.nan)
     aligned[positions] = adjusted_close
     if not inputs.allow_missing_adjusted and len(np.unique(positions)) != len(raw_sessions):
         raise ValueError("provider adjusted series does not cover the feature input sessions")
-    return projected, aligned
+    return aligned
+
+
+def reference_adjusted_closes(
+    feature: FeatureStateRepository,
+    listing_id: str,
+    *,
+    daily_price_basis: DailyPriceBasis,
+    start: date,
+    through: date,
+) -> dict[date, float]:
+    """The market reference's adjusted close of each session, as every feature reads it.
+
+    Args:
+        feature: The workspace's feature store, whose catalog says which series that is.
+        listing_id: The reference's listing.
+        daily_price_basis: Its market profile's price basis.
+        start: The first session asked for.
+        through: The last session asked for.
+
+    Returns:
+        One close a session the reference holds.
+    """
+    market = feature._market_data
+    if feature._resolve_installed_catalog().reads_provider_series:
+        return {
+            point.session_date: float(point.adjusted_close)
+            for point in market.provider_adjusted_closes(listing_id, start=start, through=through)
+        }
+    bars = market.raw_bar_tables({listing_id: start}, through=through)[listing_id]
+    if not bars.num_rows:
+        return {}
+    sessions = bars.column("session_date").to_numpy().astype("datetime64[D]")
+    first, last = sessions[0].item(), sessions[-1].item()
+    closes = dividend_adjusted_closes(
+        sessions,
+        bars.column("close").to_numpy(),
+        [item for item in market.actions(listing_id) if first <= item.effective_date <= last],
+        daily_price_basis=daily_price_basis,
+    )
+    return dict(zip(sessions.tolist(), closes.tolist(), strict=True))
 
 
 _FEATURE_READ_BATCH_ROWS = 65_536
@@ -919,9 +1005,12 @@ class FeatureStateRepository(WorkspaceRepository):
         """Return one provider-first feature input block and its lineage.
 
         Legacy action-derived projection columns remain available to old
-        snapshots.  The active desktop catalog consumes the separately stored
-        provider adjusted close and never treats the local projection as its
-        total-return authority. Availability-aware callers may carry missing
+        snapshots.  The installed catalog reads the dividend-adjusted close
+        computed from these same bars and actions (``dividend_adjusted_closes``),
+        never the provider's own series, whose rounding moves between fetches.
+        An earlier release's catalog reads that separately stored series and
+        never treats the local projection as its total-return authority; there,
+        availability-aware callers may carry missing
         adjusted observations as NaN; unmatched extra adjusted dates still
         refuse. The default stays strict and no raw values are substituted.
         ``as_traded`` adds each session's prices and share volume as they traded
@@ -973,17 +1062,21 @@ class FeatureStateRepository(WorkspaceRepository):
             first_session = cast(date, bars.column("session_date")[0].as_py())
             # What ``actions`` reads, with the provider it selects for the listing's inputs.
             provider, actions = market._provider_actions(reading, (listing_id,), tables)[listing_id]
-            adjusted_close = cast(
-                pa.Table,
-                reading.sql(
-                    f"""
-                    SELECT session_date, adjusted_close
-                    FROM {tables["adjusted"]}
-                    WHERE listing_id = ? AND provider = ? AND session_date BETWEEN ? AND ?
-                    ORDER BY session_date
-                    """,
-                    params=[listing_id, provider, first_session, through],
-                ).to_arrow_table(),
+            adjusted_close = (
+                cast(
+                    pa.Table,
+                    reading.sql(
+                        f"""
+                        SELECT session_date, adjusted_close
+                        FROM {tables["adjusted"]}
+                        WHERE listing_id = ? AND provider = ? AND session_date BETWEEN ? AND ?
+                        ORDER BY session_date
+                        """,
+                        params=[listing_id, provider, first_session, through],
+                    ).to_arrow_table(),
+                )
+                if self._resolve_installed_catalog().reads_provider_series
+                else None
             )
         connection = _connection or market._connect(read_only=True)
         try:
@@ -1024,7 +1117,6 @@ class FeatureStateRepository(WorkspaceRepository):
         its start, or no provider mapping, is left out: its own read refuses it by name.
         """
         import pyarrow as pa  # lazy: this query reads and selects Arrow source rows
-        import pyarrow.compute as pc  # lazy: the listing axis stays in Arrow
 
         market = self._market_data
         for listing_id, (manifest, _start) in starts.items():
@@ -1056,29 +1148,33 @@ class FeatureStateRepository(WorkspaceRepository):
                     reading, held, named
                 ).items()
             }
-            adjusted = cast(
-                pa.Table,
-                reading.sql(
-                    f"""
-                    SELECT adjusted.listing_id, adjusted.session_date, adjusted.adjusted_close
-                    FROM {named["adjusted"]} AS adjusted
-                    JOIN (
-                        SELECT unnest(?::VARCHAR[]) AS listing_id,
-                               unnest(?::VARCHAR[]) AS provider,
-                               unnest(?::DATE[]) AS first_session
-                    ) AS scope USING (listing_id, provider)
-                    WHERE adjusted.session_date BETWEEN ? AND ?
-                      AND adjusted.session_date >= scope.first_session
-                    ORDER BY adjusted.listing_id, adjusted.session_date
-                    """,
-                    params=[
-                        held,
-                        [providers[listing] for listing in held],
-                        [firsts[listing] for listing in held],
-                        min(firsts.values()),
-                        through,
-                    ],
-                ).to_arrow_table(),
+            adjusted = (
+                cast(
+                    pa.Table,
+                    reading.sql(
+                        f"""
+                        SELECT adjusted.listing_id, adjusted.session_date, adjusted.adjusted_close
+                        FROM {named["adjusted"]} AS adjusted
+                        JOIN (
+                            SELECT unnest(?::VARCHAR[]) AS listing_id,
+                                   unnest(?::VARCHAR[]) AS provider,
+                                   unnest(?::DATE[]) AS first_session
+                        ) AS scope USING (listing_id, provider)
+                        WHERE adjusted.session_date BETWEEN ? AND ?
+                          AND adjusted.session_date >= scope.first_session
+                        ORDER BY adjusted.listing_id, adjusted.session_date
+                        """,
+                        params=[
+                            held,
+                            [providers[listing] for listing in held],
+                            [firsts[listing] for listing in held],
+                            min(firsts.values()),
+                            through,
+                        ],
+                    ).to_arrow_table(),
+                )
+                if self._resolve_installed_catalog().reads_provider_series
+                else None
             )
         connection = _connection or market._connect(read_only=True)
         try:
@@ -1092,27 +1188,15 @@ class FeatureStateRepository(WorkspaceRepository):
         finally:
             if _connection is None:
                 connection.close()
-        bounds: dict[str, tuple[int, int]] = {}
-        offset = 0
-        for chunk in pc.run_end_encode(adjusted.column("listing_id")).chunks:
-            start = offset
-            for listing, end in zip(
-                chunk.values.to_pylist(), chunk.run_ends.to_pylist(), strict=True
-            ):
-                stop = offset + end
-                bounds[listing] = (bounds[listing][0] if listing in bounds else start, stop)
-                start = stop
-            offset += len(chunk)
-        adjusted_values = adjusted.select(["session_date", "adjusted_close"])
+        closes = {} if adjusted is None else _closes_by_listing(adjusted, held)
         out: dict[str, FeatureSourceInputs] = {}
         for listing in held:
-            first, last = bounds.get(listing, (0, 0))
             manifest = starts[listing][0]
             out[listing] = FeatureSourceInputs(
                 listing_id=listing,
                 bars=tables[listing],
                 actions=actions[listing],
-                adjusted_close=adjusted_values.slice(first, last - first),
+                adjusted_close=closes.get(listing),
                 daily_price_basis=manifest.profile.daily_price_basis,
                 allow_missing_adjusted=allow_missing_adjusted,
                 as_traded=as_traded,
@@ -2997,7 +3081,7 @@ class FeatureStateRepository(WorkspaceRepository):
                 str(item["sector_key"]) if item.get("sector_key") else None,
                 str(item["payload_hash"]),
                 str(item["evidence_hash"]),
-                _utc_naive(observed_at),
+                _utc_naive(_retrieved_at(item, observed_at)),
             )
             for item in observations
         )
@@ -3049,6 +3133,7 @@ class FeatureStateRepository(WorkspaceRepository):
                         payload_hash = excluded.payload_hash,
                         evidence_hash = excluded.evidence_hash,
                         retrieved_at = excluded.retrieved_at
+                    WHERE excluded.retrieved_at >= sector_reference_staging.retrieved_at
                     """
                     )
                 finally:
@@ -3057,19 +3142,20 @@ class FeatureStateRepository(WorkspaceRepository):
             connection.close()
 
     def staged_sector_observations(self, manifest_revision: str) -> list[dict[str, object]]:
-        """Return staged sector observations ordered by listing identifier."""
+        """Return staged sector observations by listing identifier, each with its own time."""
         connection = self._connect(read_only=True)
         try:
             result = connection.execute(
                 """
                 SELECT listing_id, provider, provider_symbol, sector_name, sector_key,
-                       payload_hash, evidence_hash
+                       payload_hash, evidence_hash, retrieved_at
                 FROM sector_reference_staging WHERE manifest_revision = ? ORDER BY listing_id
                 """,
                 [manifest_revision],
             )
             names = [column[0] for column in result.description]
-            return [dict(zip(names, row, strict=True)) for row in result.fetchall()]
+            rows = [dict(zip(names, row, strict=True)) for row in result.fetchall()]
+            return [{**row, "retrieved_at": _utc_aware(row["retrieved_at"])} for row in rows]
         finally:
             connection.close()
 
@@ -3078,42 +3164,79 @@ class FeatureStateRepository(WorkspaceRepository):
         manifest: UniverseManifest,
         *,
         observed_at: datetime,
-        every_days: int = 30,
+        every_days: int = _SECTOR_OBSERVATION_MAX_AGE_DAYS,
     ) -> list[dict[str, object]]:
-        """Return fresh, identity-matched observations for a partial revision.
+        """Read the Sector evidence that can be carried into a refresh."""
+        recorded, _ = self._sector_refresh_inputs(
+            manifest, observed_at=observed_at, every_days=every_days
+        )
+        return recorded
 
-        This is a migration/onboarding optimization, not an activation path.
-        Callers may stage the returned evidence and fetch only missing members;
-        :meth:`activate_sector_revision` still requires the complete manifest.
+    def _sector_refresh_inputs(
+        self,
+        manifest: UniverseManifest,
+        *,
+        observed_at: datetime,
+        every_days: int = _SECTOR_OBSERVATION_MAX_AGE_DAYS,
+    ) -> tuple[list[dict[str, object]], bool]:
+        """Read fresh answers and whether any listing needs a fetch or a staged activation.
+
+        A Sector stays research evidence only in the activated revision. The next refresh
+        considers all the workspace's staging revisions and prefers the activated row at
+        the same retrieval time.
         """
         if every_days < 1:
             raise ValueError("sector reuse interval must be positive")
-        expected = {item.listing_id: item.provider_symbol for item in manifest.listings}
+        symbols = {item.listing_id: item.provider_symbol for item in manifest.listings}
+        cutoff = _utc_naive(observed_at) - timedelta(days=every_days)
         connection = self._connect(read_only=True)
         try:
             result = connection.execute(
                 """
-                SELECT current.listing_id, current.provider, current.provider_symbol,
-                       current.sector_name, current.sector_key, current.payload_hash,
-                       current.evidence_hash, current.retrieved_at
-                FROM sector_classification_current AS current
-                JOIN universe_manifest_listing AS member USING (listing_id)
-                WHERE member.manifest_id = ? AND current.provider = ?
-                ORDER BY current.listing_id
+                WITH expected AS (
+                    SELECT named.listing_id, named.provider_symbol
+                    FROM (
+                        SELECT unnest(?::VARCHAR[]) AS listing_id,
+                               unnest(?::VARCHAR[]) AS provider_symbol
+                    ) AS named
+                    JOIN universe_manifest_listing AS member USING (listing_id)
+                    WHERE member.manifest_id = ?
+                ), observations AS (
+                    SELECT listing_id, provider, provider_symbol, sector_name, sector_key,
+                           payload_hash, evidence_hash, retrieved_at, NULL AS staging_revision
+                    FROM sector_classification_current
+                    UNION ALL
+                    SELECT listing_id, provider, provider_symbol, sector_name, sector_key,
+                           payload_hash, evidence_hash, retrieved_at, manifest_revision
+                    FROM sector_reference_staging
+                )
+                SELECT listing_id, provider, provider_symbol, sector_name, sector_key,
+                       payload_hash, evidence_hash, retrieved_at,
+                       staging_revision IS NOT NULL AS needs_activation
+                FROM observations JOIN expected USING (listing_id, provider_symbol)
+                WHERE provider = ? AND retrieved_at > ?
+                QUALIFY row_number() OVER (
+                    PARTITION BY listing_id
+                    ORDER BY retrieved_at DESC, staging_revision ASC NULLS FIRST
+                ) = 1
+                ORDER BY listing_id
                 """,
-                [manifest.manifest_id, manifest.profile.provider],
+                [
+                    list(symbols),
+                    list(symbols.values()),
+                    manifest.manifest_id,
+                    manifest.profile.provider,
+                    cutoff,
+                ],
             )
-            names = [column[0] for column in result.description]
-            rows = [dict(zip(names, row, strict=True)) for row in result.fetchall()]
+            names = [column[0] for column in result.description[:-1]]
+            rows = result.fetchall()
         finally:
             connection.close()
-        cutoff = _utc_naive(observed_at) - timedelta(days=every_days)
-        return [
-            {key: value for key, value in row.items() if key != "retrieved_at"}
-            for row in rows
-            if expected.get(str(row["listing_id"])) == str(row["provider_symbol"])
-            and row["retrieved_at"] >= cutoff
-        ]
+        recorded = [dict(zip(names, row[:-1], strict=True)) for row in rows]
+        for row in recorded:
+            row["retrieved_at"] = _utc_aware(row["retrieved_at"])
+        return recorded, len(rows) < len(symbols) or any(row[-1] for row in rows)
 
     def clear_sector_staging(self, manifest_revision: str) -> None:
         """Remove one consumed staging scope after a governed manifest transition."""
@@ -3151,6 +3274,9 @@ class FeatureStateRepository(WorkspaceRepository):
         observed_at: datetime,
     ) -> tuple[str, bool, str, date | None]:
         """Atomically publish a complete Yahoo-current-sector revision only.
+
+        An observation that carries its own ``retrieved_at`` keeps it; the others were
+        retrieved at ``observed_at``.
 
         A listing whose Sector changed is recorded as a reclassification in force from the
         session its update observed it, never on a session the active Panel published;
@@ -3191,6 +3317,10 @@ class FeatureStateRepository(WorkspaceRepository):
             }
         )
         observed = _utc_naive(observed_at)
+        retrieved = {
+            str(item["listing_id"]): _utc_naive(_retrieved_at(item, observed_at))
+            for item in observations
+        }
         connection = self._connect()
         changed = False
         try:
@@ -3245,7 +3375,7 @@ class FeatureStateRepository(WorkspaceRepository):
                         item["payload_hash"],
                         item["evidence_hash"],
                         revision,
-                        observed,
+                        retrieved[item["listing_id"]],
                     )
                     for item in safe_records
                 ]
@@ -3338,8 +3468,9 @@ class FeatureStateRepository(WorkspaceRepository):
                         ],
                     )
                 connection.execute(
-                    "DELETE FROM sector_reference_staging WHERE manifest_revision = ?",
-                    [manifest.revision_sha256],
+                    "DELETE FROM sector_reference_staging WHERE listing_id IN "
+                    "(SELECT unnest(?::VARCHAR[]))",
+                    [list(expected)],
                 )
                 connection.execute(
                     """
@@ -3716,37 +3847,23 @@ class FeatureStateRepository(WorkspaceRepository):
         return {str(row[0]): str(row[1]) for row in rows if int(row[2]) == 1}
 
     def sector_revision_refresh_due(
-        self, manifest: UniverseManifest, *, observed_at: datetime, every_days: int = 30
+        self,
+        manifest: UniverseManifest,
+        *,
+        observed_at: datetime,
+        every_days: int = _SECTOR_OBSERVATION_MAX_AGE_DAYS,
     ) -> bool:
-        """Return whether the active Yahoo-current-sector revision needs a full check.
+        """Return whether a manifest needs Sector answers or a staged activation."""
+        _, due = self._sector_refresh_inputs(
+            manifest, observed_at=observed_at, every_days=every_days
+        )
+        return due
 
-        A receipt is evidence of a complete revision, never a guarantee that
-        current Yahoo metadata has not changed.  This method deliberately uses
-        only a bounded freshness clock; it does not infer stability from raw
-        market-bar activity.
-        """
-        if every_days < 1:
-            raise ValueError("sector refresh interval must be positive")
-        current = self.current_sector_revision(manifest)
-        if current is None:
-            return True
-        connection = self._connect(read_only=True)
-        try:
-            row = storage.first(
-                connection.execute(
-                    """
-                SELECT observed_at FROM sector_reference_receipt
-                WHERE manifest_revision = ? AND sector_revision = ? AND status = 'COMPLETED'
-                ORDER BY observed_at DESC LIMIT 1
-                """,
-                    [manifest.revision_sha256, current[0]],
-                )
-            )
-        finally:
-            connection.close()
-        if row is None:
-            return True
-        return _utc_naive(observed_at) - row[0] >= timedelta(days=every_days)
+
+def _retrieved_at(observation: Mapping[str, object], observed_at: datetime) -> datetime:
+    """When a Sector observation was retrieved: its own time, else the caller's now."""
+    own = observation.get("retrieved_at")
+    return own if isinstance(own, datetime) else observed_at
 
 
 def _supersede_unbound_snapshots(

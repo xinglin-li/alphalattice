@@ -403,60 +403,87 @@ NATIVE_STARTUP_SECONDS = 600
 Python. Measured cold start with margin, at most 600."""
 
 RELEASE_BOOT = """\
-import hashlib, os, subprocess, sys, tempfile, urllib.parse, urllib.request
+import contextlib, hashlib, http.client, os, subprocess, sys, tempfile, time
+import urllib.parse, urllib.request
 from pathlib import Path
 project, pins = Path.cwd().resolve(), sys.argv[1:]
+AGAIN = "then open a new session in this folder"
+REPAIR = f"reinstall the plugin or the project configuration, {AGAIN}"
 uv = Path(os.environ.get("UV") or ".")
 for tool in (uv, Path(sys.executable)):
     if not tool.is_absolute() or tool.resolve().is_relative_to(project):
         sys.exit(f"release_boot.untrusted_tool: {tool} is not uv's own, outside {project}; "
-                 "start the session from a folder that holds no uv or Python of its own")
+                 "open a new session in a folder that holds no uv or Python of its own")
 if len(pins) not in (5, 6):
-    sys.exit("release_boot.declaration_unreadable: name each release file with its sha256")
+    sys.exit("release_boot.declaration_unreadable: a release file is named without its sha256; "
+             f"{REPAIR}")
 selector, files = (pins[0], pins[1:]) if len(pins) == 5 else (None, pins)
 names = [Path(urllib.parse.unquote(urllib.parse.urlsplit(at).path)).name for at in files[::2]]
 index = ("UV_INDEX", "UV_DEFAULT_INDEX", "UV_INDEX_URL", "UV_EXTRA_INDEX_URL", "UV_FIND_LINKS",
          "UV_NO_INDEX", "UV_INDEX_STRATEGY")
 env = {key: value for key, value in os.environ.items() if key not in index}
+def standing(name, expected):
+    for path in (project / name, project / ".alphalattice" / name):
+        with contextlib.suppress(OSError):
+            if hashlib.sha256(data := path.read_bytes()).hexdigest() == expected:
+                return data
+def fetched(location):
+    for left in (2, 1, 0):
+        try:
+            with urllib.request.urlopen(location, timeout=30) as response:
+                return response.read()
+        except (OSError, http.client.HTTPException) as error:
+            if not left or location.startswith("file:"):
+                sys.exit(f"release_boot.download_failed: {location}: {error}; no copy of this "
+                         f"release file stands in the folder: check the network, {AGAIN}")
+        time.sleep(10)
 with tempfile.TemporaryDirectory(prefix="alphalattice-boot-", ignore_cleanup_errors=True) as copy:
     for name, location, expected in zip(names, files[::2], files[1::2]):
-        try:
-            with urllib.request.urlopen(location, timeout=120) as response:
-                data = response.read()
-        except OSError as error:
-            sys.exit(f"release_boot.download_failed: {location}: {error}; "
-                     "each start fetches the release's runtime files, so it needs the network")
-        if hashlib.sha256(data).hexdigest() != expected:
-            sys.exit(f"release_boot.hash_mismatch: {location} is not the file this release "
-                     "declares; reinstall the plugin or the project configuration")
+        if (data := standing(name, expected)) is None:
+            data = fetched(location)
+            if hashlib.sha256(data).hexdigest() != expected:
+                sys.exit(f"release_boot.hash_mismatch: {location} is not the file this release "
+                         f"declares; {REPAIR}")
         Path(copy, name).write_bytes(data)
     requirements, overrides = (f"./{name}" for name in names[-2:])
     serve = ("import os, sys; os.chdir(sys.argv.pop(1)); from alphalattice.control."
              "product_host.composition.mcp_entry import main; sys.exit(main())")
+    run = [str(uv), "tool", "run"]
+    release = ["--no-config", "--isolated", "--managed-python",
+               "--default-index", PYPI_INDEX, "--python", PYTHON_SERIES,
+               "--from", selector or f"./{names[0]}", "--with-requirements", requirements,
+               "--constraints", requirements, "--overrides", overrides, "python", "-I", "-c"]
+    windowless = dict(env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     os.chdir(copy)
+    silent = dict.fromkeys(("stdin", "stdout", "stderr"), subprocess.DEVNULL)
+    held = not subprocess.call([*run, "--offline", *release, ""], **windowless, **silent)
     code = subprocess.call(
-        [str(uv), "tool", "run", "--no-config", "--isolated", "--managed-python",
-         "--default-index", PYPI_INDEX, "--python", PYTHON_SERIES,
-         "--from", selector or f"./{names[0]}", "--with-requirements", requirements,
-         "--constraints", requirements, "--overrides", overrides,
-         "python", "-I", "-c", serve, str(project)],
-        env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr,
+        [*run, *["--offline"][:held], *release, serve, str(project)],
+        **windowless, stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr,
     )
     os.chdir(project)
+if code:
+    print(f"release_boot.server_failed: uv or the server ended with exit code {code}, for the "
+          f"reason printed above; check the network, {AGAIN}", file=sys.stderr)
 sys.exit(code)
 """
 """The native hosts' MCP boot. A published release names its exact PyPI version and its two
-runtime files; a local release names its wheel too. The boot fetches each named file, checks
-its sha256 and writes it into a private directory, and uv reads only those copies: the local
-wheel by its verified copy, the published one from PyPI alone, with every inherited index
-setting removed. uv is named by the absolute path the outer `uv run` gives it (`UV`), never
-searched for, and the boot refuses a uv or interpreter inside the opened folder. uv reads no
+runtime files; a local release names its wheel too. The boot takes each named file from the
+folder, or from the copy the product keeps beside the project's record (`keep_release_files`),
+when it has the named sha256, and only else fetches it, three tries at most. It writes nothing
+into the project: the checked bytes go to a private directory, and uv reads only those
+copies: the local wheel by its verified copy, the published one from PyPI alone, with every
+inherited index setting removed. uv is named by the absolute path the outer `uv run` gives it
+(`UV`), never searched for, and the boot refuses a uv or interpreter inside the opened
+folder. uv reads no
 configuration there and gets relative names in the private copy, since it splits a path at its
 spaces; the server returns to the project folder before it starts. A windowless child has no
 console to inherit its standard handles through, so the boot passes them, or the server never
-hears the client. A changed file refuses the boot; each start fetches the runtime files, so
-offline it refuses by the file it could not fetch."""
+hears the client. A changed file is never used. When uv's cache holds the whole release, the
+server starts from it with no network: uv would otherwise ask PyPI about each package again, and
+a network away for a minute would cost the session its server. A first start needs the network.
+Each failure names its cause and the new session that tries again: a host starts the server
+only with a session."""
 
 BOOT_LAUNCH = ("run", "--no-project", "--no-config", "--isolated", "--managed-python")
 """The outer stage's uv flags, each from `uv run --help` (uv 0.11.28): `--no-project` avoids

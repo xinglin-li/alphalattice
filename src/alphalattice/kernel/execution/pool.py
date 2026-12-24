@@ -49,6 +49,7 @@ from .cancel import (
     stop_deadline,
     stop_reason,
 )
+from .loops import Loop
 from .port import (
     ExecutionHeartbeat,
     ExecutionLane,
@@ -58,7 +59,7 @@ from .port import (
     PublicationCheck,
     ThreadWork,
 )
-from .spawn import REAP_TIMEOUT, TreeNotStopped, open_kept_process
+from .spawn import REAP_TIMEOUT, TreeNotStopped, lower_worker_priority, open_kept_process
 from .timers import TIMERS
 
 _DEFAULT_EXECUTION_TIMEOUT_SECONDS = 24 * 60 * 60
@@ -562,6 +563,8 @@ class ExecutionPool:
                                 max_workers=n_jobs,
                                 timeout=_LOKY_IDLE_SECONDS,
                                 env=env,
+                                # Each fold worker runs below the person's foreground work.
+                                initializer=lower_worker_priority,
                                 job_reducers=job,
                                 result_reducers=result,
                             ),
@@ -703,12 +706,23 @@ class ExecutionPool:
         """Apply the per-execution deadline and settle the heartbeat on exit."""
         stop = heartbeat.stop
 
+        # A failed beat waits no longer than its interval: a Task with none for 30 s reads as
+        # stopped (`STALE_HEARTBEAT_SECONDS`).
+        beat = Loop(
+            heartbeat.name,
+            first=heartbeat.interval,
+            longest=heartbeat.interval,
+            stopped=stop.is_set,
+        )
+
         def pulse() -> None:
             sequence = 1
-            heartbeat.emit(sequence)
+            with beat:
+                heartbeat.emit(sequence)
             while not stop.wait(heartbeat.interval):
                 sequence += 1
-                heartbeat.emit(sequence)
+                with beat:
+                    heartbeat.emit(sequence)
 
         if timeout is None:
             timeout = _DEFAULT_EXECUTION_TIMEOUT_SECONDS

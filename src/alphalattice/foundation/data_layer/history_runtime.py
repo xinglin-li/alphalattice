@@ -36,6 +36,7 @@ import threading
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager, nullcontext
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import urlsplit
@@ -61,6 +62,8 @@ from alphalattice.foundation.data_layer.log import (
     uuid7,
 )
 from alphalattice.foundation.data_layer.reading import (
+    _PART_ROWS,
+    CONDITION_METRIC_VERSION,
     CONDITION_TYPE,
     CatalogReader,
     condition_events,
@@ -68,11 +71,13 @@ from alphalattice.foundation.data_layer.reading import (
 )
 from alphalattice.foundation.data_layer.root import (
     DATA_ROOT_ENV,
+    PlaceCarried,
     create_data_root,
     data_root,
     make_body_directory,
     publish_body,
     require_catalog_attachment,
+    write_carried,
 )
 from alphalattice.kernel import storage
 from alphalattice.kernel.clock import wall_time_ns
@@ -309,11 +314,9 @@ def catalog_session(
 ) -> Iterator[Any | None]:
     """A catalog cursor with its requested Panel attachment or result receipt frontier."""
     where = catalog_root() if root is None else root.resolve()
-    cursor, identity, port, frontier = _held_cursor(where)
+    cursor, identity, frontier = _held_cursor(where)
     if cursor is None:
-        if verify_attachment:
-            yield None, None, None
-        elif with_receipt_frontier:
+        if verify_attachment or with_receipt_frontier:
             yield None, None
         else:
             yield None
@@ -323,7 +326,7 @@ def catalog_session(
             require_catalog_attachment(where, identity)
         with interruptible(cursor.interrupt):
             if verify_attachment:
-                yield cursor, identity, None if port is None else port.panel_catalog_reader
+                yield cursor, identity
             elif with_receipt_frontier:
                 yield cursor, frontier
             else:
@@ -350,18 +353,18 @@ def _catalog_surface(root: Path) -> CatalogReader | None:
 
 def _held_cursor(
     where: Path,
-) -> tuple[Any | None, tuple[object, ...] | None, StorePort | None, ResultReceiptFrontier | None]:
+) -> tuple[Any | None, tuple[object, ...] | None, ResultReceiptFrontier | None]:
     """A cursor on the catalog this process holds at `where`: the Host's lake, else this process's
     catalog surface, opened here when none is. With it, the catalog file's identity, taken once
-    at the holding's opening, and the Host's StorePort when the Host holds it."""
+    at the holding's opening, and its result receipts' frontier."""
     port = store() if where == catalog_root() else None
     if port is not None:
-        return storage.cursor(port.lake), port.catalog_identity, port, port.receipt_frontier
+        return storage.cursor(port.lake), port.catalog_identity, port.receipt_frontier
     with _catalog_lock:
         surface = _catalog_surface(where)
         if surface is None:
-            return None, None, None, None
-        return surface.cursor(), surface.catalog_identity, None, surface.receipt_frontier
+            return None, None, None
+        return surface.cursor(), surface.catalog_identity, surface.receipt_frontier
 
 
 @contextmanager
@@ -370,7 +373,7 @@ def held_catalog(root: Path) -> Iterator[tuple[Any, tuple[object, ...] | None] |
     the catalog file's identity, taken once at the holding's opening; None when there is none.
     A proof that binds the catalog reads its identity and its metadata on this one holding, never
     beside it on a second SQLite library."""
-    cursor, identity, _, _ = _held_cursor(root.resolve())
+    cursor, identity, _ = _held_cursor(root.resolve())
     if cursor is None:
         yield None
         return
@@ -454,15 +457,17 @@ def workspace_on_log(
             workspace_id = uuid7()
         subject, place = ("workspace", workspace_id), {"folder": where}
         status = con.execute(
-            "SELECT status FROM workspace WHERE workspace_id = ?", (workspace_id,)
+            f"SELECT w.status, {project.UNCONFIRMED_DELETION} FROM workspace w"
+            " WHERE w.workspace_id = ?",
+            (workspace_id,),
         ).fetchone()
         if status is not None:
-            if status[0] == "deleted":
+            if status[0] == "deleted" and not status[1]:
                 raise DataError(
                     f"Workspace {workspace_id} was deleted. Create a new workspace to continue.",
                     code="data_layer.workspace_deleted",
                 )
-            if status[0] == "missing":
+            if status[0] in ("missing", "deleted"):
                 governance.record_workspace_status(log, workspace_id, "active")
             log.record("workspace.opened", subject, place, workspace=workspace_id)
         else:
@@ -470,53 +475,51 @@ def workspace_on_log(
     return workspace_id
 
 
-def mark_missing() -> list[str]:
+def mark_missing(*, long_missing: bool = False) -> list[str]:
     """Reconcile workspace folders on the serving Host and return the IDs first marked missing."""
-    opened = opened_log()
-    return governance.reconcile_workspaces(opened[0]) if opened is not None else []
-
-
-def removed_since(
-    age: timedelta, receipt: str, *, now_us: int | None = None
-) -> list[tuple[str, list[dict[str, Any]]]]:
-    """The workspaces missing or deleted for longer than `age` on the log's clock (or at `now_us`),
-    each with the receipts from its current removal episode. Deletion preserves the episode's
-    earlier missing timestamp and receipts. None outside a recording Host."""
     opened = opened_log()
     if opened is None:
         return []
-    log = opened[0]
-    before = (log.clock() if now_us is None else now_us) - age // timedelta(microseconds=1)
-    rows = log.read(
-        """WITH removed AS (
-             SELECT w.workspace_id, coalesce(
-               (SELECT CASE WHEN json_extract(prev.attrs, '$.status') = 'missing'
-                            THEN prev.seq END
-                FROM event prev
-                WHERE w.status = 'deleted' AND prev.subject_kind = 'workspace'
-                  AND prev.subject_id = w.workspace_id AND prev.type = 'workspace.status_changed'
-                  AND prev.seq < w.status_seq ORDER BY prev.seq DESC LIMIT 1),
-               w.status_seq) AS missing_seq
-             FROM workspace w WHERE w.status IN ('missing', 'deleted')
-           )
-           SELECT w.workspace_id, r.attrs FROM removed w JOIN event e ON e.seq = w.missing_seq
-           LEFT JOIN event r ON r.type = ? AND r.subject_kind = 'workspace'
-             AND r.subject_id = w.workspace_id AND r.seq > w.missing_seq
-           WHERE e.recorded_us < ? ORDER BY w.workspace_id, r.seq""",
-        (receipt, before),
+    return governance.reconcile_workspaces(opened[0], long_missing=long_missing)
+
+
+def missing_workspaces() -> list[dict[str, Any]]:
+    """The workspaces missing for so long that the person is asked about them
+    (`governance.missing_workspaces`). None outside a recording Host."""
+    opened = opened_log()
+    return governance.missing_workspaces(opened[0]) if opened is not None else []
+
+
+def delete_missing(offered: dict[str, Any], plan_hash: str) -> bool:
+    """Record a missing workspace deleted on the person's word (`governance.delete_missing`)."""
+    opened = opened_log()
+    return opened is not None and governance.delete_missing(opened[0], offered, plan_hash)
+
+
+def deleted_workspaces(receipt: str) -> list[tuple[str, list[dict[str, Any]]]]:
+    """The deleted workspaces, each with the receipts recorded since its deletion. None outside a
+    recording Host."""
+    opened = opened_log()
+    if opened is None:
+        return []
+    rows = opened[0].read(
+        "SELECT w.workspace_id, r.attrs FROM workspace w LEFT JOIN event r ON r.type = ?"
+        " AND r.subject_kind = 'workspace' AND r.subject_id = w.workspace_id"
+        " AND r.seq > w.status_seq WHERE w.status = 'deleted' ORDER BY w.workspace_id, r.seq",
+        (receipt,),
     )
-    removed: dict[str, list[dict[str, Any]]] = {}
+    deleted: dict[str, list[dict[str, Any]]] = {}
     for workspace_id, attrs in rows:
-        receipts = removed.setdefault(str(workspace_id), [])
+        receipts = deleted.setdefault(str(workspace_id), [])
         if attrs is not None:
             receipts.append(json.loads(attrs))
-    return list(removed.items())
+    return list(deleted.items())
 
 
 def admit_removal(
     workspace_id: str, receipt: str, attrs: Mapping[str, Any], *, resumed: bool = False
 ) -> bool:
-    """Admit a removed workspace's files to go when its folder is confirmed absent.
+    """Admit a deleted workspace's files to go when its folder is confirmed absent.
 
     Record the receipt durably on the first try. A resumed try already has its receipt.
     Return False outside a recording Host."""
@@ -528,7 +531,7 @@ def admit_removal(
         row = con.execute(
             "SELECT status, folder FROM workspace WHERE workspace_id = ?", (workspace_id,)
         ).fetchone()
-        if row is None or row[0] not in ("missing", "deleted"):
+        if row is None or row[0] != "deleted":
             return False
         if governance.folder_present(row[1]) is not False:
             return False
@@ -778,10 +781,12 @@ def _close_history() -> None:
             with _catalog_lock:
                 catalog_reader = _open.pop("catalog_reader", None)
             reading = _open.pop("reading", None)
+            _open.pop("experience_recovery_failed", None)
             duckdb = _open.pop("duckdb", None)
             catalog_wal = _open.pop("catalog_wal", None)
             _open.pop("log", None)
             _open.pop("workspace", None)
+            _open.pop("provider_series", None)
             _open.pop("portfolio_catalog_workspaces", None)
             _open.pop("root", None)
             provider = _open.pop("tracer", None)
@@ -992,10 +997,12 @@ def _kept_file_log() -> HostLog:
     return log if log is not None else held()
 
 
-def carry_arrays(workspace: Path, copy: Path, *, root: Path | None = None) -> int:
+def carry_arrays(
+    workspace: Path, copy: Path, *, root: Path | None = None, place: PlaceCarried = write_carried
+) -> int:
     """Write the arrays the log (`root`'s when named) holds for `workspace` into its copy `copy`,
     in the old lane form; the Host that admits the copy (`move_carried`) moves them onto the log
-    its process holds.
+    its process holds. `place` is asked for each array's file.
     Returns the arrays carried.
 
     contract: carried lanes retire when a copy carries its own segment of the log, as carried
@@ -1005,14 +1012,21 @@ def carry_arrays(workspace: Path, copy: Path, *, root: Path | None = None) -> in
     where = data_root() if root is None else root
     log = holding()
     if log is not None and Path(_open["root"]) == Path(where):
-        return _carry(arrays, log.read, where, workspace, copy)
+        return _carry(arrays, log.read, where, workspace, copy, place)
     if not (where / "machine" / "log.sqlite").is_file():
         return 0
     with read_committed_log(where) as con:
-        return _carry(arrays, _query(con), where, workspace, copy)
+        return _carry(arrays, _query(con), where, workspace, copy, place)
 
 
-def _carry(arrays: Any, read: Callable[..., Any], root: Path, workspace: Path, copy: Path) -> int:
+def _carry(
+    arrays: Any,
+    read: Callable[..., Any],
+    root: Path,
+    workspace: Path,
+    copy: Path,
+    place: PlaceCarried,
+) -> int:
     known = read(
         "SELECT workspace_id FROM workspace WHERE folder = ? AND status = 'active'",
         (str(workspace.resolve()),),
@@ -1020,7 +1034,7 @@ def _carry(arrays: Any, read: Callable[..., Any], root: Path, workspace: Path, c
     if not known:
         return 0
     workspace_id = str(known[0][0])
-    count = int(arrays.carry(read, root, workspace_id, copy))
+    count = int(arrays.carry(read, root, workspace_id, copy, place=place))
     rows = read(
         "SELECT a.content_digest, json_extract(a.shape, '$.layout'), b.content_digest,"
         " b.body_state, b.type_id = (SELECT definition_id FROM definition_name"
@@ -1053,15 +1067,21 @@ def _carry(arrays: Any, read: Callable[..., Any], root: Path, workspace: Path, c
                     "an Alpha part relation cannot be carried", code="data_layer.part_invalid"
                 )
             keys.add((row[0], row[1]))
-        make_body_directory(target.parent)
         payload = json.dumps([list(row[:3]) for row in rows], separators=(",", ":")).encode()
-        staged = target.with_name(f".{target.name}.{os.getpid()}.tmp")
-        publish_body(staged, target, sealed=seal_bytes(staged, payload))
-    _carry_kept_files(read, workspace_id, copy / arrays.CARRIED)
+        place(target, payload, partial(_write_index, target, payload))
+    _carry_kept_files(read, workspace_id, copy / arrays.CARRIED, place)
     return count
 
 
-def _carry_kept_files(read: Callable[..., Any], workspace_id: str, carried: Path) -> None:
+def _write_index(target: Path, payload: bytes) -> None:
+    make_body_directory(target.parent)
+    staged = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+    publish_body(staged, target, sealed=seal_bytes(staged, payload))
+
+
+def _carry_kept_files(
+    read: Callable[..., Any], workspace_id: str, carried: Path, place: PlaceCarried
+) -> None:
     """The workspace's kept files' index into its copy's carried arrays, whose bodies `arrays.carry`
     wrote beside it, in the order of their newest writes; the copy's Host names them under its own
     id at admission."""
@@ -1071,10 +1091,8 @@ def _carry_kept_files(read: Callable[..., Any], workspace_id: str, carried: Path
     target = carried / kept_files.CARRIED
     if not files and not target.exists():
         return
-    make_body_directory(carried)
-    staged = target.with_name(f".{target.name}.{os.getpid()}.tmp")
     payload = json.dumps([[n, d] for n, d in files.items()], separators=(",", ":")).encode()
-    publish_body(staged, target, sealed=seal_bytes(staged, payload))
+    place(target, payload, partial(_write_index, target, payload))
 
 
 def _import_kept_files(log: HostLog, folder: Path, workspace: str) -> None:
@@ -1205,19 +1223,35 @@ def unplaced_agent_telemetry(*, workspace_id: str) -> int | None:
     return None if port is None else port.unplaced_telemetry(workspace_id=workspace_id)
 
 
-def read_experience(**filters: Any) -> dict[str, list[dict[str, Any]]] | None:
+def read_experience(**filters: Any) -> dict[str, Any] | None:
     """Read the open Host's experience and record the read; None if unavailable."""
     with _held_log() as opened:
         reading = _open.get("reading")
         if opened is None or reading is None:
             return None
-        log, _, _ = opened
+        log, workspace, _ = opened
         log.flush()
+        scope = filters.get("workspace") or workspace
         trials = reading.read("experience", **filters)
         notes = reading.read("goal_notes", **filters)
+        items, total = (
+            experiences.recorded(log, **(filters | {"workspace": scope}))
+            if scope is not None
+            else ([], 0)
+        )
         record("experience.read", attrs={"count": len(trials)})
         log.flush()
-        return {"trials": trials, "notes": notes}
+        return {
+            "trials": trials,
+            "notes": notes,
+            "experiences": items,
+            "source_counts": {
+                "trials": len(trials),
+                "conclusions": sum(note["type"] == "conclusion.drawn" for note in notes),
+                "lessons": sum(note["type"] == "lesson.recorded" for note in notes),
+                "recorded_experiences": total,
+            },
+        }
 
 
 def read_as_of(cutoff_us: int) -> dict[str, Any] | None:
@@ -1286,44 +1320,48 @@ def record_review(
     attribution: str,
     trials: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Record an agent's review note in the Host's log (`experiences.record_note`), committed before
-    the reply; its experience is rendered after, off the agent's path. Returns the note's id and
-    the aggregates it holds."""
+    """Commit the review and its first experience before acknowledging the note."""
     with _held_log() as held_log:
         if held_log is None or held_log[1] is None:
             raise ValueError("experience.history_unavailable")
-        log, workspace, _ = held_log
-        seq = experiences.record_note(
-            log,
-            layer,
-            unit,
-            verdict,
-            text,
-            workspace=workspace,
-            actor=("agent", attribution),
-            trials=trials,
-        )
+        log, workspace, root = held_log
+        with log.unit():
+            seq = experiences.record_note(
+                log,
+                layer,
+                unit,
+                verdict,
+                text,
+                workspace=workspace,
+                actor=("agent", attribution),
+                trials=trials,
+            )
+            experiences.render_pending(log, root / "blobs", refresh=False)
         log.flush()
         note_id, attrs = log.read("SELECT event_id, attrs FROM event WHERE seq = ?", (seq,))[0]
-    render_in_background()
     return {"note_id": note_id, **json.loads(attrs)}
 
 
+def experience_recovery_failed() -> bool:
+    """Whether opening the current history left any saved reviews unrendered."""
+    with _lock:
+        return _open.get("experience_recovery_failed") is True
+
+
 def render_in_background() -> None:
-    """Render the notes awaiting their experience (`render_experiences`) off the caller's path."""
+    """Refresh older rendered versions off the caller's path."""
     execution_port().process_threads("experience-render", workers=1).submit_latest(
         "notes", render_experiences
     )
 
 
 def render_experiences() -> list[str]:
-    """Render each review note still awaiting its experience, and each experience an older
-    renderer wrote (`experiences.render_pending`); the experiences recorded, none without a log."""
+    """Refresh versions written by an older renderer, returning the refreshed experiences."""
     with _held_log() as held_log:
         if held_log is None:
             return []
         log, _, root = held_log
-        made = experiences.render_pending(log, root / "blobs")
+        made = experiences.refresh_rendered(log, root / "blobs")
         log.flush()
         return made
 
@@ -1394,14 +1432,19 @@ def record_new(
         return record(type_, subject, attrs, **more)
 
 
-def define(family: str, name: str, text: str, spec: Mapping[str, Any] | None = None) -> str | None:
-    """Register a Host definition once and return its lineage, or None while recording defers."""
+def define(
+    family: str, name: str, text: str, spec: Mapping[str, Any] | None = None, *, version: int = 1
+) -> str | None:
+    """Register a version of a Host definition once and return its lineage, or None while
+    recording defers. A later version is not comparable with the one before it."""
     with _once:
         if not recording():
             return None
         log: HostLog = _open["log"]
         with log.unit() as con:
-            return define_in(log, con, family, name, text, spec, workspace=_open["workspace"])
+            return define_in(
+                log, con, family, name, text, spec, workspace=_open["workspace"], version=version
+            )
 
 
 def define_in(
@@ -1413,13 +1456,16 @@ def define_in(
     spec: Mapping[str, Any] | None = None,
     *,
     workspace: str | None,
+    version: int = 1,
 ) -> str:
-    """`define` in `log`'s unit `con`, recorded in `workspace`: version 1 of a Host definition
+    """`define` in `log`'s unit `con`, recorded in `workspace`: this version of a Host definition
     registered once, and its lineage."""
-    exists = "SELECT 1 FROM definition WHERE family = ? AND name = ? AND version = 1"
-    if con.execute(exists, (family, name)).fetchone() is None:
-        key = {"family": family, "name": name, "version": 1}
+    exists = "SELECT 1 FROM definition WHERE family = ? AND name = ? AND version = ?"
+    if con.execute(exists, (family, name, version)).fetchone() is None:
+        key = {"family": family, "name": name, "version": version}
         body = key | {"spec": dict(spec or {}), "status": "standard", "owner": "host", "text": text}
+        if version > 1:
+            body["relation"] = "not_comparable"
         log.record(
             "definition.registered",
             ("definition", f"{family}/{name}"),
@@ -1480,18 +1526,22 @@ def _record_condition(selection: str, window: Mapping[str, Any], actor: tuple[st
     if reading is None or universe is None:
         return
     cutoff = int(window["cutoff_us"])
+    older = _open.get("provider_series")
+    measured = 1 if older is not None and older() else CONDITION_METRIC_VERSION
     try:
         with _held_log() as opened:
             if opened is None or reading is not _open.get("reading"):
                 return
-            values = reading.read("market_condition", universe=universe, cutoff_us=cutoff)
+            values = reading.read(
+                "market_condition", universe=universe, cutoff_us=cutoff, metric_version=measured
+            )
     except DataError as error:
         logging.getLogger(__name__).warning("market_condition.unread: %s", error)
         return
     kind = version("artifact_type", CONDITION_TYPE)  # the Host registers it at its open
     if kind is None:
         return
-    produced, result = condition_events(selection, universe, cutoff, values, kind)
+    produced, result = condition_events(selection, universe, cutoff, values, kind, measured)
     artifact = ("artifact", uuid7())
     record("artifact.produced", artifact, produced, actor=actor)
     record("result.recorded", artifact, result, actor=actor)
@@ -1679,7 +1729,7 @@ def search_references(
 
 
 def read_experience_brief(
-    *, goal: str, budget: int, cutoff_us: int | None = None
+    *, goal: str, budget: int, cutoff_us: int | None = None, related: tuple[str, ...] = ()
 ) -> dict[str, Any] | None:
     """What to know before new work on `goal` as known at `cutoff_us`, fitted to `budget`
     tokens (`reading.brief`), read by the open Host as one gen_ai `search_memory` span counting
@@ -1687,6 +1737,7 @@ def read_experience_brief(
     return _search_memory(
         "brief",
         lambda read: sum(len(part["items"]) for part in read["parts"]),
+        experience_peers=related,
         goal=goal,
         budget=budget,
         cutoff_us=cutoff_us,
@@ -1694,7 +1745,11 @@ def read_experience_brief(
 
 
 def _search_memory(
-    name: str, count: Callable[[dict[str, Any]], int], **filters: Any
+    name: str,
+    count: Callable[[dict[str, Any]], int],
+    *,
+    experience_peers: tuple[str, ...] | None = None,
+    **filters: Any,
 ) -> dict[str, Any] | None:
     """The reader's `name` read, as one gen_ai `search_memory` client span over the experience
     store, its record count `count` of the answer; the query and the records stay off it, the
@@ -1703,8 +1758,17 @@ def _search_memory(
         reading = _open.get("reading")
         if opened is None or reading is None:
             return None
-        log, _, _ = opened
+        log, workspace, _ = opened
         log.flush()
+        if experience_peers is not None and workspace is not None:
+            filters["recorded"] = experiences.recorded(
+                log,
+                workspace=workspace,
+                goal=filters["goal"],
+                related=experience_peers,
+                cutoff_us=filters["cutoff_us"],
+                limit=_PART_ROWS,
+            )
         provider = _open.get("tracer")
         if provider is None:
             found: dict[str, Any] = reading.read(name, **filters)

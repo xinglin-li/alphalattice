@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from typing import cast
 from uuid import UUID
 
 from alphalattice.control.product_host.composition.plain_refusals import (
@@ -19,6 +21,8 @@ from alphalattice.control.product_host.composition.strategy_tasks import (
     latest_by_strategy,
     strategy_task,
 )
+from alphalattice.control.product_host.composition.task_kinds import DECISION_ADVANCEMENT_SCHEMA
+from alphalattice.control.product_host.composition.task_recovery import asked_work
 from alphalattice.control.task_control.contracts import (
     TaskLifecycle,
     TaskRecord,
@@ -382,6 +386,35 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                 "automation_package_ids": [],
             }
         return {**body, "runs_forward": rows, "next_requests": requests}
+
+    def _intents(self) -> Iterator[dict[str, object]]:
+        """The workspace's intents in their order: its open first use, each strategy's way
+        forward, then the inputs' flows, read only when a reader goes past those before."""
+        if first := self.goals.first_use_intent():
+            yield first
+        yield from self._forward_intents()
+        yield from self.experiments.intents()
+
+    def _onward(self, task: TaskRecord) -> dict[str, object]:
+        """A finished Task's way on, from the first of the workspace's intents that continues it:
+        the open first use for a Task it holds, a strategy's next update for an update that
+        served it. Nothing for any other Task."""
+        from ..maintenance.data_update import DATA_UPDATE_TASK_KIND  # lazy: a finished Task's read
+
+        if task.lifecycle is not TaskLifecycle.SUCCEEDED:
+            return {}
+        if first := self.goals.first_use_intent(task.task_id):
+            return {"next_command": first["next_command"]}
+        dated = task.input.input_schema_id == DECISION_ADVANCEMENT_SCHEMA
+        if not dated and task.task_kind != DATA_UPDATE_TASK_KIND:
+            return {}
+        for intent in self._forward_intents():
+            requests = cast(dict[str, object], intent["next_requests"])
+            if "update" in requests and (
+                not dated or intent["strategy_package_id"] == asked_work(task)[1]
+            ):
+                return {"next_requests": requests}
+        return {}
 
     def _forward_intents(self) -> list[dict[str, object]]:
         """Each installed research strategy's way forward, beside the inputs' flows.

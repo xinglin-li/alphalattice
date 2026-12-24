@@ -19,6 +19,7 @@ from dataclasses import dataclass, field, fields, replace
 from datetime import date, datetime, timedelta
 from itertools import chain, groupby, pairwise
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, Final, Literal, Protocol, TypeVar, cast, overload
 from uuid import uuid4
 
@@ -567,16 +568,26 @@ def record_scope(
     keys: Sequence[tuple[str, str | None, date | None]] = (),
 ) -> None:
     """Journal (MARKET_DELTA) a write of a market profile's reference or universe rows, in the
-    write's open transaction: one row per key it changed, a listing's own row (listing, None,
-    None) or a provider symbol mapping (listing, provider, effective date), or one profile-wide
-    row without `keys`."""
+    write's open transaction: one row per key it changed, in their order, a listing's own row
+    (listing, None, None) or a provider symbol mapping (listing, provider, effective date), or
+    one profile-wide row without `keys`."""
     _ensure_market_journal(connection)
-    connection.executemany(
-        f"INSERT INTO market_delta ({COLUMNS})"
-        " VALUES (nextval('market_delta_seq'), ?, ?, ?, ?, ?, ?, NULL)",
-        [[kind, *key, market_profile_id, _utc_naive(observed_at)] for key in keys]
-        or [[kind, None, None, None, market_profile_id, _utc_naive(observed_at)]],
-    )
+    rows = keys or ((None, None, None),)
+    with _staged_rows(
+        connection,
+        "market_scope_keys",
+        {
+            "listing_id": pa.array([key[0] for key in rows], pa.string()),
+            "provider": pa.array([key[1] for key in rows], pa.string()),
+            "day": pa.array([key[2] for key in rows], pa.date32()),
+        },
+    ) as staged:
+        connection.execute(
+            f"INSERT INTO market_delta ({COLUMNS})"
+            " SELECT nextval('market_delta_seq'), ?, listing_id, provider, day, ?, ?, NULL"
+            f" FROM {staged}",
+            [kind, market_profile_id, _utc_naive(observed_at)],
+        ).complete()
 
 
 def record_revisions(
@@ -880,6 +891,8 @@ class _AdjustedRefresh:
     implied: Mapping[date, float] = field(default_factory=dict)
     """Each cash dividend's implied adjustment factor, by its ex-date (`_implied_factors`)."""
     append_scale: AdjustedAppendScale | None = None
+    settled: date | None = None
+    """The newest stored session the source settled since (`settled_session`)."""
 
 
 ADJUSTED_YEAR = "adjusted_year"
@@ -1318,6 +1331,16 @@ class _ValidatedWrite:
     first_session: date
     last_session: date
     observed_at: datetime
+    settled: date | None = None
+    """The session whose stored bar this write replaces because its source settled it since."""
+
+
+SETTLED_BAR: Final = "newest_bar_settled"
+"""A bar revision's reason: the stored bar was its listing's newest, read before the next session
+closed, and the source has settled it since. Any other correction is `provider_fact_correction`."""
+PROVISIONAL: Final = "PROVISIONAL_VOLUME_ESTIMATED"
+"""A provider attempt's outcome for one session whose bar was built from the session's regular
+hours and its proved close, its volume estimated, since the source had not settled it."""
 
 
 class MarketDataRepository(WorkspaceRepository):
@@ -4643,41 +4666,37 @@ class MarketDataRepository(WorkspaceRepository):
         self,
         *,
         maintenance_id: str,
-        listing_id: str,
+        listing_ids: Sequence[str],
         observed_at: datetime,
         _connection: duckdb.DuckDBPyConnection | None = None,
-    ) -> int:
-        """Record one resumable listing attempt before any Provider call.
+    ) -> None:
+        """Record one resumable attempt of each listing, as one statement, before any
+        Provider call; a listing that is not pending refuses them all.
 
-        The attempt consumes a held retry grant: the grant was for this
+        An attempt consumes a held retry grant: the grant was for this
         attempt, whatever its outcome, so a later restart or continuation
         cannot spend it again.
 
         ``_connection`` is the caller's open transaction, which the caller commits.
         """
-        connection = _connection or self._connect()
-        try:
-            row = storage.first(
-                connection.execute(
-                    """
+        observed = _utc_naive(observed_at)
+        held = nullcontext(_connection) if _connection is not None else self.database.transaction()
+        with held as connection:
+            result = connection.execute(
+                """
                 UPDATE current_universe_maintenance_listing
                 SET attempt_count = attempt_count + 1, updated_at = ?,
                     retry_grant_consumed_at = CASE
                         WHEN retry_grant_receipt_hash IS NOT NULL
                              AND retry_grant_consumed_at IS NULL THEN ?
                         ELSE retry_grant_consumed_at END
-                WHERE maintenance_id = ? AND listing_id = ? AND state = 'PENDING'
-                RETURNING attempt_count
+                WHERE maintenance_id = ? AND state = 'PENDING'
+                  AND listing_id IN (SELECT unnest(?::VARCHAR[]))
                 """,
-                    [_utc_naive(observed_at), _utc_naive(observed_at), maintenance_id, listing_id],
-                )
+                [observed, observed, maintenance_id, list(listing_ids)],
             )
-            if row is None:
+            if result.rowcount != len(listing_ids):
                 raise ValueError("maintenance listing is not pending")
-            return int(row[0])
-        finally:
-            if _connection is None:
-                connection.close()
 
     def requeue_failed_current_universe_maintenance_listings(
         self,
@@ -4814,6 +4833,43 @@ class MarketDataRepository(WorkspaceRepository):
         finally:
             if _connection is None:
                 connection.close()
+
+    def _complete_maintenance_listings(
+        self,
+        updates: Sequence[tuple[str, date, dict[str, object]]],
+        *,
+        maintenance_id: str,
+        observed_at: datetime,
+        _connection: duckdb.DuckDBPyConnection | None = None,
+    ) -> None:
+        """Mark each listing UPDATED, as one statement, with the session its bars reach and its
+        change document; a listing the run does not hold refuses them all.
+
+        ``_connection`` is the caller's open transaction, which the caller commits.
+        """
+        documents = [json.dumps(row[2], sort_keys=True, default=str) for row in updates]
+        columns = {
+            "listing_id": pa.array([row[0] for row in updates], pa.string()),
+            "raw_through": pa.array([row[1] for row in updates], pa.date32()),
+            "change_json": pa.array(documents, pa.string()),
+        }
+        held = nullcontext(_connection) if _connection is not None else self.database.transaction()
+        with (
+            held as connection,
+            _staged_rows(connection, "completed_maintenance_listings", columns) as staged,
+        ):
+            result = connection.execute(
+                f"""
+                UPDATE current_universe_maintenance_listing AS listing
+                SET state = 'UPDATED', failure_code = NULL, raw_through = done.raw_through,
+                    change_json = done.change_json, updated_at = ?
+                FROM {staged} AS done
+                WHERE listing.maintenance_id = ? AND listing.listing_id = done.listing_id
+                """,
+                [_utc_naive(observed_at), maintenance_id],
+            )
+            if result.rowcount != len(updates):
+                raise ValueError("maintenance listing does not exist")
 
     def set_current_universe_maintenance_lifecycle(
         self,
@@ -5306,11 +5362,13 @@ class MarketDataRepository(WorkspaceRepository):
         *,
         onboarding_id: str,
         observed_at: datetime,
+        provisional: Mapping[str, date] = MappingProxyType({}),
     ) -> dict[str, date]:
         """Retain sanitized payloads for audit/resume without publishing canonical rows: each of
         its own listings and with its own ingestion id, in one transaction, each listing's stage
-        replaced and its unit RAW_READY through its last session. Return the committed through
-        dates by listing for the unit observer."""
+        replaced and its unit RAW_READY through its last session. `provisional` names by listing
+        the session its source has not settled. Return the committed through dates by listing for
+        the unit observer."""
         payload = pa.concat_tables(
             batch.bars.append_column(
                 "ingestion_id", pa.array([ingestion_id] * batch.bars.num_rows, pa.string())
@@ -5369,6 +5427,9 @@ class MarketDataRepository(WorkspaceRepository):
                 observed_at=observed_at,
                 _connection=connection,
             )
+            self.record_provisional_bars(
+                provisional, observed_at=observed_at, _connection=connection
+            )
         return through_by_listing
 
     def _onboarding_bar_table(
@@ -5412,7 +5473,7 @@ class MarketDataRepository(WorkspaceRepository):
         (``_apply_validated_batches``, ``complete_action_audit``); a refusal refuses the call
         and leaves every stage."""
         listings = [item.listing_id for item in observations]
-        with market_snapshots.transaction(self.database) as connection:
+        with market_snapshots.transaction(self.database, listings) as connection:
             actions: dict[str, list[CorporateActionEvent]] = {}
             with (
                 closing(
@@ -5523,11 +5584,14 @@ class MarketDataRepository(WorkspaceRepository):
         writes: Sequence[tuple[SanitizedBatch, str, Sequence[RawBarRebase]]],
         *,
         observed_at: datetime,
+        settled: Mapping[str, date] = MappingProxyType({}),
+        provisional: Mapping[str, date] = MappingProxyType({}),
         _connection: duckdb.DuckDBPyConnection | None = None,
     ) -> list[dict[str, int]]:
         """``apply_validated_batch`` of several batches, each of its own listings, in one
         statement set: each batch's counts, ingestion id, rebases and provider attempt are the
-        ones it gets alone."""
+        ones it gets alone. `settled` names by listing the newest stored session its source
+        settled since, `provisional` the one it has not settled yet."""
         observed_at = _utc_naive(observed_at)
         owner: dict[str, int] = {}
         for index, (batch, _ingestion_id, _rebases) in enumerate(writes):
@@ -5552,7 +5616,7 @@ class MarketDataRepository(WorkspaceRepository):
             for name, column in raw_bar_wire_overrides(batch.bars).items():
                 table = table.append_column(name, column)
             tables.append(table)
-        return self._apply_validated_table(
+        counts = self._apply_validated_table(
             pa.concat_tables(tables, promote_options="default"),
             [
                 _ValidatedWrite(
@@ -5563,11 +5627,87 @@ class MarketDataRepository(WorkspaceRepository):
                     min(item.session_date for item in batch.bars),
                     max(item.session_date for item in batch.bars),
                     observed_at,
+                    settled.get(batch.bars[0].listing_id),
                 )
                 for batch, ingestion_id, rebases in writes
             ],
             _connection=_connection,
         )
+        self.record_provisional_bars(provisional, observed_at=observed_at, _connection=_connection)
+        return counts
+
+    def record_provisional_bars(
+        self,
+        sessions: Mapping[str, date],
+        *,
+        observed_at: datetime,
+        _connection: duckdb.DuckDBPyConnection | None = None,
+    ) -> None:
+        """Keep, by listing, the session whose bar this observation wrote before its source
+        settled it. The mark ends with the bar: a later bar has another observation time."""
+        if not sessions:
+            return
+        seen = _utc_naive(observed_at)
+        with (
+            self.database.transaction() if _connection is None else nullcontext(_connection)
+        ) as connection:
+            connection.execute(
+                "INSERT INTO provider_attempt SELECT unnest($1::VARCHAR[]), unnest($2::VARCHAR[]),"
+                " NULL, unnest($3::DATE[]), unnest($3::DATE[]), $4, $5 ON CONFLICT DO NOTHING",
+                [
+                    [f"provisional:{listing}:{day}:{seen}" for listing, day in sessions.items()],
+                    list(sessions),
+                    list(sessions.values()),
+                    PROVISIONAL,
+                    seen,
+                ],
+            )
+
+    def provisional_bars(self, listing_ids: Sequence[str]) -> dict[str, date]:
+        """The listings whose stored bar of a session is still the provisional one, by session."""
+        with self._connect(read_only=True) as connection:
+            rows = connection.execute(
+                "SELECT p.listing_id, p.range_start FROM provider_attempt AS p"
+                " JOIN raw_daily_bar_current AS b ON b.listing_id = p.listing_id"
+                " AND b.session_date = p.range_start AND b.observed_at = p.observed_at"
+                " WHERE p.outcome = ? AND p.listing_id IN (SELECT unnest(?::VARCHAR[]))"
+                " ORDER BY p.listing_id, p.range_start",
+                [PROVISIONAL, list(listing_ids)],
+            ).fetchnumpy()
+        return dict(
+            zip(
+                rows["listing_id"].tolist(),
+                rows["range_start"].astype("datetime64[D]").tolist(),
+                strict=True,
+            )
+        )
+
+    def bar_read_times(
+        self,
+        sessions: Mapping[str, date],
+        *,
+        _connection: duckdb.DuckDBPyConnection | None = None,
+    ) -> dict[str, datetime]:
+        """When each listing's stored bar of the named session was first read as it stands."""
+        connection = _connection or self._connect(read_only=True)
+        try:
+            rows = connection.execute(
+                "SELECT b.listing_id, b.observed_at FROM raw_daily_bar_current AS b JOIN"
+                " (SELECT unnest(?::VARCHAR[]) AS listing_id, unnest(?::DATE[]) AS session_date)"
+                " USING (listing_id, session_date)",
+                [list(sessions), list(sessions.values())],
+            ).fetchnumpy()
+        finally:
+            if _connection is None:
+                connection.close()
+        return {
+            listing: _utc_aware(seen)
+            for listing, seen in zip(
+                rows["listing_id"].tolist(),
+                rows["observed_at"].astype("datetime64[us]").tolist(),
+                strict=True,
+            )
+        }
 
     def _apply_validated_table(
         self,
@@ -5597,6 +5737,7 @@ class MarketDataRepository(WorkspaceRepository):
                             "write_observed_at": pa.array(
                                 [write.observed_at for write in writes], pa.timestamp("us")
                             ),
+                            "settled": pa.array([write.settled for write in writes], pa.date32()),
                         }
                     ),
                 )
@@ -5690,7 +5831,9 @@ class MarketDataRepository(WorkspaceRepository):
                                 )
                                 SELECT revision_id,
                                        listing_id, provider, session_date, prior_hash, next_hash,
-                                       write_observed_at, 'provider_fact_correction'
+                                       write_observed_at,
+                                       CASE WHEN session_date = settled THEN '{SETTLED_BAR}'
+                                            ELSE 'provider_fact_correction' END
                                 FROM {revisions} JOIN {times} USING (item)
                                 ORDER BY item, listing_id, provider, session_date
                                 ON CONFLICT DO NOTHING
@@ -6405,9 +6548,15 @@ class MarketDataRepository(WorkspaceRepository):
             )
             if full_history and prior and len(added_sessions) and not adds_after_prior:
                 raise ValueError("full provider adjusted series changed its historical session set")
+            # A row its source settled since is no evidence of the series' scale: the rest is
+            # compared, and the settled close is written as a new session's.
+            held_closes, implied = prior, refresh.implied
+            if refresh.settled is not None:
+                held_closes = prior.take(prior.sessions != np.datetime64(refresh.settled, "D"))
+                implied = {day: value for day, value in implied.items() if day != refresh.settled}
             factor = (
-                tail_rescale(prior, observed, refresh.tolerance, refresh.implied)
-                if prior and not full_history and refresh.implied
+                tail_rescale(held_closes, observed, refresh.tolerance, implied)
+                if held_closes and not full_history and implied
                 else None
             )
             append_scale = (
@@ -6428,13 +6577,17 @@ class MarketDataRepository(WorkspaceRepository):
                 # closed years too are read and rewritten, and no fetch or audit is asked.
                 if held:
                     held, saved = {}, stored({key: date.min})[key]
-                    prior = _stored_history(saved)
+                    prior = held_closes = _stored_history(saved)
+                    if refresh.settled is not None:
+                        held_closes = prior.take(
+                            prior.sessions != np.datetime64(refresh.settled, "D")
+                        )
                 observed, next_values, disclosed = rescaled(
-                    prior, observed, factor, refresh.tolerance
+                    held_closes, observed, factor, refresh.tolerance
                 )
             else:
                 observed, next_values, disclosed = standing(
-                    prior,
+                    held_closes,
                     observed,
                     refresh.tolerance,
                     replaces=full_history,
@@ -6635,12 +6788,16 @@ class MarketDataRepository(WorkspaceRepository):
         *,
         through: date,
         cutoff_us: int = world_reads.LATEST,
+        _connection: duckdb.DuckDBPyConnection | None = None,
     ) -> dict[str, np.ndarray]:
         """The sorted distinct sessions of those same closes, without fetching their values."""
         scope = list(starts)
         sessions: dict[str, np.ndarray] = {}
         with (
-            self.market_reads(cutoff_us=cutoff_us, listings=scope) as (connection, tables),
+            self.market_reads(_connection, cutoff_us=cutoff_us, listings=scope) as (
+                connection,
+                tables,
+            ),
             closing(
                 connection.sql(
                     _adjusted_close_scope(tables)
@@ -6667,82 +6824,6 @@ class MarketDataRepository(WorkspaceRepository):
                 ):
                     sessions[listing_id] = days[first:last]
         return sessions
-
-    def provider_adjusted_close_panel(
-        self,
-        *,
-        listing_ids: Sequence[str],
-        sessions: Sequence[date],
-    ) -> tuple[ProviderAdjustedClosePoint, ...]:
-        """Bulk-read existing provider Adj Close rows for a frozen research slice.
-
-        This is a Data Operations read boundary.  Factor Research receives only
-        the immutable outcome snapshot published from these rows and never a
-        connection, SQL string, or mutable store handle.
-        """
-        listings = tuple(sorted(set(str(value) for value in listing_ids)))
-        ordered_sessions = tuple(sorted(set(sessions)))
-        if not listings or len(listings) != len(tuple(listing_ids)):
-            raise ValueError("adjusted-close panel listings must be non-empty and unique")
-        if not ordered_sessions or len(ordered_sessions) != len(tuple(sessions)):
-            raise ValueError("adjusted-close panel sessions must be non-empty and unique")
-        with self.market_reads(listings=listings) as (connection, tables):
-            # Both axes are already deduplicated above, and both targets carry a
-            # key, so a per-row insert pays an index probe for each of the ~3,000
-            # rows a full panel read requests. The key stays -- it is the
-            # uniqueness guard -- but the rows arrive in one statement.
-            connection.execute(
-                "CREATE TEMP TABLE requested_factor_listing(listing_id VARCHAR PRIMARY KEY)"
-            )
-            with _staged_rows(
-                connection,
-                "requested_factor_listing_stage",
-                {"listing_id": pa.array([str(value) for value in listings])},
-            ) as stage:
-                connection.execute(
-                    f"INSERT INTO requested_factor_listing SELECT listing_id FROM {stage}"
-                )
-            connection.execute(
-                "CREATE TEMP TABLE requested_factor_session(session_date DATE PRIMARY KEY)"
-            )
-            with _staged_rows(
-                connection,
-                "requested_factor_session_stage",
-                {"session_date": pa.array(list(ordered_sessions), pa.date32())},
-            ) as stage:
-                connection.execute(
-                    f"INSERT INTO requested_factor_session SELECT session_date FROM {stage}"
-                )
-            with (
-                closing(
-                    connection.sql(
-                        f"""
-                WITH current_provider AS (
-                    SELECT listing_id, provider,
-                           row_number() OVER (
-                               PARTITION BY listing_id ORDER BY effective_from DESC
-                           ) AS provider_rank
-                    FROM {tables["mappings"]}
-                    WHERE listing_id IN (SELECT listing_id FROM requested_factor_listing)
-                )
-                SELECT adjusted.listing_id, adjusted.provider,
-                       adjusted.session_date, adjusted.adjusted_close
-                FROM {tables["adjusted"]} AS adjusted
-                JOIN current_provider AS provider
-                  ON provider.listing_id = adjusted.listing_id
-                 AND provider.provider = adjusted.provider
-                 AND provider.provider_rank = 1
-                JOIN requested_factor_session AS requested
-                  ON requested.session_date = adjusted.session_date
-                ORDER BY adjusted.listing_id, adjusted.session_date
-                """
-                    )
-                ) as relation,
-                relation.to_arrow_reader(_RAW_BAR_READ_ROWS) as reader,
-            ):
-                return tuple(
-                    _read_market_records(reader, lambda row: ProviderAdjustedClosePoint(*row))
-                )
 
     def provider_adjusted_revision(
         self, source_receipt_hash: str, *, _connection: duckdb.DuckDBPyConnection | None = None
@@ -7186,6 +7267,7 @@ class MarketDataRepository(WorkspaceRepository):
                             actions={action.effective_date for action in item.actions},
                             implied=_implied_factors(item.actions, bars[listing]),
                             append_scale=item.append_scale if not any(count.values()) else None,
+                            settled=item.settled_session,
                         )
                     )
                 receipts = [
@@ -9203,24 +9285,11 @@ class MarketDataRepository(WorkspaceRepository):
         connection = self._connect()
         try:
             with storage.transaction(connection) as held:
-                connection.executemany(
-                    "INSERT INTO listing VALUES (?, ?, ?, ?, ?)",
-                    [
-                        (
-                            "fixture-listing-class-a",
-                            market_profile_id,
-                            "FIXTUREA",
-                            "XNAS",
-                            "SEC:0000123456",
-                        ),
-                        (
-                            "fixture-listing-class-b",
-                            market_profile_id,
-                            "FIXTUREB",
-                            "XNYS",
-                            "SEC:0000123456",
-                        ),
-                    ],
+                connection.execute(
+                    "INSERT INTO listing VALUES"
+                    " ('fixture-listing-class-a', $1, 'FIXTUREA', 'XNAS', 'SEC:0000123456'),"
+                    " ('fixture-listing-class-b', $1, 'FIXTUREB', 'XNYS', 'SEC:0000123456')",
+                    [market_profile_id],
                 )
                 count = storage.first(
                     connection.execute(

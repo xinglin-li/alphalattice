@@ -6,16 +6,22 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from .port import (
+    BACKUP_ROOT_ENV,
     CACHE_ROOT_ENV,
     CPU_SHARE,
     DATA_ROOT_ENV,
     HOST_RESIDENT_ENV,
+    ROOTS_EXPLICIT_ENV,
     Change,
     Config,
     ConfigEvent,
     ConfigPort,
+    RootRefusedError,
+    RootUnpinnedError,
+    RootUnresolvableError,
     Secret,
     Settings,
+    backup_root,
     cache_root,
     consume_secret,
     current,
@@ -24,21 +30,29 @@ from .port import (
     declare_native_startup,
     native_override,
     override,
+    pinned_root,
     process_override,
+    roots_explicit,
     using,
 )
 
 __all__ = [
+    "BACKUP_ROOT_ENV",
     "CACHE_ROOT_ENV",
     "CPU_SHARE",
     "DATA_ROOT_ENV",
     "HOST_RESIDENT_ENV",
+    "ROOTS_EXPLICIT_ENV",
     "Change",
     "Config",
     "ConfigEvent",
     "ConfigPort",
+    "RootRefusedError",
+    "RootUnpinnedError",
+    "RootUnresolvableError",
     "Secret",
     "Settings",
+    "backup_root",
     "cache_root",
     "consume_secret",
     "current",
@@ -48,14 +62,16 @@ __all__ = [
     "maintainer_entry",
     "native_override",
     "override",
+    "pinned_root",
     "process_override",
+    "roots_explicit",
     "using",
 ]
 
 
 _MAINTAINER_ROOTS = {
     DATA_ROOT_ENV: "data",
-    "ALPHALATTICE_BACKUP_ROOT": "backup",
+    BACKUP_ROOT_ENV: "backup",
     CACHE_ROOT_ENV: "cache",
 }
 

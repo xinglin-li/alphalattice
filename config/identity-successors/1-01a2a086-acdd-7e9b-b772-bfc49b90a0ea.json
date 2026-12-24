@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:8ee05ec645cce924cd18d79445ffb0c00d12b89a019e89ba734f550140ab092d",
+   "successor": "blake3:194dbe67ddb8365d3dd7d81e7e8a15f1e15962c5770ad53846ee78079d487d1e",
+   "change": "A stopped Daily keeps its bound replan when its running place is held",
+   "reason": "The clean replay of the landed composition matched 47380 records and 11 listings. The recovery admission and continuation change keeps the sealed plans and recorded move payloads."
+  }
+ ]
+}

@@ -15,5 +15,5 @@ override-dependencies = [
     "opentelemetry-exporter-otlp-proto-http>=1.45.2,<2",  # moves with opentelemetry-sdk
     "opentelemetry-instrumentation-requests>=0.66b2,<1",
     "opentelemetry-instrumentation-threading>=0.66b2,<1",
-    "wcmatch==11.2",  # CVE-2026-132276
+    "wcmatch==13.0.2",  # CVE-2026-132276, CVE-2026-141598
 ]

@@ -1216,7 +1216,8 @@ def analyst_question_covered(workspace: Path, question: dict[str, Any]) -> bool:
 
 
 def analyst_standing_words(record: dict[str, Any]) -> str:
-    """The person's standing Analyst-read choice as a review reads it back."""
+    """The person's standing Analyst-read choice as a review reads it back. The opening's answer
+    names no ceiling, as its question named none; the record keeps both limits."""
     scope = str(record.get("review") or "")
     given = (
         "in first use"
@@ -1229,6 +1230,8 @@ def analyst_standing_words(record: dict[str, Any]) -> str:
     limit = f"up to {record['answered_for']} bundles" + (
         f" and {minutes} estimated minutes" if type(minutes) is int else ""
     )
+    if scope.startswith("first-use:"):
+        limit = "this workspace's reviews, and a far larger one asks again"
     reader = {"SUBAGENTS": "fresh Analyst subagents", "IN_SESSION": "the lead session"}
     return f"The person's standing choice, given {given}: {reader[record['mode']]} read {limit}."
 

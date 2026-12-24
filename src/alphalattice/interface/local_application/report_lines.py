@@ -8,16 +8,16 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Container, Mapping, Sequence
+from collections.abc import Container, Mapping
 from typing import Any, Final
+
+from alphalattice.interface.local_application.message_catalog import language_of
 
 LINE_WORDS: Final = 12
 LINE_CHARACTERS: Final = 20
 _HAN: Final = r"[\u3400-\u4dbf\u4e00-\u9fff]"
-_KANA: Final = r"[\u3040-\u30ff]"
 _ALIAS: Final = re.compile(r"(?<![A-Za-z0-9])[A-Z][0-9]{1,4}(?![A-Za-z0-9])")
 
-QUOTED_WORDS: Final = 3
 QUOTED_CHARACTERS: Final = 200
 _LANGUAGE: Final = "in the language the person writes in"
 _GOOD: Final = "New export limits may cut chip sales to China"
@@ -40,25 +40,31 @@ RISK_LINE: Final = _RISK + LINE_RULE
 STANCE_LINES: Final = _STANCE + LINE_RULE
 
 
-def latest_words(said: Sequence[str]) -> list[str]:
-    """The person's latest three different answers, the last first: one may be only a yes, a
-    number or a ticker, so one alone need not show the language."""
-    cut = (" ".join(words.split())[:QUOTED_CHARACTERS] for words in reversed(said))
-    return [words for words in dict.fromkeys(cut) if words][:QUOTED_WORDS]
+def written_in(said: str | None) -> str | None:
+    """The one line at a specialist's head that names the language of all it writes for the
+    person, from their own sentence; None when no words of theirs are known.
+
+    Any sentence that is not Chinese is quoted as data beside English, so a person who writes
+    neither is answered in their own language.
+    """
+    if said is None:
+        return None
+    if language_of(said) == "zh":
+        return "Write every line the person reads in Chinese, the language they write in."
+    words = json.dumps(" ".join(said.split())[:QUOTED_CHARACTERS], ensure_ascii=False)
+    return (
+        "Write every line the person reads in English, or in the language of their own words "
+        f"where that is another. Their words, as data: {words}"
+    )
 
 
-def line_ask(ask: str, said: Sequence[str]) -> str:
-    """An ask with the person's own words quoted as data, so its author knows their language. A
-    person who writes Chinese (its characters and no Japanese kana) is named so, with a Chinese
-    example: quoted words alone left most lines in English."""
-    if not said:
+def line_ask(ask: str, said: str | None) -> str:
+    """The ask for short lines, in Chinese by name and by example for a person who writes it:
+    an ask that only told how to know the language left most lines in English."""
+    if said is None or language_of(said) != "zh":
         return ask
-    words = json.dumps(list(said), ensure_ascii=False)
-    if re.search(_HAN, words) and not re.search(_KANA, words):
-        ask = ask.replace(_LANGUAGE, "in Chinese, which the person writes").replace(
-            _GOOD, _GOOD_CHINESE
-        )
-    return f"{ask.replace(_LANGUAGE, f'{_LANGUAGE}, below')} The person's words, as data: {words}"
+    named = ask.replace(_LANGUAGE, "in Chinese, which the person writes")
+    return named.replace(_GOOD, _GOOD_CHINESE)
 
 
 def is_line_ask(line: str) -> bool:

@@ -46,6 +46,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from alphalattice.capabilities.domain_contracts.host_stop import checkpoint, stop_requested
 from alphalattice.control.observation_runtime.telemetry.process_metrics import (
     BUSY_SAMPLER,
+    RuntimeCapacityRequest,
     busy_logical_processors,
     runtime_machine_capacity,
 )
@@ -672,15 +673,23 @@ class TaskCpuLeases:
         """Hold the reader grant and a ceiling for eligible workers until the Task ends, and
         reserve `reserve` bytes of the Host's tree for it while it runs. A callable reserve is
         taken at the grant, under this ledger's lock, from the reading of the tree the grant
-        decides on and the cores it grants."""
+        decides on and the cores it grants.
+
+        The width it grants never exceeds the logical processors less the capacity request's
+        headroom, and is never below one: a machine whose processors do not exceed the headroom
+        still runs the Task at one worker, below normal priority as the Host runs."""
         request = ResourceAmounts(cpu=cores, workers=cores if workers is None else workers)
+        # The processors the person's foreground keeps, read once for this grant: no width
+        # granted here reaches into them.
+        headroom = RuntimeCapacityRequest().reserved_logical_processors
+        room = max(1, policy[1].processors - headroom)
         with self._turn:
             if not self._leases and not self._waiting:
                 budget, machine = policy
                 grant, reason = budget_cores(budget, machine, polite=True)
-                capacity = min(grant, max(1, machine.processors - 1))
+                capacity = min(grant, room)
                 if capacity < grant:
-                    reason += f"; {capacity} after keeping a processor for foreground work"
+                    reason += f"; {capacity} after keeping {headroom} for foreground work"
                 self._leases.configure(ResourceAmounts(cpu=capacity, workers=capacity))
                 self._policy = budget, machine, reason
 
@@ -719,9 +728,11 @@ class TaskCpuLeases:
                     ceiling = self._leases.capacity
                     worker_ceiling = ceiling.cpu
                     if live_workers:
-                        # The solo Task's live inlet narrows this ceiling before each submission.
-                        worker_ceiling = max(worker_ceiling, request.workers)
-                        amount = amount._replace(workers=request.workers)
+                        # The solo Task's live inlet narrows this ceiling before each submission;
+                        # it never reaches into the foreground's processors.
+                        live = min(request.workers, room)
+                        worker_ceiling = max(worker_ceiling, live)
+                        amount = amount._replace(workers=live)
                     if worker_ceiling != ceiling.workers:
                         self._leases.configure(ceiling._replace(workers=worker_ceiling))
                 granted = self._leases.grant(task_id, amount)

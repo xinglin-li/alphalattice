@@ -380,8 +380,9 @@ SKILL_COMMANDS: tuple[RoleCommand, ...] = (
         "that date's Daily.",
     ),
     RoleCommand(
-        'first-use prepare --sentence "Positions for 2026-10-09, reviewed." --date 2026-10-09',
-        "Opens the first use from the person's exact sentence and prepares numerical inputs "
+        'first-use prepare --sentence "<their own words>" --date 2026-10-09',
+        "Opens the first use from the person's exact sentence, never translated or reworded, and "
+        "prepares numerical inputs "
         "through the preceding formation session's information cutoff; activation publishes "
         "the requested date's "
         "positions once that information is available, or holds until then; follow a calendar "
@@ -528,6 +529,8 @@ _PROCEED = {
         "Follow an explicitly offered keyed resend with the same key and unchanged answer file. "
         "If your role cannot use the route, give the lead the refusal."
     ),
+    "NO_ANSWER": "the Host is running and its answer is late: start nothing; send the command "
+    "`next_command` names, which reads or resumes the same work, or the keyed resend it offers",
 }
 """What each outcome asks of an agent (docs/public-source/cli.md); its exit code is the CLI's."""
 

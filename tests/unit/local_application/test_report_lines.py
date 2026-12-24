@@ -1,15 +1,13 @@
 """The person's short lines: what is kept, how each is read, and the words that ask for one."""
 
-import json
-
 import pytest
 
 from alphalattice.interface.local_application.report_lines import (
     STANCE_LINES,
     kept_lines,
-    latest_words,
     line_ask,
     short_line,
+    written_in,
 )
 from alphalattice.protocols.actor_execution.answers import answer_digest, take_risk_lines
 
@@ -65,18 +63,21 @@ def test_a_line_is_kept_as_written_and_no_part_of_what_is_judged():
 
 @pytest.mark.proves("local_application.a_short_line_is_read_at_its_bound")
 @pytest.mark.parametrize(
-    ("said", "quoted", "chinese"),
+    ("said", "chinese", "quoted"),
     [
-        (["先不减", "可以", "可以", "保持原样", "yes"], ["yes", "保持原样", "可以"], True),
-        (["Keep the book as it is", "NVDA"], ["NVDA", "Keep the book as it is"], False),
-        (["长" * 300], ["长" * 200], True),
-        (["毎日の更新は続けて"], ["毎日の更新は続けて"], False),
+        ("先不减、保持原样", True, None),
+        ("Keep NVDA  as it is", False, '"Keep NVDA as it is"'),
+        ("毎日の更新は続けて", False, '"毎日の更新は続けて"'),
+        ("a" * 300, False, f'"{"a" * 200}"'),
+        (None, False, None),
     ],
-    ids=["a-yes-after-chinese", "english", "a-long-answer", "japanese"],
+    ids=["chinese", "english", "japanese", "a-long-sentence", "nothing-known"],
 )
-def test_the_ask_quotes_the_persons_latest_words_and_names_chinese(said, quoted, chinese):
-    """requirement: the latest three different answers, quoted as data, and Chinese by name."""
-    ask = line_ask(STANCE_LINES, latest_words(said))
-    assert json.loads(ask.split("as data: ")[1]) == quoted
+def test_an_author_is_told_the_persons_language_by_name(said, chinese, quoted):
+    """requirement: Chinese is named, any other sentence is quoted beside English, and with none
+    no language is named."""
+    told, ask = written_in(said), line_ask(STANCE_LINES, said)
+    assert (told or "").endswith(f"as data: {quoted}" if quoted else "write in." if chinese else "")
+    assert (told is None) is (said is None)
     assert ("in Chinese, which the person writes," in ask) is chinese
-    assert ("person writes in, below," in ask) is not chinese
+    assert (ask == STANCE_LINES) is not chinese

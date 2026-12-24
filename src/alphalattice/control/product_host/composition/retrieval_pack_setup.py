@@ -35,6 +35,7 @@ from alphalattice.capabilities.knowledge import model_store
 from alphalattice.interface.local_application.cli_contract import join, shell, worded
 from alphalattice.interface.local_application.failure_codes import setup_failure
 from alphalattice.interface.local_application.read_views import emit_owner
+from alphalattice.kernel.config import RootRefusedError, roots_explicit
 
 PLAYPEN = resolve_playpen_root(Path(__file__))
 
@@ -155,7 +156,10 @@ def setup_guidance(code: str, *, store: Path | None = None) -> dict[str, object]
         }
     if code.partition(":")[0] != "model_store.pack_not_installed":
         return {}
-    store = Path(store or model_store.default_store_root()).resolve()
+    try:
+        store = Path(store or model_store.default_store_root()).resolve()
+    except RootRefusedError as error:  # no store to offer: the root to name instead
+        return {"root": {"failure_code": error.failure_code, **error.fields()}}
     install = pack_command(
         "--install", model_store.RETRIEVAL_STORE, "--network", "--store", str(store)
     )
@@ -175,8 +179,8 @@ def _status_command(store: Path) -> list[str]:
     return pack_command("--status", "--view", "summary", "--store", str(store))
 
 
-def _refused(code: str, store: Path, error: Exception) -> dict[str, object]:
-    """Build a refusal with its words and way on, the store it names beside it."""
+def _refused(code: str, store: Path | None, error: Exception) -> dict[str, object]:
+    """Build a refusal with its words and way on, the store it names beside it, when one is."""
     base, _sep, subject = code.partition(":")
     detail, next_action = _WORDS.get(
         base,
@@ -192,10 +196,16 @@ def _refused(code: str, store: Path, error: Exception) -> dict[str, object]:
         "failure_code": code,
         "detail": detail.replace("{subject}", subject if base in _WORDS else code),
         "next_action": next_action,
-        "store": str(store),
-        "next_commands": {"status": _status_command(store)},
+        **_offer(store),
     }
     return refusal
+
+
+def _offer(store: Path | None) -> dict[str, object]:
+    """The store a refusal names and the read-only status of it it offers; none for no store."""
+    if store is None:
+        return {}
+    return {"store": str(store), "next_commands": {"status": _status_command(store)}}
 
 
 def _status(store: Path) -> dict[str, object]:
@@ -301,7 +311,9 @@ def main(argv: list[str] | None = None) -> int:
     arguments.command_line = tuple(pack_command(*(sys.argv[1:] if argv is None else argv)))
     if (arguments.view or arguments.output) and (arguments.install or arguments.import_recipe):
         parser.error(str(worded("read.summary_only")).format(pointer="--status"))
-    store = arguments.store or model_store._platform_store_root()
+    # Until a store is resolved, a refusal names the one the person gave, else the platform's;
+    # with roots explicit, none: no refusal names or offers to read a default folder.
+    store = arguments.store or (None if roots_explicit() else model_store._platform_store_root())
     try:
         store = (arguments.store or model_store.default_store_root()).resolve()
         if arguments.install:
@@ -322,6 +334,9 @@ def main(argv: list[str] | None = None) -> int:
             )
         else:
             payload = _status(store)
+    except RootRefusedError as error:
+        # No store was resolved: the refusal names the variable, and its value when it has one.
+        payload = {**setup_failure(error), "root": error.fields()}
     except model_store.ModelStoreError as error:
         payload = _refused(str(error), store, error)
     except OSError as error:
@@ -329,11 +344,7 @@ def main(argv: list[str] | None = None) -> int:
         payload = _refused(f"model_store.install_interrupted:{type(error).__name__}", store, error)
     except Exception as error:
         arguments.legacy_indent = None
-        payload = {
-            **setup_failure(error),
-            "store": str(store),
-            "next_commands": {"status": _status_command(store)},
-        }
+        payload = {**setup_failure(error), **_offer(store)}
     return emit_owner(arguments, payload)
 
 

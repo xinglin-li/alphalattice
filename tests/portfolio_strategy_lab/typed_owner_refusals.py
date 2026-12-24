@@ -38,9 +38,9 @@ EXCLUDED_POSITIVE = {
         "authoring.py:230,329; private verify control flow, caught in verify_plugin and "
         "answered as its FAILED check, never raised past it"
     ),
-    "alphalattice.control.product_host.composition.decision_advancement._Deferred": (
-        "decision_advancement.py:290-293; internal WAIT carries StageExecutionResult, "
-        "not a public failure"
+    "alphalattice.control.product_host.composition.decision_advancement._DataStopped": (
+        "decision_advancement.py:1322-1323; internal WAIT or BLOCK carries the data stage's "
+        "StageExecutionResult, its code and cause, not a public failure"
     ),
     "alphalattice.capabilities.knowledge.model_store._RetryableStatus": (
         "model_store.py:464-465,482; numeric HTTP status controls transfer retry, not an owner code"
@@ -175,6 +175,17 @@ def make_owner_exception(cls: type[Exception]) -> tuple[Exception, str]:
         if isinstance(class_code, str)
         else (min(registered_codes) if registered_codes else CODE)
     )
+    if name in ("RootRefusedError", "RootUnpinnedError", "RootUnresolvableError"):
+        from alphalattice.kernel.config import RootRefusedError
+
+        root = "ALPHALATTICE_DATA_ROOT"
+        made = {
+            "RootRefusedError": lambda: cls("config.root_unpinned", root, DETAIL),
+            "RootUnpinnedError": lambda: cls(root),
+            "RootUnresolvableError": lambda: cls(root, DETAIL),
+        }[name]()
+        assert isinstance(made, RootRefusedError)
+        return made, made.failure_code
     if name == "_ConfigurationDiffers":
         return cls("host", ".codex/alphalattice-project.local.json"), code
     if name == "BundleLauncherUnavailable":
@@ -222,6 +233,11 @@ def make_owner_exception(cls: type[Exception]) -> tuple[Exception, str]:
         return cls(CODE, object()), CODE
     if name == "PluginRefused":
         return cls(code, "factor.fixture"), code
+    if name == "RecoveryStartHeld":
+        # This matrix checks the public code. The stopped-update holder verifies its bound Task.
+        return cls(None, SimpleNamespace(task_kind="fixture")), (
+            "task_control.recovery_waits_for_the_running_task"
+        )
     if name == "TaskRecordAuthorityError":
         return cls(()), "task_control.database_authority_unreadable"
     if name == "TaskQueueHeadAuthorityError":

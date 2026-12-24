@@ -30,6 +30,7 @@ from alphalattice.control.product_host.composition.answer_turns import (
 from alphalattice.control.product_host.composition.goal_check import goal_refusal
 from alphalattice.control.product_host.composition.plain_refusals import (
     explain,
+    named_books,
     refused,
     task_record_refusal,
 )
@@ -152,9 +153,11 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                     agent_execution=agent_execution,
                     process_stop=self._host_stop,
                 )
-        run = partial(
-            self._execute_request, request, caller=caller, agent_execution=agent_execution
-        )
+
+        def run() -> dict[str, object]:
+            answer = self._execute_request(request, caller=caller, agent_execution=agent_execution)
+            return named_books(answer, self._packages, request.strategy_package_id)
+
         with self.dispatcher.serving_request():
             if request.operation in {
                 "ANALYST_READS",

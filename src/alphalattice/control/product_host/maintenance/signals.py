@@ -14,7 +14,7 @@ from threading import Event, Lock, Thread
 from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digests
 from alphalattice.capabilities.domain_contracts.source_identity import source_role_acquisition
 from alphalattice.capabilities.domain_contracts.waits import CEILING
-from alphalattice.kernel.execution import TIMERS, Timer, Timers
+from alphalattice.kernel.execution import TIMERS, Loop, Timer, Timers
 
 
 class MaintenanceWakeController:
@@ -123,6 +123,7 @@ class MaintenanceBackgroundHost:
         run_once: Callable[[], None],
         clock: Callable[[], datetime] | None = None,
         timers: Timers = TIMERS,
+        name: str = "workspace-maintenance-coordinator",
     ) -> None:
         """Create a bounded maintenance worker with explicit wake and run-once owners.
 
@@ -131,18 +132,18 @@ class MaintenanceBackgroundHost:
             run_once: Deterministic single-cycle callback.
             clock: Optional explicit observed-time source.
             timers: The timer that wakes it at each due time: its Host's own, else the process's.
+            name: What the Host's state calls this worker while its runs fail.
         """
         self.wake = wake
         self.run_once = run_once
         self.clock = clock
         if clock is not None:
-            wake.bind("workspace-maintenance-coordinator", clock, timers)
+            wake.bind(name, clock, timers)
         self._stop = Event()
-        self._last_error_code: str | None = None
-        self._failures = 0
+        self._loop = Loop(name, stopped=self._stop.is_set)
         self._thread = Thread(
             target=self._worker,
-            name="workspace-maintenance-coordinator",
+            name=name,
             daemon=True,
         )
 
@@ -173,34 +174,47 @@ class MaintenanceBackgroundHost:
         Returns:
             Last public worker failure code or None.
         """
-        return self._last_error_code
+        failed = self._loop.failures > 0
+        return "workspace_maintenance.background_cycle_failed" if failed else None
 
     def _worker(self) -> None:
+        unread = False
         while not self._stop.is_set():
             # The one timer sets the event at the due time, a signal at once, close to stop; an
-            # hour with none of them runs nothing and blocks again.
-            if not self.wake.event.wait(CEILING):
+            # hour with none of them runs nothing and blocks again. A clock that could not be
+            # read is read again after the loop's pause, its signal still owed.
+            signalled = self.wake.event.wait(self._loop.left() if unread else CEILING)
+            if not signalled and not unread:
                 continue  # no signal within the hour: nothing is read, nothing cleared
             if self._stop.is_set():
                 return
             # Cleared only after the wait returned a signal, and before the due read: a timer
             # signal that lands while the clock is read stays set for the next pass.
             self.wake.event.clear()
-            left = None if self.clock is None else self.wake.seconds_until_due(self.clock())
-            due = self.clock is None or left == 0
-            if due:
+            try:
+                due = self.clock is None or self.wake.seconds_until_due(self.clock()) == 0
+            except Exception as error:
+                self._loop.failed(error)
+                unread = True
+                continue
+            unread = False
+            if not due:
+                continue
+            # The durable coordinator owns details; the chat surface gets only a stable safe code
+            # (`last_error_code`) and the host remains wakeable.
+            with self._loop, stage_digests(), source_role_acquisition():
+                # A cycle hashes each payload and observes each source once.
+                self.run_once()
+            if self._loop.owed and self.clock is not None:
                 try:
-                    # A cycle hashes each payload and observes each source once.
-                    with stage_digests(), source_role_acquisition():
-                        self.run_once()
-                    self._last_error_code, self._failures = None, 0
-                except Exception:
-                    # The durable coordinator owns details; the chat surface gets
-                    # only a stable safe code and the host remains wakeable.
-                    self._last_error_code = "workspace_maintenance.background_cycle_failed"
-                    self._failures += 1
-                    if self.clock is not None and self.wake.seconds_until_due(self.clock()) == 0:
-                        # Work the failed run left due now is tried again after a bounded
-                        # backoff, never spun on; a time it armed, or its disarm, stands.
-                        delay = min(30.0 * 2 ** min(self._failures - 1, 7), 3600.0)
-                        self.wake.set_next_due(self.clock() + timedelta(seconds=delay))
+                    self._run_again(self.clock)
+                except Exception as error:
+                    self._loop.failed(error)
+                    unread = True
+
+    def _run_again(self, clock: Callable[[], datetime]) -> None:
+        """Try work a failed run left due now after the loop's pause, never spun on; a time it
+        armed, or its disarm, stands."""
+        now = clock()
+        if self.wake.seconds_until_due(now) == 0:
+            self.wake.set_next_due(now + timedelta(seconds=self._loop.pause))

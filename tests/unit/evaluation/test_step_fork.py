@@ -260,6 +260,46 @@ def test_a_request_names_its_action(request_, expected):
     assert step_fork.action(request_) == expected
 
 
+@pytest.mark.proves("evaluation.step_fork_reads_a_step_and_refuses_its_hazards")
+@pytest.mark.parametrize("apostrophes", [1, 2, 3])
+@pytest.mark.parametrize("quote", ["'", '"'], ids=["single", "double"])
+def test_a_powershell_here_string_cannot_hide_the_following_command(apostrophes, quote):
+    body = " the person's" * apostrophes
+    command = (
+        f"@{quote}\r\n{body}\r\n"
+        f"alphalattice goal show inside-the-note\r\n{quote}@ | Set-Content note.md\r\n"
+        "alphalattice --workspace w experience record --note-file note.md"
+    )
+    request = {"tool": "PowerShell", "input": {"command": command}}
+    key = step_fork.Key("PowerShell:alphalattice experience record", "--note-file=note.md")
+    assert step_fork.matches(key, request)
+
+
+@pytest.mark.proves("evaluation.step_fork_reads_a_step_and_refuses_its_hazards")
+def test_a_powershell_here_string_value_is_not_a_command():
+    request = {
+        "tool": "PowerShell",
+        "input": {
+            "command": "@'\nalphalattice\n'@ | Set-Content note.md\nalphalattice goal show g"
+        },
+    }
+    assert step_fork.action(request) == "PowerShell:alphalattice goal show"
+
+
+@pytest.mark.proves("evaluation.step_fork_reads_a_step_and_refuses_its_hazards")
+@pytest.mark.parametrize(
+    "command,marker",
+    [
+        ("@' body\n'@; alphalattice goal show g", "opening mark"),
+        ("@'\nbody\n  '@; alphalattice goal show g", "closing mark"),
+    ],
+)
+def test_a_malformed_powershell_here_string_is_refused_by_name(command, marker):
+    request = {"tool": "PowerShell", "input": {"command": command}}
+    with pytest.raises(step_fork.StepRefused, match=rf"request_capture\.unreadable: .*{marker}"):
+        step_fork.action(request)
+
+
 @pytest.mark.proves("evaluation.step_fork_child_reaches_no_model_api")
 def test_the_fork_environment_drops_model_api_and_session_variables():
     """No ANTHROPIC_ variable or calling session variable reaches the child."""

@@ -35,6 +35,7 @@ from alphalattice.control.product_host.composition.task_kinds import (
     DECISION_ADVANCEMENT_SCHEMA,
 )
 from alphalattice.control.product_host.composition.task_recovery import (
+    UPDATE_INPUTS_FIRST,
     TaskAttentionFact,
     TaskRecoveryView,
     build_task_recovery_view,
@@ -42,6 +43,7 @@ from alphalattice.control.product_host.composition.task_recovery import (
     finished_stop,
     replan_offer,
     resolved_read,
+    settled_by,
     stop_detail,
     way_on,
 )
@@ -201,16 +203,18 @@ class PortfolioOperationsRecovery(_PortfolioOperationsCore):
             if isinstance(owner, _AdmitsTasks):
                 yield owner
 
-    def recovery_view(self, task_id: UUID) -> dict[str, object]:
+    def recovery_view(self, task_id: UUID, *, inputs: bool = True) -> dict[str, object]:
         """What stopped, what stays verified and what the owners permit, at one moment.
 
         Task Control is read once under its own lock (`board`); the dispatcher's
         two facts are read beside it. The `status` block is that same projection as
         the operation reader sees it (the dispatcher's operation-return mask), not a
-        second read, so the document never mixes Task versions.
+        second read, so the document never mixes Task versions. The supervisor's pass reads no
+        workspace `inputs`, since a running update is writing them, so its view offers no
+        update plan, which only they can check.
         """
         snapshot = self.workspace_session.task_control_registry.board(task_id)
-        replan = self._task_replan(snapshot.task)
+        replan = self._task_replan(snapshot.task, inputs=inputs)
         resume_refusal = self._resume_refusal(snapshot.projection)
         attention = self.supervisor.attention((snapshot.task,)).get(task_id)
         heartbeats = (
@@ -249,6 +253,12 @@ class PortfolioOperationsRecovery(_PortfolioOperationsCore):
         status["task_record_hash"] = snapshot.projection.task_record_hash
         status["resume_refusal"] = resume_refusal
         body: dict[str, object] = {**view.model_dump(mode="json"), "status": status}
+        if not inputs and (replan or {}).get("operation") == "RESEARCH_UPDATE_PLAN":
+            body["actions"] = [
+                action
+                for action in cast(list[Any], body["actions"])
+                if action["action"] != "REPLAN" or not action["available"]
+            ]
         # Each permitted versioned action, bound to the Task and version this view read, so
         # `recovery run --from` sends what was seen; one moved since is refused, unapplied.
         versioned = {"RECOVER", "CANCEL"}
@@ -272,7 +282,7 @@ class PortfolioOperationsRecovery(_PortfolioOperationsCore):
         # so the stop is data and its action, or else its offer, leads.
         code = snapshot.projection.latest_failure_code
         way = (
-            self._stopped_way(task_id, code, "BLOCKED")
+            self._stopped_way(task_id, code, "BLOCKED", replan or {})
             if code and snapshot.projection.lifecycle is TaskLifecycle.BLOCKED
             else {}
         )
@@ -291,7 +301,7 @@ class PortfolioOperationsRecovery(_PortfolioOperationsCore):
         resolved_read(body, attention)
         return body
 
-    def _task_replan(self, task: TaskRecord) -> dict[str, object] | None:
+    def _task_replan(self, task: TaskRecord, *, inputs: bool = True) -> dict[str, object] | None:
         """Bind a stopped Task's preview through its composed owner."""
         code = getattr(task, "failure_code", None)
         if code == "data.truth_review_required":
@@ -300,7 +310,27 @@ class PortfolioOperationsRecovery(_PortfolioOperationsCore):
                 **refusal_words(code),
                 "next_requests": {"issues": {"operation": "DATA_ISSUES"}},
             }
-        return cast(dict[str, object] | None, replan_offer(task, self._task_replan_owner(task)))
+        offer = cast(dict[str, object] | None, replan_offer(task, self._task_replan_owner(task)))
+        if (
+            inputs
+            and offer is not None
+            and offer.get("operation") == "RESEARCH_UPDATE_PLAN"
+            and (state := self._inputs_readiness()) not in {None, "RESEARCH_READY"}
+        ):  # its plan would be refused until the data update settles the inputs
+            code = f"strategy_score.workspace_inputs_not_ready:{state}"
+            if (holder := self._settling()) is None:
+                offered = {"data_update": {"operation": "DATA_UPDATE_PLAN"}}
+                return {
+                    "failure_code": code,
+                    "next_requests": offered,
+                    "detail": UPDATE_INPUTS_FIRST,
+                }
+            follow = {
+                "status": {"operation": "STATUS", "task_id": str(holder.task_id)},
+                "read_again": {"operation": "TASK_RECOVERY", "task_id": str(task.task_id)},
+            }
+            return {"failure_code": code, "next_requests": follow, "detail": settled_by(holder)}
+        return offer
 
     def _offers_replan(self, task: TaskRecord) -> bool:
         return "operation" in (self._task_replan(task) or {})
@@ -530,11 +560,12 @@ class PortfolioOperationsRecovery(_PortfolioOperationsCore):
         *,
         preparation_plan_hash: str | None = None,
         preparation_grant_hash: str | None = None,
+        again: Mapping[str, object] | None = None,
     ) -> dict[str, Any]:
         """A run's answer by its Task as its status reads it, not the state it was admitted
         in: a stopped one with its stop's code, words and way on, an update resumed on its
         own move's checkpoint saying so. A refused admission names its code; a deferral refused
-        before its retry time, that time, read for `data_plan`.
+        before its retry time, that time, read for `data_plan`, and the run to send `again` then.
         """
         if sent.task_id is None:
             refused: dict[str, Any] = sent.answer()
@@ -545,6 +576,7 @@ class PortfolioOperationsRecovery(_PortfolioOperationsCore):
             ):
                 retry = self.data_update.retry_after(data_plan)
                 refused["retry_after_at"] = None if retry is None else retry.isoformat()
+                refused |= {"next_requests": {"run": again}} if again else {}
             if (
                 sent.refusal_detail == "workspace_preparation.retry_not_due"
                 and preparation_plan_hash
@@ -629,8 +661,10 @@ class PortfolioOperationsRecovery(_PortfolioOperationsCore):
             return {}
         return {"resume": {"operation": door, "update_plan_hash": str(plan["content_hash"])}}
 
-    def _stopped_way(self, task_id: UUID, code: str, lifecycle: str) -> dict[str, Any]:
-        """Name this stopped Task's lawful continuation."""
+    def _stopped_way(
+        self, task_id: UUID, code: str, lifecycle: str, replan: dict[str, object] | None = None
+    ) -> dict[str, Any]:
+        """Name this stopped Task's lawful continuation, on the `replan` its answer already read."""
         book = (
             self.experiments.book_source(task_id)
             if code.startswith("portfolio_research.")
@@ -647,7 +681,9 @@ class PortfolioOperationsRecovery(_PortfolioOperationsCore):
         # refusal does at the door (OP4): a walk refused before it opens says why.
         way = way or dict(refusal_words(code) or {})
         way = self.review.next_install(way, task_id, code) if self.review else way
-        request = self._task_replan(self.workspace_session.task_control_registry.task(task_id))
+        task = self.workspace_session.task_control_registry.task(task_id)
+        way = {**way, **self.goals.held_file_way(task)}
+        request = self._task_replan(task) if replan is None else replan
         if request:
             offered = cast(dict[str, Any], way.get("next_requests") or {})
             continuation = (
@@ -656,6 +692,8 @@ class PortfolioOperationsRecovery(_PortfolioOperationsCore):
                 else cast(dict[str, Any], request.get("next_requests") or {})
             )
             way = {**way, "next_requests": {**offered, **continuation}}
+            if "read_again" in continuation:  # the step is the running Task's, and so the words
+                way["detail"] = request["detail"]
         return self.goals.preparation_recovery(way, REQUEST_PROVENANCE.get(), code)
 
     def guardian(self) -> dict[str, object]:

@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, date, datetime, time, timedelta
-from hashlib import sha256
 from pathlib import Path
 
 from alphalattice.capabilities.data.calendar import materialize_calendar_schedule
+from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
 from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
@@ -149,9 +149,7 @@ class HeldDataProvider:
                         provider_symbol=listing.provider_symbol,
                         sector_name=example.sector_name,
                         sector_key=example.sector_key,
-                        payload_hash=sha256(
-                            ("fixture-sector:" + listing.listing_id).encode()
-                        ).hexdigest(),
+                        payload_hash=canonical_hash("fixture-sector:" + listing.listing_id),
                     ),
                 )
         # Each listing's bars as (session, open, high, low, close, volume), its actions and its
@@ -161,21 +159,24 @@ class HeldDataProvider:
         self.adjusted: dict[str, dict[date, float]] = {}
         start = held - timedelta(days=window_days)
         with market.database.retain(read_only=True):
-            for listing_id in listings.values():
-                self.actions[listing_id] = market.actions(listing_id)
-                columns = ["session_date", "open", "high", "low", "close", "volume"]
-                bars = market.raw_bar_tables({listing_id: start})[listing_id]
+            # One read each for every member: a read a member fills the workspace's tables again.
+            starts = dict.fromkeys(listings.values(), start)
+            self.actions.update(market.actions_by_listing(tuple(starts)))
+            columns = ["session_date", "open", "high", "low", "close", "volume"]
+            for listing_id, bars in market.raw_bar_tables(starts).items():
                 self.bars[listing_id] = [
                     tuple(row[name] for name in columns) for row in bars.select(columns).to_pylist()
                 ]
+            closes = market._adjusted_closes_by_listing(starts, through=held)
+            for listing_id, points in closes.items():
                 self.adjusted[listing_id] = {
-                    point.session_date: point.adjusted_close
-                    for point in market.provider_adjusted_closes(
-                        listing_id, through=held, start=start
-                    )
+                    point.session_date: point.adjusted_close for point in points
                 }
         schedule = materialize_calendar_schedule(
-            ("XNAS",), start=held, end=through, as_of_timestamp=datetime.now(UTC)
+            ("XNAS",),
+            start=held,
+            end=through,
+            as_of_timestamp=datetime.combine(through, time(23, 5), tzinfo=UTC),
         )
         later = [
             session

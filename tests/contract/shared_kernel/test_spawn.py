@@ -1,7 +1,9 @@
 """The process owner gives real children bounded, isolated streams and lifetimes."""
 
+import ctypes
 import gc
 import importlib.util
+import itertools
 import json
 import logging
 import multiprocessing
@@ -47,6 +49,7 @@ from alphalattice.kernel.resources import (
     use_resource_lease,
 )
 from tests._support.module_view import module_view
+from tests._support.process_end import process_end
 
 TEST_SOURCE = "src/alphalattice/capabilities/domain_contracts/spawn.py"
 
@@ -450,13 +453,14 @@ if sys.argv[1] == "live":
                 assert os.getsid(descendant.pid) == descendant.pid
             if parent_returns:
                 assert child.wait(timeout=5) == 0
-            cancel_execution(execution_id)
-            assert session._finished.wait(timeout=5)  # The cancellation, not the test, stops it.
-            session.stop()
+            with process_end(descendant.pid) as ended:
+                cancel_execution(execution_id)
+                # The cancellation, not the test, stops it.
+                assert session._finished.wait(timeout=5)
+                session.stop()
+                assert ended()
             with pytest.raises(ExecutionStopped, match=CANCELLED.replace(".", r"\.")):
                 session.check()
-            with suppress(psutil.NoSuchProcess):
-                assert descendant.status() == psutil.STATUS_ZOMBIE
         finally:
             with suppress(psutil.NoSuchProcess):
                 descendant.kill()
@@ -1259,6 +1263,60 @@ def test_a_job_stop_is_proved_when_a_member_joined_and_exited_after_its_capture(
 
 
 @pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows Job accounting")
+@pytest.mark.parametrize("member", ["opens", "refuses-then-ends", "refuses-and-lives"])
+def test_a_job_stop_is_proved_by_the_active_count_when_a_member_refuses_its_open(
+    member, monkeypatch
+):
+    """regression (the public Verify, 2026-12-19): a member Windows would not open failed the
+    stop of a command that had ended. Its refusal is named only if it outlives the deadline."""
+    import _winapi
+
+    active = {"opens": [1, 0], "refuses-then-ends": [1, 1, 1, 0], "refuses-and-lives": [1] * 99}
+    counts, calls, clock = iter(active[member]), [], itertools.count()
+
+    def query(_job, kind, output, *_sizes):
+        calls.append(kind)
+        if kind == 1:
+            output._obj.ActiveProcesses = next(counts)
+        elif kind == 3:  # the member list: its length, then each PID
+            ctypes.c_uint32.from_buffer(output, 4).value = 1
+            ctypes.c_size_t.from_buffer(output, 8).value = 77
+        return True
+
+    def opened(*_arguments):
+        ctypes.set_last_error(5)
+        return int(_winapi.OpenProcess(0x100000, False, os.getpid())) if member == "opens" else None
+
+    def called(name, answer):
+        return lambda *_arguments: calls.append(name) or answer
+
+    job = object.__new__(execution_spawn.ChildJob)
+    job.handle = 1
+    job.kernel = SimpleNamespace(
+        QueryInformationJobObject=query,
+        OpenProcess=opened,
+        SetInformationJobObject=called("limit", True),
+        TerminateJobObject=called("stop", True),
+        WaitForMultipleObjects=called("wait", 0),
+    )
+    # Each read of the clock is a second later, so the deadline comes after a few reads.
+    monkeypatch.setattr(
+        execution_spawn, "time", module_view(time, monotonic=lambda: float(next(clock)))
+    )
+    if member == "refuses-and-lives":
+        with pytest.raises(execution_spawn.TreeNotStopped, match=r"cannot open .* 77 \(error 5\)$"):
+            job._terminate(1)
+        return
+    job._terminate(1)
+    stop = [1, 3, 9, "limit", "stop"]
+    if member == "opens":  # a stop that opens every member makes no call more
+        assert calls == [*stop, "wait", 1]
+    else:
+        assert calls == [*stop, 1, 3, 1, 3, 1]
+
+
+@pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
 def test_concurrent_stops_wait_for_the_same_termination_barrier():
     """Concurrent callers return only after the owned child has stopped."""
     from alphalattice.capabilities.domain_contracts import spawn
@@ -1457,3 +1515,67 @@ def test_a_piped_service_ends_and_is_reaped_by_its_owner(ending: str) -> None:
     assert process.returncode is not None
     assert (process.returncode == 0) == (ending == "input-closed")
     assert took < 10 and (took >= 1) == stays
+
+
+def _priority() -> int:
+    """A fold worker's own priority, as the OS reports it."""
+    return psutil.Process().nice()
+
+
+_HOST_ENTRY = """
+import json, os, sys, threading, psutil
+first = psutil.Process().nice()
+held = threading.Event()
+early = threading.Thread(target=held.wait, daemon=True)
+early.start()
+from alphalattice.capabilities.domain_contracts import spawn
+spawn.lower_worker_priority()  # what the Host does where it enters serving
+linux = sys.platform.startswith("linux")
+thread = os.getpriority(os.PRIO_PROCESS, early.native_id) if linux else psutil.Process().nice()
+with open({report!r}, "w", encoding="utf-8") as out:
+    json.dump([first, psutil.Process().nice(), thread], out)
+"""
+
+
+@pytest.mark.proves("execution.a_parallel_worker_runs_below_the_foreground")
+@pytest.mark.parametrize("started", ["fold worker", "detached Host"])
+def test_a_worker_and_the_host_run_below_the_persons_foreground_from_their_start(
+    tmp_path, monkeypatch, started
+):
+    """A fold worker, and a Host with a thread it started before serving, read below normal."""
+    if started == "detached Host":
+        report = tmp_path / "host-priority.json"
+        host = execution_spawn.detached(
+            [sys.executable, "-c", _HOST_ENTRY.format(report=str(report))],
+            log=subprocess.DEVNULL,
+            env=dict(os.environ),
+            processes=psutil,
+            held=True,  # it stays in this test's Job and ends with it
+        )
+        try:
+            assert host.wait(60) == 0
+        finally:
+            if host.poll() is None:
+                host.kill()
+                host.wait(10)
+        first, *priorities = json.loads(report.read_text(encoding="utf-8"))
+        if sys.platform == "win32":  # created below normal, before its first instruction
+            assert first in {psutil.BELOW_NORMAL_PRIORITY_CLASS, psutil.IDLE_PRIORITY_CLASS}
+    else:
+        monkeypatch.setenv("JOBLIB_TEMP_FOLDER", str(tmp_path))
+        port = execution_pool.execution_port()
+        port.close_idle_loky()
+        lease = ResourceLease(uuid4(), ResourceAmounts(cpu=2, workers=2))
+        try:
+            with use_resource_lease(lease), task_resource_lifetime(strict=True):
+                calls = [(_priority, (), {})] * 2
+                with port.loky_stream(calls, workers=2, name="priority-holder") as completed:
+                    priorities = list(completed)
+                finish_task_resources(succeeded=True)
+        finally:
+            port.close_idle_loky()
+    if sys.platform == "win32":
+        below = {psutil.BELOW_NORMAL_PRIORITY_CLASS, psutil.IDLE_PRIORITY_CLASS}
+        assert len(priorities) == 2 and set(priorities) <= below
+    else:
+        assert len(priorities) == 2 and min(priorities) >= execution_spawn.WORKER_NICENESS

@@ -28,6 +28,7 @@ from alphalattice.control.product_host.research_authoring.factor_inputs import (
 )
 from alphalattice.control.product_host.storage.backup import WorkspaceBackups
 from alphalattice.control.workspace_runtime.database import (
+    MarketProjection,
     WorkspaceConnection,
     release_workspace_database,
 )
@@ -512,6 +513,22 @@ def _universe_records_follow_their_rows(
             [manifest.manifest_id],
         ).fetchone() == (len(manifest.listings),)
     assert remaining == (0, 0, 0, 0)
+    shapes: list[str] = []
+
+    def shape_read(handle: WorkspaceConnection, statement: str, **kwargs: Any) -> Any:
+        if "LIMIT 0" in statement:
+            shapes.append(statement)
+        return handle.query(statement, **kwargs)
+
+    count = "SELECT count(*) FROM universe_manifest"
+    with store._connect() as earlier:
+        assert earlier.execute(count).fetchone() == (1,)
+        with monkeypatch.context() as again, store._connect() as later:
+            # neither writer's own views ask for the file's shape again
+            later.execute("CREATE TEMP VIEW its_own AS SELECT 1 AS x")
+            again.setattr(WorkspaceConnection, "sql", shape_read, raising=False)
+            assert later.execute(count).fetchone() == (1,)
+    assert shapes == []
     with store._connect() as connection:
         connection.begin()
         assert (
@@ -2023,6 +2040,54 @@ def _a_series_sent_again_unchanged_is_no_delta(
         port.lake.execute("SET TimeZone = 'UTC'").complete()
 
 
+def _a_batch_reads_its_own_listings(store: MarketDataRepository) -> None:
+    """A transaction that names its listings reads their published rows and no other's, with
+    what it stages over them; one that names none reads the whole market."""
+
+    def rows(connection: Any, listings: list[str] | None = None) -> dict[str, list[Any]]:
+        only = "" if listings is None else " WHERE list_contains(?::VARCHAR[], listing_id)"
+        return {
+            table: connection.execute(
+                f"SELECT * FROM {table}{only} ORDER BY ALL", [] if listings is None else [listings]
+            ).fetchall()
+            for table in market_snapshots.OVERLAYS
+        }
+
+    with market_snapshots.transaction(store.database) as connection:
+        whole = rows(connection)
+        named: tuple[list[str], ...] = (
+            ["listing-aapl"],
+            ["listing-msft", "listing-aapl", "listing-msft"],
+            ["listing-new"],
+            [],
+        )
+        wanted = [rows(connection, each) for each in named]
+    assert whole == wanted[1] != wanted[0] and not any(wanted[2].values())
+    for listings, expected in zip(named, wanted, strict=True):
+        with market_snapshots.transaction(store.database, listings) as connection:
+            assert rows(connection) == expected
+
+    def stopped() -> None:
+        pending = market_snapshots.pending_table(store.path, "raw_daily_bar_current")
+        with market_snapshots.transaction(store.database, ["listing-aapl"]) as connection:
+            connection.execute(
+                f"INSERT INTO {pending} SELECT * REPLACE (1.0 AS close) FROM raw_daily_bar_current"
+            )
+            bars = "SELECT count(*), min(close), max(close) FROM raw_daily_bar_current"
+            staged = connection.execute(bars).fetchall()
+            assert staged == [(len(wanted[0]["raw_daily_bar_current"]), 1.0, 1.0)]
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        stopped()
+    with store._connect(read_only=True) as connection:
+        assert rows(connection) == whole
+    ids = pa.chunked_array([["a", "b"], [], ["b", "b", "d"]])  # one listing's rows span chunks
+    bodies = MarketProjection({"held": pa.table({"listing_id": ids, "row": range(5)})})
+    found = [bodies.of_listings("held", each)["row"].to_pylist() for each in ("db", "c", "aa")]
+    assert found == [[1, 2, 3, 4], [], [0]]
+
+
 def _a_publish_takes_its_exact_keys_each_known_at_its_own_time(
     store: MarketDataRepository, manifest: UniverseManifest, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2086,6 +2151,7 @@ def _a_publish_takes_its_exact_keys_each_known_at_its_own_time(
         assert connection.execute(bars_read).fetchall() == before != []
     with store.database.read_transaction() as connection:  # another owner's door reads them too
         assert connection.execute(bars_read).fetchall() == before
+    _a_batch_reads_its_own_listings(store)
     opened: list[bool] = []
     open_database = world.open_workspace_database
 

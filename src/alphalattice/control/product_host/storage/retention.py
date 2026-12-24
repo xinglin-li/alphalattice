@@ -6,7 +6,7 @@ import json
 import os
 from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
@@ -32,12 +32,12 @@ def require_available_input(workspace: Path, relative: str) -> None:
     root = workspace / "artifacts/storage-governance"
     for path in (root / "input-cleanup-started").glob("*.json"):
         named = blake3_from_filename(path.stem)
-        payload = None if named is None else _sealed_plan(path, named)
-        if payload is None:
+        plan = None if named is None else _sealed_plan(path, named)
+        if plan is None:
             raise StorageRetentionError(
                 "storage.retention_root_mismatch", "Invalid cleanup admission."
             )
-        if relative in payload["targets"]:
+        if relative in plan.payload["targets"]:
             complete = root / "input-cleanup-completed" / path.name
             if complete.is_file() and complete.read_bytes() == path.read_bytes():
                 raise StorageRetentionError(
@@ -56,11 +56,22 @@ def file_content_hash(path: Path) -> str:
     return digest
 
 
-def _sealed_plan(path: Path, plan_hash: str) -> Any:
+class InputPlan(NamedTuple):
+    """A published input plan, read once for a whole confirmation."""
+
+    plan_hash: str
+    body: bytes
+    payload: dict[str, Any]
+
+
+def _sealed_plan(path: Path, plan_hash: str) -> InputPlan | None:
     """A governance record named by its payload's canonical hash, read through its seal; None
     when the file holds another payload."""
     return read_sealed(
-        path, plan_hash, json.loads, lambda value: canonical_hash(value) == plan_hash
+        path,
+        plan_hash,
+        lambda body: InputPlan(plan_hash, body, json.loads(body)),
+        lambda plan: canonical_hash(plan.payload) == plan_hash,
     )
 
 
@@ -73,19 +84,22 @@ def input_cleanup_state(
     settled = False
     for path in sorted((root / "input-cleanup-started").glob("*.json")):
         identity = blake3_from_filename(path.stem)
-        payload = None if identity is None else _sealed_plan(path, identity)
-        if identity is None or payload is None:
+        plan = None if identity is None else _sealed_plan(path, identity)
+        if identity is None or plan is None:
             raise StorageRetentionError(
                 "storage.retention_root_mismatch", "Cleanup intent changed."
             )
         completed = root / "input-cleanup-completed" / path.name
         if not completed.exists():
             pending.append(identity)
-        elif completed.read_bytes() != path.read_bytes():
+        elif completed.read_bytes() != plan.body:
             raise StorageRetentionError(
                 "storage.retention_root_mismatch", "Cleanup receipt changed."
             )
-        elif panel_retirement is not None and payload.get("panel_retirement") == panel_retirement:
+        elif (
+            panel_retirement is not None
+            and plan.payload.get("panel_retirement") == panel_retirement
+        ):
             settled = True
     return tuple(pending), settled
 
@@ -155,15 +169,17 @@ class BoundedStorageRetentionOwner:
         self.publish_availability(plan)
         return deleted
 
-    def input_plan(self, plan_hash: str) -> dict[str, Any]:
-        """A published input plan's payload, proved by its identity."""
+    def input_plan(self, plan_hash: str) -> InputPlan:
+        """A published input plan, its payload proved by its identity."""
         if not is_blake3(plan_hash):
             raise StorageRetentionError("storage.plan_invalid", "Invalid plan identity.")
         path = self.governance_root / "input-plans" / f"{blake3_filename(plan_hash)}.json"
-        payload: dict[str, Any] | None = _sealed_plan(path, plan_hash)
-        if payload is None:
-            raise StorageRetentionError("storage.plan_invalid", "Plan bytes changed.")
-        return payload
+        plan = _sealed_plan(path, plan_hash)
+        if plan is None:
+            raise StorageRetentionError(
+                "storage.cleanup_plan_stale", "Plan bytes changed; preview again."
+            )
+        return plan
 
     def publish_input_plan(self, values: dict[str, object]) -> str:
         """Publish an explicit exact input cleanup declaration by canonical identity.
@@ -180,7 +196,7 @@ class BoundedStorageRetentionOwner:
 
     def apply_input_plan(
         self,
-        plan_hash: str,
+        plan: InputPlan,
         *,
         references_hash: str,
         eligible_targets: dict[str, str],
@@ -196,15 +212,10 @@ class BoundedStorageRetentionOwner:
         journalled (a reference field retired, say): its intent is admitted, and
         each target it still holds must be eligible under the current roots.
         """
-        if not is_blake3(plan_hash):
-            raise StorageRetentionError("storage.plan_invalid", "Invalid plan identity.")
+        plan_hash, body, payload = plan
         name = f"{blake3_filename(plan_hash)}.json"
-        path = self.governance_root / "input-plans" / name
-        payload = _sealed_plan(path, plan_hash)
         started = self.governance_root / "input-cleanup-started" / name
-        if payload is None or (
-            payload["references_hash"] != references_hash and not started.is_file()
-        ):
+        if payload["references_hash"] != references_hash and not started.is_file():
             raise StorageRetentionError(
                 "storage.cleanup_plan_stale", "Storage references changed; preview again."
             )
@@ -227,7 +238,7 @@ class BoundedStorageRetentionOwner:
                     "A target is not eligible under current roots.",
                 )
         if completed.is_file():
-            if completed.read_bytes() != path.read_bytes():
+            if completed.read_bytes() != body:
                 raise StorageRetentionError(
                     "storage.retention_root_mismatch", "Cleanup receipt differs."
                 )

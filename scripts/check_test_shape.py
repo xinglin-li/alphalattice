@@ -32,9 +32,11 @@ from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.kernel.config import maintainer_entry
 from devtools.architecture.git_inputs import (
     LocatedFinding,
+    MergeScope,
     callable_move_sources,
     callable_moves,
     carry_callable_findings,
+    merge_scope,
     staged_changes,
     staged_moves,
     unique_moves,
@@ -2449,7 +2451,9 @@ def main(argv: list[str] | None = None) -> int:
             "TEST-LAYOUT changed files unreadable; restore the Git index and retry", file=sys.stderr
         )
         return 1
-    staged = listing.stdout.split("\0")
+    scope = MergeScope() if args.base else merge_scope(ROOT)  # the rest was judged on develop
+    staged = [path for path in listing.stdout.split("\0") if path not in scope.left]
+    staged += sorted(scope.kept)
     card_base = None  # the hook's copies are the card's whole change, as the stage reads them
     if args.since and not args.base:  # no merge base (an unborn target): HEAD, as before
         found = _git("merge-base", args.since, "HEAD")
@@ -2553,7 +2557,8 @@ def main(argv: list[str] | None = None) -> int:
     if removed.returncode:
         print("TEST-SEAM removed files unreadable; restore the Git index", file=sys.stderr)
         return 1
-    changed = [*staged, *removed.stdout.split("\0")]
+    gone = [path for path in removed.stdout.split("\0") if path not in scope.left]
+    changed = [*staged, *gone, *scope.dropped]
     if any(p == "pyproject.toml" or p.startswith(SEAM_SUITES) for p in changed):
         suites = [
             p

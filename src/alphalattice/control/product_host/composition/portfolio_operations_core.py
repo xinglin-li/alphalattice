@@ -4,7 +4,7 @@ types, constants and helpers every responsibility reads."""
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field, fields
 from datetime import date, datetime
@@ -420,6 +420,10 @@ class _PortfolioOperationsCore:
     observer_failures: int = field(default=0, init=False)
     last_observer_failure: str | None = field(default=None, init=False)
     _backup_lock: threading.RLock = field(default_factory=threading.RLock, init=False, repr=False)
+    _backup_stored: dict[tuple[str, object], tuple[str, int]] = field(
+        default_factory=dict, init=False, repr=False
+    )
+    """What a backup that yielded to a writer has stored, until it is taken (`_take_backup`)."""
     _trial_lock: threading.RLock = field(default_factory=threading.RLock, init=False, repr=False)
     _manifest_stamp: tuple[int, int] | None = field(default=None, init=False)
     """The manifest file's stamp when it last read as the held manifest (W10)."""
@@ -479,6 +483,8 @@ class _PortfolioOperationsCore:
         init=False, default=None, repr=False, metadata={"owner": "review"}
     )
     _packages: dict[str, FrozenStrategyPackage] = field(init=False, repr=False)
+    _input_statuses: Any = field(init=False, default=None, repr=False)
+    """The input status the last readiness read kept (`_inputs_readiness`)."""
     _sweep: StudyVerificationSweep | None = field(
         init=False, default=None, repr=False, metadata={"owner": "sweep"}
     )
@@ -517,7 +523,7 @@ class _PortfolioOperationsCore:
                 t.lifecycle.value == "SUCCEEDED" for t in self.preparation.tasks()
             ),
         )
-        self.dispatcher.on_idle = self._worker_idle
+        self.dispatcher.on_idle, self.dispatcher.timers = self._worker_idle, self.timers
         self._packages = {}
         if self.portfolio_factory is not None:
             assert self.review_factory is not None and self.installed_packages is not None
@@ -1180,6 +1186,10 @@ class _PortfolioOperationsCore:
 
         def _forward_intents(self) -> list[dict[str, object]]: ...
 
+        def _intents(self) -> Iterator[dict[str, object]]: ...
+
+        def _onward(self, task: TaskRecord) -> dict[str, object]: ...
+
         def status(
             self,
             task_id: UUID,
@@ -1209,7 +1219,7 @@ class _PortfolioOperationsCore:
 
         def _resume_refusal(self, projection: TaskSafeProjection) -> str | None: ...
 
-        def recovery_view(self, task_id: UUID) -> dict[str, object]: ...
+        def recovery_view(self, task_id: UUID, *, inputs: bool = True) -> dict[str, object]: ...
 
         def _offers_replan(self, task: TaskRecord) -> bool: ...
 
@@ -1229,7 +1239,19 @@ class _PortfolioOperationsCore:
 
         def _resume_offer(self, task_id: UUID) -> dict[str, object]: ...
 
-        def _stopped_way(self, task_id: UUID, code: str, lifecycle: str) -> dict[str, Any]: ...
+        def _stopped_way(
+            self,
+            task_id: UUID,
+            code: str,
+            lifecycle: str,
+            replan: dict[str, object] | None = None,
+        ) -> dict[str, Any]: ...
+
+        def _inputs_readiness(self) -> str | None: ...
+
+        def _inputs_way(self, answer: dict[str, Any]) -> dict[str, Any]: ...
+
+        def _settling(self) -> TaskRecord | None: ...
 
         @staticmethod
         def task_queue_authority_refusal(

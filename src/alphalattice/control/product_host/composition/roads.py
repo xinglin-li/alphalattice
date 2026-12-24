@@ -107,7 +107,9 @@ AnswerKind = Literal[
     "JUDGEMENT", "PERSON_DECISION", "REFUSED", "ENDED", "STILL_RUNNING", "CARRIED_FORWARD"
 ]
 StepKind = Literal["task", "read", "judgement", "person", "answers"]
-WayOn = Literal["WAIT_FOR_A_PLACE", "WAIT_FOR_THE_GATE", "WALK_AGAIN", "STOP"]
+WayOn = Literal[
+    "WAIT_FOR_A_PLACE", "WAIT_FOR_ANSWER_ADMISSION", "WAIT_FOR_THE_GATE", "WALK_AGAIN", "STOP"
+]
 Mover = Literal["CALLER", "HOST", "NOBODY"]
 Owed = Literal["ANSWERS", "RELAY", "NONE"]
 
@@ -1719,11 +1721,23 @@ class Roads:
                     return failed
                 continue
             reaction = None if code is None else spec.way_on.get(code.partition(":")[0])
-            if kind == "REFUSED" and reaction in ("WAIT_FOR_A_PLACE", "WAIT_FOR_THE_GATE"):
+            if (
+                kind == "REFUSED"
+                and reaction == "WAIT_FOR_THE_GATE"
+                and (seen := self.operations.observer) is not None
+            ):
+                with self._lock:
+                    self._waiting.pop(road_id, None)
+                    self._placeless.discard(road_id)
+                seen.queue_road_advance_at_release(road_id)
+                return None
+            if kind == "REFUSED" and reaction in ("WAIT_FOR_A_PLACE", "WAIT_FOR_ANSWER_ADMISSION"):
                 with self._lock:
                     self._placeless.add(road_id)
                 if placed:  # still full once it is registered: a Task's end continues it
-                    if reaction == "WAIT_FOR_THE_GATE" and (seen := self.operations.observer):
+                    if reaction == "WAIT_FOR_ANSWER_ADMISSION" and (
+                        seen := self.operations.observer
+                    ):
                         seen.queue_road_advance_at_release(road_id)  # and the gate's release
                     return None
                 placed = True

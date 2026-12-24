@@ -1,20 +1,22 @@
 # Getting started
-Last checked: 2026-12-22 against 0.2.15.2 at develop `a694bb399a472e9a47a148291780dd2413a8bd55`
+Last checked: 2026-12-23 against 0.2.16 at develop `b427c08e0028fd70cdb85d9916fbdef4e600fdfc`
 
 For the versioned wheel command and Claude Code plugin, see
 [Install and start](install.md) / [安装并启动](install.md).
 
-Give your agent the repository link and one research intent. It installs
-AlphaLattice and continues in the same session. The
+Give your agent the repository link and one research intent. It sets AlphaLattice up
+in your folder, following [For AI agents](../../README.md#for-ai-agents), and asks you to
+open a new session there and send the intent again. The Claude Code plugin continues in
+the same session. The
 [setup procedure](../../.agents/skills/alphalattice-research/references/operating.md)
 covers locked Python 3.14 and uv dependencies, the editable checkout or installed
 wheel, and Local Web. The [README](../../README.md) states the scope of platform checks.
 
 ## Prerequisites by system
 
-The 0.2.15.2 checkout and wheel use Python 3.14, uv and a browser. A source checkout
+The 0.2.16 checkout and wheel use Python 3.14, uv and a browser. A source checkout
 uses locked Node dependencies to build the Workbench.
-From 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13, [upgrade in place](upgrading.md#upgrade-from-02151) using
+From 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13, [upgrade in place](upgrading.md#upgrade-from-02152) using
 your existing data root and workspace. From releases before 0.2.10,
 [start with a fresh data root and workspace](upgrading.md#start-with-fresh-data-on-0210).
 
@@ -69,8 +71,9 @@ holds the installation and launch procedure.
    uv run python -m alphalattice.interface.local_application.native_setup configure --host claude-code
    ```
 
-   Use `--host codex` for Codex; omitting the flag selects Codex. The installing
-   agent continues in the same session by reading `continue_here`'s files. In a shell
+   Use `--host codex` for Codex; omitting the flag selects Codex. On Claude Code,
+   the installing agent continues in the same session by reading `continue_here`'s files.
+   On Codex, open a new session in this folder: the server starts only with a session. In a shell
    with no agent session, give the doctor the same `--host` choice; otherwise it
    defaults to Codex.
 
@@ -81,7 +84,7 @@ holds the installation and launch procedure.
 
 5. Choose a fresh data root, then start one Host on a new workspace and keep
    its printed launch link. Run in a folder whose `alphalattice-data` is new for
-   0.2.15.2.
+   0.2.16.
 
    ```powershell
    $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'
@@ -115,7 +118,7 @@ holds the installation and launch procedure.
 7. Start the first use with your exact sentence and the date you named:
 
    ```powershell
-   alphalattice --workspace "workspaces/my-research" first-use prepare --sentence "Positions for 2026-10-19, reviewed." --date 2026-10-19
+   alphalattice --workspace "workspaces/my-research" first-use prepare --sentence "<your own words>" --date 2026-10-19
    ```
 
    A bound agent session carries its goal automatically. A shell with no agent
@@ -159,7 +162,7 @@ naming this workspace. Follow the same first-use and goal rules above.
 
 ## First preparation
 
-The [README overview](../../README.md#two-ways-to-use-alphalattice) describes
+The [README overview](../../README.md#what-you-can-say-to-it) describes
 both supported uses:
 
 - **First use:** start in a new folder with your intent, or
@@ -206,10 +209,9 @@ gives the exact consent words, activity disclosure and controls for stopping acc
 
 ## Measured preparation and CPU budget
 
-In 0.2.15's measured runs, first use reached the committee's report in 28.6
-minutes with Claude Code and Haiku and 40.9 minutes with Codex and GPT-6 Luna,
-within the Host's 10 GB memory budget; the
-[0.2.15 release notes](release-notes.md#0215) hold the table.
+In 0.2.16's measured runs, first use reached the committee's report in 33.4
+minutes with Claude Code and Haiku and 41.9 minutes with Codex and GPT-6 Luna;
+the [0.2.16 release notes](release-notes.md#0216) hold the table.
 
 ```powershell
 alphalattice cpu-budget show

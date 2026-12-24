@@ -546,6 +546,12 @@ class ExperienceAnswer(_Answer):
     """Trials with their trial and trace IDs, selections, measures and conclusions."""
     notes: list[dict[str, Any]]
     """Bounded conclusions and lessons recorded about goals, including those without trials."""
+    experiences: list[dict[str, Any]] = Field(default_factory=list)
+    """Recorded experiences, with the reviewed subject, verdict, conclusion, lessons and facts."""
+    source_counts: dict[str, int] = Field(default_factory=dict)
+    """Counts by source, with recorded experiences counted before the page limit."""
+    source_summary: str | None = None
+    """One line with counts of trials, conclusions, lessons and recorded experiences."""
     unattributed_in_page: int
     """Trials on this page that have no recorded hypothesis."""
 
@@ -569,6 +575,10 @@ class ExperienceBriefAnswer(_Answer):
     """In priority order: decisions (the goal's current one of each kind), lessons (its own
     first, then other goals' on its methods) and experiences (other goals' trials of its
     method, with their conclusions); each with its items taken whole and how many were omitted."""
+    source_counts: dict[str, int] = Field(default_factory=dict)
+    """Counts by source before fitting the items to the budget."""
+    source_summary: str | None = None
+    """One line with counts of decisions, lessons, similar trials and recorded experiences."""
 
 
 class ExperienceClassAnswer(_Answer):
@@ -596,7 +606,8 @@ class ExperienceClassAnswer(_Answer):
     their mean correlation and N; N is null below two series."""
     by_condition: list[dict[str, Any]]
     """Each headline effect's spread in each band (low, mid, high: the members' terciles) of each
-    market condition metric of the members' selections known then."""
+    market condition metric of the members' selections known then, each version of a metric
+    (`condition_version`) banded apart."""
     search: dict[str, Any]
     """The search's size: trials, candidates, recipes, goals, workspaces, agents, and how many
     completed and failed."""
@@ -632,8 +643,8 @@ class ExperienceRecallAnswer(_Answer):
     was known), importance (its verdict, failure first, and its trials), standing (CURRENT, or
     STALE after every current hit), stale (each fact a lesson cites that no longer stands: the
     fact, its mark, one of fact_unresolved, fact_collected, workspace_missing, workspace_deleted
-    or experience_replaced, and the lesson), text and classes, a mapping from each trial the
-    experience is on to that trial's class as known then (null when unknown)."""
+    or experience_replaced, and the lesson), the recorded review and its text, and classes mapping
+    each trial to its class as known then (null when unknown)."""
 
 
 class ExperienceRecordAnswer(_Answer):

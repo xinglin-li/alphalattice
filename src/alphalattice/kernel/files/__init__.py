@@ -22,6 +22,7 @@ __all__ = [
     "ReplaceBlocked",
     "fsync_directory",
     "pause",
+    "rename_folder",
     "replace_durably",
     "replace_with_retry",
     "retry_held",
@@ -116,6 +117,24 @@ def replace_with_retry(
     is. When the replace does not succeed the target is untouched.
     """
     retry_held(lambda: os.replace(source, target), Path(target), delays=delays, settled=settled)
+
+
+def rename_folder(
+    built: Path, target: Path, *, delays: Sequence[float] = DURABLE_REPLACE_DELAYS
+) -> None:
+    """Give a finished folder its target's name, over the empty folder that may stand there.
+
+    Windows renames a folder over no other, an empty one included, so there the empty one goes
+    just before. A refusal that outlasts ``delays`` is `ReplaceBlocked`.
+    """
+
+    def rename() -> None:
+        if os.name == "nt" and target.is_dir():
+            target.rmdir()
+        os.replace(built, target)
+
+    retry_held(rename, target, delays=delays)
+    fsync_directory(target.parent)
 
 
 def replace_durably(source: Path, target: Path) -> None:

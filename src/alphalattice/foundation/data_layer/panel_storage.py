@@ -56,7 +56,7 @@ from alphalattice.foundation.data_layer.panel_catalog import (
     RETENTION_KIND,
     PanelFileSeal,
     PanelStorageBinding,
-    _array_seal,
+    _array_seal_as,
     _DigestSink,
     admit_panel_files,
     panel_part_projection,
@@ -310,11 +310,13 @@ def _require_chunk_identity(metadata: Mapping[bytes, bytes], content_hash: str) 
         raise ValueError("feature panel chunk hash does not match requested URI")
 
 
-def replayed_panel_body(rows: pa.Table, *, storage: Mapping[str, object] | None) -> tuple[str, int]:
-    """Measure a rebuilt part on the encoding named by its original seal."""
+def replayed_panel_body(
+    rows: pa.Table, *, storage: Mapping[str, object] | None, stored: str
+) -> tuple[str, int]:
+    """Measure a rebuilt part on the encoding named by its original seal, `stored`."""
     if storage is not None:
         PanelStorageBinding.from_payload(storage)
-        return _array_seal(rows)
+        return _array_seal_as(rows, stored)
     sink = _DigestSink()
     with pa.PythonFile(sink, mode="w") as output:
         pq.write_table(rows, output, compression="zstd")
@@ -658,7 +660,7 @@ class PanelCatalogChunk:
         artifact = self.binding.artifact_id
         try:
             with history_runtime.catalog_session(self.root, verify_attachment=True) as session:
-                cursor, identity, read_parts = session
+                cursor, identity = session
                 if cursor is None:
                     raise ValueError(f"feature_panel.chunk_unserved: {artifact}")
                 with storage.transaction(cursor, begin="BEGIN TRANSACTION READ ONLY"):
@@ -669,7 +671,7 @@ class PanelCatalogChunk:
                         self._body_digest,
                         self.row_count,
                         root=self.root,
-                        catalog=(identity, read_parts),
+                        attachment=identity,
                     )
                     yield cursor
                     require_panel_files(artifact, files)
@@ -840,7 +842,7 @@ def open_panel_catalog_part(
     artifact = binding.artifact_id
     try:
         with history_runtime.catalog_session(root, verify_attachment=True) as session:
-            cursor, identity, read_parts = session
+            cursor, identity = session
             if cursor is None:
                 raise ValueError("Panel admission has no body descriptor")
             with storage.transaction(cursor, begin="BEGIN TRANSACTION READ ONLY"):
@@ -854,9 +856,7 @@ def open_panel_catalog_part(
                 if facts.num_rows != 1 or facts[3][0].as_py() != 1:
                     raise ValueError("Panel admission has no unique body descriptor")
                 row_count = facts[2][0].as_py()
-                require_panel_extents(
-                    cursor, root, ((artifact, row_count),), (identity, read_parts)
-                )
+                require_panel_extents(cursor, root, ((artifact, row_count),), identity)
         return _catalog_chunk(
             root, binding, facts[0][0].as_py(), facts[1][0].as_py(), row_count, body_bytes
         )
@@ -900,7 +900,7 @@ def _open_panel_catalog_parts(
     digests = [digest for _, digest in expected]
     try:
         with history_runtime.catalog_session(root, verify_attachment=True) as session:
-            cursor, identity, read_parts = session
+            cursor, identity = session
             if cursor is None:
                 raise ValueError(f"feature_panel.chunk_commitment_conflict: {artifacts}")
             with storage.transaction(cursor, begin="BEGIN TRANSACTION READ ONLY"):
@@ -927,7 +927,7 @@ def _open_panel_catalog_parts(
                     cursor,
                     root,
                     [(artifact, result[artifact, digest][2]) for artifact, digest in expected],
-                    (identity, read_parts),
+                    identity,
                 )
         return tuple(
             _catalog_chunk(root, binding, *result[binding.artifact_id, digest], body_bytes)
@@ -1603,7 +1603,8 @@ class PanelArtifactResolver(ArtifactResolver):
             old_rows = table.replace_schema_metadata(sealed_metadata)
             if (
                 not old.schema.equals(old_rows.schema, check_metadata=True)
-                or replayed_panel_body(old_rows, storage=None)[0] != old.raw_digest
+                or replayed_panel_body(old_rows, storage=None, stored=old.raw_digest)[0]
+                != old.raw_digest
             ):
                 raise ValueError(f"feature_panel.chunk_commitment_conflict: {content_hash}")
             return PublishedPanelChunk(

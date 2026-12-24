@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import json
-import math
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
-import pyarrow as pa
 import pytest
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import (
@@ -133,7 +131,6 @@ def test_one_read_for_every_listing_equals_each_listings_own_read(
             )
             held = together[listing]
             assert held.bars.equals(alone.bars)
-            assert held.adjusted_close.equals(alone.adjusted_close)
             assert held.actions == alone.actions
             assert (held.raw_hash, held.action_hash) == (alone.raw_hash, alone.action_hash)
             provider = held.bars.column("provider")[0].as_py()
@@ -229,17 +226,6 @@ def test_one_read_for_every_listing_equals_each_listings_own_read(
     )
     assert (listing, raw_hash, action_hash) == (first, source.raw_hash, source.action_hash)
     assert table.to_pylist() == [{name: row[name] for name in columns} for row in projected]
-    partial = replace(source, adjusted_close=source.adjusted_close.slice(1))
-    with pytest.raises(ValueError, match="does not cover the feature input sessions"):
-        projected_feature_rows(partial)
-    available = projected_feature_rows(replace(partial, allow_missing_adjusted=True))
-    assert math.isnan(available[0]["provider_adjusted_close"])
-    assert available[1:] == projected[1:]
-    outside = source.adjusted_close.slice(0, 1).set_column(
-        0, "session_date", pa.array([through + timedelta(days=1)], pa.date32())
-    )
-    with pytest.raises(ValueError, match="does not cover the feature input sessions"):
-        projected_feature_rows(replace(source, adjusted_close=outside, allow_missing_adjusted=True))
     in_window = CorporateActionEvent(
         first, provider, first_session, "CASH_DIVIDEND", cash_amount=0.1
     )

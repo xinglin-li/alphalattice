@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from functools import partial
 from time import monotonic
 from typing import (
@@ -43,6 +44,7 @@ from alphalattice.control.product_host.composition.task_recovery import (
 )
 from alphalattice.control.task_control.contracts import (
     TaskLifecycle,
+    TaskRecord,
     TaskSafeProjection,
 )
 from alphalattice.control.task_control.registry import (
@@ -72,6 +74,9 @@ from alphalattice.investment.portfolio_strategy_lab.application.task import (
     portfolio_research_task_input,
 )
 from alphalattice.kernel.execution import EVENTS, EventDeadline
+
+_INPUT_STATUS_LOCK = threading.Lock()
+"""Held while a readiness read uses the Host's kept input status (`_inputs_readiness`)."""
 
 
 class PortfolioOperationsPlans(_PortfolioOperationsCore):
@@ -318,7 +323,7 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
                 "detected_at": incident.incident.detected_at.isoformat(),
                 "detail": incident.incident.user_safe_detail,
                 "remedies": [r.action for r in incident.remedies if r.available],
-                "read": {"operation": "TASK_INCIDENTS"},
+                "read": {"operation": "TASK_RECOVERY", "task_id": str(task_id)},
             }
         )
         if projection.task_kind == STRATEGY_ACTIVATION_TASK_KIND:
@@ -330,15 +335,21 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
                         body["next_requests"] = activation["next_requests"]
                 except (OSError, ValueError):
                     body.update(refused("strategy_activation.result_unreadable"))
-            elif projection.lifecycle is TaskLifecycle.BLOCKED and projection.latest_failure_code:
+            elif (
+                projection.lifecycle is TaskLifecycle.BLOCKED
+                and projection.latest_failure_code
+                and fact.resolution != "SUCCESSOR_SUCCEEDED"
+            ):
                 code = projection.latest_failure_code
-                body.update(refused(code))
+                body.update(refused(code) | self.goals.held_file_way(record))
                 if code == "storage.managed_capacity_exceeded":
                     body["next_requests"] = {
                         "cap": {"operation": "STORAGE_CAP_SHOW"},
                         "storage": {"operation": "STORAGE_READBACK"},
                         "cleanup": {"operation": "STORAGE_PLAN"},
                     }
+        if not body.get("next_requests"):
+            body.update(self._onward(record))
         return body
 
     def _preparation_readback(self, task_id: UUID | None) -> dict[str, Any]:
@@ -490,6 +501,12 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
     def _research_update_way(self, task_id: UUID, read: dict[str, Any]) -> dict[str, Any]:
         """Read the owner's stop or timed deferral; cancellation retains its stop and Task."""
         assert self.research_updates is not None
+        if read.get("publication_is_previous") is False:
+            from .research_update_automation import (  # lazy: finished update read
+                finished_update_way,
+            )
+
+            return finished_update_way(read, self.research_updates.clock())
         if read.get("status") == "CANCELLED":
             task = self.workspace_session.task_control_registry.task(task_id)
             return {
@@ -534,38 +551,56 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
             },
         }
 
-    def _inputs_way(self, answer: dict[str, Any]) -> dict[str, Any]:
-        """Name the input owner's update, its retry time or its data case."""
-        from .decision_advancement import (  # lazy: input-readiness refusal
-            DecisionAdvancementApplication,
-        )
-
-        code = str(answer.get("failure_code") or "")
-        if code != "strategy_score.workspace_inputs_not_ready":
-            return answer
-
+    def _inputs_readiness(self) -> str | None:
+        """The readiness an update's plan is refused by, read once for its refusal and for the
+        offer of that plan; None where the inputs do not read. The Host keeps the status it read
+        and rechecks its revisions on the next."""
         from ..maintenance.data_update import (  # lazy: input-readiness refusal
-            DATA_UPDATE_TASK_KIND,
+            carried_input_statuses,
+            carrying_input_status,
             installed_data_update_binding,
             read_workspace_inputs,
         )
 
         workspace = self.workspace_session.workspace
-        try:
-            state = read_workspace_inputs(
-                workspace, installed_data_update_binding(workspace)
-            ).readiness_status
-        except (ValueError, OSError):
-            state = None
-        holder = self.workspace_session.task_control_registry.running_place_holder()
-        updates = {DATA_UPDATE_TASK_KIND, DecisionAdvancementApplication.task_kind}
+        with _INPUT_STATUS_LOCK:  # a recheck takes the kept status out while it reads
+            if self._input_statuses is None:
+                self._input_statuses = carried_input_statuses()
+            try:
+                with carrying_input_status(self._input_statuses):
+                    return read_workspace_inputs(
+                        workspace, installed_data_update_binding(workspace)
+                    ).readiness_status
+            except (ValueError, OSError):
+                return None
+
+    def _inputs_way(self, answer: dict[str, Any]) -> dict[str, Any]:
+        """Name the input owner's update, its retry time or its data case."""
+        code = str(answer.get("failure_code") or "")
+        if code != "strategy_score.workspace_inputs_not_ready":
+            return answer
+        state, holder = self._inputs_readiness(), self._settling()
         return {
             **answer,
             "failure_code": code if state is None else f"{code}:{state}",
             "next_requests": {"status": {"operation": "STATUS", "task_id": str(holder.task_id)}}
-            if holder is not None and holder.task_kind in updates
+            if holder is not None
             else {"data_update": {"operation": "DATA_UPDATE_PLAN"}},
         }
+
+    def _settling(self) -> TaskRecord | None:
+        """The update that holds the running place, which brings the inputs up to date; a second
+        one would only wait behind it."""
+        from ..maintenance.data_update import (  # lazy: input-readiness refusal
+            DATA_UPDATE_TASK_KIND,
+        )
+        from .decision_advancement import (  # lazy: input-readiness refusal
+            DecisionAdvancementApplication,
+        )
+
+        holder = self.workspace_session.task_control_registry.running_place_holder()
+        updates = {DATA_UPDATE_TASK_KIND, DecisionAdvancementApplication.task_kind}
+        return holder if holder is not None and holder.task_kind in updates else None
 
     def _deferred_way(self, task_kind: str, task_id: UUID) -> dict[str, object]:
         """A deferred Task's way on: its owner's words, its retry time, the request that resumes

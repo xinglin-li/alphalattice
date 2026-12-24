@@ -2134,7 +2134,8 @@ def test_a_specialists_receipt_names_its_tasks_state_so_a_wait_follows_it() -> N
 def test_review_continue_carries_a_real_book_from_its_analyst_to_its_published_review(
     service, tmp_path, capsys
 ):
-    """Control: Review continue carries real book from its analyst to its published review."""
+    """Control: Review continue carries a real book from its analyst to its published review, both
+    answers written in Chinese for a person who writes it: every check reads them the first time."""
 
     from alphalattice.interface.local_application.cli import main
 
@@ -2175,6 +2176,8 @@ def test_review_continue_carries_a_real_book_from_its_analyst_to_its_published_r
     assert code == 0, analyst
     packet = adapter.prepared_packet(UUID(source_id), now=service.review.clock(), unit_id=ONE_UNIT)
     full = _CitingActor(topics=topics)(packet=packet).answer.model_dump(mode="json")
+    finding = "第三季度收入下降12%。公司称三项合同进一步推迟、一家客户已终止。"
+    full = {**full, "findings": [{**one, "summary": finding} for one in full["findings"]]}
     Path(analyst["answer_file"]).write_text(
         json.dumps({**full, "read": [item["name"] for item in analyst["files"]]}),
         encoding="utf-8",
@@ -2197,16 +2200,17 @@ def test_review_continue_carries_a_real_book_from_its_analyst_to_its_published_r
     assert (tmp_path / "cro" / "README.md").is_file()
     risk = {
         "findings": ["F1"],
-        "why": "The cited finding is adverse for a held issuer.",
+        "why": "F1 说明收入下降12%。这只持仓占比高、影响进一步扩大。",
         "severity": "HIGH",
         "confidence": "SUPPORTED",
-        "recommendation": "Size the position down.",
+        "recommendation": "减持这一只、直到合同恢复。",
+        "line": "三项合同推迟、收入下降",
     }
     Path(cro["answer_file"]).write_text(
         json.dumps(
             {
                 "risks": [risk],
-                "summary": "One major negative in the evidence read.",
+                "summary": "读到一项重大不利事实。",
                 "read": [item["name"] for item in cro["files"]],
             }
         ),
@@ -2216,6 +2220,9 @@ def test_review_continue_carries_a_real_book_from_its_analyst_to_its_published_r
     assert code == 0 and published["status"] == "REVIEW_PUBLISHED", published
     assert [receipt["agent_role"] for receipt in published["receipts"]] == ["CRO"]
     assert published["evidence"]["state"]
+    # Each one answer was taken whole: one with a part dropped is DONE, never ACCEPTED.
+    receipts = [*carried["receipts"], *published["receipts"]]
+    assert [receipt["verdict"] for receipt in receipts] == ["ACCEPTED", "ACCEPTED"], receipts
     # regression (a lead's Daily): the PM's view of the published review names the reviewed
     # book's largest holdings at exact weights, as the read of that same book does
     holdings = published["evidence"]["book"]["largest_holdings"]

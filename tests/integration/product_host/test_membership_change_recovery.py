@@ -15,6 +15,7 @@ from alphalattice.capabilities.domain_contracts.project_layout import resolve_pl
 from alphalattice.control.data_platform.maintenance.contracts import WorkspaceMaintenanceRequest
 from alphalattice.control.data_platform.maintenance.orphaned_bind import (
     restore_orphaned_membership,
+    stopped_holder,
 )
 from alphalattice.control.data_platform.maintenance.registry import (
     DuckDbWorkspaceMaintenanceRegistry,
@@ -311,7 +312,7 @@ def test_a_working_membership_names_the_task_whose_cycle_bound_it(stopped_change
     assert [b.owner_task for b in binds[-2:]] == [stopped_change.task_id, "another-task"]
 
 
-@pytest.mark.parametrize("owner", ["CANCELLED", "DEFERRED", "UNPROVED", "AMBIGUOUS"])
+@pytest.mark.parametrize("owner", ["CANCELLED", "BLOCKED", "DEFERRED", "UNPROVED", "AMBIGUOUS"])
 def test_a_cancelled_tasks_orphaned_candidate_list_returns_to_its_panels_own(
     stopped_change, tmp_path, owner
 ):
@@ -360,6 +361,8 @@ def test_a_cancelled_tasks_orphaned_candidate_list_returns_to_its_panels_own(
         if owner in {"UNPROVED", "AMBIGUOUS"}:  # the data door's plan proves no owner
             with pytest.raises(ValueError, match=f"membership_owner_unproved:{cycle}"):
                 live.operations.data_update.plan()
+        # the next plan offers a stopped Task's cancel, and only one that would give the list back
+        assert stopped_holder(registry, tasks) is (task if owner == "BLOCKED" else None)
         restored = restore_orphaned_membership(registry, tasks, later)
         again = restore_orphaned_membership(registry, tasks, later)
         active = market.readiness.load(PROFILE)

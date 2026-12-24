@@ -300,7 +300,9 @@ class ArtifactOnlyPanelRematerializer:
                     b"alphalattice.schema_hash": schema_hash.encode("ascii"),
                 }
                 physical_sha, byte_count = replayed_panel_body(
-                    hashed.replace_schema_metadata(metadata), storage=expected.storage
+                    hashed.replace_schema_metadata(metadata),
+                    storage=expected.storage,
+                    stored=expected.physical_digest,
                 )
                 metadata_hash = artifact_metadata_hash(metadata)
                 if (physical_sha, byte_count, metadata_hash) != (

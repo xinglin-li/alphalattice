@@ -19,7 +19,8 @@ from alphalattice.interface.local_application.client import (
     answer_part,
     compact_display,
 )
-from alphalattice.interface.local_application.goals import FIRST_USE_LAUNCH
+from alphalattice.interface.local_application.goals import FIRST_USE_LAUNCH, first_use_asks
+from alphalattice.interface.local_application.questions import person_question
 from alphalattice.interface.local_application.read_views import summary_display
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/read_views.py"
@@ -225,13 +226,25 @@ def test_book_controls_update_readback_and_first_use_prepare_are_the_bounded_rea
 @pytest.mark.proves("local_application.a_summary_names_each_part_it_leaves_out")
 @pytest.mark.parametrize(
     "case",
-    ["answer", "ask-now", "ask-now-compact", "preview-overflow", "malformed-update", "total-room"],
+    [
+        "answer",
+        "ask-now",
+        "ask-now-compact",
+        "preview-overflow",
+        "malformed-update",
+        "total-room",
+        "opening-codex",
+        "opening-claude-code",
+    ],
 )
 def test_a_bounded_first_use_keeps_how_its_next_command_runs_whole(case: str, capsys) -> None:
     """regression: a first use's compact answer cut its launch words (how the next command runs
     and waits) to an omission when little of its print was left; they show whole at any budget."""
     if case in {"ask-now", "ask-now-compact"}:
         _assert_first_use_relays_lead(compact=case == "ask-now-compact")
+        return
+    if case.startswith("opening-"):
+        _assert_opening_questions_print_whole(case.removeprefix("opening-"), capsys)
         return
     if case != "answer":
         _assert_first_use_print_allowance(case, capsys)
@@ -381,3 +394,28 @@ def _assert_first_use_print_allowance(case, capsys):
     else:
         assert summary is None and len(lines) == whole_steps
         assert all(row["step"] == "update" and row["operation"] == "STATUS" for row in lines)
+
+
+def _assert_opening_questions_print_whole(vendor, capsys):
+    """The real three questions print for both hosts at the longest workspace path, whatever
+    stood before them, and what follows still leaves the answer its bound."""
+    codes = ["network.daily_updates", "review.analyst_reads", "committee.daily"]
+    identity = str(UUID(int=1))
+    questions = [{**person_question(code), "question_id": identity} for code in codes]
+    workspace = "D:\\" + "a folder\\" * 28  # 255 characters
+    prefix = ("alphalattice", "--workspace", workspace, "--goal", identity)
+    asks = first_use_asks(prefix, (), questions, vendor=vendor)
+    allowance = client._PrintAllowance(client.BOUNDED_READ_BYTES, first_use=True)
+    token = client._PRINT.set(allowance)
+    try:
+        client._write_progress({"preview": "p" * 4_000})
+        client._write_progress(client._opening_questions("first_use", asks))
+        for _ in range(100):
+            client._write_progress({"task_id": identity, "state": ["RUNNING", 1, 5]})
+        remaining = client.answer_budget()
+    finally:
+        client._PRINT.reset(token)
+    printed = json.loads(capsys.readouterr().err.splitlines()[1])
+    assert [ask["kind"] for ask in printed["ask_now"]] == codes
+    assert printed["ask_now"] == asks["ask_now"] and "prompt" not in allowance.withheld
+    assert remaining == client.BOUNDED_READ_BYTES

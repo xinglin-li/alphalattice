@@ -3735,6 +3735,12 @@
     "kind": "array",
     "required": true,
     "meaning": "The approved clean-ups waiting to be resumed, by plan hash; empty when none."
+   },
+   {
+    "name": "missing_workspaces",
+    "kind": "array",
+    "required": true,
+    "meaning": "The machine's workspaces whose folder has been missing for over thirty days, each kept whole until the person says: its `workspace_id`, `name`, `missing_since`, `last_folder`, how many results it holds (`results`), the bytes of those only it holds (`results_bytes`) and of its backups (`backup_bytes`, null while they cannot be read); empty when none."
    }
   ]
  },
@@ -3801,6 +3807,12 @@
     "meaning": "Retained model copies to link to the machine's model store, by path and bytes; never deleted; absent when none."
    },
    {
+    "name": "missing_workspaces",
+    "kind": "array",
+    "required": true,
+    "meaning": "The workspaces whose folder has been missing for over thirty days, each a plan of its own, asked on its own: its `workspace_id`, `name`, `missing_since`, `last_folder`, how many results it holds (`results`), the bytes of those only it holds (`results_bytes`) and of its backups (`backup_bytes`, null while they cannot be read), with its `plan_hash`, `ask_now` and confirmation in `next_requests`. Unconfirmed, all of it stays; empty when none."
+   },
+   {
     "name": "refusals",
     "kind": "array",
     "required": true,
@@ -3845,6 +3857,12 @@
     "kind": "object",
     "required": false,
     "meaning": "The model copies linked to the model store, by path and bytes; absent when none were."
+   },
+   {
+    "name": "deleted_workspace",
+    "kind": "string",
+    "required": false,
+    "meaning": "The missing workspace the plan named, now deleted, by its id: the Host removes its results at its next start and its backups when idle."
    },
    {
     "name": "attributed_goal_id",
@@ -6073,7 +6091,7 @@
     "name": "incidents",
     "kind": "array",
     "required": true,
-    "meaning": "Every incident record, open first: its Task, code, state, detection, the remedies offered and the attempts made."
+    "meaning": "Every incident record, open first: its Task, code, state, detection, the remedies last offered and the attempts made; an open one's `read` says what can be done now."
    },
    {
     "name": "open",
@@ -6261,7 +6279,7 @@
     "name": "incident",
     "kind": "object|null",
     "required": false,
-    "meaning": "The Task's open incident as the Supervisor last found it: key, code, when detected, detail, the remedies available and the read; none when it has none."
+    "meaning": "The Task's open incident as the Supervisor last found it: key, code, when detected, detail, the remedies available and the read that says what can be done now; none when it has none."
    },
    {
     "name": "failure_code",
@@ -7399,7 +7417,7 @@
     "name": "next_requests",
     "kind": "object",
     "required": false,
-    "meaning": "The requests out of this state, each ready to send, as the state offers them: `refresh`, `review`, `dossier`, `export`, `preview`, `status`, `packet_<unit>`, and on an agent's read of a research update's published review `committee` or, once its floor has closed, `committee_report`. Where it ends a date's road, `goal`: the open goal's read, which writes its completion to fill."
+    "meaning": "The requests out of this state, each ready to send, as the state offers them: `refresh`, `review`, `dossier`, `export`, `preview`, `status`, `packet_<unit>`, and on an agent's read of a research update's published review `committee` or, once its floor has closed, `committee_report`; where no committee convenes, `report`, the date's report. Where it ends a date's road, `goal`: the open goal's read, which writes its completion to fill."
    },
    {
     "name": "next_action",
@@ -10047,13 +10065,19 @@
     "name": "position_rows",
     "kind": "array",
     "required": false,
-    "meaning": "Positive-weight holdings: each listing's id, name, weight, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session: the book's formation-session close for estimates or its pre-trade entry-session open for observed positions, or null if no comparison weights are available. Exits are listed separately. Only with a publication."
+    "meaning": "Positive-weight holdings: each listing's id, name, weight, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session: the book's formation-session close for estimates or its pre-trade entry-session open for observed positions, or null if no comparison weights are available. Exits are listed separately. A holding with no price on the last session has no_price_since, the session of the last close it is held at; no order is made in it until it trades. Only with a publication."
+   },
+   {
+    "name": "provisional_data",
+    "kind": "object",
+    "required": false,
+    "meaning": "Only when the source had not settled the last session's bars when the book was formed: `session`, and `words`, the one sentence to tell the person. The closes are the session's own; its open and range come from its regular trading hours, its volume is estimated from them, and the next update corrects them. Nothing is asked of the person."
    },
    {
     "name": "exit_rows",
     "kind": "array",
     "required": false,
-    "meaning": "Listings exited in this update: zero ending weight, with their id, name, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session on the same basis as the holdings. They are not held. Only with a publication."
+    "meaning": "Listings exited in this update: zero ending weight, with their id, name, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session on the same basis as the holdings. They are not held. One that left for want of a price, after five sessions without a bar, has left_at_close_of, the session of the last close it left at; what it pays may differ, and its weight is cash until the next formation. Only with a publication."
    },
    {
     "name": "review_selector",
@@ -10087,7 +10111,7 @@
     "name": "status",
     "kind": "string",
     "required": true,
-    "meaning": "`PLANNED` for a sealed plan, the plan of the strategy's update that has not ended among them: its run follows or resumes that update, and a later session is planned once it ends; `OBSERVATIONS_PENDING` when no executable change is due and nothing is planned."
+    "meaning": "`PLANNED` for a sealed plan, the plan of the strategy's update that has not ended among them: its run follows or resumes that update, and a later session is planned once it ends; the plan of a finished update answers again until a later session settles; `OBSERVATIONS_PENDING` when no executable change is due and nothing is planned."
    },
    {
     "name": "update_plan_hash",
@@ -10106,6 +10130,12 @@
     "kind": "string",
     "required": false,
     "meaning": "The completed session the update brings the book to, as YYYY-MM-DD. Only with `PLANNED`."
+   },
+   {
+    "name": "latest_session",
+    "kind": "string",
+    "required": false,
+    "meaning": "The latest settled session, as YYYY-MM-DD, when an undated plan answers with the unfinished update of an earlier one; `detail` says so in words."
    },
    {
     "name": "decision_sessions",
@@ -10195,7 +10225,7 @@
     "name": "next_requests",
     "kind": "object",
     "required": false,
-    "meaning": "With `PLANNED`: `run`, the plan's `RESEARCH_UPDATE_RUN`, which reuses an identical update already made or in flight. With an inactive installed strategy: `books`, this exact package's `CONTROLS`, whose activation offer names the person's Portfolio action. With a refusal while the workspace's inputs are not ready: `status`, the Task holding the running place, or `data_update`, the data update that settles them."
+    "meaning": "With `PLANNED`: `run`, the plan's `RESEARCH_UPDATE_RUN`, which reuses an identical update already made or in flight; beside `latest_session`, `task`, the unfinished update's own read, and `plan`, the latest session's plan to send once it has ended. With an inactive installed strategy: `books`, this exact package's `CONTROLS`, whose activation offer names the person's Portfolio action. With a refusal while the workspace's inputs are not ready: `status`, the Task holding the running place, or `data_update`, the data update that settles them."
    },
    {
     "name": "activation",
@@ -10338,6 +10368,12 @@
     "meaning": "true when the Task has not finished and the publication shown is the previous one. Only with a publication."
    },
    {
+    "name": "latest_session",
+    "kind": "string",
+    "required": false,
+    "meaning": "The latest settled session, as YYYY-MM-DD, when a finished update is for an earlier one."
+   },
+   {
     "name": "strategy_package_id",
     "kind": "string",
     "required": false,
@@ -10377,13 +10413,19 @@
     "name": "position_rows",
     "kind": "array",
     "required": false,
-    "meaning": "Positive-weight holdings: each listing's id, name, weight, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session: the book's formation-session close for estimates or its pre-trade entry-session open for observed positions, or null if no comparison weights are available. Exits are listed separately. Only with a publication."
+    "meaning": "Positive-weight holdings: each listing's id, name, weight, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session: the book's formation-session close for estimates or its pre-trade entry-session open for observed positions, or null if no comparison weights are available. Exits are listed separately. A holding with no price on the last session has no_price_since, the session of the last close it is held at; no order is made in it until it trades. Only with a publication."
+   },
+   {
+    "name": "provisional_data",
+    "kind": "object",
+    "required": false,
+    "meaning": "Only when the source had not settled the last session's bars when the book was formed: `session`, and `words`, the one sentence to tell the person. The closes are the session's own; its open and range come from its regular trading hours, its volume is estimated from them, and the next update corrects them. Nothing is asked of the person."
    },
    {
     "name": "exit_rows",
     "kind": "array",
     "required": false,
-    "meaning": "Listings exited in this update: zero ending weight, with their id, name, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session on the same basis as the holdings. They are not held. Only with a publication."
+    "meaning": "Listings exited in this update: zero ending weight, with their id, name, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session on the same basis as the holdings. They are not held. One that left for want of a price, after five sessions without a bar, has left_at_close_of, the session of the last close it left at; what it pays may differ, and its weight is cash until the next formation. Only with a publication."
    },
    {
     "name": "review_selector",
@@ -10395,7 +10437,7 @@
     "name": "next_requests",
     "kind": "object",
     "required": false,
-    "meaning": "With a publication held by an open review road, `review` offers only that road's `ROAD_RUN` request. An unheld publication offers `review`, the review road's start on this update and its strategy (`strategy-book review --update <task> --package <package> --dir <dir>`, a new folder, the agent's one input), `evidence_state` for its Evidence and CRO read, and `evidence_preview` for its preparation. For a Task stopped where its plan's rerun resumes it, or deferred, `resume`, that rerun, a deferred one's once `retry_after_at` has passed. After the review is published, the agent's read can offer the date's `committee`, its `committee_report` once the floor has closed, or the open goal's `goal` read when it ends the date's road."
+    "meaning": "With a publication held by an open review road, `review` offers only that road's `ROAD_RUN` request. An unheld publication offers `review`, the review road's start on this update and its strategy (`strategy-book review --update <task> --package <package> --dir <dir>`, a new folder, the agent's one input), `evidence_state` for its Evidence and CRO read, and `evidence_preview` for its preparation. For a Task stopped where its plan's rerun resumes it, or deferred, `resume`, that rerun, a deferred one's once `retry_after_at` has passed. After the review is published, the agent's read can offer the date's `committee`, its `committee_report` once the floor has closed, the date's `report` where no committee convenes, or the open goal's `goal` read when it ends the date's road. Beside `latest_session`, `plan`, that session's plan."
    },
    {
     "name": "review_standing",
@@ -10757,7 +10799,7 @@
     "name": "observer",
     "kind": "object",
     "required": true,
-    "meaning": "Whether recording is trustworthy right now and whether observations were lost; not execution state."
+    "meaning": "Whether recording is trustworthy right now and whether observations were lost; not execution state. Its `host` lists `failing_loops`, each background loop whose last three turns or more all failed, with the count, the exception class and any failure code."
    },
    {
     "name": "read_cost",
@@ -11526,6 +11568,12 @@
     "kind": "object",
     "required": true,
     "meaning": "The machine's data-root backups an upgrade makes, outside every workspace: their root, bytes, the generations kept (`kept`, newest first) and each generation's name and time. A backup run holds them to `kept` too."
+   },
+   {
+    "name": "pruning",
+    "kind": "object",
+    "required": false,
+    "meaning": "Why older generations could not be removed after this backup, as `status` `FAILED` with its `failure_code` and words; the backup itself was made. Absent when they were."
    },
    {
     "name": "attributed_goal_id",
@@ -12366,7 +12414,7 @@
    },
    {
     "name": "cancelled_task_id",
-    "kind": "string",
+    "kind": "string|null",
     "required": false,
     "meaning": "The step's Task asked to stop at its safe point, or null when none ran."
    }

@@ -40,7 +40,7 @@ from contextlib import contextmanager, suppress
 from functools import partial
 from pathlib import Path
 from threading import Lock
-from typing import Any, BinaryIO
+from typing import TYPE_CHECKING, Any, BinaryIO
 
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.host_stop import HOST_STOP_SECONDS
@@ -94,6 +94,7 @@ from alphalattice.interface.local_application.web import (
 )
 from alphalattice.kernel.config import DATA_ROOT_ENV, Change, consume_secret, data_root, declare
 from alphalattice.kernel.config import current as process_config
+from alphalattice.kernel.execution import Loop
 from alphalattice.kernel.resources import (
     bound_native_threads,
     raise_open_file_limit,
@@ -103,6 +104,9 @@ from alphalattice.kernel.resources import (
 
 from .composition.process_job import ChildJob
 from .composition.workspace_folder import holds_foreign_files
+
+if TYPE_CHECKING:
+    from .composition.local_web_session import LocalPortfolioWebSession
 
 # The Host's session (and the numerical libraries it brings) is imported in `main`, never here:
 # a Host run as `-m` this module has each spawned worker re-import it first, before the worker
@@ -1132,6 +1136,9 @@ def main(
         and (reuse := _reuse_before_launch(arguments.workspace)) is not None
     ):
         return _public_start_exit(reuse)
+    # This process serves from here: it runs below the person's foreground programs for its
+    # life, before it starts a thread or child of its own, however it was started.
+    spawn.lower_worker_priority()
     host_instance = secrets.token_hex(16)
     if own_process_tree:
         if sys.platform == "win32" and process_config().secret(LAUNCH_KEY_VARIABLE) is not None:
@@ -1156,9 +1163,6 @@ def _serve(arguments: argparse.Namespace, host_instance: str) -> int:
     ready = None if named is None else spawn.inherited(named.reveal(), os.O_WRONLY)
 
     from alphalattice.capabilities.data.errors import DataError  # lazy: startup refusal
-    from alphalattice.control.observation_runtime.telemetry.process_metrics import (  # lazy: RAM
-        resident_memory_pressure,
-    )
     from alphalattice.control.product_host.composition.local_web_session import (  # lazy: serve
         LocalPortfolioWebSession,
     )
@@ -1288,30 +1292,9 @@ def _serve(arguments: argparse.Namespace, host_instance: str) -> int:
         elif step := workbench_step(process_config().public):
             print(step, flush=True)
         if not trims_idle:
-            while not stop.wait(1):  # a timed wait keeps Ctrl-C heard
-                if session.dispatcher is not None and session.dispatcher._idle_expired(
-                    session.idle_timeout_seconds, needed
-                ):
-                    stopping()
+            _stop_when_idle(session, stop, needed, stopping)
         else:
-            pressure_at = time.monotonic()
-            while not stop.is_set():
-                wake.clear()
-                if stop.is_set():
-                    break
-                delay = session.seconds_to_trim()
-                if delay is not None:
-                    now = time.monotonic()
-                    pressure = now >= pressure_at and resident_memory_pressure()
-                    if now >= pressure_at:
-                        pressure_at = now + 60
-                    session.trim_idle(memory_pressure=pressure)
-                    delay = session.seconds_to_trim()
-                    if delay is not None:
-                        delay = min(delay, max(0.0, pressure_at - time.monotonic()))
-                if os.name == "nt" and not handed and not tied:
-                    delay = 1.0 if delay is None else min(delay, 1.0)  # Ctrl-C at the terminal
-                wake.wait(delay)
+            _trim_until_stopped(session, stop, wake, at_terminal=not handed and not tied)
     except KeyboardInterrupt:
         stopping()
         print("\nStopping.")
@@ -1325,6 +1308,59 @@ def _serve(arguments: argparse.Namespace, host_instance: str) -> int:
             if warnings_log is not None:
                 spawn.route_warnings(False)
     return 0
+
+
+def _stop_when_idle(
+    session: LocalPortfolioWebSession,
+    stop: threading.Event,
+    needed: Callable[[], bool],
+    stopping: Callable[[], object],
+) -> None:
+    """Look each second whether an idle Host has served long enough, until its stop."""
+    looks = Loop("host-idle-stop", stopped=stop.is_set)
+    while not stop.wait(looks.left() or 1):  # a timed wait keeps Ctrl-C heard
+        with looks:
+            if session.dispatcher is not None and session.dispatcher._idle_expired(
+                session.idle_timeout_seconds, needed
+            ):
+                stopping()
+
+
+def _trim_until_stopped(
+    session: LocalPortfolioWebSession,
+    stop: threading.Event,
+    wake: threading.Event,
+    *,
+    at_terminal: bool,
+) -> None:
+    """Trim an idle Host at each due time or on memory pressure, until its stop. A trim that
+    fails leaves the Host serving and is tried again after its pause."""
+    from alphalattice.control.observation_runtime.telemetry.process_metrics import (  # lazy: RAM
+        resident_memory_pressure,
+    )
+
+    trims, pressure_at = Loop("host-trim", stopped=stop.is_set), time.monotonic()
+    while not stop.is_set():
+        wake.clear()
+        if stop.is_set():
+            break
+        delay: float | None = None
+        if not trims.left():
+            with trims:
+                delay = session.seconds_to_trim()
+                if delay is not None:
+                    now = time.monotonic()
+                    pressure = now >= pressure_at and resident_memory_pressure()
+                    if now >= pressure_at:
+                        pressure_at = now + 60
+                    session.trim_idle(memory_pressure=pressure)
+                    delay = session.seconds_to_trim()
+                    if delay is not None:
+                        delay = min(delay, max(0.0, pressure_at - time.monotonic()))
+        delay = trims.left() or delay
+        if os.name == "nt" and at_terminal:
+            delay = 1.0 if delay is None else min(delay, 1.0)  # Ctrl-C at the terminal
+        wake.wait(delay)
 
 
 def _open_launch_log(path: Path) -> BinaryIO:

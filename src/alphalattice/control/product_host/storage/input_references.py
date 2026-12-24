@@ -31,6 +31,7 @@ from alphalattice.control.product_host.research_authoring.factor_inputs import (
     factor_input_paths,
     read_factor_bundle,
 )
+from alphalattice.control.product_host.storage.backup import delete_missing, missing_workspaces
 from alphalattice.control.product_host.storage.inventory import (
     MANAGED_ROOTS,
     RECOVERY_HEADROOM_BYTES,
@@ -41,6 +42,7 @@ from alphalattice.control.product_host.storage.inventory import (
 )
 from alphalattice.control.product_host.storage.retention import (
     BoundedStorageRetentionOwner,
+    InputPlan,
     StorageRetentionError,
     input_cleanup_state,
     pending_input_cleanups,
@@ -58,6 +60,7 @@ from alphalattice.foundation.causal_outcomes.execution.artifacts import (
     local_qa_preparation_retention_inventory,
 )
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.governance import folder_present
 from alphalattice.foundation.data_layer.panel_storage import (
     legacy_panel_retirement_targets,
     panel_manifest_hashes,
@@ -355,8 +358,9 @@ class ResearchInputStorage:
         targets = source["targets"]
         if pending:
             for plan_hash in pending:
-                if self.owner.input_plan(plan_hash).get("panel_retirement") == candidate:
-                    return self._apply_sources(plan_hash, references=source, targets=targets)
+                plan = self.owner.input_plan(plan_hash)
+                if plan.payload.get("panel_retirement") == candidate:
+                    return self._apply_sources(plan, references=source, targets=targets)
             return 0  # The current admission belongs to its manual owner.
         if not targets:
             return 0
@@ -364,11 +368,13 @@ class ResearchInputStorage:
 
     def _apply_sources(
         self,
-        plan_hash: str | None,
+        approved: InputPlan | None,
         *,
         references: dict[str, Any],
         targets: dict[str, str],
     ) -> int:
+        """Apply the `approved` plan; without one, publish the settlement of the update the
+        references name."""
         from ....foundation.feature_engine.panels.retention_residue import (  # lazy: a residue
             PanelRetentionResidueOwner,
         )
@@ -380,16 +386,17 @@ class ResearchInputStorage:
             ).reconcile_physical_availability()
 
         references_hash = canonical_hash(references)
-        if plan_hash is None:
-            plan_hash = self.owner.publish_input_plan(
+        if approved is None:
+            settlement = self.owner.publish_input_plan(
                 {
                     "references_hash": references_hash,
                     "targets": targets,
                     "panel_retirement": references["data_receipt"],
                 }
             )
+            approved = self.owner.input_plan(settlement)
         return self.owner.apply_input_plan(
-            plan_hash,
+            approved,
             references_hash=references_hash,
             eligible_targets=targets,
             reconcile_panels=reconcile,
@@ -440,6 +447,9 @@ class ResearchInputStorage:
             "budget": {**self._input_scope(), **capacity.model_dump(mode="json")},
             "references_hash": canonical_hash(evidence),
             "pending_cleanup": pending,
+            "missing_workspaces": [
+                row for row in missing_workspaces() if not folder_present(row["last_folder"])
+            ],
         }
 
     def _input_scope(self) -> dict[str, int]:
@@ -542,12 +552,17 @@ class ResearchInputStorage:
 
         Current/rollback, user-pinned and in-flight inputs are retained. Raw history, base Features,
         reports, decisions and recovery patches stay governed by their owners; replay requires
-        retained inputs.
+        retained inputs. Each missing workspace has a plan and a question of its own, so a yes to
+        this workspace's old files never lets another workspace go.
 
         Returns:
-            Sealed references/targets, rooted retention, reclaimable bytes and explicit
-            vector-cleanup refusals.
+            Sealed references/targets, rooted retention, reclaimable bytes, explicit
+            vector-cleanup refusals, and each missing workspace with its own confirmation.
         """
+        # A workspace whose folder is back is not asked about. Its folder, and the backups of one
+        # still away, may be on a share that takes seconds to answer: both are read before the gate.
+        history.mark_missing(long_missing=True)
+        missing = missing_workspaces()
         with self.session.mutation_gate.hold():
             require_no_pending_cleanup(self.workspace)
             values = self._cleanup_values()
@@ -566,6 +581,7 @@ class ResearchInputStorage:
                     "May I apply this exact storage cleanup plan, deleting its listed targets "
                     "and applying its listed model relinks?"
                 ),
+                "missing_workspaces": [self._removal(found) for found in missing],
                 "refusals": [],
                 "limitations": [
                     "CLASSIFIED_INPUT_AND_PANEL_OUTCOME_SNAPSHOTS_ONLY",
@@ -576,6 +592,31 @@ class ResearchInputStorage:
                     "A_RETAINED_RETRIEVAL_MODEL_COPY_LINKS_TO_THE_MODEL_STORE_IT_MATCHES",
                 ],
             }
+
+    def _removal(self, found: dict[str, Any]) -> dict[str, Any]:
+        """One missing workspace's own plan: what it holds, and the person's question."""
+        backups = (
+            "its backups, which cannot be read now and would go once they can"
+            if found["backup_bytes"] is None
+            else f"{_display_bytes(found['backup_bytes'])} of backups"
+        )
+        identity = self.owner.publish_input_plan({"missing_workspace": found})
+        return {
+            **found,
+            "plan_hash": identity,
+            "next_requests": {
+                "confirm": {"operation": "STORAGE_CONFIRM", "storage_plan_hash": identity}
+            },
+            "ask_now": (
+                f"The folder of workspace {found['name']} has been missing since "
+                f"{found['missing_since'][:10]}; it was last at "
+                f"{found['last_folder'] or 'a folder another workspace holds now'}. May I "
+                "delete that workspace for good, with "
+                f"{_display_bytes(found['results_bytes'])} of results only it holds and "
+                f"{backups}? Without your yes it all "
+                "stays, and its folder opened again or a restored backup brings it back."
+            ),
+        }
 
     def status(self) -> dict[str, object]:
         """Measure the data root and estimate the current plan without publishing it."""
@@ -664,7 +705,8 @@ class ResearchInputStorage:
         """Require human confirmation and current references before applying the exact cleanup plan.
 
         Panel physical availability is reconciled after eviction. The model store proves
-        retained-copy bytes before relinking and owns interrupted-swap recovery.
+        retained-copy bytes before relinking and owns interrupted-swap recovery. A missing
+        workspace's plan records it deleted; the collectors then remove what only it held.
 
         Args:
             plan_hash: Exact retained cleanup plan.
@@ -681,17 +723,20 @@ class ResearchInputStorage:
 
         if caller != "HUMAN":
             raise ValueError("storage.human_confirmation_required")
+        plan = self.owner.input_plan(plan_hash)
+        if "missing_workspace" in plan.payload:  # another workspace's: nothing here changes
+            return self._delete_missing(plan_hash, plan.payload["missing_workspace"])
         with self.session.mutation_gate.hold():
             evidence = self._references()
             deleted = self._apply_sources(
-                plan_hash,
+                plan,
                 references=evidence,
                 targets=evidence["source"]["targets"],
             )
             # The confirmed plan's relinks, through the model's owner: it proves the copy holds
             # the packs' bytes before it swaps, and finishes an interrupted swap.
             relinked: dict[str, int] = {}
-            for relative in self.owner.input_plan(plan_hash).get("relinks") or {}:
+            for relative in plan.payload.get("relinks") or {}:
                 try:
                     relinked[relative] = model_store.relink_retained_copy(
                         model_store.default_store_root(), confined(self.workspace, relative)
@@ -707,6 +752,22 @@ class ResearchInputStorage:
             "deleted_paths": deleted,
             "plan_hash": plan_hash,
             **({"relinked": relinked} if relinked else {}),
+        }
+
+    def _delete_missing(self, plan_hash: str, missing: dict[str, Any]) -> dict[str, object]:
+        """Record the plan's missing workspace deleted, unless its folder is back or unreadable or
+        it holds other than the person was told, in its results or its backups."""
+        if not delete_missing(missing, plan_hash):
+            raise StorageRetentionError(
+                "storage.cleanup_plan_stale",
+                "The workspace's folder is back or cannot be read, or what its deletion would "
+                "release changed; nothing was deleted.",
+            )
+        return {
+            "status": "COMPLETED",
+            "deleted_paths": 0,
+            "plan_hash": plan_hash,
+            "deleted_workspace": missing["workspace_id"],
         }
 
     def rebuild_evidence_index(self, index_id: str, *, caller: str) -> dict[str, object]:

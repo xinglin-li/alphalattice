@@ -2,6 +2,82 @@
   "schema": "alphalattice.message-catalog",
   "version": 1,
   "entries": {
+    "feature.build.stopped": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Building the features stopped before it finished, as when its worker process ends early or runs out of memory. The market data and every stage verified before it are kept. The command this answer offers goes on from them.",
+        "zh-CN": "特征构建没有完成就停下了，例如工作进程提前结束或内存不足。市场数据和此前已验证的每个阶段都保留着。这个答复给出的命令会从那里继续。"
+      }
+    },
+    "research_update.inputs_first": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The workspace's data is not ready, so a new plan of this update would be refused. Update the data first, as this answer offers; then plan the update again.",
+        "zh-CN": "工作区的数据尚未就绪，因此现在重新规划这次更新会被拒绝。请先按这个答复给出的命令更新数据，再重新规划更新。"
+      }
+    },
+    "research_update.data_update_settles_inputs": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": ["subject"],
+      "words": {
+        "en": "A data update is running (Task {subject}). The stopped update can be planned again once it ends. Follow it with `status`, then send `read_again` for the stopped update's next step.",
+        "zh-CN": "一次数据更新正在运行（任务 {subject}）。它结束后，才能重新规划这次停下的更新。请用 `status` 跟随它，再发送 `read_again` 查看停下的更新的下一步。"
+      }
+    },
+    "research_update.other_update_settles_inputs": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": ["subject"],
+      "words": {
+        "en": "Another strategy update is running (Task {subject}). The stopped update can be planned again once it ends. Follow it with `status`, then send `read_again` for the stopped update's next step.",
+        "zh-CN": "另一次策略更新正在运行（任务 {subject}）。它结束后，才能重新规划这次停下的更新。请用 `status` 跟随它，再发送 `read_again` 查看停下的更新的下一步。"
+      }
+    },
+    "strategy_activation.book_below_calibration": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This book has fewer formations than its calibration reads before it sizes positions, so it cannot run forward.",
+        "zh-CN": "这个账本的形成日少于其校准在确定仓位规模前需要读取的数量，因此无法向前运行。"
+      }
+    },
+    "strategy_activation.book_too_short": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [
+        "subject"
+      ],
+      "words": {
+        "en": "This book is too short to run forward: it holds {subject} of the {subject} sessions its calibration needs before it sizes positions.",
+        "zh-CN": "这个账本太短，无法向前运行：它有 {subject} 个交易日，而校准在确定仓位规模前需要 {subject} 个。"
+      }
+    },
+    "local_client.first_use_next_package": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "package"
+      ],
+      "words": {
+        "en": "The next command goes on with the installed package {package}.",
+        "zh-CN": "下一条命令改用已安装的策略包 {package} 继续。"
+      }
+    },
+    "local_client.first_use_no_package_left": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "No other installed package is left to go on with.",
+        "zh-CN": "没有其他已安装的策略包可以继续。"
+      }
+    },
     "workspace_preparation.resume_at": {
       "owner": "alphalattice.control.product_host.composition",
       "kind": "MESSAGE",
@@ -156,7 +232,7 @@
       "words": { "en": "Positive in direction · not confirmed under Holm", "zh-CN": "方向为正 · 未经 Holm 确认" }
     },
     "first_use.watch_in_workbench": {"owner":"alphalattice.interface.local_application","kind":"MESSAGE","arguments":["command"],"words":{"en":"Run `{command}` to get a fresh Workbench link.","zh-CN":"运行 `{command}` 获取新的工作台链接。"}},
-    "first_use.analyst_reads_ask": {"owner":"alphalattice.interface.local_application","kind":"MESSAGE","arguments":["bundles","minutes"],"words":{"en":"For this first-use review and later reviews in this workspace, may Analyst subagents read up to {bundles} bundles with an estimated reading time of up to {minutes} minutes at that limit? At most three work in parallel. A later review past either limit asks again, and you can change this answer at any time. You can also choose in-session reading when offered.","zh-CN":"本次首次使用的审核及此工作区之后的审核，最多有 {bundles} 份分析师材料，按此上限估算，由子代理阅读最多约需 {minutes} 分钟。可以让最多三个子代理并行阅读吗？之后的审核超出任一上限时会再次询问，你也可以随时更改此答复。如果提供本会话阅读，你也可以选择在本会话中逐份阅读。"}},
+    "first_use.analyst_reads_ask": {"owner":"alphalattice.interface.local_application","kind":"MESSAGE","arguments":[],"words":{"en":"May up to three Analyst subagents read the SEC filings side by side, for this review and later ones in this workspace? A later review that is far larger asks again, and you can change this answer at any time. You can also choose in-session reading when offered.","zh-CN":"这次审核和此工作区以后的审核，可以让最多三个分析师子代理同时阅读 SEC 文件吗？以后的审核如果大得多，会再次询问；你也可以随时更改这个答复。如果提供本会话阅读，你也可以选择在本会话中逐份阅读。"}},
     "first_use.ask_now_delegated": {"owner":"alphalattice.interface.local_application","kind":"MESSAGE","arguments":[],"words":{"en":"Unless this workspace's Evidence is set up already, the review of the date's positions acquires recent SEC filings within the default budget under the first use's delegation, and downloads the retrieval model at the size its setup states; the agent also installs the locked retrieval packages under this consent without another question. Once the book is activated, the Host starts the review and prepares the book's Evidence while the dated update runs. Tell the person this in one line. Make one question tool call with a questions list built from each ask_now entry's prompt or prompt_zh for the person's language. Keep each question's kind and relay with you. Use that relay for the person's exact answer, including no.","zh-CN":"除非此工作区的证据已经设置好，否则对该日期持仓的复核会在首次使用的委托下按默认额度获取近期的 SEC 文件，并按设置所述的大小下载检索模型；智能体还会在此次同意范围内安装已锁定的检索依赖包，无需再次询问。组合激活后，Host 会启动复核，并在该日期的更新运行期间准备组合证据。请现在用一句话告知用户。按用户的语言，从 ask_now 的每一项取出 prompt 或 prompt_zh，组成 questions 列表，一次提交给提问工具。保留每道问题的 kind 和 relay。用对应的 relay 逐字转达用户的每项答复，包括否定答复。"}},
     "factor_research.unknown_factor_choice": {"owner":"alphalattice.control.product_host","kind":"MESSAGE","arguments":[],"words":{"en":"A declared factor is missing from this input's inventory. Read the study controls and choose from the factors they list.","zh-CN":"此输入的清单中没有声明的一项因子。请查看研究控件，从列出的因子中选择。"}},
     "factor_research.long_horizon_next": {"owner":"alphalattice.control.product_host","kind":"MESSAGE","arguments":[],"words":{"en":"Continue this Factor declaration as a new draft.","zh-CN":"基于此因子声明继续创建新草稿。"}},
@@ -172,8 +248,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "Positive-weight holdings: each listing's id, name, weight, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session: the book's formation-session close for estimates or its pre-trade entry-session open for observed positions, or null if no comparison weights are available. Exits are listed separately. Only with a publication.",
-        "zh-CN": "正权重持仓列出各上市标的的标识、名称、权重、变化和依据。变化以组合权重的基点表示。变化基准给出单位和交易日。估算值以组合形成交易日的收盘权重为基准，实测持仓以入场交易日开盘交易前的权重为基准。无可比权重时，基准交易日为空。退出项另列。仅在存在发布记录时提供。"
+        "en": "Positive-weight holdings: each listing's id, name, weight, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session: the book's formation-session close for estimates or its pre-trade entry-session open for observed positions, or null if no comparison weights are available. Exits are listed separately. A holding with no price on the last session has no_price_since, the session of the last close it is held at; no order is made in it until it trades. Only with a publication.",
+        "zh-CN": "正权重持仓列出各上市标的的标识、名称、权重、变化和依据。变化以组合权重的基点表示。变化基准给出单位和交易日。估算值以组合形成交易日的收盘权重为基准，实测持仓以入场交易日开盘交易前的权重为基准。无可比权重时，基准交易日为空。退出项另列。最近交易日没有报价的持仓带有 no_price_since，即其所按最后收盘价的交易日；恢复交易前不对其下单。仅在存在发布记录时提供。"
       }
     },
     "portfolio_update.exit_rows": {
@@ -181,8 +257,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "Listings exited in this update: zero ending weight, with their id, name, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session on the same basis as the holdings. They are not held. Only with a publication.",
-        "zh-CN": "本次更新中退出的上市标的期末权重为零。退出项列出标识、名称、变化和依据。变化以组合权重的基点表示，变化基准中的单位和交易日与持仓采用相同的口径。仅在存在发布记录时提供。"
+        "en": "Listings exited in this update: zero ending weight, with their id, name, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session on the same basis as the holdings. They are not held. One that left for want of a price, after five sessions without a bar, has left_at_close_of, the session of the last close it left at; what it pays may differ, and its weight is cash until the next formation. Only with a publication.",
+        "zh-CN": "本次更新中退出的上市标的期末权重为零。退出项列出标识、名称、变化和依据。变化以组合权重的基点表示，变化基准中的单位和交易日与持仓采用相同的口径。连续五个交易日没有报价而移出的标的带有 left_at_close_of，即移出时所按最后收盘价的交易日；实际所得可能不同，这部分权重在下一次组合形成前为现金。仅在存在发布记录时提供。"
       }
     },
     "native_bridge.project_declaration_missing": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "No configured AlphaLattice project declares this host for this Session: neither the agent project this command runs from nor a folder above the workspace. Run this answer's `commands` in order: this host's configure of your agent project (the checkout, or the folder the installed product configured), then `serve --no-browser --detach` and `session bind` from it, each naming your workspace, which may be kept anywhere. A workspace or data folder is never the agent project.", "zh-CN": "没有已配置的 AlphaLattice 项目为此会话声明这个宿主：本命令运行所在的代理项目和工作区之上的文件夹都没有。请依次运行此回答的 `commands`：先由这个宿主配置你的代理项目（检出目录，或已安装产品所配置的文件夹），再从该项目运行 `serve --no-browser --detach` 和 `session bind`，各自指明你的工作区，工作区可以放在任何位置。工作区或数据文件夹从来不是代理项目。"}},
@@ -219,6 +295,17 @@
     "data.health.check_id": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Check ID", "zh-CN": "检查编号"}},
     "data.health.failure_count": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Failure count", "zh-CN": "失败数"}},
     "storage.backup_bytes": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Size on disk", "zh-CN": "占用磁盘"}},
+    "storage.missing_title": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Workspaces whose folder is missing", "zh-CN": "找不到文件夹的工作区"}},
+    "storage.missing_kept": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Each is kept whole until you delete it here. Reconnect its drive, open its folder again or restore a backup to go on with it.", "zh-CN": "在你于此删除之前，每一个都完整保留。接回硬盘、重新打开文件夹或恢复备份，即可继续使用。"}},
+    "storage.missing_since": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Missing since", "zh-CN": "失联自"}},
+    "storage.missing_folder": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Last folder", "zh-CN": "最后所在文件夹"}},
+    "storage.missing_results": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Results only it holds", "zh-CN": "仅它持有的结果"}},
+    "storage.missing_backups_unread": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Cannot be read now", "zh-CN": "现在无法读取"}},
+    "storage.missing_delete": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Delete for good", "zh-CN": "永久删除"}},
+    "storage.missing_confirm": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Delete this missing workspace for good", "zh-CN": "永久删除这个失联的工作区"}},
+    "storage.missing_consequence": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Its results and every backup of it go for good. If you do not confirm, all of it stays, however long its folder is away.", "zh-CN": "它的结果和全部备份会被永久删除。不确认则全部保留，无论文件夹离开多久。"}},
+    "storage.missing_deleted": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The workspace is deleted. Its results go when the Host next starts, its backups when the Host is idle.", "zh-CN": "工作区已删除。结果在 Host 下次启动时移除，备份在 Host 空闲时移除。"}},
+    "storage.missing_returned": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "This workspace is no longer missing. Nothing was deleted.", "zh-CN": "这个工作区已经找回，没有删除任何内容。"}},
     "storage.evidence_kept": {
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "What the evidence data layer keeps, physical bytes each object once; the index and vector files earlier builds left are counted, never released.", "zh-CN": "证据数据层保有的内容，按物理字节计，每个对象只计一次；早先构建留下的索引和向量文件只计入，从不释放。"}
@@ -467,6 +554,24 @@
         "zh-CN": "命令的等待期限已到，下一条请求尚未发送。请查看此前已启动的任务状态。"
       }
     },
+    "local_client.answer_late": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The Host is running, but its answer did not come inside this command's wait. Whether the request took effect is not known yet. Send the command this answer names next; it reads or resumes the same work.",
+        "zh-CN": "Host 正在运行，但它的回答没有在本命令的等待时间内到达，请求是否已生效暂时未知。请发送本回答给出的下一条命令，它会读取或继续同一项工作。"
+      }
+    },
+    "local_client.host_silent": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The Host did not answer inside this command's wait, and it answers nothing now. Once a Host serves this workspace again, send the command this answer names. It reads or joins the same work and starts none twice.",
+        "zh-CN": "Host 没有在本命令的等待时间内回答，现在也不回应任何请求。等 Host 重新为这个工作区提供服务后，请发送本回答给出的命令。它会读取或加入同一项工作，不会重复启动。"
+      }
+    },
     "local_client.request_deadline_ambiguous": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
@@ -548,6 +653,7 @@
     "experience.known_at_invalid": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Use an ISO-8601 time with its offset for experience_known_at, for example 2026-12-18T00:00:00+00:00.", "zh-CN": "experience_known_at 请填写带时区偏移的 ISO-8601 时间，例如 2026-12-18T00:00:00+00:00。"}},
     "experience.goal_unknown": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "That goal is not in the Host's history as known then.", "zh-CN": "按当时已知的情况，Host 的历史中没有该目标。"}},
     "experience.brief_budget_invalid": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A brief's budget is 100 to 32,000 tokens.", "zh-CN": "简报的预算为 100 到 32,000 个 token。"}},
+    "experience.recovery_incomplete": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The Host could not recover all saved reviews when it opened history. This answer includes the experiences that were rendered.", "zh-CN": "Host 打开历史时未能恢复所有已保存的复盘。此回答包含已经生成的经验。"}},
     "experience.history_unavailable": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The Host's research history is unavailable, so its trial experience could not be read.", "zh-CN": "Host 的研究历史不可用，因此无法读取试验经验。"}},
     "experience.recall_model_unreadable": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A retrieval model pack is in the model store but cannot be read, so experiences cannot be recalled. Install the retrieval-store packs again with the pack command this answer gives.", "zh-CN": "检索模型包已在模型库中但无法读取，因此无法召回经验。请用本回答给出的模型包命令重新安装 retrieval-store 模型包。"}},
     "experience.label.sql": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Experience SQL", "zh-CN": "经验 SQL"}},
@@ -729,17 +835,25 @@
       "owner": "alphalattice.capabilities.domain_contracts", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "The wait reached its bound before what it waited for; that work may still finish. Read its status, then wait again.", "zh-CN": "等待在所等待的内容出现前到达了上限；该工作仍可能完成。请读取它的状态，然后再次等待。"}
     },
+    "config.root_unpinned.detail": {
+      "owner": "alphalattice.kernel.config", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "The root variable this refusal's code names is unset, and ALPHALATTICE_ROOTS_EXPLICIT=1 forbids its default folder, so nothing was read or written there. Set that variable to the folder this process may use, then run the same command again.", "zh-CN": "此拒绝代码所指的根目录变量未设置，而 ALPHALATTICE_ROOTS_EXPLICIT=1 禁止使用它的默认文件夹，因此那里没有读取或写入任何内容。请把该变量设为本进程可以使用的文件夹，然后再次运行同一命令。"}
+    },
+    "config.root_unresolvable.detail": {
+      "owner": "alphalattice.kernel.config", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "The root variable this refusal's code names holds a folder that is missing, a link loop or unreadable, and ALPHALATTICE_ROOTS_EXPLICIT=1 forbids any other folder, so nothing was read or written. Set that variable to a folder this process can read, then run the same command again.", "zh-CN": "此拒绝代码所指的根目录变量所含的文件夹不存在、是链接循环或无法读取，而 ALPHALATTICE_ROOTS_EXPLICIT=1 禁止使用任何其他文件夹，因此没有读取或写入任何内容。请把该变量设为本进程可以读取的文件夹，然后再次运行同一命令。"}
+    },
     "cli.max_wait_invalid": {
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "--max-wait is the waiter's only timer, in seconds above 0 and at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and its work continues.", "zh-CN": "--max-wait 是等待者唯一的计时器，以秒计，大于 0 且至多一小时（3600 秒）；省略时即为一小时。到达上限的等待会结束，其工作继续进行。"}
     },
     "cli.output_pipe_closed": {
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
-      "words": {"en": "AlphaLattice: output pipe closed before the answer finished. The work may still have run; read its status or save the full answer with --output.", "zh-CN": "AlphaLattice???????????????????????????????????? --output ???????"}
+      "words": {"en": "AlphaLattice: output pipe closed before the answer finished. The work may still have run; read its status or save the full answer with --output.", "zh-CN": "AlphaLattice：回答还没输出完，输出管道就关闭了。这次操作可能已经执行。请查看它的状态，或用 --output 保存完整回答。"}
     },
     "cli.serving_workspaces_incomplete": {
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["subject"],
-      "words": {"en": "The project's workspaces could not all be checked ({subject}); use doctor for details.", "zh-CN": "??????????????{subject}????? doctor ?????"}
+      "words": {"en": "The project's workspaces could not all be checked ({subject}); use doctor for details.", "zh-CN": "没能检查完这个项目的全部工作区（{subject}）。用 doctor 查看详情。"}
     },
     "doctor.serving_workspaces.enables": {
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
@@ -1002,6 +1116,24 @@
       "words": {
         "en": "This unit stopped with `{subject}`.",
         "zh-CN": "此单元因 `{subject}` 而停止。"
+      }
+    },
+    "data.maintenance_stale_payload.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "A listing's source ends before the update's session, or its close there could not be proved, so its new rows were not admitted; the Task's failure cause names the listing and its last bar. A departing member's missing last sessions are disclosed and do not stop the update. For a listing that stays, wait for the source to reach the session, then resume the same update.",
+        "zh-CN": "某个上市证券的数据来源在本次更新的交易日之前就结束了，或该日的收盘价无法核实，因此其新行未被准入；任务的失败原因列出了该证券及其最后一个有行情的交易日。离开成员缺失的最后几个交易日会被披露，不会阻止更新。对于留下的证券，请等待来源覆盖该交易日，然后继续同一个更新。"
+      }
+    },
+    "data.target_session_not_covered.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The data does not reach this preparation's target session for enough listings to support its baseline; the failure cause gives the session, the latest common bar and the count. There are two ways on. Once the provider has that session, send the Task's offered resume request: only lagging histories are fetched again. Or prepare for the last settled session now: ask the first use again with the target session as its --date, whose positions are decided at the close before it.",
+        "zh-CN": "数据尚未在本次准备的目标交易日覆盖足够的上市证券，无法支撑基线；失败原因给出了该交易日、最新共同日线交易日和覆盖数量。有两种走法。等提供商有了该交易日的数据，发送任务提供的续跑请求：只会重新获取落后证券的历史数据。或者现在就按最近一个已定数据的交易日准备：把目标交易日作为 --date 重新提出首次使用，那天的持仓在前一日收盘时决定。"
       }
     },
     "workspace_context.writer_busy_detail": {
@@ -1426,7 +1558,7 @@
       "arguments": [],
       "words": {
         "en": "When Evidence is not set up, reviewing positions may acquire recent SEC filings within the default budget and download the retrieval model needed by its setup.",
-        "zh-CN": "?????????????????????????? SEC ????????????????"
+        "zh-CN": "如果还没有设置 Evidence，复核持仓时可能会在默认额度内下载近期的 SEC 申报文件，并下载设置所需的检索模型。"
       }
     },
     "first_use.setup_missing.checkout": {
@@ -1655,6 +1787,15 @@
         "zh-CN": "从标准输入读取的请求无法再次发送以取得完整答复：用同样的输入运行更正后的命令，答复会保存到它指定的文件。"
       }
     },
+    "research_delivery.report_page": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The date's report as a page: give the person this file by its full path, and open it once in your app's own browser where it shows a local file. The saved answer is for you to read.",
+        "zh-CN": "这一天的报告页面：把这个文件的完整路径交给本人；如果应用自带的浏览器能显示本地文件，就在里面打开一次。保存的答复供你自己阅读。"
+      }
+    },
     "read.legacy_full_deprecated": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
@@ -1860,7 +2001,7 @@
       "arguments": [],
       "words": {
         "en": "This request has no agent session. Relay the person's answer from the session that received the question.",
-        "zh-CN": "????????????????????????????"
+        "zh-CN": "这个请求没有代理会话。请从收到问题的那个会话转达本人的回答。"
       }
     },
     "person_confirmation.relay_goal_missing": {
@@ -1869,7 +2010,7 @@
       "arguments": [],
       "words": {
         "en": "This session needs the open goal that issued the question. Resume that goal before relaying the person's answer.",
-        "zh-CN": "?????????????????????????????????"
+        "zh-CN": "这个会话需要先打开提出该问题的目标。请先恢复那个目标，再转达本人的回答。"
       }
     },
     "person_confirmation.question_missing": {
@@ -1943,7 +2084,7 @@
       "arguments": ["question_id"],
       "words": {
         "en": "The question ID you sent was not issued. Question {question_id} matches the words you asked. Run the offered relay to submit the person's answer.",
-        "zh-CN": "????????? ID??? {question_id} ?????????????????????????????"
+        "zh-CN": "你发送的问题 ID 不是系统给出的。问题 {question_id} 与你问的内容一致。请运行给出的转达命令，提交本人的回答。"
       }
     },
     "person_confirmation.choose_open_question": {
@@ -1952,7 +2093,7 @@
       "arguments": [],
       "words": {
         "en": "The question ID you sent was not issued and the words you asked did not identify one open question. Use the relay for the open question the person actually answered.",
-        "zh-CN": "????????? ID???????????????????????????????????????????"
+        "zh-CN": "你发送的问题 ID 不是系统给出的，按你问的内容也没有找到唯一对应的待答问题。请使用本人实际回答的那个问题的转达命令。"
       }
     },
     "person_confirmation.no_open_questions": {
@@ -1961,7 +2102,7 @@
       "arguments": [],
       "words": {
         "en": "No question of this code is open for this goal and session.",
-        "zh-CN": "?????????????????????"
+        "zh-CN": "这个目标和会话没有这类待回答的问题。"
       }
     },
     "person_confirmation.question_answered": {
@@ -2074,7 +2215,7 @@
       "arguments": ["command", "project"],
       "words": {
         "en": "The Codex MCP start in {project} cannot serve this workspace on the selected data root. Ask the person to run `{command}` in their terminal and wait for them to confirm the Host is up.",
-        "zh-CN": "Codex ???{project}?? MCP ??????????????????????????????????? `{command}`??????? Host ????"
+        "zh-CN": "Codex 在 {project} 启动的 MCP 服务无法在所选数据目录上打开这个工作区。请让本人在自己的终端运行 `{command}`，等本人确认宿主已启动后再继续。"
       }
     },
     "cli.host_inspect_work": {
@@ -2083,7 +2224,7 @@
       "arguments": [],
       "words": {
         "en": "The Host stopped answering after this command sent work. Reconnect and inspect that work before sending it again.",
-        "zh-CN": "???????????? Host ????????????????????????????"
+        "zh-CN": "这条命令发出工作后，宿主停止了响应。请重新连接并查看那项工作，然后再决定是否重新发送。"
       }
     },
     "host.start.codex_mcp": {
@@ -2091,10 +2232,10 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "On Windows Codex no command a turn runs starts the Host: it would hold the turn's sandbox token, which is denied the data root's writes. Call the alphalattice MCP tool serve_workspace with mcp_tool's arguments; it starts the Host with the person's own token and answers with its launch line. Then retry the operation that needed the Host. If Codex lists no serve_workspace tool, its server may still be starting: end your turn with one line asking the person to send any message, then look again and do their first request. If it is still absent, tell the person in one line that Codex loads the alphalattice MCP server only in a trusted project, and stop.",
-        "zh-CN": "在 Windows Codex 中，回合运行的命令都不会启动 Host：它会带着该回合的沙箱令牌，而该令牌无权写入数据根目录。请用 mcp_tool 中的参数调用 alphalattice MCP 工具 serve_workspace；它以本人自己的令牌启动 Host，并返回启动行。然后重试需要 Host 的操作。若 Codex 未列出 serve_workspace 工具，其服务器可能仍在启动：请用一句话请本人随便发一条消息，然后结束本回合；收到后再查看一次，并完成本人最初的请求。若仍未列出，请用一句话告诉本人：Codex 只在受信任的项目中加载 alphalattice MCP 服务器，然后停止。"
+        "en": "On Windows Codex no command a turn runs starts the Host: it would hold the turn's sandbox token, which is denied the data root's writes. Call the alphalattice MCP tool serve_workspace with mcp_tool's arguments; it starts the Host with the person's own token and answers with its launch line. Then retry the operation that needed the Host. If Codex lists no serve_workspace tool, end your turn with one line and stop: Codex starts the alphalattice server only with a session in a trusted folder; trust this folder, open a new session in it and send the request there; if you have done both, the server could not start: check the network, then open another.",
+        "zh-CN": "在 Windows Codex 中，回合运行的命令都不会启动 Host：它会带着该回合的沙箱令牌，而该令牌无权写入数据根目录。请用 mcp_tool 中的参数调用 alphalattice MCP 工具 serve_workspace；它以本人自己的令牌启动 Host，并返回启动行。然后重试需要 Host 的操作。若 Codex 未列出 serve_workspace 工具，请用一句话告诉本人，然后停止：Codex 只在受信任的文件夹中、随会话开始时启动 alphalattice 服务器；请信任这个文件夹，在其中新开一个会话，并在那里发送原来的请求；如果这两步都已做过，说明服务器未能启动：请检查网络，再新开一个会话。"
       },
-      "description": "Names the MCP start that replaces a Windows Codex turn's own serve, the one retry when that tool is absent, and the stop after it."
+      "description": "Names the MCP start that replaces a Windows Codex turn's own serve, the one line that gives the person the cause and the remedy when that tool is absent."
     },
     "host.start.breakaway_denied.panel": {
       "owner": "alphalattice.control.product_host.composition",
@@ -2944,6 +3085,60 @@
         "zh-CN": "数据更新的记录所指的某个文件在工作区中缺失；请从保有它的备份恢复工作区（先 `alphalattice backup list`，再 `alphalattice backup restore`，通过 --dir 指定新目录、--generation 指定已验证的代次哈希、--workspace-id 指定工作区 ID、--root 指定备份根目录 到一个新文件夹），并在那里更新。"
       }
     },
+    "workspace_backup.attempt_unreadable": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The record of the last automatic backup cannot be read, as after a power cut, so what it came to is unknown. The next data update takes a backup and writes the record again; `alphalattice backup run` makes one now.",
+        "zh-CN": "上一次自动备份的记录无法读取（例如断电之后），因此不知道它的结果。下一次数据更新会再备份并重写该记录；也可以用 `alphalattice backup run` 立即备份。"
+      }
+    },
+    "workspace_backup.pruning_failed": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The backup was made and can be restored; older ones could not be removed, so they stay and take space. Close what holds a file under the backup root; the next backup removes them.",
+        "zh-CN": "备份已经做好，可以恢复；较旧的备份未能移除，仍占用空间。请关闭正在占用备份根目录中文件的程序，下一次备份会移除它们。"
+      }
+    },
+    "workspace_backup.restore_blocked": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The workspace was restored whole beside the target, and another program held one of its files, so it could not be given its name. Nothing was left behind and the target is as it was. Close what reads that folder (a virus scan, an open Explorer window), then restore again.",
+        "zh-CN": "工作区已在目标旁边完整恢复，但另一个程序占用了其中的文件，因此无法把它改为目标的名称。没有留下任何文件，目标保持原样。请关闭正在读取该文件夹的程序（例如病毒扫描或打开的资源管理器窗口），然后重新恢复。"
+      }
+    },
+    "workspace_backup.restore_leftover_unknown": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "A restore builds the workspace in the folder `.<name>.restoring` beside its target, and a folder of that name already holds files no restore is known to have written. Nothing was changed. Move that folder away, or name another target in --dir.",
+        "zh-CN": "恢复会先在目标旁边的 `.<name>.restoring` 文件夹中重建工作区，而同名文件夹里已有不属于任何一次恢复的文件。没有改动任何内容。请移走该文件夹，或用 --dir 指定另一个目标。"
+      }
+    },
+    "workspace_backup.restore_running": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Another restore onto this folder is running. Wait for it to end, or name another target in --dir.",
+        "zh-CN": "另一次恢复正在写入这个文件夹。请等它结束，或用 --dir 指定另一个目标。"
+      }
+    },
+    "workspace_backup.restore_target_is_volume": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The target is a volume's own root, which a finished restore cannot replace in one step. Name a new folder on that volume in --dir.",
+        "zh-CN": "目标是一个卷的根目录，恢复完成后无法一步替换它。请用 --dir 指定该卷上的一个新文件夹。"
+      }
+    },
     "workspace_backup.generation_unreadable": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
@@ -3095,6 +3290,15 @@
       "words": {
         "en": "The Host could not write this report, a fault in the product, not in your request; nothing changed. Send the same request once more; if it is refused the same way, report the problem with the problem command's report action with the destination file in --output.",
         "zh-CN": "Host 未能写出这份报告，这是产品的故障，而非你的请求有误；没有任何改变。再发送一次同一请求；若仍以同样方式被拒绝，请用 `alphalattice problem report`，用 --output 指定目标文件 报告问题。"
+      }
+    },
+    "task_control.recovery_waits_for_the_running_task": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Another Task is holding the running place needed for recovery. Check the running Task with the task command's list action, then retry once the place is free.",
+        "zh-CN": "另一个任务正占用恢复所需的运行位置。请用 task list 查看正在运行的任务，等位置空出后再重试。"
       }
     },
     "task_control.wake_task_stopped": {
@@ -3492,6 +3696,159 @@
         "zh-CN": "复核没有通过"
       }
     },
+    "report.review_objected": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The review raised a material objection.",
+        "zh-CN": "复核提出了重大异议。"
+      }
+    },
+    "report.review_asked_person": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The review asked you to decide.",
+        "zh-CN": "复核请你作决定。"
+      }
+    },
+    "report.review_asked_refresh": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The review asked for fresh evidence.",
+        "zh-CN": "复核要求补充新证据。"
+      }
+    },
+    "report.reading_partial": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["share"],
+      "words": {
+        "en": "Partly read ({share}% of the filing text)",
+        "zh-CN": "部分查阅（占文件正文的 {share}%）"
+      }
+    },
+    "report.reading_unrecorded": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Reading not recorded",
+        "zh-CN": "未记录查阅情况"
+      }
+    },
+    "report.finding_left_out": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["count"],
+      "words": {
+        "en": "{count} finding was left out by the limit.",
+        "zh-CN": "有 {count} 条发现因达到上限而未列出。"
+      }
+    },
+    "report.findings_left_out": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["count"],
+      "words": {
+        "en": "{count} findings were left out by the limit.",
+        "zh-CN": "有 {count} 条发现因达到上限而未列出。"
+      }
+    },
+    "report.reading_carried": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["date"],
+      "words": {
+        "en": "Read as of {date}",
+        "zh-CN": "截至 {date} 的查阅"
+      }
+    },
+    "report.reading_carried_expired": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["date"],
+      "words": {
+        "en": "Read as of {date} (expired)",
+        "zh-CN": "截至 {date} 的查阅（已过期）"
+      }
+    },
+    "report.quote_unconfirmed": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The quote could not be confirmed.",
+        "zh-CN": "无法确认该引文。"
+      }
+    },
+    "report.reviewed_after_day": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["counted", "date"],
+      "words": {
+        "en": "Reviewed on {date}, after the holding day: {counted}.",
+        "zh-CN": "复核做于 {date}，晚于持仓日：{counted}。"
+      }
+    },
+    "report.reviewed_after_open": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["counted"],
+      "words": {
+        "en": "Reviewed after the market opened on the holding day: {counted}.",
+        "zh-CN": "复核做于持仓日开盘之后：{counted}。"
+      }
+    },
+    "report.later_none": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "no finding uses a later filing",
+        "zh-CN": "所有发现都没有用到更晚的文件"
+      }
+    },
+    "report.later_one": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["count", "total"],
+      "words": {
+        "en": "{count} of {total} findings uses a later filing",
+        "zh-CN": "{total} 条发现中有 {count} 条用到更晚的文件"
+      }
+    },
+    "report.later_some": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["count", "total"],
+      "words": {
+        "en": "{count} of {total} findings use later filings",
+        "zh-CN": "{total} 条发现中有 {count} 条用到更晚的文件"
+      }
+    },
+    "report.filed_after_day": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "after the holding day",
+        "zh-CN": "晚于持仓日"
+      }
+    },
+    "report.filed_after_open": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "after the open",
+        "zh-CN": "开盘之后"
+      }
+    },
     "report.review_absent": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
@@ -3526,6 +3883,42 @@
       "words": {
         "en": "Last close {date}",
         "zh-CN": "上次收盘 {date}"
+      }
+    },
+    "report.provisional": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["date"],
+      "words": {
+        "en": "The trading volume of {date} is an estimate until the exchange's own figure is out in the evening; the next update corrects it.",
+        "zh-CN": "{date} 的成交量目前是估计值，交易所的正式数字晚上才公布；下次更新会改正。"
+      }
+    },
+    "report.no_price": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["date"],
+      "words": {
+        "en": "No price since {date}, held at its last close",
+        "zh-CN": "{date} 之后没有报价，按最后收盘价持有"
+      }
+    },
+    "report.left": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "left the book",
+        "zh-CN": "已移出"
+      }
+    },
+    "report.left_book": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["date"],
+      "words": {
+        "en": "No price for five sessions: left the book at its last close, {date}. What it pays may differ; its weight is cash until the next formation",
+        "zh-CN": "连续五个交易日没有报价，已按 {date} 的收盘价移出组合。实际所得可能不同；这部分权重在下一次组合形成前为现金"
       }
     },
     "report.before_open": {

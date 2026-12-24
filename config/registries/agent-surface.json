@@ -8311,6 +8311,29 @@
         "type": "array"
       }
     },
+    "answer:EXPERIENCE_BRIEF.source_counts": {
+      "required": false,
+      "schema": {
+        "additionalProperties": {
+          "type": "integer"
+        },
+        "type": "object"
+      }
+    },
+    "answer:EXPERIENCE_BRIEF.source_summary": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
     "answer:EXPERIENCE_BRIEF.used": {
       "required": true,
       "schema": {
@@ -8500,6 +8523,16 @@
         "default": null
       }
     },
+    "answer:EXPERIENCE_READ.experiences": {
+      "required": false,
+      "schema": {
+        "items": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "type": "array"
+      }
+    },
     "answer:EXPERIENCE_READ.notes": {
       "required": true,
       "schema": {
@@ -8508,6 +8541,29 @@
           "type": "object"
         },
         "type": "array"
+      }
+    },
+    "answer:EXPERIENCE_READ.source_counts": {
+      "required": false,
+      "schema": {
+        "additionalProperties": {
+          "type": "integer"
+        },
+        "type": "object"
+      }
+    },
+    "answer:EXPERIENCE_READ.source_summary": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
       }
     },
     "answer:EXPERIENCE_READ.trials": {
@@ -30491,7 +30547,8 @@
         "INVALID_INPUT",
         "REFUSED",
         "PENDING",
-        "NO_HOST"
+        "NO_HOST",
+        "NO_ANSWER"
       ]
     },
     "envelope:schema_version": {
@@ -61779,6 +61836,7 @@
     "refusal:feature.catalog_outside_layer": {},
     "refusal:feature.catalog_restriction_outside_axis": {},
     "refusal:feature.manifest_revision_mismatch": {},
+    "refusal:feature.materialization_failed": {},
     "refusal:feature.membership_admission_required": {},
     "refusal:feature.membership_axis_unresolved": {},
     "refusal:feature.membership_sector_unresolved": {},

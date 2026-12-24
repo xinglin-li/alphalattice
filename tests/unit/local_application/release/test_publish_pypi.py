@@ -101,6 +101,20 @@ def test_tag_and_checkout_attest_the_same_main_release(target, value, refusal):
         ({"status": "identical", "files": []}, None),
         ({}, None),
     ],
+    ids=[
+        "no-main",
+        "main-moved-since",
+        "other-checkout",
+        "diverged",
+        "behind",
+        "lock",
+        "product-source",
+        "other-script",
+        "unread-list",
+        "other-version",
+        "same-commit",
+        "text-and-the-upload",
+    ],
 )
 def test_a_second_upload_runs_only_from_a_main_that_moved_by_text(change, refusal):
     commit = "1" * 40

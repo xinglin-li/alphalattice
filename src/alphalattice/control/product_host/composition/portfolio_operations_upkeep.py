@@ -142,6 +142,7 @@ class PortfolioOperationsUpkeep(_PortfolioOperationsCore):
                 gate=gate,
                 tasks_waiting=self._tasks_start_now,
                 stop=lambda: self.dispatcher.closing,
+                stored=self._backup_stored,
             )
         if yielded:
             # The writer that held or awaited the gate moves it: its own release hands the take

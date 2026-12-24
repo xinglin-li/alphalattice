@@ -1223,6 +1223,14 @@ def publication_revision(
     )
 
 
+def provisional_session(
+    market: MarketDataRepository, observed: LocalQAMarketSnapshot
+) -> date | None:
+    """The observed last session when its source has not settled some listing's bar of it."""
+    marked = market.provisional_bars(observed.ordered_listing_ids)
+    return observed.through if observed.through in marked.values() else None
+
+
 def publish_decision_successor(
     store: PortfolioLedgerStore,
     market: MarketDataRepository,
@@ -1251,6 +1259,7 @@ def publish_decision_successor(
         source_revision=publication_revision(
             store, market, basis=basis, current=raw, previous=previous, continued=observed
         ),
+        provisional_session=provisional_session(market, raw),
     )
     html_hash, _ = store.publish_html(render_decision_update(checkpoint, (value,)))
     fields = {name: getattr(value, name) for name in type(value).model_fields}
