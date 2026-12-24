@@ -796,7 +796,8 @@ def test_a_stopped_update_that_holds_the_stock_list_offers_its_cancel(
 def test_a_stale_member_on_the_entrant_recheck_day_is_governed_before_any_feature_work(
     qualified, tmp_path, monkeypatch
 ):
-    """Control: Stale member on entrant recheck day is governed before any feature work."""
+    """A member that fails on a day with an entrant's recheck is judged over the members alone,
+    before any Feature work: the entrant waits outside, and setting the member aside is offered."""
 
     from alphalattice.control.task_control.child import ChildCalls
     from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
@@ -920,8 +921,12 @@ def test_a_stale_member_on_the_entrant_recheck_day_is_governed_before_any_featur
         assert issue["subjects"] == {stale_listing.listing_id: stale_symbol}
         offered = {option["option_id"] for option in case["options"]}
         assert {"bounded_full_history_retry", "wait_for_provider_recovery"} <= offered
-        assert not offered & {"recoverable_quarantine", "exclude_from_next_manifest"}
-        assert issue["confirmable_option_ids"] == ["wait_for_provider_recovery"]
+        assert {"recoverable_quarantine", "exclude_from_next_manifest"} <= offered
+        assert set(issue["confirmable_option_ids"]) == {
+            "wait_for_provider_recovery",
+            "recoverable_quarantine",
+            "exclude_from_next_manifest",
+        }
         (continuation,) = issues["continuations"]
         assert continuation["task_id"] == rerun["task_id"]
         assert continuation["failure_reason"]["code"] == "data.truth_review_required"
@@ -978,7 +983,7 @@ def test_a_stale_member_on_the_entrant_recheck_day_is_governed_before_any_featur
         assert "`retry_after_at`" in early["detail"], early
 
         # The Provider recovers; at the retry time the same Task resumes,
-        # refreshes only the stale member, builds, and admits the entrant.
+        # refreshes only the stale member and builds; the entrant is asked again the next day.
         stale["on"] = False
         clock_now = retry_after + timedelta(minutes=1)
         fetches_before = len(provider.calls)
@@ -1003,11 +1008,12 @@ def test_a_stale_member_on_the_entrant_recheck_day_is_governed_before_any_featur
             member_fetches
         )
         assert len(built) > built_day_one
-        events = market.membership_events("us-current-index-research")
-        assert [(event.listing_id, event.kind) for event in events] == [
-            (entrant.listing_id, "ENTRY")
-        ]
-        assert events[0].effective_session > tomorrow.date()
+        assert market.membership_events("us-current-index-research") == ()
+        (outside,) = panel_state.active_listing_quarantines(
+            prior.revision_sha256, include_profile_history=True
+        )
+        assert outside.listing_id == entrant.listing_id
+        assert outside.recheck_after_at.date() > tomorrow.date()
         published = panel_state.feature_panel_snapshot_for_active("us-current-index-research")
         assert published["manifest_uri"] != day_one["manifest_uri"]
         assert _json(live, "/api/data-update")["inputs"]["panel_through"] == (

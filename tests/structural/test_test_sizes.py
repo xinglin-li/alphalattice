@@ -627,7 +627,9 @@ def _memory_checks_read_no_host():
                 "@pytest.hookimpl(wrapper=True, tryfirst=True)\n"
                 "def pytest_runtest_makereport(item, call):\n"
                 + f" call.duration = {{'setup': 0.4, 'call': {call_seconds}, "
-                "'teardown': 0.2}[call.when]\n return (yield)\n",
+                "'teardown': 0.2}[call.when]\n return (yield)\n"
+                "def pytest_runtest_logfinish():  # the record goes when the first case ends\n"
+                " open('node-seconds.json', 'w').close()\n",
                 encoding="utf-8",
             )
             phase_args += ["-p", "size_phase"]
@@ -673,11 +675,21 @@ def _memory_checks_read_no_host():
             shard = root / "scripts/release/public_test_shard.py"
             (tmp_path / shard.name).write_bytes(shard.read_bytes())
             phase_args += ["-p", shard.stem]
+    recorded = tmp_path / "node-seconds.json"
+    if "-nodes-" in case:  # the seconds the stage says this case takes on the nodes; its limit is 1
+        file = "test_other.py" if case.endswith("none") else target.name
+        rows = dict.fromkeys(
+            (f"tests/{layer}/{file}::test_sample{again}" for again in ("", "[1]", "[2]")),
+            1.1 if case.endswith("slow") else 0.2,
+        )
+        written = "{" if case.endswith("unreadable") else json.dumps({"nodes": rows})
+        recorded.write_text(written, encoding="utf-8")
     result = _layer_child(
         root,
         tmp_path,
         target,
         phase_args,
+        ALPHALATTICE_PIPELINE_NODE_SECONDS=str(recorded) if "-nodes-" in case else "",
         ALPHALATTICE_TEST_LANE="merge"
         if case in {"size-live-large-merge", "size-live-large-missing"}
         else "nightly"
@@ -787,7 +799,12 @@ def _memory_checks_read_no_host():
                 "size-live-factory-teardown",
                 "size-live-xdist",
                 "size-live-time-over",
+                "size-live-time-nodes-slow",
+                "size-live-time-nodes-none",
+                "size-live-time-nodes-unreadable",
             }
+            else "Timeout"
+            if case == "size-live-nodes-hang"
             else "test_size.admission_unmeasured"
             if case in {"size-live-skip", "size-live-skip-other"}
             else "testing.layer_contract"
@@ -880,9 +897,18 @@ def _memory_checks_read_no_host():
             assert rows[0]["database"] is True
         if case == "observe-network":
             assert rows[0]["network"] is True
-    if case in {"own-cpu-over", "size-live-time-over", "size-live-over"}:  # over on seconds only
+    if case.startswith("size-live-time-nodes-"):
+        said = "1.1 s here, 0.2 s on the nodes, limit 1 s"
+        noted = [p.get("value") for p in ET.parse(tmp_path / "child.xml").iter("property")]
+        fast = 2 if case.endswith("fast") else 0  # both cases, from the one reading of the record
+        assert noted.count(said) == fast and output.count(f"]: {said}") == fast, output
+        named = "test_size.node_seconds_unreadable" in output and str(recorded) in output
+        assert named == case.endswith("unreadable"), output
+    over = {"own-cpu-over", "size-live-time-over", "size-live-over"}  # the last on bytes
+    if case in over or case.startswith("size-live-time-nodes-"):
         logged = (tmp_path / "events.log").read_text("utf-8")
-        assert ('"event": "TIMEOUT"' in logged) == (case != "size-live-over"), logged
+        alone = case not in {"size-live-over", "size-live-time-nodes-fast"}  # measured again alone
+        assert ('"event": "TIMEOUT"' in logged) == alone, logged
         if case == "size-live-time-over":
             assert '"heavy_place_holders": [{"line": "probe", "path": "h"}]' in logged, logged
 

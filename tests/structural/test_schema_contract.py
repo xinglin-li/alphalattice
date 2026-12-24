@@ -475,15 +475,18 @@ def test_the_schema_meets_its_registry_with_only_its_known_breaks() -> None:
         pytest.param(
             "src/alphalattice/foundation/data_layer/schema/contract-market.json", True, id="family"
         ),
-        pytest.param("src/alphalattice/foundation/data_layer/log.py", False, id="data-layer-code"),
+        pytest.param(
+            "src/alphalattice/foundation/data_layer/log.py", True, id="code-this-file-reads"
+        ),
+        pytest.param("src/alphalattice/foundation/data_layer/store.py", False, id="other-code"),
         pytest.param("README.md", False, id="elsewhere"),
     ],
 )
 def test_the_commit_stage_runs_the_contract_for_a_schema_change_alone(
     changed: str, runs: bool
 ) -> None:
-    """The merge lane admits the contract when the DDL or its registry changes, and leaves it to
-    the nightly otherwise."""
+    """The merge lane admits the contract when the DDL, its registry or a source its tests read
+    changes, and leaves it to the nightly otherwise."""
     from devtools.testing import sizes
 
     text = (ROOT / "config/registries/test-sizes.json").read_text("utf-8")

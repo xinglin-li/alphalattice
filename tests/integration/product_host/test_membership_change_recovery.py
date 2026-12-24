@@ -313,6 +313,7 @@ def test_a_working_membership_names_the_task_whose_cycle_bound_it(stopped_change
     assert [b.owner_task for b in binds[-2:]] == [stopped_change.task_id, "another-task"]
 
 
+@pytest.mark.proves("product_host.a_stopped_update_holds_the_list_until_its_panel")
 @pytest.mark.parametrize("owner", ["CANCELLED", "BLOCKED", "DEFERRED", "UNPROVED", "AMBIGUOUS"])
 def test_a_cancelled_tasks_orphaned_candidate_list_returns_to_its_panels_own(
     stopped_change, tmp_path, owner
@@ -364,7 +365,13 @@ def test_a_cancelled_tasks_orphaned_candidate_list_returns_to_its_panels_own(
                 live.operations.data_update.plan()
         # the next plan offers a stopped Task's cancel, and only one that would give the list back
         assert stopped_holder(registry, tasks) is (task if owner == "BLOCKED" else None)
+        # A plain plan finds the stopped Task while a rerun resumes it and it holds the list.
+        holds = live.operations.data_update.holds_list
+        stored = live.session.task_control_registry.task(UUID(stopped_change.task_id))
+        stopped = stored.model_copy(update={"failure_code": "data.truth_review_required"})
+        assert holds(stopped) is (owner not in {"UNPROVED", "AMBIGUOUS"}) and not holds(stored)
         restored = restore_orphaned_membership(registry, tasks, later)
+        assert holds(stopped) is (owner in {"BLOCKED", "DEFERRED"})
         again = restore_orphaned_membership(registry, tasks, later)
         active = market.readiness.load(PROFILE)
     expected = (panel, "RESEARCH_READY") if owner == "CANCELLED" else (candidate, record.status)

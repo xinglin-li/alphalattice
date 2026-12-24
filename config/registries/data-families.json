@@ -3712,7 +3712,9 @@
         "local_application.client:_Chain",
         "local_application.client:_write_bundle",
         "local_application.client:_write_new",
-        "local_application.mcp_stdio:_Resources"
+        "local_application.mcp_stdio:_Resources",
+        "product_host.composition.host_answer_submission:_keep_answer",
+        "product_host.composition.host_answer_submission:_placed_first"
       ],
       "readers": [
         "local_application.answers",

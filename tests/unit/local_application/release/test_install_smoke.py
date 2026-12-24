@@ -251,7 +251,8 @@ def test_the_cut_pins_the_checkout_to_its_wheels_published_release(
         ".codex/config.toml": (
             'grace_ms = 7\n\n[agents.a]\nconfig_file = "agents/a.toml"\n\n'
             "[mcp_servers.alphalattice]\n"
-            'command = "alphalattice-mcp"\nenabled_tools = ["wait_task", "serve_workspace"]\n'
+            'command = "alphalattice-mcp"\n'
+            'enabled_tools = ["wait_task", "serve_workspace", "bundle_submit"]\n'
             "tool_timeout_sec = 540\n\n[after]\nkept = 1\n"
         ),
     }
@@ -295,7 +296,7 @@ def test_the_cut_pins_the_checkout_to_its_wheels_published_release(
         hashlib.sha256(f"{name} bytes".encode()).hexdigest() for name in install_smoke.SIDECARS
     ]
     policy = (server["enabled_tools"], server["tool_timeout_sec"])
-    assert policy == (["wait_task", "serve_workspace"], 540)
+    assert policy == ([*install_smoke.CODEX_TOOLS], 540)
     assert (codex["grace_ms"], codex["after"]) == (7, {"kept": 1})
     assert codex["agents"]["a"]["config_file"] == "agents/a.toml"
     assert server["startup_timeout_sec"] == install_smoke.NATIVE_STARTUP_SECONDS <= 600

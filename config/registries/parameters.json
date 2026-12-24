@@ -4971,6 +4971,11 @@
 "class": "LIMIT",
 "count": 1
 },
+"src/alphalattice/foundation/market_data_ops/storage/filing_lists.py::_FIRST_FILING_REVISION::2": {
+"class": "METHOD",
+"count": 1,
+"description": "Revision one names the workspace list and revision two is its first admitted filing."
+},
 "src/alphalattice/foundation/market_data_ops/sources/membership.py::_membership_clocks::2": {
 "class": "METHOD",
 "count": 1
@@ -11871,6 +11876,11 @@
 "class": "METHOD",
 "count": 1,
 "description": "Convert a document's availability time from seconds to the store's microsecond known time."
+},
+"src/alphalattice/capabilities/data/calendar.py::_FIRST_DAY::1993": {
+"class": "LIMIT",
+"count": 1,
+"description": "The fixed first year of every exchange calendar, before the oldest fund filing a named list holds."
 },
 "src/alphalattice/capabilities/data/calendar.py::capacity::3": {
 "class": "LIMIT",

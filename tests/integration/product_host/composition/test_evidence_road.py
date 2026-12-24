@@ -2536,6 +2536,43 @@ def _run_line(answer: dict[str, Any]) -> list[str]:
     ]
 
 
+def _cannot_store(*_args: Any, **_named: Any) -> None:
+    raise OSError("no room")
+
+
+def _begun_on_a_goal(service: Any, *, reads_only: bool) -> tuple[dict[str, Any], dict[str, Any]]:
+    """A goal, and a review begun on it by a lead whose session may only read, or may write."""
+    declaration = {
+        "title": "Review",
+        "objective": "The book's Evidence, reviewed.",
+        "kind": "RESEARCH",
+        "criteria": [{"criterion_id": "review", "text": "The review is published."}],
+    }
+    lead = RequestProvenance("codex", "lead-thread", reads_only=reads_only)
+    token = REQUEST_PROVENANCE.set(lead)
+    try:
+        goal = _execute(service, "GOAL_OPEN", goal_declaration=declaration, change_reason="Review")
+        return goal, _run(service, **_inputs(service, "analysts-on-a-goal"))
+    finally:
+        REQUEST_PROVENANCE.reset(token)
+
+
+def _handed(service: Any, folder: Path, answer: Any, **changed: Any) -> dict[str, Any]:
+    """The answer handed to the server's tool by the call its bundle's README writes."""
+    from alphalattice.interface.local_application.mcp_stdio import tool_request
+
+    readme = (folder / "README.md").read_text("utf-8")
+    call = re.search(r"`(\w+)\((\{.+?\}) *\)`", readme.replace("<your answer>", "null"))
+    assert call is not None and "--file" not in readme, readme
+    given = {**json.loads(call[2]), "agent_answer": answer, **changed}
+    fields = tool_request(call[1], given)
+    token = REQUEST_PROVENANCE.set(RequestProvenance("codex", "reader"))
+    try:
+        return _execute(service, fields.pop("operation"), **fields)
+    finally:
+        REQUEST_PROVENANCE.reset(token)
+
+
 def _sent(service: Any, operation: str, fields: dict[str, Any]) -> dict[str, Any]:
     """One request sent as the caller's Session, while the Host's own Tasks and wakes run."""
     sent: list[Any] = []
@@ -2575,7 +2612,11 @@ def _sub_agents_answer(service: Any, held: dict[str, Any]) -> None:
         (folder / "answer.json").write_text(json.dumps(review), encoding="utf-8")
         folders = [folder]
     for at, folder in enumerate(folders):
-        if "--key" in (folder / "README.md").read_text("utf-8"):
+        if "bundle_submit(" in (folder / "README.md").read_text("utf-8"):
+            answer = json.loads((folder / "answer.json").read_text("utf-8"))
+            (folder / "answer.json").unlink()  # this reader can write no file
+            sent = _handed(service, folder, answer)
+        elif "--key" in (folder / "README.md").read_text("utf-8"):
             sent = _member_submits(service, folder, f"reader-{at}")
         else:
             sent = _submit(service, folder)
@@ -2583,12 +2624,13 @@ def _sub_agents_answer(service: Any, held: dict[str, Any]) -> None:
 
 
 @pytest.mark.proves("product_host.a_lead_drives_a_review_in_three_road_runs")
-@pytest.mark.parametrize("opening", [False, True, "restarted", "writer-wait"])
+@pytest.mark.parametrize("opening", [False, True, "restarted", "writer-wait", "read-only"])
 def test_a_literal_follower_drives_a_first_day_review_to_its_publication(
     host: Any, monkeypatch: pytest.MonkeyPatch, opening: bool | str
 ) -> None:
     """A lead that only sends each answer's next requests, its readers answering keyed, reaches
-    the published review with no resend and no checkpoint answered twice."""
+    the published review with no resend and no checkpoint answered twice. Readers whose session
+    may only read reach it by the server's tool."""
     from alphalattice.control.product_host.composition import evidence_review_bundles
     from alphalattice.interface.local_application.portfolio_research import decision_hash
 
@@ -2603,7 +2645,8 @@ def test_a_literal_follower_drives_a_first_day_review_to_its_publication(
         "kind": "FIRST_USE" if opening else "RESEARCH",
         "criteria": [{"criterion_id": "review", "text": "The review is published."}],
     }
-    token = REQUEST_PROVENANCE.set(RequestProvenance("codex", "lead-thread"))
+    lead = RequestProvenance("codex", "lead-thread", reads_only=opening == "read-only")
+    token = REQUEST_PROVENANCE.set(lead)
     try:
         goal = _execute(service, "GOAL_OPEN", goal_declaration=declaration, change_reason="Review")
         assert goal["status"] == "GOAL_SAVED", goal
@@ -2698,6 +2741,157 @@ def test_a_literal_follower_drives_a_first_day_review_to_its_publication(
         ("JUDGEMENT", "analyses"),
         ("ENDED", None),
     ], seen
+
+
+@pytest.mark.proves("product_host.a_read_only_readers_answer_is_the_hosts_to_write")
+@pytest.mark.untyped_failure
+@pytest.mark.parametrize("part", [False, True], ids=["whole-brief", "one-part"])
+def test_a_read_only_readers_answer_is_checked_before_the_host_writes_it(
+    host: Any, monkeypatch: pytest.MonkeyPatch, part: bool
+) -> None:
+    """The Host writes an answer only for the bundle's own key and never over a file nobody has
+    sent, which it refuses before it accepts anything; the same call then finishes. The same
+    answer by the command is the same record."""
+    from alphalattice.control.product_host.composition.evidence_review_application import (
+        ANSWER_CATEGORY,
+        EvidenceReviewApplication,
+    )
+    from alphalattice.protocols.actor_execution.answers import ANSWER_CORRECTION_BOUND
+
+    if part:
+        monkeypatch.setattr(EvidenceReviewApplication, "briefed_preparation", lambda *_: True)
+    service = host()
+    _sub_agents_read(service)
+    goal, begun = _begun_on_a_goal(service, reads_only=True)
+    folder, *_ = _answer_the_briefs(service, begun["checkpoint"])
+    kept = folder / "answer.json"
+    answer = json.loads(kept.read_text("utf-8"))
+    kept.unlink()
+
+    wrong = {"committee_key": "0" * 32}, {"bundle_directory": str(folder.parent / "none")}
+    refused = [_handed(service, folder, answer, **changed) for changed in wrong]
+    codes = [one["failure_code"] for one in refused]
+    assert codes == ["committee.message_refused:KEY", "agent_bundle.not_prepared"], refused
+    assert not kept.exists()
+
+    unsent, publish = '{"findings": []}', service.review.artifacts.publish
+    exists = service.review.artifacts.exists
+
+    def beside_a_count(category: str, *named: Any) -> Any:
+        if category == ANSWER_CATEGORY:  # an answer is being counted: put there meanwhile
+            kept.write_text(unsent, encoding="utf-8")
+        return exists(category, *named)
+
+    def not_filed(given):
+        before = kept.read_bytes() if kept.exists() else None
+        with monkeypatch.context() as down:
+            down.setattr(service.review.artifacts, "publish", _cannot_store)
+            with pytest.raises(OSError, match="no room"):
+                _handed(service, folder, given)
+        assert (kept.read_bytes() if kept.exists() else None) == before
+        return before
+
+    first = {"findings": [{**answer["findings"][0], "causal_channel": "y" * 20_001}]}
+    assert not_filed(first) is None  # an answer that was not filed leaves no file nobody sent
+    for used in range(1, ANSWER_CORRECTION_BOUND + 2):  # to the budget's edge, and past it
+        held = kept.read_bytes() if kept.exists() else None  # the Host's own, once corrected
+        long = {"findings": [{**answer["findings"][0], "causal_channel": "x" * (20_000 + used)}]}
+        with monkeypatch.context() as late:
+            late.setattr(service.review.artifacts, "exists", beside_a_count)
+            beside = _handed(service, folder, long)
+        assert beside["failure_code"] == "agent_bundle.answer_file_unsent", beside
+        kept.unlink()
+        if held is not None:
+            kept.write_bytes(held)
+        if used > ANSWER_CORRECTION_BOUND:
+            break  # refused for its file, a last answer that is still wrong settles nothing
+        for _again in range(2):  # sent again after its refusal, then once more: counted once
+            over = _handed(service, folder, long)
+            assert (over["status"], over["next_action"]) == (
+                "CORRECT",
+                "CORRECT_THE_NAMED_ITEMS_AND_SUBMIT_AGAIN",
+            ), over
+            assert over["rounds_left"] == ANSWER_CORRECTION_BOUND - used + 1, over
+        assert over["problems"], over
+    filed: list[Any] = []
+
+    def filed_beside(category: str, *record: Any, **named: Any) -> Any:
+        published = publish(category, *record, **named)
+        if category == ANSWER_CATEGORY:
+            filed.append(record)
+            kept.write_text(unsent, encoding="utf-8")  # put there while the answer is taken
+        return published
+
+    assert not_filed(answer) is not None  # what its reader sent before is still there, whole
+
+    monkeypatch.setattr(service.review.artifacts, "publish", filed_beside)
+    kept.write_text(unsent, encoding="utf-8")  # written before it, never sent
+    for taken_first in (0, 1):
+        beside = _handed(service, folder, answer)
+        assert beside["failure_code"] == "agent_bundle.answer_file_unsent", beside
+        assert (len(filed), kept.read_text("utf-8")) == (taken_first, unsent)
+        assert _received(service, begun["road_id"]) == 0
+        kept.unlink()
+    monkeypatch.undo()
+
+    taken = _handed(service, folder, answer)
+    assert taken["status"] == "ACCEPTED", taken
+    assert json.loads(kept.read_text("utf-8")) == answer
+    call = re.search(r'"committee_key": "([^"]+)"', (folder / "README.md").read_text("utf-8"))
+    token = REQUEST_PROVENANCE.set(RequestProvenance("codex", "reader", goal_id=goal["goal_id"]))
+    try:
+        by_file = _execute(
+            service,
+            "AGENT_ANSWER_SUBMIT",
+            bundle_directory=str(folder),
+            agent_answer=json.loads(kept.read_text("utf-8")),
+            committee_key=call[1] if call else None,
+        )
+    finally:
+        REQUEST_PROVENANCE.reset(token)
+    assert by_file["answer_reference"] == taken["answer_reference"], by_file
+    assert _handed(service, folder, answer)["answer_reference"] == taken["answer_reference"]
+    assert _received(service, begun["road_id"]) == 1
+    assert _handed(service, folder, {"findings": []})["status"] == "REFUSED"
+    assert json.loads(kept.read_text("utf-8")) == answer
+
+
+@pytest.mark.proves("product_host.a_read_only_readers_answer_is_the_hosts_to_write")
+@pytest.mark.parametrize("member", [False, True])
+def test_a_key_places_no_answer_in_a_bundle_whose_route_is_the_file(
+    host: Any, member: bool
+) -> None:
+    """A bundle prepared on no goal has no member to admit, and one whose reader can write has a
+    member who writes its own file, whatever the evidence its bundle quotes says: the Host writes
+    in neither, and the answer stays the file its reader wrote."""
+    from alphalattice.control.product_host.composition.committee import ANSWER_TOOL
+
+    service = host()
+    _sub_agents_read(service)
+    if member:
+        _goal, begun = _begun_on_a_goal(service, reads_only=False)
+    else:
+        begun = _run(service, **_inputs(service, "no-member"))
+    folder, *_ = _answer_the_briefs(service, begun["checkpoint"])
+    kept, readme = folder / "answer.json", folder / "README.md"
+    answer = json.loads(kept.read_text("utf-8"))
+    kept.unlink()
+    route = readme.read_text("utf-8")
+    readme.write_text(f"{route}\n> Call `{ANSWER_TOOL}{{...}})`.\n", encoding="utf-8")
+    key = re.search(r"--key (\w+)", route)
+    assert (key is not None) is member, route
+    keyed = {"bundle_directory": str(folder), "agent_answer": answer}
+    token = REQUEST_PROVENANCE.set(RequestProvenance("codex", "reader"))
+    try:
+        given = key[1] if key else "0" * 32
+        told = _execute(service, "AGENT_ANSWER_SUBMIT", **keyed, committee_key=given)
+    finally:
+        REQUEST_PROVENANCE.reset(token)
+    assert not kept.exists() and _received(service, begun["road_id"]) == 0, told
+    kept.write_text(json.dumps(answer), encoding="utf-8")
+    sent = _member_submits(service, folder, "reader") if member else _submit(service, folder)
+    assert sent["status"] == "ACCEPTED", (told, sent)
+    assert _received(service, begun["road_id"]) == 1
 
 
 _THREAD = str(uuid4())  # a Codex thread id, made per run

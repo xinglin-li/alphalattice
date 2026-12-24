@@ -4613,13 +4613,13 @@ class MarketDataRepository(WorkspaceRepository):
         excluded_listing_ids: tuple[str, ...],
         observed_at: datetime,
     ) -> tuple[str, ...]:
-        """Reuse durable successful listing units across an authorization boundary.
+        """Reuse durable successful listing units across an authorization or membership boundary.
 
-        A listing-scoped full-history authorization changes the maintenance
-        execution identity, but it does not invalidate successful rolling units
-        from the same manifest, as-of session, and policy generation.  Preserve
-        their exact change documents so downstream feature invalidation still
-        sees the verified prefix; authorized listings always remain pending.
+        A listing-scoped full-history authorization, or a day's list left without some of its
+        candidates, changes the maintenance execution identity, but it does not invalidate
+        successful rolling units of the same listing from the same as-of session and policy
+        generation.  Preserve their exact change documents so downstream feature invalidation
+        still sees the verified prefix; authorized listings always remain pending.
         """
         if source_maintenance_id == target_maintenance_id:
             return ()
@@ -4631,7 +4631,7 @@ class MarketDataRepository(WorkspaceRepository):
                 source = storage.first(
                     connection.execute(
                         """
-                SELECT research_manifest_id, research_manifest_revision, as_of_session
+                SELECT as_of_session
                 FROM current_universe_maintenance WHERE maintenance_id = ?
                 """,
                         [source_maintenance_id],
@@ -4642,7 +4642,7 @@ class MarketDataRepository(WorkspaceRepository):
                 target = storage.first(
                     connection.execute(
                         """
-                SELECT research_manifest_id, research_manifest_revision, as_of_session
+                SELECT as_of_session
                 FROM current_universe_maintenance WHERE maintenance_id = ?
                 """,
                         [target_maintenance_id],
@@ -4661,6 +4661,7 @@ class MarketDataRepository(WorkspaceRepository):
                     WHERE source.maintenance_id = ? AND source.state = 'UPDATED'
                       AND source.change_json IS NOT NULL AND target.maintenance_id = ?
                       AND target.listing_id = source.listing_id AND target.state = 'PENDING'
+                      AND target.symbol = source.symbol
                       AND NOT EXISTS (
                           SELECT 1 FROM (SELECT unnest(?::VARCHAR[]) AS id) AS excluded
                           WHERE excluded.id = target.listing_id

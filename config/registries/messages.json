@@ -1799,6 +1799,15 @@
         "zh-CN": "已存储的 Alpha 记录与所请求的身份不符，因此未予读取。请将经过验证的工作区备份恢复到新文件夹，并在那里继续工作。"
       }
     },
+    "agent_bundle.answer_file_unsent": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This bundle's folder holds another answer file that nobody has sent, and the Host never writes over one. Nothing was submitted. Tell your lead which bundle; once that file is moved away, make the same call again.",
+        "zh-CN": "这个材料包的文件夹里已有另一份从未提交的答复文件，宿主不会覆盖它。没有提交任何内容。请告知你的负责人是哪个材料包；移走那份文件后，再次发出同样的调用。"
+      }
+    },
     "agent_bundle.review_stalled_message": {
       "owner": "alphalattice.control.product_host",
       "kind": "MESSAGE",
@@ -3174,6 +3183,16 @@
       },
       "description": "What a folder with no recorded research workspace means, for the server's answer and the research Skill."
     },
+    "first_use.begins_here_codex": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "A folder with no recorded research workspace is where a first use begins, and nothing is missing. A request for holdings or positions there is that first use, never a search for an older workspace or another folder: run `first-use prepare` with the person's exact sentence and the date they named. A session that can only read finishes the review too, since each bundle says how its reader hands in its answer: ask for no change of permission, and where a step cannot go on, stop and name it.",
+        "zh-CN": "没有记录研究工作区的文件夹，就是首次使用开始的地方，并没有缺少什么。在那里要持仓，就是这次首次使用，绝不是去找旧的工作区或别的文件夹：用本人的原话和所说的日期运行 `first-use prepare`。只能读的会话也能完成复核，因为每份材料都会说明怎样交回答复：不要请本人更改权限；哪一步无法继续，就停在那里并说明是哪一步。"
+      },
+      "description": "What a folder with no recorded research workspace means, for a Codex session: the server's answer and Codex's research Skill."
+    },
     "local_client.research_workspace_unrecorded.detail": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
@@ -4497,6 +4516,24 @@
       "words": {
         "en": "Set aside until its next recheck; the original inputs are kept.",
         "zh-CN": "先放一边，下次再查；原始数据仍保留。"
+      }
+    },
+    "data.decision.set_aside_for_a_move": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "A large one-day move has no known cause: set aside until its next recheck; the original inputs are kept.",
+        "zh-CN": "单日大幅变动，原因不明：先放一边，下次再查；原始数据仍保留。"
+      }
+    },
+    "data.decision.set_aside_for_a_price": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Its source's newest price or payment does not fit its history: set aside until it reads clean; the original inputs are kept.",
+        "zh-CN": "来源最新的价格或派息与它的历史对不上：先放一边，读数正常后自动恢复；原始数据仍保留。"
       }
     },
     "data.decision.history_audited": {

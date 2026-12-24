@@ -94,7 +94,6 @@
     "src/alphalattice/interface/local_application/client.py::LocalResearchClient.exchange::from alphalattice.interface.local_application.native_bridge import codex_command": 1,
     "src/alphalattice/interface/local_application/client.py::lead_readings::from alphalattice.interface.local_application.native_bridge import session_binding": 1,
     "src/alphalattice/interface/local_application/failure_codes.py::_without_empty::from alphalattice.interface.local_application.portfolio_research import PortfolioResearchRequestDocument": 1,
-    "src/alphalattice/interface/local_application/goals.py::_earliest_entry::from alphalattice.capabilities.data.calendar import SUPPORTED_CALENDARS": 1,
     "src/alphalattice/interface/local_application/goals.py::target_sessions::from alphalattice.foundation.causal_outcomes.execution.readers import planned_local_qa_schedule": 1,
     "src/alphalattice/interface/local_application/workbench_projection.py::forward_holdings_view::from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import portfolio_update_positions": 1,
     "src/alphalattice/investment/alpha_research/candidates/qualification.py::_metric_policy::from ..experiments.policies import load_alpha_metric_policy": 1,

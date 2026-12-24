@@ -12,7 +12,6 @@ import struct
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import date, datetime, timedelta, tzinfo
 from functools import cache
-from importlib import import_module
 from pathlib import Path
 from typing import Any, Final, Literal, Self, cast
 from uuid import UUID
@@ -361,16 +360,20 @@ def first_use_command(
     return join([*entry(workspace, tuple(fields), full=True)], shell())
 
 
-def first_use_begins(project: Path, workspace: Path | None = None) -> dict[str, str]:
+def first_use_begins(
+    project: Path, workspace: Path | None = None, *, codex: bool = False
+) -> dict[str, str]:
     """What a project with no recorded research workspace answers: its first use begins here.
 
     Args:
         project: The folder the agent opened.
         workspace: The workspace just started in it, else the guide's own name for a first one.
+        codex: Whether a Codex session reads it, whose review finishes in a folder it only reads.
     """
+    begins = "first_use.begins_here_codex" if codex else "first_use.begins_here"
     started = workspace or project / "workspaces" / "my-research"
     return {
-        "detail": str(worded("first_use.begins_here")),
+        "detail": str(worded(begins)),
         "next_command": first_use_command(started, "<their exact sentence>", "<date>"),
         "next_command_launch": FIRST_USE_LAUNCH,
     }
@@ -789,13 +792,12 @@ def _earliest_entry(formation: date) -> str | None:
     """The first entry whose formation's ten-year history the calendars plan, when this
     formation's history would start before their first session; else nothing."""
 
-    from alphalattice.capabilities.data.calendar import SUPPORTED_CALENDARS
+    from alphalattice.capabilities.data.calendar import planned_history_floor  # lazy: calendar.
     from alphalattice.foundation.market_data_ops.runtime.universe_onboarding import (  # lazy: date.
         history_floor,
     )
 
-    get_calendar = import_module("exchange_calendars").get_calendar  # lazy: calendar.
-    floor = max(get_calendar(c).first_session.date() for c in SUPPORTED_CALENDARS)
+    floor = planned_history_floor()
     if history_floor(formation) >= floor:
         return None
     named = date(floor.year + 10, floor.month, min(floor.day, 28))

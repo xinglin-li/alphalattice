@@ -980,7 +980,8 @@ class GoalApplication:
     def _data_rule_scope(
         self, task_id: UUID, goal_hash: str | None = None, goal_id: UUID | None = None
     ) -> tuple[Goal, tuple[dict[str, object], ...], str] | None:
-        """The exact open Goal owns this Task; a dated book uses workspace policy."""
+        """The open Goal that owns this Task: its first use, else of those a dated book was run
+        and resumed under, whose authority is the workspace's one policy, the earliest."""
         kind = (self.task_facts(task_id) or (None,))[0]
         goals = (
             [self.store.load(goal_hash)]
@@ -1001,7 +1002,7 @@ class GoalApplication:
                 found.append((goal, entries, "first-use-goal"))
             elif kind in RULED_RUNS and any(e.get("operation") == RULED_RUNS[kind] for e in own):
                 found.append((goal, entries, "workspace-rule-goal"))
-        return found[0] if len(found) == 1 else None
+        return min(found, key=lambda one: one[2] != "first-use-goal", default=None)
 
     def _ruled_alone(self, task_id: UUID) -> bool:
         """Whether the rule decides for this Task with no Goal: an update's, or a preparation of
@@ -1014,6 +1015,16 @@ class GoalApplication:
         return first is None or all(
             entry.get("task_id") != str(task_id)
             for entry in self.store.first_use_attributed(first.goal_id)
+        )
+
+    def _decided_for(self, task: str) -> list[dict[str, object]]:
+        """Everything recorded for one Task, oldest first, under whichever goal ran it and in its
+        own ledger: past its bound it stays past it, whoever takes it up next."""
+        ledgers = (*self.store.goal_ids(), UUID(task))
+        entries = [e for one in ledgers for e in self.store.attributed(one)]
+        return sorted(
+            (e for e in entries if e.get("task_id") == task),
+            key=lambda entry: str(entry.get("recorded_at", "")),
         )
 
     def _rule_scope(self, task_id: UUID) -> _RuleScope | None:
@@ -1035,25 +1046,15 @@ class GoalApplication:
                     )
                     yield {"goal_hash": head.goal_hash} if head is not None and stands else None
 
-            def bounds() -> Iterable[Mapping[str, object]]:
-                return (e for e in self.store.attributed(goal.goal_id) if e.get("task_id") == task)
-
-            return _RuleScope(authority, goal.goal_id, bounds, deciding)
+            return _RuleScope(authority, goal.goal_id, partial(self._decided_for, task), deciding)
         schedule = self.schedule()
         package = None if schedule is None else schedule.ran(task_id)
         if package is None and not self._ruled_alone(task_id):
             return None
-        # A day past its bound stays past it, whoever ran the Task before.
-        earlier = [
-            entry
-            for goal_id in self.store.goal_ids()
-            for entry in self.store.attributed(goal_id)
-            if entry.get("task_id") == task and entry.get("decided_by") == "RULE"
-        ]
         return _RuleScope(
             RULE_TASK if package is None else SCHEDULE,
             task_id,
-            lambda: (*earlier, *self.store.attributed(task_id)),
+            partial(self._decided_for, task),
             partial(nullcontext, {})
             if schedule is None or package is None
             else partial(schedule.deciding, package),

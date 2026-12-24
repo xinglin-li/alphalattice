@@ -44,6 +44,7 @@ from alphalattice.control.product_host.composition.evidence_review_bundles impor
 from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.composition.roads import (
     FILING,
+    READS_ONLY,
     WAITING,
     RoadSpec,
     RoadState,
@@ -165,6 +166,7 @@ class _HostChain(_Chain):
                 vendor=sent.get("agent_vendor"),
                 session=sent.get("agent_session"),
                 goal_id=sent.get("goal_id"),
+                reads_only=READS_ONLY in sent,
             )
             if sent
             else None

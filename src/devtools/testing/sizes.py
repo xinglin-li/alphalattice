@@ -677,6 +677,29 @@ def admission_limit(
         )
 
 
+NODE_SECONDS = "ALPHALATTICE_PIPELINE_NODE_SECONDS"
+
+
+def node_seconds() -> dict[str, float]:
+    """Each case's recorded seconds on the test nodes, from the JSON file the stage names in
+    ``NODE_SECONDS``: {"nodes": {node: seconds}}. Empty when the stage names none. The stage's
+    record holds every case, about 2 MB, so a session keeps what this returns."""
+    path = os.environ.get(NODE_SECONDS)
+    if not path:
+        return {}
+    try:
+        nodes = dict(json.loads(Path(path).read_text("utf-8"))["nodes"])
+        for node, seconds in nodes.items():
+            if type(seconds) not in (int, float) or not isfinite(seconds) or seconds < 0:
+                raise ValueError(f"{node}: {seconds!r} is no number of seconds")
+        return nodes
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise ValueError(
+            f"test_size.node_seconds_unreadable: {path}: {error!r}; write the record again or "
+            f"unset {NODE_SECONDS}"
+        ) from error
+
+
 def _rule(nodeid: str, rules: list[dict[str, Any]]) -> dict[str, Any] | None:
     matches = [r for r in rules if fnmatchcase(nodeid, r["pattern"])]
     if not matches:

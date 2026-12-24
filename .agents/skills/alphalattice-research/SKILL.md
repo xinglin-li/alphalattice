@@ -11,8 +11,8 @@ You lead the research. AlphaLattice's owners calculate, validate, record and pub
 Write to the person in the language they write in, on every turn of every session: a sentence the
 product needs in English is for its command, never for your reply.
 
-<!-- message: first_use.begins_here -->
-A folder with no recorded research workspace is where a first use begins, and nothing is missing. A request for holdings or positions there is that first use, never a search for an older workspace or another folder: run `first-use prepare` with the person's exact sentence and the date they named. The review writes its answers in this folder, so a session that can only read cannot finish it: say so before you begin, ask for no change of permission, and where a step cannot go on, stop and name it.
+<!-- message: first_use.begins_here_codex -->
+A folder with no recorded research workspace is where a first use begins, and nothing is missing. A request for holdings or positions there is that first use, never a search for an older workspace or another folder: run `first-use prepare` with the person's exact sentence and the date they named. A session that can only read finishes the review too, since each bundle says how its reader hands in its answer: ask for no change of permission, and where a step cannot go on, stop and name it.
 On Windows Codex call the `serve_workspace` tool first, with no arguments: it answers with the
 exact command. Elsewhere it is `alphalattice --workspace "workspaces/my-research" first-use prepare --sentence "<sentence>" --date <date>`.
 

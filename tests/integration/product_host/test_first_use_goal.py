@@ -3429,11 +3429,13 @@ def test_a_held_start_naming_no_workspace_takes_the_projects_own_first_use(
         # its Skill opens with, and how: the start's own call, then the command.
         begins = str(worded("first_use.begins_here"))
         assert answer["detail"].startswith(begins) and "first-use prepare" in answer["next_command"]
-        for host in (".agents", ".claude"):
+        codex = str(worded("first_use.begins_here_codex"))
+        assert "cannot finish it" in begins and "finishes the review too" in codex
+        for host, words in ((".agents", codex), (".claude", begins)):
             skill = (
                 Path(__file__).parents[3] / host / "skills" / "alphalattice-research" / "SKILL.md"
             )
-            assert begins in skill.read_text(encoding="utf-8")
+            assert words in skill.read_text(encoding="utf-8")
         named = answer["mcp_tool"]["arguments"]
         workspace, _root = mcp_stdio.serve_target(named, cwd=release)
         assert str(workspace) in answer["next_command"]
@@ -3441,7 +3443,11 @@ def test_a_held_start_naming_no_workspace_takes_the_projects_own_first_use(
         monkeypatch.setattr(mcp_stdio, "serve_held", lambda *_, **__: (0, "started"))
         begun = mcp_stdio.serve_workspace(named, cwd=release)
         assert begun["status"] == "STARTED" and begun["next_command"] == answer["next_command"]
-        assert begun["detail"].startswith(begins)
+        assert begun["detail"].startswith(codex)  # the tool is a Codex client's alone
+        monkeypatch.setattr(serving, "agent_session", lambda _: ("codex", "a-thread"))
+        serve(["--workspace", str(release), "--detach"])
+        told = mcp_stdio.served_answer(release, status, capsys.readouterr().out)
+        assert told["detail"].startswith(codex)
         project_layout.record_research_workspace(release, workspace)
         assert "next_command" not in mcp_stdio.serve_workspace(named, cwd=release)
 

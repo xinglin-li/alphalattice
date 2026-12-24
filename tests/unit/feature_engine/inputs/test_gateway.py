@@ -111,6 +111,37 @@ def _raw_moves(gateway: FeatureInputGateway, manifest, failed: set[int], *, rese
     ).agent_cases
 
 
+@pytest.mark.proves("feature_engine.a_bad_price_is_set_aside_only_over_whole_sectors")
+@pytest.mark.parametrize("sectors_whole", [True, False], ids=["members-alone", "with-a-candidate"])
+def test_a_bad_price_can_be_set_aside_only_where_every_sector_is_known(sectors_whole: bool) -> None:
+    """Setting a listing aside is judged on the panel it leaves, which needs every Sector: beside a
+    candidate with none the case offers only a retry or a wait, so the candidate waits outside."""
+    manifest = _manifest(40)
+    failed = _evidence(manifest, failed={0}, failure_code="data.price_action_sentinel_quarantine")
+    unknown = manifest.listings[-1].listing_id
+    known = {
+        listing: sector
+        for listing, sector in _sectors(manifest).items()
+        if sectors_whole or listing != unknown
+    }
+    (case,) = (
+        FeatureInputGateway()
+        .assess(
+            candidate_manifest=manifest,
+            evidence=failed,
+            sector_by_listing_id=known,
+            temporal_boundary=_temporal(),
+            observed_at=NOW,
+            panel_impact=_panel_impact(manifest, known) if sectors_whole else None,
+            sector_unknown_listing_ids=frozenset(() if sectors_whole else (unknown,)),
+        )
+        .agent_cases
+    )
+    offered = {option.option_id for option in case.options}
+    assert "wait_for_provider_recovery" in offered
+    assert ("recoverable_quarantine" in offered) == sectors_whole
+
+
 @pytest.mark.proves("feature_engine.a_retention_choice_continues_only_its_own_case")
 def test_a_retention_choice_continues_only_its_own_unchanged_case() -> None:
     """Changed evidence, scope, policy, membership or authority each ends a kept raw move."""

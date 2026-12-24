@@ -216,10 +216,11 @@ def test_the_tools_are_the_registrys_journey_each_named_by_its_command(
     whole = {**study, "portfolio_session": "2026-12-04"}
     assert tool_request("book_export", whole)["operation"] == "EXPERIMENT_DELIVERY_EXPORT"
 
-    # The start is offered to a Windows Codex client alone, and declares itself additive and
-    # local, so Codex admits it with no approval of its own.
-    start = mcp_stdio._ANNOTATIONS["serve_workspace"]
-    assert (start.destructive_hint, start.open_world_hint) == (False, False)
+    # The start and a review's answer declare themselves additive and local, so Codex admits
+    # each with no approval of its own. The start is offered to a Windows Codex client alone.
+    for name in ("serve_workspace", "bundle_submit"):
+        hint = mcp_stdio._ANNOTATIONS[name]
+        assert (hint.destructive_hint, hint.open_world_hint) == (False, False)
     windows = os.name == "nt"
     assert mcp_stdio.serves_from_here("codex-mcp-client") is windows
     assert not any(mcp_stdio.serves_from_here(client) for client in ("claude-code", None))

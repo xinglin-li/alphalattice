@@ -50,6 +50,7 @@ from alphalattice.interface.local_application.cli_contract import (
     MAXIMUM_REQUEST_BODY_BYTES,
     READ_OPERATIONS,
     READ_VIEW,
+    READS_ONLY_HEADER,
     ROAD_WAIT_EXPIRED,
     SECTOR_DEVELOPMENT_PUBLISH_PATH,
     STEP_FIELDS,
@@ -295,6 +296,8 @@ class LocalResearchClient:
         else:
             self.connection = LocalResearchConnection.read(self.workspace)
         self.timeout = timeout
+        self.sender: tuple[str, str] | None = None
+        """The agent session a server's client named for this call; None, the command's own."""
         self.workspace_purpose: WorkspacePurpose | None = None
         named = {"goal_id": goal}
         whole_references(named, self.workspace)  # `--goal` as the compact view shows it
@@ -446,12 +449,24 @@ class LocalResearchClient:
             **agent_provenance_headers(cli_invocation.environment(), self.goal),
             LANGUAGE_HEADER: ANSWER_LANGUAGE.get(),
         }
+        if self.sender is not None:
+            headers[AGENT_VENDOR_HEADER], headers[AGENT_SESSION_HEADER] = self.sender
         if (
             READ_VIEW.get()[0] == "summary"
             and document is not None
             and document.get("operation") == "ANALYST_READS_SET"
         ):
             headers[ANALYST_DISPATCH_HEADER] = "1"
+        if document is not None and document.get("operation") in {
+            "ROAD_RUN",
+            "AGENT_BUNDLE_PREPARE",
+        }:
+            from alphalattice.interface.local_application.plain_agents import (  # lazy: a review
+                session_reads_only,
+            )
+
+            if session_reads_only(cli_invocation.environment()):
+                headers[READS_ONLY_HEADER] = "1"
         # The recorded loopback port itself: no configured proxy is consulted, and a redirect
         # is an answer, never followed.
         port = urlsplit(connection.url).port

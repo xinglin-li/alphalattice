@@ -133,7 +133,13 @@
       "role_key": "agent_role",
       "tools_kind": "additional_tools",
       "message_kind": "message",
-      "spawn_tool": "spawn_agent"
+      "spawn_tool": "spawn_agent",
+      "turn_kind": "turn_context",
+      "sandbox_path": [
+        "sandbox_policy",
+        "type"
+      ],
+      "read_only_sandbox": "read-only"
     },
     "queue_reach": {
       "scratch_prefix": ".codex-thread-probe-",

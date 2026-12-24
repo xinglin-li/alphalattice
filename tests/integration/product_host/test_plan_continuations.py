@@ -520,6 +520,8 @@ def _planned_update(tmp_path, monkeypatch, *, target=date(2026, 9, 30)):
     )
     data = SimpleNamespace(
         transition_owner=lambda: None,
+        holds_list=lambda task: task.lifecycle is TaskLifecycle.BLOCKED,
+        resumes=bool,  # any stop a code names
         restored=lambda owner: {},
         plan=lambda fresh: {"status": "PLANNED", "plan_hash": "data"},
         prepare=lambda plan_hash: template.data_plan,
@@ -564,6 +566,8 @@ def _planned_update(tmp_path, monkeypatch, *, target=date(2026, 9, 30)):
         ("2026-10-01T18:30", "America/New_York", 0, "2026-09-30", "2026-10-01", "RUNNING", False),
         ("2026-10-01T18:30", "America/New_York", 0, "2026-09-30", "2026-10-01", "SUCCEEDED", False),
         ("2026-10-01T18:30", "America/New_York", 0, "2026-09-30", "2026-10-01", "RUNNING", True),
+        # Stopped by its data stage with the stock list still its own: nothing else can be planned.
+        ("2026-10-01T18:30", "America/New_York", 0, "2026-09-30", "2026-10-01", "BLOCKED", False),
     ],
     ids=[
         "1830",
@@ -579,6 +583,7 @@ def _planned_update(tmp_path, monkeypatch, *, target=date(2026, 9, 30)):
         "running",
         "ended",
         "named",
+        "holds-the-list",
     ],
 )
 def test_an_undated_daily_answers_the_latest_settled_session(
@@ -646,7 +651,7 @@ def test_an_undated_daily_answers_the_latest_settled_session(
             assert prior in answer["detail"] and latest in answer["detail"]
             assert answer["next_requests"]["plan"] == later
             assert answer["next_requests"]["task"] == {
-                "operation": "TASK_RECOVERY" if lifecycle == "RECOVERY_REQUIRED" else "STATUS",
+                "operation": "STATUS" if lifecycle in {"DEFERRED", "RUNNING"} else "TASK_RECOVERY",
                 "task_id": str(task.task_id),
             }
 

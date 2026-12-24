@@ -90,7 +90,9 @@ def test_a_commands_language_is_the_language_of_what_the_host_writes(
     connection = SimpleNamespace(
         token=app.external_token, instance=app.external_instance, url="http://127.0.0.1:9"
     )
-    caller = SimpleNamespace(workspace=tmp_path, connection=connection, goal=None, timeout=5.0)
+    caller = SimpleNamespace(
+        workspace=tmp_path, connection=connection, goal=None, timeout=5.0, sender=None
+    )
     token = ANSWER_LANGUAGE.set(sent or "en")
     try:
         _answer, raw = client.LocalResearchClient._exchange(caller, "/api/page", {})

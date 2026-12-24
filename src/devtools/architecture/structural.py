@@ -4,20 +4,22 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import gc
 import hashlib
 import json
 import os
 import re
 import sqlite3
 import sys
+import unicodedata
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from enum import StrEnum
-from functools import partial
+from functools import lru_cache, partial
 from importlib.util import resolve_name
 from pathlib import Path
 from types import CodeType, FunctionType, ModuleType
-from typing import Annotated, Any, Final, Literal
+from typing import Annotated, Any, Final, Literal, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -189,7 +191,7 @@ def source_class_names(sources: tuple[Path, ...]) -> frozenset[str]:
 def _class_names_of(data: bytes) -> list[str]:
     """One module's classes, at any depth, and its module-level functions."""
     tree = ast.parse(file_text(data))
-    names = {node.name for node in ast.walk(tree) if isinstance(node, ast.ClassDef)}
+    names = {node.name for node in _statements(tree) if isinstance(node, ast.ClassDef)}
     names.update(
         node.name for node in tree.body if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
     )
@@ -945,7 +947,9 @@ def duckdb_access_mode_violations(paths: tuple[Path, ...]) -> tuple[str, ...]:
 def _unmoded_duckdb_lines(data: bytes, filename: str) -> list[int]:
     """The lines of one file's file-backed DuckDB connections that declare no access mode."""
     lines: list[int] = []
-    for node in ast.walk(ast.parse(file_text(data), filename=filename)):
+    if not _names_any(text := file_text(data), {"duckdb"}):
+        return lines
+    for node in ast.walk(ast.parse(text, filename=filename)):
         if not _is_duckdb_connect(node):
             continue
         assert isinstance(node, ast.Call)
@@ -1007,7 +1011,10 @@ def _copied_result_lines(data: bytes, filename: str) -> list[int]:
     (``con.execute(q)``, or a name bound to ``con.execute``), on the connection or cursor it ran
     on (through that name too), or on a name it was bound to, annotated or not, in each scope's
     source order; a new binding ends a name."""
-    tree = ast.parse(file_text(data), filename=filename)
+    text = file_text(data)
+    if not (_names_any(text, _DBAPI_DOORS) and _names_any(text, _FRAME_READS)):
+        return []
+    tree = ast.parse(text, filename=filename)
     lines: set[int] = set()
     for scope in ast.walk(tree):
         if not isinstance(scope, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -1205,9 +1212,9 @@ def _cpu_resource_name(node: ast.AST, parent: ast.AST | None, call: str) -> str:
 
 def _resource_call_names(data: bytes) -> list[list[Any]]:
     """Read CPU settings and resource constructors, resolving aliases and thread scopes."""
-    tree = ast.parse(file_text(data))
+    _tree, nodes, parents, scopes = _walked(data)
     imports: dict[str, str] = {}
-    for node in ast.walk(tree):
+    for node in _of(nodes, ast.Import, ast.ImportFrom):
         if isinstance(node, ast.Import):
             imports.update(
                 (
@@ -1236,7 +1243,7 @@ def _resource_call_names(data: bytes) -> list[list[Any]]:
             return f"{qualified(base)}.{function.attr}"
         return ""
 
-    for node in ast.walk(tree):
+    for node in _of(nodes, ast.Assign, ast.AnnAssign, ast.NamedExpr):
         if isinstance(node, ast.Assign) and is_context_call(node.value):
             contexts.update(
                 qualified(target)
@@ -1246,9 +1253,8 @@ def _resource_call_names(data: bytes) -> list[list[Any]]:
         elif isinstance(node, (ast.AnnAssign, ast.NamedExpr)) and is_context_call(node.value):
             contexts.add(qualified(node.target))
 
-    parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
     rows: list[list[Any]] = []
-    for node in ast.walk(tree):
+    for node in _of(nodes, ast.Call, ast.Attribute, ast.Constant):
         name = qualified(node.func) if isinstance(node, ast.Call) else ""
         if (
             isinstance(node, ast.Call)
@@ -1264,21 +1270,13 @@ def _resource_call_names(data: bytes) -> list[list[Any]]:
             )
             if isinstance(executor, ast.Constant) and executor.value is None:
                 name = _DEFAULT_EXECUTOR
-        if isinstance(node, ast.expr) and (
-            cpu_name := _cpu_resource_name(node, parents.get(node), name)
-        ):
+        if cpu_name := _cpu_resource_name(node, parents.get(node), name):
             rows.append([node.lineno, cpu_name, ""])
             continue
         if not isinstance(node, ast.Call) or name not in _RESOURCE_OPENERS:
             continue
-        scope = []
-        if name in _THREAD_OPENERS:
-            parent = parents.get(node)
-            while parent is not None:
-                if isinstance(parent, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
-                    scope.append(parent.name)
-                parent = parents.get(parent)
-        rows.append([node.lineno, name, ".".join(reversed(scope))])
+        scope = scopes[node] if name in _THREAD_OPENERS else ""
+        rows.append([node.lineno, name, scope.removeprefix("<module>")])
     return rows
 
 
@@ -1359,40 +1357,20 @@ _OWNER_SAMPLES: Final = frozenset({"a sampled wait", "a pausing loop"})
 """The rows the wait owner may hold: the wait itself samples between pauses."""
 
 
+def _names_any(text: str, names: Collection[str]) -> bool:
+    """Whether source text spells one of these identifiers, as Python reads one (its NFKC form):
+    a scan of calls and attributes by name finds nothing in a file that spells none."""
+    if not text.isascii():
+        text = unicodedata.normalize("NFKC", text)
+    return re.search(rf"\b(?:{'|'.join(sorted(names))})\b", text) is not None
+
+
 def _called_name(node: ast.AST | None) -> str | None:
     """The last name a call names: `x.y.exists()` gives "exists", `Event()` gives "Event"."""
     if not isinstance(node, ast.Call):
         return None
     func = node.func
     return func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
-
-
-def _own_nodes(node: ast.AST) -> Iterator[ast.AST]:
-    """A node's descendants outside any function, lambda or class it defines."""
-    stack = list(ast.iter_child_nodes(node))
-    while stack:
-        child = stack.pop()
-        if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda | ast.ClassDef):
-            continue
-        yield child
-        stack.extend(ast.iter_child_nodes(child))
-
-
-def _scopes(tree: ast.Module) -> dict[ast.AST, str]:
-    """Each node's enclosing definitions, dotted (`Class.method`); a module-level node's is
-    `<module>`. A site keyed by its scope keeps its row when lines above it move."""
-    scope: dict[ast.AST, str] = {}
-
-    def visit(node: ast.AST, name: str) -> None:
-        for child in ast.iter_child_nodes(node):
-            inner = name
-            if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
-                inner = child.name if name == "<module>" else f"{name}.{child.name}"
-            scope[child] = inner
-            visit(child, inner)
-
-    visit(tree, "<module>")
-    return scope
 
 
 def _owner_wait_rows(data: bytes) -> list[list[Any]]:
@@ -1420,29 +1398,38 @@ def _owner_wait_rows(data: bytes) -> list[list[Any]]:
             None,
         )
 
-    tree = ast.parse(file_text(data))
-    scope = _scopes(tree)
+    if not _names_any(file_text(data), _TIMED_PAUSES | _SAMPLED_WAITS | {"Event", "wait"}):
+        return []  # no event, wait or pause is named, so none is waited on
+    _tree, nodes, parents, scopes = _walked(data)
+    functions = (ast.FunctionDef, ast.AsyncFunctionDef)
+    calls = _of(nodes, ast.Call)
+    timed_calls = [call for call in calls if _called_name(call) in _TIMED_PAUSES]
     pausing = {
-        function.name
-        for function in ast.walk(tree)
-        if isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef)
-        and _pauses_outside_a_retry(function, set())
+        holder.name
+        for holder in _pausing_outside_a_retry(timed_calls, parents)
+        if isinstance(holder, functions)
     }
+    paused = _pausing_outside_a_retry(
+        [c for c in calls if (name := _called_name(c)) in _TIMED_PAUSES or name in pausing], parents
+    )
     events = {"Event"} | {
         item.asname
-        for node in ast.walk(tree)
-        if isinstance(node, ast.ImportFrom)
+        for node in _of(nodes, ast.ImportFrom)
         for item in node.names
         if item.name == "Event" and item.asname
     }
-    for node in ast.walk(tree):
-        where = scope.get(node, "<module>")
-        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-            rows |= {
-                (line, what, scope.get(node, "<module>"))
-                for line, what in _unwritten_event_waits(node, events)
-            }
-        what = None
+    makers: set[ast.FunctionDef | ast.AsyncFunctionDef] = set()  # each that makes an Event
+    for node in _of(nodes, ast.Assign, ast.AnnAssign):
+        holder = node if _called_name(node.value) in events else None
+        while holder is not None:
+            if isinstance(holder, functions):
+                makers.add(holder)
+            holder = parents.get(holder)
+    for maker in makers:
+        own = f"{scopes[maker]}.{maker.name}".removeprefix("<module>.")
+        rows |= {(line, what, own) for line, what in _unwritten_event_waits(maker, events, parents)}
+    for node in _of(nodes, ast.Call, ast.While, ast.For, ast.AsyncFor):
+        where, what = scopes[node], None
         if isinstance(node, ast.Call) and _called_name(node) in _SAMPLED_WAITS:
             given = [*node.args[:1], *(word.value for word in node.keywords if word.arg == "check")]
             predicate = next((part for part in given if isinstance(part, ast.Lambda)), None)
@@ -1450,14 +1437,14 @@ def _owner_wait_rows(data: bytes) -> list[list[Any]]:
             if what is None and _called_name(node) == "wait_until":
                 what = "a sampled wait"
         elif isinstance(node, ast.While | ast.For | ast.AsyncFor):
-            pauses = {_called_name(part) for part in ast.walk(node)}
             what = sampled(node.test) if isinstance(node, ast.While) else None
+            pauses = {_called_name(part) for part in ast.walk(node)} if what else set()
             # A timed pause (`sleep`, `waits.pause`) between polls samples; a loop that blocks on
             # the process itself (its `wait`) is its owner's wait.
             timed = bool(pauses & {"sleep", "pause"})
             if not (timed or ("wait" in pauses and what == "a sampled file")):
                 what = None
-            if what is None and _pauses_outside_a_retry(node, pausing):
+            if what is None and node in paused:
                 what = "a pausing loop"
         if (
             isinstance(node, ast.Call)
@@ -1471,26 +1458,26 @@ def _owner_wait_rows(data: bytes) -> list[list[Any]]:
     return [list(row) for row in sorted(rows)]
 
 
-def _pauses_outside_a_retry(node: ast.AST, pausing: set[str]) -> bool:
-    """Whether a loop or a function pauses other than in an `except` handler: a timed pause, or
-    a call to a function of its module that so pauses, in its own body. A retry pauses only after
-    a refused attempt, in its handler; any other pause waits on what the next pass samples."""
-    retried = {
-        id(call)
-        for handler in _own_nodes(node)
-        if isinstance(handler, ast.ExceptHandler)
-        for call in _own_nodes(handler)
-    }
-    return any(
-        isinstance(call, ast.Call)
-        and id(call) not in retried
-        and ((name := _called_name(call)) in _TIMED_PAUSES or name in pausing)
-        for call in _own_nodes(node)
-    )
+def _pausing_outside_a_retry(
+    pauses: list[ast.Call], parents: Mapping[ast.AST, ast.AST]
+) -> set[ast.AST]:
+    """What pauses other than in an `except` handler: each function, loop or other node that holds
+    one of these calls (a timed pause, or a call of a function of its module that so pauses) in
+    its own body. A retry pauses only after a refused attempt, in its handler; any other pause
+    waits on what the next pass samples."""
+    found: set[ast.AST] = set()
+    for call in pauses:
+        holder = parents.get(call)
+        while holder is not None and not isinstance(holder, ast.ExceptHandler):
+            found.add(holder)
+            if isinstance(holder, (*_DEFINITIONS, ast.Lambda)):
+                break  # what a definition holds runs where it is called
+            holder = parents.get(holder)
+    return found
 
 
 def _unwritten_event_waits(
-    function: ast.FunctionDef | ast.AsyncFunctionDef, events: set[str]
+    function: ast.AST, events: set[str], parents: Mapping[ast.AST, ast.AST]
 ) -> set[tuple[int, str]]:
     """The waits on an Event a function makes and never hands on or sets: its every other read
     is a wait, a look (`is_set`) or a `clear`, so no writer can end the wait."""
@@ -1501,7 +1488,6 @@ def _unwritten_event_waits(
         for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
         if isinstance(target, ast.Name)
     }
-    parents = {child: node for node in ast.walk(function) for child in ast.iter_child_nodes(node)}
     found: set[tuple[int, str]] = set()
     for name in made:
         reads = [
@@ -1684,10 +1670,32 @@ SCAN_CACHE_BYTES = 64 * 1024 * 1024
 """The most one scan's store may hold on disk, its only file: a write that would pass it
 rewrites the store from the run's own facts, or drops it when even those would not fit."""
 
+SCAN_CACHE_WAIT_SECONDS = 5.0
+"""How long a run waits for another's write to the store it shares, before it does without."""
+
 
 def file_text(data: bytes, errors: str = "strict") -> str:
     """``data`` as ``Path.read_text(encoding="utf-8", errors=errors)`` would read it."""
     return data.decode("utf-8", errors).replace("\r\n", "\n").replace("\r", "\n")
+
+
+@contextlib.contextmanager
+def collector_paused() -> Iterator[None]:
+    """One file's reading with the garbage collector off, and on again before the next file: a
+    syntax tree holds no cycle, yet its 10,000 nodes set the collector off again and again over
+    every live object, a third of a cold scan's seconds."""
+    collecting = gc.isenabled()
+    gc.disable()
+    try:
+        yield
+    finally:
+        if collecting:
+            gc.enable()
+
+
+def _derived(compute: Callable[[bytes], Any], data: bytes) -> str:
+    with collector_paused():
+        return json.dumps(compute(data))
 
 
 class FileFacts:
@@ -1708,8 +1716,8 @@ class FileFacts:
     or empties it when they alone would not fit. The byte cap is the store's only bound, so a
     small run, such as a test's synthetic tree or a scan whose code a test patched, never evicts
     a whole tree's facts; other versions' rows stay misses until the cap rewrites them away. An
-    unreadable store is rebuilt; with no directory named, nothing is kept and every fact is
-    computed.
+    unreadable store is rebuilt, and one another run is writing is left to it: this run computes
+    every fact and keeps none, as it does with no directory named.
     """
 
     def __init__(self, root: Path, scan: str, version: str) -> None:
@@ -1733,7 +1741,10 @@ class FileFacts:
         try:
             self._db = self._open(store)
             self.state = "persistent"
-        except (OSError, sqlite3.DatabaseError):
+        except (OSError, sqlite3.DatabaseError) as error:
+            if getattr(error, "sqlite_errorcode", None) == sqlite3.SQLITE_BUSY:
+                self.state = "off (another run is writing the store)"  # whole, and not ours to drop
+                return
             try:  # unreadable or damaged: a rebuilt store, never a read of the old one
                 store.unlink(missing_ok=True)
                 self._db, self.state = self._open(store), "rebuilt"
@@ -1742,7 +1753,9 @@ class FileFacts:
 
     @staticmethod
     def _open(store: Path) -> sqlite3.Connection:
-        db = sqlite3.connect(store, isolation_level=None)  # transactions are close's, explicit
+        db = sqlite3.connect(  # transactions are close's, explicit
+            store, timeout=SCAN_CACHE_WAIT_SECONDS, isolation_level=None
+        )
         try:
             # one file and nothing beside it: a torn write is a damaged or unsealed row, rebuilt
             db.execute("PRAGMA journal_mode=OFF")
@@ -1782,7 +1795,7 @@ class FileFacts:
         """``get`` for bytes already in hand, such as a Git blob a scan read from a tree."""
         if self._db is None:
             self.misses += 1
-            return json.loads(json.dumps(compute(data)))
+            return json.loads(_derived(compute, data))
         key = hashlib.sha256(data).hexdigest()
         try:
             row = self._db.execute(
@@ -1796,7 +1809,7 @@ class FileFacts:
                     return fact
         except (sqlite3.DatabaseError, TypeError, ValueError):
             pass  # an unreadable entry is a miss, recomputed below
-        value = json.dumps(compute(data))
+        value = _derived(compute, data)
         self.misses += 1
         self._pending[(part, key)] = self._used[(part, key)] = value
         return json.loads(value)
@@ -1994,7 +2007,7 @@ def kept_fact(
     for facts, versioned in reversed(_RUNNING):
         if module is not None and module in versioned:
             return facts.of(part, data, compute, valid)
-    return json.loads(json.dumps(compute(data)))
+    return json.loads(_derived(compute, data))
 
 
 def discover_python_imports(path: Path, *, source_root: Path) -> tuple[str, ...]:
@@ -2044,7 +2057,7 @@ def _imports_of(data: bytes, path: Path, package_parts: list[str]) -> list[str]:
     imports: set[str] = set()
     text = data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")  # as read_text decodes
     tree = ast.parse(text, filename=str(path))
-    for node in ast.walk(tree):
+    for node in _statements(tree):
         if isinstance(node, ast.Import):
             imports.update(alias.name for alias in node.names)
             continue
@@ -2138,6 +2151,83 @@ def package_architecture_violations(
         ):
             violations.append(f"{owner} -> {target}: undeclared same-level dependency")
     return tuple(sorted(violations))
+
+
+class _Walked(NamedTuple):
+    """One module's tree read once: its nodes in ``ast.walk``'s order (``_children``'s, without
+    contexts and operators), each node's parent and the dotted names of the functions and classes
+    that hold it (``<module>`` for none)."""
+
+    tree: ast.Module
+    nodes: list[ast.AST]
+    parents: dict[ast.AST, ast.AST]
+    scopes: dict[ast.AST, str]
+
+
+_DEFINITIONS: Final = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+_PLAIN_FIELDS: Final = frozenset(
+    {"arg", "asname", "attr", "conversion", "ctx", "id", "is_async", "kind", "level", "module"}
+    | {"op", "ops", "simple", "type_comment"}
+)
+"""The fields of a syntax node that hold text, a number, a context or an operator: no node a scan
+looks for, and a third of a tree's nodes."""
+_NODE_FIELDS: Final[Mapping[type, tuple[str, ...]]] = {
+    kind: tuple(name for name in kind._fields if name not in _PLAIN_FIELDS)
+    for kind in vars(ast).values()
+    if isinstance(kind, type) and issubclass(kind, ast.AST)
+}
+"""Each kind of syntax node's other fields."""
+
+
+def _children(node: ast.AST) -> list[ast.AST]:
+    """A node's child nodes, as ``ast.iter_child_nodes`` orders them, without its context and
+    operators: a scan that needs one reads its owner's ``ctx``, ``op`` or ``ops``."""
+    found: list[ast.AST] = []
+    for name in _NODE_FIELDS[node.__class__]:
+        value = getattr(node, name, None)
+        if value.__class__ is list:
+            found += [item for item in value if isinstance(item, ast.AST)]
+        elif isinstance(value, ast.AST):
+            found.append(value)
+    return found
+
+
+@lru_cache(maxsize=1)
+def _walked(data: bytes) -> _Walked:
+    """The module these bytes hold, for scans that read it one after another; none changes it."""
+    tree = ast.parse(data.decode("utf-8"))
+    nodes: list[ast.AST] = [tree]
+    parents: dict[ast.AST, ast.AST] = {}
+    scopes: dict[ast.AST, str] = {tree: "<module>"}
+    for parent in nodes:  # grows as it is read: a parent comes before its children
+        held = scopes[parent]
+        if isinstance(parent, _DEFINITIONS):
+            held = parent.name if held == "<module>" else f"{held}.{parent.name}"
+        for child in _children(parent):
+            nodes.append(child)
+            parents[child] = parent
+            scopes[child] = held
+    return _Walked(tree, nodes, parents, scopes)
+
+
+def _of(nodes: Iterable[ast.AST], *kinds: type[ast.AST]) -> list[Any]:
+    """The nodes of these kinds, in their order: a scan reads a tree of 3 million nodes by the few
+    kinds its rule names."""
+    return [node for node in nodes if node.__class__ in kinds]
+
+
+def _statements(tree: ast.Module) -> Iterator[ast.stmt]:
+    """Every statement of a module, at any depth, without the expressions they hold."""
+    pending: list[ast.stmt] = [*tree.body]
+    for statement in pending:
+        yield statement
+        for part in (
+            statement,
+            *getattr(statement, "handlers", ()),
+            *getattr(statement, "cases", ()),
+        ):
+            for name in ("body", "orelse", "finalbody"):
+                pending += getattr(part, name, ())
 
 
 def _import_scope(node: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> tuple[str, bool]:
@@ -2727,15 +2817,12 @@ def _import_sites(
     The caller applies the rules.
     """
     module = qualified.removesuffix(".__init__")
-    source = data.decode("utf-8")
-    tree = ast.parse(source)
-    lines = source.splitlines()
-    nodes = list(ast.walk(tree))  # walked once, read twice
-    parents = {child: parent for parent in nodes for child in ast.iter_child_nodes(parent)}
+    lines = data.decode("utf-8").splitlines()
+    tree, nodes, parents, _scopes_held = _walked(data)
     top = {id(statement) for statement in tree.body}
     constants: dict[str, object] = {}
     loaders = {"__import__", "importlib.import_module"}
-    for item in nodes:
+    for item in _of(nodes, ast.Assign, ast.AnnAssign, ast.Import, ast.ImportFrom):
         match item:
             case (
                 ast.Assign(targets=[ast.Name(id=name)], value=ast.Constant(value=value))
@@ -2750,6 +2837,7 @@ def _import_sites(
                 loaders.update(a.asname or a.name for a in names if a.name == "import_module")
     package = module if qualified.endswith(".__init__") else module.rpartition(".")[0]
     constants["__package__"] = package
+    loading = {loader.rpartition(".")[2] for loader in loaders}  # the last name each is called by
 
     def literal(node: ast.AST | None) -> object:
         return getattr(node, "value", constants.get(getattr(node, "id", "")))
@@ -2761,7 +2849,9 @@ def _import_sites(
             case ast.ImportFrom(module=module, level=level, names=names):
                 base = resolve_name("." * level + (module or ""), package) if level else module
                 return [f"{base}.{a.name}" for a in names]
-            case ast.Call(func=func) if ast.unparse(func) in loaders:
+            case ast.Call(func=ast.Name(id=last) | ast.Attribute(attr=last) as func) if (
+                last in loading and ast.unparse(func) in loaders
+            ):
                 args = {k.arg: k.value for k in node.keywords}
                 if node.args:
                     args.setdefault("name", node.args[0])
@@ -2774,9 +2864,13 @@ def _import_sites(
         return []
 
     sites: list[list[Any]] = []
-    for node in nodes:
-        if collect_literals and isinstance(node, ast.Constant) and isinstance(node.value, str):
-            sites.append([node.lineno, "string-literal", "", False, False, node.value, False, []])
+    literals = (ast.Constant,) if collect_literals else ()
+    for node in _of(nodes, ast.Import, ast.ImportFrom, ast.Call, *literals):
+        if isinstance(node, ast.Constant):
+            if isinstance(node.value, str):
+                sites.append(
+                    [node.lineno, "string-literal", "", False, False, node.value, False, []]
+                )
             continue
         if not (targets := targets_of(node)):
             continue
@@ -2790,7 +2884,7 @@ def _import_sites(
             [line, kind, scope, deferred, lazy, ast.unparse(node), id(node) in top, targets]
         )
     bindings: dict[str, str] = {}
-    for node in nodes:
+    for node in _of(nodes, ast.Import, ast.ImportFrom):
         if isinstance(node, ast.ImportFrom):
             for alias, target in zip(node.names, targets_of(node), strict=True):
                 bindings[alias.asname or alias.name] = target
@@ -2798,8 +2892,8 @@ def _import_sites(
             for alias in node.names:
                 root = alias.name.partition(".")[0]
                 bindings[alias.asname or root] = alias.name if alias.asname else root
-    for node in nodes:
-        if not (isinstance(node, ast.Attribute) and node.attr in _FILE_TRUST_PRIMITIVES):
+    for node in _of(nodes, ast.Attribute):
+        if node.attr not in _FILE_TRUST_PRIMITIVES:
             continue
         head, _, rest = ast.unparse(node).partition(".")
         target = f"{bindings.get(head, head)}.{rest}"
@@ -2830,10 +2924,16 @@ def _import_bindings(nodes: Iterable[ast.AST], module: str) -> dict[str, str]:
     return bindings
 
 
+_BINDERS: Final = (
+    *(ast.Assign, ast.AnnAssign, ast.NamedExpr),
+    *(ast.withitem, ast.For, ast.AsyncFor),
+)
+"""The nodes that give a name a value: an assignment, a `with` handle and a loop's target."""
+
+
 def _owner_sites(
     data: bytes,
     module: str = "",
-    tree: ast.Module | None = None,
     *,
     publications: bool = False,
 ) -> list[list[Any]]:
@@ -2879,18 +2979,15 @@ def _owner_sites(
     reads one, unless its target is ``':memory:'``, or a statement held in a name its innermost
     binding scope binds to SQL text and also otherwise (``heads``), which cannot be read and
     fails closed. Its limit: a statement that reaches ``execute`` only through a parameter or a
-    call's result is not seen here; the SQL owner's runtime check holds that path. ``tree`` is
-    the module already parsed from ``data``, when the caller holds it."""
-    tree = ast.parse(data.decode("utf-8")) if tree is None else tree
-    nodes = list(ast.walk(tree))
-    parents = {child: parent for parent in nodes for child in ast.iter_child_nodes(parent)}
+    call's result is not seen here; the SQL owner's runtime check holds that path."""
+    tree, nodes, parents, scopes = _walked(data)
     home = module.removesuffix(".__init__")
     bindings: dict[str, str] = {
         node.name: f"{home}.{node.name}"  # the module's own top-level functions and classes
         for node in (tree.body if home else ())
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)
     }
-    bindings.update(_import_bindings(nodes, module))
+    bindings.update(_import_bindings(_of(nodes, ast.Import, ast.ImportFrom), module))
     signal_readers = {  # the module's functions that return an operational Task heartbeat
         node.name
         for node in tree.body
@@ -2899,21 +2996,23 @@ def _owner_sites(
         and "TaskHeartbeatSignal" in ast.unparse(node.returns)
     }
     docstrings = {
-        id(node.value)
-        for node in nodes
-        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
+        id(node.value) for node in _of(nodes, ast.Expr) if isinstance(node.value, ast.Constant)
     }
 
     def called(node: ast.AST) -> str | None:
         func = node.func if isinstance(node, ast.Call) else None
         return getattr(func, "attr", None) or getattr(func, "id", None)
 
-    def resolved(node: ast.Call) -> str:
-        head, _, rest = ast.unparse(node.func).partition(".")
-        bound = bindings.get(head, head)
-        return f"{bound}.{rest}" if rest else bound
+    names_called: dict[ast.AST, str] = {}
 
-    scope = partial(_scope_name, parents=parents)
+    def resolved(node: ast.Call) -> str:
+        if (name := names_called.get(node)) is None:
+            head, _, rest = ast.unparse(node.func).partition(".")
+            bound = bindings.get(head, head)
+            name = names_called[node] = f"{bound}.{rest}" if rest else bound
+        return name
+
+    scope = scopes.__getitem__
 
     def operation(node: ast.AST) -> bool:  # a digest taken, or a file read by mapping
         return isinstance(node, ast.Call) and called(node) in _DIGEST_OPERATIONS
@@ -3021,7 +3120,15 @@ def _owner_sites(
             isinstance(parent, ast.Call) and called(parent) == "getattr" and node in parent.args[:1]
         )
 
+    loading = {"getattr", "__import__", "import_module"} | {
+        name for name, target in bindings.items() if target == "importlib.import_module"
+    }
+
     def owned(node: ast.AST) -> str | None:  # the kind of an owned reference, if it is one
+        if isinstance(node, ast.Name) and node.id not in bindings:
+            return None  # a name of its own
+        if isinstance(node, ast.Call) and called(node) not in loading:
+            return None  # a call names an owner only by loading it
         if not isinstance(getattr(node, "ctx", ast.Load()), ast.Load) or part(node):
             return None
         name = reference(node)
@@ -3080,10 +3187,8 @@ def _owner_sites(
 
     runs_sql = {  # each receiver the module runs SQL on, as spelled
         ast.unparse(node.func.value)
-        for node in nodes
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and node.func.attr in _RUNS_SQL
+        for node in _of(nodes, ast.Call)
+        if isinstance(node.func, ast.Attribute) and node.func.attr in _RUNS_SQL
     }
 
     def ends(node: ast.Call) -> bool:  # an engine's method form of a transaction statement
@@ -3100,14 +3205,12 @@ def _owner_sites(
     for node in nodes:
         bodies.setdefault(scope(node), []).append(node)
     classes = {  # each class body's scope, which its functions do not read names from
-        f"{scope(n)}.{n.name}".removeprefix("<module>.")
-        for n in nodes
-        if isinstance(n, ast.ClassDef)
+        f"{scope(n)}.{n.name}".removeprefix("<module>.") for n in _of(nodes, ast.ClassDef)
     }
     binds: dict[str, dict[str, list[ast.AST | None]]] = {}  # each scope's bindings, by name
     for where, body in bodies.items():
         names = binds.setdefault(where, {})
-        for n in body:
+        for n in _of(body, ast.Name, ast.arg, ast.alias, *_DEFINITIONS):
             parent = parents.get(n)
             if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store):
                 if isinstance(parent, ast.AnnAssign) and parent.value is None:
@@ -3128,9 +3231,8 @@ def _owner_sites(
     members: dict[tuple[str, str], list[tuple[str, ast.AST | None]]] = {}
     store_class = f"{_SEALING_WRITER}.ContentAddressedStore"
     if any(
-        isinstance(n, ast.alias)
-        and n.name in (_SEALING_WRITER, "content_store", "ContentAddressedStore")
-        for n in nodes
+        n.name in (_SEALING_WRITER, "content_store", "ContentAddressedStore")
+        for n in _of(nodes, ast.alias)
     ):
         for where, body in bodies.items():
             owner = where.rpartition(".")[0]
@@ -3190,19 +3292,20 @@ def _owner_sites(
         )
 
     local_writes: dict[str, tuple[_ArgumentPosition, tuple[_ArgumentPosition, ...]]] = {}
-    for function in nodes:
-        if isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
-            own = f"{scope(function)}.{function.name}".removeprefix("<module>.")
-            local_write_parameter = _local_unsealed_parameter(
-                function, bodies.get(own, ()), resolved, module, partial(store_write, where=own)
-            )
-            if local_write_parameter is not None:
-                local_writes[own] = local_write_parameter
+    for function in _of(nodes, ast.FunctionDef, ast.AsyncFunctionDef):
+        own = f"{scope(function)}.{function.name}".removeprefix("<module>.")
+        local_write_parameter = _local_unsealed_parameter(
+            function, bodies.get(own, ()), resolved, module, partial(store_write, where=own)
+        )
+        if local_write_parameter is not None:
+            local_writes[own] = local_write_parameter
 
     sites: list[list[Any]] = []
+    walks: dict[ast.AST, list[ast.AST]] = {}  # each assigned value's own nodes
     for own, body in bodies.items():
+        body_calls = _of(body, ast.Call)
         values: dict[str, list[ast.AST]] = {}  # each local name's assigned values
-        for n in body:
+        for n in _of(body, *_BINDERS):
             pairs: list[tuple[ast.AST, ast.AST]] = []
             if isinstance(n, ast.Assign):
                 pairs = [(target, n.value) for target in n.targets]
@@ -3218,19 +3321,31 @@ def _owner_sites(
                 elif isinstance(target, ast.Name):
                     values.setdefault(target.id, []).append(assigned_value)
 
-        def carried(seed: Callable[[ast.AST], bool], names: dict[str, list[ast.AST]]) -> set[str]:
-            held: set[str] = set()
-            grew = True
-            while grew:  # a name bound to the form, or to a name already bound to it
-                grew = False
-                for name, assigned in names.items():
-                    if name not in held and any(
-                        seed(c) or (isinstance(c, ast.Name) and c.id in held)
-                        for value in assigned
-                        for c in ast.walk(value)
-                    ):
-                        held.add(name)
-                        grew = True
+        def parts(value: ast.AST, held: dict[ast.AST, list[ast.AST]] = walks) -> list[ast.AST]:
+            if (found := held.get(value)) is None:  # read by each form below, walked once
+                found = held[value] = list(ast.walk(value))
+            return found
+
+        def carried(
+            seed: Callable[[ast.AST], bool],
+            names: dict[str, list[ast.AST]],
+            among: Iterable[ast.AST] | None = body_calls,  # None: any node can be the form
+        ) -> set[str]:
+            if among is not None and not any(seed(c) for c in among):
+                return set()  # every value is this scope's own code, and none of it is the form
+            held = {  # each name bound to the form itself
+                name
+                for name, assigned in names.items()
+                if any(seed(c) for value in assigned for c in parts(value))
+            }
+            if not held:
+                return held
+            read = {
+                name: {c.id for value in assigned for c in parts(value) if isinstance(c, ast.Name)}
+                for name, assigned in names.items()
+            }
+            while grew := {name for name, ids in read.items() if ids & held} - held:
+                held |= grew  # or to a name already bound to it
             return held
 
         def holds(node: ast.AST, seed: Callable[[ast.AST], bool], held: set[str]) -> bool:
@@ -3238,17 +3353,19 @@ def _owner_sites(
                 seed(c) or (isinstance(c, ast.Name) and c.id in held) for c in ast.walk(node)
             )
 
-        for n in body:
-            if isinstance(n, ast.Call) and resolved(n) in {"sqlite3.connect", "duckdb.connect"}:
+        for n in body_calls:
+            if resolved(n) in {"sqlite3.connect", "duckdb.connect"}:
                 sites.append([n.lineno, "connect", own])
-            if isinstance(n, ast.Call) and (transacts(n, values, own) or ends(n)):
+            if transacts(n, values, own) or ends(n):
                 sites.append([n.lineno, "transaction", own])
-            if isinstance(n, ast.Call) and called(n) in _MEMORY_READS:
+            if called(n) in _MEMORY_READS:
                 sites.append([n.lineno, "memory-read", own])
-            if isinstance(n, ast.Call) and attaches(n, values, own):
+            if attaches(n, values, own):
                 sites.append([n.lineno, "attach-file", own])
+        for n in _of(body, ast.Name, ast.Attribute, ast.Call):
             if (kind := owned(n)) is not None:
                 sites.append([_line(n), kind, own])
+        for n in _of(body, ast.Constant, ast.JoinedStr):
             spelled = text(n)
             if spelled is None or id(n) in docstrings or not _inside_text(n, parents):
                 continue
@@ -3259,12 +3376,13 @@ def _owner_sites(
             if _catalog_target(spelled, values, text):
                 sites.append([_line(n), "catalog-write", own])
 
-        typed: set[str] = {  # the scope's names declared an operational Task heartbeat
-            n.arg if isinstance(n, ast.arg) else ast.unparse(n.target)
-            for n in body
-            if isinstance(n, ast.arg | ast.AnnAssign)
-            and n.annotation is not None
-            and "TaskHeartbeatSignal" in ast.unparse(n.annotation)
+        annotated = [  # each name the scope declares, with its type as spelled
+            (n.arg if isinstance(n, ast.arg) else ast.unparse(n.target), ast.unparse(n.annotation))
+            for n in _of(body, ast.arg, ast.AnnAssign)
+            if n.annotation is not None
+        ]
+        typed: set[str] = {  # those declared an operational Task heartbeat
+            name for name, spelled in annotated if "TaskHeartbeatSignal" in spelled
         }
 
         def signal(c: ast.AST, named: set[str] = typed) -> bool:  # an operational heartbeat
@@ -3276,15 +3394,9 @@ def _owner_sites(
                 or "TaskHeartbeatSignal" in resolved(c)
             )
 
-        signals = carried(signal, values) | typed
+        signals = carried(signal, values, None if typed else body_calls) | typed
 
-        typed_seen = {
-            n.arg if isinstance(n, ast.arg) else ast.unparse(n.target)
-            for n in body
-            if isinstance(n, ast.arg | ast.AnnAssign)
-            and n.annotation is not None
-            and "TaskLastSeen" in ast.unparse(n.annotation)
-        }
+        typed_seen = {name for name, spelled in annotated if "TaskLastSeen" in spelled}
 
         def seen(c: ast.AST, named: set[str] = typed_seen) -> bool:
             return (
@@ -3294,7 +3406,7 @@ def _owner_sites(
                 and resolved(c).rpartition(".")[2] in {"TaskLastSeen", "task_last_seen"}
             )
 
-        freshness = carried(seen, values) | typed_seen
+        freshness = carried(seen, values, None if typed_seen else body_calls) | typed_seen
 
         def beat_here(
             c: ast.AST, held_signals: set[str] = signals, held_freshness: set[str] = freshness
@@ -3306,14 +3418,16 @@ def _owner_sites(
                     return holds(c.value, seen, held_freshness)
             return beat(c)
 
-        beats = carried(beat_here, values)
+        # no value or age here takes part in a heartbeat unless one of these reads it
+        timed = any(beat_here(c) for c in _of(body, ast.Attribute, ast.Call))
+        beats = carried(beat_here, values, None) if timed else set[str]()
 
         def aged(c: ast.AST, held: set[str] = beats) -> bool:
             return ages(c) and holds(c, beat_here, held)
 
         sites.extend(  # the outermost age a Task's heartbeat time takes part in, once
             [_line(n), "heartbeat-age", own]
-            for n in body
+            for n in (body if timed else ())
             if aged(n) and not _within(n, parents, aged)
         )
 
@@ -3332,14 +3446,11 @@ def _owner_sites(
             return False
 
         dumped = carried(dumps, values)
-        for n in body:
-            if isinstance(n, ast.Call) and (
-                strict_canonical_encoder(n)
-                or (
-                    called(n) in _BYTE_DIGESTS
-                    and not _within(n, parents, operation)  # the outermost digest, once
-                    and any(holds(argument, dumps, dumped) for argument in n.args)
-                )
+        for n in body_calls:
+            if strict_canonical_encoder(n) or (
+                called(n) in _BYTE_DIGESTS
+                and not _within(n, parents, operation)  # the outermost digest, once
+                and any(holds(argument, dumps, dumped) for argument in n.args)
             ):
                 sites.append([n.lineno, "canonical-json", own])
 
@@ -3363,8 +3474,8 @@ def _owner_sites(
             )
 
         fed: dict[str, list[ast.AST]] = {name: list(assigned) for name, assigned in values.items()}
-        for c in body:  # where stored bytes go besides an assignment
-            if not isinstance(c, ast.Call) or not c.args:
+        for c in body_calls:  # where stored bytes go besides an assignment
+            if not c.args:
                 continue
             if (  # a hasher fed them (hasher.update(chunk)) carries them to its digest
                 called(c) == "update"
@@ -3378,8 +3489,8 @@ def _owner_sites(
         streamed = carried(stored, fed)
         compared = [
             side
-            for n in body
-            if isinstance(n, ast.Compare) and any(isinstance(o, ast.Eq | ast.NotEq) for o in n.ops)
+            for n in _of(body, ast.Compare)
+            if any(isinstance(o, ast.Eq | ast.NotEq) for o in n.ops)
             for side in (n.left, *n.comparators)
         ]
         bound = {  # each name a compared side reads, and the names it only aliases
@@ -3392,7 +3503,7 @@ def _owner_sites(
             if isinstance(value, ast.Name) and value.id not in bound
         }:
             bound |= grew
-        for n in body:  # one site per digest operation: the outermost of a nested spelling
+        for n in body_calls:  # one site per digest operation: the outermost of a nested spelling
             if not operation(n) or _within(n, parents, operation):
                 continue
             inner = list(ast.walk(n))
@@ -3432,7 +3543,7 @@ def _owner_sites(
                     for head in sql
                 ):
                     sites.append([_line(n), "batched-owner-sql", own])
-        seals = [n for n in body if isinstance(n, ast.Call) and called(n) in _SEALS]
+        seals = [n for n in body_calls if called(n) in _SEALS]
         holds_digest = publications and any(
             (isinstance(n, ast.arg) and _DIGEST_HOLDER.search(n.arg))
             or (
@@ -3446,10 +3557,7 @@ def _owner_sites(
         if (module, own) != _RESULT_SEAL_WRITER and not seals and not holds_digest:
             continue  # a function that takes no byte digest places no seal
         open_: dict[str, list[ast.Call]] = {}  # each destination's placements not yet sealed
-        calls = sorted(
-            (n for n in body if isinstance(n, ast.Call)),
-            key=lambda c: (c.lineno, c.col_offset),  # write order
-        )
+        calls = sorted(body_calls, key=lambda c: (c.lineno, c.col_offset))  # write order
         for n in calls:
             if store_write(n, own):
                 continue
@@ -3479,7 +3587,7 @@ def _owner_sites(
                         def wire_input(candidate: ast.AST, inputs: set[str] = wire_inputs) -> bool:
                             return ast.unparse(candidate) in inputs
 
-                        aliases = carried(wire_input, values)
+                        aliases = carried(wire_input, values, None)
                         if not any(
                             called(seal) in _BYTE_DIGESTS and holds(seal, wire_input, aliases)
                             for seal in seals
@@ -3506,6 +3614,8 @@ def _owner_sites(
         sites.extend(
             [_line(n), "unrecorded-seal", own] for placed in open_.values() for n in placed
         )
+    if not any(called(n) in _METER_READINGS for n in _of(nodes, ast.Call)):
+        return sorted(sites)  # nothing here reads the meter, so no loop samples it
     defined = {n.name: n for n in nodes if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)}
 
     def named(node: ast.AST) -> set[str]:  # the names a node calls, by name or attribute
@@ -3543,17 +3653,6 @@ _LOGICAL_DIGESTS = frozenset({"canonical_hash", "canonical_digest"})
 
 def _line(node: ast.AST) -> int:
     return int(getattr(node, "lineno", 0))
-
-
-def _scope_name(node: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> str:
-    """The dotted names of the functions and classes that hold ``node``; ``<module>`` for none."""
-    names = []
-    parent = parents.get(node)
-    while parent is not None:
-        if isinstance(parent, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
-            names.append(parent.name)
-        parent = parents.get(parent)
-    return ".".join(reversed(names)) or "<module>"
 
 
 def _within(

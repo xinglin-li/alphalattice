@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,6 +25,7 @@ HOST_CLAUDE_CODE = "claude-code"
 HOST_CODEX = "codex"
 FIRST_RECORD_BYTES = 1_048_576
 OPENING_RECORDS = 8
+TURN_RECORDS = 16
 """The records a session writes before its first message: its header, its turn, its tools."""
 
 
@@ -224,6 +225,19 @@ class SpawnTool:
         return re.search(rf"\b{re.escape(role)}\b", self.words) is not None
 
 
+def _opening(thread_id: str, count: int, home: str | Path | None) -> Iterator[bytes]:
+    """A session's first records, at most `count`, up to one past `FIRST_RECORD_BYTES`."""
+    path = _rollout_file(thread_id, native_profile(HOST_CODEX), home)
+    if path is None:
+        return
+    with suppress(OSError), path.open("rb") as stream:
+        for _ in range(count):
+            record = stream.readline(FIRST_RECORD_BYTES + 1)
+            if not record or len(record) > FIRST_RECORD_BYTES:
+                return
+            yield record
+
+
 def codex_spawn_tool(thread_id: str, *, home: str | Path | None = None) -> SpawnTool | None:
     """The subagent tool a Codex session was given, as its own rollout lists it.
 
@@ -237,27 +251,39 @@ def codex_spawn_tool(thread_id: str, *, home: str | Path | None = None) -> Spawn
     Returns:
         The tool; None where the session has no rollout, lists no tools or has no such tool.
     """
-    profile = native_profile(HOST_CODEX)
-    path = _rollout_file(thread_id, profile, home)
-    if profile.rollout is None or path is None:
+    rollout = native_profile(HOST_CODEX).rollout
+    if rollout is None:
         return None
-    try:
-        with path.open("rb") as stream:
-            for _ in range(OPENING_RECORDS):
-                record = stream.readline(FIRST_RECORD_BYTES + 1)
-                if not record or len(record) > FIRST_RECORD_BYTES:
-                    return None
-                ended, tool = profile.rollout.spawn_declaration(record)
-                if tool is not None:
-                    given = tool.get("parameters")
-                    named = given.get("properties") if isinstance(given, dict) else None
-                    held = named if isinstance(named, dict) else {}
-                    # The tool lists its roles in its own words or in those of an argument.
-                    said = (tool, *(each for each in held.values() if isinstance(each, dict)))
-                    words = "\n".join(str(each.get("description") or "") for each in said)
-                    return SpawnTool(words, frozenset(held))
-                if ended:
-                    return None
-    except OSError:
-        return None
+    for record in _opening(thread_id, OPENING_RECORDS, home):
+        ended, tool = rollout.spawn_declaration(record)
+        if tool is not None:
+            given = tool.get("parameters")
+            named = given.get("properties") if isinstance(given, dict) else None
+            held = named if isinstance(named, dict) else {}
+            # The tool lists its roles in its own words or in those of an argument.
+            said = (tool, *(each for each in held.values() if isinstance(each, dict)))
+            words = "\n".join(str(each.get("description") or "") for each in said)
+            return SpawnTool(words, frozenset(held))
+        if ended:
+            return None
     return None
+
+
+def codex_reads_only(thread_id: str, *, home: str | Path | None = None) -> bool:
+    """Whether a Codex session opened in a sandbox that may only read, by its own rollout.
+
+    Codex records each turn's sandbox ahead of the person's words. The first is read, within
+    `TURN_RECORDS` records, and only this answer leaves it. An agent has its parent's sandbox.
+
+    Args:
+        thread_id: The session, by the id its rollout's name ends with.
+        home: The same owned home used for session discovery and admission.
+
+    Returns:
+        Whether it may only read; False where the session has no rollout or records no sandbox.
+    """
+    rollout = native_profile(HOST_CODEX).rollout
+    if rollout is None:
+        return False
+    told = (rollout.reads_only(record) for record in _opening(thread_id, TURN_RECORDS, home))
+    return next((answer for answer in told if answer is not None), False)

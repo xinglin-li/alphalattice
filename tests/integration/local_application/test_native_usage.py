@@ -5,6 +5,7 @@ import re
 import tomllib
 from dataclasses import asdict
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -64,6 +65,39 @@ def _listed(*roles: str) -> dict[str, object]:
 
 
 SAID = {"type": "response_item", "payload": {"type": "message", "content": "SECRET"}}
+
+
+def _turn(sandbox: object) -> dict[str, object]:
+    return {"type": "turn_context", "payload": {"sandbox_policy": sandbox}}
+
+
+@pytest.mark.proves("local_application.a_session_reads_its_own_subagent_tool")
+@pytest.mark.parametrize(
+    ("records", "reads_only"),
+    [
+        ([_listed(), *[SAID] * 8, _turn({"type": "read-only"})], True),
+        ([_turn({"type": "workspace-write"}), _turn({"type": "read-only"})], False),
+        ([_turn("read-only"), SAID], False),  # another shape
+        ([SAID] * 16 + [_turn({"type": "read-only"})], False),  # past the opening
+        ([], False),
+    ],
+    ids=["read-only", "writable", "another-shape", "past-the-opening", "empty"],
+)
+def test_a_codex_session_reads_the_sandbox_it_opened_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, records: list[Any], reads_only: bool
+) -> None:
+    """A session's first turn says whether it may only read; anything else is a writable one."""
+    from alphalattice.interface.local_application.plain_agents import session_reads_only
+
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "another-home"))
+    day, thread = tmp_path / "sessions/2026/12/24", str(uuid4())
+    day.mkdir(parents=True)
+    lines = "".join(json.dumps(record) + "\n" for record in records)
+    (day / f"rollout-2026-12-24T00-00-00-{thread}.jsonl").write_text(lines, encoding="utf-8")
+    sent = {"CODEX_HOME": str(tmp_path), "CODEX_THREAD_ID": thread}
+    assert session_reads_only(sent) is reads_only  # by the home the command itself runs with
+    assert session_reads_only({**sent, "CODEX_THREAD_ID": str(uuid4())}) is False
+    assert session_reads_only({"CLAUDE_CODE_SESSION_ID": thread}) is False
 
 
 @pytest.mark.proves("local_application.a_session_reads_its_own_subagent_tool")

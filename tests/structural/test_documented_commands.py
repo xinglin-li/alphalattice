@@ -815,6 +815,32 @@ def test_goal_record_operations_are_validated_without_request_selectors(tmp_path
 
 
 @pytest.mark.proves("architecture.scan_facts_kept_by_bytes_under_seal_and_byte_cap")
+def test_a_store_another_run_is_writing_keeps_its_facts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A run that meets another's write computes its own facts and leaves the store whole."""
+    import sqlite3
+
+    from devtools.architecture import structural
+
+    monkeypatch.setenv(structural.SCAN_CACHE_ENV, str(tmp_path))
+    monkeypatch.setattr(structural, "SCAN_CACHE_WAIT_SECONDS", 0.05)
+    first = structural.FileFacts(tmp_path, "tree", "v1")
+    first.of("p", b"kept", lambda data: [1], lambda value: value == [1])
+    first.close(returned=True)
+    writer = sqlite3.connect(tmp_path / "tree.sqlite", isolation_level=None)
+    writer.execute("BEGIN EXCLUSIVE")
+    beside = structural.FileFacts(tmp_path, "tree", "v1")
+    assert beside.of("p", b"kept", lambda data: [2], lambda value: True) == [2]
+    assert beside.close(returned=True).endswith("off (another run is writing the store)")
+    writer.execute("COMMIT")
+    writer.close()
+    after = structural.FileFacts(tmp_path, "tree", "v1")
+    after.of("p", b"kept", lambda data: pytest.fail("the kept fact is gone"), lambda value: True)
+    assert after.close(returned=False) == "tree hits 1 misses 0 persistent"
+
+
+@pytest.mark.proves("architecture.scan_facts_kept_by_bytes_under_seal_and_byte_cap")
 def test_kept_facts_follow_the_bytes_read_and_serve_only_sealed_rows(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

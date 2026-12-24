@@ -953,7 +953,8 @@ def serve_profile(
         if first is None or not workspace_in_project(first.workspace, opened):
             code = "local_client.research_workspace_unrecorded"
             words = refusal_words(code)
-            begins = first_use_begins(opened)
+            session = agent_session(process_config().public)
+            begins = first_use_begins(opened, codex=session is not None and session[0] == "codex")
             return _refusal(
                 code,
                 f"{begins.pop('detail')} {words['detail'].format(project=opened)}",

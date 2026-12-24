@@ -201,6 +201,19 @@ _RULE_CAVEATS: Final = {
     KEPT: "Its provider re-sent stored adjusted closes within the rule's precision; they stand.",
 }
 """What each choice of the Host's rule means for the research, said beside the listing."""
+_TOO_FEW_LEFT: Final = frozenset({"PANEL_COVERAGE_BELOW_MINIMUM", "PANEL_SECTOR_BELOW_MINIMUM"})
+"""The Panel's own floors, which refuse setting one more listing aside."""
+_ASIDE_FOR: Final = {
+    "data.unexplained_raw_move": (
+        "A large one-day move has no known cause: set aside until its next recheck; the original "
+        "inputs are kept."
+    ),
+    "data.price_action_sentinel_quarantine": (
+        "Its source's newest price or payment does not fit its history: set aside until it reads "
+        "clean; the original inputs are kept."
+    ),
+}
+"""Why the rule set a listing aside, by its case's own code; any other says only that it did."""
 _PANEL_CAVEAT: Final = (
     "Some of its stored Feature values stand in place of recomputed ones that differed only "
     "within the rule's agreement."
@@ -496,7 +509,9 @@ class WorkspaceDataIssueApplication:
                 "symbol": symbols.get(listing),
                 "option_id": option,
                 "caveat": _RULE_CAVEATS[option]
-                if option != QUARANTINE or listing in active
+                if option != QUARANTINE
+                else _ASIDE_FOR.get(case.failure_code, _RULE_CAVEATS[option])
+                if listing in active
                 else "The earlier quarantine is no longer active; this listing was readmitted.",
             }
             rows.append(seen[key])
@@ -1065,9 +1080,7 @@ class WorkspaceDataIssueApplication:
         offers: dict[str, dict[str, str]] = {}
         if not case.options_current_at(now) or self._decided(resolution, now):
             return offers
-        for option in case.options:
-            if not self._confirmable(option):
-                continue
+        for option in self._confirmable(case, resolution):
             named = f"{case.case_token}:{option.option_id}"
             offers[f"preview:{named}"] = _choice_request("DATA_ISSUE_PREVIEW", case, option)
             if delegated_by is not None:
@@ -1312,7 +1325,7 @@ class WorkspaceDataIssueApplication:
                     "options_current": case.options_current_at(now),
                     "confirmation": "HUMAN",
                     "confirmable_option_ids": [
-                        option.option_id for option in case.options if self._confirmable(option)
+                        option.option_id for option in self._confirmable(case, resolution)
                     ],
                     "settled_by_rule": not elapsed and self._ruled(resolution, continuation),
                     "resolution": None if elapsed else resolution,
@@ -1352,7 +1365,15 @@ class WorkspaceDataIssueApplication:
         # What waits on a person, all owners' in one read, before the pages.
         next_requests["pending"] = {"operation": "PENDING_DECISIONS"}
         grants = self.delegation.active_grants(now=now)
+        withdrawn = {
+            (case.case_token, option.option_id)
+            for case in every
+            for option in case.options
+            if option not in self._confirmable(case, resolutions.get(case.case_token))
+        }
         for grant in grants:
+            if (grant["case_token"], grant["option_id"]) in withdrawn:
+                continue
             next_requests[f"confirm:{grant['grant_hash']}"] = {
                 "operation": "DATA_ISSUE_CONFIRM",
                 "data_issue_case_token": grant["case_token"],
@@ -1392,7 +1413,7 @@ class WorkspaceDataIssueApplication:
                     "issued_by": grant["issued_by"],
                     "actual_executor": grant["actual_executor"],
                     "next_requests": {
-                        "confirm": next_requests[f"confirm:{grant['grant_hash']}"],
+                        **({"confirm": confirm} if confirm else {}),
                         "revoke": {
                             "operation": "DATA_ISSUE_REVOKE",
                             "data_issue_grant_hash": grant["grant_hash"],
@@ -1401,6 +1422,7 @@ class WorkspaceDataIssueApplication:
                     },
                 }
                 for grant in grants
+                for confirm in [next_requests.get(f"confirm:{grant['grant_hash']}")]
             ],
             "continued_dispositions": (
                 self._continued_dispositions(active_manifest) if active_manifest is not None else []
@@ -1481,13 +1503,21 @@ class WorkspaceDataIssueApplication:
         return resolution is not None and not refused and not cls._wait_elapsed(resolution, now)
 
     @staticmethod
-    def _confirmable(option: RemediationOption) -> bool:
-        return option.policy_args.action in {
-            RemediationAction.RETAIN_RAW_VALUE_WITH_CAVEAT,
+    def _confirmable(
+        case: FeatureInputAgentCase, resolution: Mapping[str, Any] | None
+    ) -> tuple[RemediationOption, ...]:
+        """The case's options a person or a grant may take. Once setting it aside was refused, as
+        the listings left would be too few, neither way of setting it aside is offered again."""
+        effect = (resolution or {}).get("effect") or {}
+        aside = {
             RemediationAction.QUARANTINE_LISTING,
             RemediationAction.EXCLUDE_FROM_NEXT_MANIFEST,
-            RemediationAction.WAIT_THEN_RETRY,
         }
+        taken = {
+            RemediationAction.RETAIN_RAW_VALUE_WITH_CAVEAT,
+            RemediationAction.WAIT_THEN_RETRY,
+        } | (set() if _TOO_FEW_LEFT & set(effect.get("failure_reasons") or ()) else aside)
+        return tuple(option for option in case.options if option.policy_args.action in taken)
 
     def _selection(
         self, *, case_token: str, evidence_hash: str, option_id: str, option_hash: str
@@ -1514,10 +1544,12 @@ class WorkspaceDataIssueApplication:
             raise ValueError("feature_input.option_changed") from error
         if option.option_hash != option_hash:
             raise ValueError("feature_input.option_changed")
-        if not self._confirmable(option):
+        if option not in self._confirmable(case, None):
             raise ValueError(
                 "feature_input.option_requires_data_owner_action:" + option.policy_args.action.value
             )
+        if option not in self._confirmable(case, self.panel.feature_input_resolution(case_token)):
+            raise ValueError("feature_input.option_changed")
         return case, option
 
     def preview(

@@ -518,6 +518,12 @@
       "layer": "contract",
       "seconds": 8
     },
+    "architecture.a_scan_reads_each_tree_once": {
+      "description": "The walk every whole-tree source scan shares leaves out no syntax node a rule looks for, and the garbage collector it pauses runs again after each file, one that cannot be read included.",
+      "owner": "devtools.architecture",
+      "layer": "unit",
+      "seconds": 1
+    },
     "architecture.a_storage_or_compute_shape_is_a_baseline_row": {
       "description": "If a loop ran SQL per item, a script opened a codec itself, rows became Python objects or a recurrence ran per row, work would grow unseen.",
       "owner": "devtools.architecture",
@@ -671,7 +677,8 @@
       "description": "A scan's kept per-file fact is served only for the bytes it came from under a valid seal and shape, and its store stays bounded and rebuildable.",
       "owner": "devtools.architecture",
       "layer": "integration",
-      "seconds": 5
+      "seconds": 5,
+      "lower_layer": "It reads and locks the scans' real store files on disk, which a unit test of one function cannot hold."
     },
     "architecture.surface_corrections_only_add_null": {
       "description": "A recorded correction lets a frozen answer field's kind gain null and nothing else: removing null, another kind and a request field stay refused.",
@@ -2335,6 +2342,22 @@
         "decided": "2026-12-19: nightly-only at its existing 900 s Large guard, as its own-move siblings are; it read no declared evidence root, so its real_evidence marker went."
       }
     },
+    "data_platform.a_few_bad_prices_never_stop_a_day": {
+      "description": "If a member's bad price on a day with a recheck's candidate could be answered only by waiting, one bad quote would stop every day of a workspace that holds a listing set aside.",
+      "lower_layer": "It crosses the refresh, the governance, the Host's rule and the next day's recheck on real stores; which listings wait and what is carried over is the coordinator's own case.",
+      "owner": "alphalattice.control.data_platform",
+      "layer": "integration",
+      "seconds": 300,
+      "exception": {
+        "kinds": [
+          "growth",
+          "large",
+          "over_budget"
+        ],
+        "why": "The stop showed only where a candidate without a Sector and a member's refused refresh met on one day, under the rule's own bound, which needs sixty names; each owner's own case stayed green.",
+        "decided": "2026-12-24: one journey of three days, nightly-only beside its siblings, at 300 s."
+      }
+    },
     "data_platform.a_new_plan_after_a_cancel_reuses_its_listing_progress": {
       "description": "A new data update plan after a cancelled cycle succeeds and fetches none of the listings the cancelled cycle already fetched.",
       "owner": "alphalattice.control.data_platform",
@@ -3393,6 +3416,12 @@
       "layer": "integration",
       "seconds": 5,
       "lower_layer": "It compares the capability's ranking owner with the Factor desk's masked form of it, two packages one unit cannot hold."
+    },
+    "feature_engine.a_bad_price_is_set_aside_only_over_whole_sectors": {
+      "description": "If setting a listing aside were offered while a Sector is unknown, a listing could leave a panel nobody had judged; if it were not offered over whole Sectors, one bad quote would stop the day.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "unit",
+      "seconds": 1
     },
     "feature_engine.a_build_counts_once_a_record_shows_it_done": {
       "description": "If a build counted from its start, a day known while the build still ran would be read with values nobody could have seen.",
@@ -4964,6 +4993,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "market_data_ops.named_filing_lists_are_read_as_public": {
+      "description": "A named filing list keeps only whole filings, each as one record that names no listing, and answers a session by what was public then.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "The test exercises the Host's own log, including a filing whose write is interrupted."
+    },
     "market_data_ops.only_a_restatement_waits_for_its_full_audit": {
       "description": "A rolling daily stores a late volume print and a new dividend at its implied factor without a further fetch, and reads the source again itself for a mismatched rescale or a dividend a library's repair changed.",
       "owner": "alphalattice.foundation.market_data_ops",
@@ -5253,6 +5289,13 @@
       "layer": "integration",
       "lower_layer": "Only a real Git index with two parents tells a settled file from a brought one.",
       "seconds": 10
+    },
+    "pipeline.a_new_whole_file_row_names_what_its_file_reads": {
+      "description": "A selection row added for a whole test file is refused until it names every repository file that test file reads, though the test file itself did not change.",
+      "owner": "devtools.pipeline",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The hook compares the staged registry with the committed one through real Git, which a unit fixture of rows alone cannot hold."
     },
     "pipeline.a_row_skipped_for_documents_names_them": {
       "description": "A provider may record a row as skipped for a change of documents only by naming those documents, and such a row classes no red.",
@@ -6274,6 +6317,13 @@
       "layer": "integration",
       "seconds": 10
     },
+    "product_host.a_read_only_readers_answer_is_the_hosts_to_write": {
+      "description": "A Codex session that may only read can write no answer file, so its first use would stop at the review; and a Host that wrote any answer it was sent could replace one its reader had not sent.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "The bundle's key, its answer slots, the road's inbox and the folder it reads meet only on a served review."
+    },
     "product_host.a_refused_floor_message_offers_its_repair": {
       "description": "A refused floor message names its fact aliases or figures and offers a whole repair when the floor and the author's words determine one.",
       "owner": "alphalattice.control.product_host",
@@ -6455,6 +6505,13 @@
       "layer": "integration",
       "seconds": 30,
       "lower_layer": "It needs a real update stopped at its review after its recheck moved the list."
+    },
+    "product_host.a_stopped_update_holds_the_list_until_its_panel": {
+      "description": "If a plan did not see that an update its data stage stopped still owns the stock list, every plain request for the day would be refused for a Panel that no other update may build.",
+      "lower_layer": "It needs a real update stopped after its cycle bound a list no Panel was built over, in the stores the plan reads.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 1
     },
     "product_host.a_stopped_update_offers_only_a_plan_its_inputs_admit": {
       "description": "A stopped research update offers the data update while the workspace's inputs are not ready, read where its plan's refusal reads them, and its own plan once they are.",

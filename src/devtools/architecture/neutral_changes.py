@@ -183,16 +183,16 @@ def _text_reads(data: bytes, relative: str) -> dict[str, list[Any]]:
     as ``["self", reason]``, ``["name", local, reason]``, ``["attr", local, attribute]`` or
     ``["path", exact, suffix]``, which ``_resolved`` turns into files of the tree."""
 
-    tree = ast.parse(structural.file_text(data))
-    bindings = _path_bindings(tree)
-    rule_entries = _rule_entry_nodes(tree)
-    call_names = {_name_of(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)}
+    tree, nodes, *_ = structural._walked(data)
+    bindings = _path_bindings(nodes)
+    call_names = {_name_of(node.func) for node in structural._of(nodes, ast.Call)}
+    rule_entries = _rule_entry_nodes(tree) if call_names & _RULE_PRIMITIVES else set[int]()
     # A module that hashes by rule and reads no text itself joins its paths for the rule.
     rule_module = bool(call_names & _RULE_PRIMITIVES) and not (
         call_names & (_BYTE_PRIMITIVES | _BYTE_READERS | {"open"})
     )
     reads: list[list[Any]] = []
-    for node in ast.walk(tree):
+    for node in nodes:
         if isinstance(node, ast.Call):
             reads.extend(_call_reads(node))
         elif isinstance(node, ast.Attribute) and node.attr in {"__file__", "__doc__"}:
@@ -206,7 +206,7 @@ def _text_reads(data: bytes, relative: str) -> dict[str, list[Any]]:
         elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
             for_rule = rule_module or id(node) in rule_entries
             reads.extend(_path_reads(node, bindings, relative, for_rule))
-    return {"imports": _import_candidates(tree, relative), "reads": reads}
+    return {"imports": _import_candidates(nodes, relative), "reads": reads}
 
 
 def _call_reads(node: ast.Call) -> list[list[Any]]:
@@ -332,14 +332,14 @@ def _locates_the_root(called: str | None) -> bool:
     return called is None or called == "Path" or called.endswith("root")
 
 
-def _import_candidates(tree: ast.Module, relative: str) -> list[list[Any]]:
+def _import_candidates(nodes: Iterable[ast.AST], relative: str) -> list[list[Any]]:
     """Local names bound to a module, or to an object of one, each with the dotted names whose
     file it is, the first that exists: ``[local, [dotted, ...]]`` in walk order, a later binding
     of the same name winning."""
 
     package = PurePosixPath(relative).with_suffix("").parts[1:-1]
     bound: list[list[Any]] = []
-    for node in ast.walk(tree):
+    for node in nodes:
         if isinstance(node, ast.Import):
             bound.extend([a.asname, [a.name]] for a in node.names if a.asname is not None)
         elif isinstance(node, ast.ImportFrom):
@@ -385,11 +385,11 @@ _ROOT = "<root>"
 """A path's first part when it is the checkout's root: a parameter, an attribute or a call."""
 
 
-def _path_bindings(tree: ast.Module) -> dict[str, list[ast.expr]]:
+def _path_bindings(nodes: Iterable[ast.AST]) -> dict[str, list[ast.expr]]:
     """The values each name is assigned in the module, for resolving the paths built from it."""
 
     bindings: dict[str, list[ast.expr]] = {}
-    for node in ast.walk(tree):
+    for node in nodes:
         if isinstance(node, ast.Assign) and len(node.targets) == 1:
             target = node.targets[0]
             if isinstance(target, ast.Name):
@@ -479,7 +479,7 @@ def _checkout_path(parts: tuple[str, ...] | None) -> str | None:
 def _built_paths(tree: ast.Module, relative: str, sources: Mapping[str, Path]) -> set[str]:
     """The source files a byte closure reaches through paths it builds: joins and globs."""
 
-    bindings = _path_bindings(tree)
+    bindings = _path_bindings(ast.walk(tree))
     found: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):

@@ -920,15 +920,15 @@ class DecisionAdvancementApplication:
         return self._plan_body(plan, False)
 
     def _in_flight(self, tasks: list[TaskRecord], package_id: str) -> dict[str, object] | None:
-        """The unfinished update that owns the package's plan, named by its Task; a later date
-        waits for it to end."""
+        """The unfinished update that owns the package's plan, named by its Task, one its data stage
+        stopped with the stock list still its own included; a later date waits for it to end."""
         for task in tasks:
             if task.lifecycle in (
                 TaskLifecycle.QUEUED,
                 TaskLifecycle.RUNNING,
                 TaskLifecycle.RECOVERY_REQUIRED,
                 TaskLifecycle.DEFERRED,
-            ):
+            ) or self.data.holds_list(task):
                 prior = self._plan_of(task, current=False)
                 if prior.package_id == package_id:
                     if (

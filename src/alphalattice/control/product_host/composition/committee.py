@@ -116,6 +116,7 @@ from alphalattice.interface.local_application.cli_contract import (
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.interface.local_application.goals import is_first_use
 from alphalattice.interface.local_application.native_bridge import SUBJECT_VALUE_CHARACTERS
+from alphalattice.interface.local_application.operations import tool_name
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
@@ -205,6 +206,7 @@ class Floor:
     filed: frozenset[str]
     author_session: str | None = field(default=None, compare=False)
     rules: tuple[dict[str, object], ...] = field(default=(), compare=False)
+    route: str | None = field(default=None, compare=False)
 
     def key(self, role: str) -> str:
         """Derive the member's key on this floor from the seed the Host keeps outside records."""
@@ -798,6 +800,7 @@ def thread_of(store: GoalStore, thread: str) -> Floor | None:
         found[1:],
         frozenset(rows),
         rules=tuple(e for e in entries if e.get("decided_by") == "RULE"),
+        route=held.get("route"),
     )
 
 
@@ -2740,6 +2743,13 @@ def route(
     )
 
 
+ANSWER_TOOL: Final = f"{tool_name('bundle submit')}("
+"""The server's tool that takes a review answer, as a bundle's route writes its call."""
+
+BY_TOOL: Final = "TOOL"
+"""The route of a member that hands its answer to that tool, as the Host records it."""
+
+
 def pm_citations(floor: Floor) -> dict[str, list[dict[str, str]]]:
     """What the PM's own messages cite, by alias: each fact's words, and each point's with the
     holdings it targets, written with their names and weights (`render`), so its stance needs
@@ -2824,9 +2834,15 @@ def review_route(
     reminder = ""
     if goal is not None:
         thread = thread_id(bundle_slot(directory))
+        # A reader whose session may only read can write no answer file. A bundle already routed
+        # keeps the way it gives.
+        reads_only = getattr(REQUEST_PROVENANCE.get(), "reads_only", False)
         with store.lock:
-            held = store.committee(thread, UUID(goal)) or {}
-        submit += ["--key", member_key(held["seed"], thread, role)]
+            held = store.committee(thread, UUID(goal), route=BY_TOOL if reads_only else None) or {}
+        key = member_key(held["seed"], thread, role)
+        if held.get("route") == BY_TOOL:
+            return _tool_route(role, folder, key, said)
+        submit += ["--key", key]
         reminder = (
             " The key is yours alone and admits only this bundle's answer; run no other command."
         )
@@ -2839,6 +2855,23 @@ def review_route(
         "those in the same answer file and run the same command again. ACCEPTED or DONE ends "
         "your work whatever the command's exit code, which follows the review's Task: return its "
         "receipt to your lead in one line.",
+    )
+
+
+def _tool_route(role: str, folder: Path, key: str, said: str | None) -> tuple[str, ...]:
+    """The route of a reader whose session may only read: the Host writes the answer it sends."""
+    given = json.dumps({"bundle_directory": folder.as_posix(), "committee_key": key})
+    return (
+        "## Your route",
+        "This session may only read, so this replaces the answer file and the submit command your "
+        "card names: write no file and run no command. Hand your whole JSON answer to the "
+        "`alphalattice` server's own tool, and the Host writes the file: "
+        f'`{ANSWER_TOOL}{given[:-1]}, "agent_answer": <your answer>}})`. The key is '
+        "yours alone and admits only this bundle's answer.",
+        *((line_ask(RISK_LINE, said),) if role == "CRO" else ()),
+        "Its answer is the Host's verdict. CORRECT names the items to fix: fix or remove only "
+        "those and call the tool again with the whole answer. ACCEPTED or DONE ends your work: "
+        "return its receipt to your lead in one line.",
     )
 
 

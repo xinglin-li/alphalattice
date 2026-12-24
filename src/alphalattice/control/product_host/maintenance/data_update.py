@@ -1276,6 +1276,18 @@ class WorkspaceDataUpdateApplication:
             **({} if owner is None else owner_answer(owner)),
         }
 
+    def holds_list(self, task: TaskRecord) -> bool:
+        """Whether a Task its data stage stopped, which a rerun resumes, still holds the stock list
+        it bound (`stopped_holder`), so nothing else can be planned until that rerun."""
+        if task.lifecycle is not TaskLifecycle.BLOCKED or not self.resumes(task.failure_code):
+            return False
+        from ...data_platform.maintenance.orphaned_bind import (  # lazy: not at start
+            stopped_holder,
+        )
+
+        holder = stopped_holder(self._registry(), self.session.task_control_registry)
+        return holder is not None and holder.task_id == task.task_id
+
     def transition_owner(self) -> TaskRecord | None:
         """The unfinished update that owns the approved membership transition whose onboarding
         has not ended, as one a stop or kill left owed a recovery: its plan's change names the

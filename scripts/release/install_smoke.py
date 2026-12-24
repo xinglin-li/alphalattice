@@ -416,8 +416,9 @@ NATIVE_STARTUP_SECONDS = 600
 """Codex's wait for the server's start: a first start builds the tool environment and may fetch
 Python. Measured cold start with margin, at most 600."""
 
-CODEX_TOOLS = ("wait_task", "serve_workspace")
-"""The tools Codex enables of the server: its shell runs the other commands."""
+CODEX_TOOLS = ("wait_task", "serve_workspace", "bundle_submit")
+"""The tools Codex enables of the server: its shell runs the other commands. A specialist whose
+session may only read hands its review answer to `bundle_submit`."""
 
 RELEASE_BOOT = re.sub(
     r'(?<!\(Exception\):\n)^ *""".*?"""\n',

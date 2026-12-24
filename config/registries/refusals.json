@@ -1217,6 +1217,11 @@
 "category": "FAILED_PRECONDITION",
 "classification_note": "An excerpt outside the packet's own issuer scope prevents an exact partition."
 },
+"agent_bundle.answer_file_unsent": {
+"owner": "agent_bundle",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The folder of a bundle answered through the server's tool holds a different unsent answer file; the same call succeeds once it is moved away."
+},
 "agent_bundle.answer_settled": {
 "owner": "agent_bundle",
 "category": "FAILED_PRECONDITION",
@@ -10321,6 +10326,10 @@
 "market_data_ops.source_prefix_request_invalid": {
 "owner": "market_data_ops",
 "category": "INVALID_ARGUMENT"
+},
+"market_data_ops.filing_membership_unavailable": {
+"owner": "market_data_ops",
+"category": "FAILED_PRECONDITION"
 },
 "market_data_ops.universe_manifest_membership_changed": {
 "owner": "market_data_ops",

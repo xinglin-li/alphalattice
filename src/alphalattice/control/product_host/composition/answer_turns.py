@@ -18,11 +18,18 @@ SUBMISSION_WAIT_SECONDS = 90.0
 ANSWER_FILING: ContextVar[Callable[[Any], None] | None] = ContextVar("answer_filing", default=None)
 """What a correction's filing records first, when its submitter set it: the answer's intent on its
 own thread, so a filing cut short after its record is recovered on retry, never counted twice."""
+ANSWER_PLACING: ContextVar[Callable[[], None] | None] = ContextVar("answer_placing", default=None)
+"""What puts an answer handed to the Host in its bundle's folder, run once the answer is judged and
+before it is filed, counted or admitted; it raises `AnswerFileUnsent` where it cannot."""
 SUBMISSION_DEADLINE: ContextVar[float | None] = ContextVar(
     "answer_submission_deadline", default=None
 )
 ANALYST_PART_ANSWERS: ContextVar[tuple[str, ...]] = ContextVar("analyst_part_answers", default=())
 """The road's checked part records for the combined submission it is filing now."""
+
+
+class AnswerFileUnsent(Exception):
+    """The folder of an answer handed to the Host holds another nobody has sent."""
 
 
 class AnswerTurnBusy(Exception):

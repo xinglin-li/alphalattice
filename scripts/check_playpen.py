@@ -1327,7 +1327,7 @@ def _check_scoped_structural(*, staged: bool, base_ref: str = "develop") -> bool
     sys.path.insert(0, str(ROOT / "src"))
     try:
         from devtools.architecture.git_inputs import read_blobs
-        from devtools.pipeline.stage import undeclared_tree_readers
+        from devtools.pipeline.stage import undeclared_inputs, undeclared_tree_readers
     finally:
         sys.path.pop(0)
 
@@ -1336,26 +1336,27 @@ def _check_scoped_structural(*, staged: bool, base_ref: str = "develop") -> bool
     candidates = set(named)
     if policy_path in named:
         before = json.loads(_git_text("show", f"{'HEAD' if staged else since}:{policy_path}"))
-        current = {row["pattern"]: row.get("inputs") for row in policy["reach"]}
-        candidates.update(
-            row["pattern"].partition("::")[0]
-            for row in before["reach"]
-            if row.get("inputs") != current.get(row["pattern"])
+        was, now = (
+            {
+                (row["pattern"], row.get("per_file") is True, tuple(row.get("inputs") or ()))
+                for row in each["reach"]
+            }
+            for each in (before, policy)
         )
-    tests_to_read = sorted(
+        candidates.update(pattern.partition("::")[0] for pattern, *_ in was ^ now)
+    whole = {row["pattern"].removesuffix("::*") for row in policy["reach"]}
+    tests_to_read = {
         path
         for path in candidates
         if path.startswith("tests/")
-        and not path.startswith("tests/structural/")
+        and (path in whole or not path.startswith("tests/structural/"))
         and path.endswith(".py")
-    )
+    }
     tracked: list[str] = []
     if tests_to_read:
         list_files = ("ls-files",) if staged else ("ls-tree", "-r", "--name-only", "HEAD")
-        tracked = _git_text(
-            "-c", "core.quotepath=off", *list_files, "--", *tests_to_read
-        ).splitlines()
-    specs = {f"{revision}:{path}": path for path in tracked}
+        tracked = _git_text("-c", "core.quotepath=off", *list_files).splitlines()
+    specs = {f"{revision}:{path}": path for path in tracked if path in tests_to_read}
     readers = {
         specs[spec]: text for spec, text in read_blobs(list(specs), ROOT, timeout=60).items()
     }
@@ -1366,6 +1367,14 @@ def _check_scoped_structural(*, staged: bool, base_ref: str = "develop") -> bool
         for node in missing:
             print(
                 f"test_size.reach_undeclared: {node}: declare reach in test-sizes.json",
+                flush=True,
+            )
+        return False
+    if missing := undeclared_inputs(readers, tracked, policy):
+        for name in missing:
+            print(
+                f"test_size.input_undeclared: {name}: name it in the row's inputs in "
+                "test-sizes.json, since the file runs at commit only where an input changes",
                 flush=True,
             )
         return False

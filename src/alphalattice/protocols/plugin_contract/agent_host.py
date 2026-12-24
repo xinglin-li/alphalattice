@@ -208,6 +208,23 @@ class RolloutFormat(DomainModel):
     tools_kind: ShortString
     message_kind: ShortString
     spawn_tool: ShortString
+    turn_kind: ShortString
+    sandbox_path: tuple[ShortString, ...]
+    read_only_sandbox: ShortString
+
+    def reads_only(self, record: bytes | str) -> bool | None:
+        """Whether a turn's record gives the session a sandbox that may only read; None for a
+        record of another kind."""
+        try:
+            document = json.loads(record)
+            if document[self.kind_key] != self.turn_kind:
+                return None
+            value = document[self.body_key]
+            for key in self.sandbox_path:
+                value = value[key]
+        except (ValueError, RecursionError, LookupError, TypeError):
+            return None
+        return bool(value == self.read_only_sandbox)
 
     def spawn(self, record: bytes | str, session_id: str) -> dict[str, str | None] | None:
         """Project only lineage from an already admitted first record."""

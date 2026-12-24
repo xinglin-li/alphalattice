@@ -254,6 +254,9 @@ not. The Host records them beside what the request did, so a result outlives its
 and a goal holds what was done for it."""
 
 ANALYST_DISPATCH_HEADER: Final = "X-Alphalattice-Analyst-Dispatch"
+READS_ONLY_HEADER: Final = "X-Alphalattice-Session-Reads-Only"
+"""Declares that the sending session's sandbox may only read, on a request that writes a review's
+bundles: only the command knows the session's own Codex home."""
 
 LANGUAGE_HEADER: Final = "X-Alphalattice-Language"
 """The language a command words its answer in (`--lang`), for what the Host itself writes for the
@@ -328,6 +331,7 @@ class RequestProvenance:
     delegation: str | None = None
     relayed: bool = False
     analyst_dispatch: bool = False
+    reads_only: bool = False
     analyst_read_limit: AnalystReadLimit | None = None
     answers: str | None = None
     """The asked question, by its id, whose answer this request carries to its owner."""
@@ -371,6 +375,7 @@ def request_provenance(headers: Mapping[str, str]) -> RequestProvenance | None:
         session=session,
         goal_id=goal,
         analyst_dispatch=headers.get(ANALYST_DISPATCH_HEADER) == "1",
+        reads_only=headers.get(READS_ONLY_HEADER) == "1",
     )
 
 

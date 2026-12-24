@@ -304,6 +304,11 @@
   "detail": "This preparation is a coverage run, whose packets are one unit's each: give the `evidence_unit_id` of a unit named after the colon, as its `packet_<unit>` request writes it. Nothing was prepared.",
   "next_action": "GIVE_THE_PACKETS_TASK_AND_UNIT"
  },
+ "agent_bundle.answer_file_unsent": {
+  "message_id": "agent_bundle.answer_file_unsent",
+  "detail": "This bundle's folder holds another answer file that nobody has sent, and the Host never writes over one. Nothing was submitted. Tell your lead which bundle; once that file is moved away, make the same call again.",
+  "next_action": "TELL_YOUR_LEAD"
+ },
  "agent_bundle.answer_settled": {
   "detail": "This bundle's corrections ran out: the Host kept the acceptable part of the last answer they allowed and reads no other. Nothing was submitted; return your receipt to your lead (the same answer sent again reads it).",
   "next_action": "RETURN_THE_RECEIPT_TO_YOUR_LEAD"

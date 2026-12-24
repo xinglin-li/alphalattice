@@ -27,7 +27,10 @@ from pydantic import Field, TypeAdapter, ValidationError, model_validator
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.sealing import validate_hash_compatible
 from alphalattice.capabilities.domain_contracts.spans import span
-from alphalattice.control.product_host.composition.answer_turns import ANSWER_FILING
+from alphalattice.control.product_host.composition.answer_turns import (
+    ANSWER_FILING,
+    ANSWER_PLACING,
+)
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
@@ -4664,6 +4667,8 @@ class EvidenceReviewApplication:
             agent_run=agent_run,
             record_hash=answer_slot(bundle_key, number),
         )
+        if place := ANSWER_PLACING.get():
+            place()
         return record
 
     @contextmanager

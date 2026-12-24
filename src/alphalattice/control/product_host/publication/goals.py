@@ -506,17 +506,21 @@ class GoalStore:
                 return record
         return None
 
-    def committee(self, task: str, goal_id: UUID | None = None) -> dict[str, str] | None:
+    def committee(
+        self, task: str, goal_id: UUID | None = None, *, route: str | None = None
+    ) -> dict[str, str] | None:
         """The goal whose ledger holds an update's committee floor, and the floor's key seed.
 
-        Given `goal_id`, it is kept for the update unless one already is. The seed stays here,
-        outside every goal record, so no read returns it.
+        Given `goal_id`, it is kept for the update unless one already is, with the `route` a
+        review member's bundle was given (None: its answer file). The seed stays here, outside
+        every goal record, so no read returns it.
         """
         path = self.content.root / "committees" / f"{UUID(task)}.json"
         if goal_id is not None:
             with self.lock:
                 if not path.is_file():
                     record = {"goal_id": str(goal_id), "seed": token_hex(32)}
+                    record |= {} if route is None else {"route": route}
                     self.content.atomic_write(path, json.dumps(record, sort_keys=True).encode())
         if not path.is_file():
             return None

@@ -60090,6 +60090,7 @@
     "refusal:agent_bundle.analyst_task_required": {},
     "refusal:agent_bundle.analyst_unit_required": {},
     "refusal:agent_bundle.answer_replay_inconsistent": {},
+    "refusal:agent_bundle.answer_file_unsent": {},
     "refusal:agent_bundle.answer_settled": {},
     "refusal:agent_bundle.answer_slot_taken": {},
     "refusal:agent_bundle.directory_holds_another_bundle": {},

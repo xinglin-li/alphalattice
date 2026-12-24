@@ -9311,7 +9311,7 @@
     "name": "delegations",
     "kind": "array",
     "required": true,
-    "meaning": "The active grants that let automation confirm one option, each with its confirm and revoke requests."
+    "meaning": "The active grants that let automation confirm one option, each with its revoke request, and its confirm request while the option is still offered."
    },
    {
     "name": "continued_dispositions",

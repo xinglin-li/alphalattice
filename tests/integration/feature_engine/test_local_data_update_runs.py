@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import shutil
+from collections import Counter
 from contextlib import closing
 from copy import deepcopy
 from datetime import UTC, date, datetime, timedelta
@@ -39,6 +40,7 @@ from alphalattice.foundation.feature_engine.contracts import (
 )
 from alphalattice.foundation.feature_engine.runtime.service import FeatureFoundationService
 from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
+from alphalattice.foundation.market_data_ops.sources.providers import ProviderFetchError
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
     ProviderAdjustedSeriesRevision,
@@ -1110,6 +1112,105 @@ def test_a_sessions_data_update_has_its_isolated_move_decided_by_the_rule_once(
     assert [row["option_id"] for row in damaged["decided"]] == [
         "retain_isolated_raw_move_with_caveat"
     ], damaged
+
+
+@pytest.mark.private_data  # it updates its copy's market data
+@pytest.mark.proves("data_platform.a_few_bad_prices_never_stop_a_day")
+def test_a_member_with_a_bad_payment_is_set_aside_on_a_day_with_a_candidate_and_comes_back(
+    quarantine_scale_seed, tmp_path, monkeypatch
+):
+    """A dividend above a quarter of the close, on a day a listing set aside is asked again: the
+    rule sets the member aside and the day ends with no question, no other member fetched twice; on
+    the next clean day both come in by themselves. Nightly: three days over sixty names."""
+    listings = (*QUARANTINE_LISTINGS, development_universe.Listing("NEWA", "SP500", "Technology"))
+    workspace, bad = tmp_path / "candidate-day", QUARANTINE_SYMBOLS[0]
+    admitted(shutil.copytree(quarantine_scale_seed, workspace))
+    binding, clock = bind_existing_data_workspace(workspace), [NOW]
+    provider = development_universe.DevelopmentProvider(
+        sessions=development_universe.calendar_sessions(),
+        listings=listings,
+        row_cap=sufficient_universe.ROW_CAP * 2,
+    )
+    sector_of, daily_of = provider.fetch_current_sector, provider.fetch_daily
+
+    def sector(*, provider_symbol):
+        if provider_symbol == "NEWA" and clock[0] == NOW:
+            raise ProviderFetchError("sector.missing_current_sector", "none yet", retryable=False)
+        return sector_of(provider_symbol=provider_symbol)
+
+    def daily(symbols, **window):
+        rows = dict(daily_of(symbols, **window))
+        if bad in rows and clock[0] == NOW + timedelta(days=1):
+            rows[bad] = [dict(row) for row in rows[bad]]
+            rows[bad][-1]["cash_dividend"] = 0.6 * rows[bad][-1]["close"]
+        return rows
+
+    monkeypatch.setattr(provider, "fetch_current_sector", sector)
+    monkeypatch.setattr(provider, "fetch_daily", daily)
+    market = MarketDataRepository(workspace)
+
+    def boot():
+        return LocalPortfolioWebSession(
+            workspace=workspace,
+            workspace_manifest=binding,
+            resolver=_Resolver(_resolved()),
+            data_provider=provider,
+            data_source_loader=partial(development_universe.source_loader, listings=listings),
+            clock=lambda: clock[0],
+        )
+
+    def ended(live, started):
+        live.dispatcher.drain_for_tests(timeout=300)
+        return _json(live, "/api/status?task_id=" + started["task_id"])
+
+    def members():
+        return market.current_quality_filtered_research_manifest(
+            market_profile_id="us-current-index-research"
+        )
+
+    with boot() as live:  # the person takes the entrant, whose Sector no source has yet
+        live.operations.data_update._readiness(market).refresh_sources_if_due(observed_at=NOW)
+        while True:
+            plan = _json(live, "/api/data-update/plan", method="POST", payload={})
+            request = {"update_plan_hash": plan["plan_hash"]}
+            _json(live, "/api/data-update/confirm", method="POST", payload=request)
+            status = ended(
+                live, _json(live, "/api/data-update/run", method="POST", payload=request)
+            )
+            if status["latest_failure_code"] != "data.full_history_audit_approval_required":
+                break
+        assert status["lifecycle"] == "SUCCEEDED", status
+    assert members().listing_for_symbol("NEWA") is None
+
+    for day, aside, fetched_twice in ((1, True, 1), (2, False, 0)):
+        clock[0] = NOW + timedelta(days=day)
+        provider.calls.clear()
+        with boot() as live:
+            plan = _json(live, "/api/data-update/plan", method="POST", payload={})
+            assert plan["status"] == "PLANNED" and plan["candidate_recheck"], plan
+            status = ended(live, _run_by_schedule(live, monkeypatch, plan["plan_hash"]))
+            assert status["lifecycle"] == "SUCCEEDED", status
+            issues = _json(live, "/api/workspace/data-issues")
+            assert issues["issues"] == []
+            through = _json(live, "/api/data-update")["inputs"]["panel_through"]
+        assert through == (NOW.date() + timedelta(days=day)).isoformat()
+        (row,) = issues["decided_by_rule"]["decided"]
+        assert (row["symbol"], row["option_id"]) == (bad, "recoverable_quarantine")
+        assert row["caveat"].startswith(
+            "Its source's newest price or payment does not fit its history"
+            if aside
+            else "The earlier quarantine is no longer active"
+        )
+        manifest = members()
+        assert (manifest.listing_for_symbol("NEWA") is None) == aside
+        assert manifest.listing_for_symbol(bad) is not None  # set aside, it is a member still
+        panel = PanelStateRepository(market.database, market_data=market)
+        held = panel.active_listing_quarantines(
+            manifest.revision_sha256, include_profile_history=True
+        )
+        assert len(held) == (2 if aside else 0)
+        asked = Counter(symbol for kind, symbol, *_ in provider.calls if kind == "daily")
+        assert sum(count > 1 for count in asked.values()) == fetched_twice, asked
 
 
 def _run_by_schedule(live, monkeypatch, plan):

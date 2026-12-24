@@ -1900,9 +1900,13 @@ class WorkspaceMaintenanceCoordinator:
         return None
 
     def _granted_full_audits(self, request: WorkspaceMaintenanceRequest) -> tuple[str, ...]:
-        """The request's full-history audits and those admitted onto this cycle after a stop."""
+        """The request's full-history audits and those admitted onto this cycle after a stop, less
+        the rechecks' candidates that wait outside today's list."""
         supplement = self.registry.audit_supplement(self._cycle_id) if self._cycle_id else ()
-        return tuple(sorted({*request.full_history_listing_ids, *supplement}))
+        rechecks = (request.candidate_recheck, request.candidate_data_recheck)
+        candidates = {one for scope in rechecks if scope for one in scope.listing_ids}
+        waiting = candidates - {item.listing_id for item in self.manifest.listings}
+        return tuple(sorted({*request.full_history_listing_ids, *supplement} - waiting))
 
     def _authorized_full_audit_listing_ids(
         self, request: WorkspaceMaintenanceRequest

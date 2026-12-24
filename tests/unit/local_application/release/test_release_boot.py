@@ -13,10 +13,12 @@ from typing import Any
 import pytest
 from scripts.release import install_smoke, release_boot
 
+from alphalattice.interface.local_application import mcp_stdio
+
 TEST_SOURCE = "scripts/release/release_boot.py"
 VERSION = {"io.modelcontextprotocol/protocolVersion": release_boot.MODERN}
 CLAUDE = {**VERSION, "io.modelcontextprotocol/clientInfo": {"name": "claude-code"}}
-TOOLS = [{"name": name} for name in ("workspace_show", *install_smoke.CODEX_TOOLS)]
+TOOLS = [{"name": name} for name in ("workspace_show", "wait_task", "serve_workspace")]
 
 
 def _line(method: str, key: object = None, **params: Any) -> bytes:
@@ -274,6 +276,26 @@ def test_the_first_tool_list_is_whole_for_its_client(
     session.take(_line("tools/list", 1))
     listed = [[tool["name"] for tool in said["result"]["tools"]] for said in _said(session)[1:]]
     assert listed == [names]
+
+
+@pytest.mark.parametrize("client", ["claude-code", "codex-mcp-client"])
+@pytest.mark.proves("local_application.the_start_answers_before_its_server_stands")
+def test_only_codex_is_told_a_review_answer_needs_no_approval(client: str) -> None:
+    """The start lists what its server will, and the hint that admits a review's answer unasked
+    is Codex's alone: Claude Code reads the tool as it always has."""
+    session = release_boot.Session(
+        io.BytesIO(), "9.8.7", json.loads(install_smoke.release_tools().decode())
+    )
+    session.take(_line("initialize", 0, clientInfo={"name": client}))
+    session.take(_line("tools/list", 1))
+    tools = _said(session)[1]["result"]["tools"]
+    served = [
+        tool.model_dump(by_alias=True, mode="json", exclude_none=True)
+        for tool in mcp_stdio.tools_for(client)
+    ]
+    assert tools == served
+    hinted = {tool["name"] for tool in tools if "annotations" in tool}
+    assert ("bundle_submit" in hinted) is (client == "codex-mcp-client")
 
 
 @pytest.mark.proves("local_application.the_start_answers_before_its_server_stands")

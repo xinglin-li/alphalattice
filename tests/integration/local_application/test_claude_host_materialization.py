@@ -298,7 +298,9 @@ def test_skill_copy_is_byte_exact(materialize):
     skills = {relative.parts[0] for relative in files}
     assert skills == {"alphalattice-research", "alphalattice-maintenance"}
     for relative in files:
-        assert (copy / relative).read_bytes() == (source / relative).read_bytes()
+        theirs, given = (copy / relative).read_bytes(), (source / relative).read_bytes()
+        assert theirs == materialize.claude_copy(given)
+        assert (theirs == given) is (b"_codex -->" not in given) and b"_codex -->" not in theirs
 
 
 def test_every_shipped_guide_reads_the_persons_user_layer():

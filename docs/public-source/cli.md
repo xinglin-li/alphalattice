@@ -118,7 +118,9 @@ on its way, the answer says how many MB have arrived and asks for the same call 
 download that fails is tried again while the session is open. A later session starts from
 uv's cache and needs no network. AlphaLattice's specialist subagents always send their
 routes through the CLI: a subagent working in the background cannot ask you to approve
-an MCP tool, so its call would be refused. The server's tools are a first use's own requests, each
+an MCP tool, so its call would be refused. One case differs: in a Codex session that may
+only read, a review's specialist hands its answer to `bundle_submit`, which needs no approval,
+and the Host writes the answer file. The server's tools are a first use's own requests, each
 named by its command (`workspace show` is `workspace_show`, `road run` is
 `road_run`, `bundle submit` is `bundle_submit`), with the command's fields. The
 commands the client composes stay the CLI's: those that send several requests

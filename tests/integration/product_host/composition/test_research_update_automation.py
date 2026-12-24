@@ -500,10 +500,10 @@ def _admitted(day: UUID, _operation: str) -> dict[str, object]:
     return {"status": "ADMITTED", "task_id": str(day)}
 
 
-def _opened_goal(goals: GoalApplication) -> UUID:
+def _opened_goal(goals: GoalApplication, title: str = "The day") -> UUID:
     """An agent's open goal, as a session keeps its work under."""
     declaration = {
-        "title": "The day",
+        "title": title,
         "objective": "Run the day",
         "kind": "RESEARCH",
         "criteria": [{"criterion_id": "done", "text": "The day is published"}],
@@ -669,6 +669,45 @@ def test_an_open_goal_comes_first_and_the_schedule_repeats_none_of_its_record(
     )
     assert not _approves(goals.data_rule(DAY), "L1")
     assert _approves(goals.data_rule(DAY), "L3")
+
+
+@DECIDES
+def test_a_goal_that_takes_up_a_day_past_its_bound_keeps_it_past_it(tmp_path: Path) -> None:
+    """The schedule's rule refused the day whole; the few left after a person's choices are not
+    set aside for the goal that runs it again."""
+    _hosts, _automation, goals = _scheduled_day(tmp_path)
+    rule, passed = DataDecisionRule(), {"case_count": 12, "affected_listing_count": 14}
+    refused = {"rule_hash": rule.rule_hash, "escalation_reason": "RULE_BOUND_EXCEEDED"}
+    day = {"task_id": str(DAY), "population_count": 470}
+    goals.store.attribute(DAY, {**refused, **passed, **day, "operation": "DATA_ISSUE_CONFIRM"})
+    goal = _opened_goal(goals)
+    goals.store.attribute(goal, {"task_id": str(DAY), "operation": RUN})
+    owner = goals._rule_scope(DAY)
+    assert owner is not None and owner.ledger == goal
+    scope = rule.scope((), 470, owner.bounds())
+    assert scope["capped"] and scope["case_count"] == 12  # its first count, not what is left
+
+
+@DECIDES
+def test_a_day_a_later_session_takes_up_is_still_decided_by_the_rule(tmp_path: Path) -> None:
+    """Two sessions' open goals own the day: the first one's keeps deciding, then the other's, and
+    neither repeats what the other recorded."""
+    _hosts, _automation, goals = _scheduled_day(tmp_path)
+    first, second = _opened_goal(goals), _opened_goal(goals, "The day, taken up again")
+    for goal in (first, second):
+        goals.store.attribute(goal, {"task_id": str(DAY), "operation": RUN})
+    assert _approves(goals.data_rule(DAY), "L1")
+    goals.operate(
+        Request(operation="GOAL_ABANDON", goal_id=first, change_reason="Taken up again"),
+        "EXTERNAL_AUTOMATION",
+    )
+    assert not _approves(goals.data_rule(DAY), "L1")
+    assert _approves(goals.data_rule(DAY), "L2")
+    decided = [
+        [e["listing_ids"] for e in goals.store.attributed(goal) if "decided_by" in e]
+        for goal in (first, second)
+    ]
+    assert decided == [[["L1"]], [["L2"]]]
 
 
 @DECIDES

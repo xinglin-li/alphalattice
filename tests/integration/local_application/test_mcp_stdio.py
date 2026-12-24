@@ -896,7 +896,17 @@ def test_a_committee_member_speaks_and_reads_its_floor_through_the_tools(live, t
 
     async def replay():
         async with _installed(project, env, tmp_path / "member.log") as wire:
-            await wire.initialize("claude-code", "2025-06-18", {})
+            await wire.initialize("codex-mcp-client", "2025-06-18", {})
+            risk = {**member, "committee_role": "RISK", "committee_key": floor.key("RISK")}
+            # One server serves a Codex session and its agents: each call names its own thread.
+            spoken = await wire.call(
+                "tools/call",
+                name="committee_submit",
+                arguments={**risk, "committee_message": {**stance, "text": "RISK holds H1."}},
+                _meta={"threadId": "reader-thread", "sessionId": "mcp-wire-owner"},
+            )
+            taken = spoken["result"]["structuredContent"]
+            assert taken["status"] == "COMMITTEE_MESSAGE_ACCEPTED", taken
             said = await wire.tool("committee_submit", **member, committee_message=stance)
             assert said["status"] == "COMMITTEE_MESSAGE_ACCEPTED", said
             again = await wire.tool("committee_submit", **member, committee_message=stance)
@@ -907,14 +917,14 @@ def test_a_committee_member_speaks_and_reads_its_floor_through_the_tools(live, t
                 shown = json.loads(reply["result"]["contents"][0]["text"])
             assert (shown["status"], shown["stage"]) == ("COMMITTEE_FLOOR", "STANCES"), shown
             assert shown["members"]["ALPHA"] == "IN" and shown["verdict"] is None
-            assert [m["id"] for m in shown["messages"]] == [said["message_id"]]
+            assert said["message_id"] in {m["id"] for m in shown["messages"]}
             forged = {**member, "committee_key": floor.key("RISK")}
             refused = await wire.call("tools/call", name="committee_show", arguments=forged)
             assert refused["result"]["structuredContent"]["failure_code"].endswith(":KEY")
 
     asyncio.run(replay())
     kept = committee.floor_of(goals.store, task)
-    assert [m["author_session"] for m in kept.messages] == ["mcp-wire-owner"]
+    assert [m["author_session"] for m in kept.messages] == ["reader-thread", "mcp-wire-owner"]
 
 
 def _closed_reflection_goal(live, vendor, session, kind, *, observed=True):

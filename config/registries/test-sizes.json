@@ -129,7 +129,8 @@
         "src/devtools/testing/requirements.py",
         "src/devtools/testing/sizes.py",
         "config/registries/test-sizes.json",
-        "config/pipeline.toml"
+        "config/pipeline.toml",
+        "tests/_support/hang_guard.py"
       ]
     },
     "tests/structural/test_plan_retention.py::test_an_answer_and_its_run_read_their_own_plan_never_the_owners_last": {
@@ -251,6 +252,15 @@
       ],
       "words": [
         "ProcessPoolExecutor"
+      ]
+    },
+    "tests/structural/test_test_sizes.py::test_the_published_policy_keeps_the_whole_tree_rule_without_its_private_nodes": {
+      "facet": "mentions",
+      "within": [
+        "tests/*.py"
+      ],
+      "words": [
+        "PRIVATE_TEST:"
       ]
     },
     "tests/structural/test_test_shape.py::test_the_shape_check_refuses_what_a_change_adds_and_spares_what_it_keeps": {
@@ -2037,6 +2047,14 @@
       "admitted": "2026-11-20: Keep the existing nightly classification pending Medium admission."
     },
     {
+      "pattern": "tests/integration/feature_engine/test_local_data_update_runs.py::test_a_member_with_a_bad_payment_is_set_aside_on_a_day_with_a_candidate_and_comes_back*",
+      "owner": "tests.workspace_maintenance",
+      "reason": "Runs three days over 60 registered sufficient-set members through the real Host, so that one listing set aside fits the shipped 2% bound.",
+      "size_contract": "nightly_only",
+      "admitted": "2026-12-24: Keep the candidate day, the rule's decision and the return together in the nightly.",
+      "timeout_seconds": 300
+    },
+    {
       "pattern": "tests/integration/feature_engine/test_local_data_update.py::test_a_stale_member_on_the_entrant_recheck_day_is_governed_before_any_feature_work",
       "owner": "tests.workspace_maintenance",
       "reason": "Runs the entrant update, stale-member deferral and resumed Feature build through the real Host, taking 55.62 s on the Windows base and 49.85 s on head with one worker.",
@@ -2425,6 +2443,11 @@
       "admitted": "2026-12-05: a Medium node moved to the nightly at its measured size keeps the Medium 300 s hang guard it had, so no kill bound rises."
     },
     {
+      "budget": "large:tests/integration/feature_engine/test_local_data_update_runs.py::test_a_member_with_a_bad_payment_is_set_aside_on_a_day_with_a_candidate_and_comes_back*",
+      "value": 300,
+      "admitted": "2026-12-24: three real days over sixty names, at the Medium 300 s hang guard, so no kill bound rises."
+    },
+    {
       "budget": "large:tests/integration/feature_engine/test_local_data_update_runs.py::test_a_layer_grows_by_an_activation_and_shrinks_by_a_deactivation",
       "value": 300,
       "admitted": "2026-12-05: a Medium node moved to the nightly at its measured size keeps the Medium 300 s hang guard it had, so no kill bound rises."
@@ -2612,7 +2635,8 @@
         "tests/pytest_environment.py",
         "tests/setup_support.py",
         "tests/conftest.py",
-        "config/registries/test-sizes.json"
+        "config/registries/test-sizes.json",
+        "src/alphalattice/capabilities/domain_contracts/spawn.py"
       ],
       "reason": "It drives the pipeline stage and its receipt over synthetic repositories in tmp_path, so only the pipeline's code, definition or registries can change it; the post-merge tier runs it whole.",
       "escape_class": "incomplete or inconsistent pipeline receipt",
@@ -2664,7 +2688,16 @@
         "tests/setup_support.py",
         "tests/conftest.py",
         "src/devtools/testing/*",
-        "config/registries/test-sizes.json"
+        "config/registries/test-sizes.json",
+        "config/registries/antipattern-baseline.json",
+        "scripts/release/public_manifest.py",
+        "scripts/release/public_test_shard.py",
+        "src/alphalattice/capabilities/domain_contracts/spawn.py",
+        "src/alphalattice/kernel/identity/__init__.py",
+        "src/devtools/__init__.py",
+        "src/devtools/pipeline/receipt.py",
+        "src/devtools/pipeline/stage.py",
+        "tests/structural/size_fixture_support.py"
       ],
       "reason": "It drives size collection and the registry tools over synthetic suites in tmp_path, so only the testing code or its registries can change it; the post-merge tier runs it whole.",
       "escape_class": "incorrect test size or selection policy",
@@ -2857,7 +2890,9 @@
         "tests/pytest_environment.py",
         "tests/setup_support.py",
         "tests/conftest.py",
-        "config/registries/test-sizes.json"
+        "config/registries/test-sizes.json",
+        "src/alphalattice/capabilities/domain_contracts/spawn.py",
+        "tests/structural/pytest_support.py"
       ],
       "reason": "It builds and checks the Local Web assets from copies in tmp_path, so only the builder, its assets, labels or registries can change it; the post-merge tier runs it whole.",
       "escape_class": "web asset build or child check fails",
@@ -2888,7 +2923,12 @@
       "pattern": "tests/structural/test_schema_contract.py::*",
       "owner": "tests.structural",
       "inputs": [
-        "src/alphalattice/foundation/data_layer/schema/*"
+        "src/alphalattice/foundation/data_layer/schema/*",
+        "config/registries/test-sizes.json",
+        "src/alphalattice/foundation/data_layer/log.py",
+        "src/alphalattice/foundation/data_layer/project.py",
+        "src/alphalattice/foundation/data_layer/root.py",
+        "src/devtools/testing/sizes.py"
       ],
       "reason": "It judges only the DDL and its contract registry beside it, so a change elsewhere cannot move its verdict; the nightly runs it whole.",
       "escape_class": "a schema change that breaks a declared data-model rule",

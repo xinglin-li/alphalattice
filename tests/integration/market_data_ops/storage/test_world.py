@@ -189,6 +189,129 @@ def workspace(
         yield store, manifest, tmp_path / "workspace" / "market-data.duckdb"
 
 
+@pytest.mark.proves("market_data_ops.named_filing_lists_are_read_as_public")
+def test_named_fund_filings_keep_the_members_known_on_each_session(
+    workspace: tuple[MarketDataRepository, UniverseManifest, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A later or interrupted filing never changes the roster known on an earlier session, and a
+    member keeps its filed row whether or not the workspace knows its ticker."""
+    from alphalattice.capabilities.data.errors import DataError
+    from alphalattice.foundation.market_data_ops.sources.filings import (
+        FilingMember,
+        FundFiling,
+        read_fund_filing_csv,
+    )
+    from alphalattice.foundation.market_data_ops.storage.filing_lists import (
+        FilingLists,
+        fund_filing_membership,
+    )
+
+    _, _, database = workspace
+    world.admit(database, "w1")
+    named = "S&P 100"
+    first_day = date(2026, 8, 5)
+    after_close = datetime(2026, 8, 7, 21, tzinfo=UTC)
+    next_session = date(2026, 8, 10)
+    amendment_day = date(2026, 8, 25)
+    apple = FilingMember("1", {"ticker": "AAPL"})
+    microsoft = FilingMember("1", {"ticker": "MSFT"})
+    unregistered = FilingMember("2", {"ticker": "OLD"})
+    first = FundFiling(
+        "001",
+        "NPORT-P",
+        "https://example.invalid/001",
+        date(2026, 7, 31),
+        first_day,
+        datetime(2026, 8, 5, 19, tzinfo=UTC),
+        ("1",),
+        (apple,),
+    )
+    second = replace(
+        first,
+        accession="002",
+        filing_url="https://example.invalid/002",
+        public_day=after_close.date(),
+        accepted_at=after_close,
+        members=(microsoft,),
+    )
+    third = replace(
+        first,
+        accession="003",
+        form="NPORT-P/A",
+        filing_url="https://example.invalid/003",
+        public_day=amendment_day,
+        accepted_at=None,
+        expected_positions=("1", "2"),
+        members=(apple, unregistered),
+    )
+    catalog = FilingLists(database)
+    admit = catalog.admit
+    read = catalog.members
+    list_id = admit(named, first)
+    cut = read(named, first_day)
+    assert cut["members"] == [{"source_key": "1", "source": {"ticker": "AAPL"}}]
+    with pytest.raises(DataError, match="first session is 2026-08-05"):
+        read(named, date(2026, 8, 4))
+    with pytest.raises(DataError, match="has no admitted fund filing"):
+        fund_filing_membership("another workspace", named, first_day)
+    assert admit(named, second) == list_id
+    assert read(named, after_close.date())["accession"] == "001"
+    assert read(named, next_session)["accession"] == "002"
+    gap = read(named, amendment_day)
+    assert gap["age_days"] == 18
+    assert gap["members"][0]["source"]["ticker"] == "MSFT"
+    with pytest.raises(ValueError, match="Filing 003 has missing positions '2'"):
+        admit(named, replace(third, members=(apple,)))
+    assert read(named, amendment_day) == gap
+
+    port = history.store()
+    assert port is not None
+    record = type(port.log).record
+
+    def stop_at_revision(log, kind, *args, **kwargs):
+        if kind == "definition.registered":
+            raise OSError("interrupted before the filing is kept")
+        return record(log, kind, *args, **kwargs)
+
+    with monkeypatch.context() as stopped:
+        stopped.setattr(type(port.log), "record", stop_at_revision)
+        with pytest.raises(OSError, match="interrupted"):
+            admit(named, third)
+    available = date(2026, 8, 26)
+    assert read(named, available)["accession"] == "002"
+    assert admit(named, third) == list_id
+    assert admit(named, third) == list_id
+    amended = read(named, available)
+    assert amended["accession"] == "003"
+    assert amended["basis"] == "Filing-based proxy"
+    assert amended["fund"] == "iShares S&P 100 ETF (OEF)"
+    assert [row["source"]["ticker"] for row in amended["members"]] == ["AAPL", "OLD"]
+    assert read(named, first_day) == cut
+
+    export = tmp_path / "filings.csv"
+    said = "NPORT-P,https://example.invalid/005,2026-06-30,2026-08-26"
+    lines = [
+        "list,accession,form,filing_url,observed_date,public_date,ticker",
+        "S&P 100,004,NPORT-P,https://example.invalid/004,2026-06-30,2026-08-26,AAPL",
+        f"S&P 500,005,{said},MSFT",
+        f"S&P 500,005,{said},AAPL",
+    ]
+    export.write_text("\n".join(lines[:-1]), encoding="utf-8")  # cut after a whole row
+    with pytest.raises(ValueError, match="005 has no count of positions from its report"):
+        read_fund_filing_csv("S&P 500", export, {"004": 1})
+    counts = {"005": 2}  # as the filing's own report says
+    with pytest.raises(ValueError, match="Filing 005 has missing positions '2'"):
+        admit("S&P 500", *read_fund_filing_csv("S&P 500", export, counts))
+    export.write_text("\n".join(lines), encoding="utf-8")
+    proxy = admit("S&P 500", *read_fund_filing_csv("S&P 500", export, counts))
+    imported = read("S&P 500", date(2026, 8, 27))
+    assert imported["list_id"] == proxy != list_id
+    assert [row["source"]["ticker"] for row in imported["members"]] == ["MSFT", "AAPL"]
+    assert read(named, date(2026, 8, 27))["accession"] == "003"
+
+
 @pytest.mark.proves("market_data_ops.manifest_retirement_batches_exact_receipts")
 def test_manifest_retirement_keeps_legacy_headers_and_caps_its_statements(
     workspace: tuple[MarketDataRepository, UniverseManifest, Path],

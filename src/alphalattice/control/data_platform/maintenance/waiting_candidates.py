@@ -1,9 +1,11 @@
-"""A recheck's candidates whose source still has no bar wait outside, and the day goes on.
+"""A recheck's candidates wait outside when they would stop the day, and the day goes on.
 
 A listing set aside outside the active membership is asked again each day with the members. One
 its source still has no bar of says nothing new: it raises no question and stops no member's
-update. The maintenance coordinator takes it out of the day's working membership before the
-quality governance judges the rest; it is asked again on the next session's update.
+update. On a day a member's own refresh failed, every candidate waits: the member can be set
+aside only over the active membership, whose Sector evidence is whole. The maintenance
+coordinator takes them out of the day's working membership before the quality governance judges
+the rest; they are asked again on the next session's update.
 """
 
 from __future__ import annotations
@@ -24,6 +26,10 @@ from alphalattice.foundation.feature_engine.inputs.gateway import (
     QuarantineContinuation,
     QuarantineContinuationRefusal,
 )
+from alphalattice.foundation.market_data_ops.runtime.universe_maintenance import (
+    current_universe_maintenance_id,
+)
+from alphalattice.foundation.market_data_ops.sources.manifest import UniverseManifest
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     CurrentUniverseMaintenanceListing,
 )
@@ -37,23 +43,30 @@ def leave_out_waiting_candidates(
     maintenance_id: str,
     observed_at: datetime,
 ) -> bool:
-    """Bind the day's membership without the recheck's candidates that have no bar yet.
+    """Bind the day's membership without the recheck's candidates that have to wait.
 
-    Only a candidate of the request's own recheck leaves, never an active member. What is left
+    Those that have no bar yet; all of them when an active member's refresh failed. Only a
+    candidate of the request's own rechecks leaves, one its data retry admitted this day
+    included, never an active member. What is left
     is the active membership itself, or that and the candidates whose bars came back. Each one
     left out stays set aside under the decision that set it aside, over this session's failed
-    observation of it. Answers whether the membership changed, so the cycle runs again over it.
+    observation of it where there is one. Answers whether the membership changed, so the cycle
+    runs again over it.
     """
-    scope = request.candidate_recheck
-    if scope is None or coordinator.feature_input is None:
+    rechecks = (request.candidate_recheck, request.candidate_data_recheck)
+    if not any(rechecks) or coordinator.feature_input is None:
         return False
     market, working = coordinator.market_data, coordinator.manifest
     active = market.load_universe_manifest_revision(request.membership_revision)
-    candidates = set(scope.listing_ids) - {item.listing_id for item in active.listings}
+    members = {item.listing_id for item in active.listings}
+    rows = {
+        row.listing_id: row for row in market.current_universe_maintenance_listings(maintenance_id)
+    }
+    member_failed = any(rows[one].failure_code is not None for one in members & rows.keys())
     waiting = {
-        row.listing_id: row
-        for row in market.current_universe_maintenance_listings(maintenance_id)
-        if row.listing_id in candidates and row.failure_code in WITHOUT_BARS_CODES
+        one: rows[one]
+        for one in {one for scope in rechecks if scope for one in scope.listing_ids} & rows.keys()
+        if one not in members and (member_failed or rows[one].failure_code in WITHOUT_BARS_CODES)
     }
     kept = tuple(
         sorted(item.listing_id for item in working.listings if item.listing_id not in waiting)
@@ -61,9 +74,7 @@ def leave_out_waiting_candidates(
     if not waiting or len(kept) == len(working.listings):
         return False
     reduced = (
-        active
-        if set(kept) == {item.listing_id for item in active.listings}
-        else coordinator._sector_reduced_manifest(working, kept)
+        active if set(kept) == members else coordinator._sector_reduced_manifest(working, kept)
     )
     session = request.target_market_session
     boundary = TemporalKnowledgeBoundary(
@@ -108,7 +119,39 @@ def leave_out_waiting_candidates(
         authority="sector_partial_exclusion",
         reference_hash=admission.admission_hash,
     )
+    _carry_progress(coordinator, reduced, request, maintenance_id, observed_at)
     return True
+
+
+def _carry_progress(
+    coordinator: Any,
+    reduced: UniverseManifest,
+    request: WorkspaceMaintenanceRequest,
+    maintenance_id: str,
+    observed_at: datetime,
+) -> None:
+    """The next round over what is left fetches again only what this one could not update."""
+    market = coordinator.market_data
+    session = request.target_market_session
+    following = current_universe_maintenance_id(
+        reduced,
+        as_of_session=session,
+        authorized_full_history_listing_ids=coordinator._granted_full_audits(request),
+    )
+    coordinator.mutation_gate.run(
+        market.admit_current_universe_maintenance,
+        reduced,
+        maintenance_id=following,
+        as_of_session=session,
+        observed_at=observed_at,
+    )
+    coordinator.mutation_gate.run(
+        market.seed_current_universe_maintenance_verified_prefix,
+        source_maintenance_id=maintenance_id,
+        target_maintenance_id=following,
+        excluded_listing_ids=(),
+        observed_at=observed_at,
+    )
 
 
 def _still_set_aside(
@@ -117,7 +160,8 @@ def _still_set_aside(
     request: WorkspaceMaintenanceRequest,
     observed_at: datetime,
 ) -> tuple[ListingQuarantine, ...]:
-    """Each waiting listing's quarantine, carried on over this session's failed observation.
+    """Each waiting listing's quarantine, carried on over this session's failed observation, or as
+    it stands where nothing failed.
 
     The governance that owns a standing quarantine judges it over that observation and records
     what it carries on, under the first decision's receipt. Any other is dated again under the
@@ -134,11 +178,35 @@ def _still_set_aside(
         tuple(sorted(waiting)), through=request.target_market_session
     )
     quarantines = []
+    recheck = next_us_session_day_start(observed_at)
     for listing_id, row in sorted(waiting.items()):
+        held = standing.get(listing_id)
+        if row.failure_code not in WITHOUT_BARS_CODES and held is not None:
+            quarantines.append(
+                ListingQuarantine.create(
+                    listing_id=listing_id,
+                    reason_codes=held.reason_codes,
+                    evidence_hash=held.evidence_hash,
+                    agent_proposal_hash=held.agent_proposal_hash,
+                    execution_receipt_hash=held.execution_receipt_hash,
+                    recheck_after_at=recheck,
+                )
+            )
+            continue
+        if row.failure_code is None:  # admitted this day, no Sector of it read yet
+            quarantines.append(
+                ListingQuarantine.create(
+                    listing_id=listing_id,
+                    reason_codes=("SECTOR_CLASSIFICATION_UNAVAILABLE",),
+                    evidence_hash=working.revision_sha256,  # the list it was admitted into
+                    execution_receipt_hash=waiting_receipt(None, None, working.revision_sha256),
+                    recheck_after_at=recheck,
+                )
+            )
+            continue
         evidence = coordinator.failed_listing_evidence(
             listing_id, row.failure_code, request, since=next(iter(sessions[listing_id]), None)
         )
-        held = standing.get(listing_id)
         judged = held and coordinator.feature_input.judge_standing_quarantine(
             candidate_manifest=working, quarantine=held, current=evidence, observed_at=observed_at
         )
@@ -158,7 +226,7 @@ def _still_set_aside(
                 reason_codes=("BASE_MARKET_OBSERVATION_UNAVAILABLE",),
                 evidence_hash=evidence.evidence_hash,
                 execution_receipt_hash=waiting_receipt(held, judged, evidence.evidence_hash),
-                recheck_after_at=next_us_session_day_start(observed_at),
+                recheck_after_at=recheck,
             )
         )
     return tuple(quarantines)

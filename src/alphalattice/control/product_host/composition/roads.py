@@ -179,9 +179,10 @@ accepted carries that answer as its text in its own version (`ROAD_ANSWER_TEXT_V
 the log installs at its first use, so a log an earlier Host made takes it beside its textless
 rows (`RoadState.accepted`)."""
 
-_SUBMITTER: Final = ("agent_vendor", "agent_session", "goal_id")
-"""What an inbox entry or an approval keeps of its request's declared sender: references, never
-authority."""
+READS_ONLY: Final = "session_reads_only"
+_SUBMITTER: Final = ("agent_vendor", "agent_session", "goal_id", READS_ONLY)
+"""What an inbox entry or an approval keeps of its request's declared sender: references, and
+whether its session may only read, never authority."""
 
 
 def declared_sender() -> dict[str, str]:
@@ -189,6 +190,8 @@ def declared_sender() -> dict[str, str]:
     delegation, which no road carries."""
     provenance = REQUEST_PROVENANCE.get()
     sent = {} if provenance is None else provenance.subject()
+    if provenance is not None and provenance.reads_only:
+        sent[READS_ONLY] = "1"
     return {key: sent[key] for key in _SUBMITTER if key in sent}
 
 

@@ -6,7 +6,7 @@ import argparse
 import asyncio
 import json
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from concurrent.futures import Future
 from contextlib import AbstractContextManager, suppress
 from contextvars import copy_context
@@ -416,6 +416,7 @@ def _request(
     served: Path | None = None,
     tool: tuple[str, dict[str, Any]] | None = None,
     can_serve: bool = False,
+    sender: tuple[str, str] | None = None,
 ) -> _OwnerReply:
     """Open this invocation's Host contact and send its operation or bounded status reads.
 
@@ -474,6 +475,7 @@ def _request(
                         if recorded_read
                         else attached(workspace)
                     )
+                    client.sender = sender
                     if approval_task_id is not None:
                         answer, raw = _issue_result(client, document, approval_task_id)
                     else:
@@ -722,7 +724,7 @@ def serve_workspace(arguments: dict[str, Any], *, cwd: Path) -> dict[str, Any]:
         return answer
     from .goals import first_use_begins  # lazy: a project's first start
 
-    begins = first_use_begins(project, workspace)
+    begins = first_use_begins(project, workspace, codex=True)  # its one client
     return {**answer, **begins, "detail": f"{begins['detail']} {answer['detail']}"}
 
 
@@ -741,6 +743,17 @@ def serves_from_here(client: str | None) -> bool:
     """Whether this server offers `serve_workspace`: on Windows, to a Codex client, whose turns
     run in a sandbox the Host must not share. Elsewhere a turn starts the Host itself."""
     return os.name == "nt" and client is not None and client.lower().startswith("codex")
+
+
+def member_session(
+    client: str | None, metadata: Mapping[str, Any] | None, arguments: Mapping[str, Any]
+) -> tuple[str, str] | None:
+    """The session a keyed call comes from: Codex starts one server for a session and its agents,
+    whose environment names none of them, and gives the calling thread with each call."""
+    thread = (metadata or {}).get("threadId")
+    if "committee_key" not in arguments or not isinstance(thread, str):
+        return None
+    return ("codex", thread) if (client or "").lower().startswith("codex") else None
 
 
 def tool_request(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
@@ -777,13 +790,18 @@ _ANNOTATIONS: Final = {
     "serve_workspace": types.ToolAnnotations(
         read_only_hint=False, destructive_hint=False, open_world_hint=False
     ),
+    # It files one answer beside the bundle it was prepared for and replaces nothing unfiled,
+    # on this machine alone; the Host still checks the bundle's key.
+    "bundle_submit": types.ToolAnnotations(
+        read_only_hint=False, destructive_hint=False, open_world_hint=False
+    ),
 }
 """What a tool tells its client about its effects, for the client's approval of each call."""
 
 
 def tool_list() -> list[types.Tool]:
-    """Every tool of this release, as a client reads it. The hosts' start command carries this
-    list too, and answers with it before this server is installed."""
+    """Every tool of this release, as Codex on Windows reads it. The hosts' start command carries
+    this list too, and answers from it before this server is installed."""
     return [
         types.Tool(
             name=name,
@@ -793,6 +811,17 @@ def tool_list() -> list[types.Tool]:
         )
         for name, (_, description, schema) in TOOLS.items()
     ]
+
+
+def tools_for(client: str | None) -> list[types.Tool]:
+    """The tools a client is offered: the start to Codex on Windows alone, and the hint that
+    admits a review's answer unasked to Codex alone, whose bundles offer that way."""
+    codex, serves = (client or "").lower().startswith("codex"), serves_from_here(client)
+    listed = [tool for tool in tool_list() if tool.name != "serve_workspace" or serves]
+    for tool in listed:
+        if tool.name == "bundle_submit" and not codex:
+            tool.annotations = None
+    return listed
 
 
 CONNECTION_WIDTH: Final = 4
@@ -867,10 +896,7 @@ def _server(
     async def list_tools(
         context: ServerRequestContext, _: types.PaginatedRequestParams | None
     ) -> types.ListToolsResult:
-        offered = serves_from_here(client(context))
-        return types.ListToolsResult(
-            tools=[tool for tool in tool_list() if tool.name != "serve_workspace" or offered]
-        )
+        return types.ListToolsResult(tools=tools_for(client(context)))
 
     async def list_resources(
         _context: ServerRequestContext, _params: types.PaginatedRequestParams | None
@@ -949,6 +975,7 @@ def _server(
                         served=served,
                         tool=(name, arguments),
                         can_serve=can_serve,
+                        sender=member_session(client(context), context.meta, arguments),
                     )
                 finally:
                     active = False

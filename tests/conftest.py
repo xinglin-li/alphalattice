@@ -902,9 +902,10 @@ def pytest_collection_finish(session: pytest.Session) -> None:
             variants = golden_variants.variants_read(session.items)
         except golden_variants.GoldenVariantUndeclared as error:
             raise pytest.UsageError(str(error)) from None
-        (root := builder._golden_root()).mkdir(parents=True, exist_ok=True)
-        with environment.project_scope(root, root):  # confined like any test's build
-            builder.warm_real_risk_golden(*variants)
+        if variants:
+            (root := builder._golden_root()).mkdir(parents=True, exist_ok=True)
+            with environment.project_scope(root, root):  # confined like any test's build
+                builder.warm_real_risk_golden(*variants)
         fresh_panel = any("fresh_workspace" in item.fixturenames for item in session.items)
         factor_development = any(
             "input_seed" in item.fixturenames

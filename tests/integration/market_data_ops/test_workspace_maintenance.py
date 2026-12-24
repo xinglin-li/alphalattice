@@ -1519,7 +1519,7 @@ def test_partial_sector_result_quarantines_missing_listing_and_activates_safe_su
     assert feature_foundation.rechecked_sectors == ((), ())  # an earlier answer never outlives it
 
     # A candidate whose source has no bar of the session leaves the day's membership, whatever its
-    # Sector; one whose bars came back stays in it, and so does a member that failed the same way.
+    # Sector; one whose bars came back stays in it.
     core = coordinator._sector_reduced_manifest(
         manifest, tuple(item.listing_id for item in listings[:-2])
     )
@@ -1530,6 +1530,14 @@ def test_partial_sector_result_quarantines_missing_listing_and_activates_safe_su
         candidate_recheck=FeatureCandidateRecheck(fixture_digest("feature-parent"), pair),
     )
     receipts, later = {}, NOW + timedelta(days=1)
+    market_data.update_current_universe_maintenance_listing(
+        maintenance_id=maintenance_id,
+        listing_id=listings[0].listing_id,
+        state="UPDATED",
+        change_document={"listing_id": listings[0].listing_id},
+        raw_through=request.target_market_session,
+        observed_at=NOW,
+    )
     assert not leave_out_waiting_candidates(coordinator, both, maintenance_id, later)
     for waits, left in ((pair[1], members), (pair[0], core)):
         market_data.update_current_universe_maintenance_listing(
@@ -1551,6 +1559,82 @@ def test_partial_sector_result_quarantines_missing_listing_and_activates_safe_su
     assert receipts[pair[1]][0] == quarantines[0].execution_receipt_hash
     assert receipts[pair[1]][1] != quarantines[0].evidence_hash
     assert len({value for row in receipts.values() for value in row}) == 4
+
+    # A member that failed can be set aside only over the members: every candidate waits, one with
+    # its bars under the decision and evidence it stands on, asked again the next day; and what the
+    # day has updated is not fetched again over them.
+    for item in (*pair, listings[1].listing_id):
+        market_data.update_current_universe_maintenance_listing(
+            maintenance_id=maintenance_id,
+            listing_id=item,
+            state="UPDATED",
+            change_document={"listing_id": item},
+            raw_through=request.target_market_session,
+            observed_at=later,
+        )
+    market_data.update_current_universe_maintenance_listing(
+        maintenance_id=maintenance_id,
+        listing_id=listings[2].listing_id,
+        state="FAILED",
+        failure_code="data.price_action_sentinel_quarantine",
+        observed_at=later,
+    )
+    coordinator.manifest, day_after = manifest, later + timedelta(days=1)
+    assert leave_out_waiting_candidates(coordinator, both, maintenance_id, day_after)
+    assert coordinator.manifest.revision_sha256 == core.revision_sha256
+    held = {
+        item.listing_id: item
+        for item in panel_state.active_listing_quarantines(manifest.revision_sha256)
+    }
+    assert {one: (held[one].execution_receipt_hash, held[one].evidence_hash) for one in pair} == (
+        receipts
+    )
+    assert all(held[one].recheck_after_at > day_after for one in pair)
+    over_members = current_universe_maintenance_id(
+        core, as_of_session=request.target_market_session
+    )
+    states = {
+        row.listing_id: row.state
+        for row in market_data.current_universe_maintenance_listings(over_members)
+    }
+    assert states.pop(listings[1].listing_id) == "UPDATED"
+    assert states[listings[2].listing_id] == "PENDING" and not set(pair) & set(states)
+    # One the day's own data retry has just admitted stands under no decision yet: it waits too, for
+    # its Sector, and an audit granted for it asks nothing of the members' round.
+    fewer = coordinator._sector_reduced_manifest(
+        manifest, tuple(item.listing_id for item in listings[:-3])
+    )
+    market_data.bootstrap(fewer)
+    joined = listings[-3].listing_id
+    market_data.update_current_universe_maintenance_listing(
+        maintenance_id=maintenance_id,
+        listing_id=joined,
+        state="UPDATED",
+        change_document={"listing_id": joined},
+        raw_through=request.target_market_session,
+        observed_at=later,
+    )
+    retried = both.with_changes(
+        membership_revision=fewer.revision_sha256,
+        candidate_data_recheck=CandidateDataRecheck(
+            *(fixture_digest(name) for name in ("onboarding", "source", "parent")),
+            (joined,),
+            request.target_market_session,
+        ),
+        full_history_listing_ids=(joined,),
+    )
+    coordinator.manifest = manifest
+    assert coordinator._granted_full_audits(retried) == (joined,)
+    assert leave_out_waiting_candidates(coordinator, retried, maintenance_id, day_after)
+    assert coordinator.manifest.revision_sha256 == fewer.revision_sha256
+    assert coordinator._granted_full_audits(retried) == ()
+    (new,) = [
+        item
+        for item in panel_state.active_listing_quarantines(manifest.revision_sha256)
+        if item.listing_id == joined
+    ]
+    assert new.reason_codes == ("SECTOR_CLASSIFICATION_UNAVAILABLE",)
+    assert new.recheck_after_at > day_after
 
     # Once these names are U0 members, the same partial Sector evidence must
     # not derive a smaller active manifest that a later bind could journal.

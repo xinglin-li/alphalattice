@@ -2,12 +2,12 @@
 
 Owners: the role cards `.codex/agents/*.toml` (their `developer_instructions` are the
 professional role text) and the Skills under `.agents/skills/`.
-Derivatives: `.claude/agents/<name>.md` (one subagent per card: haiku, medium effort, the
-tools its card's sandbox allows, no delegation), and a byte copy of each Skill under
-`.claude/skills/` (Claude Code reads only that directory). Every card ends with its
-`# Local method` paragraph: the person's file for it in the user layer, which no release
-writes. Default `.claude/settings.json` has no product lifecycle hooks; unrelated settings are
-preserved.
+Derivatives: `.claude/agents/<name>.md` (one subagent per card: haiku, medium effort, the tools
+its card's sandbox allows, no delegation), and a copy of each Skill under `.claude/skills/`
+(Claude Code reads only that directory), byte for byte but for the words registered to Codex
+alone. Every card ends with its `# Local method` paragraph: the person's file for it in the user
+layer, which no release writes. Default `.claude/settings.json` has no product lifecycle hooks;
+unrelated settings are preserved.
 
 Each stage card carries its reads, EXECUTE commands and graph (V384, V386), generated
 from the operation table, request fields and CLI help. It links the Skill's shared
@@ -963,6 +963,17 @@ def settings_document(existing: bytes | None) -> str:
     return json.dumps(document, indent=2, ensure_ascii=False) + "\n"
 
 
+def claude_copy(skill: bytes) -> bytes:
+    """A Skill file as Claude Code reads it: its own registered message where the Codex Skill
+    holds the `_codex` one, and every other byte the same."""
+    entries = runtime_json("config/registries/messages.json")["entries"]
+    text = skill.decode("utf-8")
+    for name in re.findall(r"<!-- message: (\S+)_codex -->", text):
+        codex, claude = (entries[each]["words"]["en"] for each in (f"{name}_codex", name))
+        text = text.replace(f"{name}_codex -->\n{codex}", f"{name} -->\n{claude}")
+    return text.encode("utf-8")
+
+
 def expected_files() -> dict[Path, bytes]:
     """Every derivative, keyed by its path under `.claude/`."""
     files: dict[Path, bytes] = {}
@@ -976,8 +987,8 @@ def expected_files() -> dict[Path, bytes]:
     files[SKILL_SOURCE / "SKILL.md"] = skill
     files[SKILL_SOURCE / "references" / "operating.md"] = operating_text().encode("utf-8")
     for source in sorted(p for p in SKILLS.rglob("*") if p.is_file()):
-        files[CLAUDE / "skills" / source.relative_to(SKILLS)] = files.get(
-            source, source.read_bytes()
+        files[CLAUDE / "skills" / source.relative_to(SKILLS)] = claude_copy(
+            files.get(source, source.read_bytes())
         )
     settings = CLAUDE / "settings.json"
     files[settings] = settings_document(

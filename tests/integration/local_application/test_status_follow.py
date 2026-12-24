@@ -3844,9 +3844,13 @@ def test_a_first_use_reads_the_named_date_by_the_exchange_calendars(
     tmp_path: Path, setup_done: dict[str, str], named: str, read: object, capsys
 ) -> None:
     """Preparation refuses non-session dates before opening a Goal and names its nearest entry."""
+    from alphalattice.capabilities.data.calendar import exchange_calendar
+
     host = _FirstUseHost(tmp_path / "workspace", prepared=True)
+    held = exchange_calendar("XNYS")
     answer = _first_use(host, named)
 
+    assert exchange_calendar("XNYS") is held  # reading a date builds no second calendar
     if isinstance(read, str):
         assert answer["failure_code"] == read and answer["detail"], answer
         assert all(d["operation"] == "GOAL_OPEN" for d in host.sent)

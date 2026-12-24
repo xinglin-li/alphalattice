@@ -471,6 +471,28 @@ def _path_values(
     return ()
 
 
+def _function_paths(
+    function: ast.FunctionDef | ast.AsyncFunctionDef,
+    names: Mapping[str, tuple[PurePosixPath, ...]],
+) -> dict[str, tuple[PurePosixPath, ...]]:
+    """The paths each name may hold in a function: what it assigns or loops over, all of them for
+    a name bound twice, and the module's for the rest. A parameter holds what its caller gave."""
+    given = {part.arg for part in ast.walk(function.args) if isinstance(part, ast.arg)}
+    held = {name: paths for name, paths in names.items() if name not in given}
+    own: dict[str, tuple[PurePosixPath, ...]] = {}
+    for part in ast.walk(function):
+        if isinstance(part, (ast.For, ast.comprehension)):
+            targets, value = [part.target], part.iter
+        elif isinstance(part, ast.Assign):
+            targets, value = part.targets, part.value
+        else:
+            continue
+        for target in targets:
+            if isinstance(target, ast.Name):
+                own[target.id] = own.get(target.id, ()) + _path_values(value, held | own)
+    return held | own
+
+
 def _scan_patterns(call: ast.Call, qualified: str) -> tuple[ast.AST, str, bool] | None:
     if isinstance(call.func, ast.Attribute) and call.func.attr in {"glob", "rglob"}:
         if (
@@ -633,6 +655,55 @@ def structural_holders(
 def undeclared_tree_readers(sources: Mapping[str, str], policy: dict[str, Any]) -> tuple[str, ...]:
     """Name tests whose declared reach omits a repository-wide walk."""
     return structural_holders(set(), sources, {}, tree_policy=policy)
+
+
+def undeclared_inputs(
+    sources: Mapping[str, str], tracked: Iterable[str], policy: Mapping[str, Any]
+) -> tuple[str, ...]:
+    """Name each repository file a test file imports or joins to its root that its whole-file
+    reach row leaves out. Such a file runs at commit where a declared input changes and nowhere
+    else, so an input the row does not name would first be met by the nightly."""
+    files = frozenset(tracked)
+    missing: set[str] = set()
+    for row in policy.get("reach", ()):
+        path = row["pattern"].removesuffix("::*")
+        if row.get("per_file") is True or "::" in path or path not in sources:
+            continue
+        tree = ast.parse(sources[path], filename=path)
+        nodes = list(ast.walk(tree))
+        scope: dict[str, tuple[PurePosixPath, ...]] = {"__file__": (PurePosixPath(path),)}
+        for node in tree.body:
+            if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
+                scope[node.targets[0].id] = _path_values(node.value, scope)
+        functions = [
+            node for node in nodes if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        ]
+        inside = {id(part) for function in functions for part in ast.walk(function)}
+        used = {
+            value.as_posix()
+            for names, parts in (
+                (scope, [node for node in nodes if id(node) not in inside]),
+                *((_function_paths(each, scope), ast.walk(each)) for each in functions),
+            )
+            for node in parts
+            if isinstance(node, (ast.BinOp, ast.Call))
+            for value in _path_values(node, names)
+        }
+        for name in _helper_imports(nodes, _module_name(path).rpartition(".")[0]).values():
+            parts = name.split(".")
+            places = (
+                f"{root}{'/'.join(parts[:length])}{suffix}"
+                for length in range(len(parts), 0, -1)
+                for root in ("src/", "scripts/", "")
+                for suffix in (".py", "/__init__.py")
+            )
+            used.add(next((place for place in places if place in files), path))
+        missing.update(
+            f"{row['pattern']}: {name}"
+            for name in (used & files) - {path}
+            if not _matched((name,), row.get("inputs", ()))
+        )
+    return tuple(sorted(missing))
 
 
 def derived_holders(pairs: list[tuple[list[str], str]]) -> tuple[str, ...]:

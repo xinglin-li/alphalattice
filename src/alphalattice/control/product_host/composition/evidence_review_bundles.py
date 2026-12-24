@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import fields, replace
 from datetime import datetime
 from pathlib import Path
@@ -388,14 +388,18 @@ class EvidenceReviewBundles:
 
     def settled_analyst_part(self, bundle: AgentBundleRecord) -> AgentAnswerRecord | None:
         """Read the settled answer for this part from the existing answer store."""
-        for number in range(1, MAXIMUM_ANSWER_COUNT + 1):
-            reference = answer_slot(bundle.record_hash, number)
-            if not self.app.artifacts.exists(ANSWER_CATEGORY, reference):
-                return None
-            record = self.app.artifacts.load(ANSWER_CATEGORY, reference, AgentAnswerRecord)
+        for record in self.filed_answers(bundle):
             if record.verdict is not AnswerVerdict.CORRECT:
                 return record
         return None
+
+    def filed_answers(self, bundle: AgentBundleRecord) -> Iterator[AgentAnswerRecord]:
+        """Each answer filed to a bundle, in its order."""
+        for number in range(1, MAXIMUM_ANSWER_COUNT + 1):
+            reference = answer_slot(bundle.record_hash, number)
+            if not self.app.artifacts.exists(ANSWER_CATEGORY, reference):
+                return
+            yield self.app.artifacts.load(ANSWER_CATEGORY, reference, AgentAnswerRecord)
 
     def prepare_agent_bundle(
         self,

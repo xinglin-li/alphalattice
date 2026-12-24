@@ -10,14 +10,17 @@ as before.
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from alphalattice.capabilities.domain_contracts.project_layout import resolve_playpen_root
+from alphalattice.interface.local_application.cli_contract import agent_session
 from alphalattice.interface.local_application.native_bridge import role_pin
 from alphalattice.interface.local_application.native_usage import (
     HOST_CODEX,
     SpawnTool,
+    codex_reads_only,
     codex_spawn_tool,
     native_profile,
 )
@@ -26,6 +29,14 @@ from alphalattice.interface.local_application.native_usage import (
 def session_tool(session: tuple[str, str] | None) -> SpawnTool | None:
     """The subagent tool the calling Codex session was given; None for any other session."""
     return codex_spawn_tool(session[1]) if session and session[0] == HOST_CODEX else None
+
+
+def session_reads_only(environ: Mapping[str, str]) -> bool:
+    """Whether the calling Codex session opened in a sandbox that may only read."""
+    session = agent_session(environ)
+    if session is None or session[0] != HOST_CODEX:
+        return False
+    return codex_reads_only(session[1], home=environ.get(native_profile(HOST_CODEX).home_variable))
 
 
 def plain_dispatch(

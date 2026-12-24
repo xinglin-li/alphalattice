@@ -92,8 +92,11 @@ class Session:
         client = params.get("clientInfo") or meta.get(META + "clientInfo") or {}
         if client:
             self.codex = str(client.get("name")).lower().startswith("codex")
-        serves = self.codex and os.name == "nt"  # the server's own rule, `serves_from_here`
-        tools = [tool for tool in self.tools if serves or tool["name"] != "serve_workspace"]
+        serves = self.codex and os.name == "nt"  # the server's own rule, `tools_for`
+        tools = [dict(tool) for tool in self.tools if serves or tool["name"] != "serve_workspace"]
+        for tool in tools:
+            if tool["name"] == "bundle_submit" and not self.codex:
+                tool.pop("annotations", None)
         version = meta.get(META + "protocolVersion")
         if version is None and method == "initialize":
             asked = params.get("protocolVersion")
