@@ -19,7 +19,7 @@
 <p align="center"><strong>Custom factors &amp; models · Cited filings · Recorded dissent · Saved corrections · English &amp; Chinese · Open source</strong></p>
 
 <p align="center">
-  <a href="#get-started"><strong>Get started</strong></a> &nbsp;·&nbsp; <a href="https://xinglin-li.github.io/alphalattice/#report"><strong>See a real report</strong></a> &nbsp;·&nbsp; <a href="docs/public-source/README.md"><strong>Docs</strong></a> &nbsp;·&nbsp; <a href="README.zh-CN.md"><strong>简体中文</strong></a><br>
+  <a href="#get-started"><strong>Get started</strong></a> &nbsp;·&nbsp; <a href="https://xinglin-li.github.io/alphalattice/example/report-en.html"><strong>See a real report</strong></a> &nbsp;·&nbsp; <a href="docs/public-source/README.md"><strong>Docs</strong></a> &nbsp;·&nbsp; <a href="README.zh-CN.md"><strong>简体中文</strong></a><br>
   <sub>0.3 Workbench preview with data from a real report for 2026-12-21. This example is neither investment advice nor a current portfolio.</sub>
 </p>
 

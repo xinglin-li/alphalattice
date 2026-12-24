@@ -19,7 +19,7 @@
 <p align="center"><strong>自定义因子和模型 · 可查申报原文 · 保留异议 · 记住你的纠正 · 中英双语 · 开源</strong></p>
 
 <p align="center">
-  <a href="#开始使用"><strong>开始使用</strong></a> &nbsp;·&nbsp; <a href="https://xinglin-li.github.io/alphalattice/?lang=zh#report"><strong>看一份真实报告</strong></a> &nbsp;·&nbsp; <a href="docs/public-source/README.md"><strong>文档</strong></a> &nbsp;·&nbsp; <a href="README.md"><strong>English</strong></a><br>
+  <a href="#开始使用"><strong>开始使用</strong></a> &nbsp;·&nbsp; <a href="https://xinglin-li.github.io/alphalattice/example/report-zh.html"><strong>看一份真实报告</strong></a> &nbsp;·&nbsp; <a href="docs/public-source/README.md"><strong>文档</strong></a> &nbsp;·&nbsp; <a href="README.md"><strong>English</strong></a><br>
   <sub>图为 0.3 工作台预览，数据来自 2026-12-21 的真实报告。仅作示例，不构成投资建议，也不是当前持仓。</sub>
 </p>
 

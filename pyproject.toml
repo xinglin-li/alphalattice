@@ -130,7 +130,7 @@ alphalattice = ["**/*.json", "**/*.yaml", "**/*.yml", "**/*.toml", "**/*.md", "*
 # Data Operations, Feature, Panel, and workspace storage.
 data = [
     # Extension wheels are matched to this engine and loaded from installed packages offline.
-    # Held at 2.0.0 with its extensions: the DuckLake and SQLite scanner wheels exist only for 2.0.0,
+    # Held at 2.0.0: its DuckLake and SQLite scanner extension wheels exist only for 2.0.0,
     # and duckdb 2.0.1 refuses their files ("built specifically for DuckDB version 'v2.0.0'").
     # DuckLake 417a9117f5 here writes column stats per written column, 1.05 ms each per commit on a
     # SQLite catalog (217.6 ms at 200 columns); 08089b16dc, which DuckDB 2.0.1 serves, takes 0.24 ms
