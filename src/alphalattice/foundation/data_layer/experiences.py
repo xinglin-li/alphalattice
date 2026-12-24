@@ -46,6 +46,15 @@ def _refuse(code: str, message: str) -> DataError:
     return DataError(message, code=f"experience.{code}")
 
 
+class NoteIncomplete(DataError):
+    """A note did not supply an admitted value for one of its keys."""
+
+    def __init__(self, key: str, message: str) -> None:
+        """Carry the note key alongside the stable refusal code."""
+        super().__init__(message, code="experience.note_incomplete")
+        self.key = key
+
+
 def note_text(
     hypothesis: str, method: str, conclusion: str, lessons: list[str | dict[str, Any]]
 ) -> str:
@@ -53,10 +62,11 @@ def note_text(
     uncited, or `{"lesson": <sentence>, "facts": [<id>, ...]}` citing the facts it was learned
     from by their identities on the log: an event's `event_id` or an artifact's `artifact_id`."""
     parts = {"hypothesis": hypothesis, "method": method, "conclusion": conclusion}
-    if any(not isinstance(v, str) or not v.strip() for v in parts.values()):
-        raise _refuse("note_incomplete", "a note says its hypothesis, method and conclusion")
+    for key, part in parts.items():
+        if not isinstance(part, str) or not part.strip():
+            raise NoteIncomplete(key, f"a note needs a sentence for {key}")
     if not isinstance(lessons, list):
-        raise _refuse("note_incomplete", "each lesson is a sentence")
+        raise NoteIncomplete("lessons", "a note needs a list of lessons")
     return canonical(parts | {"lessons": [_lesson(v) for v in lessons]}).decode()
 
 
@@ -71,14 +81,14 @@ def _lesson(lesson: object) -> str | dict[str, Any]:
         and isinstance(lesson["lesson"], str)
         and lesson["lesson"].strip()
     ):
-        raise _refuse("note_incomplete", "each lesson is a sentence, or a sentence with its facts")
+        raise NoteIncomplete("lessons", "each lesson is a sentence, or a sentence with its facts")
     said, facts = lesson["lesson"], lesson["facts"]
     if (
         not isinstance(facts, list)
         or not facts
         or any(not isinstance(f, str) or not f.strip() for f in facts)
     ):
-        raise _refuse("note_incomplete", "a cited lesson names its facts as a list of ids")
+        raise NoteIncomplete("lessons", "a cited lesson names its facts as a list of ids")
     return {"lesson": said, "facts": sorted(set(facts))}
 
 

@@ -233,6 +233,8 @@ def make_owner_exception(cls: type[Exception]) -> tuple[Exception, str]:
         return cls(CODE, object()), CODE
     if name == "PluginRefused":
         return cls(code, "factor.fixture"), code
+    if name == "NoteIncomplete":
+        return cls("hypothesis", DETAIL), "experience.note_incomplete"
     if name == "RecoveryStartHeld":
         # This matrix checks the public code. The stopped-update holder verifies its bound Task.
         return cls(None, SimpleNamespace(task_kind="fixture")), (

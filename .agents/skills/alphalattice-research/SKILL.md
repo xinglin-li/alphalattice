@@ -42,11 +42,13 @@ being installed, send it the same call again.
 
 ## First-use binding and close
 
-1. Once the first-use workspace is served, bind it from the lead's agent session with
-   `alphalattice --workspace "<workspace>" session bind`. Use the resolved workspace path
-   and the installed command prefix described above. With a project binding, later reads
-   and your specialists can omit `--workspace`. If the answer reports `BOUND_IN_WORKSPACE`,
-   keep naming the workspace as directed.
+1. Once the first-use workspace is served, check the answer for a session binding.
+   A `BOUND` or `BOUND_IN_WORKSPACE` notice already binds the session. So does
+   `first_use.setup` reporting `READY` with a `session_id`. Bind only if the answer
+   reports no binding. Run `alphalattice --workspace "<workspace>" session bind` from
+   the lead's agent session, using the resolved path and the installed command prefix
+   described above. With a project binding, later reads and specialists can omit
+   `--workspace`. With `BOUND_IN_WORKSPACE`, keep naming the workspace as directed.
 2. After the first-use Goal seals and the maintainer gives you a verified lesson, the lead
    records it in the Host's history before closing. Save the verified hypothesis, method,
    conclusion and lessons with their evidence in the note file. Run

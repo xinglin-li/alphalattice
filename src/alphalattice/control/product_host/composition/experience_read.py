@@ -14,6 +14,8 @@ from alphalattice.foundation.data_layer.history_runtime import experience_recove
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     error_projection,
+    refusal_words,
+    worded,
 )
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.investment.risk_research.experiments.contracts import RISK_RETURN_PREPARATION_KIND
@@ -248,6 +250,17 @@ def record_experience(request: PortfolioResearchOperationRequest, caller: str) -
         )
         trials = note.get("trials")  # a review task's: the trials it reviewed
         held = history.record_review(layer, unit, request.review_verdict, text, caller, trials)
+    except experiences.NoteIncomplete as error:
+        code = error.failure.code
+        field = f"review_note.{error.key}"
+        words = str(worded("protocol.error.field")).format(field=field)
+        return {
+            "status": "REFUSED",
+            "failure_code": code,
+            **refusal_words(code),
+            "detail": f"{worded(code)} {words}",
+            "fields": [["review_note", error.key]],
+        }
     except (DataError, ValueError) as error:  # the note's or the history's own code
         return refused(public_failure(error, "experience.history_unavailable"))
     return {

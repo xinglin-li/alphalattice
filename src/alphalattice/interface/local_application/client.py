@@ -1401,17 +1401,27 @@ def output_replacement(
     line: tuple[str, ...] = (),
     prefix: tuple[str, ...] | None = None,
     stdin: bool = False,
+    sending: Callable[[], dict[str, Any]] = dict,
 ) -> bool:
-    """Only a complete refusal can be replaced; protect admitted Tasks. `stdin`: the command's
-    reader took its input stream (`reads_stdin`)."""
+    """A refusal can be replaced before Task admission, an incomplete goal close by its resend.
+
+    `stdin` means the command's reader took its input stream (`reads_stdin`). `sending` reads the
+    request this command sends, only where an incomplete close stands at `path`.
+    """
     if path is None or not path.exists():
         return False
     if path.is_file() and not path.is_symlink() and not path.is_junction():
         with suppress(LocalResearchClientError):
             previous = _response_document(path)
             held = any(previous.get(key) for key in ("admission", *LOCATORS["task_id"]))
-            if refused(previous) and not (task_state(previous) or held):
-                return True
+            if not (task_state(previous) or held):
+                if refused(previous):
+                    return True
+                goal = previous.get("goal_id")
+                if previous.get("status") == "INCOMPLETE" and goal and "missing" in previous:
+                    sent = sending()
+                    if (sent.get("operation"), str(sent.get("goal_id"))) == ("GOAL_SUBMIT", goal):
+                        return True
     error = LocalResearchClientError("local_client.output_exists_choose_another_path")
     error.next_commands = output_retry(line, _next_output(path), prefix=prefix, stdin=stdin)
     raise error
@@ -5843,8 +5853,20 @@ def run(
         if sum(getattr(args, field, None) == Path("-") for field in ("file", "from_response")) > 1:
             raise LocalResearchClientError("local_client.document_multiple_stdin_sources")
         output = getattr(args, "output", None)
+
+        def sending() -> dict[str, Any]:  # read once: its file may be the input stream
+            nonlocal document, document_override
+            if callable(document_override):
+                document = document_override = document_override()
+            elif document_override is None and args.command == "request":
+                document = document_override = _next_request(args)
+            return document
+
         replaced_output = output_replacement(
-            output, line=getattr(args, "command_line", ()), stdin=reads_stdin(args)
+            output,
+            line=getattr(args, "command_line", ()),
+            stdin=reads_stdin(args),
+            sending=sending,
         )
         attach = (
             LocalResearchClient

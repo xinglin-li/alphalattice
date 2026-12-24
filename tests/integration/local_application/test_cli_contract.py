@@ -2934,6 +2934,22 @@ def test_a_goal_shown_with_its_saved_declaration_completes_from_that_file(
     assert code == 0 and saved.is_file(), body
     sent = ["request", "--file", str(saved.resolve())]
     assert body["next_commands"]["complete"].endswith(join(sent, shell())), body
+    # A file of the submission alone, its goal named by `--goal` (12-22: refused for no goal id).
+    alone = tmp_path / "submission.json"
+    alone.write_text('{"outcome": "ACHIEVED"}', encoding="utf-8")
+    fake_host.sent.clear()
+    fake_host.answer = {"status": "COMPLETE", "goal_id": "G"}
+    code, body, _ = _inprocess_cli(
+        tmp_path, "goal", "submit", "--goal", "G", "--file", str(alone), capsys=capsys
+    )
+    assert code == 0, body
+    assert fake_host.sent == [{**complete, "goal_submission": {"outcome": "ACHIEVED"}}]
+    fake_host.sent.clear()
+    code, body, _ = _inprocess_cli(
+        tmp_path, "goal", "submit", "H", "--goal", "G", "--file", str(alone), capsys=capsys
+    )
+    assert (code, body["failure_code"]) == (1, "local_client.field_given_twice:goal_id"), body
+    assert fake_host.sent == []
 
 
 def test_a_declaration_and_choices_never_give_one_field_twice(

@@ -441,6 +441,50 @@ def test_a_retry_replaces_only_a_saved_refusal(
     )
     stopped = json.loads(capsys.readouterr().out)
     assert stopped["failure_code"] == refused["failure_code"] and stopped["next_commands"]
+    goal = str(uuid4())
+    request = tmp_path / "submission.json"
+    request.write_text('{"outcome":"PARTLY_ACHIEVED","summary":"The criterion was met."}', "utf-8")
+    output = tmp_path / f"close.{format}"
+    close = [
+        *arguments[:2],
+        "goal",
+        "submit",
+        goal,
+        "--file",
+        str(request),
+        "--output",
+        str(output),
+        "--format",
+        format,
+    ]
+    fake_host.answer = {
+        "status": "INCOMPLETE",
+        "goal_id": goal,
+        "missing": [{"outcome": "ACHIEVED"}],
+    }
+    assert cli.main(close, serve=lambda _: 99) == 0
+    assert client._response_document(output)["status"] == "INCOMPLETE"
+    capsys.readouterr()
+    # Only this goal's own resend takes its place: a read, or another goal's close, does not.
+    kept, sent = output.read_bytes(), len(fake_host.sent)
+    for other in (["goal", "show", goal], [*close[2:4], str(uuid4()), *close[5:7]]):
+        assert cli.main([*close[:2], *other, *close[7:]], serve=lambda _: 99) == 1
+        assert json.loads(capsys.readouterr().out)["failure_code"] == refused["failure_code"]
+        assert (output.read_bytes(), len(fake_host.sent)) == (kept, sent)
+    whole = {"operation": "GOAL_SUBMIT", "goal_id": goal, "goal_submission": {"outcome": None}}
+    resend = tmp_path / "resend.json"
+    resend.write_text(json.dumps(whole), "utf-8")
+    assert (
+        cli.main([*close[:2], "request", "--file", str(resend), *close[7:]], serve=lambda _: 99)
+        == 0
+    ), capsys.readouterr().out
+    assert fake_host.sent[-1] == whole
+    capsys.readouterr()
+    request.write_text('{"outcome":"ACHIEVED","summary":"The criterion was met."}', "utf-8")
+    fake_host.answer = {"status": "COMPLETE", "goal_id": goal}
+    assert cli.main(close, serve=lambda _: 99) == 0, capsys.readouterr().out
+    assert client._response_document(output)["status"] == "COMPLETE"
+    assert cli.main(close, serve=lambda _: 99) == 1
 
 
 @pytest.mark.parametrize("view", ["compact", "full"])

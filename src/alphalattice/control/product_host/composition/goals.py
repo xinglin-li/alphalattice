@@ -56,6 +56,7 @@ from alphalattice.control.product_host.composition.goal_check import (
     reference_request,
     resubmit,
     trial_criteria,
+    unproved_trial_items,
 )
 from alphalattice.control.product_host.composition.plain_refusals import explain
 from alphalattice.control.product_host.composition.research_workspace import (
@@ -621,13 +622,15 @@ class GoalApplication:
         workspace: Path,
         preparation_completed: Callable[[], bool] = lambda: False,
         roads: Callable[[], RoadLedger] | None = None,
+        update_names: Callable[[UUID], dict[str, Any]] | None = None,
         tryout: bool = False,
     ) -> None:
-        """Bind the store, clock, owners' reader, Task facts; handoffs name `workspace`."""
+        """Bind the store, clock, owners' reader, Task facts; handoffs name `workspace`.
+        `update_names` reads what an update and its review are called, and proves neither."""
         self.store, self.clock, self.read = store, clock, read
         self.admitted_at, self.task_facts = admitted_at, task_facts
         self.workspace, self.preparation_completed = workspace, preparation_completed
-        self.roads = roads
+        self.roads, self.update_names = roads, update_names
         self.tryout = tryout
         self.profile: Callable[[Goal], dict[str, Any]] = lambda _: {
             "status": "REFUSED",
@@ -2382,45 +2385,50 @@ class GoalApplication:
         }
         record = self.record(goal)
         tasks = tuple(GoalTaskFact.model_validate(t) for t in record["tasks"])
+        missing, cited = missing_items(goal, submission, tasks=tasks, cited_known=known | declared)
         with GoalReferenceReadScope() as scope:
             added: list[GoalReference] = []
-            failures: dict[str, str] = {}
             checked: dict[str, tuple[GoalReference, dict[str, Any]]] = {}
-            for draft in submission.references:
-                try:
-                    ref, body = self._sealed_reference(goal, draft, caller, scope=scope)
-                    added.append(ref)
-                    checked[ref.reference_id] = (ref, body)
-                except (ValueError, KeyError, OSError) as error:
-                    failures[draft.reference_id] = public_failure(
-                        error, "goal.reference_unavailable"
-                    )
-            held = {r.reference_id: r for r in goal.references}
-
-            def verify(reference_id: str) -> str | None:
-                if reference_id in failures:
-                    return failures[reference_id]
-                ref = held.get(reference_id)
-                if ref is None:
-                    return None  # sealed just now, or a file the goal keeps by content
-                try:
-                    body = self._verified(ref, caller, scope=scope)
-                    checked[reference_id] = (ref, body)
-                except (ValueError, KeyError, OSError) as error:
-                    return public_failure(error, "goal.reference_unavailable")
-                return None
-
-            missing = missing_items(
-                goal,
-                submission,
-                tasks=tasks,
-                verify=verify,
-                cited_known=frozenset(known | declared),
-                verified_reads=checked,
-            )
+            if not missing:
+                failures: dict[str, str] = {}
+                for draft in submission.references:
+                    try:
+                        ref, body = self._sealed_reference(goal, draft, caller, scope=scope)
+                        added.append(ref)
+                        checked[ref.reference_id] = (ref, body)
+                    except (ValueError, KeyError, OSError) as error:
+                        failures[draft.reference_id] = public_failure(
+                            error, "goal.reference_unavailable"
+                        )
+                held = {r.reference_id: r for r in goal.references}
+                for reference_id in cited:
+                    code = failures.get(reference_id)
+                    if (held_ref := held.get(reference_id)) is not None:
+                        try:
+                            checked[reference_id] = (
+                                held_ref,
+                                self._verified(held_ref, caller, scope=scope),
+                            )
+                        except (ValueError, KeyError, OSError) as error:
+                            code = public_failure(error, "goal.reference_unavailable")
+                    if code is not None:
+                        missing.append(
+                            {
+                                "code": "goal.reference_unverified",
+                                "reference_id": reference_id,
+                                "failure_code": code,
+                            }
+                        )
+                missing.extend(unproved_trial_items(goal, submission, checked))
             if missing:
+                named = self.update_names
                 offered = offered_attach(
-                    goal, missing, tasks, lambda r: self._resolve(r, caller, scope=scope)
+                    goal,
+                    missing,
+                    tasks,
+                    (lambda r: self._resolve(r, caller, scope=scope))
+                    if named is None  # the attach offered proves the update when it is sent
+                    else lambda r: named(UUID(str(r.request["task_id"]))),
                 )
                 return {
                     "status": "INCOMPLETE",
@@ -2603,7 +2611,8 @@ class GoalApplication:
             answer["hypothesis_id"] = hypothesis_id
         if request.operation == "GOAL_SUBMIT" and saved.completion is not None:
             answer["detail"] = str(worded("goal.experience.optional_recording")).format(
-                subject=saved.goal_id
+                subject=saved.goal_id,
+                note=json.dumps({"hypothesis": "", "method": "", "conclusion": "", "lessons": []}),
             )
             answer["next_requests"].update(
                 {
@@ -2611,6 +2620,12 @@ class GoalApplication:
                     for task in saved.completion.tasks
                 }
             )
+            answer["next_requests"]["experience"] = {
+                "operation": "EXPERIENCE_RECORD",
+                "review_subject": f"goal:{saved.goal_id}",
+                "review_verdict": None,
+                "review_note": None,
+            }
         return answer
 
     def _resolve(

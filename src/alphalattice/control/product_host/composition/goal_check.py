@@ -81,21 +81,18 @@ def missing_items(
     submission: GoalSubmission,
     *,
     tasks: tuple[GoalTaskFact, ...],
-    verify: Callable[[str], str | None],
-    cited_known: frozenset[str],
-    verified_reads: Mapping[str, tuple[Any, dict[str, Any]]] | None = None,
-) -> list[dict[str, Any]]:
-    """Each item a submission lacks, with its code; empty when the record is complete.
+    cited_known: set[str],
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Check the submission as written before reading any of its reference owners.
 
     Args:
         goal: The open goal the submission answers.
         submission: The agent's completion document.
         tasks: The Tasks the goal's sessions started, with their lifecycles.
-        verify: Re-reads one reference at its owner; answers a failure code, or nothing.
         cited_known: Every reference id the goal and the submission hold.
 
     Returns:
-        The missing items in a stable order. Nothing here judges whether a summary is true.
+        The missing items and the sorted reference IDs to verify.
     """
     missing: list[dict[str, Any]] = []
 
@@ -129,28 +126,32 @@ def missing_items(
     }
     for reference_id in sorted(cited - cited_known):
         need("goal.reference_absent", reference_id=reference_id)
-    for reference_id in sorted(cited & cited_known):
-        code = verify(reference_id)
-        if code is not None:
-            need("goal.reference_unverified", reference_id=reference_id, failure_code=code)
     if goal.declaration.kind == "TRYOUT":
-        verified = verified_reads or {}
         for criterion in _TRYOUT_CRITERIA:
-            trial_answer = answers.get(criterion.criterion_id)
             if criterion.criterion_id not in declared:
                 need("goal.criterion_unanswered", criterion_id=criterion.criterion_id)
-            elif (
-                trial_answer is not None
-                and trial_answer.answer == "MET"
-                and not any(
-                    _trial_criterion(goal, criterion.criterion_id, verified[ref][1])
-                    for ref in trial_answer.evidence
-                    if ref in verified
-                )
-            ):
-                need("tryout.committee_report_required", criterion_id=criterion.criterion_id)
     named = {task for p in submission.problems for task in p.task_ids}
-    return missing + _task_items(tasks, named)
+    return missing + _task_items(tasks, named), sorted(cited & cited_known)
+
+
+def unproved_trial_items(
+    goal: Goal, submission: GoalSubmission, verified_reads: Mapping[str, tuple[Any, dict[str, Any]]]
+) -> list[dict[str, Any]]:
+    """Each trial criterion answered MET with no closed trial of this Goal in its evidence."""
+    if goal.declaration.kind != "TRYOUT":
+        return []
+    required = {criterion.criterion_id for criterion in _TRYOUT_CRITERIA}
+    return [
+        {"code": "tryout.committee_report_required", "criterion_id": answer.criterion_id}
+        for answer in submission.criteria
+        if answer.criterion_id in required
+        and answer.answer == "MET"
+        and not any(
+            _trial_criterion(goal, answer.criterion_id, verified_reads[ref][1])
+            for ref in answer.evidence
+            if ref in verified_reads
+        )
+    ]
 
 
 def _trial_criterion(goal: Goal, criterion_id: str, body: Mapping[str, Any]) -> bool:

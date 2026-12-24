@@ -12,7 +12,7 @@ import logging
 import math
 import re
 import threading
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field, replace
@@ -4778,6 +4778,36 @@ class EvidenceReviewApplication:
                 return self.review_publications.read(newest.publication_hash)
         return None
 
+    def published_review_named(
+        self, task_id: UUID, names: Sequence[str]
+    ) -> PortfolioReviewPublication | None:
+        """The newest review record of one update's publication, by the names its Task gives it:
+        read from the records alone, with no book opened and nothing proved."""
+        days = self._review_days(None)
+        for group in (None,) if days is None else days:
+            found = [
+                value
+                for value in self._review_records(group)
+                if (subject := value.update_subject) is not None
+                and subject.update_task_id == task_id
+                and subject.update_publication_hash in names
+            ]
+            if found:
+                return max(found, key=lambda value: (value.published_at, value.publication_hash))
+        return None
+
+    def _review_records(
+        self, identities: tuple[str, ...] | None = None
+    ) -> tuple[PortfolioReviewPublication, ...]:
+        """Every review's publication record, or the named ones."""
+        store = self.review_publications.store
+        if identities is None:
+            return tuple(store.values("cro-review-publications", PortfolioReviewPublication))
+        return tuple(
+            store.load("cro-review-publications", identity, PortfolioReviewPublication)
+            for identity in identities
+        )
+
     def _review_days(self, since: datetime | None) -> tuple[tuple[str, ...], ...] | None:
         """The review publication records published since a moment, one group
         a day, newest first; None without the runtime that keeps the days."""
@@ -4793,20 +4823,13 @@ class EvidenceReviewApplication:
         """The publication record of every review of this exact book -- among
         the named records, when named."""
 
-        store = self.review_publications.store
-        records = (
-            store.values("cro-review-publications", PortfolioReviewPublication)
-            if identities is None
-            else tuple(
-                store.load("cro-review-publications", identity, PortfolioReviewPublication)
-                for identity in identities
-            )
-        )
         wanted = book_key(
             book.report_hash, book.update_subject, book.experiment_subject, book.authority
         )
         return tuple(
-            publication for publication in records if review_book_key(publication) == wanted
+            publication
+            for publication in self._review_records(identities)
+            if review_book_key(publication) == wanted
         )
 
     def _published_reviews_for_book(

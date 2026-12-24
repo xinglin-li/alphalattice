@@ -244,6 +244,8 @@ def test_the_skill_carries_every_command_its_paths_use(materialize):
         first_use = documents["SKILL.md"].partition("\n## First-use binding and close\n")[2]
         binding, _, close = first_use.partition("\n## ")[0].partition("\n2. ")
         assert "workspace is served" in binding and " session bind`" in binding, owner
+        assert re.search(r"Bind only if the answer\s+reports no binding", binding), owner
+        assert "`READY` with a `session_id`" in binding and "`BOUND_IN_WORKSPACE`" in binding, owner
         assert "Goal seals" in close and "maintainer" in close and "verified lesson" in close, owner
         assert 'experience record --reviews "goal:<goal-id>"' in close, owner
         trial = documents["SKILL.md"].partition("- **Five-minute trial**")[2].partition("\n- ")[0]

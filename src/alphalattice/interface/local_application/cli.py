@@ -1023,7 +1023,8 @@ def _global_options(parser: argparse.ArgumentParser, *, anywhere: bool) -> None:
     add("--request-timeout", type=float, default=DEFAULT_HTTP_WAIT_SECONDS)
     add(
         "--goal",
-        help="The goal this request works for, where no agent session has taken one.",
+        help="The goal ID on a goal command, or the goal this request works for "
+        "where no agent session has taken one.",
     )
     add(
         "--lang",
@@ -2921,6 +2922,10 @@ def _line_document(parser: _Parser, args: argparse.Namespace) -> Callable[[], di
     ):
         given["status_section"] = "storage"
     shown = command_table()["positional"].get(operation)
+    if shown == "goal_id" and args.goal is not None:
+        given.setdefault("goal_id", args.goal)
+        if str(given["goal_id"]) != str(args.goal):  # never one goal kept over the other
+            raise LocalResearchClientError("local_client.field_given_twice:goal_id")
     missing = sorted(
         "<id>" if name == shown else "--file" if name in documents else flag(name)
         for name in required

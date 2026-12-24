@@ -329,7 +329,11 @@
     },
     "local_client.output_exists_choose_another_path": {
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
-      "words": {"en": "The output cannot replace this file; only a saved refusal without an admitted Task can be replaced. Run the command in next_commands as given: it already names an unused output path.", "zh-CN": "无法替换此输出文件；只有未受理任务的已保存拒绝答复可以替换。请按原样运行 next_commands 中的命令：它已经指定了一个未使用的输出路径。"}
+      "words": {"en": "The output cannot replace this file; only a saved refusal or an incomplete Goal close can be replaced, provided it holds no admitted Task. Run the command in next_commands as given: it already names an unused output path.", "zh-CN": "无法替换此输出文件；只有未受理任务的拒绝答复或未完成的目标提交答复可以替换。请按原样运行 next_commands 中的命令：它已经指定了一个未使用的输出路径。"}
+    },
+    "local_client.output_path_unusable": {
+      "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "The output cannot replace this file; only a saved refusal or an incomplete Goal close can be replaced, provided it holds no admitted Task. Choose an unused writable path.", "zh-CN": "无法替换此输出文件；只有未受理任务的拒绝答复或未完成的目标提交答复可以替换。请选择一个未使用且可写的路径。"}
     },
     "local_client.plugin_unavailable": {
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
@@ -1265,10 +1269,10 @@
     "goal.experience.optional_recording": {
       "owner": "alphalattice.control.product_host.composition",
       "kind": "MESSAGE",
-      "arguments": ["subject"],
+      "arguments": ["subject", "note"],
       "words": {
-        "en": "If you choose to record experience, start alphalattice_maintainer in RECORD mode with this goal (goal show {subject}), the person's corrections in their own words, and the Tasks' readbacks; record the verified lesson it gives you with `alphalattice experience record` for `goal:{subject}` in `--reviews`. Give `--verdict` the outcome success, failure or inconclusive, and `--file` the note with its hypothesis, method, conclusion and lessons; then tell the person in one line what was added, merged or deleted.",
-        "zh-CN": "如果你选择记录经验，请以 `RECORD` 模式启动 `alphalattice_maintainer`，提供此目标（`goal show {subject}`）、用户的纠正原话和任务回读；用 `alphalattice experience record`（用 --reviews 指定 `goal:{subject}`，将 --verdict 设为 success、failure 或 inconclusive，并用 --file 指定记录文件） 记录它交回的已核实经验，笔记写明假设、方法、结论和经验。然后用一句话告知用户新增、合并或删除了什么。"
+        "en": "To record experience, start alphalattice_maintainer in RECORD mode with Goal {subject}, the person's corrections in their own words, and the Tasks' readbacks. Use the experience command in next_templates. Give it the verified verdict (success, failure or inconclusive) and the path to the note you filled from this form: {note}. Tell the person in one line what was added, merged or deleted.",
+        "zh-CN": "要记录经验，请以 `RECORD` 模式启动 `alphalattice_maintainer`，提供目标 {subject}、用户的纠正原话和任务回读。使用 next_templates 中的 experience 命令，填入核实后的结果（success、failure 或 inconclusive）和按此格式填写的笔记的路径：{note}。用一句话告知用户新增、合并或删除了什么。"
       }
     },
     "goal.schema.refusal_action": {

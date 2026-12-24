@@ -538,6 +538,7 @@ class _PortfolioOperationsCore:
                 self.workspace_manifest.purpose != "TRYOUT"
                 and any(t.lifecycle.value == "SUCCEEDED" for t in self.preparation.tasks())
             ),
+            update_names=self._update_names,
         )
         self.dispatcher.on_idle, self.dispatcher.timers = self._worker_idle, self.timers
         self._packages = {}
@@ -846,6 +847,26 @@ class _PortfolioOperationsCore:
         updates = self.updates
         assert updates is not None
         return updates.valuation_obligations()
+
+    def _update_names(self, task_id: UUID) -> dict[str, Any]:
+        """What an update's readback would name its review by, from the Task's record and the
+        review's own; neither is opened, so a goal's attach proves both when it is sent."""
+        updates = self.research_updates
+        names = updates.final_names(task_id) if updates is not None else ()
+        if not names:
+            raise KeyError(task_id)  # no publication to attach: the offer leaves this Task out
+        owner = self.review
+        review = None if owner is None else owner.published_review_named(task_id, names)
+        if review is None or review.update_subject is None:
+            return {}
+        fields = ("update_task_id", "update_publication_hash", "position_basis")
+        return {
+            "review_selector": {n: str(getattr(review.update_subject, n)) for n in fields},
+            "review_standing": {
+                "status": "REVIEWED",
+                "review_publication_hash": review.publication_hash,
+            },
+        }
 
     def _decision_advancement(self) -> DecisionAdvancementApplication:
         advancement = self.research_updates

@@ -1639,8 +1639,7 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ClientRefusal(
             "INVALID_INPUT",
             "CHOOSE_UNUSED_OUTPUT_PATH",
-            "The output cannot replace this file; only a saved refusal without an admitted "
-            "Task can be replaced. Choose an unused writable path.",
+            "local_client.output_path_unusable",
         ),
     ),
     ("local_client.review_answers_missing", _ANSWERS_MISSING),
