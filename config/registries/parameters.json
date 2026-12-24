@@ -1896,9 +1896,10 @@
 "class": "LIMIT",
 "count": 1
 },
-"src/alphalattice/evidence/alternative_evidence/contracts.py::DEFAULT_SOURCE_DOCUMENT_BYTES::10000000": {
+"src/alphalattice/evidence/alternative_evidence/contracts.py::DEFAULT_SOURCE_DOCUMENT_BYTES::20000000": {
 "class": "METHOD",
-"count": 1
+"count": 1,
+"description": "A request that names no cap reads a filing of up to 20 MB, the same as the ceiling."
 },
 "src/alphalattice/evidence/alternative_evidence/sources/admission.py::REQUESTS_PER_DOCUMENT::2": {
 "class": "METHOD",
@@ -1924,9 +1925,10 @@
 "class": "LIMIT",
 "count": 1
 },
-"src/alphalattice/evidence/alternative_evidence/contracts.py::MAXIMUM_SOURCE_DOCUMENT_BYTES::10000000": {
+"src/alphalattice/evidence/alternative_evidence/contracts.py::MAXIMUM_SOURCE_DOCUMENT_BYTES::20000000": {
 "class": "LIMIT",
-"count": 1
+"count": 1,
+"description": "The largest annual report read off the SEC's index on 2026-12-23 was 18.3 MB; 20 MB reads it."
 },
 "src/alphalattice/evidence/alternative_evidence/contracts.py::WHOLE_FILING_BYTES::100": {
 "class": "METHOD",

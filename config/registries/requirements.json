@@ -245,6 +245,13 @@
       "lower_layer": "The loss is the installed HTML extractor's own choice of main content, so only a real extraction of the filing shows the body kept or lost.",
       "seconds": 2
     },
+    "alternative_evidence.a_large_companys_report_is_read": {
+      "description": "An annual report over the earlier 10 MB cap is read by the next request, up to the cap's last byte, and one byte more is named with the cap.",
+      "owner": "alphalattice.evidence.alternative_evidence",
+      "layer": "integration",
+      "seconds": 8,
+      "lower_layer": "It crosses the acquisition, the kept deferral and the source store, whose files the unit layer refuses."
+    },
     "alternative_evidence.a_later_pass_reuses_only_whole_reads": {
       "description": "Under an earlier pass's listings, an issuer reuses its earlier reads only when held by those listings with every filing read; otherwise it reads all again.",
       "owner": "alphalattice.evidence.alternative_evidence",

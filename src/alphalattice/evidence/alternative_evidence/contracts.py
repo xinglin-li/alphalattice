@@ -113,12 +113,15 @@ MAXIMUM_READ_FILINGS: int = 512
 every filing a 30-day window can hold read over the days before."""
 
 
-MAXIMUM_SOURCE_DOCUMENT_BYTES: int = 10_000_000
+MAXIMUM_SOURCE_DOCUMENT_BYTES: int = 20_000_000
 """The most one source document may hold, anywhere: the ceiling a request's
 source policy can admit at acquisition and the bound canonicalization
-applies to retained bytes are the same number, stated once."""
+applies to retained bytes are the same number, stated once. It holds the annual
+reports of the largest companies: of 17 read off the SEC's index on 2026-12-23,
+eleven exceeded the earlier 10,000,000 bytes and the largest was 18,321,403. A body
+of 24 MB parses in under 3 seconds within 300 MB."""
 
-DEFAULT_SOURCE_DOCUMENT_BYTES: int = 10_000_000
+DEFAULT_SOURCE_DOCUMENT_BYTES: int = 20_000_000
 """The per-document cap a request carries when none is declared -- the one
 default the source policy, the product's admitted policy and the
 materializer's flag all read. Set to the ceiling on 2026-09-19: of the 69

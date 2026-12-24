@@ -10,7 +10,7 @@ from .contracts import DocumentRejectionCode
 _ALLOWED_MEDIA_TYPES = frozenset({"text/html", "text/plain", "text/markdown"})
 MAXIMUM_SOURCE_BYTES: int = MAXIMUM_SOURCE_DOCUMENT_BYTES
 """The most an original may hold to be canonicalized: the same ceiling the
-source policy can admit at acquisition (10,000,000 bytes). The two bounds were
+source policy can admit at acquisition. The two bounds were once
 5,000,000 here against 10,000,000 there, so a filing the acquisition admitted
 -- a 7.5 MB inline-XBRL 10-K -- was fetched, retained and then refused at
 parse; one ceiling, stated by the root contracts, keeps them one."""

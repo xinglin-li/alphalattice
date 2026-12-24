@@ -127,8 +127,8 @@ type _BodyEntry = _BodyProof | _BodyKey
 _BODY_PROOFS: ContextVar[BoundedMemo[_BodyKey, _BodyEntry] | None] = ContextVar(
     "verified_body_proofs", default=None
 )
-_BODY_PROOF_BYTES = 20 * 1024 * 1024
-"""Room for one maximum admitted Evidence body and its legacy encoded stream."""
+_BODY_PROOF_BYTES = 40 * 1024 * 1024
+"""Room for one maximum admitted Evidence body, 20,000,000 bytes, and its legacy encoded stream."""
 _MODEL_BYTES = 64 * 1024 * 1024
 """The run's validated models, by their files' bytes: a model is about the size of its JSON."""
 _VERIFIED_MODELS: ContextVar[BoundedMemo[tuple[object, ...], object] | None] = ContextVar(

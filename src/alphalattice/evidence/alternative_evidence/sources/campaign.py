@@ -62,7 +62,9 @@ def require_campaign_id(value: str) -> str:
 
 @dataclass(frozen=True, slots=True)
 class SecCampaignDeclaration:
-    """The totals one campaign is admitted with; they never move."""
+    """The totals one campaign is admitted with; they never move. The document cap it was admitted
+    under is recorded beside them and is no total: each request carries and enforces its own, so a
+    campaign begun under an earlier release's cap goes on."""
 
     campaign_id: str
     maximum_total_attempts: int
@@ -263,7 +265,6 @@ class SecCampaignLedger:
             and line.get("maximum_total_attempts") == declared.maximum_total_attempts
             and line.get("maximum_total_response_bytes") == declared.maximum_total_response_bytes
             and line.get("maximum_body_resources") == declared.maximum_body_resources
-            and line.get("maximum_document_bytes") == declared.maximum_document_bytes
         )
 
     def _apply(self, line: dict[str, object]) -> None:
