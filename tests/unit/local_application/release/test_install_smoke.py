@@ -282,6 +282,7 @@ def test_the_cut_pins_the_checkout_to_its_wheels_published_release(
     assert plugin["mcpServers"]["alphalattice"] == {
         "command": "uv",
         "args": args,
+        "startup_timeout_sec": server["startup_timeout_sec"],
         "enabled_tools": server["enabled_tools"],
     }
     assert args[boot + 1] == "alphalattice==9.8.7" and "--python" in args[:boot]

@@ -517,7 +517,9 @@ def write_plugin(folder: Path, server: dict[str, object], version: str | None = 
     """Set the plugin manifest's server, and its version and the marketplace's when given."""
     path = folder / ".claude-plugin/plugin.json"
     manifest = json.loads(path.read_text(encoding="utf-8"))
-    manifest["mcpServers"]["alphalattice"] = {**server, "enabled_tools": [*CODEX_TOOLS]}
+    # Claude Code reads neither field, and Codex both: one manifest serves the two hosts.
+    codex = {"startup_timeout_sec": NATIVE_STARTUP_SECONDS, "enabled_tools": [*CODEX_TOOLS]}
+    manifest["mcpServers"]["alphalattice"] = {**server, **codex}
     if version is not None:
         manifest["version"] = version
         market = folder / ".claude-plugin/marketplace.json"

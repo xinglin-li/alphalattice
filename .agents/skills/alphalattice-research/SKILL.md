@@ -36,6 +36,10 @@ On Claude Code desktop, use `run_in_terminal`. After a refused detach, follow `t
 
 The app may ask the person to approve that one line.
 
+If the alphalattice server's tools are not listed, the server may still be starting: wait 25
+seconds inside this turn and look again, once. If a tool answers that AlphaLattice is still
+being installed, send it the same call again.
+
 ## First-use binding and close
 
 1. Once the first-use workspace is served, bind it from the lead's agent session with

@@ -143,6 +143,27 @@ same resolver, wheel and dependency arguments as the recorded AlphaLattice launc
 插件副本时，副本的清单会用 AlphaLattice 启动记录中的同一解析器、wheel 和依赖参数
 启动 MCP 服务器。
 
+## Codex
+
+Run these two commands in a terminal, or give them to Codex and ask it to run them. Then
+open a new session in the folder you want to work in and send your request. Plugins work in
+the Codex terminal and in the ChatGPT desktop app, not in the IDE extension.
+
+在终端里运行下面两条命令，也可以把它们发给 Codex，让它替你运行。然后在你要使用的文件夹里打开一个
+新会话，发出你的要求。插件可用于 Codex 终端和 ChatGPT 桌面应用，IDE 扩展不支持。
+
+```text
+codex plugin marketplace add xinglin-li/alphalattice
+codex plugin add alphalattice@alphalattice-tools
+```
+
+You do not have to trust the folder for the plugin's server to start. In a folder where you
+want no plugin, use the [downloaded release folder](#from-a-downloaded-release-folder)
+and its Codex settings instead.
+
+插件的服务启动时，不要求你先信任这个文件夹。如果不想安装插件，请改用上面的已下载发布文件夹和其中的
+Codex 配置。
+
 ## Remove AlphaLattice / 卸载 AlphaLattice
 
 Your research stays on your computer until you delete it.

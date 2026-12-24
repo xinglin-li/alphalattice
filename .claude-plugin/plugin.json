@@ -28,6 +28,7 @@
         "https://github.com/xinglin-li/alphalattice/releases/download/v0.2.16/alphalattice-runtime-overrides.txt",
         "83a5d6dffe2f0c9b9edc4670b9b4ab75d2ea74c415d73df78c91f4c602e367fd"
       ],
+      "startup_timeout_sec": 600,
       "enabled_tools": [
         "wait_task",
         "serve_workspace"

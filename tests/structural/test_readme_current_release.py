@@ -117,6 +117,7 @@ def _launch_mismatches(
         "plugin.json server": {
             "command": "uv",
             "args": args,
+            "startup_timeout_sec": server["startup_timeout_sec"],
             "enabled_tools": server["enabled_tools"],
         },
         "config.toml command": "uv",
