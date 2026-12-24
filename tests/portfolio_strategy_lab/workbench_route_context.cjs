@@ -78,7 +78,7 @@ function makeContext({hash='#page=overview', body=null, catalog=[],historyRows=[
   // Loading a replacement dictionary afterwards silently tested English in zh mode.
   fixedScript('../data/zh.js').runInContext(c);c.window.ALPHA_ZH_READY=true;
   for(const file of files) if(realData || file!=='data.js')fixedScript(file).runInContext(c);
-  vm.runInContext('globalThis.probe={Data,app,ROUTES,PAGES,PAGE_TABS,OBJECT_KEYS,Inspect,Window,LiveViews,LiveStudy,LiveGoals,LiveModels,LiveFeatureResearch,LiveTeam,LiveActivity,LiveActivation,LiveReview,LiveVerdict,LiveWorkspace,LiveFeatures,LiveResearch,LiveTasks,Settings,ACTIONS,PRODUCT_ACTIONS,readRoute,routeUrl,routeObject,routeObjectId,listUrl,navigate,objectEntry,render,renderFailure,failureCard};',c);
+  vm.runInContext('globalThis.probe={Data,app,ROUTES,PAGES,PAGE_TABS,OBJECT_KEYS,Inspect,Window,LiveViews,LiveStudy,LiveGoals,LiveModels,LiveFeatureResearch,LiveTeam,LiveActivity,LiveActivation,LiveReview,LiveVerdict,LiveHistory,LiveWorkspace,LiveFeatures,LiveResearch,LiveTasks,Settings,ACTIONS,PRODUCT_ACTIONS,readRoute,routeUrl,routeObject,routeObjectId,listUrl,navigate,objectEntry,render,renderFailure,failureCard};',c);
   const realRender = c.probe.render;
   c.render = ()=>{}; // Navigation calls retain all production route mechanics; layout itself is read explicitly below.
   c.closeDialog = ()=>{}; c.hideToast = ()=>{}; c.notify = ()=>{}; // Primitive chrome only; never replace route or reader logic.

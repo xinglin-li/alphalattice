@@ -47,6 +47,7 @@ from alphalattice.investment.portfolio_strategy_lab.reporting.static import (
 
 if TYPE_CHECKING:
     from alphalattice.control.product_host.composition.committee import Floor
+    from alphalattice.control.product_host.composition.published_day import PublishedDay
     from alphalattice.oversight.chief_risk_officer.decision.book_evidence import BookSelector
 from alphalattice.control.product_host.composition.portfolio_operations_core import (
     _PUBLISHED_ARTIFACTS,
@@ -643,10 +644,24 @@ class PortfolioOperationsResults(_PortfolioOperationsCore):
         *,
         readback: dict[str, object] | None = None,
         floor: Callable[[str, str], Floor | None] | None = None,
+        proved: bool = True,
     ) -> dict[str, object]:
         """Read the exact review origin, reusing a matching result verified in this request."""
-        body = read_review_update(self, task_id, publication_hash, readback=readback, floor=floor)
+        body = read_review_update(
+            self, task_id, publication_hash, readback=readback, floor=floor, proved=proved
+        )
         return cast(dict[str, object], body)
+
+    def _published_day(
+        self,
+        selector: BookSelector,
+        floor: Callable[[str, str], Floor | None] | None = None,
+    ) -> PublishedDay:
+        """A day as a page opens it: its update as published, no stage of it proved again."""
+        from .published_day import PublishedDay  # lazy: a page's own read of a day
+
+        read = partial(self._read_review_update, floor=floor, proved=False)
+        return PublishedDay(selector, self.review, read)
 
     def evidence_refresh(
         self, selector: BookSelector | None, *, caller: str = "HUMAN"

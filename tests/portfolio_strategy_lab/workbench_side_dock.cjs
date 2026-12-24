@@ -11,15 +11,15 @@ run('workbench_side_dock', async () => {
     assert.equal(buttons[0].attrs['aria-haspopup'],'menu');
     counts.named_product_menus=(counts.named_product_menus||0)+1;
   });
-  // The Tasks row's numbers: a stop that needs the person is the warning counter, a running Task the neutral one.
-  await check('Tasks row counts what needs you apart from what runs',()=>{
+  // The History row's numbers, which lead to its Tasks: a stop that needs the person is the warning counter, a running Task the neutral one.
+  await check('History row counts what needs you apart from what runs',()=>{
     const c=localizedContext('en'), side={innerHTML:'',classList:{toggle(){}},querySelector(){return null;},querySelectorAll(){return [];}};
     const select=c.document.querySelector;c.document.querySelector=selector=>selector==='#side'?side:select(selector);
     vm.runInContext("savePreference('navigation', 'sidebar');",c);
     const tasks=[{task_id:'run',lifecycle:'RUNNING'},{task_id:'queued',lifecycle:'QUEUED'},{task_id:'stop',lifecycle:'BLOCKED'}];
     c.probe.Data.tasks=()=>tasks;c.probe.Data.actionableTasks=()=>tasks.filter(x=>x.task_id==='stop');
     c.probe.Window.renderSide();
-    const row=String(side.innerHTML).match(/data-page="tasks"[\s\S]*?<\/a>/)?.[0]||'';
+    const row=String(side.innerHTML).match(/data-page="requests"[\s\S]*?<\/a>/)?.[0]||'';
     assert.match(row,/class="side-badge num is-attention"[^>]*>1<\/b>/,'the stop that needs the person is the warning count');
     assert.match(row,/class="side-badge num">2<\/b>/,'the running and queued Tasks are the neutral count');
     counts.task_row_counts=(counts.task_row_counts||0)+1;

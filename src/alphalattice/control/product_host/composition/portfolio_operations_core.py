@@ -150,6 +150,7 @@ if TYPE_CHECKING:
     from alphalattice.control.product_host.composition.portfolio_updates import (
         PortfolioUpdateApplication,
     )
+    from alphalattice.control.product_host.composition.published_day import PublishedDay
     from alphalattice.control.product_host.composition.research_experiments import (
         ResearchExperimentApplication,
     )
@@ -1206,6 +1207,7 @@ class _PortfolioOperationsCore:
             now: datetime,
             positions: Callable[..., dict[str, object]] | None = None,
             floor: Callable[[str, str], Floor | None] | None = None,
+            day: PublishedDay | None = None,
         ) -> dict[str, Any]: ...
 
         def session_projection(
@@ -1303,7 +1305,14 @@ class _PortfolioOperationsCore:
             *,
             readback: dict[str, object] | None = None,
             floor: Callable[[str, str], Floor | None] | None = None,
+            proved: bool = True,
         ) -> dict[str, object]: ...
+
+        def _published_day(
+            self,
+            selector: BookSelector,
+            floor: Callable[[str, str], Floor | None] | None = None,
+        ) -> PublishedDay: ...
 
         def _bind_evidence_storage_admission(self) -> None: ...
 

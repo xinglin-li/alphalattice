@@ -1,6 +1,6 @@
 /* Backend-connected content in the supplied presentation components. No execution owner. */
 const LiveViews = (() => {
-  const mapped = new Set(['overview', 'settings', 'advanced', 'history', 'portfolio', 'compare', 'alpha-compare', 'models', 'plugins', 'feature-research', 'goals', 'goal', 'goal-conversation', 'goal-results', 'cases', 'books', 'inputs', 'tasks', 'lab', 'evidence', 'evidence-stream', 'evidence-reading', 'report', 'handoff','factor','foundation','alpha','risk', 'advanced', 'kit', 'features', 'upgrade', 'performance', 'portfolio-studies']);
+  const mapped = new Set(['overview', 'settings', 'advanced', 'requests', 'history', 'portfolio', 'compare', 'alpha-compare', 'models', 'plugins', 'feature-research', 'goals', 'goal', 'goal-conversation', 'goal-results', 'cases', 'books', 'inputs', 'tasks', 'lab', 'evidence', 'evidence-stream', 'evidence-reading', 'report', 'handoff','factor','foundation','alpha','risk', 'advanced', 'kit', 'features', 'upgrade', 'performance', 'portfolio-studies']);
   /* The two execution modes the service states, and its one verification policy, in words. */
   const MODES = {RESEARCH_PREPARATION: 'Research preparation: no strategy package is installed; inputs, Features and research are maintained without activation.', DEVELOPMENT_REPLAY: 'Development replay: an installed strategy package is replayed for development; nothing is activated or traded.'};
   const VERIFICATION = {DISCOVERY_ONLY_SELECTED_OPERATIONS_REVALIDATE: 'Discovery reads are not re-validated; the selected operations re-validate what they use before running.'};
@@ -465,6 +465,7 @@ const LiveViews = (() => {
     if (LiveTeam.pages.has(app.page)) return html`${LiveTeam.section()}`;
     if(LiveWorkspace.pages.has(app.page))return LiveWorkspace.page();
     if (LiveVerdict.shows()) return LiveVerdict.page();
+    if (LiveHistory.shows()) return LiveHistory.page();
     if(LiveReview.pages.has(app.page))return LiveReview.page();
     if(LiveStudy.pages.has(app.page))return LiveStudy.page();
     if (app.page === 'portfolio-studies' || DATA_PAGES.has(app.page) && !app.book && LiveHoldings.noneRuns()) return bookless();
@@ -721,7 +722,7 @@ const LiveViews = (() => {
   /* Quick Open names each page by what it holds, in the flyouts' own words where a flyout
    * lists it; the prototype-only routes are not offered. */
   // (rule 4): every route in ROUTES has its one line; a route without one says nothing, never a placeholder
-  const QUICK_WORDS = {overview: 'The workspace, its facts and saved objects', history: 'Every saved object, exact readback', tasks: 'Recorded Task states and the activity feed',
+  const QUICK_WORDS = {overview: 'The workspace, its facts and saved objects', requests: 'workbench.page.requests_line', history: 'Every saved object, exact readback', tasks: 'Recorded Task states and the activity feed',
     data: 'The working store: update, membership, receipts', issues: 'The decisions the data owner asks for', inputs: 'Immutable input versions: publish and select', storage: 'Managed roots, retention and cleanup',
     lab: 'A new declaration, or saved work continued', factor: 'Saved Factor studies and curation', foundation: 'Sealed Foundations and their previews', alpha: 'Saved Alpha studies and candidates', 'alpha-compare': 'Two saved Alpha candidates, compared', risk: 'Saved Risk studies', cases: 'Research questions kept as records',
     portfolio: 'workbench.page.holdings_line', performance: 'workbench.page.holdings_performance_line', 'portfolio-studies': 'workbench.page.portfolio_studies_line', compare: 'Two saved books at one holdings date',

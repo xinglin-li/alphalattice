@@ -537,6 +537,7 @@ const LiveActivity = (() => {
     paintCost();
     if (typeof LiveTeam !== 'undefined' && LiveTeam.refresh) LiveTeam.refresh();
     if (typeof LiveGoals !== 'undefined' && LiveGoals.observe) void LiveGoals.observe();
+    if (typeof LiveHistory !== 'undefined') LiveHistory.observe();
     if (typeof LiveWorkspace !== 'undefined' && LiveWorkspace.observe) LiveWorkspace.observe();
     if (typeof LiveResearch !== 'undefined' && LiveResearch.observe) LiveResearch.observe(); // the experiment Task read on the Lab page
     if (typeof LiveReview !== 'undefined' && LiveReview.observe) LiveReview.observe(); // the evidence or review Task read on the review pages

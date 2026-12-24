@@ -52,7 +52,7 @@ async function badgeCount(page, expected) {
     await page.locator('#top [data-action="side-toggle"]').click();
   try {
     await page.waitForFunction(n => {
-      const badge = document.querySelector('#side [data-page="tasks"] .side-badge');
+      const badge = document.querySelector('#side [data-page="requests"] .side-badge');
       return n ? badge?.textContent.trim() === String(n) : !badge;
     }, expected, {timeout: 15000});
   } catch (error) {

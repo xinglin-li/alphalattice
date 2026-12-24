@@ -26,6 +26,14 @@ const LiveHoldings = (() => {
     return v?.status === 'TODAY' && (!app.book || v.book_task_id === app.book) ? v : null;
   }
 
+  /* The update a link names for the day: the book as that update left it, though a later one stands for the day now. */
+  const named = () => asked() && app.book ? hashParams().get('forward_update') || '' : '';
+  /* The day's own value, where it is of the update in view. */
+  function current() {
+    const v = running();
+    return v && (!named() || [v.earlier_update, v.selector.update_task_id].includes(named())) ? v : null;
+  }
+
   /* No strategy runs forward here: the group with no book named is the list of saved ones. */
   function noneRuns() {
     const {value, loading, error} = Data.today();
@@ -33,12 +41,13 @@ const LiveHoldings = (() => {
   }
 
   /* ---- the day: a book the group opens, and the switcher ---- */
-  /* No book in the address is the running strategy's; a day it ran stands at that day's update. */
+  /* No book in the address is the running strategy's; a day it ran stands at that day's update, which a link may name
+   * though no later one exists. */
   function ensure() {
     if (!DATA_PAGES.has(app.page)) return;
     const v = running();
-    if (!v || Data.today().loading || app.book && !asked() || app.book && ran() && Data.portfolioUpdate() === (v.earlier_update || '')) return;
-    void Data.openPortfolio(v.book_task_id, null, app.page, app.compareOther || null, null, 'forward', Data.navigationIntent().generation, v.earlier_update || ''); // the same visit: the day is not asked for again
+    if (!v || Data.today().loading || app.book && !asked() || app.book && ran() && (named() ? [named()] : [v.earlier_update || '', v.selector.update_task_id]).includes(Data.portfolioUpdate())) return;
+    void Data.openPortfolio(v.book_task_id, null, app.page, app.compareOther || null, null, 'forward', Data.navigationIntent().generation, named() || v.earlier_update || ''); // the same visit: the day is not asked for again
   }
   const RAN = 'ran:';
   /* Every day of the book in view, the newest first: those it ran, then its replay's; a comparison reads a replayed one. */
@@ -53,7 +62,7 @@ const LiveHoldings = (() => {
     if (!value || value === chosenDay()) return;
     if (!value.startsWith(RAN)) return Data.openPortfolio(app.book, value, app.page, app.compareOther || null, lanePlace(), 'historical', null, '');
     Data.beginNavigation();
-    replaceHash({performance: 'forward', date: value.slice(RAN.length), session: ''}); // a day chosen is the page's own choice, never a place to go back to
+    replaceHash({performance: 'forward', date: value.slice(RAN.length), session: '', forward_update: ''}); // a day chosen is the page's own choice, never a place to go back to
     patchMain();
   }
   function step(by) {
@@ -69,7 +78,7 @@ const LiveHoldings = (() => {
   }
   /* The review's state in one word: the day's own, or the standing of the book a replay is of. */
   function standing() {
-    if (ran()) return LiveToday.verdict(running());
+    if (ran()) return LiveToday.verdict(current());
     const reviewed = book()?.review_standing?.status === 'REVIEWED';
     return book() ? html`<span class="today-verdict is-open">${icon(reviewed ? 'approve' : 'history')}<span>${reviewed ? codeWords('REVIEWED') : say('replayed')}</span></span>` : '';
   }
@@ -89,7 +98,7 @@ const LiveHoldings = (() => {
     const from = basis?.preceding_formation_session;
     return {date: (ran() ? basis?.entry_session : basis?.formation_session) || Data.subject()?.session || '', compared: holdings.some((row) => row.before !== null) ? {session: from ? day(from) : say('before')} : null, counts: basis?.counts || {}, holdings};
   }
-  const shown = () => ran() || !app.book ? running() || (dated() ? recorded() : null) : book() ? recorded() : null;
+  const shown = () => ran() || !app.book ? current() || (dated() ? recorded() : null) : book() ? recorded() : null;
   /* A holding by its listing where its read names one -- two may share a ticker -- else by the ticker the day's value gives. */
   const keyOf = (row) => row.id || row.ticker;
   const recordOf = (key) => rowsRead().find((row) => row.listing_id === key) || rowsRead().find((row) => row.ticker === key);
@@ -230,7 +239,7 @@ const LiveHoldings = (() => {
 
   /* ---- the facts panel: every other date, window and state of the day in view ---- */
   function facts() {
-    const v = ran() ? running() : null, d = dated(), risk = ran() ? d?.date_risk : null, run = Data.forwardPerformance(), p = run?.selected_window_metric_provenance || {}, whole = Data.rollingPerformance();
+    const v = ran() ? current() : null, d = dated(), risk = ran() ? d?.date_risk : null, run = Data.forwardPerformance(), p = run?.selected_window_metric_provenance || {}, whole = Data.rollingPerformance();
     const some = (rows) => { const said = rows.filter(([, value]) => value !== '' && value != null); return said.length ? kv(said) : ''; };
     const span = (from, to) => from && to ? dateRange(from, to) : '';
     const sections = [

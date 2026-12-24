@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime, time, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final, Literal
 from uuid import UUID
 
 from alphalattice.capabilities.data.errors import DataError
@@ -22,6 +22,9 @@ from alphalattice.control.product_host.composition.task_kinds import (
     DECISION_ADVANCEMENT_SCHEMA as UPDATE_SCHEMA,
 )
 from alphalattice.control.product_host.composition.task_kinds import (
+    PORTFOLIO_UPDATE_TASK_KIND,
+)
+from alphalattice.control.product_host.composition.task_kinds import (
     RESEARCH_EXPERIMENT_TASK_KIND as EXPERIMENT_TASK_KIND,
 )
 from alphalattice.control.product_host.publication.portfolio_research import (
@@ -31,6 +34,9 @@ from alphalattice.control.task_control.contracts import TaskLifecycle, TaskRecor
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.reading import with_sealed_days
 from alphalattice.interface.local_application.failure_codes import public_failure
+from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
+    ADVANCEMENT_TASK_KIND,
+)
 from alphalattice.investment.portfolio_strategy_lab.application.task import (
     PORTFOLIO_PUBLIC_TASK_KIND,
     portfolio_research_task_input,
@@ -41,6 +47,7 @@ from alphalattice.kernel.identity import blake3_from_filename
 if TYPE_CHECKING:
     from alphalattice.control.product_host.composition.decision_advancement import (
         DecisionAdvancementApplication,
+        DecisionAdvancementPlan,
     )
     from alphalattice.control.product_host.composition.portfolio_updates import (
         PortfolioUpdateApplication,
@@ -125,6 +132,38 @@ def _review_metadata(
                 (identity or path.stem, public_failure(error, "research_history.entry_unreadable"))
             )
     return tuple(readable), tuple(refused)
+
+
+_UPDATES: Final = (ADVANCEMENT_TASK_KIND, PORTFOLIO_UPDATE_TASK_KIND)
+_ENDED: Final = frozenset({TaskLifecycle.SUCCEEDED, TaskLifecycle.BLOCKED, TaskLifecycle.CANCELLED})
+"""The states in which a Task publishes nothing more, so its last write says when it ended."""
+
+
+def refuse_unread(
+    listing: Mapping[str, Any], what: Literal["review", "update"], after: str | None = None
+) -> None:
+    """Refuse, by the record's own code, a choice the listing could not offer whole.
+
+    A page that chooses its day or its review from the listing calls this where the choice would
+    rest on a record being absent: one that cannot be read is not absent, and another day in its
+    place would say nothing of it.
+
+    Args:
+        listing: What `ResearchHistory.listing` answered, its refused records among it.
+        what: Whether a review or an update could have been the choice.
+        after: When the choice made was published. A Task that had ended by then could not have
+            taken its place; one that runs, or whose end is not known, could: when it was admitted
+            says nothing, since a continuous Task publishes for days.
+
+    Raises:
+        ValueError: Such a record could not be read.
+    """
+    kinds = ("CRO_REVIEW",) if what == "review" else _UPDATES
+    for lost in listing["blocked_entries"]:
+        at = lost.get("ended_at")
+        older = after and at and datetime.fromisoformat(at) < datetime.fromisoformat(after)
+        if lost.get("kind") in kinds and not older:
+            raise ValueError(lost["failure_code"])
 
 
 def sealed_record(
@@ -322,6 +361,27 @@ class ResearchHistory:
         }
 
     @staticmethod
+    def final_publication(
+        owner: DecisionAdvancementApplication, task: TaskRecord
+    ) -> tuple[DecisionAdvancementPlan, PortfolioUpdatePublication]:
+        """A completed update's plan and its last publication, as stored: no branch is verified."""
+
+        # The final publication exists only at this update owner's stage.
+        from ....investment.portfolio_strategy_lab.application import (  # lazy: stored update
+            decision_updates,
+        )
+        from .decision_advancement import (  # lazy: on use
+            STAGES,
+        )
+
+        plan = owner._plan_of(task, current=False)
+        identities = owner._need(plan, STAGES[5]).products
+        value = owner._load(
+            "decision-candidates", identities[-1], decision_updates.PortfolioUpdatePublication
+        )
+        return plan, value
+
+    @staticmethod
     def latest_update(owner: DecisionAdvancementApplication, task: TaskRecord) -> dict[str, object]:
         """Read a completed update's final publication metadata without branch verification.
 
@@ -334,20 +394,8 @@ class ResearchHistory:
             Opening the update or Evidence still verifies the whole branch.
         """
 
-        # The final publication exists only at this update owner's stage.
-        from ....investment.portfolio_strategy_lab.application import (  # lazy: stored update
-            decision_updates,
-        )
-        from .decision_advancement import (  # lazy: on use
-            STAGES,
-        )
-
         try:
-            plan = owner._plan_of(task, current=False)
-            identities = owner._need(plan, STAGES[5]).products
-            value = owner._load(
-                "decision-candidates", identities[-1], decision_updates.PortfolioUpdatePublication
-            )
+            plan, value = ResearchHistory.final_publication(owner, task)
             entry = ResearchHistory._update_entry(
                 task.task_id, plan.package_id, value, plan.checkpoint_hash
             )
@@ -641,6 +689,10 @@ class ResearchHistory:
                         else task.task_kind,
                         "status": "REFUSED",
                         "task_id": task_id_text,
+                        "recorded_at": task.admitted_at.isoformat(),
+                        "ended_at": task.updated_at.isoformat()
+                        if task.lifecycle in _ENDED
+                        else None,
                         "failure_code": public_failure(error, "research_history.entry_unreadable"),
                         "detail": (
                             f"Research History could not verify the recorded metadata for Task "

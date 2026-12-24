@@ -8,7 +8,7 @@ from collections.abc import Callable, Collection, Mapping, Sequence, Set
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Final, cast
+from typing import TYPE_CHECKING, Any, Final, cast
 from uuid import UUID
 
 from pydantic_core import to_jsonable_python
@@ -22,9 +22,6 @@ from alphalattice.control.product_host.research_authoring.risk_reports import Ri
 from alphalattice.evidence.alternative_evidence.analysis.submissions import MAXIMUM_ISSUER_FINDINGS
 from alphalattice.evidence.alternative_evidence.contracts import (
     AlternativeEvidenceDocumentAcquisition,
-)
-from alphalattice.evidence.alternative_evidence.publication.analysis import (
-    AlternativeEvidenceAnalysisPublicationView,
 )
 from alphalattice.evidence.alternative_evidence.publication.artifacts import (
     AlternativeEvidenceArtifactStore,
@@ -57,6 +54,9 @@ from .evidence_review_application import EvidenceReviewApplication
 from .evidence_review_delivery import EvidenceReviewDelivery
 from .research_experiments import ResearchExperimentApplication
 from .strategy_activation import position_basis
+
+if TYPE_CHECKING:
+    from .published_day import PublishedDay, ReadAnalysis
 
 
 def export_research_delivery(
@@ -413,7 +413,7 @@ def filing_address(filing: AlternativeEvidenceDocumentAcquisition) -> str:
 
 
 def _filing_addresses(
-    analyses: Sequence[AlternativeEvidenceAnalysisPublicationView],
+    analyses: Sequence[ReadAnalysis],
 ) -> dict[str, str]:
     """Each filing's official address by its accession, as the review's own acquisitions record
     its CIK and document; a filing no acquisition names has none."""
@@ -444,7 +444,7 @@ def _capped_finding_counts(
 
 
 def _issuer_evidence(
-    analyses: Sequence[AlternativeEvidenceAnalysisPublicationView],
+    analyses: Sequence[ReadAnalysis],
     children: Sequence[Mapping[str, Any]],
     artifacts: AlternativeEvidenceArtifactStore,
 ) -> tuple[dict[str, float], dict[str, int], dict[str, str]]:
@@ -518,7 +518,7 @@ def _reading(
     readback: Mapping[str, Any],
     review: EvidenceReviewApplication | None,
     review_export: dict[str, Any] | None,
-    analyses: Sequence[AlternativeEvidenceAnalysisPublicationView],
+    analyses: Sequence[ReadAnalysis],
     floor: Floor | None,
     companies: Mapping[str, str],
     before: Mapping[str, str],
@@ -582,6 +582,7 @@ def update_delivery(
     before: Mapping[str, str] | None = None,
     carried: Collection[str] = (),
     read_update: Callable[[UUID, str], dict[str, object]] | None = None,
+    day: PublishedDay | None = None,
 ) -> tuple[dict[str, object], Reading]:
     """A date's published positions, and what its page is read with.
 
@@ -589,7 +590,9 @@ def update_delivery(
     commentary, which the Host accepted; beside them, the data issues the Host's rule decided.
     Its page speaks the person's language (`GoalStore.persons_words`), else the one most of its
     short lines are written in, else the command's, and names each holding by its recorded name
-    (`companies`) beside its share before (`before`).
+    (`companies`) beside its share before (`before`). A page gives the `day` it opened, whose
+    review is read as it was published; an export gives none, and its review and analyses are
+    proved whole.
     """
     goal_id: object = (readback.get("committee_context") or {}).get("goal_id")
     if read_data_decisions is not None:
@@ -635,19 +638,25 @@ def update_delivery(
         **subject,
     }
     review_export: dict[str, Any] | None = None
-    analyses: tuple[AlternativeEvidenceAnalysisPublicationView, ...] = ()
+    analyses: Sequence[ReadAnalysis] = ()
     if request.review_publication_hash is not None:
         if review is None:
             raise AuthoringError("research_delivery.review_runtime_unavailable")
-        review_export, _view, analyses = EvidenceReviewDelivery(review).verified_read_view(
-            BookSelector(
-                update_task_id=request.update_task_id,
-                update_publication_hash=str(subject["update_publication_hash"]),
-                position_basis=request.position_basis,
-            ),
-            request.review_publication_hash,
-            read_update=read_update,
-        )
+        delivery = EvidenceReviewDelivery(review)
+        if day is not None:
+            review_export, analyses = delivery.published_read_view(
+                day, request.review_publication_hash
+            )
+        else:
+            review_export, _view, analyses = delivery.verified_read_view(
+                BookSelector(
+                    update_task_id=request.update_task_id,
+                    update_publication_hash=str(subject["update_publication_hash"]),
+                    position_basis=request.position_basis,
+                ),
+                request.review_publication_hash,
+                read_update=read_update,
+            )
         selection["review_publication_hash"] = request.review_publication_hash
     evidence: dict[str, Any] = {"status": "PRESENT" if review_export else "NOT_SELECTED"}
     if review_export:

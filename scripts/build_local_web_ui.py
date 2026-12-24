@@ -77,6 +77,7 @@ APP_FILES = [
     "js/app/live-today.js",
     "js/app/live-holdings.js",
     "js/app/live-verdict.js",
+    "js/app/live-history.js",
     "js/app/live-views.js",
     "js/app/live-workarea.js",
     "js/app/input-summary.js",

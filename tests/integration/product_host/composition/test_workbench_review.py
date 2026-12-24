@@ -33,6 +33,7 @@ def _selector(day):
 def _update(day, session, final=True):
     book = _selector(day).request_fields()
     said = {"positions_session": session, "final_delivery": final}
+    said["recorded_at"] = f"{session}T12:00:00+00:00"
     return {"kind": "CONTINUOUS_UPDATE", "book": book, **said}
 
 
@@ -42,6 +43,15 @@ def _reviewed(day, name):
         "book": _selector(day).request_fields(),
         "review_publication_hash": name,
     }
+
+
+def _lost(kind, admitted=None, ended=None):
+    """A record History could not read, as it lists one: a Task's says when it was admitted, and
+    when it ended once it has."""
+    at = {} if admitted is None else {"recorded_at": f"{admitted}T18:00:00+00:00", "ended_at": None}
+    if ended is not None:
+        at["ended_at"] = f"{ended}T18:00:00+00:00"
+    return {"kind": kind, "failure_code": f"store.lost_{kind.lower()}", **at}
 
 
 # the newest recorded first, as History lists them: Monday's was reviewed again on Wednesday
@@ -91,21 +101,33 @@ def _host(listed, opened, decided=None, floor=None):
     review = SimpleNamespace(
         review_publications=SimpleNamespace(read=read),
         _selector_for_dossier=lambda _dossier: _selector("mon"),
-        inputs=dict,
-        _open_book=lambda _inputs, book: SimpleNamespace(
-            update_positions=SimpleNamespace(schedule=schedule),
-            update_subject=_subject(next(d for d, t in TASKS.items() if t == book.update_task_id)),
-            **dict.fromkeys(("experiment_subject", "report_hash", "result_hash", "authority")),
-        ),
     )
+
+    def opened_day(book):
+        return SimpleNamespace(
+            book=SimpleNamespace(
+                update_positions=SimpleNamespace(schedule=schedule),
+                update_subject=_subject(
+                    next(d for d, t in TASKS.items() if t == book.update_task_id)
+                ),
+                **dict.fromkeys(("experiment_subject", "report_hash", "result_hash", "authority")),
+            )
+        )
+
     return SimpleNamespace(
         dispatcher=SimpleNamespace(serving_request=_nothing_held, clock=lambda: NOW),
         goals=SimpleNamespace(store=None),
         workspace_session=SimpleNamespace(workspace=None),
         review=review,
+        _published_day=opened_day,
         readbacks=SimpleNamespace(read=lambda _key, compose: compose()),
         todays={},
-        _research_history=lambda: SimpleNamespace(listing=lambda limit: {"entries": listed}),
+        _research_history=lambda: SimpleNamespace(
+            listing=lambda limit: {
+                "entries": [row for row in listed if "failure_code" not in row],
+                "blocked_entries": [row for row in listed if "failure_code" in row],
+            }
+        ),
     )
 
 
@@ -114,7 +136,7 @@ def composed(monkeypatch):
     """The page's composer, told apart from which review it is given and what is read beside it."""
     seen = []
 
-    def reading(_application, _view, _book, closed, _names):
+    def reading(_application, _view, _day, closed, _names):
         seen.append(closed)
 
     monkeypatch.setattr(workbench_review, "review_reading", reading)
@@ -142,15 +164,47 @@ def composed(monkeypatch):
         (LISTED[2:], _selector("tue").request_fields(), None),
         ([_update("mon", "2026-12-14")], {}, None),
         ([_reviewed("mon", "alone")], {}, "alone"),
+        ([*LISTED[2:], _lost("CRO_REVIEW")], {}, "store.lost_cro_review"),
+        ([*LISTED, _lost("CRO_REVIEW")], {}, "tue"),
+        (
+            [*LISTED[2:], _lost("CRO_REVIEW")],
+            _selector("tue").request_fields(),
+            "store.lost_cro_review",
+        ),
+        ([*LISTED, _lost("CRO_REVIEW")], _selector("mon").request_fields(), "mon again"),
+        (
+            [*LISTED, _lost("portfolio_decision_update", "2026-12-16")],
+            {},
+            "store.lost_portfolio_decision_update",
+        ),
+        ([*LISTED, _lost("portfolio_decision_update", "2026-12-14", "2026-12-14")], {}, "tue"),
+        (
+            [*LISTED, _lost("portfolio_decision_update", "2026-12-14", "2026-12-16")],
+            {},
+            "store.lost_portfolio_decision_update",
+        ),
+        (
+            [*LISTED, _lost("portfolio_decision_update", "2026-12-14")],
+            {},
+            "store.lost_portfolio_decision_update",
+        ),
     ],
     ids=[
         *("the latest day", "a book's newest", "one named", "one named with its book"),
         *("a day not reviewed", "none", "no day"),
+        *("the latest day's cannot be read", "another day's cannot be read"),
+        *("the book's cannot be read", "another book's cannot be read"),
+        *("a later update cannot be read", "one that had ended before cannot be read"),
+        *("one that ended after cannot be read", "one that still runs cannot be read"),
     ],
 )
 def test_the_review_asked_for_is_the_one_opened(composed, listed, asked, shown):
     """With nothing named it is the latest holding day's, never the one recorded last."""
     opened = []
+    if str(shown).startswith("store."):  # never another review in its place, nor none
+        with pytest.raises(ValueError, match=shown):
+            read_workbench_review(_host(listed, opened), {k: [v] for k, v in asked.items()})
+        return
     answer = read_workbench_review(_host(listed, opened), {k: [v] for k, v in asked.items()})
     if shown is None:
         assert answer == {"status": "NOT_REVIEWED", "selector": asked or None} and not opened
@@ -240,13 +294,14 @@ def _source(name, documents=(), rejected=(), acquired=(), spans=()):
         SimpleNamespace(semantic_handle=f"DOC-{handle}", entity_id="HPQ", code=code)
         for handle, _accession, code in rejected
     ]
-    return (
-        name,
-        SimpleNamespace(
-            acquisition=SimpleNamespace(documents=acquired) if acquired else None, citations=cited
+    acquisition = SimpleNamespace(documents=acquired) if acquired else None
+    return SimpleNamespace(
+        publication=SimpleNamespace(publication_hash=name),
+        lineage=SimpleNamespace(
+            snapshot=SimpleNamespace(acquisition=acquisition, citations=cited),
+            document_set=SimpleNamespace(documents=documents, rejections=refused),
+            cro_package=SimpleNamespace(verified_spans=spans),
         ),
-        SimpleNamespace(documents=documents, rejections=refused),
-        SimpleNamespace(verified_spans=spans),
     )
 
 

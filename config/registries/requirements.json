@@ -5656,6 +5656,13 @@
       "seconds": 5,
       "lower_layer": "It reads a goal's real record files and Task facts while another thread files a row or moves a Task, which one unit cannot hold."
     },
+    "product_host.a_page_opens_a_day_from_its_published_files": {
+      "description": "A page opens a day from its published files and refuses an altered one; it proves no stage, so an export or a review's read still refuses an altered stage file.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "lower_layer": "The day is opened by the Host's composition over its ledger and its evidence store, which the unit layer may not import.",
+      "seconds": 30
+    },
     "product_host.a_pending_backup_is_taken_at_the_next_writers_end": {
       "description": "A published update's backup left PENDING is taken at the end of the writer it waited for, a Task left DEFERRED or a request that held the gate, and never stays PENDING with no mover.",
       "owner": "alphalattice.control.product_host",
@@ -6026,6 +6033,27 @@
       "layer": "integration",
       "seconds": 1,
       "lower_layer": "The maintenance owner imports Host facilities that the unit layer cannot load."
+    },
+    "product_host.history_names_a_record_it_cannot_read": {
+      "description": "If one lost goal or a review that fails its own proof hid the page, a person would lose every other request; History lists it and says so.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "lower_layer": "The requests are read by the Host's own operations, and the unit layer may not import product_host.composition.",
+      "seconds": 1
+    },
+    "product_host.history_opens_only_the_page_it_shows": {
+      "description": "If History opened the records of requests it does not show, its first paint would slow with every day the workspace is used.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "lower_layer": "The requests are read by the Host's own operations, and the unit layer may not import product_host.composition.",
+      "seconds": 1
+    },
+    "product_host.history_says_what_each_request_gave": {
+      "description": "If History's day, positions or verdict differed from the review's own word, a person would read one day two ways.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "lower_layer": "The requests are read by the Host's own operations, and the unit layer may not import product_host.composition.",
+      "seconds": 1
     },
     "product_host.host_stop_keeps_finishing_visible": {
       "description": "A stopping Host retains its lease and read-only status while its active work finishes and leaves queued work for resumption.",

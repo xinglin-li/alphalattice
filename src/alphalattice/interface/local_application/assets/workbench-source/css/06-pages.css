@@ -3127,6 +3127,48 @@ body[data-page] #top .today-verdict { padding-inline: 0; }
 #top .day-switch > .day-step { display: none; } /* the choice of days beside them steps too */
 }
 
+/* History: one row a request -- its day, what it gave, how long it took and when it was done. */
+.asked-page { min-width: 0; }
+.asked-page.is-reading { min-height: var(--asked-held); }
+.asked-page h2 { margin: 0; font-size: var(--section-size); line-height: var(--style-title-3-leading); font-weight: var(--weight-section); }
+.asked-page > * + * { margin-top: var(--space-6); }
+.asked-cols, .asked-row { display: grid; grid-template-columns: minmax(0, var(--asked-for)) minmax(0, 1fr) var(--asked-took) var(--asked-end); align-items: center; column-gap: var(--space-4); }
+.has-dates > .asked-cols, .has-dates .asked-row { grid-template-columns: minmax(0, var(--asked-for)) minmax(0, 1fr) var(--asked-took) var(--asked-end-dated); }
+.asked-cols { min-height: var(--row-dense); color: var(--muted); font-size: var(--quiet-size); line-height: var(--quiet-leading); white-space: nowrap; }
+.asked-cols > :nth-last-child(-n + 2) { text-align: right; }
+.asked-row { width: calc(100% + 2 * var(--space-2)); min-height: var(--row-regular); margin: 0 calc(-1 * var(--space-2)); padding: 0 var(--space-2); border-radius: var(--radius-row); color: var(--text); text-align: left; text-decoration: none; white-space: nowrap; }
+.asked-row:hover { background: var(--fill-highlight); }
+.asked-row.is-still:hover { background: none; }
+.asked-for { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
+.asked-for > b { font-size: var(--row-name-size); line-height: var(--row-name-leading); font-weight: var(--weight-row); }
+.asked-for > small { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: var(--quiet-size); line-height: var(--quiet-leading); }
+.asked-for > b:empty { display: none; }
+.asked-came { display: flex; flex-wrap: wrap; column-gap: var(--space-4); min-width: 0; font-size: var(--style-body-size); line-height: var(--style-body-leading); white-space: normal; }
+.asked-came > em { font-style: normal; }
+.asked-came > span:empty { display: none; }
+.asked em.is-bad { color: var(--danger-ink); }
+.asked-took { font-size: var(--style-callout-size); line-height: var(--style-callout-leading); text-align: right; }
+.asked-end { color: var(--muted); font-size: var(--style-callout-size); line-height: var(--style-callout-leading); text-align: right; }
+.asked-now { display: flex; align-items: center; gap: var(--space-3); }
+.asked-now > .asked-row { flex: 1; min-width: 0; grid-template-columns: minmax(0, var(--asked-for)) minmax(0, 1fr) var(--asked-took); }
+.asked-now > .button { flex: none; justify-content: center; min-width: var(--space-16); }
+.asked-dot { display: inline-block; width: var(--space-2); height: var(--space-2); margin-right: var(--space-2); border-radius: 50%; background: var(--warning-ink); }
+@container reading-lane (width < 1080px) {
+.asked-cols, .asked-row { grid-template-columns: minmax(0, var(--asked-for-mid)) minmax(0, 1fr) var(--asked-took-mid) var(--asked-end); column-gap: var(--space-3); }
+.has-dates > .asked-cols, .has-dates .asked-row { grid-template-columns: minmax(0, var(--asked-for-mid)) minmax(0, 1fr) var(--asked-took-mid) var(--asked-end-dated); }
+.asked-now > .asked-row { grid-template-columns: minmax(0, var(--asked-for-mid)) minmax(0, 1fr) var(--asked-took-mid); }
+}
+@container reading-lane (width < 640px) {
+.asked-page > * + * { margin-top: var(--space-5); }
+.asked .asked-cols { grid-template-columns: minmax(0, 1fr) auto; }
+.asked-cols > :is(:nth-child(2), :nth-child(3)) { display: none; }
+.asked .asked-row { grid-template: "for end" "came took" / minmax(0, 1fr) auto; align-content: center; gap: var(--space-05) var(--space-3); min-height: var(--asked-row-small); }
+.asked-row > .asked-for { grid-area: for; }
+.asked-row > .asked-came { grid-area: came; font-size: var(--style-callout-size); line-height: var(--style-callout-leading); }
+.asked-row > .asked-took { grid-area: took; }
+.asked-row > .asked-end { grid-area: end; font-size: var(--quiet-size); }
+}
+
 /* Holdings and Performance: Today's row, wider by the sector and the change in points; the reason under the name. */
 .hold-list { display: grid; min-width: 0; padding-top: var(--hold-top); }
 .hold-list > .today-head { min-height: var(--tab-height); }

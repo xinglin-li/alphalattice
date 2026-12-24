@@ -6,7 +6,8 @@ import json
 import os
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress
+from datetime import UTC, datetime
 from pathlib import Path
 from secrets import token_hex
 from threading import RLock
@@ -261,6 +262,7 @@ class GoalStore:
         self.decisions = Decisions(self.workspace / DECISIONS_DATABASE, lambda: UUID(uuid7()))
         # HTTP handlers share this one store under the existing process writer lease.
         self.lock = RLock()
+        self._asked: dict[UUID, datetime] = {}  # when a goal from before ids named a time was asked
 
     def load(self, goal_hash: str) -> Goal:
         """One exact revision, verified by its content hash."""
@@ -551,6 +553,45 @@ class GoalStore:
             if heads.is_dir()
             else ()
         )
+
+    def newest_first(self, limit: int, before: UUID | None = None) -> tuple[list[UUID], bool]:
+        """One page of the goals after `before`, the newest first, and whether more follow; no
+        goal's record is opened to choose it.
+
+        A Host's id names its time. One made before ids did names none: those stand last, by when
+        each was asked as its own record says, which no later revision moves. That is read once
+        for each and only for a page that reaches them; no such id is made any more.
+
+        Args:
+            limit: How many ids the page holds at most.
+            before: The id the last page ended with; None for the first page.
+
+        Returns:
+            The page's ids, and whether another page follows.
+        """
+        ids = self.goal_ids()
+        dated = [i for i in reversed(ids) if i.version == 7]
+        undated = [i for i in ids if i.version != 7]
+        if before is None or before.version == 7:
+            page = [i for i in dated if before is None or i < before]
+            if len(page) >= limit:
+                return page[:limit], len(page) > limit or bool(undated)
+            page += self._as_asked(undated)
+        else:
+            older = self._as_asked(undated)
+            page = older[older.index(before) + 1 :] if before in older else []
+        return page[:limit], len(page) > limit
+
+    def _as_asked(self, undated: list[UUID]) -> list[UUID]:
+        """These goals by when each was asked, the newest first; one whose record cannot be read
+        stands last, and is asked again."""
+        for goal_id in undated:
+            if goal_id not in self._asked:
+                with suppress(ValueError, OSError):
+                    if (goal := self.head(goal_id)) is not None:
+                        self._asked[goal_id] = goal.intent_registered_at
+        never = datetime.min.replace(tzinfo=UTC)
+        return sorted(undated, key=lambda i: (self._asked.get(i, never), i), reverse=True)
 
     def tryout(self) -> Goal | None:
         """The workspace's one five-minute trial goal, if already opened."""

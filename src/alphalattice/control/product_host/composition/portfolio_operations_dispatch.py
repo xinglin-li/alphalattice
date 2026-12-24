@@ -132,6 +132,7 @@ from alphalattice.protocols.actor_execution.contracts import AgentExecutionBindi
 
 if TYPE_CHECKING:
     from alphalattice.control.product_host.composition.committee import Floor
+    from alphalattice.control.product_host.composition.published_day import PublishedDay
     from alphalattice.control.product_host.composition.research_history import ResearchHistory
 
 
@@ -747,16 +748,21 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         now: datetime,
         positions: Callable[..., dict[str, object]] | None = None,
         floor: Callable[[str, str], Floor | None] | None = None,
+        day: PublishedDay | None = None,
     ) -> dict[str, Any]:
         """What a date's delivery is composed from, for its export and for Today's read, which
-        takes its positions alone (`position_rows`), since its first screen reads no Risk, and
-        carries the floors it has read (`floor`)."""
+        takes its positions alone (`position_rows`), since its first screen reads no Risk, carries
+        the floors it has read (`floor`), and reads the date as it was published (`day`)."""
         from . import committee  # lazy: this operation reads the committee
         from .research_delivery import company_names  # lazy: numpy, for a delivery only
 
         assert request.update_task_id is not None
         task, named = str(request.update_task_id), str(request.update_publication_hash)
-        readback = self._read_review_update(request.update_task_id, named, floor=floor)
+        readback = (
+            self._read_review_update(request.update_task_id, named, floor=floor)
+            if day is None
+            else dict(day.update)  # its book reads the same one
+        )
         context = cast(dict[str, Any] | None, readback.get("committee_context"))
         stood = None
         if context:
@@ -779,6 +785,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             "before": before,
             "carried": carried,
             "read_update": partial(self._read_review_update, floor=floor),
+            "day": day,
         }
 
     def _execute_goal(

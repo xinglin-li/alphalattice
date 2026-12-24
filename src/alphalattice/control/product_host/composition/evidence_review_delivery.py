@@ -9,7 +9,7 @@ operation owner; each delivery builds its surface's body and shares one part loo
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, cast
@@ -108,8 +108,10 @@ if TYPE_CHECKING:
     from alphalattice.evidence.alternative_evidence.retrieval.contracts import (
         AlternativeEvidenceResolvedSpan,
     )
+    from alphalattice.oversight.chief_risk_officer.decision.book_evidence import SealedBook
 
     from .evidence_review_application import EvidenceReviewApplication
+    from .published_day import PublishedAnalysis, PublishedDay, ReadAnalysis
 
 
 def require_review_of_book(review: PortfolioReviewPublication, book: SealedBook) -> None:
@@ -1551,67 +1553,11 @@ class EvidenceReviewDelivery:
             # own publication.
             service = self.app._require_evidence_publications()
             now = self.app.clock()
-            children = view.dossier.evidence_children
-            replayed = [
-                (
-                    None if not children else children[index].unit_id,
-                    service.replay(publication_hash, now=now),
-                )
-                for index, publication_hash in enumerate(view.dossier.evidence_publication_hashes)
-            ]
-            analyses = tuple(value for _unit, value in replayed)
-
-            # Each verified span carries its document's temporal view: the
-            # export is read away from the packet, so the document index it
-            # would otherwise resolve through travels compactly with the span.
-            def timed(value: Any) -> dict[str, dict[str, object]]:
-                documents = value.lineage.document_set.documents
-                return {d.semantic_handle: d.temporal_view() for d in documents}
-
-            if not children:
-                verified = replayed[0][1]
-                times = timed(verified)
-                evidence = {
-                    "publication": verified.publication.model_dump(mode="json"),
-                    "verified_spans": [
-                        {**v.model_dump(mode="json"), "time": times.get(v.document_handle)}
-                        for v in verified.lineage.cro_package.verified_spans
-                    ],
-                }
-            else:
-                evidence = {
-                    "aggregate_publication_hash": view.dossier.analysis_publication_hash,
-                    "children": [
-                        {
-                            "unit_id": unit_id,
-                            "publication": value.publication.model_dump(mode="json"),
-                        }
-                        for unit_id, value in replayed
-                    ],
-                    # Every child's spans under the handle the dossier cites
-                    # them by, so a citation resolves to one excerpt.
-                    "verified_spans": [
-                        {
-                            **span.model_dump(mode="json"),
-                            "span_handle": qualify_span_handle(
-                                span.span_handle,
-                                publication_hash=value.publication.publication_hash,
-                            ),
-                            "unit_id": unit_id,
-                            "time": timed(value).get(span.document_handle),
-                        }
-                        for unit_id, value in replayed
-                        for span in value.lineage.cro_package.verified_spans
-                    ],
-                }
-            review = {
-                "publication": view.publication.model_dump(mode="json"),
-                "dossier": view.dossier.model_dump(mode="json"),
-                "recommendation": view.recommendation.model_dump(mode="json"),
-                "receipt": view.receipt.model_dump(mode="json"),
-            }
-            if lines := self.app.risk_lines(view):
-                review["lines"] = {issue: line["text"] for issue, line in lines.items()}
+            analyses = tuple(
+                service.replay(publication_hash, now=now)
+                for publication_hash in view.dossier.evidence_publication_hashes
+            )
+            review, evidence = self._review_sections(view, analyses)
         changes = (
             None
             if publication_hash is None or prior_publication_hash is None
@@ -1653,6 +1599,81 @@ class EvidenceReviewDelivery:
         }
         self._seal(self._export_key(selector, publication_hash, prior_publication_hash), exported)
         return exported, view, analyses
+
+    def published_read_view(
+        self, day: PublishedDay, publication_hash: str
+    ) -> tuple[dict[str, object], tuple[PublishedAnalysis, ...]]:
+        """What a page shows of a day's review: the export's own review and evidence sections, from
+        their published records. It is no export: nothing is rendered, hashed or kept as proved."""
+        view = self.app.review_publications.read(publication_hash)
+        require_review_of_book(view.publication, day.book)
+        analyses = day.analyses(view)
+        review, evidence = self._review_sections(view, analyses)
+        return {"review": review, "evidence": evidence}, analyses
+
+    def _review_sections(
+        self, view: PortfolioReviewView, analyses: Sequence[ReadAnalysis]
+    ) -> tuple[dict[str, object], dict[str, object]]:
+        """A published review and the passages it cites, as its export and a page both say them."""
+        children = view.dossier.evidence_children
+        replayed = [
+            (children[index].unit_id if children else None, value)
+            for index, value in enumerate(analyses)
+        ]
+
+        # Each verified span carries its document's temporal view: the
+        # export is read away from the packet, so the document index it
+        # would otherwise resolve through travels compactly with the span.
+        def timed(value: ReadAnalysis) -> dict[str, dict[str, object]]:
+            documents = value.lineage.document_set.documents
+            return {d.semantic_handle: d.temporal_view() for d in documents}
+
+        if not children:
+            verified = replayed[0][1]
+            times = timed(verified)
+            evidence: dict[str, object] = {
+                "publication": verified.publication.model_dump(mode="json"),
+                "verified_spans": [
+                    {**v.model_dump(mode="json"), "time": times.get(v.document_handle)}
+                    for v in verified.lineage.cro_package.verified_spans
+                ],
+            }
+        else:
+            evidence = {
+                "aggregate_publication_hash": view.dossier.analysis_publication_hash,
+                "children": [
+                    {
+                        "unit_id": unit_id,
+                        "publication": value.publication.model_dump(mode="json"),
+                    }
+                    for unit_id, value in replayed
+                ],
+                # Every child's spans under the handle the dossier cites
+                # them by, so a citation resolves to one excerpt.
+                "verified_spans": [
+                    {
+                        **span.model_dump(mode="json"),
+                        "span_handle": qualify_span_handle(
+                            span.span_handle,
+                            publication_hash=value.publication.publication_hash,
+                        ),
+                        "unit_id": unit_id,
+                        "time": times.get(span.document_handle),
+                    }
+                    for unit_id, value in replayed
+                    for times in (timed(value),)
+                    for span in value.lineage.cro_package.verified_spans
+                ],
+            }
+        review: dict[str, object] = {
+            "publication": view.publication.model_dump(mode="json"),
+            "dossier": view.dossier.model_dump(mode="json"),
+            "recommendation": view.recommendation.model_dump(mode="json"),
+            "receipt": view.receipt.model_dump(mode="json"),
+        }
+        if lines := self.app.risk_lines(view):
+            review["lines"] = {issue: line["text"] for issue, line in lines.items()}
+        return review, evidence
 
     def _deliver(
         self,

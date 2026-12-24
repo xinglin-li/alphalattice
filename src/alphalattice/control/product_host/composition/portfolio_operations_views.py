@@ -343,8 +343,12 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
         Returns:
             The date's first screen (`FirstScreen.answer`) and the days its saved book has run
             (`days`), or NO_BOOK when no positions answer.
+
+        Raises:
+            ValueError: A record that could have been the date's cannot be read.
         """
         from . import committee  # lazy: this read asks whether a committee closed
+        from .research_history import refuse_unread  # lazy: with the History it reads
 
         floors: dict[str, Floor | None] = {}
 
@@ -356,7 +360,8 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
 
         with self.dispatcher.serving_request():
             now, history = self.dispatcher.clock(), self._research_history()
-            listed = cast(list[dict[str, Any]], history.listing(limit=None)["entries"])
+            listing = history.listing(limit=None)
+            listed = cast(list[dict[str, Any]], listing["entries"])
 
             def extends(update: Mapping[str, Any]) -> str:
                 """The saved book an update extends, as the checkpoint its plan sealed names it."""
@@ -374,7 +379,10 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                 reverse=True,
             )
             if not books:
+                refuse_unread(listing, "update")
                 return {"status": "NO_BOOK", "date": day}
+            if day is None:  # a later update that cannot be read may hold the latest day
+                refuse_unread(listing, "update", after=str(books[0]["recorded_at"]))
             reviews: dict[str, dict[str, Any]] = {}
             for entry in listed:
                 if entry["kind"] == "CRO_REVIEW":
@@ -384,6 +392,7 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             def standing(book: dict[str, Any], review: dict[str, Any] | None) -> str:
                 """Whether a date's positions are delivered, or what they still wait for."""
                 if review is None:
+                    refuse_unread(listing, "review")
                     return "REVIEW_UNFINISHED"
                 stood = floor(*_named(book["book"]))
                 waits = stood is not None and committee.verdict(stood, now) is None
@@ -424,6 +433,9 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
     ) -> dict[str, object]:
         """A date's first screen in one language, held by its delivery's own digests while its
         words stand: the update's publication, the review's, and what its committee has said."""
+        from ....oversight.chief_risk_officer.decision import (  # lazy: saved book selector
+            book_evidence,
+        )
         from .portfolio_result_context import position_rows  # lazy: positions read
         from .research_delivery import update_delivery  # lazy: numpy, for a delivery only
 
@@ -434,14 +446,18 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
         asked = (selector["update_publication_hash"], review, said, language)
         held = self.todays.get(asked)
         if held is None or (held["until"] is not None and held["until"] <= now):
+            selected = {**selector, "update_task_id": UUID(selector["update_task_id"])}
             request = PortfolioResearchOperationRequest(
                 operation="EXPERIMENT_DELIVERY_EXPORT",
-                **{**selector, "update_task_id": UUID(selector["update_task_id"])},
+                **selected,
                 review_publication_hash=review,
             )
 
             def compose() -> dict[str, object]:
-                parts = self._delivery_parts(request, now, positions=position_rows, floor=floor)
+                day = self._published_day(book_evidence.BookSelector(**selected), floor)
+                parts = self._delivery_parts(
+                    request, now, positions=position_rows, floor=floor, day=day
+                )
                 if not delivered:  # what an open committee's members say is not the day's answer
                     parts |= {"committee": None, "floor": None}
                 snapshot, reading = update_delivery(**parts)

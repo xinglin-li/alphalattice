@@ -42,11 +42,30 @@ TEST_SOURCE = "src/alphalattice/control/product_host/composition/portfolio_opera
 def _book(name: str, session: str, final: bool = True, of: str = "saved") -> dict[str, object]:
     book = {"update_task_id": name, "update_publication_hash": name}
     said = {"positions_session": session, "final_delivery": final}
+    said["recorded_at"] = f"{session}T12:00:00+00:00"
     return {"book": book, "strategy_package_id": "STRATEGY", "checkpoint_hash": of, **said}
+
+
+def _lost(kind, admitted=None, ended=None):
+    """A record History could not read, as it lists one: a Task's says when it was admitted, and
+    when it ended once it has."""
+    at = (
+        {}
+        if admitted is None
+        else {"recorded_at": f"{admitted}T12:00:00.5+00:00", "ended_at": None}
+    )
+    if ended is not None:
+        at["ended_at"] = f"{ended}T12:00:00.5+00:00"
+    return {"kind": kind, "failure_code": f"store.lost_{kind.lower()}", **at}
+
+
+LOST_REVIEW, UPDATE = _lost("CRO_REVIEW"), "portfolio_public_watermark_advancement"
 
 
 def _asked(books, reviewed, still_open, day, monkeypatch, of=None):
     """Ask for a day over what History lists; the first screen is its book's."""
+    lost = [book for book in books if "failure_code" in book]
+    books = [book for book in books if "failure_code" not in book]
     listed = [
         *({**book, "kind": "CONTINUOUS_UPDATE"} for book in books),
         *({"kind": "CRO_REVIEW", "book": {"update_publication_hash": name}} for name in reviewed),
@@ -55,7 +74,7 @@ def _asked(books, reviewed, still_open, day, monkeypatch, of=None):
 
     def listing(*, limit):
         asked.append(limit)
-        return {"entries": listed}
+        return {"entries": listed, "blocked_entries": lost}
 
     read = []
 
@@ -110,6 +129,7 @@ NOW = datetime(2026, 12, 17, tzinfo=UTC)
 READING, HASH = Reading(), fixture_digest("a day's publication")
 MON, TUE, WED = "2026-12-14", "2026-12-15", "2026-12-16"
 TWO_DAYS = [_book("tue", TUE), _book("mon", MON)]
+NONE, DELIVERED = (None, None, False), ("DELIVERED", None, True)
 
 
 @pytest.mark.proves("product_host.today_is_the_latest_delivered_day")
@@ -137,6 +157,16 @@ TWO_DAYS = [_book("tue", TUE), _book("mon", MON)]
         ([_book("again", TUE), *TWO_DAYS], "again tue", "", None, "again", "DELIVERED", None, True),
         (TWO_DAYS, "tue mon", "", WED, None, None, None, False),
         ([], "", "", None, None, None, None, False),
+        ([*TWO_DAYS, LOST_REVIEW], "mon", "", None, "store.lost_cro_review", None, None, False),
+        ([*TWO_DAYS, LOST_REVIEW], "mon", "", TUE, "store.lost_cro_review", None, None, False),
+        ([*TWO_DAYS, LOST_REVIEW], "tue", "", None, "tue", "DELIVERED", None, True),
+        ([*TWO_DAYS, _lost(UPDATE, WED)], "tue mon", "", None, f"store.lost_{UPDATE}", *NONE),
+        ([*TWO_DAYS, _lost(UPDATE, WED)], "tue mon", "", WED, f"store.lost_{UPDATE}", *NONE),
+        ([*TWO_DAYS, _lost(UPDATE, WED)], "tue mon", "", TUE, "tue", "DELIVERED", None, True),
+        ([*TWO_DAYS, _lost(UPDATE, MON, MON)], "tue mon", "", None, "tue", *DELIVERED),
+        ([*TWO_DAYS, _lost(UPDATE, MON, WED)], "tue mon", "", None, f"store.lost_{UPDATE}", *NONE),
+        ([*TWO_DAYS, _lost(UPDATE, MON)], "tue mon", "", None, f"store.lost_{UPDATE}", *NONE),
+        ([*TWO_DAYS, _lost("research_experiment", WED)], "tue", "", None, "tue", *DELIVERED),
     ],
     ids=[
         "the latest delivered",
@@ -151,11 +181,25 @@ TWO_DAYS = [_book("tue", TUE), _book("mon", MON)]
         "a day computed twice",
         "a day without a book",
         "no book at all",
+        "the latest day's review cannot be read",
+        "a named day's review cannot be read",
+        "a review of another day cannot be read",
+        "a later update cannot be read",
+        "the named day's update cannot be read",
+        "a day by its name though a later update cannot be read",
+        "an update that had ended before cannot be read",
+        "one that began before and ended after cannot be read",
+        "one that began before and still runs cannot be read",
+        "a study cannot be read",
     ],
 )
 def test_home_shows_the_latest_delivered_day_or_the_day_named(
     books, reviewed, still_open, day, shown, standing, newer, on_its_page, monkeypatch
 ):
+    if str(shown).startswith("store."):  # never another day in its place, nor one unreviewed
+        with pytest.raises(ValueError, match=shown):
+            _asked(books, reviewed.split(), still_open.split(), day, monkeypatch)
+        return
     answer = _asked(books, reviewed.split(), still_open.split(), day, monkeypatch)
     if shown is None:
         assert answer == {"status": "NO_BOOK", "date": day}
@@ -233,7 +277,9 @@ def test_a_day_is_composed_once_until_its_words_change(monkeypatch):
     host = SimpleNamespace(
         todays={},
         readbacks=SimpleNamespace(read=lambda _key, compose: compose()),
-        _delivery_parts=lambda *_, positions, floor: {
+        _published_day=lambda book, _floor: str(book.update_task_id),
+        _delivery_parts=lambda *_, positions, floor, day: {
+            "day": day,
             "committee": ["a word"],
             "floor": said,
             "readback": {"realized_performance": realized},
@@ -258,6 +304,7 @@ def test_a_day_is_composed_once_until_its_words_change(monkeypatch):
         "en",
     ]
     assert [parts["floor"] is said for parts in composed] == [True, True], "once a language"
+    assert {parts["day"] for parts in composed} == {str(UUID(int=1))}, "read as published"
     assert ask("COMMITTEE_OPEN", "en")["verdict"] is None
     assert (composed[-1]["committee"], composed[-1]["floor"]) == (None, None)
     assert ask("DELIVERED", "en", NOW + timedelta(hours=2))["book_task_id"] == "book"

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Mapping
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Final, cast
 from uuid import UUID
@@ -17,17 +17,7 @@ from alphalattice.control.product_host.composition.research_delivery import (
     company_names,
     filing_address,
 )
-from alphalattice.evidence.alternative_evidence.analysis.contracts import (
-    CROAlternativeEvidencePackage,
-)
-from alphalattice.evidence.alternative_evidence.contracts import AlternativeEvidenceSnapshot
-from alphalattice.evidence.alternative_evidence.documents.contracts import (
-    AlternativeEvidenceDocumentSet,
-    DocumentRejectionCode,
-)
-from alphalattice.evidence.alternative_evidence.publication.contracts import (
-    AlternativeEvidenceAnalysisPublication,
-)
+from alphalattice.evidence.alternative_evidence.documents.contracts import DocumentRejectionCode
 from alphalattice.interface.local_application.person_report import Language
 from alphalattice.interface.local_application.review_page import (
     Filing,
@@ -53,7 +43,10 @@ if TYPE_CHECKING:
     from alphalattice.control.product_host.composition.portfolio_research_operations import (
         PortfolioResearchOperations,
     )
-    from alphalattice.oversight.chief_risk_officer.decision.book_evidence import SealedBook
+    from alphalattice.control.product_host.composition.published_day import (
+        PublishedDay,
+        ReadAnalysis,
+    )
     from alphalattice.oversight.chief_risk_officer.publication.portfolio_review import (
         PortfolioReviewView,
     )
@@ -114,8 +107,7 @@ def workbench_review(
         view = application.review_publications.read(named)
         chosen = application._selector_for_dossier(view.dossier)
         if selector is not None and selector != chosen:  # it may name the book as frozen since
-            asked_book = application._open_book(application.inputs(), selector)
-            require_review_of_book(view.publication, asked_book)
+            require_review_of_book(view.publication, operations._published_day(selector).book)
         floor = _floor(operations, view)
         said = () if floor is None else tuple(str(m["id"]) for m in floor.messages)
         # its members' words are not read while a committee is open, nor is a verdict it owes
@@ -125,8 +117,8 @@ def workbench_review(
         if held is None:
 
             def compose() -> dict[str, object]:
-                book = application._open_book(application.inputs(), chosen)
-                positions = book.update_positions
+                day = operations._published_day(chosen)
+                positions = day.book.update_positions
                 closed = None if floor is None or decided is None else (floor, decided)
                 names = company_names(operations.workspace_session.workspace)
                 review = {
@@ -138,7 +130,7 @@ def workbench_review(
                 return {
                     "opens": None if positions is None else positions.schedule.entry_open_at,
                     "shown": review_page(
-                        review, review_reading(application, view, book, closed, names)
+                        review, review_reading(application, view, day, closed, names)
                     ),
                 }
 
@@ -175,46 +167,53 @@ def _floor(operations: PortfolioResearchOperations, view: PortfolioReviewView) -
 
 def _newest(operations: PortfolioResearchOperations, selector: BookSelector | None) -> str | None:
     """The newest review of a book, or with none named the review of the latest holding day, as
-    History lists them, the newest first."""
-    listed = cast(
-        list[dict[str, Any]], operations._research_history().listing(limit=None)["entries"]
-    )
+    History lists them, the newest first. A record that could have been the one asked for and
+    cannot be read refuses by its own code."""
+    from .research_history import refuse_unread  # lazy: with the History it reads
+
+    listing = operations._research_history().listing(limit=None)
+    listed = cast(list[dict[str, Any]], listing["entries"])
     reviews = [entry for entry in listed if entry["kind"] == "CRO_REVIEW"]
     if selector is not None:
         asked = selector.request_fields()
         reviews = [entry for entry in reviews if entry["book"] == asked]
-    days = {
-        entry["book"]["update_publication_hash"]: str(entry["positions_session"])
-        for entry in listed
-        if entry["kind"] == "CONTINUOUS_UPDATE" and entry["final_delivery"]
-    }
+    updates = [e for e in listed if e["kind"] == "CONTINUOUS_UPDATE" and e["final_delivery"]]
+    days = {e["book"]["update_publication_hash"]: str(e["positions_session"]) for e in updates}
 
     def day(entry: dict[str, Any]) -> str:
         return days.get((entry["book"] or {}).get("update_publication_hash"), "")
 
     newest = max(reviews, key=day, default=None)
+    if selector is None:  # a later update that cannot be read may hold the latest day
+        last = max(updates, key=lambda e: str(e["positions_session"]), default=None)
+        refuse_unread(listing, "update", after=last and str(last["recorded_at"]))
+    known = {(entry["book"] or {}).get("update_publication_hash") for entry in reviews}
+    if newest is None or (
+        selector is None and any(d > day(newest) for book, d in days.items() if book not in known)
+    ):
+        refuse_unread(listing, "review")
     return None if newest is None else str(newest["review_publication_hash"])
 
 
 def review_reading(
     application: EvidenceReviewApplication,
     view: PortfolioReviewView,
-    book: SealedBook,
+    day: PublishedDay,
     closed: tuple[Floor, Mapping[str, Any]] | None,
     names: Mapping[str, str],
 ) -> ReviewReading:
-    """What the review's own records, its book and its closed committee with what it decided say,
+    """What the review's own records, its day and its closed committee with what it decided say,
     as the pages' value takes it."""
     authority = application.inputs().listing_authority
     tickers = {} if authority is None else authority.ticker_by_listing
     return ReviewReading(
         weights={
             tickers.get(listing, listing): weight
-            for listing, weight in holding_weights(book).items()
+            for listing, weight in holding_weights(day.book).items()
             if weight > HELD_WEIGHT_EPSILON
         },
         companies=names,
-        filings=_filings(_sources(application, view.dossier.evidence_publication_hashes)),
+        filings=_filings(day.analyses(view)),
         lines={
             issue: str(line["text"])
             for issue, line in application.risk_lines(view, whole=True).items()
@@ -224,36 +223,16 @@ def review_reading(
     )
 
 
-type _Source = tuple[
-    str, AlternativeEvidenceSnapshot, AlternativeEvidenceDocumentSet, CROAlternativeEvidencePackage
-]
-
-
-def _sources(application: EvidenceReviewApplication, hashes: Iterable[str]) -> Iterator[_Source]:
-    """Each analysis behind the review: its acquisition, its documents and its quoted passages.
-
-    Each record proves its own identity as it loads; the analysis's whole lineage is proved where
-    the review is published, exported or used again, never for a page.
-    """
-    store = application._require_evidence_publications().store
-    for name in hashes:
-        analysis = store.load("analysis-publications", name, AlternativeEvidenceAnalysisPublication)
-        yield (
-            name,
-            store.load("snapshots", analysis.source_snapshot_hash, AlternativeEvidenceSnapshot),
-            store.load("document-sets", analysis.document_set_hash, AlternativeEvidenceDocumentSet),
-            store.load("cro-packages", analysis.cro_package_hash, CROAlternativeEvidencePackage),
-        )
-
-
-def _filings(sources: Iterable[_Source]) -> dict[str, list[Filing]]:
+def _filings(analyses: Iterable[ReadAnalysis]) -> dict[str, list[Filing]]:
     """Each company's filings, the newest first: those the review read with the passages it quotes
     from them, then those it could not read and none of its analyses did."""
     read: dict[tuple[str, str], Filing] = {}
     unread: dict[tuple[str, str], Filing] = {}
     passages: dict[tuple[str, str], dict[str, str]] = {}
     address: dict[str, str] = {}
-    for name, snapshot, documents, package in sources:
+    for analysis in analyses:
+        name, records = analysis.publication.publication_hash, analysis.lineage
+        snapshot, documents = records.snapshot, records.document_set
         acquired = () if snapshot.acquisition is None else snapshot.acquisition.documents
         address |= {filing.accession: filing_address(filing) for filing in acquired}
         for document in documents.documents:
@@ -265,7 +244,7 @@ def _filings(sources: Iterable[_Source]) -> dict[str, list[Filing]]:
                 filed,
                 missing=document.missing_passages,
             )
-        for span in package.verified_spans:
+        for span in records.cro_package.verified_spans:
             handle = qualify_span_handle(span.span_handle, publication_hash=name)
             passages.setdefault((span.entity_id, span.revision_label), {})[handle] = span.excerpt
         cited = {c.semantic_handle.removeprefix("CIT-"): c for c in snapshot.citations}

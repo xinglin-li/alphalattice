@@ -295,7 +295,7 @@ const Controls = (() => {
     {group: 'Navigation', keys: 'G then P', chord: 'g p', page: 'portfolio'},
     {group: 'Navigation', keys: 'G then E', chord: 'g e', page: 'evidence'},
     {group: 'Navigation', keys: 'G then T', chord: 'g t', page: 'team-sessions'},
-    {group: 'Navigation', keys: 'G then H', chord: 'g h', page: 'history'},
+    {group: 'Navigation', keys: 'G then H', chord: 'g h', page: 'requests'},
     {group: 'Navigation', keys: 'G then ,', chord: 'g ,', page: 'settings'},
     {group: 'Navigation', keys: 'G then L', chord: 'g l', page: 'lab', words: 'New experiment'},
     {group: 'Lists', keys: 'J / ↓', words: 'Next row'},

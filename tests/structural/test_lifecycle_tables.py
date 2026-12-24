@@ -457,6 +457,11 @@ REGISTER: dict[tuple[str, str, str], str] = {
     ): "A review Task can be read for reflection only once it succeeds or is cancelled. "
     "A blocked Task can still be resumed.",
     (
+        "control/product_host/composition/research_history.py",
+        "_ENDED",
+        "BLOCKED,CANCELLED,SUCCEEDED",
+    ): ENDED,
+    (
         "control/product_host/composition/research_update_automation.py",
         "_MOVING",
         "CANCEL_REQUESTED,QUEUED,RECOVERY_REQUIRED,RUNNING",

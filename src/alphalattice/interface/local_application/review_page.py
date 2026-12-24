@@ -110,6 +110,20 @@ def review_page(review: Mapping[str, Any], reading: ReviewReading) -> dict[str, 
     return _Page(review, reading).value()
 
 
+def review_verdict(
+    review: Mapping[str, Any], stances: Mapping[str, Sequence[Stance]], outcome: str | None
+) -> dict[str, Any]:
+    """The review's one word (`headline`) with its slots and tone.
+
+    Args:
+        review: The sealed review's recommendation and its dossier's coverage.
+        stances: What each committee member holds of a holding, by its ticker; none without one.
+        outcome: What the committee decided; None while it has not, or without one.
+    """
+    key, slots, tone = headline(outcome, sum(_against(s) > 0 for s in stances.values()), review)
+    return {"word": key, "slots": slots, "tone": tone}
+
+
 def verdict_words(verdict: Mapping[str, Any], language: Language) -> dict[str, str]:
     """The verdict as the page says it: its words in one language, and its tone."""
     words = catalog_words()[f"report.{verdict['word']}"]["zh-CN" if language == "zh" else "en"]
@@ -142,7 +156,7 @@ class _Page:
         return {
             "date": subject.get("entry_session"),
             "strategy": subject.get("strategy_package_id"),
-            "verdict": self._verdict(),
+            "verdict": review_verdict(self.review, self.reading.stances, self.reading.outcome),
             "said": self.review["receipt"]["submission"]["overall_rationale"],
             "window": self.dossier["coverage"].get("nothing_filed_window_days"),
             "times": {
@@ -160,11 +174,6 @@ class _Page:
                 for entity, filings in self.reading.filings.items()
             },
         }
-
-    def _verdict(self) -> dict[str, Any]:
-        disputed = sum(_against(said) > 0 for said in self.reading.stances.values())
-        key, slots, tone = headline(self.reading.outcome, disputed, self.review)
-        return {"word": key, "slots": slots, "tone": tone}
 
     def _parts(
         self, holdings: Sequence[Mapping[str, Any]], by: str, order: Sequence[str]

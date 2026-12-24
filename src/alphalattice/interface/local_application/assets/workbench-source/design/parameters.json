@@ -2580,6 +2580,38 @@
     }
    }
   },
+  "component.history": {
+   "about": "History (the approved picture of 2026-12-22): each request a row -- its day, what it gave, how long it took and when it was done.",
+   "tokens": {
+    "asked-for": {
+     "base": "220px",
+     "about": "the day and the kind of a request"
+    },
+    "asked-for-mid": {
+     "base": "176px"
+    },
+    "asked-took": {
+     "base": "96px"
+    },
+    "asked-took-mid": {
+     "base": "72px"
+    },
+    "asked-end": {
+     "base": "64px"
+    },
+    "asked-end-dated": {
+     "base": "116px",
+     "about": "the clock with its date, where the list spans days"
+    },
+    "asked-row-small": {
+     "base": "76px"
+    },
+    "asked-held": {
+     "base": "420px",
+     "about": "the page's own height, kept while it is first read"
+    }
+   }
+  },
   "component.kit": {
    "about": "The workshop page's own layout (#page=kit, law 106): the least width of a specimen card.",
    "tokens": {

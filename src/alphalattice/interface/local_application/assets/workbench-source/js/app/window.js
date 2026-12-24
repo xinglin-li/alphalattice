@@ -8,18 +8,19 @@ const SIDEBAR = [
   {group: 'holdings', word: 'Holdings', icon: 'portfolio', pages: ['portfolio', 'performance', 'compare', 'portfolio-studies']},
   {group: 'review', word: 'Review', icon: 'approve', pages: ['team-committee', 'report', 'evidence-stream', 'books', 'evidence', 'evidence-reading', 'handoff']},
   {group: 'studies', word: 'Research', icon: 'lab', pages: ['lab', 'factor', 'models', 'foundation', 'alpha', 'risk', 'alpha-compare', 'plugins', 'feature-research', 'advanced']},
-  {group: 'history', word: 'History', icon: 'history', pages: ['goals', 'tasks', 'team-sessions', 'history', 'goal', 'goal-conversation', 'goal-results', 'team', 'team-participants', 'team-outputs', 'team-evidence']},
+  {page: 'requests', icon: 'history'},
   {group: 'data', word: 'Data', icon: 'data', pages: ['data', 'issues', 'inputs', 'storage']},
   {group: 'system', word: 'workbench.group.system', icon: 'gear', pages: ['settings']},
 ];
 const DOCK_WORDS = {portfolio: 'workbench.page.holdings_holdings', performance: 'workbench.page.holdings_performance', compare: 'workbench.page.compare', 'portfolio-studies': 'workbench.page.portfolio_studies', 'team-committee': 'workbench.page.team_committee', report: 'workbench.page.report', 'evidence-stream': 'workbench.page.evidence_stream', books: 'workbench.page.books', evidence: 'workbench.page.evidence', 'evidence-reading': 'workbench.page.evidence_reading', handoff: 'workbench.page.handoff',
-  kit: 'workbench.page.kit', lab: 'workbench.page.lab', foundation: 'workbench.page.foundation', alpha: 'workbench.page.alpha', risk: 'workbench.page.risk', 'alpha-compare': 'workbench.page.alpha_compare', 'feature-research': 'workbench.page.feature_research', advanced: 'workbench.page.advanced', history: 'workbench.page.history', goal: 'workbench.page.goal', 'goal-conversation': 'workbench.page.goal_conversation', 'goal-results': 'workbench.page.goal_results', team: 'workbench.page.team', 'team-outputs': 'workbench.page.team_outputs', storage: 'workbench.page.storage'};
-const DOCK_HOME = {cases: 'goals', features: 'feature-research', upgrade: 'settings', kit: 'settings', books: 'evidence', 'evidence-reading': 'evidence', handoff: 'evidence', report: 'evidence'}; // a page without a row lights the one it is reached from
+  kit: 'workbench.page.kit', lab: 'workbench.page.lab', foundation: 'workbench.page.foundation', alpha: 'workbench.page.alpha', risk: 'workbench.page.risk', 'alpha-compare': 'workbench.page.alpha_compare', 'feature-research': 'workbench.page.feature_research', advanced: 'workbench.page.advanced', requests: 'workbench.page.requests', history: 'workbench.page.history', goal: 'workbench.page.goal', 'goal-conversation': 'workbench.page.goal_conversation', 'goal-results': 'workbench.page.goal_results', team: 'workbench.page.team', 'team-outputs': 'workbench.page.team_outputs', storage: 'workbench.page.storage'};
+const DOCK_HOME = {cases: 'goals', features: 'feature-research', upgrade: 'settings', kit: 'settings', books: 'evidence', 'evidence-reading': 'evidence', handoff: 'evidence', report: 'evidence',
+  goals: 'requests', tasks: 'requests', 'team-sessions': 'requests', history: 'requests', goal: 'requests', 'goal-conversation': 'requests', 'goal-results': 'requests', team: 'requests', 'team-participants': 'requests', 'team-outputs': 'requests', 'team-evidence': 'requests'}; // a page without a row lights the one it is reached from
 const DOCK_PARTS = {advanced: '#governance', issues: '#dataIssues'}; // two rows whose page is a section of another: the address opens there
 /* A page's numbers: what needs you, the warning counter, and what merely runs, the neutral one. */
 const DOCK_COUNTS = {
   overview: {attention: () => LiveViews.needs()}, // what needs you (Today's Needs a decision)
-  tasks: {attention: () => openTaskCount(), count: () => runningTaskCount()}, // what needs you apart from what runs (the user, 2026-09-25)
+  requests: {attention: () => openTaskCount(), count: () => runningTaskCount()}, // what needs you apart from what runs (the user, 2026-09-25)
   data: {attention: () => LiveViews.dataNeeds()},
 };
 const SIDEBAR_GROUPS = {};

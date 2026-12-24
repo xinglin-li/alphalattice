@@ -2143,6 +2143,12 @@ def build_local_web_application(
     def _workbench_today(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
         return read_workbench_today(operations, query)
 
+    @web.route("GET", "/api/workbench/history")
+    def _workbench_history(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        from .workbench_history import read_workbench_history  # lazy: the requests' records, on use
+
+        return read_workbench_history(operations, query)
+
     @web.route("GET", "/api/workbench/review")
     def _workbench_review(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
         from .workbench_review import read_workbench_review  # lazy: the review's records, on use

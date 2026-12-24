@@ -47,7 +47,8 @@ const ROUTES = {
   'evidence-reading': ['Evidence & CRO', 'Reading', 'evidence'], // the reading workbench
   report: ['Evidence & CRO', 'Report & delivery', 'evidence'],
   handoff: ['Evidence & CRO', 'Review', 'evidence'], // the page's one word
-  history: ['History', 'History', 'history'],
+  requests: ['History', 'History', 'history'], // what was asked, one list
+  history: ['History', 'workbench.page.history', 'history'], // every saved record
   team: ['Team', 'Conversation', 'team'],
   'team-committee': ['Team', 'Committee', 'team'],
   'team-participants': ['Team', 'Participants', 'team'],
@@ -68,7 +69,7 @@ const READING_ROLES = {
   overview: 'operations', data: 'operations', issues: 'operations', inputs: 'operations', storage: 'operations',
   lab: 'analysis', factor: 'analysis', foundation: 'analysis', alpha: 'analysis', risk: 'analysis', portfolio: 'analysis', performance: 'analysis', compare: 'analysis', 'portfolio-studies': 'analysis',
   'alpha-compare': 'analysis', models: 'analysis', 'feature-research': 'analysis', goals: 'analysis', goal: 'analysis', 'goal-conversation': 'analysis', 'goal-results': 'analysis', cases: 'analysis', books: 'analysis', features: 'analysis',
-  evidence: 'analysis', 'evidence-stream': 'analysis', 'evidence-reading': 'analysis', report: 'analysis', history: 'analysis', handoff: 'analysis',
+  evidence: 'analysis', 'evidence-stream': 'analysis', 'evidence-reading': 'analysis', report: 'analysis', requests: 'analysis', history: 'analysis', handoff: 'analysis',
   tasks: 'operations', advanced: 'operations', settings: 'operations', upgrade: 'operations',
 };
 const readingRole = () => READING_ROLES[app.page] || 'operations';
