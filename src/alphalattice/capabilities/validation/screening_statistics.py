@@ -46,15 +46,13 @@ def average_ranks(values: FloatArray) -> FloatArray:
         raise ValueError("average ranks require a non-empty finite vector")
     order = np.argsort(source, kind="stable")
     sorted_values = source[order]
+    starts = np.flatnonzero(
+        np.concatenate((np.asarray([True]), sorted_values[1:] != sorted_values[:-1]))
+    )
+    stops = np.concatenate((starts[1:], np.asarray([source.size])))
     ranks = np.empty(source.size, dtype=np.float64)
-    start = 0
-    while start < source.size:
-        stop = start + 1
-        while stop < source.size and sorted_values[stop] == sorted_values[start]:
-            stop += 1
-        average = ((start + 1) + stop) / 2.0
-        ranks[order[start:stop]] = average
-        start = stop
+    average = ((starts + 1) + stops) / 2.0
+    ranks[order] = np.repeat(average, stops - starts)
     ranks.setflags(write=False)
     return ranks
 

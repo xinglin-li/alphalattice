@@ -539,6 +539,10 @@ class SealedResearchProgram(_Contract):
         return self
 
 
+type ResearchMeasure = tuple[str, dict[str, int | str], float | int | None]
+"""One measure a run took of its own result: the metric's registered name, its dims, its value."""
+
+
 class DeskExecutionResult(_Contract):
     """What a Desk executor reports after running one Program.
 
@@ -556,6 +560,9 @@ class DeskExecutionResult(_Contract):
     formation_sessions: tuple[date, ...] = Field(min_length=1)
     numerical_call_count: int = Field(ge=0)
     desk_input_binding_hash: str = Field(pattern=_HASH)
+    measures: tuple[ResearchMeasure, ...] = ()
+    """What the run measured of its own result, which the history records on its evidence. No hash
+    covers them: they can be computed again from what the run sealed."""
 
 
 class ResearchExecutionEvidence(_Contract):
@@ -772,6 +779,7 @@ __all__ = [
     "ResearchAuthorityResolver",
     "ResearchExecutionEvidence",
     "ResearchExperimentEnvelope",
+    "ResearchMeasure",
     "ResolvedResearchAuthority",
     "SealedResearchProgram",
     "SessionRequest",

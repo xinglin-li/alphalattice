@@ -37,24 +37,6 @@ def pairwise_rank_correlations(ranked: FloatArray) -> FloatArray:
     return result
 
 
-def average_ranks_vectorized(values: FloatArray) -> FloatArray:
-    """Vectorized equivalent of the formal stable average-rank owner."""
-    source = np.asarray(values, dtype=np.float64)
-    if source.ndim != 1 or source.size == 0 or not np.isfinite(source).all():
-        raise ValueError("average ranks require a non-empty finite vector")
-    order = np.argsort(source, kind="stable")
-    sorted_values = source[order]
-    starts = np.flatnonzero(
-        np.concatenate((np.asarray([True]), sorted_values[1:] != sorted_values[:-1]))
-    )
-    stops = np.concatenate((starts[1:], np.asarray([source.size])))
-    averages = ((starts + 1) + stops) / 2.0
-    ranks: FloatArray = np.empty(source.size, dtype=np.float64)
-    ranks[order] = np.repeat(averages, stops - starts)
-    ranks.setflags(write=False)
-    return ranks
-
-
 def stable_column_orders(values: FloatArray) -> npt.NDArray[np.intp]:
     """The stable ascending order of every column of one cross-section, NaN last.
 
@@ -74,7 +56,7 @@ def average_ranks_over_rows(
     mask: npt.NDArray[np.bool_],
     columns: Sequence[int],
 ) -> FloatArray:
-    """``average_ranks_vectorized`` of ``values[mask, column]`` for every column, at once.
+    """``average_ranks`` of ``values[mask, column]`` for every column, at once.
 
     Row ``i`` of the result is the rank vector of column ``columns[i]`` over
     the masked rows, in their row order, as its own contiguous vector -- the
@@ -266,7 +248,6 @@ def period_pair_correlation_matrix(
 
 __all__ = [
     "average_ranks_over_rows",
-    "average_ranks_vectorized",
     "centered_ranks",
     "correlation_from_centered_ranks",
     "decile_spread_from_ranks",

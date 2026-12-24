@@ -1147,6 +1147,19 @@ def test_alpha_declared_model_runs_reopens_and_reuses_existing_owners(
         assert body["result"]["fit_call_count"] == plan["execution_preview"]["fold_count"]
         assert len(body["fold_results"]) == plan["execution_preview"]["fold_count"]
         assert body["evidence"]["numerical_call_count"] == 0  # This is verified readback.
+        # The study's own row holds its reading, from the rank ICs its folds sealed.
+        trials = _json(live, "/api/experience")["trials"]
+        (measures,) = [
+            {
+                json.loads(m["dims"]).get("sessions", m["metric"]): (m["value"], m["dims"])
+                for m in row["measures"]
+            }
+            for row in trials
+            if row["prediction"] != "NOT_MEASURED"
+        ]
+        assert measures["ic_mean"][0] == body["result"]["candidates"][0]["mean_rank_ic"]
+        assert measures["scored"][0] == len(body["evidence"]["formation_sessions"])
+        assert json.loads(measures["ic_mean"][1])["horizon_sessions"] == 1
         assert (
             sum(
                 body["result"][key]

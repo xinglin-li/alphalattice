@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from contextlib import ExitStack, closing
+from datetime import date
 from itertools import batched
 from pathlib import Path
 from typing import Any
@@ -16,12 +17,14 @@ from alphalattice.capabilities.alpha_modeling.adapters.lightgbm_dynamic_panel im
 )
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime.content_store import verified_model_read_scope
+from alphalattice.investment.alpha_research.evaluation.metrics import RankReading
 from alphalattice.investment.alpha_research.experiments.development_artifacts import (
     AlphaDevelopmentArtifactStore,
 )
 from alphalattice.investment.alpha_research.experiments.development_execution import (
     AlphaDevelopmentCancelled,
 )
+from alphalattice.investment.alpha_research.experiments.policies import load_alpha_metric_policy
 from alphalattice.investment.alpha_research.scores.frozen_inference import ComponentFeatureHistory
 from alphalattice.investment.alpha_research.scores.model_renewal import (
     AdmittedRenewingInference,
@@ -49,6 +52,7 @@ from alphalattice.investment.alpha_research.scores.product_lifecycle import (
     resolve_alpha_refit_plan,
 )
 from alphalattice.investment.alpha_research.scores.product_replay import (
+    AlphaProductScoreProjection,
     finish_heterogeneous_projection,
     prepare_heterogeneous_projection,
 )
@@ -60,6 +64,7 @@ from alphalattice.protocols.research_authoring.contracts import (
     NumericalCallRecorder,
     ResearchExecutionEvidence,
     ResearchExperimentEnvelope,
+    ResearchMeasure,
     ResolvedResearchAuthority,
     SealedResearchProgram,
     refuse_unknown_section_keys,
@@ -71,6 +76,9 @@ EARLIER_SCHEME_REFUSAL = "alpha_research.lifecycle_program_scheme_superseded"
 
 _PREDICTION_BATCH_FORMATIONS = 16
 _PREDICTION_BATCH_BYTES = 8_388_608
+_UNRANKED = -1.0
+"""The score of an eligible name outside the model's candidates, as its score aggregation names it
+(`..._WITH_OUTSIDER_MINUS_ONE`)."""
 
 
 def lifecycle_method_binding(component_recipe_hash: str, lifecycle_hash: str) -> str:
@@ -132,6 +140,81 @@ class AlphaLifecycleResearchReceipt(_LifecycleContract):
     formation_sessions: tuple[str, ...]
     fit_call_count: int | None = Field(default=None, ge=0, exclude_if=lambda v: v is None)
     prediction_call_count: int | None = Field(default=None, ge=0, exclude_if=lambda v: v is None)
+
+
+class StudyRanking:
+    """Reads each score of a study against the return that followed it, from the study's labels.
+
+    A model that ranks only its candidates is read twice: over the names it ranked, and over every
+    name, where the choice of candidates counts too. A session whose return the study's labels do
+    not know yet is left out and counted.
+    """
+
+    def __init__(
+        self,
+        store: AlphaDevelopmentArtifactStore,
+        observations: AlphaTrainingObservations,
+        sessions: tuple[date, ...],
+    ) -> None:
+        """Open the returns the study trained on.
+
+        Args:
+            store: The study's own store.
+            observations: Its labels: a return for each session and name, and the session each
+                session's return was known.
+            sessions: The labels' session axis.
+        """
+        labels, _ = store._frozen_arrays_with_identity(
+            "lifecycle-arrays", observations.array_file_hash
+        )
+        self._returns, self._known = labels["targets"], observations.label_available_sessions
+        formed, known = next((i, day) for i, day in enumerate(self._known) if day is not None)
+        # A return runs from the open after its session, and is known the session it ends.
+        self._horizon = sessions.index(known) - formed - 1
+        policy = load_alpha_metric_policy()
+        self._ranked, self._every = RankReading(policy), RankReading(policy)
+        self._scored = self._no_return = self._names = self._offered = 0
+        self._screened = False
+
+    def read(self, position: int, projection: AlphaProductScoreProjection) -> None:
+        """Read one finished score.
+
+        Args:
+            position: Its session's place on the labels' axis.
+            projection: The score, on the labels' listing axis.
+        """
+        self._scored += 1
+        if self._known[position] is None:
+            self._no_return += 1
+            return
+        returns, scores = self._returns[position], projection.scores
+        every = projection.live & np.isfinite(scores) & np.isfinite(returns)
+        ranked = every & (scores > _UNRANKED)
+        names, offered = int(ranked.sum()), int(every.sum())
+        self._screened |= names < offered
+        if self._every.count(scores[every], returns[every]):
+            self._every.hold(scores[every], returns[every])
+        if self._ranked.count(scores[ranked], returns[ranked]):
+            self._ranked.hold(scores[ranked], returns[ranked])
+            self._names += names
+            self._offered += offered
+
+    def measures(self) -> tuple[ResearchMeasure, ...]:
+        """The study's readings: the ranked names', and every name's where the two differ."""
+        coverage = self._names / self._offered if self._offered else None
+        readings = [("ranked", self._ranked, coverage)]
+        if self._screened:
+            readings.append(("all", self._every, 1.0))
+        return tuple(
+            measure
+            for names, reading, share in readings
+            for measure in reading.measures(
+                coverage=share,
+                sessions={"scored": self._scored, "no_return": self._no_return},
+                horizon_sessions=self._horizon,
+                names=names,
+            )
+        )
 
 
 class AlphaLifecycleExperiment:
@@ -382,6 +465,7 @@ class AlphaLifecycleExperiment:
             through=authority.sessions[-1],
         )
         source_positions = {day: i for i, day in enumerate(original.formation_sessions)}
+        ranking = StudyRanking(store, observations, original.formation_sessions)
         with lifecycle_prediction_calls(
             admitted.component,
             count=rule.vintage_count * len(rule.seeds),
@@ -453,10 +537,11 @@ class AlphaLifecycleExperiment:
                         if predict_batch is None
                         else predict_batch(view, tuple(requests))
                     )
-                    for inference, plan, row, raw in zip(
-                        scorers, plans, requests, values, strict=True
+                    for day, inference, plan, row, raw in zip(
+                        days, scorers, plans, requests, values, strict=True
                     ):
                         projection = finish_heterogeneous_projection(plan, raw)
+                        ranking.read(source_positions[day], projection)
                         assert inference.model_set_publication_hash is not None
                         model_sets.append(inference.model_set_publication_hash)
                         projections.append(projection.projection_hash)
@@ -488,6 +573,7 @@ class AlphaLifecycleExperiment:
             formation_sessions=authority.sessions,
             numerical_call_count=calls,
             desk_input_binding_hash=authority.authority_hash,
+            measures=ranking.measures(),
         )
 
 

@@ -3,14 +3,21 @@
 from __future__ import annotations
 
 import math
+from datetime import date
+from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
 from alphalattice.investment.alpha_research.evaluation.metrics import (
     FoldScoreVector,
+    RankReading,
     circular_block_bootstrap_interval,
     compute_candidate_metrics,
+    compute_fold_metric_evidence,
 )
+from alphalattice.investment.alpha_research.experiments.development_execution import FoldReadings
+from alphalattice.investment.alpha_research.experiments.lifecycle_authoring import StudyRanking
 from alphalattice.investment.alpha_research.experiments.policies import load_alpha_metric_policy
 from tests.alpha_research.fixtures import synthetic_prepared_arrays
 
@@ -83,3 +90,137 @@ def test_compact_bootstrap_matches_tracked_registered_policy() -> None:
     spreads = tuple(np.linspace(-0.02, 0.04, 37, dtype=np.float64))
     expected = _registered_policy_interval(np.asarray(spreads, dtype=np.float64))
     assert circular_block_bootstrap_interval(spreads) == expected
+
+
+def _read(reading: RankReading, scores, returns) -> bool:
+    """One session read twice, as a study that holds names reads it."""
+    wide = reading.count(scores, returns)
+    if wide:
+        reading.hold(scores, returns)
+    return wide
+
+
+@pytest.mark.proves("alpha_research.a_thin_session_is_left_out_of_a_score_reading")
+@pytest.mark.parametrize(
+    ("horizon", "t", "held_t"),
+    [(1, 3 / (2 * math.sqrt(2)), 4 / math.sqrt(7)), (3, 3 * math.sqrt(3) / 4, 2)],
+    ids=str,
+)
+def test_a_reading_known_by_hand_leaves_a_thin_session_out_and_allows_for_overlap(
+    horizon, t, held_t
+) -> None:
+    """Three sessions of 100 names read 1/3 by hand and one of 99 is counted out. A session whose
+    scores tie has no order to compare, and a book still holds its first 35 names."""
+    reading = RankReading(load_alpha_metric_policy())
+    score = np.arange(100.0)
+    assert [_read(reading, score, sign * score) for sign in (1, -1, 1)] == [True] * 3
+    assert not _read(reading, score[:99], score[:99])  # 99 names, however well they rank
+    assert _read(reading, np.zeros(100), -score)
+    names = {"horizon_sessions": horizon, "names": "ranked"}
+    measured = reading.measures(coverage=0.5, sessions={"scored": 5}, **names)
+    # Correlations 1, -1 and 1: mean 1/3, deviation 2/sqrt(3).
+    assert {name: value for name, dims, value in measured if dims == names} == {
+        "ic_mean": pytest.approx(1 / 3),
+        "ic_ir": pytest.approx(1 / (2 * math.sqrt(3))),
+        "ic_t": pytest.approx(t),
+        "coverage": 0.5,
+        # Names 65 to 99 earn 82 and the rest 32, so 50 above them, with the same two signs; of
+        # the tied session names 0 to 34 are held and earn 50 above the rest: 50, -50, 50 and 50.
+        "held_excess": pytest.approx(25),
+        "held_excess_t": pytest.approx(held_t),
+    }
+    assert [(dims["sessions"], value) for name, dims, value in measured if name == "n_obs"] == [
+        ("counted", 3),
+        ("too_few_names", 1),
+        ("scored", 5),
+        ("held", 4),
+    ]
+
+
+@pytest.mark.proves("alpha_research.a_score_is_read_where_a_book_holds_it")
+def test_a_score_that_only_chooses_its_first_names_shows_it() -> None:
+    """The first 35 names earn 0.5 above the rest, whom the score orders backwards: the whole
+    order reads against the score, and the names a book would hold read for it."""
+    reading, score = RankReading(load_alpha_metric_policy()), np.arange(100.0)
+    returns = np.ones(100)
+    returns[:65] = np.linspace(1.5, -0.5, 65)
+    for day in range(3):
+        assert _read(reading, score, returns + day)  # a day's level is not what a name earned
+    assert _read(reading, score, np.ones(100))  # all earn alike: nothing above the rest, no order
+    measured = reading.measures(coverage=1.0, sessions={}, horizon_sessions=1, names="ranked")
+    recorded = {dims.get("sessions", name): value for name, dims, value in measured}
+    assert recorded["held_excess"] == pytest.approx(0.5 * 3 / 4)
+    assert recorded["ic_mean"] < 0
+    assert (recorded["counted"], recorded["held"]) == (3, 4)
+
+
+@pytest.mark.proves("alpha_research.a_fold_study_records_its_sealed_mean")
+def test_a_fold_study_records_the_mean_it_sealed_and_every_session_it_left_out(
+    monkeypatch,
+) -> None:
+    """Of a study's folds, the first has a session with 99 scored names and one whose scores tie:
+    the measures are the sealed mean over the others, and say which sessions gave none."""
+    monkeypatch.delattr(RankReading, "hold")  # its folds publish no held name, and read none
+    rng, policy, scored = np.random.default_rng(3), load_alpha_metric_policy(), 0
+    vectors, seen = [], []
+    folds = FoldReadings(SimpleNamespace(record_candidate_fold=lambda **facts: seen.append(facts)))
+    for fold in synthetic_prepared_arrays().folds:
+        scores = rng.normal(size=len(fold.validation_targets))
+        if not vectors:
+            thin, tied = (
+                np.flatnonzero(np.asarray(fold.validation_row_sessions) == session)
+                for session in fold.validation_sessions[:2]
+            )
+            comparable = thin[fold.common_comparison_mask[thin]]
+            scores[comparable[policy.minimum_cross_section - 1 :]] = np.nan
+            scores[tied] = 1.0
+        vectors.append(FoldScoreVector(fold=fold, scores=_readonly(scores)))
+        folds.record_candidate_fold(
+            candidate_id="ridge",
+            fold_index=fold.commitment.fold_index,
+            metric=compute_fold_metric_evidence(vectors[-1], policy=policy),
+        )
+        scored += len(fold.validation_sessions)
+    computed = compute_candidate_metrics("ridge", tuple(vectors), policy=policy)
+    result = SimpleNamespace(
+        candidates=[SimpleNamespace(candidate_id="ridge", fold_coverage_mean=0.5)]
+    )
+    measured = folds.measures(result, scored_sessions=scored, maturity_lag_sessions=2)
+    recorded = {dims.get("sessions", name): value for name, dims, value in measured}
+    assert recorded["ic_mean"] == computed.metrics.rank_ic_mean.value != 0
+    assert recorded["ic_ir"] == pytest.approx(computed.metrics.icir.value)
+    assert recorded["counted"] == len(computed.session_rank_ics) == scored - 2
+    assert (recorded["too_few_names"], recorded["scored"]) == (1, scored)
+    assert "held_excess" not in recorded  # the folds seal no name's return: absent, never a zero
+    assert [facts["fold_index"] for facts in seen] == list(range(len(vectors)))  # passed on
+
+
+@pytest.mark.proves("alpha_research.ranked_names_are_read_apart_from_the_screen")
+def test_a_study_reads_the_names_its_model_ranked_apart_from_its_screen() -> None:
+    """A model ranks 100 of 200 names backwards, and its choice of names is right: the ranked
+    reading is -1 where the reading over every name is above zero."""
+    sessions = tuple(date(2026, 1, day) for day in range(1, 10))
+    forward = np.arange(200.0)
+    returns = np.tile(forward, (9, 1))
+    returns[4:] = np.nan  # known up to the ninth day: a three-session return, four days on
+    returns[1, 100] = np.nan  # one ranked name without a return leaves 99
+    labels = SimpleNamespace(array_file_hash="labels", label_available_sessions=())
+    labels.label_available_sessions = (*sessions[4:8], *[None] * 5)
+    store = SimpleNamespace(_frozen_arrays_with_identity=lambda *_: ({"targets": returns}, None))
+    ranking = StudyRanking(store, labels, sessions)
+    scores = np.where(forward < 100, -1.0, (300 - forward) / 200)  # -1: not a candidate
+    for position in (0, 1, 2, 5):
+        ranking.read(position, SimpleNamespace(scores=scores, live=np.ones(200, dtype=np.bool_)))
+    found = {
+        (dims["names"], dims.get("sessions", name)): value
+        for name, dims, value in ranking.measures()
+        if dims["horizon_sessions"] == 3
+    }
+    assert found["ranked", "ic_mean"] == pytest.approx(-1.0)
+    assert found["all", "ic_mean"] > 0.5
+    assert (found["ranked", "coverage"], found["all", "coverage"]) == (0.5, 1.0)
+    # Of the ranked names 100 to 199, 100 to 134 are held and earn 117, the rest 167.
+    assert found["ranked", "held_excess"] == pytest.approx(-50)
+    counts = ("counted", "held", "scored", "no_return", "too_few_names")
+    assert [found["ranked", name] for name in counts] == [2, 2, 4, 1, 1]
+    assert [found["all", name] for name in counts] == [3, 3, 4, 1, 0]

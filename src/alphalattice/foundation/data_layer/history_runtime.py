@@ -105,6 +105,19 @@ EVIDENCE_TYPE: Final = "research_evidence"
 
 
 _EVIDENCE_TEXT: Final = "What one research trial's Desk run did: its program, inputs and artifacts."
+SCORE_METRICS: Final = {
+    "ic_t": (
+        "The t of a score's mean rank correlation with the forward return, allowing for returns"
+        " that share sessions (Newey-West); dims carry the horizon."
+    ),
+    "held_excess": (
+        "What the 35 best-scored names earned above the rest, a session's mean, in the units of"
+        " the study's own return; dims carry the horizon."
+    ),
+    "held_excess_t": "The t of `held_excess`, by the same test as `ic_t`; dims carry the horizon.",
+}
+"""The metrics a study records beside its mean rank correlation; the Host registers them as its
+own, since a data root made before them holds only the metrics it was seeded with."""
 _RETURN_SERIES_TEXT: Final = "A trial's headline monthly return series, kept with its profile."
 _CONDITION_TEXT: Final = "A market's condition at a selection's cutoff, as registered metrics."
 STEPS: Final = {

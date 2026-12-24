@@ -155,6 +155,11 @@
 "count": 2,
 "description": "Keep nine installed arithmetic families and room for external owner tuples in each of the two method identity caches."
 },
+"src/alphalattice/investment/alpha_research/evaluation/metrics.py::HELD_NAMES::35": {
+"class": "METHOD",
+"count": 1,
+"description": "The best-scored names a study reads against the rest: as many as the frozen book takes from one score."
+},
 "src/alphalattice/investment/alpha_research/experiments/campaign_evidence.py::maxsize::8": {
 "class": "LIMIT",
 "count": 1,
@@ -2792,10 +2797,6 @@
 "count": 1
 },
 "src/alphalattice/foundation/factor_research/evaluation/rank_correlation.py::average_ranks_over_rows::2.0": {
-"class": "METHOD",
-"count": 1
-},
-"src/alphalattice/foundation/factor_research/evaluation/rank_correlation.py::averages::2.0": {
 "class": "METHOD",
 "count": 1
 },

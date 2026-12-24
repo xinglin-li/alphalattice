@@ -837,12 +837,19 @@ alpha:
             )
 
     dispatcher = ResearchExperimentDispatcher(compilers=(method,), authority=Authority())
+    ended = []
     workflow = ResearchProgramWorkflow(
         dispatcher=dispatcher,
         executors=(method,),
         verifiers=(AlphaEvidenceVerifier(),),
         workspace_root=tmp_path,
         source_workspace=tmp_path / "source",
+        trials=SimpleNamespace(
+            started=lambda _sealed: None,
+            ended=lambda _trial, _evidence, *, reused=False, measures=(): ended.append(
+                (reused, measures)
+            ),
+        ),
     )
     actor = {"actor_kind": ActorKind.HUMAN, "actor_id": "researcher"}
     sealed, binding = workflow.preflight(document, **actor)
@@ -907,6 +914,13 @@ alpha:
     assert evidence.program_hash == sealed.program_hash
     # Three fit vintages, with July scored in both formations.
     assert evidence.numerical_call_count == 7 * len(seeds)
+    # Every session is counted; eight names are too few to rank, which is said and never a zero.
+    ((reused, measures),) = ended
+    read = {dims.get("sessions", name): value for name, dims, value in measures}
+    formed = len(evidence.formation_sessions)
+    assert not reused and (read["scored"], read["too_few_names"]) == (formed, formed)
+    assert (read["counted"], read["no_return"], read["ic_mean"]) == (0, 0, None)
+    assert {dims["names"] for _, dims, _ in measures} == {"ranked"}  # it ranked every name
     assert written  # The counter observed the producer before checking replay.
     written.clear()
     replay, _ = workflow.replay(document, **actor)

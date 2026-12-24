@@ -46,8 +46,26 @@
         "decided": "2026-11-17: granted: one unit function with two cases and no fixture world, which turns 11 of 11 planted alpha-max mutants red; it replaces fitted Host journeys of about 100 s each, so the suite's seconds fall while its lines rise"
       }
     },
+    "alpha_research.a_fold_study_records_its_sealed_mean": {
+      "description": "The rank IC a fold study records is the mean its folds sealed, over the same sessions, and it counts the sessions too thin to read.",
+      "owner": "alphalattice.investment.alpha_research",
+      "layer": "unit",
+      "seconds": 1
+    },
     "alpha_research.a_promoted_study_is_a_refittable_component": {
       "description": "If a promoted model-development study could not become a component, a person on the wheel could not build a strategy on their own model; if any study could, a model the lifecycle cannot refit would reach a strategy.",
+      "owner": "alphalattice.investment.alpha_research",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "alpha_research.a_score_is_read_where_a_book_holds_it": {
+      "description": "A study says what the names a book would hold earned above the rest, beside the whole order's rank IC and over its own sessions: a score can choose its first names well and order the others backwards.",
+      "owner": "alphalattice.investment.alpha_research",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "alpha_research.a_thin_session_is_left_out_of_a_score_reading": {
+      "description": "A score's reading leaves out and counts a session with fewer names than the metric policy's floor, and its t allows for returns that share sessions.",
       "owner": "alphalattice.investment.alpha_research",
       "layer": "unit",
       "seconds": 1
@@ -137,6 +155,12 @@
     },
     "alpha_research.qualification_folds_admit_finite_available_pairs": {
       "description": "Fold qualification keeps only ordered keys for available finite pairs of scores and returns under both supported target schemas.",
+      "owner": "alphalattice.investment.alpha_research",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "alpha_research.ranked_names_are_read_apart_from_the_screen": {
+      "description": "A study reads the names its model ranked apart from every name, takes the horizon from its labels, and counts the sessions without a return.",
       "owner": "alphalattice.investment.alpha_research",
       "layer": "unit",
       "seconds": 1
@@ -754,6 +778,13 @@
         "why": "It copies the strategy-book road at the floors' scale, replacing a journey that copied the private QA store.",
         "decided": "2026-11-20: a journey moved from the QA-store copy to the private strategy-book road."
       }
+    },
+    "composition.a_study_row_says_whether_its_score_predicted": {
+      "description": "A trial's row says whether its score was measured, could not be, was not, or predicts nothing; a missing measure is never a zero.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The word is given where the Host composes the answer from the history's rows and the Risk desk's kinds."
     },
     "composition.achieved_goal_has_a_deliverable": {
       "description": "An achieved Goal must deliver a verified reference even when the original declaration named no deliverable slot.",
@@ -3160,6 +3191,13 @@
       "layer": "integration",
       "seconds": 3,
       "lower_layer": "The case checks the interaction of the installed target method, split policy and out-of-sample estimator."
+    },
+    "factor_research.masked_ranks_are_the_counted_ranks": {
+      "description": "Average ranks, read whole or off one column order under any row mask, are the counted definition bit for bit: behind every smaller value, midway among its ties, signed zeros and infinities included.",
+      "owner": "alphalattice.foundation.factor_research",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "It compares the capability's ranking owner with the Factor desk's masked form of it, two packages one unit cannot hold."
     },
     "feature_engine.a_build_publishes_its_closure_once_per_bounded_group": {
       "description": "A Feature build publishes its held writes once they pass both the count bound and the cell budget, so a Daily publishes its closure once.",

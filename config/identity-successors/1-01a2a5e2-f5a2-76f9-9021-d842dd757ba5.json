@@ -1,0 +1,146 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:1e840d3bb6a7191674cf874cab8ad5c530f99b9c3719601cfe94feb53861976c",
+   "successor": "blake3:f31baad3b709e6fda4f103bd9bda4e712ae4295c889f36f652846e5e3ea7feec",
+   "change": "Each new study says whether its score predicted what followed",
+   "reason": "A study now also measures whether its scores predicted what followed, so the code identities of studies, scores and strategies move with it. No score, position or input changes: a full development replay gave equal values throughout. (carried across composition on 2c44160b067b593895aa20d1c127a29f2817e5ef)"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:543bb0e5d9ca3531a3f3f850a5b8afecd2055e55e8a35e2d8d5c08129d463578",
+   "successor": "blake3:cdb1e52f013ac5b5a13b804e89f736593caec60e047d4e5f7dfa5efb885ccfee",
+   "change": "Each new study says whether its score predicted what followed",
+   "reason": "A study now also measures whether its scores predicted what followed, so the code identities of studies, scores and strategies move with it. No score, position or input changes: a full development replay gave equal values throughout. (carried across composition on 2c44160b067b593895aa20d1c127a29f2817e5ef)"
+  },
+  {
+   "role": "alpha_research.return_unit_capability",
+   "predecessor": "blake3:0d17f690a25409f81406eee4fe2a40ab3dfb1cc059e168de9d21db3f0319e0ea",
+   "successor": "blake3:2c35131409870de3f2ec08e25081376ea0951dfd9f1371ea530fc987b5c200aa",
+   "change": "Each new study says whether its score predicted what followed",
+   "reason": "A study now also measures whether its scores predicted what followed, so the code identities of studies, scores and strategies move with it. No score, position or input changes: a full development replay gave equal values throughout. (carried across composition on 2c44160b067b593895aa20d1c127a29f2817e5ef)"
+  },
+  {
+   "role": "factor_research.review_decision_policy",
+   "predecessor": "blake3:65bf62fadb0e25d51a60402bea02668af30f1a849e1b46aec44e66e5169d5a93",
+   "successor": "blake3:ada3f0e82bfbd97a48e1fc8b99ff1077c3d291fc1a68ac30f065eb07a638b9cd",
+   "change": "Each new study says whether its score predicted what followed",
+   "reason": "A study now also measures whether its scores predicted what followed, so the code identities of studies, scores and strategies move with it. No score, position or input changes: a full development replay gave equal values throughout. (carried across composition on 2c44160b067b593895aa20d1c127a29f2817e5ef)"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:14d4f6fb5d081bc3ee7829d8ad9ac895dd5456a8813ba81e04ff05f81cc31f91",
+   "successor": "blake3:135a89cfc3077ddbb2dce447b0e832a284726df8ba1cfdf1b5c9206d1572d123",
+   "change": "Each new study says whether its score predicted what followed",
+   "reason": "A study now also measures whether its scores predicted what followed, so the code identities of studies, scores and strategies move with it. No score, position or input changes: a full development replay gave equal values throughout. (carried across composition on 2c44160b067b593895aa20d1c127a29f2817e5ef)"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:c95bac8c344e9457d3fa83fa29f2b581fc09d9300a8d190b6b9517780ecfe2ca",
+   "successor": "blake3:e7d9c827f46538bf077a8ba7273547c9e223bfc060c13980c3d5a956201b0685",
+   "change": "Each new study says whether its score predicted what followed",
+   "reason": "A study now also measures whether its scores predicted what followed, so the code identities of studies, scores and strategies move with it. No score, position or input changes: a full development replay gave equal values throughout. (carried across composition on 2c44160b067b593895aa20d1c127a29f2817e5ef)"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:cbf46f1e1e8967fe24266e8c70dce4f644526baba61e528481ce8a3343c40368",
+   "successor": "blake3:5fbe948ed837ad59d323e1753ca8cc70c819960869ecdb892c3c3a36598db02d",
+   "change": "Each new study says whether its score predicted what followed",
+   "reason": "A study now also measures whether its scores predicted what followed, so the code identities of studies, scores and strategies move with it. No score, position or input changes: a full development replay gave equal values throughout. (carried across composition on 2c44160b067b593895aa20d1c127a29f2817e5ef)"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:f6cf871e86ec5e67be8b039f798845ad91ac6430a04a34ebe626300f5e9020b2",
+   "successor": "blake3:af2b07d8120cebf8064d33b2f3a0dea040b05da388882e6634e6899ee47aabc5",
+   "change": "Each new study says whether its score predicted what followed",
+   "reason": "A study now also measures whether its scores predicted what followed, so the code identities of studies, scores and strategies move with it. No score, position or input changes: a full development replay gave equal values throughout. (carried across composition on 2c44160b067b593895aa20d1c127a29f2817e5ef)"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:6261412b79bbfeaa925c99a2fa41a649f8393159f214b3a18c915c21a7a0879d",
+   "successor": "blake3:cd38706732b9b0c9cfd06ed1a4a5a3354a867306d8ed71d2b21d4bb3388ca0fb",
+   "change": "Each new study says whether its score predicted what followed",
+   "reason": "A study now also measures whether its scores predicted what followed, so the code identities of studies, scores and strategies move with it. No score, position or input changes: a full development replay gave equal values throughout. (carried across composition on 2c44160b067b593895aa20d1c127a29f2817e5ef)"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:7ec4457ac5492f56872f38a1caf74f8d5189ec1fc5965f16d03f93c5dbf34c62",
+   "successor": "blake3:567aa32d496d32841e9a201e4fc6d13379034b41ab01cecb4691e6cf27974cf3",
+   "change": "Each new study says whether its score predicted what followed",
+   "reason": "A study now also measures whether its scores predicted what followed, so the code identities of studies, scores and strategies move with it. No score, position or input changes: a full development replay gave equal values throughout. (carried across composition on 2c44160b067b593895aa20d1c127a29f2817e5ef)"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:0bb7499d27ee7611ebefbfdd5db1478cd75a5b4f056bd9da1510dc404265f6f2",
+   "successor": "blake3:c271290b30d9baf138da2bd82f27ffd5316d15785d4e7a95555525c996bc4533",
+   "change": "Each new study says whether its score predicted what followed",
+   "reason": "A study now also measures whether its scores predicted what followed, so the code identities of studies, scores and strategies move with it. No score, position or input changes: a full development replay gave equal values throughout. (carried across composition on 2c44160b067b593895aa20d1c127a29f2817e5ef)"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:4f11960d3b707f8c975c0ed98ae30ff1435e81b86f3cc5df40d8889d2a6bc102",
+   "successor": "blake3:d6d883fb4c5e314571d2f3c4dbe20cc339facd706739892d1afc9a6f8ea5cad0",
+   "change": "Each new study says whether its score predicted what followed",
+   "reason": "A study now also measures whether its scores predicted what followed, so the code identities of studies, scores and strategies move with it. No score, position or input changes: a full development replay gave equal values throughout. (carried across composition on 2c44160b067b593895aa20d1c127a29f2817e5ef)"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:461fa5400aa9814803bfc78e4b4424840ae7d14808d22adaee4f08a6f525edaf",
+   "successor": "blake3:6323d9ad11b6708bfd821163ecf101b193bc62b3ab84cbdca402295ce8fc395f",
+   "change": "Each new study says whether its score predicted what followed",
+   "reason": "A study now also measures whether its scores predicted what followed, so the code identities of studies, scores and strategies move with it. No score, position or input changes: a full development replay gave equal values throughout. (carried across composition on 2c44160b067b593895aa20d1c127a29f2817e5ef)"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:3ce4d3e1199caad473726e15c6f26a209104cfa4145b9b2c2bbf679c24f46e86",
+   "successor": "blake3:c83540da42c405dba73b1e72c747cc2c360484d6e96014efca79b03dab44b9fa",
+   "change": "Each new study says whether its score predicted what followed",
+   "reason": "A study now also measures whether its scores predicted what followed, so the code identities of studies, scores and strategies move with it. No score, position or input changes: a full development replay gave equal values throughout. (carried across composition on 2c44160b067b593895aa20d1c127a29f2817e5ef)"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:be848ae67279bc0bbcd72322dd93177350becaa869ce6546534c7412b3123d86",
+   "successor": "blake3:6dd0160deecf89a6ee14e04c1213e24cae471ba49a63a572f7aecf227bff3ecd",
+   "change": "Each new study says whether its score predicted what followed",
+   "reason": "A study now also measures whether its scores predicted what followed, so the code identities of studies, scores and strategies move with it. No score, position or input changes: a full development replay gave equal values throughout. (carried across composition on 2c44160b067b593895aa20d1c127a29f2817e5ef)"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:be848ae67279bc0bbcd72322dd93177350becaa869ce6546534c7412b3123d86",
+   "successor": "blake3:6dd0160deecf89a6ee14e04c1213e24cae471ba49a63a572f7aecf227bff3ecd",
+   "change": "Each new study says whether its score predicted what followed",
+   "reason": "A study now also measures whether its scores predicted what followed, so the code identities of studies, scores and strategies move with it. No score, position or input changes: a full development replay gave equal values throughout. (carried across composition on 2c44160b067b593895aa20d1c127a29f2817e5ef)"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:5925d388c2d094d83ed4fefdc2e6713d074f85d0018f3f53a34059f2761c29fc",
+   "successor": "blake3:3f59d70f96e6e2b13f3cf3e5692845f42df7e675f1449c1db79de7f3fb8e518e",
+   "change": "Each new study says whether its score predicted what followed",
+   "reason": "A study now also measures whether its scores predicted what followed, so the code identities of studies, scores and strategies move with it. No score, position or input changes: a full development replay gave equal values throughout. (carried across composition on 2c44160b067b593895aa20d1c127a29f2817e5ef)"
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:628c80bd295cac2bd7eb91ae5e50618227a7afca7ef4db93032c9daf69f1b010",
+   "successor": "blake3:da83264d86d09d76ab455098b856cb4fb2b191fd4ab115a1fc76a3810e6a78c8",
+   "change": "Each new study says whether its score predicted what followed",
+   "reason": "A study now also measures whether its scores predicted what followed, so the code identities of studies, scores and strategies move with it. No score, position or input changes: a full development replay gave equal values throughout. (carried across composition on 2c44160b067b593895aa20d1c127a29f2817e5ef)"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:6f9e9ae32476c40d3881e03f31bdb95000639329063edddceaf17309d10c220c",
+   "successor": "blake3:2e2f6cdcd8968994a704af6d079833b093261469aedabc556244885cc4e25644",
+   "change": "Each new study says whether its score predicted what followed",
+   "reason": "A study now also measures whether its scores predicted what followed, so the code identities of studies, scores and strategies move with it. No score, position or input changes: a full development replay gave equal values throughout. (carried across composition on 2c44160b067b593895aa20d1c127a29f2817e5ef)"
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:6a433219e5d3d46e986b406a5a166b375906d53158d416b9cd1e52893878e46d",
+   "successor": "blake3:18c97d6101f33fe76d36c0d3468725272ac7634f87ae631f382dcf52f8fa3b00",
+   "change": "Each new study says whether its score predicted what followed",
+   "reason": "A study now also measures whether its scores predicted what followed, so the code identities of studies, scores and strategies move with it. No score, position or input changes: a full development replay gave equal values throughout. (carried across composition on 2c44160b067b593895aa20d1c127a29f2817e5ef)"
+  }
+ ]
+}

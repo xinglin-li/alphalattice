@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from typing import Final, Literal
 
@@ -14,8 +14,10 @@ import numpy.typing as npt
 from alphalattice.capabilities.validation.screening_statistics import (
     average_ranks,
     gross_decile_spread,
+    newey_west_mean_test,
     spearman_rank_correlation,
 )
+from alphalattice.protocols.research_authoring.contracts import ResearchMeasure
 
 from ..inputs.folds import AlphaFoldArrays
 from .contracts import (
@@ -106,6 +108,8 @@ class AlphaFoldMetricEvidence:
     scored_predictions: FloatArray
     session_rank_ics: tuple[float, ...]
     session_spreads: tuple[float, ...]
+    too_few_names: int
+    """How many validation sessions had fewer comparable scored names than the policy reads."""
 
     def __post_init__(self) -> None:
         """Require equal compact score/target/session axes and non-writeable arrays.
@@ -249,11 +253,112 @@ def _formation_turnover(
     return None, AlphaMetricAvailability.INSUFFICIENT_CROSS_SECTION
 
 
+_NO_ROWS: Final = np.empty(0, dtype=np.int64)
+HELD_NAMES: Final = 35
+"""The best-scored names a study reads against the rest: as many as the frozen book takes from one
+score (`FrozenPortfolioPreparationRequest.top_k`)."""
+
+
+@dataclass(slots=True)
+class RankReading:
+    """Whether a score ranked the returns that followed, read one session at a time.
+
+    The rank IC weighs every pair of names alike, and a book holds only the first of them, so a
+    score is read twice: over the whole order, and as what the names a book would hold earned
+    above the rest.
+
+    Every study reads its score by this one rule: a session with fewer names than the metric
+    policy's cross-section is left out and counted, never read on fewer. The two readings then
+    stand apart: scores or returns that are all equal have no order to compare, and a book still
+    holds its first names.
+    """
+
+    policy: AlphaMetricPolicy
+    rank_ics: list[float] = field(default_factory=list)
+    held: list[float] = field(default_factory=list)
+    too_few_names: int = 0
+    constant: bool = False
+
+    def count(self, scores: FloatArray, returns: FloatArray) -> bool:
+        """Read one session's scores against its returns.
+
+        Args:
+            scores: The score of each name.
+            returns: The return that followed, on the same names.
+
+        Returns:
+            Whether the session had enough names. One that had, with scores or returns all equal,
+            has no order to compare and adds no rank IC.
+        """
+        if scores.size < self.policy.minimum_cross_section:
+            self.too_few_names += 1
+            return False
+        if float(np.ptp(scores)) == 0.0:
+            self.constant = True
+        rank_ic = spearman_rank_correlation(scores, returns)
+        if rank_ic is not None:
+            self.rank_ics.append(rank_ic)
+        return True
+
+    def hold(self, scores: FloatArray, returns: FloatArray) -> None:
+        """Read what a book's names earned above the rest, in a session `count` found wide enough.
+
+        Args:
+            scores: The score of each name.
+            returns: The return that followed, on the same names.
+        """
+        # Equal scores keep the listing order, as the book's own selection does.
+        order = np.argsort(-scores, kind="stable")
+        held, rest = returns[order[:HELD_NAMES]], returns[order[HELD_NAMES:]]
+        self.held.append(float(np.mean(held) - np.mean(rest)))
+
+    def measures(
+        self, *, coverage: float | None, sessions: Mapping[str, int], **dims: int | str
+    ) -> tuple[ResearchMeasure, ...]:
+        """The reading as the measures a study records beside its evidence.
+
+        Args:
+            coverage: The share of the names on offer that the score ranked.
+            sessions: How many sessions the study scored, and how many had no return yet.
+            dims: What was read: `horizon_sessions`, `names` and any candidate.
+
+        Returns:
+            The mean rank IC, its ratio to its deviation, its t and the coverage, each None where
+            no session gives one; what the held names earned above the rest and its t, only from
+            a study that kept them; then the session counts: `counted` gave a rank IC, `held` a
+            held excess, `too_few_names` was left out, and a session in none of these had no order
+            to compare. Each t allows for returns that share sessions with their neighbours.
+        """
+        test, held = (
+            newey_west_mean_test(
+                np.asarray(series, dtype=np.float64),
+                minimum_lag=int(dims["horizon_sessions"]) - 1,
+            )
+            if series
+            else None
+            for series in (self.rank_ics, self.held)
+        )
+        values = {
+            "ic_mean": None if test is None else test.mean,
+            "ic_ir": None if test is None else test.icir,
+            "ic_t": None if test is None else test.t_stat,
+            "coverage": coverage,
+        }
+        counts = {"counted": len(self.rank_ics), "too_few_names": self.too_few_names, **sessions}
+        if held is not None:
+            values |= {"held_excess": held.mean, "held_excess_t": held.t_stat}
+            counts["held"] = len(self.held)
+        return (
+            *((name, dict(dims), value) for name, value in values.items()),
+            *(("n_obs", dims | {"sessions": name}, value) for name, value in counts.items()),
+        )
+
+
 def _fold_metrics(
     value: FoldScoreVector,
     *,
     policy: AlphaMetricPolicy,
-) -> tuple[AlphaFoldMetrics, tuple[float, ...], tuple[float, ...]]:
+) -> tuple[AlphaFoldMetrics, RankReading, tuple[float, ...]]:
     fold = value.fold
     comparison = fold.common_comparison_mask
     scored = comparison & np.isfinite(value.scores)
@@ -275,30 +380,22 @@ def _fold_metrics(
     else:
         mae = mse = r2 = _unavailable(unavailable)
 
-    rank_ics: list[float] = []
+    reading = RankReading(policy)
     spreads: list[float] = []
-    any_constant = False
     session_rows = _validation_session_rows(fold)
     for session in fold.validation_sessions:
-        rows = session_rows.get(session)
-        if rows is None:
-            continue
+        rows = session_rows.get(session, _NO_ROWS)
         session_indices: npt.NDArray[np.int64] = rows[scored[rows]]
-        if session_indices.size < policy.minimum_cross_section:
-            continue
         session_scores = value.scores[session_indices]
         session_targets = fold.economic_validation_targets[session_indices]
-        if float(np.ptp(session_scores)) == 0.0:
-            any_constant = True
-        rank_ic = spearman_rank_correlation(session_scores, session_targets)
+        if not reading.count(session_scores, session_targets):
+            continue
         spread = gross_decile_spread(session_scores, session_targets)
-        if rank_ic is not None:
-            rank_ics.append(rank_ic)
         if spread is not None:
             spreads.append(spread)
     reason = (
         AlphaMetricAvailability.CONSTANT_SCORE
-        if any_constant and not rank_ics
+        if reading.constant and not reading.rank_ics
         else AlphaMetricAvailability.INSUFFICIENT_CROSS_SECTION
     )
     turnover, turnover_reason = _formation_turnover(fold, value.scores, session_rows=session_rows)
@@ -310,7 +407,7 @@ def _fold_metrics(
         "mae": mae,
         "mse": mse,
         "zero_relative_oos_r2": r2,
-        "rank_ic": _metric_or_unavailable(rank_ics, reason=reason),
+        "rank_ic": _metric_or_unavailable(reading.rank_ics, reason=reason),
         "gross_decile_spread": _metric_or_unavailable(spreads, reason=reason),
         "formation_decile_turnover": (
             _available(turnover) if turnover is not None else _unavailable(turnover_reason)
@@ -318,7 +415,7 @@ def _fold_metrics(
     }
     return (
         seal_evaluation_contract(AlphaFoldMetrics, values, "metrics_hash"),
-        tuple(rank_ics),
+        reading,
         tuple(spreads),
     )
 
@@ -329,7 +426,7 @@ def compute_fold_metric_evidence(
     policy: AlphaMetricPolicy,
 ) -> AlphaFoldMetricEvidence:
     """Reduce one completed fold to bounded validation evidence."""
-    metrics, rank_ics, spreads = _fold_metrics(value, policy=policy)
+    metrics, reading, spreads = _fold_metrics(value, policy=policy)
     mask = value.fold.common_comparison_mask & np.isfinite(value.scores)
     targets: FloatArray = np.asarray(value.fold.validation_targets[mask], dtype=np.float64)
     predictions: FloatArray = np.asarray(value.scores[mask], dtype=np.float64)
@@ -344,8 +441,9 @@ def compute_fold_metric_evidence(
         ),
         scored_targets=targets,
         scored_predictions=predictions,
-        session_rank_ics=rank_ics,
+        session_rank_ics=tuple(reading.rank_ics),
         session_spreads=spreads,
+        too_few_names=reading.too_few_names,
     )
 
 
@@ -453,6 +551,7 @@ __all__ = [
     "AlphaMetricComputation",
     "ConstantScorePolicy",
     "FoldScoreVector",
+    "RankReading",
     "aggregate_candidate_metrics",
     "build_formation_decile_weights",
     "circular_block_bootstrap_interval",

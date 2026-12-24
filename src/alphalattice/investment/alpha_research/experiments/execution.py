@@ -109,6 +109,7 @@ class AlphaExperimentProgress(Protocol):
         predict_calls: int,
         metric_calls: int,
         chunk_published: bool,
+        metric: AlphaFoldMetricEvidence,
     ) -> None: ...
 
 
@@ -740,6 +741,7 @@ def execute_alpha_model_batch(
                             predict_calls=predict_count,
                             metric_calls=int(fit_count > 0),
                             chunk_published=fit_count > 0,
+                            metric=metric,
                         )
                     accumulator = accumulators[candidate_id]
                     accumulator.numerical_results.append(numerical)

@@ -54,6 +54,7 @@ from alphalattice.protocols.research_authoring.contracts import (
     NumericalCallRecorder,
     ResearchExecutionEvidence,
     ResearchExperimentEnvelope,
+    ResearchMeasure,
     ResolvedResearchAuthority,
     SealedResearchProgram,
 )
@@ -340,10 +341,16 @@ class TrialRecorder(Protocol):
         """Record the run's start; what it returns is handed to `ended`."""
 
     def ended(
-        self, trial: object, evidence: ResearchExecutionEvidence | None, *, reused: bool = False
+        self,
+        trial: object,
+        evidence: ResearchExecutionEvidence | None,
+        *,
+        reused: bool = False,
+        measures: tuple[ResearchMeasure, ...] = (),
     ) -> None:
-        """Record the run's end: its evidence, or None when the Desk raised; `reused` when the
-        evidence is an earlier run's, read back rather than produced by this one."""
+        """Record the run's end: its evidence and what the run measured of it, or None when the
+        Desk raised; `reused` when the evidence is an earlier run's, read back rather than produced
+        by this one."""
 
 
 class _NoTrials:
@@ -353,7 +360,12 @@ class _NoTrials:
         return None
 
     def ended(
-        self, trial: object, evidence: ResearchExecutionEvidence | None, *, reused: bool = False
+        self,
+        trial: object,
+        evidence: ResearchExecutionEvidence | None,
+        *,
+        reused: bool = False,
+        measures: tuple[ResearchMeasure, ...] = (),
     ) -> None:
         return None
 
@@ -821,7 +833,7 @@ class ResearchProgramWorkflow:
             self._trials.ended(trial, previous, reused=True)
             return readback, sealed.binding
         outputs.evidence.publish(evidence)
-        self._trials.ended(trial, evidence)
+        self._trials.ended(trial, evidence, measures=result.measures)
         return evidence, sealed.binding
 
     def _verified_readback(

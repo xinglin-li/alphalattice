@@ -543,7 +543,16 @@ class ExperienceAnswer(_Answer):
     """A bounded page of recorded trials and their attribution."""
 
     trials: list[dict[str, Any]]
-    """Trials with their trial and trace IDs, selections, measures and conclusions."""
+    """Trials with their trial and trace IDs, selections, measures and conclusions. `prediction`
+    says whether a study's score ranked the returns that followed: MEASURED (its `ic_mean`, `ic_t`
+    and `n_obs` say how well and over how many sessions; `names` tells the names the model ranked
+    from all of them, its screen included; `held_excess` and `held_excess_t` say what the 35
+    best-scored names earned above the rest, in the study's own return units, since a score can
+    choose its first names well and order the others no better than chance; `n_obs` counts the
+    sessions of each apart, `counted` for the order and `held` for those names),
+    COULD_NOT_BE_MEASURED, NOT_MEASURED (an older study, or a factor, risk or portfolio one) or
+    PREDICTS_NOTHING. A t between about -2 and 2 cannot be told from chance, one below -2 says
+    that the score ranks backwards, and the bar rises with the number of studies compared."""
     notes: list[dict[str, Any]]
     """Bounded conclusions and lessons recorded about goals, including those without trials."""
     experiences: list[dict[str, Any]] = Field(default_factory=list)
