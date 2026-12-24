@@ -1,0 +1,177 @@
+"""What a strategy file's entry must hold, and when a judged span has moved on far enough."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import date
+
+import pytest
+
+from alphalattice.capabilities.data.errors import DataError
+from alphalattice.foundation.data_layer import history_file_tries
+from alphalattice.foundation.data_layer.history_file_tries import (
+    BriefAnswer,
+    Entered,
+    FileFault,
+    RunningTry,
+    first_run,
+    moved_on_a_month,
+    require_room,
+    still_stands,
+)
+from tests._support.history_fixtures import FILE_ENTRY as ENTRY
+
+TEST_SOURCE = "src/alphalattice/foundation/data_layer/history_file_tries.py"
+
+ANSWER = BriefAnswer("0" * 36, False, "")
+"""An answer to one try, by an id of a try's length."""
+
+
+@pytest.mark.proves("data_layer.a_file_entry_out_of_form_is_refused")
+@pytest.mark.parametrize(
+    ("changed", "field"),
+    [
+        pytest.param({"chance": 1.2}, "chance", id="a-chance-above-one"),
+        pytest.param({"chance": float("nan")}, "chance", id="a-chance-that-is-no-number"),
+        pytest.param({"idea": " "}, "idea", id="no-idea"),
+        pytest.param({"idea": "Winners\nrise."}, "idea", id="an-idea-over-two-lines"),
+        pytest.param({"idea": "w" * 301}, "idea", id="an-idea-too-long"),
+        pytest.param({"idea": "Winners \ud83d"}, "idea", id="an-idea-cut-inside-a-character"),
+        pytest.param({"label": ""}, "label", id="no-label"),
+        pytest.param({"label": "m" * 61}, "label", id="a-label-too-long"),
+        pytest.param(
+            {"answers": (BriefAnswer("t", True, "close"),) * 4}, "answers", id="a-fourth-answer"
+        ),
+        pytest.param(
+            {"answers": (BriefAnswer("t", False, "因" * 121),)}, "answers", id="a-reason-too-long"
+        ),
+        pytest.param(
+            {"window": {**ENTRY.window, "universe": None}}, "window", id="a-window-with-no-list"
+        ),
+    ],
+)
+def test_an_entry_out_of_form_is_refused_naming_its_field(changed, field):
+    """An entry says what the ledger asks of it, or is refused by the field at fault."""
+    with pytest.raises(DataError, match=rf"^{field}: ") as refused:
+        replace(ENTRY, **changed)
+    assert refused.value.failure.code == "data_layer.file_entry_invalid"
+
+
+@pytest.mark.proves("data_layer.a_file_entry_out_of_form_is_refused")
+@pytest.mark.parametrize(
+    ("said", "fits"),
+    [
+        pytest.param("because it falls less. ", True, id="english"),
+        pytest.param("因为它跌得少", True, id="chinese"),
+        pytest.param(chr(0x20000), True, id="four-bytes-each"),
+        pytest.param(chr(0x20000) * 9 + "\x01", False, id="and-one-in-ten-escaped"),
+    ],
+)
+def test_the_longest_entry_fits_the_log_and_a_longer_one_is_refused(said, fits):
+    """An entry at every limit is within the bytes the log holds in any script; one whose escaped
+    characters take it past them is refused by name."""
+    longest = replace(
+        ENTRY,
+        idea=(said * 300)[:300],
+        label=(said * 60)[:60],
+        parent=ANSWER.trial,
+        answers=(ANSWER._replace(why=(said * 120)[:120]),) * 3,
+        model="m" * 64,
+    )
+    if fits:
+        require_room(longest)
+        return
+    with pytest.raises(DataError, match=r"^answers: ") as refused:
+        require_room(longest)
+    assert refused.value.failure.code == "data_layer.file_entry_invalid"
+
+
+@pytest.mark.proves("data_layer.a_file_is_judged_again_after_a_month")
+@pytest.mark.parametrize(
+    ("judged", "asked", "moved"),
+    [
+        pytest.param("2025-11-19", "2025-12-18", False, id="a-day-short"),
+        pytest.param("2025-11-19", "2025-12-19", True, id="to-the-day"),
+        pytest.param("2025-12-19", "2025-11-19", False, id="an-earlier-span"),
+        pytest.param("2025-01-31", "2025-02-27", False, id="a-day-short-of-february"),
+        pytest.param("2025-01-31", "2025-02-28", True, id="into-a-shorter-month"),
+        pytest.param("2025-12-31", "2026-01-30", False, id="a-day-short-over-a-year-end"),
+        pytest.param("2025-12-31", "2026-01-31", True, id="over-a-year-end"),
+        pytest.param("2025-11-30", "2025-12-30", True, id="into-december"),
+    ],
+)
+def test_a_span_has_moved_on_after_a_calendar_month(judged, asked, moved):
+    """A month is counted to the same day, or to a shorter month's last one."""
+    assert moved_on_a_month(date.fromisoformat(judged), date.fromisoformat(asked)) is moved
+
+
+@pytest.mark.proves("data_layer.a_file_try_stands_while_open")
+@pytest.mark.parametrize(
+    ("state", "asked", "stands"),
+    [
+        pytest.param("registered", "2026-03-19", True, id="entered-not-started"),
+        pytest.param("running", "2026-03-19", True, id="stopped-in-its-run"),
+        pytest.param("completed", "2025-12-22", True, id="judged-days-ago"),
+        pytest.param("failed", "2025-12-22", True, id="did-not-run-days-ago"),
+        pytest.param("completed", "2026-01-20", False, id="judged-a-month-ago"),
+        pytest.param("failed", "2026-01-20", False, id="did-not-run-a-month-ago"),
+    ],
+)
+def test_a_try_stands_while_it_is_open_or_a_month_new(state, asked, stands):
+    """An open try goes on however late; a judged one answers until its span is a month old."""
+    assert still_stands(state, "2025-12-19", asked) is stands
+
+
+@pytest.mark.proves("data_layer.no_day_runs_without_its_entry")
+@pytest.mark.parametrize(
+    "changed",
+    [
+        pytest.param(None, id="never-entered"),
+        pytest.param({"file": "blake3:other"}, id="entered-for-other-bytes"),
+        pytest.param({"judge": 2}, id="entered-for-another-judge"),
+        pytest.param({"costs": {"bps_per_side": 9}}, id="entered-at-other-costs"),
+        pytest.param({"workspace": "w2"}, id="entered-in-another-workspace"),
+        pytest.param({"state": "completed"}, id="judged"),
+        pytest.param({"state": "failed"}, id="did-not-run"),
+        pytest.param({"state": "cancelled"}, id="stopped-by-the-person"),
+    ],
+)
+def test_a_run_with_no_open_entry_of_its_own_is_refused(changed):
+    """Whatever sent the run, a recovered Task included, it names the open entry of its bytes, its
+    judge and its costs."""
+    run = {"file": ENTRY.file, "judge": ENTRY.judge, "costs": ENTRY.costs}
+    held = Entered("w1", "running", run | {"universe": "u"}, "s", "r", "2016-01-04", "2025-12-19")
+    assert first_run(held, "w1", run, "t") is False
+    assert first_run(replace(held, state="registered"), "w1", run, "t") is True
+    entered = None
+    if changed is not None:
+        params = {**held.params, **{k: v for k, v in changed.items() if k in run}}
+        entered = replace(held, params=params, **{k: v for k, v in changed.items() if k not in run})
+    with pytest.raises(DataError) as refused:
+        first_run(entered, "w1", run, "t")
+    assert refused.value.failure.code == "data_layer.file_try_not_open"
+
+
+@pytest.mark.proves("data_layer.no_day_runs_without_its_entry")
+def test_only_a_start_gives_a_running_try():
+    """A road that made its own would reach a day with no entry."""
+    span = date(2016, 1, 4), date(2025, 12, 19)
+    with pytest.raises(TypeError, match="given by start"):
+        RunningTry("t", ENTRY.file, "r", "s", *span, object())
+
+
+@pytest.mark.proves("data_layer.no_day_runs_without_its_entry")
+def test_a_closed_history_refuses_by_name(monkeypatch):
+    """With no history open there is no place for an entry, and the judge is told so."""
+    monkeypatch.setattr(history_file_tries, "opened_log", lambda: None)
+    with pytest.raises(DataError) as refused:
+        history_file_tries.ledger()
+    assert refused.value.failure.code == "data_layer.file_ledger_closed"
+
+
+@pytest.mark.proves("data_layer.only_its_own_file_fails_a_try")
+@pytest.mark.parametrize("ours", ["disk_full", "child_killed", "host_closed"])
+def test_a_fault_of_ours_never_fails_a_try(ours):
+    """Only what a file did can end its try as failed, so nothing else has a way to say so."""
+    with pytest.raises(ValueError, match=f"'{ours}' is not a valid FileFault"):
+        FileFault(ours)

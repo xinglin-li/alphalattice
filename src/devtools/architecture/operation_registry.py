@@ -1438,6 +1438,14 @@ _OFFLINE_CASES: Final[dict[tuple[str, str], list[tuple[str, list[str], int, str]
         ("no plugin composed", ["absent-plugin"], 2, "REFUSED"),
         ("a missing field", [], 1, "INVALID_INPUT"),
     ],
+    ("strategy", "new"): [
+        ("no plugin composed", ["absent-strategy"], 2, "REFUSED"),
+        ("a missing field", [], 1, "INVALID_INPUT"),
+    ],
+    ("strategy", "check"): [
+        ("no plugin composed", ["absent-strategy"], 2, "REFUSED"),
+        ("a missing field", [], 1, "INVALID_INPUT"),
+    ],
     # The walk runs as a shell outside any agent session (`walk`): there is no session to bind,
     # so the client refuses by name and writes nothing.
     ("session", "bind"): [

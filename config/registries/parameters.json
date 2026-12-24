@@ -13252,6 +13252,41 @@
 "count": 1,
 "description": "A stored file's name is a valid digest only at 64 lowercase hex characters, the length of a SHA-256 digest."
 },
+"src/alphalattice/foundation/data_layer/history_file_tries.py::_LONGEST::120": {
+"class": "LIMIT",
+"count": 1,
+"description": "The characters an answer to one try of the brief may take."
+},
+"src/alphalattice/foundation/data_layer/history_file_tries.py::_LONGEST::300": {
+"class": "LIMIT",
+"count": 1,
+"description": "The characters a strategy file's idea may take, one sentence."
+},
+"src/alphalattice/foundation/data_layer/history_file_tries.py::_LONGEST::60": {
+"class": "LIMIT",
+"count": 1,
+"description": "The characters of the label an agent gives a strategy file's idea."
+},
+"src/alphalattice/foundation/data_layer/history_file_tries.py::_MOST_ANSWERS::3": {
+"class": "LIMIT",
+"count": 1,
+"description": "The tries a brief shows at most, so the answers an entry holds."
+},
+"src/alphalattice/foundation/data_layer/history_file_tries.py::_MOST_BYTES::2048": {
+"class": "LIMIT",
+"count": 1,
+"description": "The bytes a trial's context may take as it is written, the log's own bound on it in characters."
+},
+"src/alphalattice/foundation/data_layer/history_file_tries.py::moved_on_a_month::12": {
+"class": "METHOD",
+"count": 2,
+"description": "The months of a year, to count one calendar month on."
+},
+"src/alphalattice/foundation/data_layer/history_file_tries.py::span::8": {
+"class": "METHOD",
+"count": 1,
+"description": "The bytes of a span id, as OpenTelemetry sizes it."
+},
 "src/alphalattice/foundation/data_layer/history_forward_record.py::SCORED_COST_BPS::5": {
 "class": "METHOD",
 "count": 1,
@@ -13506,6 +13541,11 @@
 "class": "METHOD",
 "count": 1,
 "description": "The artifact.produced version from which a stored profile's optional machine text is read as its JSON shape."
+},
+"src/alphalattice/foundation/data_layer/project.py::FILE_TRIAL_VERSION::2": {
+"class": "METHOD",
+"count": 1,
+"description": "The trial.registered version whose context is a strategy file's entry: its label and the tries it names."
 },
 "src/alphalattice/foundation/data_layer/project.py::ROAD_ANSWER_TEXT_VERSION::2": {
 "class": "METHOD",

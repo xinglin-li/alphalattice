@@ -70,6 +70,11 @@ class TreeMemoryLimit(RuntimeError):
 
     failure_class = "spawn.tree_memory_limit"
 
+    def __init__(self, message: str, held_bytes: int = 0) -> None:
+        """Name the tree and what it held: its whole budget, or the peak read past it."""
+        super().__init__(message)
+        self.held_bytes = held_bytes
+
 
 TREE_MEMORY_EXIT_CODE = 137
 """The exit code of a Windows tree its memory budget ended, as a POSIX shell reports a tree ended
@@ -304,7 +309,8 @@ class TreeMemory:
     def check(self) -> None:
         """Raise the named refusal for a tree ended by its budget."""
         if self.enforce and self.breached:
-            raise TreeMemoryLimit(f"spawn.tree_memory_limit: {self._details()}")
+            held = max(self.peak_bytes, self.budget_bytes or 0)  # a sample can miss its end
+            raise TreeMemoryLimit(f"spawn.tree_memory_limit: {self._details()}", held)
 
 
 if TYPE_CHECKING:
@@ -1155,6 +1161,11 @@ class _PosixMemoryWatch:
                 else:
                     self._ending.wait(1.0)
             else:  # _ending is set: leave without the enforcement below
+                if self.scope is not None and self._wake is not None and self.memory is not None:
+                    # The kernel tells of a change at most once in 10 ms, so a tree it ended for
+                    # its memory can be gone before that is said: how it ended is read once more.
+                    amount, reached = self.scope.sample()
+                    self.memory.observe(amount, limit_event=reached)
                 return
         except Exception as error:
             self._failure = error
@@ -1995,8 +2006,10 @@ class InteractiveSession:
         priority: int | None = None,
         exit_code: int = 1,
         memory: TreeMemory | None = None,
+        active_processes: int | None = None,
     ) -> None:
-        """Set the finite per-turn bound and whether teardown owns a tree or its root."""
+        """Set the finite per-turn bound, whether teardown owns a tree or its root, the tree's
+        memory and, on Windows, the most processes it may hold at once."""
         if (
             isinstance(timeout, bool)
             or not isinstance(timeout, int | float)
@@ -2010,7 +2023,7 @@ class InteractiveSession:
         self._default_environment = default_environment
         self.timeout, self.stop_scope = timeout, stop_scope
         self.affinity, self.priority, self.exit_code = affinity, priority, exit_code
-        self.memory = memory
+        self.memory, self.active_processes = memory, active_processes
         self.child: subprocess.Popen[Any] | None = None
         self.job: ChildJob | None = None
         self._memory_watch: _PosixMemoryWatch | None = None
@@ -2056,6 +2069,7 @@ class InteractiveSession:
                         affinity=self.affinity,
                         priority=self.priority,
                         memory=self.memory,
+                        active_processes=self.active_processes,
                     )
             else:
                 kwargs["start_new_session"] = True
@@ -2086,6 +2100,8 @@ class InteractiveSession:
                 self.child.kill()
                 self.child.wait(timeout=REAP_TIMEOUT)
             raise
+        if self.memory is not None:
+            label(self.child.pid, self.memory.kind)
         caller = _getframe(1)
         self._resource = register_task_resource(
             "child", self._close, opener=(caller.f_code.co_filename, caller.f_lineno)
@@ -2132,14 +2148,23 @@ class InteractiveSession:
             raise subprocess.TimeoutExpired(self.child.args if self.child else [], self.timeout)
 
     def send(self, data: Any) -> None:
-        """Feed one turn and renew its finite response deadline."""
+        """Feed one turn within its one finite deadline, which the answer shares: a child slow to
+        read the turn has that much less to answer it in."""
         self.check()
         if self.child is None or self.child.stdin is None or self.child.stdin.closed:
             raise RuntimeError("spawn.session_input_closed")
+        self._arm()
         self.child.stdin.write(data)
         self.child.stdin.flush()
         self.check()
-        self._arm()
+
+    def rest(self) -> None:
+        """End the turn its caller has read: no deadline runs until the next one is sent."""
+        with self._lock:
+            if self.timer is not None:
+                self.timer.cancel()
+            self._generation += 1
+        self.check()
 
     def close_input(self) -> None:
         """Send EOF, accepting a pipe already broken by an exited child."""

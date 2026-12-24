@@ -168,6 +168,7 @@ def test_a_holding_only_the_committee_objects_to_is_to_watch():
     assert (row["title"], row["why"], row["passages"]) == ("Its score is low", "", [])
     assert (row["against"], row["reserved"], row["serious"]) == (1, 1, True)
     assert row["stances"][0] == {
+        "ticker": "KO",
         "member": "ALPHA",
         "position": "OBJECT",
         "line": "Its score is low",
@@ -178,6 +179,23 @@ def test_a_holding_only_the_committee_objects_to_is_to_watch():
     assert kinds["KO"] == ("watch", "quiet"), "it is still a company that filed nothing"
     assert page["verdict"] == {"word": "passed_disputed", "slots": {"count": 1}, "tone": "good"}
     assert "1 只" in verdict_words(page["verdict"], "zh")["words"]
+
+
+@pytest.mark.proves("local_application.a_review_page_says_what_the_committee_holds")
+def test_a_risk_on_several_companies_keeps_what_was_said_of_each():
+    """One risk stands on them all, and counts the votes on its largest."""
+    stances = {
+        "GOOGL": [Stance("CRO", "OBJECT", "Drop it: a court ruled against it")],
+        "DE": [Stance("CRO", "RESERVE"), Stance("RISK", "OBJECT", "Hold less: orders fell")],
+    }
+    page = _shown(stances=stances)
+    (risk,) = [r for r in page["risks"] if {"DE", "GOOGL"} <= {*r["tickers"]}]
+    assert [(s["ticker"], s["member"], s.get("line")) for s in risk["stances"]] == [
+        ("DE", "CRO", None),
+        ("DE", "RISK", "Hold less: orders fell"),
+        ("GOOGL", "CRO", "Drop it: a court ruled against it"),
+    ]
+    assert (risk["against"], risk["reserved"]) == (1, 1)
 
 
 @pytest.mark.proves("local_application.a_review_page_names_each_risk_once_in_order")

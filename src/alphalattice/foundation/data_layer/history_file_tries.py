@@ -1,0 +1,458 @@
+"""A strategy file's tries: each entered on the log before its first day, and counted.
+
+`enter` writes the whole entry as one transaction and commits it: what the file is, the list and
+span it is judged on, the idea, the try it was changed from, the answers to the brief and the
+chance its writer gives it. The same bytes on the same list and judge are answered with the try
+that stands, and neither is answered before it is on the disk. `start` is the one step between an
+entry and its first day, on every road and after every stop. Only what the file itself caused ends
+a try as failed (`FileFault`); anything else leaves it running, and the same command goes on.
+Nothing here judges a file or says what a result means."""
+
+from __future__ import annotations
+
+import json
+import secrets
+import sqlite3
+from calendar import monthrange
+from collections.abc import Mapping
+from dataclasses import InitVar, dataclass
+from datetime import date
+from enum import StrEnum
+from typing import Any, Final, NamedTuple
+from uuid import UUID
+
+from alphalattice.capabilities.data.errors import DataError
+from alphalattice.foundation.data_layer import project
+from alphalattice.foundation.data_layer.chain import canonical
+from alphalattice.foundation.data_layer.history_runtime import (
+    define_in,
+    opened_log,
+    recipe_in,
+    select_in,
+)
+from alphalattice.foundation.data_layer.log import ATTRS_CHARACTERS, HostLog, uuid7
+from alphalattice.kernel.identity import blake3_digest
+
+METHOD: Final = "strategy_file"
+"""The method a file's recipe is of; its parameters are the file, its list, the judge and the
+costs."""
+_METHOD_TEXT: Final = "A strategy file judged day by day, holding what the file answers."
+_TARGET: Final = {"kind": METHOD, "true_when": "lead_above_zero"}
+"""What an entry's chance is of: the file beats holding its own list, after costs."""
+_LONGEST: Final = {"idea": 300, "label": 60, "why": 120}
+_MOST_ANSWERS: Final = 3
+_MOST_BYTES: Final = {"context": 2048, "event": ATTRS_CHARACTERS}
+"""What the log lets a trial's context and one event hold, here in bytes as they are written: the
+longest idea, label and answers pass in any script."""
+_UNMADE: Final = {
+    **dict.fromkeys(("renews", "selection_id", "hypothesis_id"), str(UUID(int=0))),
+    "recipe_key": blake3_digest(b""),
+}
+"""The ids an entry is written with, at their one length, before any is made."""
+
+_STANDING: Final = (
+    "SELECT t.trial_id, t.state, s.valid_to FROM trial t"
+    " JOIN selection s ON s.selection_id = t.selection_id"
+    " WHERE t.recipe_key = ? AND s.universe_id = ? AND s.workspace_id = ?"
+    " AND t.state <> 'cancelled' ORDER BY t.registered_seq DESC LIMIT 1"
+)
+_ENTERED: Final = (
+    "SELECT s.workspace_id, t.state, r.params, t.selection_id, t.recipe_key,"
+    " s.valid_from, s.valid_to FROM trial t"
+    " JOIN selection s ON s.selection_id = t.selection_id"
+    " JOIN recipe r ON r.recipe_key = t.recipe_key WHERE t.trial_id = ? AND r.method_id = ?"
+)
+_HELD: Final = (
+    "SELECT json_group_array(t.trial_id) FROM trial t JOIN recipe r ON r.recipe_key = t.recipe_key"
+    " WHERE r.method_id = ? AND t.trial_id IN (SELECT value FROM json_each(?))"
+)
+_STARTED: Final = (
+    "SELECT seq, span_id, trace_id, occurred_us FROM event"
+    " WHERE type = 'trial' AND subject_id = ? AND phase = 'started'"
+)
+_COUNTED: Final = (
+    "SELECT count(*), min(e.recorded_us), max(e.recorded_us) FROM event e JOIN ("
+    "SELECT min(b.seq) AS seq FROM recipe r JOIN trial t ON t.recipe_key = r.recipe_key"
+    " JOIN selection s ON s.selection_id = t.selection_id"
+    " JOIN event b ON b.type = 'trial' AND b.subject_id = t.trial_id AND b.phase = 'started'"
+    " WHERE r.method_id = ? GROUP BY json_extract(r.params, '$.file'), s.universe_id"
+    ") begun ON begun.seq = e.seq WHERE ? IS NULL OR e.seq <= ?"
+)
+"""Each file once on each list, at its first start."""
+
+
+class FileFault(StrEnum):
+    """What a file can do to end its own try: the only causes a try fails for."""
+
+    REFUSED_ANSWER = "refused_answer"
+    OVER_TIME = "over_time"
+    OVER_MEMORY = "over_memory"
+
+
+class BriefAnswer(NamedTuple):
+    """What an agent did with one try the brief showed it, and why."""
+
+    trial: str
+    used: bool
+    why: str
+
+
+class FileTry(NamedTuple):
+    """The try an entry is answered with, and its state."""
+
+    trial_id: str
+    state: str
+
+
+_ISSUED: Final = object()
+
+
+@dataclass(frozen=True, slots=True)
+class RunningTry:
+    """What a day is judged under, as it was entered: a judge asks for one, and `start` alone
+    gives it, so no road reaches a day without an entry, or on another span, list or judge."""
+
+    trial_id: str
+    file: str
+    recipe_key: str
+    """The file, its list, the judge and the costs."""
+    selection_id: str
+    first: date
+    last: date
+    """The span it was entered on, whatever day it goes on."""
+    issued: InitVar[object]
+
+    def __post_init__(self, issued: object) -> None:
+        """Refuse one that `start` did not give."""
+        if issued is not _ISSUED:
+            raise TypeError("a running try is given by start, never made")
+
+
+@dataclass(frozen=True, slots=True)
+class Entered:
+    """An entry as the log holds it, with what it was entered to be judged by."""
+
+    workspace: str
+    state: str
+    params: Mapping[str, Any]
+    selection_id: str
+    recipe_key: str
+    first: str
+    last: str
+
+
+class FilesTried(NamedTuple):
+    """How many files this store has started, each once on each list, and when it counted the
+    first and the last: a restored or a second store holds fewer, and its days say so."""
+
+    files: int
+    first_us: int | None
+    last_us: int | None
+
+
+@dataclass(frozen=True)
+class FileEntry:
+    """What is written before a file's first day; one out of form is refused naming its field.
+
+    `window` is a selection's (its cutoff_us, universe, valid_from, valid_to and spec), and
+    `closes_us` the close of its last session, when `chance` has come true or not. `model` is
+    named only when the session reported one."""
+
+    file: str
+    judge: int
+    costs: Mapping[str, Any]
+    window: Mapping[str, Any]
+    closes_us: int
+    idea: str
+    label: str
+    chance: float
+    product_version: str
+    parent: str | None = None
+    answers: tuple[BriefAnswer, ...] = ()
+    model: str | None = None
+
+    def __post_init__(self) -> None:
+        """Refuse an entry the ledger could not read back as it was meant."""
+        for name in ("idea", "label"):
+            _sentence(name, getattr(self, name), _LONGEST[name])
+        if len(self.answers) > _MOST_ANSWERS:
+            raise _invalid("answers", f"at most {_MOST_ANSWERS}, one for each try shown")
+        for answer in self.answers:
+            _sentence("answers", answer.why, _LONGEST["why"])
+        if not 0 <= self.chance <= 1:  # false for NaN too
+            raise _invalid("chance", "a number from 0 to 1")
+        if not self.window.get("universe") or not self.window.get("valid_to"):
+            raise _invalid("window", "names its list and its last session")
+
+
+def ledger() -> tuple[HostLog, str]:
+    """The Host's log and workspace for a judge to enter a file in; refused by name when no
+    history is open, since a file is never judged without its entry."""
+    opened = opened_log()
+    if opened is None:
+        raise DataError(
+            "no history is open to enter a strategy file in", code="data_layer.file_ledger_closed"
+        )
+    return opened
+
+
+def enter(log: HostLog, workspace: str, entry: FileEntry, *, actor: tuple[str, str]) -> FileTry:
+    """The try of `entry` in `workspace`, on the disk when this returns: the one that stands for
+    the same file, list, judge and costs, else a new one, `registered`.
+
+    A judged try is renewed, as a try of its own, once the span asked for ends a month later; one
+    still open goes on. One a person cancelled never stands. An entry too long for the log is
+    refused by name, and so is one inside an open unit of the log, before anything is written."""
+    require_room(entry)
+    with log.unit(durable=True) as con:  # a try that stands may be one whose own sync failed
+        name = str(entry.window["universe"])
+        universe = define_in(log, con, "universe", name, project.UNIVERSE_TEXT, workspace=workspace)
+        define_in(log, con, "method", METHOD, _METHOD_TEXT, workspace=workspace)
+        params = {"file": entry.file, "judge": entry.judge, "costs": dict(entry.costs)}
+        params["universe"] = universe
+        recipe = recipe_in(log, con, METHOD, params, workspace=workspace, actor=actor)
+        stands = con.execute(_STANDING, (recipe, universe, workspace)).fetchone()
+        if stands is not None and still_stands(
+            stands["state"], stands["valid_to"], entry.window["valid_to"]
+        ):
+            made = FileTry(str(stands["trial_id"]), str(stands["state"]))
+        else:
+            renews = None if stands is None else str(stands["trial_id"])
+            made = _write(log, con, workspace, entry, recipe, renews, actor=actor)
+    return made
+
+
+def _write(
+    log: HostLog,
+    con: sqlite3.Connection,
+    workspace: str,
+    entry: FileEntry,
+    recipe: str,
+    renews: str | None,
+    *,
+    actor: tuple[str, str],
+) -> FileTry:
+    """A new try of `entry`: its idea, its selection, itself and the chance it was given."""
+    _require_named(con, entry)
+    selection, _ = select_in(log, con, entry.window, workspace=workspace, actor=actor)
+    idea, trial = uuid7(), uuid7()
+    log.record(
+        "hypothesis.stated",
+        ("hypothesis", idea),
+        text=entry.idea,
+        workspace=workspace,
+        actor=actor,
+    )
+    registered = registration(
+        entry, selection_id=selection, recipe_key=recipe, hypothesis_id=idea, renews=renews
+    )
+    log.record(
+        "trial.registered",
+        ("trial", trial),
+        registered,
+        workspace=workspace,
+        actor=actor,
+        version=project.FILE_TRIAL_VERSION,
+    )
+    said = "The file beats holding its own list, after costs."
+    expected = {
+        "trial_id": trial,
+        "target": _TARGET,
+        "horizon_us": entry.closes_us,
+        "confidence": entry.chance,
+    }
+    log.record(
+        "prediction.registered",
+        ("prediction", uuid7()),
+        expected,
+        text=said,
+        workspace=workspace,
+        actor=actor,
+    )
+    return FileTry(trial, "registered")
+
+
+def require_room(entry: FileEntry) -> None:
+    """Refuse an entry whose bytes, as they are written, pass what the log holds: a text within
+    its characters can still take six bytes for one, a control character's escape."""
+    written = registration(entry, **_UNMADE)
+    for part, value in (("context", written["context"]), ("event", written)):
+        if len(canonical(value)) > _MOST_BYTES[part]:
+            raise _invalid("answers", f"with the label at most {_MOST_BYTES[part]} bytes written")
+
+
+def _require_named(con: sqlite3.Connection, entry: FileEntry) -> None:
+    """Refuse an entry that names a try this store does not hold."""
+    shown = {answer.trial for answer in entry.answers}
+    parent = set() if entry.parent is None else {entry.parent}
+    method = project.lineage(con, "method", METHOD)
+    found = con.execute(_HELD, (method, json.dumps(sorted(shown | parent)))).fetchone()
+    held = set(json.loads(found[0]))
+    for field, tries in (("answers", shown), ("parent", parent)):
+        if not held.issuperset(tries):
+            raise _invalid(field, "a try of this store, by its id")
+
+
+def registration(entry: FileEntry, *, renews: str | None, **parts: str) -> dict[str, Any]:
+    """What `trial.registered` carries for `entry`, whose selection, recipe and idea are `parts`:
+    its label, and the tries it renews, was changed from and was shown, stand in its context."""
+    context: dict[str, Any] = {"label": entry.label}
+    if renews is not None:
+        context["renews"] = renews
+    if entry.parent is not None:
+        context["parent"] = entry.parent
+    if entry.answers:
+        context["answers"] = [answer._asdict() for answer in entry.answers]
+    model = {} if entry.model is None else {"model": entry.model}
+    version = entry.product_version
+    return {"seeds": [], "product_version": version, "context": context} | model | parts
+
+
+def start(
+    log: HostLog,
+    workspace: str,
+    trial: str,
+    file: str,
+    *,
+    judge: int,
+    costs: Mapping[str, Any],
+    actor: tuple[str, str],
+) -> RunningTry:
+    """Admit the run of `file` by `judge` at `costs` under its entry `trial`, before any day of
+    it: the first run marks the try started, a later one goes on under that start. Refused by name
+    when `trial` is no open entry of just these in `workspace`, whatever sent the run. What it
+    answers is what a day is judged under, and it and the entry are on the disk by then."""
+    run = {"file": file, "judge": judge, "costs": dict(costs)}
+    with log.unit(durable=True) as con:
+        entered = _entered(con, trial)
+        if first_run(entered, workspace, run, trial):
+            log.record(
+                "trial",
+                ("trial", trial),
+                phase="started",
+                span=secrets.token_hex(8),
+                workspace=workspace,
+                actor=actor,
+            )
+    assert entered is not None  # `first_run` refused none
+    return RunningTry(
+        trial,
+        file,
+        entered.recipe_key,
+        entered.selection_id,
+        date.fromisoformat(entered.first),
+        date.fromisoformat(entered.last),
+        _ISSUED,
+    )
+
+
+def complete(log: HostLog, workspace: str, trial: str, *, actor: tuple[str, str]) -> None:
+    """End a running try whose every day was judged."""
+    _end(log, workspace, trial, "completed", {}, actor)
+
+
+def fail(
+    log: HostLog, workspace: str, trial: str, fault: FileFault, *, actor: tuple[str, str]
+) -> None:
+    """End a running try by what its own file did."""
+    _end(log, workspace, trial, "failed", {"cause": FileFault(fault).value}, actor)
+
+
+def cancel(log: HostLog, workspace: str, trial: str, *, person: str) -> None:
+    """End a running try at the person's word; no one else ends one so."""
+    _end(log, workspace, trial, "cancelled", {}, ("person", person))
+
+
+def _end(
+    log: HostLog,
+    workspace: str,
+    trial: str,
+    phase: str,
+    attrs: Mapping[str, Any],
+    actor: tuple[str, str],
+) -> None:
+    with log.unit() as con:
+        entered = _entered(con, trial)
+        if entered is None or (entered.workspace, entered.state) != (workspace, "running"):
+            raise _not_open(trial)
+        began = con.execute(_STARTED, (trial,)).fetchone()
+        log.record(
+            "trial",
+            ("trial", trial),
+            attrs,
+            phase=phase,
+            span=began["span_id"],
+            trace=began["trace_id"],
+            started_us=began["occurred_us"],
+            cause=began["seq"],
+            workspace=workspace,
+            actor=actor,
+        )
+    log.flush()
+
+
+def first_run(entered: Entered | None, workspace: str, run: Mapping[str, Any], trial: str) -> bool:
+    """Whether `run`, a file, its judge and its costs, is in `workspace` the first of `trial`, held
+    as `entered`; refused by name when that is no open entry of just these there."""
+    if (
+        entered is None
+        or entered.workspace != workspace
+        or entered.state not in {"registered", "running"}
+        or {name: entered.params.get(name) for name in run} != dict(run)
+    ):
+        raise _not_open(trial)
+    return entered.state == "registered"
+
+
+def counted(log: HostLog, trial: str | None = None) -> FilesTried:
+    """The files this store has started, whatever their span, judge, workspace or end; as they
+    stood at the start of `trial` when one is named."""
+    with log.reading() as con:
+        began = None if trial is None else con.execute(_STARTED, (trial,)).fetchone()
+        if trial is not None and began is None:
+            raise _not_open(trial)
+        until = None if began is None else began["seq"]
+        method = project.lineage(con, "method", METHOD)
+        return FilesTried(*con.execute(_COUNTED, (method, until, until)).fetchone())
+
+
+def still_stands(state: str, judged_to: str, asked_to: str) -> bool:
+    """Whether a try in `state`, over a span ending on `judged_to`, answers for one ending on
+    `asked_to`: an open one always goes on, a judged one until the span is a month further."""
+    return state in {"registered", "running"} or not moved_on_a_month(
+        date.fromisoformat(judged_to), date.fromisoformat(asked_to)
+    )
+
+
+def moved_on_a_month(judged: date, asked: date) -> bool:
+    """Whether a span that ends on `asked` ends a calendar month or more after `judged`: the
+    same day of the next month, or that month's last day when it has no such day."""
+    year, month = judged.year + judged.month // 12, judged.month % 12 + 1
+    return asked >= date(year, month, min(judged.day, monthrange(year, month)[1]))
+
+
+def _entered(con: sqlite3.Connection, trial: str) -> Entered | None:
+    """A file's try as it was entered; None for anything else."""
+    method = project.lineage(con, "method", METHOD)
+    found = con.execute(_ENTERED, (trial, method)).fetchone()
+    if found is None:
+        return None
+    workspace, state, params, *binding = map(str, found)
+    return Entered(workspace, state, json.loads(params), *binding)
+
+
+def _sentence(field: str, text: str, longest: int) -> None:
+    whole = text.encode(errors="ignore").decode() == text  # half a surrogate pair is no text
+    if not whole or not text.strip() or len(text) > longest or len(text.splitlines()) > 1:
+        raise _invalid(field, f"one line of 1 to {longest} characters")
+
+
+def _invalid(field: str, form: str) -> DataError:
+    return DataError(f"{field}: {form}", code="data_layer.file_entry_invalid")
+
+
+def _not_open(trial: str) -> DataError:
+    return DataError(
+        f"{trial} is no open entry of this strategy file, judge and costs in this workspace",
+        code="data_layer.file_try_not_open",
+    )

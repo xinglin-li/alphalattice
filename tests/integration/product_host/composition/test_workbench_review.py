@@ -141,7 +141,7 @@ def composed(monkeypatch):
         seen.append(closed)
 
     monkeypatch.setattr(workbench_review, "review_reading", reading)
-    monkeypatch.setattr(workbench_review, "company_names", lambda _workspace: ENGLISH)
+    monkeypatch.setattr(workbench_review, "company_names", lambda *_: ENGLISH)
     verdict = {"word": "passed_limited", "slots": {}, "tone": "good"}
     page = {
         "verdict": verdict,

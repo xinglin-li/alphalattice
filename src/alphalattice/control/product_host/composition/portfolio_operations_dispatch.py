@@ -845,6 +845,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         takes its positions alone (`position_rows`), since its first screen reads no Risk, carries
         the floors it has read (`floor`), and reads the date as it was published (`day`)."""
         from . import committee  # lazy: this operation reads the committee
+        from .research_delivery import score_names  # lazy: numpy, for a delivery only
 
         assert request.update_task_id is not None
         task, named = str(request.update_task_id), str(request.update_publication_hash)
@@ -864,14 +865,18 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             if positions is None
             else positions(readback, before=before, carried=carried, now=now)
         )
+        review = self.review
         return {
             "request": request,
             "readback": rows,
-            "review": self.review,
+            "review": review,
             "committee": None if stood is None else committee.commentary(stood, now),
             "goal_store": self.goals.store,
             "floor": stood,
-            "companies": company_names(self.workspace_session.workspace),
+            "companies": company_names(
+                self.workspace_session.workspace, None if review is None else review.registry
+            ),
+            "scores": score_names(self._packages.get(str(readback.get("strategy_package_id")))),
             "before": before,
             "carried": carried,
             "read_update": partial(self._read_review_update, floor=floor),

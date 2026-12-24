@@ -218,6 +218,9 @@ src/alphalattice/control/task_control/timing.py
 src/alphalattice/control/task_control/child.py
 src/alphalattice/control/task_control/ledger.py
 src/alphalattice/control/task_control/queue.py
+src/alphalattice/control/task_control/strategy_authoring.py
+src/alphalattice/control/task_control/strategy_day.py
+src/alphalattice/control/task_control/strategy_file.py
 scripts/bind_local_web_research_inputs.py
 src/alphalattice/investment/alpha_research/experiments/score_rows.py
 src/alphalattice/investment/alpha_research/experiments/comparison.py

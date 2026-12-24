@@ -8,13 +8,71 @@ from uuid import UUID
 
 import pytest
 
-from alphalattice.control.product_host.composition.research_delivery import export_research_delivery
+from alphalattice.control.product_host.composition import company_name_display
+from alphalattice.control.product_host.composition.company_name_display import company_names
+from alphalattice.control.product_host.composition.research_delivery import (
+    export_research_delivery,
+    score_names,
+)
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
     PortfolioResearchRequestDocument,
 )
 from tests._support.identity_fixtures import fixture_digest
 from tests._support.workspace_reporting import assert_tryout_page, report_workspace
+
+
+@pytest.mark.proves("product_host.a_company_and_a_score_have_one_name_on_every_page")
+@pytest.mark.parametrize(
+    ("symbol", "label", "filed", "shown"),
+    [
+        # The list's name is an old one: nothing in it is the company's of today.
+        ("MSTR", "MicroStrategy", "Strategy Inc", "Strategy Inc"),
+        ("SLB", "Schlumberger", "SLB LIMITED/NV", "SLB Limited"),
+        ("META", "Facebook", "META PLATFORMS, INC.", "Meta Platforms, Inc."),
+        # What many companies share tells none apart.
+        ("NEW", "Old Group", "MODERN GROUP HOLDINGS INC", "Modern Group Holdings Inc"),
+        # The same company in other words keeps the list's.
+        ("KO", "Coca-Cola", "COCA COLA CO", None),
+        ("EL", "Estée Lauder Companies (The)", "ESTEE LAUDER COMPANIES INC", None),
+        ("SPCX", "SpaceX", "SPACE EXPLORATION TECHNOLOGIES CORP", None),
+        ("SMCI", "Supermicro", "Super Micro Computer, Inc.", None),
+        ("IBM", "IBM", "INTERNATIONAL BUSINESS MACHINES CORP", None),
+        ("GE", "GE Aerospace", "GENERAL ELECTRIC CO", None),
+        ("WAB", "Wabtec", "WESTINGHOUSE AIR BRAKE TECHNOLOGIES CORP", None),
+        ("BRK.B", "Berkshire Hathaway", "BERKSHIRE HATHAWAY INC", None),
+        ("NONE", "Not Registered", None, None),
+    ],
+)
+def test_a_company_has_the_name_it_uses_today(monkeypatch, tmp_path, symbol, label, filed, shown):
+    """A list's name stands while it is the same company's, else the one it files under does."""
+    lists = [{"company_name": label}, {"company_name": "Another list's"}]
+    document = {"candidates": [{"symbol": symbol, "source_memberships": lists}]}
+    document["candidates"].append({"symbol": "UNLISTED", "source_memberships": []})
+    record = SimpleNamespace(active_candidate_manifest_document=document)
+    readiness = SimpleNamespace(load=lambda _: record)
+    monkeypatch.setattr(
+        company_name_display, "MarketDataRepository", lambda _: SimpleNamespace(readiness=readiness)
+    )
+    entry = SimpleNamespace(ticker=symbol.replace(".", "-"), legal_name=filed)
+    registry = SimpleNamespace(entries=() if filed is None else (entry,))
+    assert company_names(tmp_path, registry) == {symbol: shown or label}
+    assert company_names(tmp_path, None) == {symbol: label}
+
+
+@pytest.mark.proves("product_host.a_company_and_a_score_have_one_name_on_every_page")
+def test_a_strategys_scores_are_named_in_the_order_its_committee_counts_them():
+    """A committee counts a strategy's components; one of several with no page name has none."""
+    first, second = (f"C{n}" for n in (1, 2))
+
+    def named(*components):
+        plan = [SimpleNamespace(component_id=component) for component in components]
+        return score_names(SimpleNamespace(component_plan=plan))
+
+    assert score_names(None) == {}
+    assert named("G2_R0_TREND", "G6_R0_FAST_REBOUND") == {first: "trend", second: "rebound"}
+    assert named("G6_R0_FAST_REBOUND", "MINE") == {first: "rebound"}
+    assert named("G2_R0_TREND") == {first: "trend"} and named("MINE") == {first: ""}
 
 
 def test_readback_route_keeps_current_replay_and_foundation_admission_strict(monkeypatch, tmp_path):

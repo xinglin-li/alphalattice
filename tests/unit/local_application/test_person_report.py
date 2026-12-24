@@ -813,7 +813,8 @@ def test_each_date_is_named_for_what_it_is():
 
 @pytest.mark.proves("local_application.a_disputed_holding_opens_its_members_words_on_it")
 def test_a_reason_opens_its_members_words_on_its_own_holding():
-    """Each disputed holding opens what that member said of it, never of another holding."""
+    """Each disputed holding opens what that member said of it, never of another holding, and
+    never again the sentence its row already shows."""
     page = person_page(_snapshot(), RECORD, READING)
     disputes = page[page.index("<h2>Disputed</h2>") :]
     rows = re.findall(r"<li><details>(.*?)</details></li>", disputes, re.S)
@@ -821,11 +822,8 @@ def test_a_reason_opens_its_members_words_on_its_own_holding():
         re.findall(r"<p><b>(.*?)</b> (.*?)</p>", row.partition("</summary>")[2]) for row in rows
     ]
     assert opened == [
-        [("Risk officer", "Object on Everpure: purchases outrun cash.")],
-        [
-            ("Risk officer", "Object on Oracle Corporation: the amount is not stated."),
-            ("Stock analyst", "Oracle Corporation is past its exit line."),
-        ],
+        [("Risk officer", NEGATIVE)],
+        [("Risk officer", NEGATIVE)],
     ]
     shown = [
         re.findall(r"<i>says reduce</i> (.*?)</span>", row.partition("</summary>")[0])
@@ -835,6 +833,10 @@ def test_a_reason_opens_its_members_words_on_its_own_holding():
         ["Purchases outrun cash."],
         ["The amount is not stated.", "Oracle Corporation is past its exit line."],
     ]
+
+
+NEGATIVE = '<span class="on">The review names a major negative.</span>'
+"""The question of a holding's review, said before the words of a member who objects on it."""
 
 
 def _ruled(**reading):
@@ -996,7 +998,8 @@ def _why(text, *, language="en", **questions):
     )
     row = re.search(r"<li><details>(?:(?!</li>).)*?<small>P</small>.*?</li>", page, re.S)[0]
     shown = re.search(r'<span class="why one"><em>.*?</em> <i>.*?</i> (.*?)</span>', row)[1]
-    return unescape(shown), unescape(re.search(r"<p><b>.*?</b> (.*?)</p>", row)[1])
+    opened = re.search(r"<p><b>.*?</b> (.*?)</p>", row)
+    return unescape(shown), unescape(opened[1]) if opened else ""
 
 
 BOTH = ("ORCL", "P")
@@ -1058,10 +1061,10 @@ def test_an_objection_that_gives_no_reason_tells_the_point_it_stands_on(text, qu
 
 @pytest.mark.proves("local_application.a_disputed_holding_opens_its_members_words_on_it")
 def test_an_objection_without_words_opens_what_its_member_asks():
-    """A point opens as it is shown, and with neither a reason nor a point the ask stands."""
+    """A point already shown opens no more; with neither a reason nor a point the ask stands."""
     point = {"T7": ("KEPT_BY_RULE", BOTH)}
-    assert _why("T7: OBJECT.", **point)[1] == LARGE
-    assert _why("T7 反对。", language="zh", **point) == (LARGE_IN_CHINESE,) * 2
+    assert _why("T7: OBJECT.", **point) == (LARGE, "")
+    assert _why("T7 反对。", language="zh", **point) == (LARGE_IN_CHINESE, "")
     assert _why("OBJECT.") == ("", "says reduce")
 
 
@@ -1081,14 +1084,14 @@ def test_an_objection_without_words_opens_what_its_member_asks():
 def test_a_row_never_shows_or_opens_what_is_said_of_another_holding(text):
     """A member who spoke of another holding alone is shown with what they ask, or the point."""
     assert _why(text) == ("", "says reduce")
-    assert _why(text, T7=("KEPT_BY_RULE", BOTH)) == (LARGE, LARGE)
+    assert _why(text, T7=("KEPT_BY_RULE", BOTH)) == (LARGE, "")
 
 
 @pytest.mark.proves("local_application.a_disputed_holding_opens_its_members_words_on_it")
 def test_a_stance_on_a_shared_question_tells_that_question_of_the_two():
     """The question the member named is the point, though the sentence speaks of another holding."""
     questions = {"T7": ("KEPT_BY_RULE", BOTH), "T8": ("TOP_RISK_CONTRIBUTORS", BOTH)}
-    assert _why("T7: OBJECT, H1 (ORCL, 0.53%) is weak.", **questions) == (LARGE, LARGE)
+    assert _why("T7: OBJECT, H1 (ORCL, 0.53%) is weak.", **questions) == (LARGE, "")
 
 
 @pytest.mark.proves("local_application.a_disputed_holding_opens_its_members_words_on_it")
@@ -1108,6 +1111,143 @@ def test_every_question_on_a_holding_has_its_point_in_words(kind, language):
     """Each kind of question that names holdings is told in the page's language."""
     said = _why("T7: OBJECT.", language=language, T7=(kind, BOTH))[0]
     assert said and bool(re.search("[\u4e00-\u9fff]", said)) is (language == "zh")
+
+
+TREND, REBOUND = (f"C{n}" for n in (1, 2))  # as a committee calls a strategy's scores
+SCORES = {TREND: "trend", REBOUND: "rebound"}
+
+
+def _told(text, *, language="en", scores=SCORES, **questions):
+    """What stands beside Everpure (H2) of an objection, and what opens, whole, without markup."""
+    snapshot = _snapshot()
+    snapshot["commentary"] = [
+        _objection("ALPHA", TWO, text),
+        {"attribution_words": {"member": "RISK", "message": "M1"}, "text": "Nothing to add."},
+    ]
+    asked = {alias: Question(kind, on) for alias, (kind, on) in questions.items()}
+    reading = Reading(language=language, companies=NAMES, questions=asked, scores=scores)
+    row = re.search(
+        r"<li><details>(?:(?!</li>).)*?<small>P</small>.*?</li>",
+        person_page(snapshot, RECORD, reading),
+        re.S,
+    )[0]
+    shown = re.search(r'<span class="why one"><em>.*?</em> <i>.*?</i> (.*?)</span>', row)[1]
+    opened = re.search(r"<p><b>.*?</b> (.*?)</p>", row)
+    return unescape(shown), unescape(re.sub(r"<[^>]+>", "", opened[1])) if opened else ""
+
+
+@pytest.mark.proves("local_application.a_disputed_holding_opens_its_members_words_on_it")
+@pytest.mark.parametrize(
+    ("text", "shown", "opened"),
+    [
+        pytest.param(
+            "The PM's stance (M2) sets T5 and T7 to RESERVE and treats the T7 holdings as a note. "
+            f"H2 (P, 1.48%) sits on an old tranche at the bottom of the {REBOUND} ranking. The "
+            "report should carry an OBJECT suggestion on T5 for H2 (P, 1.48%), and on T7 for H1.",
+            "Everpure sits on an old tranche at the bottom of the rebound ranking.",
+            "The review names a major negative · A top-five weight, kept by rule past the top "
+            "ranks.",
+            id="a sentence about the committee's own steps is the full record's",
+        ),
+        pytest.param(
+            "Challenge to M1 on T8. Its SUPPORT rests on a read dated before the positions. That "
+            "read does not show their size is acceptable. T8 should stay RESERVE until then.",
+            "Among the five largest in predicted risk",
+            "Challenge to the Risk analyst. Its support rests on a read dated before the "
+            "positions. That read does not show their size is acceptable.",
+            id="a sentence that points back never stands alone, and opens behind the one it needs",
+        ),
+        pytest.param(
+            "H1 (ORCL, 0.53%) sits past the exit line (T7). H2 (P, 1.48%) sits at the same depth.",
+            LARGE,
+            "",
+            id="a comparison with another holding's sentence is no reason alone",
+        ),
+        pytest.param(
+            "T4, T5 are held past the exit line with weak component scores.",
+            "Oracle Corporation, Everpure are held past the exit line with weak scores.",
+            "The review names a major negative.",
+            id="a question on one holding's review is that holding",
+        ),
+        pytest.param(
+            "T5: H2 (P, 1.48%) holds a major negative; OBJECT, suggest reducing it.",
+            "Everpure holds a major negative; suggest reducing it.",
+            "The review names a major negative.",
+            id="a stance's name inside a reason goes, and the reason stays",
+        ),
+        pytest.param(
+            f"H2 (P, 1.48%) is held by {REBOUND} at rank 158 (T7), and its {TREND} score fell.",
+            "Everpure is held by the rebound score at rank 158, and its trend score fell.",
+            "A top-five weight, kept by rule past the top ranks.",
+            id="a score has the name its page gives it",
+        ),
+    ],
+)
+def test_a_members_sentence_stands_without_the_committees_own_terms(text, shown, opened):
+    """What a row shows reads whole to someone who never saw the committee."""
+    said = _told(
+        text,
+        T4=("HELD_WITH_ADVERSE_EVIDENCE", ("ORCL",)),
+        T5=("HELD_WITH_ADVERSE_EVIDENCE", ("P",)),
+        T7=("KEPT_BY_RULE", BOTH),
+        T8=("TOP_RISK_CONTRIBUTORS", BOTH),
+    )
+    assert said == (shown, opened)
+
+
+@pytest.mark.proves("local_application.a_disputed_holding_opens_its_members_words_on_it")
+def test_a_score_the_page_cannot_name_leaves_its_sentence_to_the_record():
+    """An unnamed score of several is no reader's word; a strategy's only score is the score."""
+    text = f"H2 (P, 1.48%) ranks low on {REBOUND}."
+    assert _told(text, scores={TREND: "trend"}, T7=("KEPT_BY_RULE", BOTH)) == (LARGE, "")
+    only = f"H2 (P, 1.48%) is weak on {TREND}, and its {TREND} rank fell."
+    said = "Everpure is weak on the score, and its rank fell."
+    assert _told(only, scores={TREND: ""}) == (said, "")
+
+
+@pytest.mark.proves("local_application.a_disputed_holding_opens_its_members_words_on_it")
+@pytest.mark.parametrize(
+    ("text", "shown"),
+    [
+        pytest.param(
+            "H2 (PM, 1.48%) carries a high negative.",
+            "Philip Morris carries a high negative.",
+            id="the company",
+        ),
+        pytest.param("H2 (PM, 1.48%) waits: the PM keeps it.", LARGE, id="the seat"),
+    ],
+)
+def test_a_ticker_spelled_as_a_seat_is_its_company(text, shown):
+    """`PM` is a company's ticker and the portfolio manager's seat; only the seat is procedure."""
+    snapshot = _snapshot()
+    rows = snapshot["sections"]["positions"]["value"]["position_rows"]
+    rows.append(_row("PM", "1.48%", "+0.00%"))
+    snapshot["commentary"] = [_objection("ALPHA", "H2 (PM, 1.48%)", text)]
+    names = NAMES | {"PM": "Philip Morris"}
+    asked = {"T7": Question("KEPT_BY_RULE", ("PM",))}
+    page = person_page(snapshot, RECORD, Reading(companies=names, questions=asked))
+    disputes = page[page.index("<h2>Disputed</h2>") :]
+    assert (
+        re.search(r'<span class="why one"><em>.*?</em> <i>.*?</i> (.*?)</span>', disputes)[1]
+        == shown
+    )
+
+
+@pytest.mark.proves("local_application.a_disputed_holding_opens_its_members_words_on_it")
+def test_a_facts_alias_reads_as_what_the_committee_was_given():
+    """A Chinese sentence says a fact's alias as a word that stands beside any verb."""
+    said = "S22与S24分别记录影响H2 (P, 1.48%)的事项、S24的安排仍待生效。"
+    assert _told(said, language="zh")[0] == "材料分别记录影响Everpure的事项、材料里的安排仍待生效。"
+
+
+@pytest.mark.proves("local_application.a_disputed_holding_opens_its_members_words_on_it")
+def test_a_chinese_sentence_ends_at_its_full_stop():
+    """One of the committee's terms takes its own sentence off the row, never the ones beside it."""
+    said = f"H2 (P, 1.48%)在{REBOUND}上排名靠后。T7应维持RESERVE。H2 (P, 1.48%)的承诺在增加。"
+    assert _told(said, language="zh") == (
+        "Everpure在反弹打分上排名靠后。",
+        "Everpure的承诺在增加。",
+    )
 
 
 CHINESE, ENGLISH = "长期采购承诺可能加大现金压力", "Purchases may strain its cash"
@@ -1172,10 +1312,10 @@ def test_a_chinese_persons_first_screen_is_chinese_whole():
 @pytest.mark.parametrize(
     ("said", "kept"),
     [
-        ("H1, T4, T6, T9 and M7 rest on S24 and ISSUE-002: noted.", ["noted."]),
+        ("H1, T4 and M7 rest on S24 and ISSUE-002: noted.", ["noted."]),
         (
-            "对H1的担忧见ISSUE-002的说明、S22、S23有负面事项、维持OBJECT立场。FIND-7收入下降。",
-            ["的担忧见的说明", "记录有负面事项", "立场。收入下降"],
+            "对H1的担忧见ISSUE-002的说明、S22、S23有负面事项、属HIGH级别、FIND-7收入下降。",
+            ["的担忧见的说明", "材料有负面事项", "级别、收入下降"],
         ),
     ],
     ids=["english", "chinese-beside-a-code"],

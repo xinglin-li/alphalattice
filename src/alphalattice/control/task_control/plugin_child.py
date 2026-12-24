@@ -61,7 +61,7 @@ _STREAM_SECONDS = 5.0
 """How long a run's stream threads may take once its tree has ended: its pipes end with it."""
 _DETAIL_CHARACTERS = 300
 _SYSTEM = ("SYSTEMROOT", "WINDIR", "PATH", "LANG", "LC_ALL", OPENMP_SEARCH)
-_NEXT = {
+NEXT = {
     "task_control.plugin_network_refused": (
         "remove the network call, or declare network in the plugin's lease"
     ),
@@ -89,6 +89,7 @@ _NEXT = {
     "task_control.plugin_failed": "repair the plugin's error and rerun",
     "task_control.plugin_child_unanswered": "rerun; report the system if it recurs",
 }
+"""What to do about each refusal of a guarded child."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,10 +164,7 @@ class GuardedPlugin:
                 "make the plugin faster or declare a longer timeout in its lease",
             ) from error
         except spawn.TreeMemoryLimit as error:
-            raise StagingRefused(
-                "task_control.plugin_lease_memory",
-                "use less memory or declare a larger memory lease",
-            ) from error
+            raise lease_memory_refused(error.held_bytes, lease) from error
         finally:
             try:  # a child that refused before labelling left nothing to clear
                 if sys.platform == "win32" and not refused_unlabelled(exited, frame):
@@ -179,6 +177,16 @@ class GuardedPlugin:
             context.invocation_id, wall_ms=result["wall_ms"], peak_bytes=completed.peak_bytes
         )
         return GuardedRun(receipt, result["lifetime_peak_bytes"], completed.capped)
+
+
+def lease_memory_refused(held_bytes: int, lease: Lease) -> StagingRefused:
+    """A run that held more memory than its lease: what it held, what the lease declares, and the
+    line that raises it."""
+    return StagingRefused(
+        "task_control.plugin_lease_memory",
+        f"it held {held_bytes:,} bytes of memory and its lease declares {lease.memory_bytes:,}; "
+        "use less memory, or raise lease.memory_bytes in plugin.json",
+    )
 
 
 def refused_unlabelled(returncode: int | None, frame: bytes) -> bool:
@@ -276,7 +284,7 @@ def _child(home: Path, lease: Lease, answer: Any, **request: Any) -> child_proce
     On Windows it starts in its interpreter's own folder and enters its home itself
     (`plugin_guard.confine`): CreateProcess takes no working directory past MAX_PATH, which a
     home in a deep workspace passes, even where long paths are enabled."""
-    command = _command()
+    command = child_command(plugin_guard.__name__)
     return spawn.run(
         command,
         **request,
@@ -284,23 +292,24 @@ def _child(home: Path, lease: Lease, answer: Any, **request: Any) -> child_proce
         stderr=subprocess.DEVNULL,
         timeout=lease.timeout_ms / 1000,
         cwd=Path(command[0]).parent if sys.platform == "win32" else home,
-        env=_environment(home, lease.threads),
+        env=child_environment(home, lease.threads),
         process_kind="plugin_child",
         leased_memory=lease.memory_bytes,
         active_processes=1,
     )
 
 
-def _command() -> list[str]:
-    """The interpreter itself, so the Job's one process is the plugin's: a Windows venv's
-    launcher would start the interpreter as a second process."""
+def child_command(module: str) -> list[str]:
+    """A guarded child's command: `module` in the interpreter itself, so the Job's one process
+    is the plugin's. A Windows venv's launcher would start the interpreter as a second one."""
     python = sys.executable
     if sys.platform == "win32" and sys.prefix != sys.base_prefix:
         python = getattr(sys, "_base_executable", python)
-    return [python, "-I", "-B", "-m", plugin_guard.__name__]
+    return [python, "-I", "-B", "-m", module]
 
 
-def _environment(home: Path, threads: int) -> dict[str, str]:
+def child_environment(home: Path, threads: int) -> dict[str, str]:
+    """A guarded child's whole environment: the system's own names, its home and its threads."""
     inherited = process_config().child_environment()
     environment = {name: inherited[name] for name in _SYSTEM if name in inherited}
     environment.update(dict.fromkeys(plugin_guard.REDIRECTED, str(home)))
@@ -318,7 +327,7 @@ def _clear_labels(staging: Path, returncode: int | None, frame: bytes) -> None:
     try:
         plugin_guard.clear_labels(str(staging))
     except plugin_guard.Refused as refused:
-        named = StagingRefused(refused.code, f"{refused.detail}; {_NEXT[refused.code]}")
+        named = StagingRefused(refused.code, f"{refused.detail}; {NEXT[refused.code]}")
         if returncode is not None:
             try:
                 child_answer(returncode, frame)
@@ -333,7 +342,7 @@ def child_answer(returncode: int, frame: bytes) -> Mapping[str, Any]:
     exit status alone."""
     unanswered = StagingRefused(
         "task_control.plugin_child_unanswered",
-        f"exit {returncode}; {_NEXT['task_control.plugin_child_unanswered']}",
+        f"exit {returncode}; {NEXT['task_control.plugin_child_unanswered']}",
     )
     named: StagingRefused | None = None
     try:
@@ -350,9 +359,9 @@ def child_answer(returncode: int, frame: bytes) -> Mapping[str, Any]:
                 {key: str(value)[:_DETAIL_CHARACTERS] for key, value in item.items()}
                 for item in data["refusals"]
             )
-            if code not in _NEXT:
+            if code not in NEXT:
                 raise ValueError("an unregistered refusal")
-            named = StagingRefused(code, f"{detail}; {_NEXT[code]}", refusals)
+            named = StagingRefused(code, f"{detail}; {NEXT[code]}", refusals)
         else:
             result: Mapping[str, Any] = answer["result"]
             lifetime = result.get("lifetime_peak_bytes", -1)

@@ -123,7 +123,7 @@ def workbench_review(
                 day = operations._published_day(chosen)
                 positions = day.book.update_positions
                 closed = None if floor is None or decided is None else (floor, decided)
-                names = company_names(operations.workspace_session.workspace)
+                names = company_names(operations.workspace_session.workspace, application.registry)
                 review = {
                     "publication": view.publication.model_dump(mode="json"),
                     "dossier": view.dossier.model_dump(mode="json"),

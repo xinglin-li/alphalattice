@@ -90,15 +90,47 @@ def sandbox(workspace: Path, model_id: str, *, study: Path | None, keep: bool) -
     return answer
 
 
-def plugin(workspace: Path, verb: str, name: str) -> dict[str, object]:
-    """Write (`new`) or verify (`verify`) a workspace plugin, with no Host and no confirmation."""
+def plugin(
+    workspace: Path, command: tuple[str, str], name: str, **chosen: str
+) -> dict[str, object]:
+    """Write or check a workspace's own code, with no Host and no confirmation: a plugin
+    (`plugin new`, `plugin verify`) or a strategy (`strategy new`, `strategy check`)."""
+    if command[0] == "strategy":
+        from alphalattice.control.task_control.strategy_authoring import (  # lazy: its call
+            check_strategy,
+            new_strategy,
+        )
+        from alphalattice.foundation.feature_engine.catalog.contracts import (  # lazy: as above
+            FeatureCatalog,
+        )
+
+        from .research_workspace import named_workspace_id  # lazy: as above
+
+        _bound_module(new_strategy.__module__)
+        if named_workspace_id(workspace) is None:
+            return {
+                "status": "FAILED",
+                "strategy": name,
+                "failed": {
+                    "code": "strategy_new.workspace_absent",
+                    "what": "This folder has no research workspace manifest",
+                    "change": "If it contains files, move them to a safe location first.",
+                },
+                "next_action": "SERVE_A_RESEARCH_WORKSPACE",
+            }
+        factors = {each.factor_id: each.formula for each in FeatureCatalog.load().factors}
+        if command[1] == "new":
+            return dict(new_strategy(workspace, name, factors, **chosen))
+        return dict(check_strategy(workspace, name, factors))
     from alphalattice.control.product_host.plugins.authoring import (  # lazy: a plugin call only
         new_plugin,
         verify_plugin,
     )
 
     _bound_module(new_plugin.__module__)
-    answer: dict[str, object] = (new_plugin if verb == "new" else verify_plugin)(workspace, name)
+    answer: dict[str, object] = (new_plugin if command[1] == "new" else verify_plugin)(
+        workspace, name
+    )
     return answer
 
 

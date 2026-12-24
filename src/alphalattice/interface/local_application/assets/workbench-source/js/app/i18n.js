@@ -268,6 +268,7 @@ const I18N = (() => {
       'goal.reference_operation_not_admitted.detail', 'goal.goal_id_required.detail',
       'research_workspace.data_root_conflict.detail',
       'host.start.breakaway_denied', 'host.start.breakaway_denied.panel', 'committee.agenda.detail',
+      'committee.lines.detail',
       'upgrade.in_progress', 'local_application.request_refused',
       'portfolio_update.revised_split_basis_requires_review', 'research_experiment.refused',
       'research_workspace.manifest_refused', 'storage.input_binding_missing',

@@ -89,7 +89,7 @@ const LiveHoldings = (() => {
   /* ---- every holding of the day in one list, and the day's exits at its end ---- */
   /* A day the Host composes no value for, in that value's shape: each figure, move and count as its own read gives it. */
   function recorded() {
-    const basis = dated(), names = new Map((Data.today().value?.holdings || []).map((row) => [row.ticker, row.name])), companies = I18N.zh && book()?.presentation?.companies || {};
+    const basis = dated(), names = new Map((Data.today().value?.holdings || []).map((row) => [row.ticker, row.name])), companies = book()?.presentation?.companies || {};
     const share = (part) => part == null ? null : fmt(100 * part) + '%';
     const holdings = rowsRead().map((row) => {
       const before = share(row.preceding_weight), now = share(row.current_weight);

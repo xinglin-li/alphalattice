@@ -35,6 +35,8 @@ from alphalattice.control.product_host.composition import (
     committee,
     committee_materials,
     company_name_display,
+    portfolio_operations_dispatch,
+    research_delivery,
     review_operations,
 )
 from alphalattice.control.product_host.composition import goals as composition
@@ -557,6 +559,9 @@ def _say(
     assert floor is not None
     text = fields.pop("text", f"{role} on H1.")
     message = CommitteeMessage(kind=kind, text=text, **fields)
+    # An objection comes with its reason for the person, as a member's route asks.
+    reasons = dict.fromkeys(committee._unexplained(floor, role, message), "Its debt falls due")
+    message = message.model_copy(update={"lines": reasons | message.lines})
     return committee.submit(
         store,
         TASK,
@@ -564,6 +569,28 @@ def _say(
         message,
         now[0],
         provenance=RequestProvenance(session="s-1" if role == "PM" else f"child-{role.lower()}"),
+    )
+
+
+def _operate_as(
+    store: GoalStore, now: list[datetime], role: str, kind: str, text: str, **said: Any
+) -> dict[str, Any]:
+    """What the Host answers a member's own message, sent as its key and session send it."""
+    floor = committee.floor_of(store, TASK)
+    assert floor is not None
+    return committee.operate(
+        store,
+        Request(
+            operation="COMMITTEE_SUBMIT",
+            update_task_id=UUID(TASK),
+            committee_role=role,
+            committee_key=floor.key(role),
+            committee_message=CommitteeMessage(kind=kind, text=text, **said),
+        ),
+        now[0],
+        provenance=RequestProvenance(session="s-1" if role == "PM" else f"child-{role.lower()}"),
+        dated=lambda: None,
+        file_floor=lambda: None,
     )
 
 
@@ -619,6 +646,7 @@ def test_a_populated_floor_bounds_stances_and_discloses_every_other_point(tmp_pa
         # A holding's own objection is kept beside the agenda (the second fresh-folder run).
         "positions": {a: "OBJECT" for a in [*agenda["aliases"], first, "H1"]},
         "targets": [agenda["aliases"][0], first],
+        "lines": {h["alias"]: "Its debt falls due" for h in floor.opened["holdings"]},
     }
     request = Request(
         operation="COMMITTEE_SUBMIT",
@@ -738,9 +766,10 @@ def test_a_populated_floor_bounds_stances_and_discloses_every_other_point(tmp_pa
     corrected_raise = Request(**send(multiple)["next_requests"]["corrected"])
     assert corrected_raise.committee_message.positions == {first: "SUPPORT"}
     assert send(corrected_raise)["status"] == "COMMITTEE_MESSAGE_ACCEPTED"
-    assert send(message_request("PM", kind="REPLY", reply_to="M1", positions={second: "OBJECT"}))[
-        "status"
-    ] == ("COMMITTEE_MESSAGE_ACCEPTED")
+    raising = message_request(
+        "PM", kind="REPLY", reply_to="M1", positions={second: "OBJECT"}, lines=message["lines"]
+    )
+    assert send(raising)["status"] == "COMMITTEE_MESSAGE_ACCEPTED"
     floor = committee.floor_of(store, task)
     raised = committee.state(floor, None, 0, now[0])
     assert raised["agenda"]["raised"] == [first, second]
@@ -969,7 +998,10 @@ def test_a_refused_floor_message_carries_its_repair(tmp_path, readback, vendor, 
         if other != role:
             _say(store, now, other, "STANCE")
 
-    challenge = request("CRO", "CHALLENGE", "Look again at H1.", reply_to="M1", targets=["H1"])
+    why = {"lines": {"H1": "Its debt falls due"}}
+    challenge = request(
+        "CRO", "CHALLENGE", "Look again at H1.", reply_to="M1", targets=["H1"], **why
+    )
     answer, detail = refused(challenge, "SHAPE")
     assert "next_templates" in detail
     repair = answer["next_templates"]["corrected"]
@@ -1025,14 +1057,16 @@ def test_the_stances_stay_blind_until_all_four_are_in(
     _say(store, now, "PM", "STANCE")
     target = _read(store, now, None, 0)["tension_points"][0]["alias"]
     prose = "Keep the 5% cap."
-    stance = {"text": prose, "positions": [[target, "OBJECT"], ["H1", "OBJECT"]]}
-    first = _say(store, now, "ALPHA", "STANCE", **stance, lines={"H1": "H1 may slow"})
+    stance = {"text": prose, "positions": [[target, "SUPPORT"], ["H1", "OBJECT"]]}
+    # Its objection says why; a line it need not write is kept as written, its alias marked.
+    wrote = {"H1": "Its growth may slow", "H2": "H2 may slow"}
+    first = _say(store, now, "ALPHA", "STANCE", **stance, lines=wrote)
     for again in ({"H1": "Another line"}, {}):
         assert _say(store, now, "ALPHA", "STANCE", **stance, lines=again) == first
     alpha = _read(store, now, "ALPHA", 0)
     assert alpha["stage"] == "STANCES" and [m["role"] for m in alpha["messages"]] == ["ALPHA"]
     assert (alpha["messages"][0]["positions"], alpha["messages"][0]["text"]) == (
-        {target: "OBJECT", "H1": "OBJECT"},
+        {target: "SUPPORT", "H1": "OBJECT"},
         prose,
     )
     assert (alpha["seen"], alpha["for_you"]) == (0, [])  # its own M2 never passes the PM's M1
@@ -1050,11 +1084,14 @@ def test_the_stances_stay_blind_until_all_four_are_in(
     assert _read(store, now, None, 0)["for_you"] == []
     assert "(N" in revealed["messages"][0]["text"]  # the Host renders H1 with its name
     lines = [m.get("lines") for m in _read(store, now, None, 0)["messages"]]
-    assert lines == [None, {"H1": {"text": "H1 may slow", "flags": ["ALIAS"]}}, None, None]
+    marked = {"H1": {"text": wrote["H1"], "flags": []}}
+    marked |= {"H2": {"text": wrote["H2"], "flags": ["ALIAS"]}}
+    assert lines == [None, marked, None, None]
     floor = committee.floor_of(store, TASK)
     assert floor is not None
-    (row,) = (r for r in committee._suggestions(floor) if "lines" in r[3])
-    assert row[1]["member"] == "ALPHA" and row[3]["lines"] == {"H1": "H1 may slow"}
+    rows = [r for r in committee._suggestions(floor) if "lines" in r[3]]
+    assert {r[1]["member"] for r in rows} == {"ALPHA"}
+    assert {a: line for r in rows for a, line in r[3]["lines"].items()} == wrote
 
 
 @pytest.mark.proves("product_host.the_person_is_written_to_in_their_own_language")
@@ -1098,6 +1135,7 @@ def test_every_author_is_told_the_persons_language_at_its_head(
             )
             assert [line for line in unasked.splitlines() if line in told] == told
             assert "The person reads these" not in unasked + before
+            assert ("holding you speak of" in unasked) is (subject is not None)
             assert "Write every line" not in before, "an earlier bundle is read as it was written"
             taken = compose_bundle(("# Bundle", part), ()).previous_indexes
             for was in {unasked, before} - {"\n".join(lines) + "\n"}:
@@ -1995,11 +2033,16 @@ def test_the_report_shows_each_objection_with_the_ruling_on_its_own_message(
     store, now = _floor(tmp_path, readback)
     stances = {"ALPHA": ("H2", "H3"), "RISK": ("H1",)}
     for role in committee.ROLES:
-        written = {"lines": {"H1": "只有一份文件"}} if role == "RISK" else {}
-        held = [[h, "OBJECT"] for h in stances.get(role, ())]
-        _say(store, now, role, "STANCE", positions=held, **written)
+        lines = dict.fromkeys(stances.get(role, ()), "只有一份文件")
+        held = [[h, "OBJECT"] for h in lines]
+        _say(store, now, role, "STANCE", positions=held, lines=lines)
+
+    def challenge(role: str, target: str) -> str:
+        said = {"text": f"{target} lacks Evidence.", "lines": {target: "没有证据"}}
+        return _say(store, now, role, "CHALLENGE", targets=(target,), **said)
+
     adopted, rejected, referred, _unruled = (
-        _say(store, now, role, "CHALLENGE", targets=(target,), text=f"{target} lacks Evidence.")
+        challenge(role, target)
         for role, target in (("CRO", "H1"), ("CRO", "H2"), ("RISK", "H3"), ("RISK", "H4"))
     )
     _say(store, now, "PM", "RULING", reply_to=adopted, outcome="ADOPT")
@@ -2047,7 +2090,8 @@ def test_the_report_shows_each_objection_with_the_ruling_on_its_own_message(
     }
     assert shown() == told(**settling)
     settled = committee.other_objections(committee.floor_of(store, TASK))
-    assert [item["lines"] for item in settled if "lines" in item] == [{"H1": "只有一份文件"}]
+    settled_lines = [item["lines"] for item in settled if item["position"] == "OBJECT"]
+    assert {"H1": "只有一份文件"} in settled_lines
     _say(store, now, "PM", "PERSON_ANSWER", reply_to=asked, text="Keep it.")
     answered = {"risk": "answered", "alpha": "point_answered"}
     assert shown() == told(**settling | {"H3": answered})
@@ -2126,12 +2170,13 @@ def test_each_member_holds_its_strictest_position_of_a_holding(
     cited = {"text": f"H1, by {floor.opened['facts'][0]['alias']}."}  # what a reserve must name
     for role, said in {
         "PM": {"positions": {"H1": "RESERVE"}},
-        "ALPHA": {"positions": {"H1": "OBJECT"}, "lines": {"H1": "H1  may slow"}},
+        "ALPHA": {"positions": {"H1": "OBJECT"}, "lines": {"H1": "Its growth  may slow"}},
         "RISK": {"positions": {"H1": "RESERVE", "H2": "RESERVE"}},
         "CRO": {"positions": {"H1": "SUPPORT"}},
     }.items():
         _say(store, now, role, "STANCE", **said, **cited)
-    challenge = _say(store, now, "CRO", "CHALLENGE", targets=("H1",))
+    turned = {"H1": "Its debt falls due"}  # a member that supported it says why it no longer does
+    challenge = _say(store, now, "CRO", "CHALLENGE", targets=("H1",), lines=turned)
     _say(store, now, "ALPHA", "REPLY", reply_to=challenge, positions={"H1": "RESERVE"}, **cited)
     floor = committee.floor_of(store, TASK)
     assert floor is not None
@@ -2140,7 +2185,7 @@ def test_each_member_holds_its_strictest_position_of_a_holding(
     assert [(s.member, s.position, s.line) for s in held[first]] == [
         ("ALPHA", "RESERVE", ""),  # its last word on it; the line it wrote was of its objection
         ("RISK", "RESERVE", ""),
-        ("CRO", "CHALLENGE", ""),  # the stricter of the two it holds
+        ("CRO", "CHALLENGE", "Its debt falls due"),  # the stricter of the two it holds
         ("PM", "RESERVE", ""),
     ]
     assert [(s.member, s.position) for s in held[second]] == [("RISK", "RESERVE")]
@@ -2171,6 +2216,104 @@ def test_a_stance_is_explained_by_the_message_that_took_it() -> None:
     floor = committee.Floor(UUID(int=7), "seed", opened, messages, frozenset())
     (stance,) = committee.stances_on_holdings(floor)["ADI"]
     assert (stance.position, stance.line) == ("OBJECT", "why it would OBJECT")
+
+
+@pytest.mark.proves("product_host.a_reviewer_says_why_it_would_hold_less")
+def test_an_objection_without_its_reason_is_asked_for_by_name(
+    tmp_path: Path, readback: dict[str, Any]
+) -> None:
+    """An objection to a company needs one line for the person, a challenge that presses it has
+    the stance's, and a member with nothing to say of the company says nothing."""
+    store, now = _floor(tmp_path, readback)
+    floor = committee.floor_of(store, TASK)
+    assert floor is not None
+    fact = floor.opened["facts"][0]["alias"]
+
+    def send(role: str, kind: str, **said: Any) -> dict[str, Any]:
+        return _operate_as(store, now, role, kind, f"H1, by {fact}.", **said)
+
+    refused = send("CRO", "STANCE", positions={"H1": "OBJECT"})
+    assert refused["failure_code"] == "committee.message_refused:LINES", refused
+    assert refused["detail"].startswith("You object to H1 "), refused["detail"]
+    # The answer hands back the same message with the reason left to its author.
+    offered = refused["next_requests"]["corrected"]["committee_message"]
+    assert refused["next_action"] == "SEND_THE_CORRECTED_MESSAGE"
+    assert refused["author_revision_fields"] == ["committee_message.lines.H1"]
+    assert offered["positions"] == {"H1": "OBJECT"} and offered["lines"] == {"H1": None}
+    reason = "Hold less: its largest customer left"
+    sent = send("CRO", "STANCE", positions={"H1": "OBJECT"}, lines={"H1": reason})
+    assert sent["status"] == "COMMITTEE_MESSAGE_ACCEPTED", sent
+    for role in ("RISK", "ALPHA", "PM"):
+        kept = send(role, "STANCE", positions={"H1": "RESERVE"})
+        assert kept["status"] == "COMMITTEE_MESSAGE_ACCEPTED", kept
+    pressed = send("CRO", "CHALLENGE", targets=("H1",))
+    assert pressed["status"] == "COMMITTEE_MESSAGE_ACCEPTED", pressed
+    floor = committee.floor_of(store, TASK)
+    assert floor is not None
+    (said,) = committee.stances_on_holdings(floor).values()
+    assert {s.member: (s.position, s.line) for s in said} == {
+        "CRO": ("CHALLENGE", reason),
+        **dict.fromkeys(("RISK", "ALPHA", "PM"), ("RESERVE", "")),
+    }
+
+
+_AGAINST_H1 = {"kind": "STANCE", "positions": {"T5": "OBJECT"}}
+
+
+@pytest.mark.proves("product_host.a_reviewer_says_why_it_would_hold_less")
+@pytest.mark.parametrize(
+    ("role", "said", "owed"),
+    [
+        ("RISK", {"kind": "STANCE", "positions": {"T5": "OBJECT"}}, ["H1"]),
+        ("RISK", {"kind": "CHALLENGE", "targets": ("T5", "H2")}, ["H1", "H2"]),
+        ("RISK", {"kind": "STANCE", "positions": {"T5": "OBJECT", "H1": "SUPPORT"}}, []),
+        ("CRO", {"kind": "CHALLENGE", "targets": ("T5",)}, ["H1"]),
+        ("CRO", {"kind": "CHALLENGE", "targets": ("T6",)}, ["H1", "H2"]),
+        ("CRO", {"kind": "REPLY", "positions": {"T5": "OBJECT"}, "reply_to": "M1"}, []),
+        ("CRO", {"kind": "CHALLENGE", "targets": ("H1",)}, ["H1"]),
+        ("RISK", {**_AGAINST_H1, "lines": {"H1": "No cap breach shown for H1"}}, ["H1"]),
+        ("RISK", {**_AGAINST_H1, "lines": {"H1": "Hold less: its debt falls due"}}, []),
+        ("RISK", {"kind": "STANCE", "positions": {"T5": "RESERVE"}}, []),
+        ("RISK", {"kind": "STANCE", "positions": {"T6": "OBJECT"}}, ["H1", "H2"]),
+        ("ALPHA", {"kind": "REPLY", "positions": {"T5": "OBJECT"}, "reply_to": "M1"}, []),
+        ("PM", {"kind": "REPLY", "positions": {"T5": "OBJECT"}, "reply_to": "M1"}, ["H1"]),
+    ],
+    ids=[
+        "a-stance",
+        "a-challenge",
+        "a-company-set-apart",
+        "a-challenge-on-a-company-its-stance-set-apart",
+        "a-challenge-on-several-companies",
+        "a-reply-that-repeats-its-stance",
+        "objected-to-by-name-since",
+        "a-line-that-names-an-alias",
+        "a-line-that-says-why",
+        "a-reserve",
+        "a-point-about-no-negative",
+        "said-in-its-stance",
+        "the-manager",
+    ],
+)
+def test_the_companies_an_objection_must_explain(role, said, owed) -> None:
+    """What is asked of a message is what the Review would show of it without a reason."""
+    points = [
+        {"alias": "T5", "targets": ["H1"], "kind": "HELD_WITH_ADVERSE_EVIDENCE"},
+        {"alias": "T6", "targets": ["H1", "H2"], "kind": "KEPT_BY_RULE"},
+    ]
+    stance = {"id": "M1", "role": "ALPHA", "kind": "STANCE", "text": "T5.", "targets": []}
+    stance |= {"positions": {"T5": "OBJECT"}, "lines": {"H1": "Its debt falls due"}}
+    held = [{"alias": a, "name": a, "weight": 0.04} for a in ("H1", "H2")]
+    opened = {"holdings": held, "tension_points": points}
+    apart = {"id": "M2", "role": "CRO", "kind": "STANCE", "text": "T5.", "targets": []}
+    apart |= {"positions": {"T5": "OBJECT", "H1": "SUPPORT"}, "lines": {}}
+    floor = committee.Floor(UUID(int=7), "seed", opened, [stance, apart], frozenset())
+    message = CommitteeMessage(text="As the points say.", **said)
+    assert committee._unexplained(floor, role, message) == owed
+    sent = {"id": "M3", "role": role, **message.model_dump(mode="json")}
+    shown = committee.stances_on_holdings(replace(floor, messages=[*floor.messages, sent]))
+    mine = {h: s for h, held in shown.items() for s in held if s.member == role}
+    unsaid = [h for h, s in mine.items() if s.position in AGAINST and (not s.line or h in s.line)]
+    assert unsaid == owed
 
 
 def test_the_pm_keeps_its_stance_and_its_verdict_when_a_member_falls_silent(
@@ -2487,6 +2630,7 @@ def test_the_update_follows_the_recorded_road(
             workspace_manifest=SimpleNamespace(purpose="RESEARCH"),
             roads=SimpleNamespace(ledger=ledger),
             review=None,
+            _packages={},
             workspace_session=SimpleNamespace(workspace=tmp_path),
             dispatcher=SimpleNamespace(clock=lambda: NOW),
             goals=SimpleNamespace(
@@ -2516,7 +2660,6 @@ def _assert_update_road_answer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Observe the Host's routing and completion at the delivery and acquisition seams."""
-    from alphalattice.control.product_host.composition import research_delivery
     from alphalattice.control.product_host.composition.evidence_review_application import (
         ReviewOutcome,
     )
@@ -3511,7 +3654,7 @@ def test_a_chinese_viewer_reads_company_names_beside_the_same_records(
         "workspace": report_workspace(tmp_path),
     }
     recorded = export_update_delivery(**parts, review=None)
-    monkeypatch.setattr(company_name_display, "company_names", lambda _workspace: ENGLISH)
+    monkeypatch.setattr(company_name_display, "company_names", lambda *_: ENGLISH)
     held = [{"listing_id": row["listing_id"], "ticker": row["name"], "name": None} for row in ROWS]
     host = "127.0.0.1:9000"
     web = LocalWebApplication(allowed_hosts=frozenset({host}))
@@ -3558,6 +3701,9 @@ def test_a_chinese_viewer_reads_company_names_beside_the_same_records(
 
     english, chinese = (browser("GET", "/api/workbench/portfolio", at) for at in ("en", "zh"))
     assert chinese.pop("presentation") == {"companies": BY_LISTING}
+    assert english.pop("presentation") == {
+        "companies": {row["listing_id"]: ENGLISH[row["name"]] for row in ROWS}
+    }
     assert chinese == english == {"holdings": held}
 
 
@@ -3698,6 +3844,7 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
         ),
         work_items=lambda _: (),
     )
+    scores = [SimpleNamespace(component_id=c) for c in ("G2_R0_TREND", "G6_R0_FAST_REBOUND")]
     app = SimpleNamespace(
         readbacks=VerifiedReadbacks(),
         review=None,
@@ -3712,6 +3859,7 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
         _date_risk=lambda *_: facts["date_risk"],
         _file_floor=lambda *_: None,
         workspace_session=SimpleNamespace(workspace=tmp_path, task_control_registry=registry),
+        _packages={readback["strategy_package_id"]: SimpleNamespace(component_plan=scores)},
     )
     for name in (
         "_read_review_update",
@@ -3887,7 +4035,8 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
         ),
     )
     artifacts = AlternativeEvidenceArtifactStore(tmp_path)
-    app.review = SimpleNamespace(clock=lambda: now[0], artifacts=artifacts)
+    issuers = SimpleNamespace(entries=())
+    app.review = SimpleNamespace(clock=lambda: now[0], artifacts=artifacts, registry=issuers)
     read_view = (review_export, None, (analysis,))
     with (
         patch.object(artifacts, "load", return_value=span_set) as load_spans,
@@ -3908,12 +4057,18 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
     # A caller that has read the committee hands it to every part, the review's own book too.
     subject = (request.update_task_id, str(request.update_publication_hash))
     stood = committee.published_floor(app.goals.store, str(subject[0]), subject[1])
-    with patch.object(committee, "thread_of", side_effect=AssertionError("read again")):
+    with (
+        patch.object(committee, "thread_of", side_effect=AssertionError("read again")),
+        patch.object(portfolio_operations_dispatch, "company_names", lambda *stored: stored),
+    ):
         parts = host._delivery_parts(
             app, request, now[0], positions=lambda body, **_: body, floor=lambda *_: stood
         )
         assert parts["read_update"](*subject)["committee_context"]["goal_id"] == str(stood.goal_id)
     assert parts["floor"] is stood and parts["committee"] == said
+    # Its names come from what is stored, and its scores are named as the strategy orders them.
+    assert parts["companies"] == (tmp_path, issuers)
+    assert list(parts["scores"].values()) == ["trend", "rebound"]
     page = report["html"]
     assert label(page, "reading_partial").format(share=60) in page
     assert f"{label(page, 'clean')}</b> UNQUOTED" in page

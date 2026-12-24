@@ -64,6 +64,8 @@ class Reading:
         carried: Each ticker the book held before the date, by the book's own rule: a share too
             small to print is still held. The Workbench's counts read it; the page prints none.
         questions: Each committee question, by the alias its members call it.
+        scores: Each of the strategy's scores, by the alias a committee calls it, as the pages
+            name it (`trend`); empty for the only score of a strategy that names none.
         rulings: The ruling that answers each message: ADOPT, REJECT, FOR_THE_PERSON, or ANSWERED
             once the person did; a message no ruling answers is not named.
         objections: The objections the commentary suggests nothing for: a challenge not adopted,
@@ -82,6 +84,7 @@ class Reading:
     before: Mapping[str, str] = field(default_factory=dict)
     carried: Collection[str] = ()
     questions: Mapping[str, Question] = field(default_factory=dict)
+    scores: Mapping[str, str] = field(default_factory=dict)
     rulings: Mapping[str, str] = field(default_factory=dict)
     objections: Sequence[Mapping[str, Any]] = ()
     filings: Mapping[str, str] = field(default_factory=dict)
@@ -306,6 +309,44 @@ _STANCE_ONLY: Final = re.compile(
 _DIRECTIONS: Final = {"ADVERSE": "hurts", "MITIGATING": "helps", "MIXED": "mixed"}
 _SEVERITIES: Final = ("HIGH", "MODERATE", "LOW")
 _HOLDING: Final = re.compile(rf"{_EDGE}(H\d+) \(([A-Z][A-Z0-9.\-]*), [\d.]+%\)")
+_ASKED: Final = (
+    rf"{_EDGE}T\d+{_EDGE}"
+    rf"(?:\s*(?:(?:,|、|和|与|及|至|到|and|to|through)\s*)+{_EDGE}T\d+{_EDGE})*"
+)
+"""One of the committee's questions by its alias, or several in a row."""
+
+_POINTERS: Final = tuple(
+    re.compile(pointer, re.IGNORECASE)
+    for pointer in (
+        rf"\s*[(\uff08]{_ASKED}[)\uff09]",
+        rf"^(?:for|on|under|关于|对于|对|就)\s*{_ASKED}\s*[,:\uff0c\uff1a]\s*(?!T\d)",
+        rf"^{_ASKED}\s*[:\uff1a]\s*",
+        rf"\bon {_ASKED} (?=for\b)",
+        rf"\s+(?:on|under|about) {_ASKED}(?=[.;:]|$)",
+        r"(?<=[;,:] )OBJECT,\s*",
+    )
+)
+"""Where a sentence only points at a question, or repeats its stance: it is whole without."""
+
+_HOUSE: Final = re.compile(
+    rf"(?:\b[Tt]he )?{_EDGE}(?:RESERVE|ALPHA|RISK|CRO|PM){_EDGE}"
+    rf"|(?<!\bI )(?<!我){_EDGE}OBJECT{_EDGE}"
+    r"|\b(?:bundle|the floor|data platform)\b"
+)
+"""The committee's own terms: a sentence that needs one is about its procedure or its papers."""
+
+_LEANS: Final = re.compile(
+    rf"(?:That|This|Likewise|Similarly|Its (?:SUPPORT|OBJECT|RESERVE)){_EDGE}"
+    r"|.*\bat the same (?!time\b)|上述|同样|同理|[这该此](?!只|家|股|公司|持仓|标的)"
+)
+"""A sentence that points back at the one before it."""
+
+_SCORE: Final = re.compile(
+    rf"(\b[Tt]he )?{_EDGE}(C\d+){_EDGE}"
+    r"(\s*(?:(?:scores?|rank(?:s|ing)?|moves?|signals?|carry)\b|得分|分数|打分|评分|排名))?"
+)
+"""One of the strategy's scores by its alias, and what of it is said."""
+
 _CODES: Final = re.compile(rf"{_EDGE}(?:ISSUE|FIND|SPAN|DOC)-[A-Z0-9][A-Za-z0-9_\-]*:?\s?")
 _STANCES: Final = re.compile(
     rf"{_EDGE}(?:SUPPORT|OBJECT|RESERVE|ADOPT|REJECT|HIGH|MEDIUM|MODERATE|LOW|[A-Z]+(?:_[A-Z]+)+)"
@@ -317,13 +358,15 @@ _STANCES: Final = re.compile(
 class _Objection:
     """Who objects to a holding and what they ask (`reduce`, or `objects` for a challenge alone),
     why in their own short line or their first sentence that gives a reason, else the point they
-    object on, else nothing; all their sentences on it, and the ruling that answers it, or what
+    object on, else nothing; their sentences on it that stand without the committee's own terms;
+    the question they object on in the page's words, and the ruling that answers it, or what
     became of its point."""
 
     member: str
     asks: str
     why: str
     about: list[str]
+    on: str
     ruling: str
 
 
@@ -496,8 +539,13 @@ class _Page:
         text = _HOLDING.sub(lambda m: self._called(m[2]), _CODES.sub("", _without_facts(text)))
         text = self._named("H", text, lambda m: self._called(self.aliases.get(m[0], m[0])))
         text = self._named("T", text, lambda m: self._question(m[0], chinese))
-        text = self._named(
-            "M", text, lambda m: self._words(self.members.get(m[0], "earlier"), chinese)
+        text = _SCORE.sub(lambda m: self._score(m, chinese), text)
+        if self.reading.scores:
+            text = re.sub(r"\bcomponent (?=scores?\b)", "", text)
+            text = re.sub(r"\bcomponents\b", "scores", text)
+        text = re.sub(rf"\s*[(\uff08]{_EDGE}M\d+{_EDGE}[)\uff09]", "", text)
+        text = re.sub(
+            rf"(?:\b[Tt]he )?{_EDGE}(M\d+){_EDGE}", lambda m: self._member(m[1], chinese), text
         )
         text = _STANCES.sub(lambda m: m[0].replace("_", " ").lower(), text)
         text = re.sub(r"(\b[^().;:]{2,60}?) \(\1\)", r"\1", " ".join(text.split()))
@@ -517,6 +565,24 @@ class _Page:
         if asked.kind == "HELD_WITH_ADVERSE_EVIDENCE":
             return ("、" if chinese else ", ").join(self._called(t) for t in asked.holdings)
         return self._words(f"question.{asked.kind.lower()}", chinese)
+
+    def _member(self, message: str, chinese: bool) -> str:
+        """Who wrote a message, inside a sentence."""
+        member = self.members.get(message)
+        word = self._words(member or "earlier", chinese)
+        return word if chinese or member is None else f"the {word}"
+
+    def _score(self, found: re.Match[str], chinese: bool) -> str:
+        """One of the strategy's scores as the pages name it, with what is said of it."""
+        article, alias, noun = found[1] or "", found[2], found[3] or ""
+        known = self.reading.scores.get(alias)
+        if known is None:
+            return found[0]
+        name = self._words(f"score.{known}", chinese) if known else ""
+        if noun:
+            return f"{article}{name}{noun}" if name else f"{article}{noun.lstrip()}"
+        score = self._words("score.own", chinese)
+        return f"{name}{score}" if chinese else " ".join(filter(None, ("the", name, score)))
 
     def _called(self, ticker: str) -> str:
         return self.reading.companies.get(ticker) or ticker
@@ -553,11 +619,11 @@ class _Page:
             if "point_ruling" in item:
                 ruling = f"point_{item['point_ruling']}"
             for alias, ticker in _HOLDING.findall(words["holdings"]):
-                why, about = self._reason(alias, ticker, str(item["text"]))
-                why = str(lines.get(alias) or why)
+                why, about, on = self._reason(alias, ticker, str(item["text"]))
+                why = self._alone(str(lines.get(alias) or "")) or why
                 member, others = words["member"].lower(), found.setdefault(ticker, [])
                 if (member, ruling) not in {(one.member, one.ruling) for one in others}:
-                    others.append(_Objection(member, asks, why, about, ruling))
+                    others.append(_Objection(member, asks, why, about, on, ruling))
         return sorted(found.items(), key=lambda one: (-self._now(one[0]), one[0]))
 
     def _risks(self) -> list[Mapping[str, Any]]:
@@ -800,16 +866,68 @@ class _Page:
             + "</summary>"
             + "".join(
                 f"<p><b>{self.word(f'member.{one.member}')}</b> {'' if alike else ruling + ' '}"
-                f"{' '.join(map(self.plain, one.about)) or self.word(one.asks)}</p>"
+                f"{words}</p>"
                 for one, ruling in zip(said, ruled, strict=True)
+                if (words := self._opened(one))
             )
             + "</details></li>"
         )
 
-    def _reason(self, alias: str, ticker: str, text: str) -> tuple[str, list[str]]:
-        """Why a member objects to a holding, and their sentences on it: those naming it or the
-        question on it alone, else those naming a question it is among and no other holding, else
-        all when they name nothing at all.
+    def _opened(self, one: _Objection) -> str:
+        """What an objection opens under its reason: the question it stands on and its member's
+        words, less the sentence the reason already is."""
+        rest = one.about[1:] if one.why and one.about[:1] == [one.why] else one.about
+        said = (self._question_first(one) + self._spoken(rest)).rstrip()
+        return said or ("" if one.why else self.word(one.asks))
+
+    def _spoken(self, sentences: Iterable[str]) -> str:
+        """Sentences in a row; a Chinese one takes no space after it."""
+        return re.sub(r"(?<=[\u3002\uff01\uff1f]) ", "", " ".join(map(self.plain, sentences)))
+
+    def _question_first(self, one: _Objection) -> str:
+        """The question an objection stands on, said once before its member's words; nothing when
+        those words, or the reason, are the question."""
+        if not one.on or one.on in (one.why, *one.about):
+            return ""
+        return f'<span class="on">{html.escape(one.on)}{"。" if self.chinese else "."}</span> '
+
+    def _alone(self, sentence: str) -> str:
+        """A member's sentence as it stands outside the committee: one that only points at a
+        question loses the pointer, and a question on one holding's review is that holding. One
+        about any other question, a stance's name or a score the page has no name for is the full
+        record's, and nothing here."""
+        said = _LEAD_IN.sub("", sentence)
+        for pointer in _POINTERS:
+            said = pointer.sub("", said)
+        questions = self.reading.questions
+        companies = {
+            alias
+            for alias, asked in questions.items()
+            if asked.kind == "HELD_WITH_ADVERSE_EVIDENCE" and len(asked.holdings) == 1
+        }
+        named = {alias for alias in _aliases(said) if alias[0] == "T"}
+        scores = {m[2] for m in _SCORE.finditer(said)}
+        # A ticker may be spelled as a seat is: `PM` alone is the company, where one is held.
+        house = {m[0] for m in _HOUSE.finditer(_HOLDING.sub("", said))} - self.by_ticker.keys()
+        unsaid = named - companies or scores - self.reading.scores.keys()
+        return "" if unsaid or house else said
+
+    def _standing(self, about: Sequence[str]) -> list[str]:
+        """The sentences that stand outside the committee; one that points back at the sentence
+        before it stands only behind that one."""
+        shown, follows = list[str](), False
+        for sentence in about:
+            said = self._alone(sentence)
+            follows = bool(said) and (follows or not _LEANS.match(said))
+            if follows:
+                shown.append(said)
+        return shown
+
+    def _reason(self, alias: str, ticker: str, text: str) -> tuple[str, list[str], str]:
+        """Why a member objects to a holding, their sentences on it, and the question they object
+        on: the sentences naming it or the question on it alone, else those naming a question it
+        is among and no other holding, else all when they name nothing at all. Those that cannot
+        stand outside the committee are left to the full record.
 
         The reason is the first of them that says more than the stance and the holding. Without
         one it is the point objected on, in the page's words: the one a stance names, else the
@@ -821,15 +939,18 @@ class _Page:
         near = self._naming({alias, *alone}, ticker, sentences)
         far = self._naming(set(asked), ticker, sentences, shared=True)
         about = near or far or ([] if any(map(_aliases, sentences)) else sentences)
-        for sentence in (*near, *far) or about:
-            if _objects(sentence) and self._gives_a_reason(sentence, ticker):
-                return _LEAD_IN.sub("", sentence), about
         objected = {a for s in sentences if _objects(s) for a in _aliases(s)}
         points = [q for q in asked if q in objected] or (asked if len(asked) == 1 else [])
-        why = " · ".join(self._point(self.reading.questions[q].kind) for q in points)
-        if why or not any(self._gives_a_reason(s, ticker) for s in about):
-            about = [why] if why else []
-        return why, about
+        on = " · ".join(self._point(self.reading.questions[q].kind) for q in points)
+        shown = self._standing(about)
+        if not any(self._gives_a_reason(said, ticker) for said in shown):
+            shown = [on] if on else []
+        for sentence in (*near, *far) or about:
+            said = self._alone(sentence)
+            whole = said and _objects(sentence) and not _LEANS.match(said)
+            if whole and self._gives_a_reason(said, ticker):
+                return said, shown, on
+        return on, shown, on
 
     def _naming(
         self, names: Set[str], ticker: str, sentences: Iterable[str], *, shared: bool = False
@@ -1191,9 +1312,12 @@ def _body(document: str) -> str:
 
 
 def _sentences(text: str) -> list[str]:
-    """A text's sentences; a full stop inside a number or an abbreviation ends none."""
+    """A text's sentences; a full stop inside a number or an abbreviation ends none, and a Chinese
+    one ends its sentence with no space after it."""
     parts = re.split(
-        r"(?<=[.!?\u3002\uff01\uff1f])(?<!\b[A-Z]\.)(?<!Inc\.)(?<!Corp\.)(?<!Co\.)\s+", text.strip()
+        r"(?<=[\u3002\uff01\uff1f])\s*"
+        r"|(?<=[.!?])(?<!\b[A-Z]\.)(?<!Inc\.)(?<!Corp\.)(?<!Co\.)\s+",
+        text.strip(),
     )
     return [part for part in parts if part] or [text]
 
@@ -1216,7 +1340,7 @@ def first_sentence(text: str) -> str:
 
 def _without_facts(text: str) -> str:
     """The text without a fact's alias and the words the floor set beside it, however nested."""
-    record = "记录" if language_of(text) == "zh" else "the record"
+    record = "材料" if language_of(text) == "zh" else "the record"
     out, at = [], 0
     for found in re.finditer(rf"{_EDGE}S\d+ \(", text):
         if found.start() < at:
@@ -1228,9 +1352,9 @@ def _without_facts(text: str) -> str:
         out.append(text[at : found.start()] + record)
         at = end
     text = re.sub(rf"{_EDGE}S\d+{_EDGE}", record, "".join(out) + text[at:])
-    if record == "记录":
-        text = re.sub(r"记录(?:[\u3001\uff0c, 和与及]+记录)+", record, text)
-        return re.sub(r" ?[(\uff08]记录[)\uff09]", "", text)
+    if record == "材料":
+        text = re.sub(r"材料(?:[\u3001\uff0c, 和与及]+材料)+", record, text)
+        return re.sub(r" ?[(\uff08]材料[)\uff09]", "", text).replace("材料的", "材料里的")
     text = re.sub(r"the record(?:,? (?:and )?the record)+", "the records", text)
     return re.sub(r" ?\(the records?\)", "", text)
 
@@ -1384,6 +1508,7 @@ main .answers section:where(.disputes) summary::after{top:19px}
 @media screen and (min-width:741px){article h3{position:sticky;top:24px}}
 main .answers section:where(.disputes) details:not([open]) .why{display:none}
 .why em,.why i{font-style:normal;color:var(--amber);font-weight:500}
+.on{color:var(--muted)}
 .answers input,.answers label{display:none}
 .answers .none{padding:9px 0;line-height:1.55;color:var(--muted)}
 .answers h2:has(~ul>.none:only-child)::before{background:transparent;box-shadow:inset 0 0 0 1.5px

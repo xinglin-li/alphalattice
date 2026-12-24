@@ -268,11 +268,13 @@ class _Page:
         }
 
     def _subject(self, handle: str, tickers: Sequence[str]) -> dict[str, Any]:
-        """Whose risk it is: its holdings, the largest first, and what the committee holds."""
+        """Whose risk it is: its holdings, the largest first, and what the committee holds
+        of each: a risk counts the votes on its largest."""
         weights = self.reading.weights
         ordered = sorted(tickers, key=lambda t: -weights.get(t, 0.0))
         first = ordered[0]
-        said = next((self.reading.stances[t] for t in ordered if t in self.reading.stances), ())
+        judged = [(t, self.reading.stances[t]) for t in ordered if t in self.reading.stances]
+        said = judged[0][1] if judged else ()
         weight = weights.get(first, 0.0)
         return {
             "id": handle,
@@ -280,7 +282,12 @@ class _Page:
             "names": [self.reading.companies.get(t, "") for t in ordered],
             "share": _share(weight) if weight > 0 else None,
             "weight": round(100 * weight, 4),
-            "stances": [{"member": v.member, "position": v.position, "line": v.line} for v in said],
+            "stances": [
+                {"ticker": t, "member": v.member, "position": v.position}
+                | ({"line": v.line} if v.line else {})
+                for t, held in judged
+                for v in held
+            ],
             "against": _against(said),
             "reserved": sum(v.position == "RESERVE" for v in said),
         }

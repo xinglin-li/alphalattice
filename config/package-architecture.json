@@ -744,6 +744,8 @@
     "alphalattice.control.product_host.plugins.registry": "Read static plugin registrations when the Host composes or a native host's setup or observations need its verified profile.",
     "alphalattice.control.product_host.plugins.sec_source": "Construct the guarded SEC source reader when the Host admits the official source.",
     "alphalattice.control.product_host.plugins.authoring": "Write or verify a workspace plugin only when plugin new or plugin verify runs.",
+    "alphalattice.foundation.feature_engine.catalog.contracts": "Name the factors a strategy's day gives only when strategy new or strategy check runs.",
+    "alphalattice.control.task_control.strategy_authoring": "Write or check a strategy's file only when strategy new or strategy check runs.",
     "alphalattice.control.task_control.child": "Take a kept worker only after the installed capability is verified for dispatch.",
     "alphalattice.protocols.plugin_contract.evidence_source": "Project the verification center's held source manifest only for an admitted source read.",
     "alphalattice.control.task_control.plugin_child": "Start a guarded plugin child only when a plugin is run or verified.",

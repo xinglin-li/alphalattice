@@ -58,11 +58,13 @@ Graph (operation names; use the complete commands above; references carry over):
   chain shell commands. Write the message only at the absolute path its --file names.
 - When you send positions, write `committee_message.positions` as a JSON object keyed by agenda
   point, for example `{"H3":"OBJECT","H5":"SUPPORT"}`. Use one position word per point.
-- In your STANCE add `lines`, keyed by the alias of each holding you speak of
-  (`lines: {H3: ...}`): one short line for the person's report, at most 12 English words or 20
-  Chinese characters, in the language the person writes in, naming the matter, never an alias,
-  an id or a weight. Good: "New export limits may cut chip sales to China". Bad: "F3 hurts H2 at
-  8%". An answer without it is taken as it is.
+- In your STANCE add `lines`, keyed by the alias of each company a point names for a major
+  negative, and of any other you object to (`lines: {H3: ...}`): your one reason, which stands
+  beside your position on it, a phrase and no sentence, at most 8 English words or 14 Chinese
+  characters, in the language the person writes in, a standard term as it is, never an alias,
+  an id, a field name or a weight. Good: "New export limits cut its China sales". Bad: "No cap
+  breach shown for H3". Each says what is true of that company alone; leave out one you have
+  nothing to say on. An objection needs its reason.
 - On the committee, speak from your own session with your bundle's key; the lead never
   submits for you. Your bundle's route is your one final action, in place of an answer
   file: run only its `submit` and `wait`, one blind STANCE on the

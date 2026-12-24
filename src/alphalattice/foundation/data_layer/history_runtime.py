@@ -1514,15 +1514,30 @@ def selection(window: Mapping[str, Any], *, actor: tuple[str, str]) -> str | Non
     with _once:
         if not recording():
             return None
-        with _open["log"].unit() as con:
-            same = project.window(con, _open["workspace"], window)
-            held = con.execute(project.SAME_WINDOW, same).fetchone()
-            if held is not None:
-                return str(held[0])
-            made = uuid7()
-            record("selection.made", ("selection", made), window, actor=actor)
-    _record_condition(made, window, actor)
-    return made
+        log: HostLog = _open["log"]
+        with log.unit() as con:
+            chosen, made = select_in(log, con, window, workspace=_open["workspace"], actor=actor)
+    if made:
+        _record_condition(chosen, window, actor)
+    return chosen
+
+
+def select_in(
+    log: HostLog,
+    con: sqlite3.Connection,
+    window: Mapping[str, Any],
+    *,
+    workspace: str,
+    actor: tuple[str, str],
+) -> tuple[str, bool]:
+    """`selection` in `log`'s unit `con`, for `workspace`: its selection of `window`, whose
+    universe is registered, and whether it was made now."""
+    held = con.execute(project.SAME_WINDOW, project.window(con, workspace, window)).fetchone()
+    if held is not None:
+        return str(held[0]), False
+    made = uuid7()
+    log.record("selection.made", ("selection", made), window, workspace=workspace, actor=actor)
+    return made, True
 
 
 def _record_condition(selection: str, window: Mapping[str, Any], actor: tuple[str, str]) -> None:
@@ -1569,25 +1584,40 @@ def recipe(
     with _once:
         if not recording():
             return None
-        with _open["log"].unit() as con:
-            found = con.execute(
-                "SELECT definition_id, version FROM definition_current"
-                " WHERE family = 'method' AND name = ?",
-                (method,),
-            ).fetchone()
-            if found is None:
-                raise DataError(
-                    f"no method definition is named {method}",
-                    code="data_layer.method_unregistered",
-                )
-            read = sorted(set(reads))
-            key = project.recipe_key(found[0], found[1], params, project.upstream(con, read))
-            if con.execute("SELECT 1 FROM recipe WHERE recipe_key = ?", (key,)).fetchone():
-                return key
-            attrs = {"method": method, "method_version": found[1], "params": dict(params)}
-            attrs |= {"recipe_key": key} | ({"reads": read} if read else {})
-            record("recipe.defined", ("recipe", uuid7()), attrs, actor=actor)
-            return key
+        log: HostLog = _open["log"]
+        with log.unit() as con:
+            return recipe_in(
+                log, con, method, params, reads, workspace=_open["workspace"], actor=actor
+            )
+
+
+def recipe_in(
+    log: HostLog,
+    con: sqlite3.Connection,
+    method: str,
+    params: Mapping[str, Any],
+    reads: Iterable[str] = (),
+    *,
+    workspace: str,
+    actor: tuple[str, str],
+) -> str:
+    """`recipe` in `log`'s unit `con`, defined in `workspace` at its first use."""
+    found = con.execute(
+        "SELECT definition_id, version FROM definition_current"
+        " WHERE family = 'method' AND name = ?",
+        (method,),
+    ).fetchone()
+    if found is None:
+        raise DataError(
+            f"no method definition is named {method}", code="data_layer.method_unregistered"
+        )
+    read = sorted(set(reads))
+    key = project.recipe_key(found[0], found[1], params, project.upstream(con, read))
+    if con.execute("SELECT 1 FROM recipe WHERE recipe_key = ?", (key,)).fetchone() is None:
+        attrs = {"method": method, "method_version": found[1], "params": dict(params)}
+        attrs |= {"recipe_key": key} | ({"reads": read} if read else {})
+        log.record("recipe.defined", ("recipe", uuid7()), attrs, workspace=workspace, actor=actor)
+    return key
 
 
 def record_return_series(

@@ -48,6 +48,31 @@ def test_cgroup_meter_reads_private_peak_and_real_limit_events(
     assert memory.observe(sample[0], limit_event=sample[1]) is expected[1]
 
 
+@pytest.mark.proves("execution.a_removed_cgroups_manager_says_how_it_ended")
+@pytest.mark.parametrize("for_memory", [True, False], ids=("for-its-memory", "otherwise"))
+def test_a_removed_cgroups_manager_is_asked_once_how_it_ended(for_memory, tmp_path, monkeypatch):
+    """A cgroup removed before its count was read says nothing of its end: its manager does."""
+    (tmp_path / "memory.events").write_text("oom 0\noom_kill 0\n")
+    (tmp_path / "memory.stat").write_text("anon 70\n")
+    asked = []
+
+    def manager():
+        asked.append(True)
+        return for_memory
+
+    def gone(_offset):
+        raise OSError(errno.ENODEV, "the cgroup was removed")
+
+    scope = LinuxScope(tmp_path, ended_for_memory=manager)
+    try:
+        assert scope.sample() == (70, False) and not asked  # its own count is there to read
+        monkeypatch.setattr(scope.events, "seek", gone)
+        assert [scope.sample(), scope.sample()] == [(70, for_memory)] * 2
+    finally:
+        scope.close()
+    assert len(asked) == 1
+
+
 @pytest.mark.proves("execution.a_removed_cgroup_reads_as_stopped")
 @pytest.mark.parametrize(
     ("code", "ended"),

@@ -1163,6 +1163,31 @@
       "layer": "unit",
       "seconds": 1
     },
+    "data_layer.a_file_entry_out_of_form_is_refused": {
+      "description": "If a strategy file's entry lacked its idea, its list or a real chance, or ran past its limits, the ledger would hold a try nobody could read back; it is refused naming the field.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "data_layer.a_file_is_entered_whole_before_it_runs": {
+      "description": "If any part of a strategy file's entry were missing, or lost in a crash after the answer, its result could be read without what was said before it.",
+      "lower_layer": "The entry is one transaction over six kinds of event, seen by another reader of the same file; only a real log commits and rolls back.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 10
+    },
+    "data_layer.a_file_is_judged_again_after_a_month": {
+      "description": "If a judged file were never judged again its result would go stale, and if a day more were enough every request would be a new run; a span that ends a calendar month later renews it.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "data_layer.a_file_try_stands_while_open": {
+      "description": "If an open try did not go on however late, or a judged one did not answer the same file, the same bytes would be tried twice.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
     "data_layer.a_forward_record_links_only_days_known_before_their_outcome": {
       "description": "If a day whose book or review the log learned after its outcome could be known were linked into the forward return, or a correction took its day's place, the record would claim results chosen after the fact.",
       "lower_layer": "It reads the real log through the reader's DuckDB with its prediction projection and events, which no in-memory unit holds.",
@@ -1325,6 +1350,13 @@
       "owner": "alphalattice.foundation.data_layer",
       "layer": "unit",
       "seconds": 1
+    },
+    "data_layer.a_stopped_try_goes_on": {
+      "description": "If a run cut off by a killed process ended its try, or began a second one, a fault of ours would cost the person a good file or count it twice.",
+      "lower_layer": "Only a child process that ends without closing its log leaves what a kill leaves, for the next writer to open.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 10
     },
     "data_layer.a_stuck_log_reader_is_ended": {
       "description": "A reading views process that does not answer within its bound is ended, reaped and refused by name, so the history it serves is never held.",
@@ -1889,6 +1921,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "data_layer.no_day_runs_without_its_entry": {
+      "description": "If a recovered Task, another file's bytes or a closed history could start a run, a file would be judged with no entry before it.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
     "data_layer.offline_otlp_only_to_loopback": {
       "description": "Offline, the Host admits an OTLP endpoint only at a literal loopback address (127.0.0.0/8 or ::1) and refuses any other host, a name included, by that host.",
       "owner": "alphalattice.foundation.data_layer",
@@ -1918,6 +1956,12 @@
     },
     "data_layer.only_a_host_opens_its_store": {
       "description": "A process whose Host history is not open gets no StorePort and admits nothing.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "data_layer.only_its_own_file_fails_a_try": {
+      "description": "If a full disk or a killed child could end a try as failed, a good file would be marked as one that did not run, for good.",
       "owner": "alphalattice.foundation.data_layer",
       "layer": "unit",
       "seconds": 1
@@ -2160,9 +2204,23 @@
       "layer": "integration",
       "seconds": 10
     },
+    "data_layer.the_same_file_is_one_try": {
+      "description": "If the same file made a second try, or a later request could write over what the first one expected, a file could be tried until it looked good.",
+      "lower_layer": "The look-up and the entry are one step of the log's own lock, shared by threads and read from its projected rows.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 10
+    },
     "data_layer.the_schema_meets_its_contract": {
       "description": "A schema change that breaks a declared identity, link or status rule is refused, including an outside identity code admitted without a cited guarantee that it never changes.",
       "lower_layer": "The DDL is read as SQLite and DuckDB build it, the engines the Host runs, so the contract judges the schema they enforce, not a parse of its text.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 5
+    },
+    "data_layer.tried_files_are_counted_once": {
+      "description": "If a failed file were left out, or a renewal, a new judge or another workspace counted again, the bar every result is read against would be wrong.",
+      "lower_layer": "The count joins starts, recipes and selections across workspaces over a real log.",
       "owner": "alphalattice.foundation.data_layer",
       "layer": "integration",
       "seconds": 5
@@ -3153,6 +3211,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "execution.a_closing_watch_reads_its_tree_once_more": {
+      "description": "If a watch closed without a last reading, a child ended for its memory just before would be reported as one that ended by itself.",
+      "owner": "alphalattice.kernel.execution",
+      "layer": "unit",
+      "seconds": 1
+    },
     "execution.a_kept_call_stops_when_its_bell_rings_with_its_flag": {
       "description": "A kept call stops once its worker's bell rings with the call's own flag set; a ring for another call leaves it running, and its end releases the listener.",
       "owner": "alphalattice.kernel.execution",
@@ -3179,6 +3243,12 @@
     },
     "execution.a_removed_cgroup_reads_as_stopped": {
       "description": "A killed Linux cgroup whose emptied scope its manager removed, its events file gone or reading ENODEV, has stopped; any other refusal to read it is raised.",
+      "owner": "alphalattice.kernel.execution",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "execution.a_removed_cgroups_manager_says_how_it_ended": {
+      "description": "If a removed Linux cgroup's lost count read as none, a child the kernel ended for its memory would be reported as one that ended by itself.",
       "owner": "alphalattice.kernel.execution",
       "layer": "unit",
       "seconds": 1
@@ -3686,7 +3756,7 @@
       "lower_layer": "The real local client imports process and Host facilities that the unit layer cannot load."
     },
     "local_application.a_disputed_holding_opens_its_members_words_on_it": {
-      "description": "Each reason beside a disputed holding opens that member's own words on it, and is their short line, else their first sentence that gives a reason, else the point they object on.",
+      "description": "Beside a disputed holding stand its member's short line, else the first sentence that gives a reason, else the point objected on; none needs the committee's own terms, and it opens their words.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
@@ -5679,6 +5749,13 @@
       "lower_layer": "The rulings are read off a floor the committee's own submit accepted, and the unit layer may not import product_host.composition.",
       "seconds": 2
     },
+    "product_host.a_company_and_a_score_have_one_name_on_every_page": {
+      "description": "The report, Today, Portfolio and the review name a company as it is called today, from what is stored alone, and a strategy's scores by one name each.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "lower_layer": "The names are read by the Host's own delivery, and the unit layer may not import product_host.composition.",
+      "seconds": 1
+    },
     "product_host.a_copied_workspace_starts_no_host": {
       "description": "If a copied folder opened as its original does, a Daily there would publish into the original's data with nothing said to the person.",
       "owner": "alphalattice.control.product_host",
@@ -5853,6 +5930,13 @@
       "seconds": 5,
       "lower_layer": "It reads a goal's real record files and Task facts while another thread files a row or moves a Task, which one unit cannot hold."
     },
+    "product_host.a_new_strategy_runs_as_it_stands": {
+      "description": "If strategy new and strategy check did not run a file through the installed command and its real guarded process, an agent would need a script beside the product.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 15,
+      "lower_layer": "The commands read a workspace on disk, and the check runs the file in real guarded children."
+    },
     "product_host.a_page_opens_a_day_from_its_published_files": {
       "description": "A page opens a day from its published files and refuses an altered one; it proves no stage, so an export or a review's read still refuses an altered stage file.",
       "owner": "alphalattice.control.product_host",
@@ -5950,6 +6034,13 @@
       "owner": "alphalattice.control.product_host",
       "layer": "integration",
       "lower_layer": "The reader is the Host's composition over evidence records, which the unit layer may not import.",
+      "seconds": 1
+    },
+    "product_host.a_reviewer_says_why_it_would_hold_less": {
+      "description": "A committee member's objection to a company its Evidence speaks against is refused by name until it carries one line for the person, and a challenge that presses the objection is shown with the stance's line.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "lower_layer": "The refusal is answered from a floor kept in a goal's ledger, and the unit layer may not import product_host.composition.",
       "seconds": 1
     },
     "product_host.a_road_admits_each_finished_step_once": {
@@ -6827,6 +6918,13 @@
         "decided": "2026-11-29: a rename with fewer lines, no new case"
       }
     },
+    "task_control.a_new_strategy_passes_its_check_as_it_stands": {
+      "description": "If a file strategy new writes failed its own check, or the check kept other bytes than it ran, an agent would start from a fault.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The check starts a real process unless it is given a child, so its module reaches what the unit layer does not."
+    },
     "task_control.a_plugin_answer_is_read_only_to_its_bound": {
       "description": "If the Host read a guarded child's answer past its bound, a plugin's long output could fill the Host's memory instead of being refused as no answer.",
       "owner": "alphalattice.control.task_control",
@@ -6882,6 +6980,50 @@
       "layer": "integration",
       "seconds": 10,
       "lower_layer": "It needs a real kept worker process and the bell shared with it across processes, which no in-process unit holds."
+    },
+    "task_control.a_strategy_answers_a_share_for_each_listed_name": {
+      "description": "If an answer with a negative share, a missing value, a stranger's name or more than the whole were taken, a book would hold what the strategy never said.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "task_control.a_strategy_answers_one_day_before_the_next_is_sent": {
+      "description": "If an answer that is late, double, too long or for another day were taken, a book would hold another day's shares; and a stop must win over an answer that comes after it.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "task_control.a_strategy_file_says_what_it_is_without_running": {
+      "description": "If reading what a strategy's file says of itself ran the file, its code would run in the Host; and a value left out or worked out would be guessed.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "task_control.a_strategy_reads_only_its_runtime_and_its_scratch": {
+      "description": "If a strategy could open the workspace's database, another day's export or a person's file, its past could show what no day knew.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "task_control.a_strategy_that_remembers_is_found": {
+      "description": "If a check missed a file that keeps something between days, its past run would show what no live day repeats.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The check starts a real process unless it is given a child, so its module reaches what the unit layer does not."
+    },
+    "task_control.a_strategys_child_ends_whole": {
+      "description": "If a strategy's child that hangs, fails, is killed or needs more memory left a process, a file or half an answer, or gave its memory back before it ended, the next one would start beside it.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "integration",
+      "seconds": 20,
+      "lower_layer": "The child's end, its memory limit and its open files are a real guarded process's own, under its Job or process group."
+    },
+    "task_control.a_strategys_child_gives_back_only_what_it_left": {
+      "description": "If a child's memory or folder were given on before its end is proved, or a late or second answer were taken, two strategies could share one place and a day could be answered twice.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "unit",
+      "seconds": 1
     },
     "task_control.a_task_contract_is_hashed_once_per_execution": {
       "description": "A Task's contract sealed by its runner and validated in one of its stages is hashed once, in the execution's holder both share.",
@@ -6948,6 +7090,12 @@
       "layer": "integration",
       "seconds": 20
     },
+    "task_control.every_refusal_of_a_strategy_says_what_to_change": {
+      "description": "If a refusal of a strategy named no line and no change, an agent could not repair the file from the answer.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "unit",
+      "seconds": 1
+    },
     "task_control.frozen_requests_refuse_content_address_changes": {
       "description": "A frozen Task request must not be recovered from a file whose name does not bind its admitted content.",
       "owner": "alphalattice.control.task_control",
@@ -6981,8 +7129,20 @@
       "layer": "integration",
       "seconds": 30
     },
+    "task_control.one_name_keeps_to_its_limit_across_the_whole_book": {
+      "description": "If a name's limit counted one part alone, or what is cut were lost or forced on names with no room, the book would break the limit the file declares.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "unit",
+      "seconds": 1
+    },
     "task_control.only_a_start_refused_for_good_ends_its_task": {
       "description": "If the runner ended a queued Task at any error from its start, a refusal that may pass would end work its next start could still run.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "task_control.only_the_bytes_a_check_passed_are_a_strategy": {
+      "description": "If a strategy ran bytes other than the ones a check passed, an edit made after the check would run unseen.",
       "owner": "alphalattice.control.task_control",
       "layer": "unit",
       "seconds": 1

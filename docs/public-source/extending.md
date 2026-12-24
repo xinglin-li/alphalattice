@@ -17,6 +17,39 @@ Your agent checks the changed owner and its consumers in the checkout's locked e
 
 An identity or evidence-binding refusal is resolved at its source or input cause. Stored results, receipts, hashes and bindings are never edited to force a pass. A new computation supplies evidence for changed methods or inputs.
 
+## A strategy of your own
+
+A strategy is one Python file in the workspace's `strategies/` folder. Two commands take you from an idea to a file AlphaLattice accepts:
+
+```powershell
+alphalattice --workspace "<dir>" strategy new my-idea
+alphalattice --workspace "<dir>" strategy check my-idea
+```
+
+`strategy new` writes a file that already works: it holds every name of its list, each the same. Add `--like trend-half` to start from the 35 strongest names by the installed trend model. Then change `positions(day)`, which answers each day with a share for each name to hold from the next open:
+
+```python
+name = "Calm names"
+universe = "sp-100"
+parts = 21
+largest_name = 0.06
+
+
+def positions(day):
+    calm = day.factors["vol_63"].dropna().nsmallest(30)
+    weight = 1 / calm
+    return weight / weight.sum()
+```
+
+- **`day`** gives that day's `date`, `names`, `factors`, `ranks`, `sector`, `returns`, `scores` and `held`, as pandas tables. The file you start from says what each one is, and `strategy new` prints the formula of each factor.
+- **`parts`** splits the money into equal parts, and one is due each session. `positions` answers for the part that is due.
+- **`largest_name`** is the most one name may be of the whole book. What is above it goes to the part's other names, and what fits nowhere stays cash.
+- **A share** is a number from 0 to 1, and a day's shares add up to at most 1. The rest is cash.
+
+`strategy check` runs the file in a process of its own on made-up days, a dozen or one more than its `parts`, asks the same days again in another order, and stops at the first fault with its line, its day and what to change. A strategy has only `day`: it cannot open files, reach the network or keep something between days. Its process has 2 GB of memory, one thread and 10 seconds for a day. This guards against a mistake in your own file or your agent's, not against a file written to do harm, so read a stranger's file before you run it. On macOS the memory is watched, and the answer says so. On Linux the check needs a systemd user session, which is what holds the process to its memory; without one it says so and runs nothing.
+
+The exact bytes that pass are kept under their hash, and an edit makes another strategy. A passed check says that the file runs. It says nothing about returns.
+
 ## Formula extension
 
 [Formula factors](formula-factors.md) describes the bounded numerical language and preprocessing recipes. Ask for a plan on the chosen input and a trial against compatible Factor-handoff Alpha evidence, or a Portfolio built on it. Inspect the review's contract, coverage, comparisons and search counts. Completion does not activate the factor; `NOT_COMPARED` claims no metric change.

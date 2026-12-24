@@ -10,7 +10,9 @@ import shutil
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from contextlib import suppress
+from functools import partial
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -114,8 +116,16 @@ def enable_child_subreaper() -> None:
 class LinuxScope:
     """Hold accounting and termination for one new, verified cgroup."""
 
-    def __init__(self, directory: Path, *, subgroup: bool = False) -> None:
-        """Hold this scope's event and anonymous-memory readers."""
+    def __init__(
+        self,
+        directory: Path,
+        *,
+        subgroup: bool = False,
+        ended_for_memory: Callable[[], bool] | None = None,
+    ) -> None:
+        """Hold this scope's event and anonymous-memory readers. ``ended_for_memory`` asks the
+        manager of a limited scope how it ended, once its cgroup and the count in it are gone."""
+        self._ended_for_memory = ended_for_memory
         self.directory = directory
         self.subgroup = subgroup
         self.events = None if subgroup else (directory / "memory.events").open("rb", buffering=0)
@@ -158,6 +168,9 @@ class LinuxScope:
         except OSError as error:
             if error.errno not in {errno.ENOENT, errno.ENODEV}:
                 raise
+            ask, self._ended_for_memory = self._ended_for_memory, None
+            if ask is not None and not self._limit_event:
+                self._limit_event = ask()
         return self._peak, self._limit_event
 
     def wait(self, *stops: int) -> None:
@@ -205,7 +218,9 @@ class LinuxScope:
 def start(
     args: Any, *, limit: int | None, options: dict[str, Any]
 ) -> tuple[subprocess.Popen[Any], LinuxScope]:
-    """Start a child behind a pipe until its scope and memory limit are verified."""
+    """Start a child behind a pipe until its scope and memory limit are verified. A limited child
+    is given no swap: `memory.max` counts what is resident, so past its limit the kernel would
+    page the rest out and the child would hold both."""
     name = f"alphalattice-{uuid4().hex}.scope"
     command = [
         "systemd-run",
@@ -216,7 +231,8 @@ def start(
         "--property=MemoryAccounting=yes",
     ]
     if limit is not None:
-        command.extend((f"--property=MemoryMax={limit}", "--property=OOMPolicy=kill"))
+        command.extend((f"--property=MemoryMax={limit}", "--property=MemorySwapMax=0"))
+        command.append("--property=OOMPolicy=kill")
     original = list(args) if isinstance(args, list | tuple) else [args]
     environment = dict(options["env"])  # each caller names the child's whole environment
     lent = "" if _RUNTIME in environment else _RUNTIME  # the boot removes it before the exec
@@ -254,7 +270,7 @@ def start(
         try:
             if not select.select([ready], [], [], 5)[0]:
                 raise OSError("spawn.cgroup_admission_unproved: launch acknowledgment timed out")
-            scope = _verify(ready.read(4096).decode().strip(), name, limit)
+            scope = _verify(ready.read(4096).decode().strip(), name, limit, environment)
             release.write(b"1")
             release.flush()
             process.args = args
@@ -277,17 +293,46 @@ def _scope_directory(record: str, name: str) -> Path:
     return path
 
 
-def _verify(record: str, name: str, limit: int | None) -> LinuxScope:
-    return _accounting(_scope_directory(record, name), limit)
+def _verify(record: str, name: str, limit: int | None, environment: dict[str, str]) -> LinuxScope:
+    path = _scope_directory(record, name)
+    if limit is None:
+        return _accounting(path, limit)
+    require_no_swap(path)
+    return _accounting(path, limit, partial(_ended_for_memory, name, environment))
 
 
-def _accounting(path: Path, limit: int | None) -> LinuxScope:
+def _ended_for_memory(unit: str, environment: dict[str, str]) -> bool:
+    """Whether the kernel ended this scope for its memory, by its manager's record. The manager
+    removes the cgroup, its count with it, as soon as the tree is gone, and keeps the reason. It
+    is reached through the ``environment`` its launch reached it with."""
+    said = subprocess.run(
+        ["systemctl", "--user", "show", unit, "--property=Result", "--value"],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        env=environment,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        check=True,
+        timeout=5,
+    )
+    return said.stdout.strip() == "oom-kill"
+
+
+def require_no_swap(group: Path) -> None:
+    """Refuse a limited cgroup that may move memory to swap, or that does not say it may not."""
+    if (_text(group / "memory.swap.max") or "unread").strip() != "0":
+        raise OSError("spawn.cgroup_admission_unproved: MemorySwapMax differs")
+
+
+def _accounting(
+    path: Path, limit: int | None, ended_for_memory: Callable[[], bool] | None = None
+) -> LinuxScope:
     if limit is not None:
         maximum = (path / "memory.max").read_text().strip()
         page_size = int(vars(os)["sysconf"]("SC_PAGE_SIZE"))
         if maximum == "max" or not 0 <= limit - int(maximum) < page_size:
             raise OSError("spawn.cgroup_admission_unproved: MemoryMax differs")
-    return LinuxScope(path)
+    return LinuxScope(path, ended_for_memory=ended_for_memory)
 
 
 def attach(pid: int, limit: int | None = None, *, supervisor: bool = False) -> LinuxScope:

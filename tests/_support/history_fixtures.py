@@ -12,9 +12,28 @@ from uuid import uuid4
 import pytest
 
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.history_file_tries import FileEntry
 from alphalattice.foundation.data_layer.log import HostLog
 from alphalattice.foundation.data_layer.root import duckdb_session, enable_catalog_wal
 from alphalattice.foundation.data_layer.store import StorePort
+
+FILE_ENTRY = FileEntry(
+    file="blake3:momentum",
+    judge=1,
+    costs={"bps_per_side": 5},
+    window={
+        "cutoff_us": 1_766_178_000_000_000,
+        "universe": "nasdaq-100",
+        "valid_from": "2016-01-04",
+        "valid_to": "2025-12-19",
+    },
+    closes_us=1_766_178_000_000_000,
+    idea="Past winners keep rising for a month.",
+    label="momentum",
+    chance=0.3,
+    product_version="0.3.1",
+)
+"""A strategy file's entry in its whole form, for a test to vary."""
 
 
 class _FixtureStore(StorePort):

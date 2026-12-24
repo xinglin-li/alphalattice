@@ -56,6 +56,7 @@ RULE_WORDS: Final = {
     "Nothing more is taken from this member; return to your lead what you would have said, so "
     "the lead can carry it to the person.",
     "AGENDA": catalog_words()["committee.agenda.detail"]["en"],
+    "LINES": catalog_words()["committee.lines.detail"]["en"],
 }
 """Each floor rule's own words, as its refusal says them."""
 

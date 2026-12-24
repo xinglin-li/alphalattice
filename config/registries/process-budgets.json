@@ -18,6 +18,11 @@
       "tree_memory_bytes": "lease",
       "description": "One guarded child per user or agent plugin run, whose tree's memory is the plugin's lease and whose Windows Job holds one process."
     },
+    "strategy_child": {
+      "owner": "src/alphalattice/control/task_control/strategy_child.py",
+      "tree_memory_bytes": "lease",
+      "description": "One guarded child per strategy file being asked, kept for all its days: 2 GB, reserved in the Host's own budget before it starts, and one process in its Windows Job."
+    },
     "kept_worker": {
       "owner": "src/alphalattice/control/task_control/child.py",
       "tree_memory_bytes": "undeclared",

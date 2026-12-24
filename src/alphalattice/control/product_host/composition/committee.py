@@ -121,6 +121,8 @@ from alphalattice.interface.local_application.portfolio_research import (
 )
 from alphalattice.interface.local_application.questions import person_question
 from alphalattice.interface.local_application.report_lines import (
+    HELD_RISK_LINE,
+    HELD_STANCE_LINES,
     RISK_LINE,
     STANCE_LINES,
     fields_ask,
@@ -1322,6 +1324,8 @@ def _content_rule(
         return "FACTS"
     if _off_agenda(message, named, _agenda_points(floor, role, message)):
         return "AGENDA"
+    if _unexplained(floor, role, message):
+        return "LINES"
     return None
 
 
@@ -1382,6 +1386,25 @@ def _unsourced(floor: Floor, role: str, message: CommitteeMessage) -> bool:
     return not {f["alias"] for f in floor.opened.get("facts", ())}.intersection(
         ALIAS.findall(message.text)
     )
+
+
+def _unexplained(floor: Floor, role: str | None, message: CommitteeMessage) -> list[str]:
+    """The holdings the Review would show this message against without its reason: it wrote none,
+    nor did its member's stance, or the one it wrote names an alias. The trial asks for none."""
+    if floor.one_pass or role not in ROLES:
+        return []
+    sent = {"id": "", "role": role, **message.model_dump(mode="json")}
+    heard, known = replace(floor, messages=[*floor.messages, sent]), _known(floor)
+
+    def told(alias: str) -> bool:
+        line = _line_on(heard, sent, alias)
+        return bool(line) and "ALIAS" not in short_line(line, known)["flags"]
+
+    return [
+        alias
+        for alias, by in _held_positions(heard).items()
+        if by.get(role, ("", None)) in {("OBJECT", ""), ("CHALLENGE", "")} and not told(alias)
+    ]
 
 
 def _after_window_rows(
@@ -1492,7 +1515,8 @@ def _owed(
 ) -> dict[str, Any]:
     """For a verdict refused UNRULED, each ruling it owes as a template: once per unruled
     challenge and outcome, its words left to the PM. For a NUMBER refusal whose every typed
-    figure is a name the floor holds under an alias, the same message with those aliases."""
+    figure is a name the floor holds under an alias, the same message with those aliases. For an
+    objection without its reason, the same message with each line it owes left to its author."""
     message = request.committee_message
     if rule == "CLOSED" and floor is not None:
         return {"report": delivery(floor)}
@@ -1502,6 +1526,10 @@ def _owed(
         return _within_agenda(floor, request, message, member)
     if rule == "TARGET" and floor is not None and message is not None:
         return _aliased(floor, message, member)
+    if rule == "LINES" and floor is not None and message is not None:
+        blank = dict.fromkeys(_unexplained(floor, request.committee_role, message))
+        sent = message.model_dump(mode="json") | {"lines": {**message.lines, **blank}}
+        return {"corrected": {"operation": "COMMITTEE_SUBMIT", **member, "committee_message": sent}}
     renamed = _typed(floor, message)[1] if rule == "NUMBER" else None
     if message is not None and renamed and not _holds_figure(ALIAS.sub("", renamed)):
         sent = message.model_dump(mode="json") | {"text": renamed}
@@ -1674,6 +1702,8 @@ def _rule_words(
         if rule == "AGENDA" and floor is not None and message is not None
         else []
     )
+    if rule == "LINES" and floor is not None and message is not None:
+        off = _unexplained(floor, role, message)
     facts = _member_fact_aliases(floor, role) if rule == "FACTS" and floor is not None else []
     subject = ", ".join(off or facts or _typed(floor, message)[0])
     words: dict[str, Any] = {"detail": RULE_WORDS[rule].replace("{subject}", subject), "rule": rule}
@@ -1687,6 +1717,8 @@ def _rule_words(
         words["off_agenda"] = off
         if not corrected:
             words["author_revision_fields"] = ["committee_message.text"]
+    if rule == "LINES":
+        words["author_revision_fields"] = [f"committee_message.lines.{alias}" for alias in off]
     if rule in {"NUMBER", "TARGET"} and floor is not None:  # what may be named, by alias
         words["aliases"] = sorted(_known(floor), key=lambda a: (a[0], int(a[1:] or 0)))
     return words
@@ -2162,10 +2194,11 @@ _WEIGHT: Final = ("SUPPORT", "RESERVE", "OBJECT", "CHALLENGE")
 """What a member can hold of a holding, the mildest first."""
 
 
-def stances_on_holdings(floor: Floor) -> dict[str, list[Stance]]:
-    """What each member holds of each holding, by its ticker and in the members' order: its last
-    position on a point that asks about the holding and that its words did not set apart, or its
-    challenge. Where it holds two, the stricter; with the short line that message has on it."""
+def _held_positions(floor: Floor) -> dict[str, dict[str, tuple[str, str]]]:
+    """What each member holds of each holding, by alias and role, and the message that says so: its
+    last position on a point that asks about the holding and that its words did not set apart, or
+    its challenge, which stands on every holding it names. Where it holds two, the stricter. What
+    the Review shows and which objection must give its reason are both read here."""
     said = {m["id"]: m for m in floor.messages}
     taken = [
         (alias, position, message)
@@ -2184,15 +2217,20 @@ def stances_on_holdings(floor: Floor) -> dict[str, list[Stance]]:
         role = said[message]["role"]
         if role not in mine or _WEIGHT.index(position) > _WEIGHT.index(mine[role][0]):
             mine[role] = (position, message)
+    return held
 
-    def line(alias: str, message: str) -> str:
-        return " ".join((said[message].get("lines") or {}).get(alias, "").split())
 
+def stances_on_holdings(floor: Floor) -> dict[str, list[Stance]]:
+    """What each member holds of each holding, by its ticker and in the members' order, with the
+    short line of the message that says so."""
+    said, held = {m["id"]: m for m in floor.messages}, _held_positions(floor)
     order = (*ROLES[1:], ROLES[0])  # the specialists, then the manager who weighs them
     names = {h["alias"]: h["name"] for h in floor.opened["holdings"]}
     return {
         names[alias]: [
-            Stance(role, by[role][0], line(alias, by[role][1])) for role in order if role in by
+            Stance(role, by[role][0], " ".join(_line_on(floor, said[by[role][1]], alias).split()))
+            for role in order
+            if role in by
         ]
         for alias, by in held.items()
         if alias in names
@@ -2389,10 +2427,36 @@ def _suggested(floor: Floor, message: str, on: Mapping[str, str], position: str)
     return list(named)
 
 
+def _stance_line(floor: Floor, role: str | None, alias: str) -> str:
+    """The line a member's stance has on a holding it objects to there."""
+    return next(
+        (
+            str((m.get("lines") or {}).get(alias, ""))
+            for m in floor.messages
+            if (m["role"], m["kind"]) == (role, "STANCE")
+            and alias in _suggested(floor, m["id"], m["positions"], "OBJECT")
+        ),
+        "",
+    )
+
+
+def _line_on(floor: Floor, message: Mapping[str, Any], alias: str) -> str:
+    """The message's own line on a holding; one that presses its author's objection without a
+    line has the stance's."""
+    own = str((message.get("lines") or {}).get(alias, ""))
+    if own:
+        return own
+    presses = message["kind"] == "CHALLENGE" or alias in _suggested(
+        floor, message["id"], message["positions"], "OBJECT"
+    )
+    return _stance_line(floor, message["role"], alias) if presses else ""
+
+
 def _lines_on(floor: Floor, message: Mapping[str, Any], aliases: Sequence[str]) -> dict[str, Any]:
     """The short lines a message's author wrote on these holdings, as the report shows them."""
-    written, known = message.get("lines") or {}, _known(floor)
-    lines = {a: short_line(written[a], known)["text"] for a in aliases if a in written}
+    known = _known(floor)
+    written = {alias: _line_on(floor, message, alias) for alias in aliases}
+    lines = {a: short_line(line, known)["text"] for a, line in written.items() if line}
     return {"lines": lines} if lines else {}
 
 
@@ -2610,9 +2674,11 @@ def bundle_parts(
     head = written_in(said)
     if not held:
         return view, (BundleRoute(lines, head=head),)
-    # A bundle held from before an ask is read as it was written: before the ask by field, then
-    # before the ask for short lines and the language at the head.
-    unasked = tuple(line for line in lines if not is_fields_ask(line))
+    # A bundle held from before an ask is read as it was written: before the ask by field and
+    # with a member's earlier ask for lines, then before both and the language at the head.
+    now_held = {STANCE_LINES: HELD_STANCE_LINES, RISK_LINE: HELD_RISK_LINE}
+    asks = {line_ask(ask, said): line_ask(old, said) for ask, old in now_held.items()}
+    unasked = tuple(asks.get(line, line) for line in lines if not is_fields_ask(line))
     earlier = [line for line in unasked if not is_line_ask(line)]
     for current, old in previous.items():
         earlier = [line.replace(current, old) for line in earlier]

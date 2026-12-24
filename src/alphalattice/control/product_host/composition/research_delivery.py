@@ -44,6 +44,10 @@ from alphalattice.interface.local_application.person_report import (
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
+from alphalattice.investment.portfolio_strategy_lab.policies.post_observed_authority import (
+    FAST_REBOUND_COMPONENT_ID,
+    TREND_CANDIDATE_COMPONENT_ID,
+)
 from alphalattice.investment.portfolio_strategy_lab.reporting.static import format_book_weight
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
     BookSelector,
@@ -60,6 +64,10 @@ from .research_experiments import ResearchExperimentApplication
 from .strategy_activation import position_basis
 
 if TYPE_CHECKING:
+    from alphalattice.investment.portfolio_strategy_lab.application.strategy_package import (
+        FrozenStrategyPackage,
+    )
+
     from .published_day import PublishedDay, ReadAnalysis
 
 
@@ -365,6 +373,17 @@ def _review_coverage_digest(review_export: dict[str, Any] | None) -> dict[str, o
     }
 
 
+def score_names(package: FrozenStrategyPackage | None) -> dict[str, str]:
+    """Each of a strategy's scores as the pages name it, by the alias a committee calls it: its
+    components in their plan's order. A strategy's only score needs no name; one of several
+    without is left out."""
+    known = {TREND_CANDIDATE_COMPONENT_ID: "trend", FAST_REBOUND_COMPONENT_ID: "rebound"}
+    parts = () if package is None else tuple(part.component_id for part in package.component_plan)
+    alone = len(parts) == 1
+    names = {f"C{n}": known.get(part, "") for n, part in enumerate(parts, 1)}
+    return {alias: name for alias, name in names.items() if name or alone}
+
+
 def committee_reading(floor: Floor | None) -> dict[str, Any]:
     """What the page needs of the committee beside its commentary (`Reading`): what each question
     asks about, the ruling that answers each message, and the objections no suggestion words.
@@ -512,6 +531,7 @@ def _reading(
     analyses: Sequence[ReadAnalysis],
     floor: Floor | None,
     companies: Mapping[str, str],
+    scores: Mapping[str, str],
     before: Mapping[str, str],
     carried: Collection[str],
 ) -> Reading:
@@ -522,6 +542,7 @@ def _reading(
     late = position_basis("CONDITIONAL_ESTIMATE", opened, opened)  # its words once the entry opens
     reading = Reading(
         companies=companies,
+        scores=scores,
         before=before,
         carried=carried,
         open_passed=any(row["basis"] == late for row in readback.get("position_rows") or ()),
@@ -579,6 +600,7 @@ def update_delivery(
     goal_store: GoalStore | None = None,
     floor: Floor | None = None,
     companies: Mapping[str, str] | None = None,
+    scores: Mapping[str, str] | None = None,
     before: Mapping[str, str] | None = None,
     carried: Collection[str] = (),
     read_update: Callable[[UUID, str], dict[str, object]] | None = None,
@@ -590,9 +612,9 @@ def update_delivery(
     commentary, which the Host accepted; beside them, the data issues the Host's rule decided.
     Its page speaks the person's language (`GoalStore.persons_words`), else the one most of its
     short lines are written in, else the command's, and names each holding by its recorded name
-    (`companies`) beside its share before (`before`). A page gives the `day` it opened, whose
-    review is read as it was published; an export gives none, and its review and analyses are
-    proved whole.
+    (`companies`) beside its share before (`before`), and each score by its own (`scores`). A
+    page gives the `day` it opened, whose review is read as it was published; an export gives
+    none, and its review and analyses are proved whole.
     """
     goal_id: object = (readback.get("committee_context") or {}).get("goal_id")
     # The day's own ledger, where the person's schedule ran it: read once, for its decisions and
@@ -721,7 +743,15 @@ def update_delivery(
         said = goal_store.persons_words(None if goal_id is None else UUID(str(goal_id)))
     closed = floor if committee is not None else None  # an open floor disputes nothing yet
     reading = _reading(
-        readback, review, review_export, analyses, closed, companies or {}, before or {}, carried
+        readback,
+        review,
+        review_export,
+        analyses,
+        closed,
+        companies or {},
+        scores or {},
+        before or {},
+        carried,
     )
     language = (
         language_of(said)

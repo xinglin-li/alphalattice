@@ -844,6 +844,19 @@ def test_a_scoped_child_given_no_runtime_directory_is_admitted_and_never_sees_it
 
 
 @pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux cgroup admission")
+@pytest.mark.skipif(not linux_scope.available(), reason="Linux user cgroup manager")
+def test_a_limited_child_holds_no_more_in_swap():
+    """A child that touches four times its limit is ended on a system with swap to spare, where
+    a limit on resident memory alone would page the rest out."""
+    memory = execution_spawn.TreeMemory("plugin_child", 64 * 1024**2, "enforce")
+    command = [sys.executable, "-I", "-c", "held = b'1' * (256 * 1024**2)"]
+    with pytest.raises(execution_spawn.TreeMemoryLimit) as ended:
+        execution_spawn.run(psutil, dict, command, memory=memory, env={}, timeout=30)
+    assert memory.capped and ended.value.held_bytes >= 64 * 1024**2
+
+
+@pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
 def test_a_child_gets_closed_input_utf8_and_no_inherited_data_root(monkeypatch, tmp_path):
     """A real interpreter sees only the caller's chosen process environment."""
     name = "alphalattice.capabilities.domain_contracts.spawn"
@@ -1000,6 +1013,61 @@ def test_an_interactive_session_stops_at_its_deadline():
         assert child.wait(timeout=8) != 0
         with pytest.raises(subprocess.TimeoutExpired):
             session.check()
+
+
+@pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
+def test_an_interactive_session_times_its_turns_and_not_what_lies_between():
+    """No deadline runs once its caller rests, and a child that never reads a turn too large for
+    its pipe is ended at that turn's deadline."""
+    from alphalattice.capabilities.domain_contracts import spawn
+
+    code = "import sys, threading; print(sys.stdin.readline(), end='', flush=True); "
+    code += "threading.Event().wait(60)"
+    with spawn.InteractiveSession(timeout=20, stop_scope="tree") as session:
+        child = session.start([sys.executable, "-c", code], stdout=subprocess.PIPE)
+        session.timeout = 1.0
+        session.send(b"one\n")
+        assert child.stdout.readline().strip() == b"one"
+        session.rest()
+        with pytest.raises(subprocess.TimeoutExpired):
+            child.wait(timeout=1.5)  # longer than the turn it rests from
+        session.check()
+        with suppress(OSError):  # the ended child's pipe
+            session.send(bytes(1 << 22))
+        with pytest.raises(subprocess.TimeoutExpired):
+            session.check()
+
+
+@pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
+def test_a_turn_read_late_leaves_less_time_to_answer_it():
+    """Reading and answering each fit the deadline and together pass it, so the child is ended."""
+    from alphalattice.capabilities.domain_contracts import spawn
+
+    code = "import sys, time; print('up', flush=True); time.sleep(0.7); "
+    code += "sys.stdin.buffer.read(1 << 22); time.sleep(0.7); print('late', flush=True)"
+    with spawn.InteractiveSession(timeout=20, stop_scope="tree") as session:
+        child = session.start([sys.executable, "-c", code], stdout=subprocess.PIPE)
+        assert child.stdout.readline().strip() == b"up"
+        session.timeout = 1.0
+        with suppress(OSError, ValueError):  # the ended child's pipes
+            session.send(bytes(1 << 22))
+            assert child.stdout.readline() == b""
+        with pytest.raises(subprocess.TimeoutExpired):
+            session.check()
+
+
+@pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
+@pytest.mark.parametrize("swap", [None, "max", "4096"], ids=["unread", "endless", "some"])
+def test_a_linux_limit_whose_swap_is_not_shut_is_not_proved(tmp_path, swap):
+    """A child that may move memory to swap holds more than its limit, and one whose swap limit
+    cannot be read may too."""
+    if swap is not None:
+        (tmp_path / "memory.swap.max").write_text(swap)
+
+    with pytest.raises(OSError, match="cgroup_admission_unproved: MemorySwapMax"):
+        linux_scope.require_no_swap(tmp_path)
+    (tmp_path / "memory.swap.max").write_text("0\n")
+    linux_scope.require_no_swap(tmp_path)
 
 
 @pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")

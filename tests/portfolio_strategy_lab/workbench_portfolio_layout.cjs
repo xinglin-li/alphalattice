@@ -38,7 +38,7 @@ function transport(state) {
   if(u.pathname==='/api/controls')return {activation:{status:'ACTIVE',book_task_id:BOOK,next_requests:{}}};
   if(u.pathname!=='/api/workbench/portfolio')return {};
   const task=q.get('task_id'),day=q.get('update_task_id')==='update-18'?'2026-12-18':'2026-12-21',session=q.get('portfolio_session')||SESSIONS[1];
-  const row=(ticker,sector,before,now,move)=>({ticker,name:null,listing_id:'L-'+ticker,sector,mapped:null,target:null,executed:null,preceding_weight:before,current_weight:now,weight_change:now-before,disposition:null,move});
+  const row=(ticker,sector,before,now,move)=>({ticker,name:state.labels?.[ticker]??null,listing_id:'L-'+ticker,sector,mapped:null,target:null,executed:null,preceding_weight:before,current_weight:now,weight_change:now-before,disposition:null,move});
   const body={schema:'verified-portfolio-display',subject:{task_id:task,session,source_kind:'INSTALLED_RESULT',strategy_package_id:'PACKAGE',title:'PACKAGE',result_hash:H('c'),input_id:'input',input_hash:H('i'),input_date:'2026-12-17',support:{start:SESSIONS[0],end:SESSIONS[1]},cost_per_side:'5'},
    ...(state.companies?{presentation:{companies:state.companies}}:{}),notice:NOTICE,series:SESSIONS.map((date,i)=>({date,daily:i,value:100+i,benchmark:100,benchmarkDaily:0})),sessions:SESSIONS,metrics:{annual:21.27,vol:22.7,drawdown:25.7,sharpe:0.96,sortino:1.38},metricAbsences:{},universe:{},limitations:[],declaration:{top_k:1},source:{},bookPolicy:{},positionClock:{},
    holdings_basis:{basis:'HISTORICAL_REPLAY',preceding_formation_session:session===SESSIONS[1]?SESSIONS[0]:'2026-12-11',formation_session:session,counts:{held:3,before:4,net:-1,opened:0,increased:1,reduced:1,exited:1}},sectors:{weights:[{sector:'Technology',weight:0.0152}]},position:{session,holdingCount:3,netReturn:2.175,turnover:15.3229,costFraction:0.0153},
@@ -124,12 +124,13 @@ async function holdingsAnswerTheDay(lang) {
  assert.ok(replayed[2][1].includes(energy)&&text(markup).includes(word('workbench.page.holdings_replayed')));
  for(const value of ['+2.18%','15.32%','0.02%'])assert.ok(text(markup).includes(value),value);
  assert.ok(!text(markup).includes('95.42%'),'a replayed day borrows no risk of the days it ran');
- // A company stands by the name the Host gives a Chinese reader, and its order follows that name; the row keeps its ticker.
- state.companies={'L-EQIX':'易昆尼克斯'};await D.reload();const local=rows(await page()).find(([key])=>key==='L-EQIX')[1];
- assert.ok(lang==='en'?local.startsWith('EQIX '):local.startsWith('易昆尼克斯 EQIX '),local);
+ // A company stands by the name the Host gives in the reader's language: one Today does not hold, one whose book keeps an old label. The book's label shows only where the Host gives none; the row keeps its ticker.
+ const [micron,equinix]=lang==='en'?['Micron','Equinix']:['美光科技','易昆尼克斯'];
+ state.companies={'L-MU':micron,'L-EQIX':equinix};state.labels={EQIX:'An old label',COF:'Capital One'};await D.reload();const local=new Map(rows(await page()));
+ for(const [key,name] of [['L-MU',micron+' MU '],['L-EQIX',equinix+' EQIX '],['L-COF','Capital One COF ']])assert.ok(local.get(key).startsWith(name),local.get(key));
  const other=lang==='en'?'zh-CN':'en';const books=read();c.refreshToast=()=>{};vm.runInContext("setLocale('"+other+"')",c);await page();
  assert.ok(read()>books,'another language reads the book again, for its names');
- vm.runInContext("setLocale('"+(lang==='en'?'en':'zh-CN')+"')",c);state.companies=null;await D.reload();await page();
+ vm.runInContext("setLocale('"+(lang==='en'?'en':'zh-CN')+"')",c);state.companies=state.labels=null;await D.reload();await page();
  markup=await press('session-next');assert.equal(q().get('date'),'2026-12-18');
  markup=await press('session-next');assert.deepEqual([q().get('date'),rows(markup).length],['2026-12-21',4]);
  assert.ok(/data-action="session-next"[^>]*disabled|disabled[^>]*data-action="session-next"/.test(markup),'nothing after the latest');

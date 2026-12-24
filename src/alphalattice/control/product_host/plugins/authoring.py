@@ -193,7 +193,7 @@ _GUARD = {
     "task_control.plugin_lease_memory": (
         "memory_cap",
         "plugin_verify.memory_cap",
-        "it used more memory than its lease's memory_bytes",
+        "{detail}",
         "use less memory, or raise lease.memory_bytes in plugin.json",
     ),
     "task_control.plugin_lease_timeout": (
@@ -464,6 +464,9 @@ def _runs(
     folder: Path, verified: VerifiedPlugin, sample: Mapping[str, Any], run: Runner
 ) -> Iterator[str]:
     """Yield each check's name as it passes; raise the first fault."""
+    from alphalattice.control.task_control.plugin_child import (  # lazy: verify only
+        lease_memory_refused,
+    )
     from alphalattice.control.task_control.plugin_staging import (  # lazy: verify only
         StagingRefused,
     )
@@ -483,7 +486,7 @@ def _runs(
                 "return the answer from run(), and write any file only under context.staging_dir",
             )
         if answer.peak_bytes > verified.spec.lease.memory_bytes:
-            raise _guard_fault(None, "task_control.plugin_lease_memory")
+            raise _guard_fault(lease_memory_refused(answer.peak_bytes, verified.spec.lease))
         return answer
 
     first = once(sample)
@@ -533,22 +536,15 @@ def _runs(
     yield "look_ahead"
 
 
-def _guard_fault(error: StagingRefused | None, code: str | None = None) -> _Fault:
-    code = code or (error.code if error is not None else "")
-    refusals = error.refusals if error is not None else ()
-    if refusals:
-        detail = refusals[0].get("detail", "")
+def _guard_fault(error: StagingRefused) -> _Fault:
+    if error.refusals:
+        detail = error.refusals[0].get("detail", "")
     else:  # a child's own error carries its detail before its next step
-        detail = error.next_step.rsplit("; ", 1)[0] if error is not None else ""
-    if code in _GUARD:
-        check, verify_code, what, change = _GUARD[code]
+        detail = error.next_step.rsplit("; ", 1)[0]
+    if error.code in _GUARD:
+        check, verify_code, what, change = _GUARD[error.code]
         return _Fault(check, verify_code, what.format(detail=detail), change)
-    return _Fault(
-        "schema",
-        code,
-        str(error) if error is not None else code,
-        error.next_step if error is not None else "rerun `plugin verify`",
-    )
+    return _Fault("schema", error.code, str(error), error.next_step)
 
 
 def _tree(folder: Path) -> set[tuple[str, int, int]]:

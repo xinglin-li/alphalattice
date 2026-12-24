@@ -5796,7 +5796,8 @@
         "execution",
         "identity",
         "kernel_resources",
-        "product_host"
+        "product_host",
+        "task_control"
       ],
       "description": "File replacement through the kernel files port: a replace a reader briefly holds is retried, then refused by name.",
       "implementations": [

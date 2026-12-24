@@ -1178,6 +1178,22 @@
         "product_host.plugins.registry"
       ]
     },
+    "workspace-strategies": {
+      "summary": "a strategy's file, written into the workspace's strategies folder, and the exact bytes each passing check kept",
+      "class": "authority-setting",
+      "tier": 4,
+      "home": "outside the data layer: strategies/<name>.py in the workspace folder, the person's own source, and strategies/.checked/<hash>.py, the bytes a check passed, which are the ones that run",
+      "location": "workspace-file",
+      "bytes": null,
+      "writers": [
+        "task_control.strategy_authoring:new_strategy",
+        "task_control.strategy_file:keep"
+      ],
+      "readers": [
+        "task_control.strategy_authoring",
+        "task_control.strategy_file"
+      ]
+    },
     "plugin-runs": {
       "summary": "a verified capability's Arrow transfer and a staging capability's files before the Host checks and commits them",
       "class": "cache-scratch",

@@ -1064,6 +1064,34 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
             "plugin_verify.check_failed",
         ),
     ),
+    # A strategy's file and its check, the same way.
+    (
+        "strategy_new.exists:",
+        ClientRefusal(
+            "INVALID_INPUT", "NAME_ANOTHER_STRATEGY_OR_EDIT_ITS_FILE", "strategy_new.exists"
+        ),
+    ),
+    (
+        "strategy_new.name_invalid:",
+        ClientRefusal("INVALID_INPUT", "NAME_THE_STRATEGY_AGAIN", "strategy_new.name_invalid"),
+    ),
+    (
+        "strategy_new.outside_workspace:",
+        ClientRefusal(
+            "REFUSED", "REPLACE_THE_LINKED_STRATEGIES_FOLDER", "strategy_new.outside_workspace"
+        ),
+    ),
+    (
+        "strategy_new.workspace_absent",
+        ClientRefusal("REFUSED", "SERVE_A_RESEARCH_WORKSPACE", "strategy.workspace_absent"),
+    ),
+    *(
+        (
+            prefix,
+            ClientRefusal("REFUSED", "CHANGE_THE_FILE_THEN_CHECK_AGAIN", "strategy_check.failed"),
+        )
+        for prefix in ("strategy_check.", "strategy_file.", "task_control.strategy_")
+    ),
     # A model's scaffold and contract (EX): each refusal says the way on (OP12).
     (
         "local_client.sandbox_unavailable",

@@ -682,6 +682,22 @@ def _client_command(child: argparse.ArgumentParser, row: LocalCommand) -> None:
             metavar="NAME",
             help="The plugin: its folder under the workspace's plugins/.",
         )
+    elif (noun, verb) in {("strategy", "new"), ("strategy", "check")}:
+        child.add_argument(
+            "plugin_name",
+            metavar="NAME",
+            help="The strategy: its file's name in the workspace's strategies/, without .py.",
+        )
+        if verb == "new":
+            child.add_argument(
+                "--like",
+                dest="start",
+                choices=("hold-the-list", "trend-half"),
+                default="hold-the-list",
+                help="The working file to start from: every name of the list held the same "
+                "(hold-the-list), or the 35 strongest by the installed trend model "
+                "(trend-half).",
+            )
     elif (noun, verb) == ("model", "sandbox"):
         child.add_argument("model_id", metavar="ID", help="The model, as its declaration names it.")
         child.add_argument(
@@ -1604,13 +1620,16 @@ def _checked(
 def _plugin(
     args: argparse.Namespace, started: float, plugin: Callable[..., dict[str, Any]] | None
 ) -> int:
-    """`plugin new` and `plugin verify`, with no Host: a workspace plugin's own folder. A verify
-    that fails is refused by its first fault's code, with what is wrong and what to change."""
-    operation = "PLUGIN_NEW" if args.client_command == ("plugin", "new") else "PLUGIN_VERIFY"
+    """`plugin new` and `plugin verify`, `strategy new` and `strategy check`, with no Host: the
+    workspace's own code. A check that fails is refused by its first fault's code, with what is
+    wrong and what to change."""
+    noun, verb = args.client_command
+    operation = f"{noun}_{verb}".upper()
     if plugin is None:
         return _model_refused(args, operation, started, "local_client.plugin_unavailable")
     try:
-        answer = plugin(Path(args.workspace), args.client_command[1], args.plugin_name)
+        chosen = {"start": args.start} if (noun, verb) == ("strategy", "new") else {}
+        answer = plugin(Path(args.workspace), (noun, verb), args.plugin_name, **chosen)
     except (ValueError, OSError) as error:
         code = public_failure(error, "plugin_new.refused")
         if code.startswith("research_workspace.") and (manifest_words := refusal_words(code)):
@@ -1630,7 +1649,7 @@ def _plugin(
     if answer.get("next_action") == "SERVE_A_RESEARCH_WORKSPACE":
         serve = join(terminal_serve_command(Path(args.workspace)), shell())
         failed["change"] += (
-            f" Then run `{serve}` and retry the plugin command. "
+            f" Then run `{serve}` and retry the {noun} command. "
             "If this project has completed first use in another workspace, "
             "add `--new-research` only if you intend to start separate research."
         )
@@ -2791,7 +2810,10 @@ def _command(
         return _restore(args, started, restore)
     if getattr(args, "client_command", None) == ("model", "sandbox"):
         return _sandbox(args, started, sandbox)
-    if getattr(args, "client_command", None) in {("plugin", "new"), ("plugin", "verify")}:
+    if getattr(args, "client_command", None) in {
+        *(("plugin", "new"), ("plugin", "verify")),
+        *(("strategy", "new"), ("strategy", "check")),
+    }:
         return _plugin(args, started, plugin)
     if getattr(args, "client_command", None) == ("session", "bind"):
         return _bind(args, started)

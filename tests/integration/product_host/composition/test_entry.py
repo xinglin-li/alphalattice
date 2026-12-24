@@ -1,4 +1,6 @@
-"""Which folder a command may start a Host in: the workspace itself, never a copy of it."""
+"""Which folder a command may start a Host in: the workspace itself, never a copy of it; and
+`strategy new` and `strategy check` as a person or an agent runs them, the file in real guarded
+children."""
 
 import json
 import shlex
@@ -20,13 +22,14 @@ from alphalattice.control.product_host import serving
 from alphalattice.control.product_host.composition import entry
 from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceManifest,
+    create_research_workspace_manifest,
     publish_research_workspace_manifest,
 )
 from alphalattice.control.product_host.storage.backup import WorkspaceBackups
 from alphalattice.control.workspace_runtime.database import open_workspace_database
 from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
 from alphalattice.foundation.data_layer import history
-from alphalattice.interface.local_application import mcp_stdio, thin_cli
+from alphalattice.interface.local_application import cli, mcp_stdio, thin_cli
 
 TEST_SOURCE = "src/alphalattice/control/product_host/composition/entry.py"
 COPY = "research_workspace.copy_of_an_open_workspace"
@@ -322,3 +325,46 @@ def test_the_mcp_server_refuses_a_copy_and_another_data_root_as_the_cli_does(hom
     with entry.workspace_read_binding(restored):
         pass
     assert mcp_stdio.serve_target({"workspace": "restored"}, cwd=home) == (restored, home / "data")
+
+
+@pytest.mark.proves("product_host.a_new_strategy_runs_as_it_stands")
+def test_a_strategy_is_written_checked_and_told_what_to_change(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """From one name to a checked file with no script beside the product; an edit that is wrong
+    is refused in one line that names the file's line and the change; and a folder that is no
+    workspace is left as it is."""
+
+    def run(workspace: Path, *line: str) -> tuple[int, dict[str, Any]]:
+        code = cli.main(
+            ["--workspace", str(workspace), "strategy", *line],
+            serve=lambda _: 99,
+            plugin=entry.plugin,
+        )
+        return code, json.loads(capsys.readouterr().out)
+
+    bare, workspace = tmp_path / "bare", tmp_path / "research"
+    for folder in (bare, workspace):
+        folder.mkdir()
+    create_research_workspace_manifest(workspace, ResearchWorkspaceManifest.research_only("test"))
+
+    refused, nowhere = run(bare, "new", "mine")
+    written, new = run(workspace, "new", "mine", "--like", "trend-half")
+    passed, checked = run(workspace, "check", "mine")
+    path = workspace / new["data"]["file"]
+    asked = path.read_text(encoding="utf-8")
+    path.write_text(asked.replace('day.scores["trend"]', 'day.scores["trends"]'), encoding="utf-8")
+    failed, told = run(workspace, "check", "mine")
+
+    assert (refused, nowhere["next_action"]) == (2, "SERVE_A_RESEARCH_WORKSPACE")
+    assert not list(bare.iterdir())
+    assert (written, passed, checked["data"]["status"]) == (0, 0, "PASSED"), checked
+    assert (
+        "63 daily total returns" in new["data"]["factors"]["vol_63"]
+        and "strategy check mine" in new["data"]["next"]
+    )
+    assert (failed, told["failure_code"]) == (2, "task_control.strategy_failed")
+    line = asked.splitlines().index('    score = day.scores["trend"].dropna().sort_index()') + 1
+    assert told["detail"].startswith(f"strategies/mine.py line {line}, asked for ")
+    assert "'trends'; the nearest names are trend" in told["detail"]
+    assert "\n" not in told["detail"]

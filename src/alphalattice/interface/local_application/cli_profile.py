@@ -167,6 +167,18 @@ LOCAL_COMMANDS = (
         offline=True,
     ),
     LocalCommand(
+        ("strategy", "new"),
+        "Write a strategy's file that runs as it stands into the workspace's strategies folder; "
+        "the author then writes what it holds each day.",
+        offline=True,
+    ),
+    LocalCommand(
+        ("strategy", "check"),
+        "Run a strategy's file on a few made-up days in its own guarded process: it passes, or "
+        "the first fault names what is wrong and what to change.",
+        offline=True,
+    ),
+    LocalCommand(
         ("model", "sandbox"),
         "Try a model on a copy of the workspace at rest: one Alpha study, "
         "every saved object of the copy read before and after it, "
