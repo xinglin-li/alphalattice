@@ -10471,13 +10471,19 @@
     "name": "status",
     "kind": "string",
     "required": true,
-    "meaning": "`DISABLED`, `ENABLED_SERVICE_LIFETIME`, `SETTINGS_REAPPROVAL_REQUIRED` (settings made under another workspace declaration) or `AUTOMATION_CHECK_FAILED`."
+    "meaning": "`DISABLED`, `ENABLED_SERVICE_LIFETIME`, `SETTINGS_REAPPROVAL_REQUIRED` (stopped: what it was set for changed since, as `changed` names) or `AUTOMATION_CHECK_FAILED`."
    },
    {
     "name": "settings",
     "kind": "object|null",
     "required": true,
     "meaning": "The chosen settings: `enabled`, `package_ids`, who chose them and their lineage hashes. `capital_usd_by_package` appears when a person has declared capital for a book."
+   },
+   {
+    "name": "changed",
+    "kind": "array",
+    "required": false,
+    "meaning": "Only at `SETTINGS_REAPPROVAL_REQUIRED`: what changed since the setting was made. Each entry has the `strategy_package_id` it names (none for the workspace's own) and the manifest `rows` that changed; another strategy's installation, activation or retirement is never among them. The row `manifest` alone: an earlier release saved the setting, and nothing shows that its strategies' own rows are unchanged; `enable` turns it on again."
    },
    {
     "name": "next_due_at",
@@ -10536,6 +10542,12 @@
     "kind": "object",
     "required": true,
     "meaning": "The settings now in force: `enabled`, `package_ids`, who chose them and their lineage hashes."
+   },
+   {
+    "name": "changed",
+    "kind": "array",
+    "required": false,
+    "meaning": "Only at `SETTINGS_REAPPROVAL_REQUIRED`: what changed since the setting was made. Each entry has the `strategy_package_id` it names (none for the workspace's own) and the manifest `rows` that changed; another strategy's installation, activation or retirement is never among them. The row `manifest` alone: an earlier release saved the setting, and nothing shows that its strategies' own rows are unchanged; `enable` turns it on again."
    },
    {
     "name": "next_due_at",

@@ -1044,7 +1044,7 @@ class _PortfolioOperationsCore:
 
                 self._automation = research_update_automation.ResearchUpdateAutomation(
                     index=CommittedIndex(application.ledger.root, application.ledger.content),
-                    workspace_manifest_hash=self.workspace_manifest.manifest_hash,
+                    manifest=self.workspace_manifest,
                     installed_package_ids=tuple(
                         p for p in self._packages if self._update_configured(p)
                     ),

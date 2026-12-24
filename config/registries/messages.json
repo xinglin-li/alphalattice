@@ -721,6 +721,10 @@
         "zh-CN": "写入本次升级的备份会使剩余空间低于下限，因此未写入任何内容。请在计划指明的位置腾出空间，然后重新启动主机。"
       }
     },
+    "workbench.home.daily_waits": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The automatic daily update waits for an earlier day", "zh-CN": "每日自动更新在等待较早的一天"}},
+    "workbench.home.daily_waits_why": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["date"], "words": {"en": "The {date} day is still open: finish or cancel it, and the newest day runs by itself", "zh-CN": "{date} 这一天仍未结束：完成或取消它后，最新的一天会自动运行"}},
+    "workbench.settings.daily_update_changed": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["what"], "words": {"en": "{what} changed since this was turned on: turn it on again", "zh-CN": "{what}在开启后已改变：请重新开启"}},
+    "workbench.settings.daily_update_unproved": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "An earlier version saved this, and nothing shows that what it runs is still the same: turn it on again", "zh-CN": "此设置由较早版本保存，目前无法证明它所运行的内容未变：请重新开启"}},
     "workbench.settings.declared_book_capital": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Declared book capital", "zh-CN": "已声明的组合资金"}},
     "upgrade.first_start.lede": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "This version moves each workspace's old data to its new store once. Nothing moves until you acknowledge this plan; the Host then writes each backup named here and runs it.", "zh-CN": "此版本会将每个工作区的旧数据一次性迁移到新存储。在你确认此计划之前不会迁移任何内容；确认后，主机会写入此处列出的每份备份，然后执行迁移。"}},
     "goal.session_work.title": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["work"], "words": {"en": "Session work: {work}", "zh-CN": "会话工作：{work}"}},

@@ -6130,7 +6130,6 @@ window.ALPHA_ZH = {
   "Models fitted": "拟合的模型数",
   "Off": "关闭",
   "On while this service runs": "在本服务运行期间开启",
-  "Set for an earlier workspace configuration: turn it on again": "设置于较早的工作区配置：请重新开启",
   "Its last check failed": "上一次检查失败",
   "Daily research update": "每日研究更新",
   "Each day it runs the strategies that run forward, while this service runs; a person activates a reviewed book first.": "在本服务运行期间，它每天运行那些向前运行的策略；需先由人激活一个已复核的账本。",

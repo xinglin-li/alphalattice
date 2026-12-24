@@ -169,7 +169,7 @@ const Settings = (() => {
     if (!['READ', 'OFF'].includes(v?.usage_reading)) return html`${failed}${formRow({title, line: t('Not read')})}`;
     return html`${failed}${switchRow('usageReading', v.usage_reading === 'READ', title, t(v.detail), {disabled: usageBusy || !Data.offers(v.next_requests?.set?.operation)})}`;
   }
-  const UPDATE_STATES = {DISABLED: 'Off', ENABLED_SERVICE_LIFETIME: 'On while this service runs', SETTINGS_REAPPROVAL_REQUIRED: 'Set for an earlier workspace configuration: turn it on again', AUTOMATION_CHECK_FAILED: 'Its last check failed'};
+  const UPDATE_STATES = {DISABLED: 'Off', ENABLED_SERVICE_LIFETIME: 'On while this service runs', AUTOMATION_CHECK_FAILED: 'Its last check failed'};
   let update = {value: null, refused: '', read: false};
   let updateReading = null, updateTicket = 0, updateBusy = false;
   function readUpdate(again = false) {
@@ -201,15 +201,17 @@ const Settings = (() => {
   if (typeof Data !== 'undefined' && Data.followTasks) Data.followTasks(rereadUpdate);
   // the daily update's answer, read once for every page that shows it (Settings' switch, Home's Running forward)
   const dailyUpdate = () => { if (!update.read && typeof queueMicrotask === 'function') queueMicrotask(() => void readUpdate()); return update; };
-  const updateState = (v) => html`${t(UPDATE_STATES[v.status] || '') || codeWords(v.status)}${v.status === 'ENABLED_SERVICE_LIFETIME' && v.next_due_at ? html` · ${t('next {t}', {t: whenText(v.next_due_at)})}` : ''}`;
+  // a schedule stops when what it was set for changed: the strategies by name, or the workspace itself
+  const changedWords = (v) => v.changed.some((c) => c.rows.includes('manifest')) ? t('workbench.settings.daily_update_unproved') : t('workbench.settings.daily_update_changed', {what: v.changed.map((c) => c.strategy_package_id ? codeWords(c.strategy_package_id) : t('Workspace')).join(' · ')});
+  const updateState = (v) => v.changed ? changedWords(v) : html`${t(UPDATE_STATES[v.status] || '') || codeWords(v.status)}${v.status === 'ENABLED_SERVICE_LIFETIME' && v.next_due_at ? html` · ${t('next {t}', {t: whenText(v.next_due_at)})}` : ''}`;
   function updateRow() {
     dailyUpdate();
     const v = update.value;
     const title = hint(t('Daily research update'), t('Each day it runs the strategies that run forward, while this service runs; a person activates a reviewed book first.'));
     const failed = update.refused ? notRead(t('Daily research update'), update.error || update.refused, '', btn(t('Read again'), 'research-update-read', '', 'button compact')) : '';
     if (!v) return failed || formRow({title, line: ''});
-    // on is running: set for this workspace's configuration (a check that failed is still on); a setting made for an earlier
-    // configuration reads off and is turned on again. Only a strategy whose activation is ACTIVE runs forward.
+    // on is running (a check that failed is still on); a setting whose own strategies changed since reads off and is turned
+    // on again. Only a strategy whose activation is ACTIVE runs forward.
     const forward = (v.runs_forward || []).filter((f) => f.status === 'ACTIVE'), on = ['ENABLED_SERVICE_LIFETIME', 'AUTOMATION_CHECK_FAILED'].includes(v.status);
     const way = on ? v.next_requests?.disable : forward.length ? v.next_requests?.enable : null;
     const state = updateState(v);

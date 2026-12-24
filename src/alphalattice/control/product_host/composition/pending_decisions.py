@@ -1,7 +1,8 @@
 """What waits on a person, and what the agent carries, in one read.
 
 A Task that stopped and needs a person's choice; a data issue awaiting the authorized caller's
-confirmation; an upgrade not yet acknowledged; a Factor study nobody has curated; an explored study
+confirmation; an earlier day still open that the daily schedule waits for; an upgrade not yet
+acknowledged; a Factor study nobody has curated; an explored study
 nobody has promoted; a review sealed under an earlier Evidence binding; the CRO's latest
 review of a book when its recommendation asks a person to act; a workspace with no verified
 research input; data newer than the newest input; a PLAN previewed and not run. Each owner
@@ -34,6 +35,7 @@ WAITS_ON: Final[dict[str, str]] = {
     "FIRST_USE": AGENT,
     "INPUT_VERSION": PERSON,
     "PLUGIN_ACTIVATION": PERSON,
+    "DAILY_WAITS_FOR_EARLIER_DAY": PERSON,
     "STOPPED_TASK": AGENT,
     "UPGRADE": AGENT,
     "PLAN_PREVIEW": AGENT,
@@ -64,6 +66,21 @@ def _tasks(
         }
         for task in tasks
         if (fact := attention.get(task.task_id) or task_attention(task)).unresolved
+    ]
+
+
+def _held_days(held: Mapping[str, Mapping[str, Any]]) -> list[dict[str, Any]]:
+    return [
+        {
+            "kind": "DAILY_WAITS_FOR_EARLIER_DAY",
+            "strategy_package_id": package,
+            "task_id": refusal["next_requests"]["task"]["task_id"],
+            "target_session": str(refusal["failure_code"]).partition(":")[2],
+            "detail": "The automatic daily update waits for this strategy's earlier day, which is "
+            "still open. Once it is finished or cancelled, the newest due day runs by itself.",
+            "next_requests": dict(refusal["next_requests"]),
+        }
+        for package, refusal in sorted(held.items())
     ]
 
 
@@ -315,6 +332,7 @@ def pending_decisions(
     attention: Mapping[UUID, TaskAttentionFact] | None = None,
     goal_attribution: Mapping[tuple[str, str], set[str]] | None = None,
     plugin_activations: Iterable[Decision] = (),
+    held_days: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, object]:
     """Compose owner-supplied workspace/task/data/review decisions into one bounded read view.
 
@@ -331,6 +349,7 @@ def pending_decisions(
         attention: Current owner resolution facts, separate from retained Task history.
         goal_attribution: Exact selectors and the Goals their retained requests counted toward.
         plugin_activations: The decision store's pending activation questions.
+        held_days: The daily schedule's refused attempts that wait for an earlier open day.
 
     Returns:
         Ordered pending decisions, counts by kind and a plain summary; no decision is executed.
@@ -340,6 +359,7 @@ def pending_decisions(
         *_first_use(first_use),
         *_workspace(preparation or {}, inputs or {}, data_update or {}),
         *_tasks(tasks, attention or {}),
+        *_held_days(held_days or {}),
         *_data_issues(data_issues),
         *(plugin_activation_question(decision) for decision in plugin_activations),
         *_upgrade(overview),

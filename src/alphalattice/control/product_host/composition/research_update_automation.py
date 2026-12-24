@@ -7,7 +7,7 @@ available, held until then and run once.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import suppress
 from dataclasses import replace
 from datetime import date, datetime, timedelta
@@ -56,14 +56,73 @@ from alphalattice.interface.local_application.portfolio_research import (
 from alphalattice.kernel.execution import TIMERS, Timers
 
 if TYPE_CHECKING:
+    from alphalattice.control.product_host.composition.research_workspace import (
+        ResearchWorkspaceManifest,
+    )
     from alphalattice.control.product_host.composition.roads import Roads
+
+_WORKSPACE_FIELDS = ("data_update", "data_decision_rule")
+"""What every strategy's Daily reads of the workspace: the data update it runs and the rule its
+scores rebase by. The other fields its plan binds (`decision_advancement.PLAN_FIELDS`) serve a
+study or a book request that names no strategy."""
+_STRATEGY_FIELDS = ("score_inputs", "calibration_inputs", "decision_updates")
+"""The manifest's fields of rows a strategy's activation binds, each row naming its strategy."""
+
+
+def daily_rows(
+    manifest: ResearchWorkspaceManifest, package_ids: Iterable[str]
+) -> dict[str, dict[str, Any]]:
+    """The manifest rows the Daily of the named strategies rests on, by their values.
+
+    A schedule is sealed over these, never over the whole manifest, so another strategy's
+    installation, activation or retirement leaves it standing. They are values, never a digest,
+    so a row that moved is named.
+
+    Args:
+        manifest: The manifest as it stands.
+        package_ids: The strategies a schedule names.
+
+    Returns:
+        Each strategy's rows by their field, its installation among them, and the workspace's
+        own under the empty name.
+    """
+    values = manifest.model_dump(
+        mode="json",
+        include={
+            *_WORKSPACE_FIELDS,
+            *_STRATEGY_FIELDS,
+            "research_strategies",
+            "strategy_artifacts",
+        },
+        exclude_none=True,
+    )
+    rows: dict[str, dict[str, Any]] = {"": {name: values.get(name) for name in _WORKSPACE_FIELDS}}
+    for package in package_ids:
+        rows[package] = {
+            name: [v for v in values.get(name, ()) if v["strategy_package_id"] == package]
+            for name in _STRATEGY_FIELDS
+        }
+        # A drafted strategy holds its own installation; the installed books share one.
+        rows[package]["installation"] = [
+            v for v in values.get("research_strategies", ()) if v["strategy_id"] == package
+        ] or values["strategy_artifacts"]
+    return rows
 
 
 class ResearchUpdateAutomationSettings(BaseModel):  # type: ignore[misc]
-    """Seal caller-selected installed update packages with exact manifest and settings lineage."""
+    """Seal caller-selected installed update packages with their own rows and settings lineage."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
-    workspace_manifest_hash: str
+    workspace_manifest_hash: str | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    """The whole manifest a setting of 0.2.16 or earlier was sealed over; none since."""
+    rows: dict[str, dict[str, Any]] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    """The rows it is sealed over (`daily_rows`)."""
+    resumed_from: date | None = Field(default=None, exclude_if=lambda value: value is None)
+    """The first session of a schedule an earlier release had stopped for another strategy."""
     previous_hash: str | None
     enabled: bool
     package_ids: tuple[str, ...]
@@ -87,29 +146,96 @@ class ResearchUpdateAutomationSettings(BaseModel):  # type: ignore[misc]
         Raises:
             pydantic.ValidationError: Fields or declared consistency violate the concrete model.
         """
-        if not values.get("capital_usd_by_package"):
-            values.pop("capital_usd_by_package", None)
-        return cls(**values, content_hash=canonical_hash(values))
+        payload = cls.model_construct(**values).model_dump(mode="json", exclude={"content_hash"})
+        return cls(**payload, content_hash=canonical_hash(payload))
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def identity(self) -> Self:
-        """Require ordered unique selected packages and exact enabled settings identity.
+        """Require ordered unique selected packages, one seal and exact settings identity.
 
         Returns:
             This contract after its declared consistency checks.
 
         Raises:
-            ValueError: Packages are unordered/duplicated, enabled selection is empty or
-                content_hash differs.
+            ValueError: Packages are unordered/duplicated, enabled selection is empty, both or
+                neither seal is present or content_hash differs.
         """
         if (
             self.package_ids != tuple(sorted(set(self.package_ids)))
+            or (self.rows is None) == (self.workspace_manifest_hash is None)
             or (self.enabled and not self.package_ids)
             or self.content_hash
             != canonical_hash(self.model_dump(mode="json", exclude={"content_hash"}))
         ):
             raise ValueError("research_update.automation_settings_invalid")
         return self
+
+
+def _ready_sessions(now: datetime) -> list[tuple[date, datetime]]:
+    """The sessions within two weeks of now, each with the time its data may be asked for.
+
+    Data readiness already applies this operational two-hour Yahoo finality delay; it schedules
+    a check, not a data-availability claim.
+    """
+    day = us_exchange_session_day(now)
+    return [
+        (p.formation_session, information_available_at(p.formation_close_at))
+        for p in planned_local_qa_schedule(day - timedelta(days=14), day + timedelta(days=14))
+    ]
+
+
+def what_moved(
+    value: ResearchUpdateAutomationSettings, manifest: ResearchWorkspaceManifest
+) -> list[dict[str, object]]:
+    """What a setting is sealed over that has moved since, by strategy; it stands on none.
+
+    A setting an earlier release saved holds the whole manifest's hash, which names no row.
+    """
+    if value.rows is None:
+        whole = value.workspace_manifest_hash == manifest.manifest_hash
+        return [] if whole else [{"strategy_package_id": None, "rows": ["manifest"]}]
+    now = daily_rows(manifest, value.package_ids)
+    return [
+        {"strategy_package_id": package or None, "rows": moved}
+        for package, held in value.rows.items()
+        if (moved := [name for name, row in held.items() if row != now[package].get(name)])
+    ]
+
+
+def only_others_joined(
+    sealed: str, package_ids: Iterable[str], manifest: ResearchWorkspaceManifest
+) -> bool:
+    """Whether the manifest an earlier release sealed by its hash is this one, before other
+    strategies joined it.
+
+    A strategy's installation and its activation each add their rows at the end of the manifest's
+    lists. So the earlier manifest is this one without the last of them, and where one such has
+    the sealed hash, the named strategies' rows and all else are as they were.
+
+    Args:
+        sealed: The earlier manifest's hash, all that a setting of 0.2.16 or earlier kept of it.
+        package_ids: The strategies the setting names, which stay.
+        manifest: The manifest as it stands.
+    """
+    fields = set(type(manifest).model_fields) - {"kind", "manifest_schema", "manifest_hash"}
+    held = {name: getattr(manifest, name) for name in fields}
+    active = [row.strategy_package_id for row in manifest.decision_updates or ()]
+    drafted = manifest.research_strategies or ()
+    for first in range(len(active), -1, -1):  # activated since: every one from this place on
+        joined = set(active[first:])
+        if joined & set(package_ids):
+            break
+        rows = {
+            name: tuple(v for v in held[name] or () if v.strategy_package_id not in joined) or None
+            for name in _STRATEGY_FIELDS
+        }
+        for kept in range(len(drafted), -1, -1):  # installed since: likewise
+            if {v.strategy_id for v in drafted[kept:]} & {*active[:first], *package_ids}:
+                break
+            earlier = {**held, **rows, "research_strategies": drafted[:kept] or None}
+            if type(manifest).create(**earlier).manifest_hash == sealed:
+                return True
+    return False
 
 
 _AUTOMATION_SETTINGS = CommittedKind(
@@ -139,7 +265,7 @@ class ResearchUpdateAutomation:
         self,
         *,
         index: CommittedIndex,
-        workspace_manifest_hash: str,
+        manifest: ResearchWorkspaceManifest,
         installed_package_ids: tuple[str, ...],
         clock: Callable[[], datetime],
         execute: Callable[[PortfolioResearchOperationRequest], dict[str, object]],
@@ -151,7 +277,7 @@ class ResearchUpdateAutomation:
 
         Args:
             index: Deterministic committed settings index.
-            workspace_manifest_hash: Exact admitted workspace declaration.
+            manifest: The admitted workspace declaration; the Host hands over each later one.
             installed_package_ids: Explicit installed strategy packages.
             clock: Explicit observed-time source.
             execute: Deterministic operation dispatch callback.
@@ -159,7 +285,7 @@ class ResearchUpdateAutomation:
             admit: Reserve a held callback until its Task handoff completes.
             timers: The Host's timer, which wakes both workers at their due times.
         """
-        self.index, self.manifest_hash = index, workspace_manifest_hash
+        self.index, self.manifest = index, manifest
         self.installed = installed_package_ids
         self.clock, self.execute = clock, execute
         self.wake = MaintenanceWakeController()
@@ -196,6 +322,8 @@ class ResearchUpdateAutomation:
         self._watched: dict[str, str] = {}
         self._retry: dict[str, datetime] = {}
         self._after: list[str] = []
+        self._earlier: dict[str, dict[str, object]] = {}
+        """The strategies an earlier day still open holds back, each by its refused attempt."""
 
     def settings(self) -> ResearchUpdateAutomationSettings | None:
         """Walk committed settings lineage to its exact latest admitted record.
@@ -219,16 +347,29 @@ class ResearchUpdateAutomation:
             parent = value.content_hash
         return current
 
+    def held_by_earlier_days(self) -> dict[str, dict[str, object]]:
+        """The refused attempt of each strategy whose schedule waits for an earlier open day.
+
+        Returns:
+            Each refusal by its strategy, naming the open day and its Task's own step; empty
+            while the schedule is off or has to be approved again.
+        """
+        with self._lock:
+            value = self.settings()
+            if value is None or not value.enabled or what_moved(value, self.manifest):
+                return {}
+            return dict(self._earlier)
+
     def readback(self) -> dict[str, object]:
         """Read scheduling status, admission, last attempt and maintenance failure.
 
         Returns:
-            Disabled/enabled/reapproval/failure state, settings and next due time; source and fit
-            authority remain ungranted.
+            Disabled/enabled/reapproval/failure state, settings and next due time, with what
+            moved where they ask for reapproval; source and fit authority remain ungranted.
         """
         with self._lock:
             value = self.settings()
-            admitted = value is not None and value.workspace_manifest_hash == self.manifest_hash
+            moved = what_moved(value, self.manifest) if value is not None and value.enabled else []
             return {
                 "status": "DISABLED"
                 if value is None or not value.enabled
@@ -236,10 +377,13 @@ class ResearchUpdateAutomation:
                     "AUTOMATION_CHECK_FAILED"
                     if self.host.last_error_code is not None
                     else "ENABLED_SERVICE_LIFETIME"
-                    if admitted
+                    if not moved
                     else "SETTINGS_REAPPROVAL_REQUIRED"
                 ),
-                "settings": None if value is None else value.model_dump(mode="json"),
+                **({"changed": moved} if moved else {}),
+                "settings": None
+                if value is None
+                else value.model_dump(mode="json", exclude={"rows"}),
                 "next_due_at": None
                 if self._next_due is None or self.host.last_error_code is not None
                 else self._next_due.isoformat(),
@@ -278,25 +422,21 @@ class ResearchUpdateAutomation:
                 raise ValueError("research_update.service_closing")
             if not set(package_ids) <= set(self.installed):
                 raise ValueError("research_update.automation_package_not_installed")
-            old = self.settings()
-            if old is None or (old.enabled, old.package_ids, old.workspace_manifest_hash) != (
-                enabled,
-                tuple(sorted(set(package_ids))),
-                self.manifest_hash,
-            ):
-                value = ResearchUpdateAutomationSettings.create(
-                    workspace_manifest_hash=self.manifest_hash,
-                    previous_hash=None if old is None else old.content_hash,
+            old, chosen = self.settings(), tuple(sorted(set(package_ids)))
+            rows = daily_rows(self.manifest, chosen)
+            if old is None or (old.enabled, old.package_ids, old.rows) != (enabled, chosen, rows):
+                self._commit(
+                    old,
                     enabled=enabled,
-                    package_ids=tuple(sorted(set(package_ids))),
+                    package_ids=chosen,
                     chosen_by=chosen_by,
-                    capital_usd_by_package={} if old is None else old.capital_usd_by_package,
+                    rows=rows,
+                    resumed_from=None,
                 )
-                self._commit_settings(value)
             elif self.host.last_error_code is None:
                 return self.readback()
             self._arm(self.clock() if enabled else None)
-            self._pending = list(sorted(set(package_ids))) if enabled else []
+            self._pending = list(chosen) if enabled else []
             self._attend_afresh()
             return self.readback()
 
@@ -314,22 +454,25 @@ class ResearchUpdateAutomation:
                     capitals[package] = float(capital_usd)
                 else:
                     del capitals[package]
-                value = ResearchUpdateAutomationSettings.create(
-                    workspace_manifest_hash=self.manifest_hash
-                    if old is None
-                    else old.workspace_manifest_hash,
-                    previous_hash=None if old is None else old.content_hash,
-                    enabled=old is not None and old.enabled,
-                    package_ids=() if old is None else old.package_ids,
-                    chosen_by="HUMAN",
-                    capital_usd_by_package=capitals,
-                )
-                self._commit_settings(value)
+                self._commit(old, chosen_by="HUMAN", capital_usd_by_package=capitals)
             return self.readback()
 
-    def _commit_settings(self, value: ResearchUpdateAutomationSettings) -> None:
+    def _commit(self, old: ResearchUpdateAutomationSettings | None, **changes: object) -> None:
+        """Commit the setting that follows `old`: what it held, with these changes."""
+        kept: dict[str, object] = (
+            {"enabled": False, "package_ids": (), "rows": daily_rows(self.manifest, ())}
+            if old is None
+            else old.model_dump(exclude={"content_hash"})
+        )
+        if "rows" in changes:
+            kept.pop("workspace_manifest_hash", None)
+        previous = None if old is None else old.content_hash
         self.index.commit(
-            _AUTOMATION_SETTINGS, canonical_hash(["SETTINGS", value.previous_hash]), value
+            _AUTOMATION_SETTINGS,
+            canonical_hash(["SETTINGS", previous]),
+            ResearchUpdateAutomationSettings.create(
+                **{**kept, **changes, "previous_hash": previous}
+            ),
         )
 
     def _attend_afresh(self) -> None:
@@ -343,6 +486,7 @@ class ResearchUpdateAutomation:
         self._watched.clear()
         self._retry.clear()
         self._after.clear()
+        self._earlier.clear()
 
     def _arm(self, value: datetime | None) -> None:
         self._next_due = value
@@ -352,12 +496,25 @@ class ResearchUpdateAutomation:
     def start(self) -> None:
         """Start the maintenance host and catch up from admitted settings and durable tasks."""
         with self._lock:
-            value = self.settings()
+            value, now = self.settings(), self.clock()
             if (
                 value is not None
                 and value.enabled
-                and value.workspace_manifest_hash == self.manifest_hash
+                and (sealed := value.workspace_manifest_hash) is not None
+                and only_others_joined(sealed, value.package_ids, self.manifest)
             ):
+                # An earlier release's setting, whose own rows are as they were when it was saved:
+                # the person's choice is kept over those alone, before any of them moves.
+                # One that release had stopped takes the next session, never one it missed.
+                self._commit(
+                    value,
+                    rows=daily_rows(self.manifest, value.package_ids),
+                    resumed_from=min(s for s, at in _ready_sessions(now) if at > now)
+                    if what_moved(value, self.manifest)
+                    else None,
+                )
+                value = self.settings()
+            if value is not None and value.enabled and not what_moved(value, self.manifest):
                 self._pending = list(value.package_ids)
                 self._attend_afresh()
                 self._arm(self.clock())  # Catch up from durable Tasks, not a remembered date.
@@ -403,11 +560,8 @@ class ResearchUpdateAutomation:
                 return True
             self.hold(None, None, goal)
         value = self.settings()
-        return bool(
-            armed
-            and value is not None
-            and value.enabled
-            and value.workspace_manifest_hash == self.manifest_hash
+        return (
+            armed and value is not None and value.enabled and not what_moved(value, self.manifest)
         )
 
     @property
@@ -475,12 +629,12 @@ class ResearchUpdateAutomation:
 
     def _cycle(self) -> None:
         with self._lock:
-            settings = self.settings()
+            settings, manifest_hash = self.settings(), self.manifest.manifest_hash
             if (
                 self._closing
                 or settings is None
                 or not settings.enabled
-                or settings.workspace_manifest_hash != self.manifest_hash
+                or what_moved(settings, self.manifest)
             ):
                 self._arm(None)
                 return
@@ -499,16 +653,12 @@ class ResearchUpdateAutomation:
             if self._closing or self._schedule_version != schedule_version:
                 return
             now = self.clock()
-            exchange_day = us_exchange_session_day(now)
-            # Data readiness already applies this operational two-hour Yahoo
-            # finality delay; this schedules a check, not a data-availability claim.
-            ready = [
-                (p.formation_session, information_available_at(p.formation_close_at))
-                for p in planned_local_qa_schedule(
-                    exchange_day - timedelta(days=14), exchange_day + timedelta(days=14)
-                )
-            ]
+            ready = _ready_sessions(now)
             latest = max((session for session, at in ready if at <= now), default=None)
+            first = settings.resumed_from
+            if first is not None and (latest is None or latest < first):
+                self._arm(min(at for _, at in ready if at > now))
+                return
             for package, read in reads.items():
                 self._settle(package, watched[package], read, latest)
             if latest is not None and latest != self._round:
@@ -538,7 +688,24 @@ class ResearchUpdateAutomation:
             if self._closing or self._schedule_version != schedule_version:
                 return
             result = plan
-            if plan.get("status") == "PLANNED":
+            self._earlier.pop(package, None)
+            target = plan.get("target_session")
+            if first is not None and target is not None and str(target) < first.isoformat():
+                # An earlier day still open answers for the strategy: it is the person's to finish
+                # or cancel, never the schedule's to run. It is read at each idle until it ends.
+                result = {
+                    **refused(f"research_update.date_behind_update:{target}"),
+                    "next_requests": {
+                        **_in_flight_task_step(plan),
+                        "plan": {
+                            "operation": "RESEARCH_UPDATE_PLAN",
+                            "strategy_package_id": package,
+                        },
+                    },
+                }
+                self._earlier[package] = result
+                self._watched[package] = str(cast("dict[str, str]", plan["in_flight"])["task_id"])
+            elif plan.get("status") == "PLANNED" and self.manifest.manifest_hash == manifest_hash:
                 result = self.execute(
                     PortfolioResearchOperationRequest(
                         operation="RESEARCH_UPDATE_RUN",
@@ -553,6 +720,10 @@ class ResearchUpdateAutomation:
             }
             if result.get("task_id"):
                 self._watched[package] = str(result["task_id"])
+            elif self.manifest.manifest_hash != manifest_hash:
+                # The manifest moved under this plan, as when another strategy is activated: the
+                # package is owed a cycle on the one that stands, never the next session's.
+                self._pending.insert(0, package)
             elif result.get("retry_after_at"):
                 # Its deferred update, refused before its retry time, is resumed then.
                 at = datetime.fromisoformat(str(result["retry_after_at"]))
@@ -571,10 +742,17 @@ class ResearchUpdateAutomation:
 
         Still on its way, it is read at the next idle; deferred, it is resumed at its retry
         time; published short of the latest ready session, that session is planned at once;
-        stopped, its words name the way on and the next ready session plans again.
+        stopped, its words name the way on and the next ready session plans again. An earlier
+        open day it only waited for has ended once it neither moves nor waits: the newest due
+        session is planned at once.
         """
         status = read.get("status")
         if status in _MOVING or self._watched.get(package) != task_id:
+            return
+        if package in self._earlier:
+            if status != "DEFERRED":
+                del self._watched[package], self._earlier[package]
+                self._pending += [package] if package not in self._pending else []
             return
         del self._watched[package]
         if status == "DEFERRED":

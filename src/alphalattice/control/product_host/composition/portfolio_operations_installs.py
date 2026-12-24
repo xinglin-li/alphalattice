@@ -125,8 +125,8 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
 
         The applications read `manifests.current`, so none keeps a stale copy and refuses its
         next plan as `workspace_manifest_changed` on unmoved inputs. The update
-        automation keeps only the hash its settings are approved under, so a new manifest asks
-        for their approval again, as on restart.
+        automation judges its setting by its own strategies' rows in it, so only a move of
+        those asks the person again, as on restart.
 
         Args:
             current: The manifest just published and verified.
@@ -136,7 +136,7 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
         self.manifests.current = current  # every application reads this one holder
         with self._owner_lock:
             if self._automation is not None:
-                self._automation.manifest_hash = current.manifest_hash
+                self._automation.manifest = current
 
     def installed(self) -> bool:
         """Read whether a strategy is installed, from the packages this Host holds.
@@ -259,7 +259,7 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
         """Hold the manifest a person's activation or deactivation published (LS1).
 
         The Host wrote it itself, under its gate, so it is held as published; the daily update
-        offers the packages it now binds, and asks the person again.
+        offers the packages it now binds.
         """
         self._hold(current)
         self._manifest_stamp = _file_stamp(

@@ -796,6 +796,7 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
             inputs=owners.get("inputs"),
             data_update=owners.get("data_update"),
             plugin_activations=self.goals.store.decisions.pending_plugin_activations(),
+            held_days=None if self.automation is None else self.automation.held_by_earlier_days(),
         )
         if task_refusals:
             cast(list[dict[str, Any]], answer["decisions"]).extend(

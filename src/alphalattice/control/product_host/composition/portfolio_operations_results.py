@@ -196,6 +196,8 @@ class PortfolioOperationsResults(_PortfolioOperationsCore):
                 "task_record_hash": current["task_record_hash"],
                 "refused_at": "TASK_CONTROL",
             }
+        if accepted and self._automation is not None:
+            self._automation.command_completed()  # no worker returns from a waiting Task's cancel
         projection = self.dispatcher.status(task_id)
         return {
             **task_status_body(projection),

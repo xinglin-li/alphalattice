@@ -1921,7 +1921,7 @@ def test_a_published_input_refreshes_every_manifest_holder(live: LocalPortfolioW
     operations._hold(current)
     assert operations.workspace_manifest is current
     assert all(application.manifest is current for application in applications)
-    assert operations.automation.manifest_hash == current.manifest_hash
+    assert operations.automation.manifest is current
 
 
 @pytest.mark.untyped_failure

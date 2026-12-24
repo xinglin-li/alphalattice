@@ -5557,6 +5557,13 @@
       "seconds": 5,
       "lower_layer": "It reads the first use's goal and the update attributed to it from the goal store on disk, which no unit holds."
     },
+    "product_host.a_schedule_stops_only_for_its_own_strategies_change": {
+      "description": "A person's automatic Daily goes on through another strategy's installation, activation or retirement, and stops, naming what changed, only when its own strategy or the data it reads changes.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "The setting lives in the Host composition's committed index and its cycle runs on the Host's own worker, which the unit layer contract keeps out of unit tests."
+    },
     "product_host.a_short_line_stays_with_its_first_admitted_stance": {
       "description": "A stance's optional short line for the person is blind like its stance, asked for in the person's own words' language, and stays as first admitted when the same stance is sent again with another line or none.",
       "owner": "alphalattice.control.product_host",

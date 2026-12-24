@@ -302,6 +302,8 @@ const LiveViews = (() => {
           actions: [['approve', t('plugins.activation.approve')], ['decline', t('plugins.activation.decline')]]
             .filter(([choice]) => d.next_requests?.[choice])
             .map(([choice, word]) => menuRow({word, action: 'plugin-answer', value: d.decision_id + ':' + choice}))};
+      case 'DAILY_WAITS_FOR_EARLIER_DAY':
+        return {lead: 'refresh', name: t('workbench.home.daily_waits'), why: t('workbench.home.daily_waits_why', {date: d.target_session}), to: {action: 'task', value: d.task_id}, key: 'daily:' + d.task_id};
       case 'TASK_RECORD_UNREADABLE':
         return {lead: 'task', name: html`${t('Task')} ${hashCell(d.task_id)}`, refusal: d, key: d.task_id};
       case 'STOPPED_TASK': { // law 58: the stop said once, with its way on -- a data update's in the Data page's words

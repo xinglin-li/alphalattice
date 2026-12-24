@@ -112,16 +112,23 @@ def test_each_item_says_whom_it_waits_on_and_only_the_persons_are_counted() -> N
         "previews": [{"plan_hash": "a" * 64, "study_kind": "k", "previewed_by": "AGENT"}],
         "inputs": INPUTS,
         "data_update": {"inputs": {"market_through": "2026-08-03"}},
+        "held_days": {
+            "BOOK": {
+                "failure_code": "research_update.date_behind_update:2026-08-03",
+                "next_requests": {"task": {"operation": "STATUS", "task_id": "t3"}},
+            }
+        },
     }
     answer = pending_decisions(tasks=(), data_issues={}, overview={}, **owners)  # type: ignore[arg-type]
     waits = {str(item["kind"]): item["waits_on"] for item in answer["decisions"]}  # type: ignore[attr-defined]
     assert waits == {
         "INPUT_VERSION": "PERSON",
+        "DAILY_WAITS_FOR_EARLIER_DAY": "PERSON",
         "PLAN_PREVIEW": "AGENT",
         "CURATION": "AGENT",
         "PROMOTION": "AGENT",
     }
-    assert answer["detail"] == "1 decision waits on a person."
+    assert answer["detail"] == "2 decisions wait on a person."
     unprepared = {"preparation": {"status": "NOT_PREPARED"}, "inputs": {"inputs": []}}
     assert _kinds(**unprepared)["WORKSPACE_PREPARATION"]["waits_on"] == "PERSON"
     first_use = {"goal_id": "g", "steps": [], "ends_at": NOW.isoformat(), "active": True}
