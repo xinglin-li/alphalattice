@@ -25,7 +25,7 @@ function logged(on) {
 const line = (x, i) => {
   const last = i === study.rows.length - 1, end = last || x.deep === 1 && study.rows[i + 1]?.deep === 2;
   const joins = x.deep === 0 ? '' : x.deep === 1 ? `<i class="in last${end ? ' end' : ''}"></i>` : `<i class="in off"></i><i class="in last${last ? ' end' : ''}"></i>`;
-  return `<li><button type="button" class="face" data-row="${i}"><span class="words">${joins}${tile(x.kind)}<b>${safe(x.name)}</b></span><span class="lasted">${x.lasts ? lasted(x.lasts) : ''}</span><span class="more">${safe(x.more)}</span><span class="lane"><i style="--from:${(100 * x.from / study.lasts).toFixed(2)};--part:${(100 * x.lasts / study.lasts).toFixed(2)}"></i></span></button></li>`;
+  return `<li${x.deep < 2 ? ' class="whole"' : ''}><button type="button" class="face" data-row="${i}"><span class="words">${joins}${tile(x.kind)}<b>${safe(x.name)}</b></span><span class="lasted">${x.lasts ? lasted(x.lasts) : ''}</span><span class="more">${safe(x.more)}</span><span class="lane"><i style="--from:${(100 * x.from / study.lasts).toFixed(2)};--part:${(100 * x.lasts / study.lasts).toFixed(2)}"></i></span></button></li>`;
 };
 $('#name').textContent = study.title; $('#ident').textContent = study.id;
 rows.style.setProperty('--rows', study.rows.length); rows.innerHTML = study.rows.map(line).join('');
