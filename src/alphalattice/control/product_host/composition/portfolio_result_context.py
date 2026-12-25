@@ -102,12 +102,8 @@ from alphalattice.investment.portfolio_strategy_lab.reporting.static import (
     format_book_weight,
     position_row_groups,
 )
+from alphalattice.investment.risk_research import front as risk_desk
 from alphalattice.investment.risk_research.contracts import CausalRiskReturnSurface
-from alphalattice.investment.risk_research.surfaces.factors import catalog_factor_surfaces
-from alphalattice.investment.risk_research.surfaces.producer import (
-    RiskDecompositionInputs,
-    RiskSurfaceProducer,
-)
 from alphalattice.investment.risk_research.surfaces.returns import (
     CausalRiskReturnReader,
     RiskReturnArtifactStore,
@@ -1052,9 +1048,7 @@ def _date_risk(
     formation, forward, hashes, listings, missing, held, covered, gap = _dated_risk_inputs(
         workspace, surface, classification, sessions, session, readback, positions
     )
-    producer = RiskSurfaceProducer()
-    recipe = producer.recipe
-    required = recipe.conditional_volatility_initialization_sessions + recipe.factor_fit_sessions
+    recipe_hash, required = risk_desk.day_model()
     stop = bisect_left(sessions, formation)  # the rows a formation reads end before it
     kept = sessions[max(0, stop - required + len(forward)) : stop]
     if not covered or len(kept) + len(forward) != required:
@@ -1067,7 +1061,7 @@ def _date_risk(
         [
             readback["publication"]["content_hash"],
             authority.authority_hash,
-            recipe.recipe_hash,
+            recipe_hash,
             positions.position_hash,
             formation.isoformat(),
             positions.schedule.entry_session.isoformat(),
@@ -1084,40 +1078,36 @@ def _date_risk(
     cached = _DATE_RISK.get(key)
     if cached is not None:
         return cached
-    model = producer.produce(
-        RiskDecompositionInputs.at(
-            formation,
-            (*kept, *gap[: len(forward)]),
-            listings,
-            np.vstack([reader.read_sessions(surface, kept)[:, columns], forward]),
-            classification,
-            source,
-            sector_history_as_of(closure, classification.sector_revision).subset(listings),
-        ),
-        store=catalog_factor_surfaces(),
-    ).surface
+    models = risk_desk.day_risks(
+        (formation,),
+        (*kept, *gap[: len(forward)]),
+        np.vstack([reader.read_sessions(surface, kept)[:, columns], forward]),
+        listings,
+        classification,
+        source,
+        sector_history_as_of(closure, classification.sector_revision).subset(listings),
+    )
     w = np.asarray([0.0 if v in missing else held.get(v, 0.0) for v in listings])
-    variance, shares = float(model.book_variance(w)), model.variance_shares(w)
-    systematic, specific = model.variance_split(w)
+    risk = risk_desk.book_risk(models[formation].surface, w)
     value = {
         "risk_status": "EVALUATED",
         "risk_as_of": formation.isoformat(),
         "sessions_before_the_positions": _risk_session_gap(
             formation, positions.schedule.entry_session
         ),
-        "volatility_per_session": float(np.sqrt(variance)),
-        "volatility_annualized": float(np.sqrt(variance * TRADING_SESSIONS_PER_YEAR)),
-        "systematic_share": float(systematic) / variance,
-        "specific_share": float(specific) / variance,
+        "volatility_per_session": float(np.sqrt(risk.variance)),
+        "volatility_annualized": float(np.sqrt(risk.variance * TRADING_SESSIONS_PER_YEAR)),
+        "systematic_share": risk.systematic / risk.variance,
+        "specific_share": risk.specific / risk.variance,
         "top_contributors": [
             {
                 "listing_id": listings[i],
                 "alias": names[listings[i]]["alias"],
                 "name": names[listings[i]]["name"],
                 "weight": float(w[i]),
-                "share": float(shares[i]),
+                "share": float(risk.shares[i]),
             }
-            for i in np.argsort(-shares, kind="stable")[:5]
+            for i in np.argsort(-risk.shares, kind="stable")[:5]
             if w[i]
         ],
         "covered_weight": covered,

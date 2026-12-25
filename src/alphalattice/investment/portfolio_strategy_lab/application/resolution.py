@@ -85,6 +85,7 @@ from alphalattice.investment.portfolio_strategy_lab.inputs.shared_lanes import (
     outcome_returns,
     sector_exposure_lanes,
 )
+from alphalattice.investment.risk_research import front as risk_desk
 from alphalattice.investment.risk_research.surfaces.decomposition import (
     INSTALLED_RISK_DECOMPOSITION_RECIPE,
 )
@@ -477,6 +478,7 @@ def public_path_rule_value() -> str:
         "investment/portfolio_strategy_lab/reporting/risk.py",
         "investment/portfolio_strategy_lab/reporting/static.py",
         "investment/portfolio_strategy_lab/reporting/units.py",
+        "investment/risk_research/front.py",
         "investment/risk_research/surfaces/decomposition.py",
         "investment/risk_research/surfaces/producer.py",
     )
@@ -984,17 +986,6 @@ class SharedPortfolioInputResolver:
         self, *, workspace: Path, spec: PortfolioResearchSpec, support: ScoreSupport
     ) -> SharedPortfolioInputs:
         """Build every shared lane once, over the axis PLAN admitted."""
-        from alphalattice.investment.risk_research.surfaces.factors import (  # lazy: not at start
-            catalog_factor_surfaces,
-        )
-        from alphalattice.investment.risk_research.surfaces.grouped import (  # lazy: not at start
-            GroupedFactorSurfaces,
-        )
-        from alphalattice.investment.risk_research.surfaces.producer import (  # lazy: not at start
-            RiskDecompositionInputs,
-            RiskSurfaceProducer,
-        )
-
         from ....capabilities.portfolio_inputs.tradability.readback import (  # lazy: not at start
             read_tradability_matrices,
         )
@@ -1079,36 +1070,23 @@ class SharedPortfolioInputResolver:
         )
         # Every formation uses the same listing order over overlapping session windows.
         risk_returns = np.take(all_risk_returns, columns, axis=1)
-        producer = RiskSurfaceProducer()
-        factor_store = GroupedFactorSurfaces(catalog_factor_surfaces())  # admitted in groups
-        allocations = {}
-        attributions = {}
-        required = (
-            producer.recipe.conditional_volatility_initialization_sessions
-            + producer.recipe.factor_fit_sessions
-        )
-        history = axis.sectors
-        for session in sessions:
-            stop = risk_positions[session]
-            if stop < required:
-                raise PortfolioResearchCompositionError(
-                    "portfolio_application.risk_history_insufficient"
-                )
-            produced = producer.produce(
-                RiskDecompositionInputs.at(
-                    session,
-                    risk_sessions[stop - required : stop],
-                    listings,
-                    risk_returns[stop - required : stop],
-                    classification,
-                    risk_surface.surface_hash,
-                    history,
-                ),
-                store=factor_store,
+        required = risk_desk.day_model().history_sessions
+        if any(risk_positions[session] < required for session in sessions):
+            raise PortfolioResearchCompositionError(
+                "portfolio_application.risk_history_insufficient"
             )
-            allocations[session] = produced.allocation
-            attributions[session] = produced.attribution
-        factor_store.admit_held()
+        history = axis.sectors
+        models = risk_desk.day_risks(
+            sessions,
+            risk_sessions,
+            risk_returns,
+            listings,
+            classification,
+            risk_surface.surface_hash,
+            history,
+        )
+        allocations = {session: model.allocation for session, model in models.items()}
+        attributions = {session: model.attribution for session, model in models.items()}
         sector_matrix, sector_anchor = _sector_lanes(
             classification, listings=listings, history=history, sessions=sessions
         )

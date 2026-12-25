@@ -116,6 +116,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.decision_updates
     PortfolioUpdatePublication,
     portfolio_update_positions,
 )
+from alphalattice.investment.risk_research.surfaces import decomposition
 from alphalattice.investment.risk_research.surfaces.returns import RiskReturnSurfaceError
 from alphalattice.kernel.identity import blake3_digest, blake3_filename
 from alphalattice.oversight.chief_risk_officer.decision.portfolio_review import (
@@ -265,8 +266,6 @@ def risk_source(
         ),
         research_strategies=None,
     )
-    state.producer = context.RiskSurfaceProducer()
-    monkeypatch.setattr(context, "RiskSurfaceProducer", lambda: state.producer)
     state.risk = lambda body=readback, held=positions: date_risk(tmp_path, manifest, body, held)
     data_history.open_history("committee", "committee", tmp_path)
     try:
@@ -455,9 +454,13 @@ def test_a_dates_risk_stands_at_its_formation_or_dated_at_the_surfaces_next_sess
     corrected = s.risk()
     assert corrected["source_hash"] != carried["source_hash"]
     assert corrected["volatility_per_session"] != carried["volatility_per_session"]
-    recipe = s.producer.recipe.model_dump(exclude={"recipe_hash"})
+    recipe = decomposition.INSTALLED_RISK_DECOMPOSITION_RECIPE.model_dump(exclude={"recipe_hash"})
     recipe["conditional_volatility_decay"] = 0.9
-    s.producer.recipe = type(s.producer.recipe)(**recipe, recipe_hash=canonical_hash(recipe))
+    request.getfixturevalue("monkeypatch").setattr(
+        decomposition,
+        "INSTALLED_RISK_DECOMPOSITION_RECIPE",
+        decomposition.RiskDecompositionRecipe(**recipe, recipe_hash=canonical_hash(recipe)),
+    )
     revised = s.risk()
     assert revised["source_hash"] == corrected["source_hash"]
     assert revised["volatility_per_session"] != corrected["volatility_per_session"]

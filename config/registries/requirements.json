@@ -7342,6 +7342,19 @@
       "layer": "unit",
       "seconds": 1
     },
+    "risk_research.a_books_risk_is_the_models_covariance_at_its_weights": {
+      "description": "If a book's variance, its two parts or a name's share left the model's covariance at its weights, every reader of the front would tell a wrong risk.",
+      "owner": "alphalattice.investment.risk_research",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "risk_research.a_days_model_is_one_answer_for_every_caller": {
+      "description": "If a day's model differed when asked for alone or among a study's days, a book's risk and its study would disagree on one day.",
+      "owner": "alphalattice.investment.risk_research",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The front keeps its models through the store's module, which opens the data layer's history."
+    },
     "risk_research.a_replay_admits_its_factor_surfaces_in_bounded_groups": {
       "description": "A replay's factor store admits nothing while a group has room, admits the held surfaces before one would pass the row bound, and reads a held surface from memory.",
       "owner": "alphalattice.investment.risk_research",
