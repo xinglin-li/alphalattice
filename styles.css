@@ -43,7 +43,7 @@ h1 span{display:block;text-wrap:balance}
 .actions a{height:44px;gap:13px;padding:0 20px;border-radius:12px;font-size:14px;font-weight:485;transition:background-color .16s,box-shadow .2s,transform .18s var(--ease)}
 .actions a:active{transform:scale(.976)}
 .primary{color:#242621;background:linear-gradient(#fffffd,#efefed);box-shadow:inset 0 1px 1px #fff,0 2px 4px #0003,0 7px 18px #080a0820}
-.secondary{color:#ebede6;background:#e9ffff0d;backdrop-filter:blur(18px);box-shadow:inset 0 1px #ffffff25,inset 0 0 0 1px #ffffff1e}.secondary:hover{background:#ffffff1f}
+.secondary{color:#ebede6;background:#e9ffff0d;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);box-shadow:inset 0 1px #ffffff25,inset 0 0 0 1px #ffffff1e}.secondary:hover{background:#ffffff1f}
 
 /* ---- the window ---- */
 .stage{width:var(--wide);height:calc(var(--tall) + 130px + var(--stops,4)*278px);margin:clamp(40px,6vh,60px) auto 0}
@@ -212,6 +212,8 @@ html{scroll-padding-top:70px}
 .setup{padding:104px 0 84px}.hosts{margin:22px 0 26px}.messages div{align-items:flex-start;gap:12px;padding:14px}.messages code{font-size:13px}.messages button{height:40px}.terms{text-align:left}footer nav a{min-height:32px}
 }
 @media(max-width:384px){.title .fact{display:none}}
+/* where a browser cannot blur what is behind the glass, the glass is a plain ground */
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.nav.pinned{background:#1b2021f5}.talk{background:linear-gradient(135deg,#e6f4f01f,#d0ddda0d 45%,#d0ddda08),#232b2be0}}
 @media(prefers-reduced-motion:no-preference){
 .cards article:not(.seen) :is(.ideas li,.search .ask,.search li,.lesson>*,.days li){opacity:0}
 .cards .seen :is(.ideas li,.search li,.days li){animation:come-up .55s calc(.15s + var(--n)*.34s) var(--ease) both}.cards .seen :is(.search .ask,.lesson>*){animation:come-up .55s .15s var(--ease) both}.days .seen .next i,.seen .next i{animation:beat 1.1s 1s 3 ease-in-out}@keyframes beat{50%{box-shadow:0 0 0 9px #84c4ad14}}
