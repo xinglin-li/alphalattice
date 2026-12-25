@@ -144,7 +144,7 @@ function draw() {
   write($('#state'), over ? `${icon('w-passed')}${PASSED} ${study.passed}/${study.tried}` : `<i class="spin"></i>${RUNNING}`);
   const words = Math.ceil(study.ask.length * clamp(now / TYPED)), last = tests.at(-1), told = over ? 1 : tested ? (at - last.from - last.lasts) / (study.lasts - last.from - last.lasts) : 0, answer = study.answer.split(apart);
   const log = ended.slice(-4).map((x) => `<li><span>${safe(x.name)}</span><span>${lasted(x.lasts)}</span></li>`).join('');
-  if (!STOPS[Math.max(0, stop)].talk || held === 'again') write(said, `<p class="ask">${safe(study.ask.slice(0, words))}</p>` + (now >= CAME ? `<p class="worked"><i></i>${over ? tr('Worked for', '用时') : tr('Working for', '已进行')} ${lasted(at)}</p>` + (tested ? `<p class="answer">${safe(answer.slice(0, Math.ceil(answer.length * told)).join(apart))}</p>` : `<ol class="log">${log}</ol>`) : ''));
+  if (!STOPS[Math.max(0, stop)].talk || held === 'again') write(said, `<p class="ask">${safe(study.ask.slice(0, words))}</p>` + (now >= CAME ? `<p class="worked"><i></i>${over ? tr('Worked for', '用时') : tr('Working for', '进行中')} ${lasted(at)}</p>` + (tested ? `<p class="answer">${safe(answer.slice(0, Math.ceil(answer.length * told)).join(apart))}</p>` : `<ol class="log">${log}</ol>`) : ''));
 }
 /* The later stops go on with the conversation: what was asked next, and what came of it. */
 function speak() {
@@ -168,14 +168,14 @@ const finish = () => { if (now < END) { now = END; draw(); } halt(); };
 /* ---- the stage: the window stays while the page goes by, and each stretch of it is one stop of the story.
    After archify's pinned stage (github.com/tt-a1i/archify, Apache-2.0). On a phone nothing is pinned: a stop is swiped to. ---- */
 const word = (n, first) => { const said = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split(' ')[n] || String(n); return first ? said[0].toUpperCase() + said.slice(1) : said; };
-const first = day.watch[0], counts = day.counts, FLATTERS = tr('Companies that failed or dropped out earlier are missing, which flatters the past.', '名单不含早年倒闭或被剔除的公司，历史表现会偏高。'), STUDIED = tr(`A real study of ${study.tried} tests on ${study.span} prices, replayed faster than it ran. ${FLATTERS}`, `真实研究，用 ${study.span} 年行情检验 ${study.tried} 次，回放速度快于实际。${FLATTERS}`);
+const first = day.watch[0], counts = day.counts, FLATTERS = tr('Companies that failed or dropped out earlier are missing, which flatters the past.', '名单取自今天的成分股，退市和落选的公司不在其中，历史成绩因此偏高。'), STUDIED = tr(`A real study of ${study.tried} tests on ${study.span} prices, replayed faster than it ran. ${FLATTERS}`, `真实研究：${study.span} 年行情，${study.tried} 次检验，加速回放。${FLATTERS}`);
 const STOPS = [
-  {size: 1, title: tr('Ask in one sentence.', '一句话提问。'), body: tr('Your agent runs every test, and each one keeps its time and its result.', '智能体完成每一次检验，并保留每次的耗时和结果。'), basis: STUDIED, page: () => now < OPENS ? 'log' : 'steps'},
-  {size: 1.5, title: tr(`${word(study.tried, true)} versions, ${study.passed ? `${word(study.passed)} hold${study.passed > 1 ? '' : 's'}` : 'none holds'} up.`, study.passed ? `${study.tried} 个版本，${study.passed} 个站得住。` : `${study.tried} 个版本，没有一个站得住。`), body: tr(`With ${word(study.tried)} tries, one good result by chance is no surprise, so each has to clear a higher bar.`, `试了 ${study.tried} 次，碰巧出一个好结果并不难，所以标准也要跟着提高。`), basis: STUDIED, page: (part) => part < .4 ? 'report' : 'tests'},
-  {size: 1, title: tr('See what each day changes.', '查看每日变化。'), body: tr('The strategy beside the S&P 500, and what the day added and cut.', '策略与标普 500 的走势，以及当天持仓的增减。'), basis: tr(`A real day, ${day.date}. The curve is worked out from past prices after costs, not earned. ${FLATTERS}`, `${day.date} 的真实记录。曲线由历史价格推算，已扣交易成本，并非实际收益。${FLATTERS}`), page: () => 'day',
-    talk: [tr(`Show me the positions for ${day.date}.`, `查看 ${day.date} 的持仓。`), lasted(day.took), tr(`${counts.held} holdings: ${counts.opened} new, ${counts.exited} exited. ${day.verdict}. I’ve opened the day in your browser.`, `共 ${counts.held} 只持仓，新增 ${counts.opened} 只，退出 ${counts.exited} 只。${day.verdict}。已在浏览器中打开当日总览。`)]},
-  {size: 1, title: tr('A risk comes with its source.', '每项风险都有出处。'), body: tr('The reviewer’s concern, and the filing’s own words behind it.', '复核意见，以及背后的公告原文。'), basis: tr(`A real review for ${day.date}, with an excerpt of the filing.`, `${day.date} 的真实复核，附公告节选。`), page: () => 'risks',
-    talk: [tr(`Why is ${first.name} on watch?`, `为什么需要关注 ${first.name}？`), '', tr(`${first.title}. It is in the ${first.quote.form} of ${first.quote.filed}, and I’ve opened the passage.`, `${first.title}。依据是 ${first.quote.filed} 的 ${first.quote.form}，已打开原文。`)]},
+  {size: 1, title: tr('Ask in one sentence.', '一句话提问。'), body: tr('Your agent runs every test, and each one keeps its time and its result.', '智能体逐项检验，用时和结果全部列出。'), basis: STUDIED, page: () => now < OPENS ? 'log' : 'steps'},
+  {size: 1.5, title: tr(`${word(study.tried, true)} versions, ${study.passed ? `${word(study.passed)} hold${study.passed > 1 ? '' : 's'}` : 'none holds'} up.`, study.passed ? `${study.tried} 个版本，${study.passed} 个站得住。` : `${study.tried} 个版本，没有一个站得住。`), body: tr(`With ${word(study.tried)} tries, one good result by chance is no surprise, so each is held to a stricter standard.`, `试了 ${study.tried} 次，碰巧出一个好结果并不难，标准也要相应提高。`), basis: STUDIED, page: (part) => part < .4 ? 'report' : 'tests'},
+  {size: 1, title: tr('See what each day changes.', '每日变化，一目了然。'), body: tr('The strategy beside the S&P 500, and what the day added and cut.', '策略与标普 500 的走势对照，以及当天新增和退出的持仓。'), basis: tr(`A real day, ${day.date}. The curve is worked out from past prices after costs, not earned. ${FLATTERS}`, `真实的一天：${day.date}。曲线按历史行情扣除成本推算，并非实际收益。${FLATTERS}`), page: () => 'day',
+    talk: [tr(`Show me the positions for ${day.date}.`, `给我 ${day.date} 的持仓。`), lasted(day.took), tr(`${counts.held} holdings: ${counts.opened} new, ${counts.exited} exited. ${day.verdict}. I’ve opened the day in your browser.`, `持仓 ${counts.held} 只，新增 ${counts.opened} 只，退出 ${counts.exited} 只。审核${day.verdict}。当天的页面已在浏览器里打开。`)]},
+  {size: 1, title: tr('A risk comes with its source.', '每条风险都有出处。'), body: tr('The reviewer’s concern, and the filing’s own words behind it.', '上面是审核意见，下面是公告原文。'), basis: tr(`A real review for ${day.date}, with an excerpt of the filing.`, `真实审核：${day.date}，公告原文为节选。`), page: () => 'risks',
+    talk: [tr(`Why is ${first.name} on watch?`, `为什么要关注 ${first.name}？`), '', tr(`${first.title}. It is in the ${first.quote.form} of ${first.quote.filed}, and I’ve opened the passage.`, `${first.title}。出自 ${first.quote.filed} 的 ${first.quote.form}，原文已经打开。`)]},
 ];
 const WHOLE = STOPS.reduce((all, x) => all + x.size, 0), STARTS = STOPS.map((_, i) => STOPS.slice(0, i).reduce((all, x) => all + x.size, 0));
 const stage = $('.stage'), pin = $('.pin'), light = document.documentElement;
@@ -248,7 +248,7 @@ const seen = (node, part, then) => { if (!node) return; if (still.matches || !('
     range.setAttribute('aria-valuetext', tr(`${n} versions, ${chance}%`, `${n} 个版本，${chance}%`));
     $('#need').textContent = chance + '%'; $('#many').textContent = $('#count').textContent = n; $('#bead .drop').setAttribute('d', `M0 0V${B - y(need)}`);
     $('#bead').setAttribute('transform', `translate(${x(n)} ${y(need)})`);
-    write($('#stands'), `<span>${passes ? tr(`After ${n} ${n > 1 ? 'tries' : 'try'}, this study’s best result still holds up.`, `试过 ${n} 个版本时，这项研究的最好结果站得住。`) : tr(`After ${n} ${n > 1 ? 'tries' : 'try'}, the same result would not hold up.`, `试过 ${n} 个版本时，同一个结果就站不住了。`)}</span>`);
+    write($('#stands'), `<span>${passes ? tr(`After ${n} ${n > 1 ? 'tries' : 'try'}, this study’s best result still holds up.`, `试到 ${n} 个，最好的结果仍然站得住。`) : tr(`After ${n} ${n > 1 ? 'tries' : 'try'}, the same result would not hold up.`, `试到 ${n} 个，同样的结果就站不住了。`)}</span>`);
   }
   let own = false; range.oninput = () => { own = true; set(+range.value); };
   set(study.tried);
@@ -267,7 +267,7 @@ $('#start').onclick = async (e) => {
   const button = e.target.closest('[data-copy]'); if (!button) return;
   const words = button.previousElementSibling; let done = false;
   try { await navigator.clipboard.writeText(words.textContent); done = true; } catch { getSelection().selectAllChildren(words); }
-  $('span', button).textContent = done ? tr('Copied', '已复制') : tr('Selected', '已选中'); $('#copied').textContent = done ? tr('Message copied.', '已复制消息。') : tr('Message selected. Use your device’s Copy command.', '已选中消息，请使用系统的复制功能。');
+  $('span', button).textContent = done ? tr('Copied', '已复制') : tr('Selected', '已选中'); $('#copied').textContent = done ? tr('Message copied.', '消息已复制。') : tr('Message selected. Use your device’s Copy command.', '消息已选中，请用设备自带的复制功能。');
   setTimeout(() => { $('span', button).textContent = tr('Copy', '复制'); $('#copied').textContent = ''; }, 1900);
 };
 

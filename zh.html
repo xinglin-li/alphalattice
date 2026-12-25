@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0d0e0e">
+  <meta name="description" content="你提出问题，AI 完成研究。策略试得多了，总有一个碰巧好看。AlphaLattice 负责验证是否有效，每一步都有据可查。支持 Claude Code 和 Codex。">
+  <title>AlphaLattice：智能体量化研究室</title>
+  <meta name="google-site-verification" content="YFoJHAjIixIc7sS5nZFPqcJz6jw7NNbEi7ZjioOtfNo">
+  <link rel="canonical" href="https://xinglin-li.github.io/alphalattice/zh.html">
+  <link rel="alternate" hreflang="en" href="https://xinglin-li.github.io/alphalattice/">
+  <link rel="alternate" hreflang="zh-CN" href="https://xinglin-li.github.io/alphalattice/zh.html">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="AlphaLattice：智能体量化研究室">
+  <meta property="og:description" content="你提出问题，AI 完成研究。策略试得多了，总有一个碰巧好看。AlphaLattice 负责验证是否有效，每一步都有据可查。支持 Claude Code 和 Codex。">
+  <meta property="og:url" content="https://xinglin-li.github.io/alphalattice/zh.html">
+  <meta property="og:image" content="https://xinglin-li.github.io/alphalattice/assets/share-0.3.0-zh.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="你提出问题，AI 完成研究。左边向 Codex 或 Claude Code 提问，右边是 AlphaLattice 工作台里完成的研究。">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/inter.woff2" as="font" type="font/woff2" crossorigin>
+  <link href="styles.css?v=d06553ab6c" rel="stylesheet">
+  <script src="assets/study-zh.js?v=51ef8bef11" defer></script>
+  <script src="site.js?v=c3c072c183" defer></script>
+</head>
+<body id="top">
+<svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="out" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+  <symbol id="chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v17m-7-7 7 7 7-7"/></symbol>
+  <symbol id="copyIcon" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2.5"/><path d="M15 8V5.5A2.5 2.5 0 0 0 12.5 3h-7A2.5 2.5 0 0 0 3 5.5v8A2.5 2.5 0 0 0 5.5 16H8"/></symbol>
+  <symbol id="github" viewBox="0 0 24 24"><path stroke="none" fill="currentColor" d="M12 .7a11.55 11.55 0 0 0-3.65 22.51c.58.1.79-.25.79-.56v-2.16c-3.22.7-3.9-1.37-3.9-1.37-.52-1.34-1.28-1.7-1.28-1.7-1.05-.72.08-.7.08-.7 1.16.09 1.78 1.2 1.78 1.2 1.03 1.77 2.7 1.26 3.36.97.1-.74.4-1.25.74-1.54-2.57-.29-5.27-1.28-5.27-5.72 0-1.27.45-2.3 1.19-3.11-.12-.29-.52-1.47.11-3.07 0 0 .97-.31 3.18 1.19a11 11 0 0 1 5.8 0c2.21-1.5 3.18-1.19 3.18-1.19.63 1.6.23 2.78.11 3.07a4.48 4.48 0 0 1 1.19 3.11c0 4.45-2.71 5.42-5.29 5.71.42.36.79 1.07.79 2.16v3.15c0 .31.21.67.8.56A11.55 11.55 0 0 0 12 .7Z"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></symbol>
+  <symbol id="w-overview" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M7.625 1.1a.75.75 0 0 1 .75 0l6.25 3.61a.75.75 0 0 1 .375.65v8.89a.75.75 0 0 1-.75.75h-4.5a.75.75 0 0 1-.75-.75V10H7v4.25a.75.75 0 0 1-.75.75h-4.5a.75.75 0 0 1-.75-.75V5.355a.75.75 0 0 1 .375-.65zM2.5 5.79V13.5h3V9.25a.75.75 0 0 1 .75-.75h3.5a.75.75 0 0 1 .75.75v4.25h3V5.792L8 2.616z"></path></symbol>
+  <symbol id="w-backtests" viewBox="0 0 16 16"><path d="M1 1v13.25c0 .414.336.75.75.75H15v-1.5H2.5V1z"></path><path d="m15.03 5.03-1.06-1.06L9.5 8.44 7 5.94 3.47 9.47l1.06 1.06L7 8.06l2.5 2.5z"></path></symbol>
+  <symbol id="w-factortests" viewBox="0 0 16 16"><path d="M1 1v13.25c0 .414.336.75.75.75H15v-1.5H2.5V1z"></path><path d="M7 1v11h1.5V1zM10 5v7h1.5V5zM4 5v7h1.5V5zM13 12V8h1.5v4z"></path></symbol>
+  <symbol id="w-models" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M0 4.75a2.75 2.75 0 0 1 5.145-1.353l4.372-.95a2.75 2.75 0 1 1 3.835 2.823l.282 2.257a2.75 2.75 0 1 1-2.517 4.46l-2.62 1.145.003.118a2.75 2.75 0 1 1-4.415-2.19L3.013 7.489A2.75 2.75 0 0 1 0 4.75M2.75 3.5a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5m2.715 1.688q.027-.164.033-.333l4.266-.928a2.75 2.75 0 0 0 2.102 1.546l.282 2.257c-.377.165-.71.412-.976.719zM4.828 6.55a2.8 2.8 0 0 1-.413.388l1.072 3.573q.13-.012.263-.012c.945 0 1.778.476 2.273 1.202l2.5-1.093a2.8 2.8 0 0 1 .012-.797zM12 10.25a1.25 1.25 0 1 1 2.5 0 1.25 1.25 0 0 1-2.5 0M5.75 12a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5M11 2.75a1.25 1.25 0 1 1 2.5 0 1.25 1.25 0 0 1-2.5 0"></path></symbol>
+  <symbol id="w-strategies" viewBox="0 0 16 16"><path d="M13.5 2.5H7V1h7.25a.75.75 0 0 1 .75.75V9h-1.5z"></path><path fill-rule="evenodd" d="M1 7.75A.75.75 0 0 1 1.75 7h6.5a.75.75 0 0 1 .75.75v6.5a.75.75 0 0 1-.75.75h-6.5a.75.75 0 0 1-.75-.75zm1.5.75v5h5v-5z"></path><path d="M4 5.32h6.5V12H12V4.57a.75.75 0 0 0-.75-.75H4z"></path></symbol>
+  <symbol id="w-holdings" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M9.25 0a.75.75 0 0 0-.75.75v6c0 .414.336.75.75.75h6a.75.75 0 0 0 .75-.75A6.75 6.75 0 0 0 9.25 0M10 1.553A5.25 5.25 0 0 1 14.447 6H10z"></path><path fill-rule="evenodd" d="M6.75 2.5a6.75 6.75 0 1 0 6.75 6.75.75.75 0 0 0-.75-.75H7.5V3.25a.75.75 0 0 0-.75-.75M1.5 9.25A5.25 5.25 0 0 1 6 4.053V9.25c0 .414.336.75.75.75h5.197A5.251 5.251 0 0 1 1.5 9.25"></path></symbol>
+  <symbol id="w-rebalance" viewBox="0 0 16 16"><path d="M5.03 1 1 5.03l1.06 1.061 2.22-2.22v6.19h1.5V3.87L8 6.091l1.06-1.06zM11.03 15.121l4.03-4.03-1.06-1.06-2.22 2.219V6.06h-1.5v6.19l-2.22-2.22L7 11.091z"></path></symbol>
+  <symbol id="w-risks" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M2 1.75A.75.75 0 0 1 2.75 1h10.5a.75.75 0 0 1 .75.75v7.465a5.75 5.75 0 0 1-2.723 4.889l-2.882 1.784a.75.75 0 0 1-.79 0l-2.882-1.784A5.75 5.75 0 0 1 2 9.214zm1.5.75v6.715a4.25 4.25 0 0 0 2.013 3.613L8 14.368l2.487-1.54A4.25 4.25 0 0 0 12.5 9.215V2.5zm6.22 2.97 1.06 1.06-3.53 3.53-2.03-2.03 1.06-1.06.97.97z"></path></symbol>
+  <symbol id="w-researchlog" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M3 1.75A.75.75 0 0 1 3.75 1h10.5a.75.75 0 0 1 .75.75v12.5a.75.75 0 0 1-.75.75H3.75a.75.75 0 0 1-.75-.75V12.5H1V11h2V8.75H1v-1.5h2V5H1V3.5h2zm1.5.75v11H6v-11zm3 0v11h6v-11z"></path></symbol>
+  <symbol id="w-data" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M2.727 3.695c-.225.192-.227.298-.227.305s.002.113.227.305c.223.19.59.394 1.108.58C4.865 5.256 6.337 5.5 8 5.5s3.135-.244 4.165-.615c.519-.186.885-.39 1.108-.58.225-.192.227-.298.227-.305s-.002-.113-.227-.305c-.223-.19-.59-.394-1.108-.58C11.135 2.744 9.663 2.5 8 2.5s-3.135.244-4.165.615c-.519.186-.885.39-1.108.58M13.5 5.94a7 7 0 0 1-.826.358C11.442 6.74 9.789 7 8 7s-3.442-.26-4.673-.703a7 7 0 0 1-.827-.358V8c0 .007.002.113.227.305.223.19.59.394 1.108.58C4.865 9.256 6.337 9.5 8 9.5s3.135-.244 4.165-.615c.519-.186.885-.39 1.108-.58.225-.192.227-.298.227-.305zM15 8V4c0-.615-.348-1.1-.755-1.447-.41-.349-.959-.63-1.571-.85C11.442 1.26 9.789 1 8 1s-3.442.26-4.673.703c-.613.22-1.162.501-1.572.85C1.348 2.9 1 3.385 1 4v8c0 .615.348 1.1.755 1.447.41.349.959.63 1.572.85C4.558 14.74 6.21 15 8 15s3.441-.26 4.674-.703c.612-.22 1.161-.501 1.571-.85.407-.346.755-.832.755-1.447zm-1.5 1.939a7 7 0 0 1-.826.358C11.442 10.74 9.789 11 8 11s-3.442-.26-4.673-.703a7 7 0 0 1-.827-.358V12c0 .007.002.113.227.305.223.19.59.394 1.108.58 1.03.371 2.502.615 4.165.615s3.135-.244 4.165-.615c.519-.186.885-.39 1.108-.58.225-.192.227-.298.227-.305z"></path></symbol>
+  <symbol id="w-settings" viewBox="0 0 16 16"><path d="M7.984 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6m-1.5 3a1.5 1.5 0 1 1 3 0 1.5 1.5 0 0 1-3 0"></path><path d="M7.966 0q-.51 0-1.005.063a.75.75 0 0 0-.62.51l-.639 1.946q-.315.13-.61.294L3.172 2.1a.75.75 0 0 0-.784.165c-.481.468-.903.996-1.255 1.572a.75.75 0 0 0 .013.802l1.123 1.713a6 6 0 0 0-.15.66L.363 8.07a.75.75 0 0 0-.36.716c.067.682.22 1.34.447 1.962a.75.75 0 0 0 .635.489l2.042.19q.195.276.422.529l-.27 2.032a.75.75 0 0 0 .336.728 8 8 0 0 0 1.812.874.75.75 0 0 0 .778-.192l1.422-1.478a6 6 0 0 0 .677 0l1.422 1.478a.75.75 0 0 0 .778.192 8 8 0 0 0 1.812-.874.75.75 0 0 0 .335-.728l-.269-2.032a6 6 0 0 0 .422-.529l2.043-.19a.75.75 0 0 0 .634-.49c.228-.621.38-1.279.447-1.961a.75.75 0 0 0-.36-.716l-1.756-1.056a6 6 0 0 0-.15-.661l1.123-1.713a.75.75 0 0 0 .013-.802 8 8 0 0 0-1.255-1.572.75.75 0 0 0-.784-.165l-1.92.713q-.295-.163-.61-.294L9.589.573a.75.75 0 0 0-.619-.51A8 8 0 0 0 7.965 0m-.95 3.328.597-1.819a7 7 0 0 1 .705 0l.597 1.819a.75.75 0 0 0 .472.476q.519.177.97.468a.75.75 0 0 0 .668.073l1.795-.668q.234.264.44.552l-1.05 1.6a.75.75 0 0 0-.078.667q.181.501.24 1.05a.75.75 0 0 0 .359.567l1.642.988q-.06.351-.156.687l-1.909.178a.75.75 0 0 0-.569.353q-.287.463-.672.843a.75.75 0 0 0-.219.633l.252 1.901a7 7 0 0 1-.635.306l-1.33-1.381a.75.75 0 0 0-.63-.225 4.5 4.5 0 0 1-1.08 0 .75.75 0 0 0-.63.225l-1.33 1.381a7 7 0 0 1-.634-.306l.252-1.9a.75.75 0 0 0-.219-.634 4.5 4.5 0 0 1-.672-.843.75.75 0 0 0-.569-.353l-1.909-.178a7 7 0 0 1-.156-.687L3.2 8.113a.75.75 0 0 0 .36-.567q.056-.549.239-1.05a.75.75 0 0 0-.078-.666L2.67 4.229q.206-.288.44-.552l1.795.668a.75.75 0 0 0 .667-.073c.3-.193.626-.351.97-.468a.75.75 0 0 0 .472-.476"></path></symbol>
+  <symbol id="w-person" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M8 1a3.25 3.25 0 1 0 0 6.5A3.25 3.25 0 0 0 8 1M6.25 4.25a1.75 1.75 0 1 1 3.5 0 1.75 1.75 0 0 1-3.5 0M8 9a8.74 8.74 0 0 0-6.836 3.287.75.75 0 0 0-.164.469v1.494c0 .414.336.75.75.75h12.5a.75.75 0 0 0 .75-.75v-1.494a.75.75 0 0 0-.164-.469A8.74 8.74 0 0 0 8 9m-5.5 4.5v-.474A7.23 7.23 0 0 1 8 10.5c2.2 0 4.17.978 5.5 2.526v.474z"></path></symbol>
+  <symbol id="w-passed" viewBox="0 0 16 16"><path d="M11.53 6.53 7 11.06 4.47 8.53l1.06-1.06L7 8.94l3.47-3.47z"></path><path fill-rule="evenodd" d="M0 8a8 8 0 1 1 16 0A8 8 0 0 1 0 8m8-6.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13"></path></symbol>
+  <symbol id="w-failed" viewBox="0 0 16 16"><path d="M6.94 8 4.97 6.03l1.06-1.06L8 6.94l1.97-1.97 1.06 1.06L9.06 8l1.97 1.97-1.06 1.06L8 9.06l-1.97 1.97-1.06-1.06z"></path><path fill-rule="evenodd" d="M0 8a8 8 0 1 1 16 0A8 8 0 0 1 0 8m8-6.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13"></path></symbol>
+  <symbol id="w-clock" viewBox="0 0 16 16"><path d="M7.25 4v4c0 .199.079.39.22.53l2 2 1.06-1.06-1.78-1.78V4z"></path><path fill-rule="evenodd" d="M8 0a8 8 0 1 0 0 16A8 8 0 0 0 8 0M1.5 8a6.5 6.5 0 1 1 13 0 6.5 6.5 0 0 1-13 0"></path></symbol>
+  <symbol id="w-day" viewBox="0 0 16 16"><path d="m3.507 7.73.963-.962 1.06 1.06-2.732 2.732L-.03 7.732l1.06-1.06.979.978a7 7 0 1 1 2.041 5.3l1.061-1.06a5.5 5.5 0 1 0-1.604-4.158"></path><path d="M8.25 8V4h1.5v3.69l1.78 1.78-1.06 1.06-2-2A.75.75 0 0 1 8.25 8"></path></symbol>
+</svg>
+<a class="skip" href="#main">跳到正文</a>
+<div class="lightfield" aria-hidden="true"><canvas id="atmosphere"></canvas></div>
+<header class="nav">
+  <a class="brand" href="#top"><img alt="" width="32" height="32" src="assets/mark.svg">AlphaLattice</a>
+  <div class="utilities">
+    <a class="wide-only" href="#start">开始使用</a>
+    <a class="wide-only" href="https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/README.md">文档</a>
+    <a href="./" hreflang="en" lang="en">EN</a>
+    <a href="https://github.com/xinglin-li/alphalattice" class="gh" aria-label="GitHub"><svg><use href="#github"/></svg><span class="wide-only">GitHub</span></a>
+  </div>
+</header>
+<main id="main">
+  <section class="hero" aria-labelledby="heading">
+    <p class="kicker"><span>智能体量化研究室</span><a href="https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/release-notes.md">0.3.0 新功能<svg><use href="#chevron"/></svg></a></p>
+    <h1 id="heading"><span>你提出问题，</span><span>AI 完成研究。</span></h1>
+    <p class="lead">策略试得多了，总有一个碰巧好看。AlphaLattice 负责验证是否有效，每一步都有据可查。支持 Claude Code 和 Codex。</p>
+    <div class="actions">
+      <a href="#start" class="primary">开始使用<svg><use href="#down"/></svg></a>
+      <a href="example/report-zh.html" class="secondary">查看真实报告<svg><use href="#out"/></svg></a>
+    </div>
+  </section>
+  <section class="stage" id="example" aria-label="研究回放">
+   <div class="pin">
+    <div class="window" id="window">
+      <div class="talk">
+        <div class="talkbar"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span><button type="button" id="play"></button></div>
+        <p class="host">Codex 或 Claude Code</p>
+        <div class="said" id="said"></div>
+        <button type="button" class="composer" id="again"><span>再问一次</span><i><svg><use href="#arrow"/></svg></i></button>
+      </div>
+      <div class="browser">
+        <div class="browserbar"><span>内置浏览器</span></div>
+        <div class="bench">
+          <div class="sheet">
+            <div class="page" id="log">
+              <p class="crumb"><b>标普 500 + 纳指 100</b></p>
+              <div class="title"><i class="tile"><svg><use href="#w-researchlog"/></svg></i><h2>研究记录</h2></div>
+              <div class="kinds" id="kinds"></div>
+              <div class="table works" id="works"></div>
+            </div>
+            <div class="page" id="work">
+              <p class="crumb">标普 500 + 纳指 100<svg><use href="#chevron"/></svg><b>研究记录</b></p>
+              <div class="title"><i class="tile"><svg><use href="#w-researchlog"/></svg></i><h2 id="name"></h2><span class="state" id="state"></span><span class="fact"><svg><use href="#w-clock"/></svg><span id="clock"></span></span><code id="ident"></code></div>
+              <div class="tabs" role="tablist" aria-label="本项研究"><button type="button" role="tab" data-tab="report">报告</button><button type="button" role="tab" data-tab="steps">过程<small id="stepCount"></small></button><button type="button" role="tab" data-tab="tests">检验<small id="testCount"></small></button></div>
+              <div class="pane" id="steps"><ol class="rows" id="rows"></ol><div class="chosen" id="chosen"></div></div>
+              <div class="pane" id="report"></div>
+              <div class="pane" id="tests"></div>
+            </div>
+            <div class="page" id="day"></div>
+            <div class="page" id="risks"></div>
+          </div>
+          <div class="rail" aria-hidden="true"><img src="assets/mark.svg" alt="" width="24" height="24"><i data-page="Overview" title="总览"><svg><use href="#w-overview"/></svg></i><hr><i data-page="Backtests" title="回测"><svg><use href="#w-backtests"/></svg></i><i data-page="Factor tests" title="因子检验"><svg><use href="#w-factortests"/></svg></i><i data-page="Models" title="模型"><svg><use href="#w-models"/></svg></i><hr><i data-page="Strategies" title="策略"><svg><use href="#w-strategies"/></svg></i><i data-page="Holdings" title="持仓"><svg><use href="#w-holdings"/></svg></i><i data-page="Rebalance" title="调仓"><svg><use href="#w-rebalance"/></svg></i><i data-page="Risks" title="风险提示"><svg><use href="#w-risks"/></svg></i><hr><i data-page="Research log" title="研究记录"><svg><use href="#w-researchlog"/></svg></i><span></span><i data-page="Data" title="数据"><svg><use href="#w-data"/></svg></i><i data-page="Settings" title="设置"><svg><use href="#w-settings"/></svg></i></div>
+        </div>
+      </div>
+    </div>
+    <div class="under">
+      <div class="stop"><div class="ticks" id="ticks"></div><div id="card" aria-live="polite"></div></div>
+      <p class="note"><span id="basis"></span> 对话为示意。仅作示例，不构成投资建议。</p>
+    </div>
+   </div>
+  </section>
+  <section class="luck" aria-labelledby="barHeading">
+    <div class="words"><h2 id="barHeading">好结果，先排除运气。</h2><p>试的版本越多，越容易碰上走运的那一个。因此，尝试越多，评判越严。</p></div>
+    <div class="gauge">
+      <p class="needs"><b id="need"></b><span><b id="many"></b> 个互不相关的版本里，至少一个全凭运气显得出色的概率</span></p>
+      <p class="keys"><span>需要达到的水平</span><span class="own">本次研究的最好结果</span></p>
+      <svg id="rise" preserveAspectRatio="none" aria-hidden="true"></svg>
+      <label><span>尝试的版本数<b id="count"></b></span><input type="range" id="tried" min="1" max="50" value="13"></label>
+      <p class="stands" id="stands" aria-live="polite"></p>
+    </div>
+  </section>
+  <section class="kept" aria-labelledby="keptHeading">
+    <h2 id="keptHeading">每个答案背后，都有完整记录。</h2>
+    <div class="cards">
+      <article><h3>工作过程，步步可查。</h3><p>点开任意一步，可以看到思路、用时和结果。</p><ol class="ideas" id="ideas"></ol></article>
+      <article><h3>向公告提问。</h3><p>一个问题，查遍名单里所有公司的公告，每条回答都附原文。</p><div class="search"><p class="ask">我的名单里，哪些公司说自己依赖单一客户？</p><ol><li style="--n:1">把问题换成公告里会出现的说法。</li><li style="--n:2">用 SEC 全文检索查遍整个名单。</li><li style="--n:3">最多打开 25 份公告，每家公司引用一处原文。</li></ol></div></article>
+      <article><h3>研究所得，留作经验。</h3><p>教训与研究一起保存，供以后的研究参考。</p><div class="lesson" id="lesson"></div></article>
+      <article><h3>每日自动更新。</h3><p>同意一次即可。此后只要 AlphaLattice 在运行，每个交易日自动更新。</p><ol class="days" id="days"></ol></article>
+    </div>
+  </section>
+  <section class="setup" id="start" aria-labelledby="startHeading">
+    <h2 id="startHeading">安装之后，直接提问。</h2>
+    <div class="hosts" role="group" aria-label="选择应用"><label><input type="radio" name="host" value="codex" checked><span>Codex</span></label><label><input type="radio" name="host" value="claude"><span>Claude Code</span></label></div>
+    <ol class="messages" id="codex">
+      <li><p>在 Codex 里打开一个新建的空文件夹，发送这条消息。</p><div><code>按 https://github.com/xinglin-li/alphalattice 的 README 里 "For AI agents" 一节，在这个文件夹里装好 AlphaLattice。</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>复制</span></button></div></li>
+      <li><p>Codex 确认装好后，<b>在同一文件夹里新开会话</b>。如提示是否信任该文件夹，选择信任，然后提问。</p><div><code>给我 2026 年 12 月 22 日的持仓，要复核过的。</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>复制</span></button></div></li>
+    </ol>
+    <ol class="messages" id="claude" hidden>
+      <li><p>在 Claude Code（2.1.275 或更高版本）里打开一个新建的空文件夹，依次发送以下消息。</p><div><code>/plugin install alphalattice --marketplace xinglin-li/alphalattice</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>复制</span></button></div></li>
+      <li><div><code>/alphalattice:start</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>复制</span></button></div></li>
+      <li><p>第二条之后如果收到终端命令，先在这个文件夹里运行。</p><div><code>给我 2026 年 12 月 22 日的持仓，要复核过的。</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>复制</span></button></div></li>
+    </ol>
+    <p class="terms">需要先安装 <a href="https://docs.astral.sh/uv/getting-started/installation/" target="_blank" rel="noreferrer">uv</a>，免费。正式支持 Windows；macOS 和 Linux 已测试安装和离线首次使用。首次使用实测：Claude Code（Haiku）33.4 分钟，$1.54；Codex（GPT-6 Luna）41.9 分钟，$0.32，版本 0.2.16。 </p>
+    <p id="copied" role="status"></p>
+  </section>
+</main>
+<footer>
+  <div><a class="brand" href="#top"><img src="assets/mark.svg" width="26" height="26" alt="">AlphaLattice</a><nav aria-label="资源"><a href="https://github.com/xinglin-li/alphalattice">GitHub</a><a href="https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/install.md">安装说明</a><a href="https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/README.md">文档</a><a href="https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/third-party-and-data.md">数据条款</a><a href="https://github.com/xinglin-li/alphalattice/blob/main/LICENSE">Apache 2.0</a></nav></div>
+  <p>仅供研究。历史成绩会偏高：研究从今天的公司名单出发，退市和落选的公司不在其中。AlphaLattice 从不执行交易，所有内容均不构成投资建议。</p>
+</footer>
+</body>
+</html>
