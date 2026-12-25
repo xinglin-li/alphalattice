@@ -274,19 +274,18 @@ Run `alphalattice --workspace <workspace> workbench link` for a fresh link. With
 - **Windows** is the supported platform.
 - Use your own **Claude Code or Codex** account. Your provider bills usage separately.
 - **The first run** downloads Python 3.14, locked dependencies, prices and filings. Your agent asks before downloading anything else.
-- **The background service has a 10 GB memory budget.** Leave extra memory for your OS and coding app, plus disk space for AlphaLattice, its data and your workspace. <!-- 0.3.0: the memory from the candidate's real runs -->
+- **The background service has a 10 GB memory budget.** Leave extra memory for your OS and coding app, plus disk space for AlphaLattice, its data and your workspace.
 - You can **back up workspace data and results** and restore them to a new folder. The latest 7 backups are kept by default. See [Data and care](docs/public-source/data-and-care.md).
 
 ## Time and cost
 
-We measured 0.2.16 on one Windows desktop, with one run per case and most other work paused. Costs use each provider’s published rates.
-
-<!-- 0.3.0: minutes, dollars and memory from the candidate's real runs -->
+We measured 0.3.0 on one Windows desktop, with one run per case. The first portfolios and Claude Code’s daily update ran with most other work paused, the rest beside other work. Costs use each provider’s published rates.
 
 | Task | Claude Code with Haiku | Codex with GPT-6 Luna |
 | --- | --- | --- |
-| First portfolio and committee report | 33.4 min, $1.54 | 41.9 min, $0.32 |
-| Daily update and review | 10.9 min, $0.44 | 12.4 min, $0.06 |
+| First portfolio and committee report | 32.0 min, $1.41 | 39.0 min, $0.31 |
+| Daily update and review | 12.1 min, $0.46 | 16.9 min, $0.08 |
+| One question, eight strategies judged | 11.4 min, $0.32 | 14.9 min, $0.05 |
 
 The background service has a 10 GB memory budget. See the [release notes](docs/public-source/release-notes.md) for test conditions.
 
@@ -366,4 +365,4 @@ AlphaLattice produces research results. It never issues trading instructions or 
 
 AlphaLattice is licensed under [Apache-2.0](LICENSE). [NOTICE](NOTICE) lists third-party material. Downloaded data and models have [their own terms](docs/public-source/third-party-and-data.md). The software license grants no rights to the data.
 
-Last checked: 2026-12-25 against 0.3.0 at develop `c97821418551faab67a473b215b3b41d03306ae7`
+Last checked: 2026-12-25 against 0.3.0 at develop `86dae6bb858cb3f2b372f4b6e79fa8c4a03e9908`

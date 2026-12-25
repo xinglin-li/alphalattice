@@ -575,7 +575,7 @@ def _one_research(
         for number, (_, line) in enumerate(sorted(lines, key=lambda one: one[0]), 1)
     ]
     if opened_by_host(title):  # nobody's question
-        files = (one.get("name") for one in tries)
+        files = [(one.get("name"), one.get("idea")) for one in tries if "file" in one]
         studied = ((one.study, one.horizon) for one in finished_studies(log, str(goal)))
         title, question = work_name(files, studied, spoken()), None
     return {

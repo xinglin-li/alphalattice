@@ -1,5 +1,5 @@
 # Design principles
-Last checked: 2026-12-25 against 0.3.0 at develop `c97821418551faab67a473b215b3b41d03306ae7`
+Last checked: 2026-12-25 against 0.3.0 at develop `86dae6bb858cb3f2b372f4b6e79fa8c4a03e9908`
 
 AlphaLattice is a local quantitative research workstation operated by a person's own Claude Code or Codex agent. From one sentence it takes a research intention through recorded inputs, numerical studies, a book, an investment committee and a delivery report. Its positions are research results, never investment advice or orders.
 
@@ -46,7 +46,7 @@ A language model cannot provide these by design, and they are where most of the 
 
 The program owns every number and its binding to inputs and methods. The agent interprets results, names their limits and challenges conclusions. The person keeps the decisions that change authority or put research to work. Keeping these roles apart lets a debate be reviewed without persuasive language moving a result.
 
-In the investment committee, members refer to figures by the aliases the floor shows, and the Host renders the kept value. A member can argue that a weight is too large without copying, rounding or recomputing it. In the [committee admission test](../../tests/integration/product_host/test_committee.py), `Hold H1.` is admitted and `Hold 5%.` is refused as a typed figure, with the same message offered using the alias. The committee changes no number.
+In the investment committee, members refer to figures by the aliases the floor shows, and the Host renders the kept value. A member can argue that a weight is too large without copying, rounding or recomputing it. In the [committee admission test](../../tests/integration/product_host/test_committee.py), `Hold H1.` is admitted, and a ruling that types its figures, as `6.2%`, is refused as typed. The committee changes no number.
 
 **Judgment is argued, not averaged.** The committee is built so that disagreement surfaces instead of blending away:
 - the first round is blind: each member's stance stays hidden until all four are in, or the stance window ends with the portfolio manager's in, so no one anchors on another;

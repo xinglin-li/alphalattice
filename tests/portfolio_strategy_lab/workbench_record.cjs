@@ -166,6 +166,8 @@ run('workbench_record',async()=>{
     const did=work(2,'factor','Factor test',{session_work:true,asked:'Reversal (1 month), next 21 trading days',conclusion:'0 of 53 factors passed; Reversal (1 month): failed, t 0.84.',outcome:null}),own=opened(2,whole(did,{taught:[{line:'A wait that reaches its cap can be continued.',saved_at:NOW}]})),markup=await own.open();
     assert.ok(!words(markup).includes('reaches its cap'));assert.ok(titled(markup).startsWith('Factor test Finished '),titled(markup));assert.equal(part(markup,'Conclusion'),did.asked+' '+did.conclusion,'what it was asked and what came, as the Host says them');
     assert.deepEqual(rows(await reader({'/api/workbench/record':listing([did])}).open())[0].slice(0,2),['Factor test',did.conclusion]);
+    const versions=work(6,'research','Winners go on',{session_work:true,tries:3,passed:0,word:'failed',lead:.012,asked:'Winners go on. They did before.',conclusion:'0 of 3 versions passed; best, twenty: 1.2 points a year ahead, needed 5.0.',outcome:null}),shown=await opened(6,whole(versions,{taught:[{line:'Count the tries.',saved_at:NOW}]})).open();
+    assert.deepEqual([part(shown,'Idea'),part(shown,'Conclusion')],[versions.asked,versions.conclusion]);assert.ok(words(shown).includes('Count the tries.'));
   });
   await check('the count beside a name is of what passed, none too, and only a try alone is said by its own verdict',async()=>{
     for(const [tries,passed,word,said,mark] of [[13,2,'passed','Passed 2/13','is-passed'],[8,0,'failed','Passed 0/8','is-none'],[3,0,'short','Passed 0/3','is-none'],[1,0,'failed','Failed','is-failed'],[1,1,'passed','Passed','is-passed']]){

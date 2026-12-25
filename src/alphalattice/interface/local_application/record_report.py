@@ -8,8 +8,9 @@ taught and the next steps, under its id, its dates and who did it. A part nobody
 from __future__ import annotations
 
 import html
-from collections.abc import Iterable, Mapping
-from typing import Any, Final, cast
+import re
+from collections.abc import Iterable, Mapping, Sequence
+from typing import Any, Final, NamedTuple, cast
 
 from alphalattice.capabilities.domain_contracts.page_frame import (
     TITLE_SLOT,
@@ -41,6 +42,11 @@ main>section .unsaid{color:var(--muted)}
 """
 
 
+_SENTENCE: Final = re.compile(r"[\u3002\uff01\uff1f]|[.!?](?:\s|$)")
+"""Where a sentence ends, in either language: a figure's point is none."""
+_STOP: Final[Mapping[Language, str]] = {"en": ".", "zh": "\u3002"}
+
+
 def entry_word(key: str, language: Language, **slots: object) -> str:
     """The report's own words, before they are markup."""
     words = catalog_words()[f"report.entry.{key}"]["zh-CN" if language == "zh" else "en"]
@@ -58,16 +64,72 @@ def spoken() -> Language:
 
 
 def work_name(
-    files: Iterable[str | None], studies: Iterable[tuple[str, int | None]], language: Language
+    files: Iterable[tuple[str | None, str | None]],
+    studies: Iterable[tuple[str, int | None]],
+    language: Language,
 ) -> str | None:
-    """What a work that nobody asked by a question is called: the files it tried by their names, its
-    studies by what each did and how many days ahead they looked, every one once; None where it did
-    neither."""
+    """What a work that nobody asked by a question is called: a file it tried by its name, several
+    by the idea of the first, its studies by what each did and how many days ahead they looked,
+    every one once; None where it did neither.
+
+    Args:
+        files: The name and the idea of each file it tried, in their order.
+        studies: What each study it finished did, and how many sessions ahead it looked.
+        language: The reader's.
+    """
     ran: dict[str, set[int]] = {}
     for study, horizon in studies:
         ran.setdefault(step_word(study, language), set()).update(filter(None, (horizon,)))
-    names = [*filter(None, files), *(_ahead_of(one, days, language) for one, days in ran.items())]
-    return " \u00b7 ".join(dict.fromkeys(names)) or None
+    names = [*_files_name(list(files), language)]
+    names += [_ahead_of(one, days, language) for one, days in ran.items()]
+    return " \u00b7 ".join(names) or None
+
+
+def _files_name(files: Sequence[tuple[str | None, str | None]], language: Language) -> list[str]:
+    """One file's own name; the first one's idea for several, to the end of its sentence; else two
+    by their names, or the first and how many more."""
+    names = list(dict.fromkeys(name for name, _ in files if name))
+    if len(names) < 2:
+        return names
+    if idea := (files[0][1] or "").strip():
+        return [_SENTENCE.split(idea, maxsplit=1)[0]]
+    if len(names) == 2:
+        return names
+    return [entry_word("files.more", language, name=names[0], more=len(names) - 1)]
+
+
+class FileCame(NamedTuple):
+    """What a strategy file's test came to, for a line that says it."""
+
+    name: str
+    state: str
+    """`passed`, `failed`, `short` for too few days, or `none` for one that came to nothing."""
+    lead: float | None
+    """What it earned a year above holding its list."""
+    error: float | None
+    needed: float | None
+    """The lead it would have needed; None where no lead over its days could tell."""
+
+
+def files_said(files: Sequence[FileCame], language: Language) -> str | None:
+    """What strategy files came to in one sentence: how many of them passed, and of the one that led
+    most for its error how far, and how far it had to; None for one that did not run."""
+    ran = [one for one in files if one.lead is not None and one.error]
+    best = max(ran, key=lambda one: (one.lead or 0.0) / (one.error or 1.0), default=None)
+    passed = sum(one.state == "passed" for one in files)
+    said = entry_word("files.passed", language, passed=passed, n=len(files))
+    if best is None or best.lead is None:
+        return said + _STOP[language] if len(files) > 1 else None
+    led = f"{abs(100 * best.lead):.1f}"
+    came = entry_word("files.ahead" if best.lead >= 0 else "files.behind", language, points=led)
+    if best.needed is not None:
+        needed = f"{100 * best.needed:.1f}"
+        came = entry_word("files.needed", language, came=came, needed=needed)
+    if len(files) == 1:
+        ended = _page_word(f"judged_{best.state}", language)
+        return entry_word("files.one", language, ended=ended, came=came) + _STOP[language]
+    best_said = entry_word("files.best", language, passed=said, name=best.name, came=came)
+    return best_said + _STOP[language]
 
 
 def _ahead_of(name: str, days: Iterable[int], language: Language) -> str:
@@ -140,7 +202,7 @@ def came_said(tests: Iterable[FactorCame], language: Language) -> str:
         if len(held) > 1:
             ahead = _ahead(one, language)
             line = entry_word("test.each", language, ahead=ahead[:1].upper() + ahead[1:], came=line)
-        said.append(line + ("\u3002" if language == "zh" else "."))
+        said.append(line + _STOP[language])
     return ("" if language == "zh" else " ").join(said)
 
 

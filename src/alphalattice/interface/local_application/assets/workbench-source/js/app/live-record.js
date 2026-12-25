@@ -156,8 +156,8 @@ const LiveRecord = (() => {
     const day = Researches.days([x.update]).value?.days[x.update];
     return html`${text(day && moved(day))}<p>${link(t('workbench.page.today_whole'), whole(x).page, 'button compact', whole(x).extra)}</p>`;
   }
-  /* What was asked is a day's or a session's task, a lone file's idea, and any other's question. */
-  const askedAs = (x) => x.kind === 'day' || x.first_use || x.session_work ? 'asked_day' : x.source === 'file' ? 'asked_file' : 'asked';
+  /* What was asked is a day's or a session's task, the idea of files nobody asked for, and any other's question. */
+  const byIdea = (x) => x.session_work && x.tries > 0, askedAs = (x) => x.source === 'file' || byIdea(x) ? 'asked_file' : x.kind === 'day' || x.first_use || x.session_work ? 'asked_day' : 'asked';
   /* What comes next: the steps its closing named, and the ideas nobody has tried yet. */
   function onwards(x) {
     const ideas = (x.to_test || (x.tries_list.length ? filesOf(x)?.to_test : null) || []).map((one) => one.idea);
@@ -176,9 +176,9 @@ const LiveRecord = (() => {
    * nobody wrote in a report is named on one line at the end. */
   function report(x, picture) {
     if (x.source === 'file') return picture;
-    const done = x.state === 'finished', rests = basis(x), next = onwards(x), taught = x.first_use || x.session_work ? [] : x.taught.map((one) => one.line), asked = askedOf(x);
+    const done = x.state === 'finished', rests = basis(x), next = onwards(x), taught = x.first_use || x.session_work && !byIdea(x) ? [] : x.taught.map((one) => one.line), asked = askedOf(x);
     const part = (key, body, n = null) => isBlank(body) ? '' : Panel.section(word(key), body, {n}), listed = (key, all) => part(key, all.length ? lines(all) : '', all.length);
-    const opens = done ? part('conclusion', html`${asked ? html`<p class="page-note">${asked}</p>` : ''}${x.update ? byDay(x) : text(x.conclusion)}`) : html`${x.kind === 'day' ? '' : part(askedAs(x), text(asked))}${stands(x)}`;
+    const opens = done ? html`${byIdea(x) ? part(askedAs(x), text(asked)) : ''}${part('conclusion', html`${asked && !byIdea(x) ? html`<p class="page-note">${asked}</p>` : ''}${x.update ? byDay(x) : text(x.conclusion)}`)}` : html`${x.kind === 'day' ? '' : part(askedAs(x), text(asked))}${stands(x)}`;
     const none = done && x.kind !== 'day' ? Object.entries({conclusion: x.conclusion, rests_on: rests.length || picture, taught: taught.length, next: next.n, not_done: x.not_done.length}).filter(([, held]) => !held).map(([key]) => word(key)) : [];
     return html`${opens}${picture}${reasons(x)}${listed('found', x.found)}${listed('taught', taught)}${part('next', next.n ? next.body : '', next.n)}${listed('not_done', x.not_done)}${part('rests_on', rests.length ? kv(rests) : '')}
       ${none.length ? html`<p class="page-note">${say('unsaid', {parts: none.join(I18N.zh ? '\u3001' : ', ')})}</p>` : ''}`;

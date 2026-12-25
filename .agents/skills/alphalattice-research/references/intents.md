@@ -1,5 +1,5 @@
 # Requests and capability routes
-Last checked: 2026-12-25 against 0.3.0 at develop `c97821418551faab67a473b215b3b41d03306ae7`
+Last checked: 2026-12-25 against 0.3.0 at develop `86dae6bb858cb3f2b372f4b6e79fa8c4a03e9908`
 
 Use this index when the person's request is not already an answer's offered next step. Start from the relevant controls or read, then follow its `next_action`, `next_commands` and `next_templates`; do not manufacture a field or edit product source to obtain a missing capability. The [operating contract](operating.md) holds command syntax, saved answers and waits; the [research contract](research-contract.md) holds evidence and claims.
 

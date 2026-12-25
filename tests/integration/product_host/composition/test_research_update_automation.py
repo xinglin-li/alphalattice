@@ -514,6 +514,15 @@ def _planned_then(answers: dict[str, object], operation: str) -> dict[str, objec
     return {"status": "REUSED_EXACT", "task_id": None}
 
 
+def _run_then(ended: dict[str, object], operation: str) -> dict[str, object]:
+    """A day that is planned and admitted, and whose Task then reads as `ended`."""
+    if operation == PLAN:
+        return {"status": "PLANNED", "update_plan_hash": "a" * 64}
+    if operation == RUN:
+        return {"status": "REUSED_IN_FLIGHT", "task_id": str(UUID(int=7))}
+    return ended
+
+
 HELD = {"status": "REFUSED", "failure_code": "catalog.replace_blocked"}
 
 
@@ -585,6 +594,61 @@ def test_a_day_whose_operation_raises_is_owed_as_a_refused_one(
     running._cycle()
     before = [PLAN] if raised_at == PLAN else [PLAN, RUN]
     assert [operation for operation, _ in hosts.asked] == [*before, PLAN, RUN]
+
+
+ENDS = {code: ("BLOCKED", code, 7) for code in sorted(daily._OVERTAKEN)} | {
+    "a-persons-cancellation": ("CANCELLED", "workspace_data_update.stale_plan", 1),
+    "a-held-price": ("BLOCKED", "workspace_data_update.price_review_required", 1),
+    "a-changed-list": ("BLOCKED", daily._MEMBERSHIP_CHANGED, 1),
+    "a-missing-consent": ("BLOCKED", "network.consent_required", 1),
+    "a-recovery": ("RECOVERY_REQUIRED", "execution.memory_insufficient", 1),
+}
+
+
+@pytest.mark.parametrize(("status", "code", "planned"), ENDS.values(), ids=ENDS)
+def test_a_day_other_work_overtook_is_planned_again_and_any_other_stop_stays(
+    tmp_path: Path, status: str, code: str, planned: int
+) -> None:
+    """The data moved after its plan, so the day runs on a new one, six times a session at most;
+    a stop that a new plan does not end is left to its own words."""
+    hosts = _Hosts(tmp_path)
+    running = hosts.host(ONE)
+    hosts.answer = partial(_run_then, {"status": status, "failure_code": code})
+    running.configure(enabled=True, package_ids=(BOOK,), chosen_by="HUMAN")
+    running._cycle()
+    for _ in range(9):  # its Task ends, and the worker comes to rest
+        running.command_completed()
+        running._cycle()
+    assert [operation for operation, _ in hosts.asked].count(PLAN) == planned
+
+
+def test_a_day_refused_and_then_overtaken_is_asked_again_six_times_in_all(tmp_path: Path) -> None:
+    """One bound a session, however the day was held up."""
+    hosts = _Hosts(tmp_path)
+    running = hosts.host(ONE)
+    hosts.answer = partial(_planned_then, HELD)
+    running.configure(enabled=True, package_ids=(BOOK,), chosen_by="HUMAN")
+    running._cycle()
+    for _ in range(3):  # refused, with no idle: three of the six pauses
+        hosts.now += timedelta(minutes=10)
+        running._cycle()
+    stop = {"status": "BLOCKED", "failure_code": "workspace_data_update.stale_plan"}
+    hosts.answer = partial(_run_then, stop)
+    for _ in range(9):
+        hosts.now += timedelta(minutes=10)
+        running.command_completed()
+        running._cycle()
+    assert [operation for operation, _ in hosts.asked].count(PLAN) == 7
+
+
+def test_every_stop_worded_as_overtaken_is_planned_again() -> None:
+    """A new code that tells a person to plan again is one the schedule plans again itself."""
+    table = Path(daily.__file__).parents[3] / "interface/local_application/refusal_words.json"
+    words = json.loads(table.read_text(encoding="utf-8"))
+    said = "workspace_data.moved_after_the_plan"
+    assert {code for code, row in words.items() if row.get("message_id") == said} == (
+        daily._OVERTAKEN
+    )
 
 
 @pytest.mark.parametrize("taken_off", [False, True], ids=("beside-it", "taken-off-meanwhile"))

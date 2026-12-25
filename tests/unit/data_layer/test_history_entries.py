@@ -86,7 +86,7 @@ def test_a_kind_never_done_counts_none() -> None:
 def test_a_page_stands_the_last_moved_first() -> None:
     """Whatever order the log gives its rows in, and a file with no result yet has no sessions."""
     tried = {"trial": "t", "state": "running", "label": "calm", "asked_us": 2}
-    tried |= {"sessions": None, "scorecard": None, "lead": None, "error": None}
+    tried |= {"idea": None, "sessions": None, "scorecard": None, "lead": None, "error": None}
     held = [ROW, ROW | {"opened_seq": 2, "moved_seq": 12, "tries": [tried]}]
     log, _ = answering(entries=held, total=2)
 

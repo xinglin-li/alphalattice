@@ -62,6 +62,7 @@ from alphalattice.interface.local_application.goals import (
     GoalSession,
     GoalSubmission,
 )
+from alphalattice.interface.local_application.person_report import Language
 from alphalattice.interface.local_application.record_report import (
     STAYS,
     entry_word,
@@ -524,7 +525,51 @@ def test_a_day_or_a_file_under_a_sessions_own_work_stands_as_itself(bench: Bench
     own, file = rows["its own day"], rows["its own file"]
     assert (own["kind"], own["title"], own["asked"]) == ("day", "calm-book \u00b7 2026-12-28", None)
     assert (own["conclusion"], own["conclusion_in_report"]) == (None, True)
-    assert (file["title"], file["conclusion"]) == ("calm", "better")
+    needed = f"{100 * bar(2, 1008) * RESULT.error:.1f}"  # two files were ever tried here
+    assert (file["title"], file["asked"]) == ("calm", FILE_ENTRY.idea)
+    assert file["conclusion"] == f"Passed: 20.0 points a year ahead, needed {needed}."
+
+
+@pytest.mark.proves("composition.every_finished_work_stands_in_one_list")
+@pytest.mark.parametrize(
+    ("language", "came"),
+    [
+        ("en", "0 of 3 versions passed; best, twenty: 1.2 points a year ahead, needed {needed}."),
+        (
+            "zh",
+            "3 \u4e2a\u7248\u672c\u4e2d 0 \u4e2a\u901a\u8fc7\uff1b"
+            "\u6700\u597d\u7684\u662f twenty\uff1a\u6bcf\u5e74\u9886\u5148 1.2 "
+            "\u4e2a\u767e\u5206\u70b9\uff0c\u9700\u8981 {needed}\u3002",
+        ),
+    ],
+    ids=["en", "zh"],
+)
+def test_versions_a_session_tried_by_itself_go_by_their_idea(
+    bench: Bench, language: Language, came: str
+) -> None:
+    """The first one's idea was written before its first day, so it names the work in place of a
+    string of files; what came is a sentence of the page's language, and the lesson its review
+    recorded is the work's. The words its agent closed it with are still the goal's alone."""
+    declared = session_work_declaration("STRATEGY_JUDGE", "codex")
+    ended = ENDED | {"submission": SAID.model_copy(update={"summary": INTERNAL})}
+    goal = bench.goal("eight versions", declared=declared, **ended)
+    for name, lead in {"baseline": 0.007, "twenty": 0.012, "fifty": -0.004}.items():
+        bench.file(name, goal, lead)
+    note = experiences.note_text("Nothing holds", "Three files", INTERNAL, ["Count the tries."])
+    history.record_review("goal", goal, "inconclusive", note, "codex", None)
+    spoken = REQUEST_LANGUAGE.set(language)
+    try:
+        row = listed(bench)["eight versions"]
+        whole: Any = record.show(bench.host, goal, faced=True)
+    finally:
+        REQUEST_LANGUAGE.reset(spoken)
+
+    said = came.format(needed=f"{100 * bar(3, 1008) * RESULT.error:.1f}")
+    assert (row["title"], row["asked"]) == (FILE_ENTRY.idea.rstrip("."), None)
+    assert row["conclusion"] == said
+    assert (row["lesson"], row["outcome"]) == ("Count the tries.", None)
+    assert [one["line"] for one in whole["taught"]] == ["Count the tries."]
+    assert INTERNAL not in json.dumps(whole)
 
 
 @pytest.mark.proves("composition.every_finished_work_stands_in_one_list")

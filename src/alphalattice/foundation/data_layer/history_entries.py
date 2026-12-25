@@ -113,6 +113,7 @@ _TRIED: Final = (
     " UNION ALL SELECT subject_id, subject_id, opened_seq FROM page WHERE source = 'file'),"
     " tried AS MATERIALIZED (SELECT asked.subject_id, json_group_array(json_object("
     "'trial', t.trial_id, 'state', t.state, 'label', json_extract(t.context, '$.label'),"
+    " 'idea', (SELECT x.text FROM event_text x WHERE x.seq = asked.seq),"
     " 'asked_us', a.recorded_us,"
     f" 'lead', {_MEASURED.format(name=LEAD)}, 'error', {_MEASURED.format(name=LEAD_ERROR)},"
     f" 'sessions', {_MEASURED.format(name=SESSIONS)}, 'scorecard', (SELECT a.content_digest"
@@ -252,6 +253,8 @@ class EntryTry(NamedTuple):
     trial: str
     state: str
     label: str | None
+    idea: str | None
+    """What it was tried for, as it was written before its first day."""
     asked_us: int
     """When this entry asked it."""
     lead: float | None

@@ -10,9 +10,9 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/cover-zh-dark.webp">
-    <img width="100%" src="docs/assets/readme/cover-zh-light.webp" alt="左侧在 Codex 或 Claude Code 里提问：在美国大公司里，买过去一年涨得最多的，能不能跑赢全部等权持有。右侧是工作台里的研究报告：检验 13 次，通过 2 次，列出最优检验的年化超额、t 值和临界值。">
+    <img width="100%" src="docs/assets/readme/cover-zh-light.webp" alt="左侧在 Codex 或 Claude Code 里提问：在美国大公司里，买过去一年涨得最多的，能不能跑赢等权持有全部？试八个版本，每次只改一处。右侧是工作台里的研究报告：8 个版本，0 个通过；最好的一个去掉了波动门控，每年领先 8.1 个百分点，t 值 1.66，临界值 2.54。">
   </picture>
-  <br><sub>图为工作台里一项真实的研究：13 次检验，用 2017–2025 年的行情，含幸存者偏差。对话为示意。仅作示例，不构成投资建议。</sub>
+  <br><sub>Codex 完成的一项真实研究：八个版本，2017–2025 年行情，含幸存者偏差。问答取自这次运行，有删节。仅作示例，不构成投资建议。</sub>
 </p>
 
 <p align="center">策略试得多了，总有一个碰巧好看。<br>AlphaLattice 负责验证是否有效，每一步都有据可查。支持 Claude Code 和 Codex。</p>
@@ -189,9 +189,9 @@ AlphaLattice 自带 53 个因子。添加新因子时，AI 会写出公式，检
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/report-zh-dark.webp">
-    <img width="100%" src="docs/assets/readme/report-zh-light.webp" alt="报告首屏列出投委会结论、需要关注的公司及公告、有异议的持仓和复核覆盖范围。">
+    <img width="100%" src="docs/assets/readme/report-zh-light.webp" alt="报告首屏：投委会的结论是“通过，有保留意见”，下面是需要关注的四家公司和对应的公告，以及 114 只持仓、前十大合计 20.9% 等数字。">
   </picture>
-  <br><sub>真实报告节选，持仓日为 2026-12-23，由 Codex（GPT-6 Luna）生成。仅作示例，不构成投资建议。</sub>
+  <br><sub>真实报告节选，持仓日为 2026-12-28，由 Codex（GPT-6 Luna）生成。仅作示例，不构成投资建议。</sub>
 </p>
 
 | 报告栏目 | 你会看到 |
@@ -208,7 +208,7 @@ AlphaLattice 自带 53 个因子。添加新因子时，AI 会写出公式，检
 2. **计算因子，训练模型。** 示例策略每季度用过去约五年的数据重训一次，只用当时已有的行情。
 3. **构建组合。** 按评分选股，按规则分配仓位，计入交易成本并估算风险。
 4. **读公告。** 你的 AI 逐家查看新公告，找出可能影响持仓的事项。
-5. **开投委会。** 四个角色分别从组合管理、选股、风险和复核的角度提出意见，再相互质询。
+5. **开投委会。** 四个角色分别负责组合管理、选股、风险和复核，先各自独立写出意见，再相互质询。
 6. **出报告。** 你拿到结论、异议和依据，自己决定如何使用。
 
 ## 我们怎么研究，怎么检验
@@ -250,7 +250,7 @@ AlphaLattice 自带 53 个因子。添加新因子时，AI 会写出公式，检
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/overview-zh-dark.webp">
     <img width="100%" src="docs/assets/readme/overview-zh-light.webp" alt="总览页：策略与标普 500 的走势、AI 每天完成的工作、当天的调仓，以及投委会的复核。">
   </picture>
-  <br><sub>图为总览，组合和复核来自 2026-12-23 的真实报告。曲线是扣除成本后的回测，含幸存者偏差。仅作示例，不构成投资建议。</sub>
+  <br><sub>图为总览，组合和复核来自 2026-12-28 的真实报告。曲线是扣除成本后的回测，含幸存者偏差。仅作示例，不构成投资建议。</sub>
 </p>
 
 | 页面 | 你会看到 |
@@ -274,19 +274,18 @@ AlphaLattice 自带 53 个因子。添加新因子时，AI 会写出公式，检
 - 正式支持 **Windows**。
 - 使用自己的 **Claude Code 或 Codex** 账号，用量另行计费。
 - **首次使用**会下载 Python 3.14、锁定版本的依赖、行情和公告。下载其他内容前会先问你。
-- **后台服务的内存预算为 10 GB。** 请给系统和编程工具另留内存，并为程序、数据和工作区预留磁盘空间。 <!-- 0.3.0: the memory from the candidate's real runs -->
+- **后台服务的内存预算为 10 GB。** 请给系统和编程工具另留内存，并为程序、数据和工作区预留磁盘空间。
 - **工作区的数据和结果**可备份并恢复到新文件夹。默认保留最近 7 份备份，详见[数据和维护（英文）](docs/public-source/data-and-care.md)。
 
 ## 时间和费用
 
-以下是 0.2.16 在一台 Windows 台式机上的实测结果。每种情况各跑一次，其他工作基本暂停。费用按服务商公开标价折算。
-
-<!-- 0.3.0: minutes, dollars and memory from the candidate's real runs -->
+以下是 0.3.0 在一台 Windows 台式机上的实测结果，每种情况各跑一次。两次首次研究和 Claude Code 的日常更新，测量时其他工作基本暂停；其余几项与其他工作同时进行。费用按服务商公开标价折算。
 
 | 任务 | Claude Code（Haiku） | Codex（GPT-6 Luna） |
 | --- | --- | --- |
-| 首次研究，含投委会报告 | 33.4 分钟，$1.54 | 41.9 分钟，$0.32 |
-| 日常更新，含持仓复核 | 10.9 分钟，$0.44 | 12.4 分钟，$0.06 |
+| 首次研究，含投委会报告 | 32.0 分钟，$1.41 | 39.0 分钟，$0.31 |
+| 日常更新，含持仓复核 | 12.1 分钟，$0.46 | 16.9 分钟，$0.08 |
+| 一个问题，八个策略版本的检验 | 11.4 分钟，$0.32 | 14.9 分钟，$0.05 |
 
 后台服务的内存预算为 10 GB。各次测量的条件见[发行说明（英文）](docs/public-source/release-notes.md)。
 
@@ -368,4 +367,4 @@ AlphaLattice 提供研究结果，不发交易指令，也不下单。历史研�
 
 软件采用 [Apache-2.0](LICENSE) 许可。第三方材料见 [NOTICE](NOTICE)。下载的数据和模型各有[独立条款（英文）](docs/public-source/third-party-and-data.md)，软件许可不授予数据使用权。
 
-Last checked: 2026-12-25 against 0.3.0 at develop `c97821418551faab67a473b215b3b41d03306ae7`
+Last checked: 2026-12-25 against 0.3.0 at develop `86dae6bb858cb3f2b372f4b6e79fa8c4a03e9908`

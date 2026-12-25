@@ -24,6 +24,7 @@ You talk to Claude Code or Codex as before. What your agent finishes now stands 
 - A first use asks one question instead of three: whether to keep your workspace up to date each day. Its words name what is downloaded and that your agent reads the filings on your own plan. Say yes, and once that first use is over AlphaLattice updates the workspace by itself each trading day while it runs, until you say stop.
 - Say "Show me a five-minute trial." and your agent ranks the Nasdaq-100 and shows you a report, before you decide on a first use.
 - Codex installs AlphaLattice as a plugin with two commands, or when you ask it to run them. The tools answer as soon as a session opens; the download runs behind them.
+- After your first use, every later question is researched in that same workspace. Before, Codex could stop there and ask you first.
 - A Mac no longer needs Homebrew's libomp to train the models.
 - On Linux, building a strategy no longer stops because the index's returns were written two ways that differ in the last digit.
 
@@ -50,8 +51,24 @@ You talk to Claude Code or Codex as before. What your agent finishes now stands 
 - Signal, risk and the final reviewer say in at most eight words why they object to a company.
 - A slow question to your records no longer holds up the rest of the work: a small write beside one took 60 seconds and now takes 0.04.
 
+**Measured on one Windows desktop.**
+
+| | 0.3.0, Claude Code with Haiku | 0.3.0, Codex with GPT-6 Luna | 0.2.16, Claude Code with Haiku | 0.2.16, Codex with GPT-6 Luna |
+| --- | --- | --- | --- | --- |
+| First use, to the committee's report | 32.0 min | 39.0 min | 33.4 min | 41.9 min |
+| Agent usage, first use | $1.41 | $0.31 | $1.54 | $0.32 |
+| The next-day Daily, to its reviewed positions | 12.1 min | 16.9 min | 10.9 min | 12.4 min |
+| Agent usage, next day | $0.46 | $0.08 | $0.44 | $0.06 |
+| One question, eight strategies judged, from the question to the conclusion | 11.4 min | 14.9 min | not offered | not offered |
+| Agent usage, that research | $0.32 | $0.05 | not offered | not offered |
+
+- 0.3.0 ran a first use for 2026-12-23 and the Daily for 2026-12-24; 0.2.16 ran them for 2026-12-17 and 2026-12-18.
+- The first use's one question reached the person about a minute after the start, on either.
+- Online, in a new folder and with no outside help, one run each. The two first uses and Claude Code's Daily ran with most other work on the machine paused; the rest ran beside other work. In the research Codex stopped after one version and was asked once to go on; its minutes hold both parts. Usage is priced at the provider's list prices.
+
 **Known limits.**
 - When an index you follow changes its companies, the scheduled day stops and asks you to take the new list.
+- A review counts as out of date a day after it was made, sometimes sooner. Before its positions start, the Workbench can then ask for a new review although nothing new was filed.
 - A portfolio formed while the US market trades can differ from one formed that night, since the last day's volume is still an estimate. A portfolio already published stays as it is.
 - A filing larger than 20 MB is not read, and the report names the company.
 - The longer notes on a filing, which open under a headline, may still be in English in a Chinese report.

@@ -14,8 +14,10 @@ from alphalattice.interface.local_application.factor_page import (
     needed_t,
 )
 from alphalattice.interface.local_application.record_report import (
+    FileCame,
     asked_said,
     came_said,
+    files_said,
     work_name,
 )
 
@@ -176,5 +178,70 @@ def test_a_factor_test_is_named_by_the_days_it_looked_ahead(
     ran = [("factor.screening-development", one) for one in days]
 
     assert (work_name([], ran, "en"), work_name([], ran, "zh")) == (en, zh)
-    both = work_name(["10 names", "10 names", None], [*ran, ("portfolio", None)], "en")
+    files = [("10 names", None), ("10 names", None), (None, None)]
+    both = work_name(files, [*ran, ("portfolio", None)], "en")
     assert both == f"10 names \u00b7 {en} \u00b7 Backtest"
+
+
+@pytest.mark.proves("local_application.a_factor_stands_by_its_studys_own_results")
+@pytest.mark.parametrize(
+    ("files", "en", "zh"),
+    [
+        ([("base", "Winners go on. They did before.")], "base", "base"),
+        ([("base", None), ("twenty", None)], "base \u00b7 twenty", "base \u00b7 twenty"),
+        (
+            [("base", None), ("twenty", None), ("fifty", None), ("fifty", None)],
+            "base and 2 more",
+            "base \u548c\u53e6\u5916 2 \u4e2a\u7248\u672c",
+        ),
+        (
+            [("base", "Winners go on, 1.5 times. They did before."), ("twenty", "Fewer.")],
+            "Winners go on, 1.5 times",
+            "Winners go on, 1.5 times",
+        ),
+        (
+            [
+                ("base", "\u8d62\u5bb6\u7ee7\u7eed\u6da8\u3002\u4ee5\u524d\u4e5f\u662f\u3002"),
+                ("twenty", None),
+            ],
+            "\u8d62\u5bb6\u7ee7\u7eed\u6da8",
+            "\u8d62\u5bb6\u7ee7\u7eed\u6da8",
+        ),
+    ],
+    ids=["one", "two-without-an-idea", "many-without-an-idea", "an-idea", "in-chinese"],
+)
+def test_files_nobody_asked_for_are_named_by_the_idea_they_share(
+    files: list[tuple[str | None, str | None]], en: str, zh: str
+) -> None:
+    """One file is its own name; several are the first one's idea, to its sentence's end, and
+    without one the first name and how many more."""
+    assert (work_name(files, [], "en"), work_name(files, [], "zh")) == (en, zh)
+
+
+@pytest.mark.proves("local_application.a_factor_stands_by_its_studys_own_results")
+@pytest.mark.parametrize(
+    ("files", "said"),
+    [
+        (
+            [FileCame("base", "short", 0.05, 0.02, None)],
+            "Insufficient sample: 5.0 points a year ahead.",
+        ),
+        (
+            [FileCame("base", "failed", -0.031, 0.02, 0.05)],
+            "Failed: 3.1 points a year behind, needed 5.0.",
+        ),
+        ([FileCame("base", "none", None, None, None)], None),
+        (
+            [
+                FileCame("a", "failed", 0.05, 0.05, 0.12),
+                FileCame("b", "passed", 0.04, 0.01, 0.03),
+                FileCame("c", "none", None, None, None),
+            ],
+            "1 of 3 versions passed; best, b: 4.0 points a year ahead, needed 3.0.",
+        ),
+        ([FileCame("a", "none", None, None, None)] * 2, "0 of 2 versions passed."),
+    ],
+    ids=["too-short", "behind", "did-not-run", "the-best-is-by-t", "none-ran"],
+)
+def test_what_files_came_to_is_one_sentence(files: list[FileCame], said: str | None) -> None:
+    assert files_said(files, "en") == said

@@ -63,10 +63,12 @@ from alphalattice.interface.local_application.goals import is_first_use
 from alphalattice.interface.local_application.record_report import (
     SHORT,
     STAYS,
+    FileCame,
     asked_said,
     came_said,
     entry_language,
     entry_word,
+    files_said,
     go_on_said,
     short,
     spoken,
@@ -704,8 +706,9 @@ def _by_itself(
 ) -> dict[str, Any]:
     """What the row of a work the Host opened by itself for a session says in place of its goal's
     words, nothing for any other: a day as itself, whose report has its answer; else what was done
-    by the names of its files and its studies, what its tests were asked and what each came to. What
-    its agent closed it with is the agent's own and stands on the goal's record alone."""
+    by the idea or the names of its files and by its studies, what its tests were asked and what
+    each came to, with the lesson a review of its files recorded. What its agent closed it with is
+    the agent's own and stands on the goal's record alone."""
     if not _of_the_host(entry):
         return {}
     said: dict[str, Any] = dict.fromkeys(("asked", "conclusion", "outcome", "lesson"))
@@ -713,18 +716,28 @@ def _by_itself(
         named = _title(entry._replace(title=None), page)
         return said | {"title": named, "conclusion_in_report": _delivered(entry.day)}
     ran = studies(log, entry.subject)
-    files = (one.label for one in entry.tries)
+    files = [(one.label, one.idea) for one in entry.tries]
     said["title"] = work_name(files, ((one.study, one.horizon) for one in ran), language)
     if entry.tries:
-        judged = {_try_word(one, page.files_now) for one in entry.tries}
-        said["conclusion"] = str(*judged) if len(judged) == 1 and None not in judged else None
-        return said
+        idea = (entry.tries[0].idea or "").strip()
+        said["asked"] = None if idea.rstrip(".\u3002") == said["title"] else idea or None
+        came = [_came(one, page.files_now) for one in entry.tries]
+        said["conclusion"] = files_said(came, language)
+        return said | {"lesson": next(iter(_lessons(entry)), None)}
     tests = [_tested(host, one.task_id) for one in ran if one.study.startswith("factor.")]
     asked = {asked_said(one, language): one for one in tests if one is not None}
     if asked:
         said["asked"] = ("\uff1b" if language == "zh" else "; ").join(asked)
         said["conclusion"] = came_said(asked.values(), language)
     return said
+
+
+def _came(one: EntryTry, files: int) -> FileCame:
+    """What a file's test came to now that `files` were tried, by the word its result has."""
+    judged = _try_word(one, files)
+    tells = one.error is not None and judged not in {None, Word.TOO_SHORT, Word.DID_NOT_RUN}
+    needed = bar(files, one.sessions) * one.error if tells and one.sessions and one.error else None
+    return FileCame(one.label or short(one.trial), _WORDS[judged], one.lead, one.error, needed)
 
 
 def _tested(host: _Host, task: str) -> FactorCame | None:

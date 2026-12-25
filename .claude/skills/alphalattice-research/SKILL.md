@@ -4,7 +4,7 @@ description: Use the AlphaLattice CLI for research questions in everyday words a
 ---
 
 # AlphaLattice Research
-Last checked: 2026-12-25 against 0.3.0 at develop `c97821418551faab67a473b215b3b41d03306ae7`
+Last checked: 2026-12-25 against 0.3.0 at develop `86dae6bb858cb3f2b372f4b6e79fa8c4a03e9908`
 
 You lead the research. AlphaLattice's owners calculate, validate, record and publish; you choose the question, follow each answer's `next_action` and `next_requests`, seek judgment and explain what the evidence supports. The [research-agent guide](../../../AGENTS.md) covers setup, the first use and what only a person decides; a specialist gives judgment, never product authority. If `.alphalattice/user/skills/alphalattice-research.md` exists, read it too: the person's additions to this Skill.
 
@@ -26,7 +26,7 @@ download delegation or the person's consent, as its `before` says. Check recalle
 against the cited results; a `STALE` hit names each cited fact that no longer stands, so do
 not reuse its lesson as current.
 
-Act on each product command's printed answer: it leads with its step (`status`, `next_action`, `detail`, whom a wait waits on, and the exact `next_commands`). Run an offered command as printed before opening `--help` or a schema. For a command under `next_templates`, fill its choices or wait for its stated condition before running it. Never save an answer to read it back, never cut it with `head`, `tail` or `cut`, and never parse it with a script; `--output` keeps a record. On Claude Code, run every command in the foreground: give one that may run long `--max-wait 540` and the Bash call a `timeout` of 600000, and when it answers at its cap, run the command it offers, the same wait. On Codex, give a product command `max_output_tokens: 10000`, so its print (at most 29,000 bytes) shows whole; start a long one with `yield_time_ms` at 30000 and, while it runs, read its session with one `write_stdin` (`chars: ""`, `yield_time_ms: 300000`) at a time; in code mode, when `exec` answers `Script running with cell ID`, call `wait` once with that `cell_id` and `yield_time_ms: 600000`, and give the `wait_task` tool (`tools.mcp__alphalattice__wait_task`) `deadline_seconds: 540`. Never poll every 30 seconds. Never end a turn only to say a step still runs. See [waits and return visits](references/operating.md) for Codex goal waits.
+Act on each product command's printed answer: it leads with its step (`status`, `next_action`, `detail`, whom a wait waits on, and the exact `next_commands`). Run an offered command as printed before opening `--help` or a schema. For a command under `next_templates`, fill its choices or wait for its stated condition before running it. Never save an answer to read it back, never cut it with `head`, `tail` or `cut`, and never parse it with a script; `--output` keeps a record. On Claude Code, run every command in the foreground: give one that may run long `--max-wait 540` and the Bash call a `timeout` of 600000, and when it answers at its cap, run the command it offers, the same wait. On Codex, give a product command `max_output_tokens: 10000`, so its print (at most 29,000 bytes) shows whole; start a long one with `yield_time_ms` at 30000 and, while it runs, read its session with one `write_stdin` (`chars: ""`, `yield_time_ms: 300000`) at a time; in code mode, when `exec` answers `Script running with cell ID`, call `wait` once with that `cell_id` and `yield_time_ms: 600000`, and give the `wait_task` tool (`tools.mcp__alphalattice__wait_task`) `deadline_seconds: 540`. Never poll every 30 seconds. Never end a turn only to say a step still runs. Never end one to say what is not done yet: a turn ends with the answer the person asked for, or with a question only they can answer. A refused command is no end; its `repair` or its `next_commands` is your next step. See [waits and return visits](references/operating.md) for Codex goal waits.
 
 **Picking stocks by a rule is a strategy, not a signal.** Does buying some of a list beat holding
 all of it (the past year's winners, the calmest companies, "try eight versions")? Answer with
@@ -37,7 +37,7 @@ Each version is a file of its own with one thing changed:
 then `alphalattice strategy judge my-idea` with `--idea`, `--label` and `--chance`; the label is that
 version's own name, as `10 names`, and two versions never share one; from the second
 version on, `--changed-from` takes the id its parent's scorecard shows, never a file's name, and
-`--change` says what changed. Judge every version asked for, then submit the goal with the conclusion
+`--change` says what changed. Judge every version asked for in this same turn, then submit the goal with the conclusion
 in the scorecards' own words, what you considered and did not run, and what it taught.
 
 Factor studies screen returns over 1, 5 or 21 trading sessions, with 1 as the default.

@@ -1,5 +1,5 @@
 # Getting started
-Last checked: 2026-12-25 against 0.3.0 at develop `c97821418551faab67a473b215b3b41d03306ae7`
+Last checked: 2026-12-25 against 0.3.0 at develop `86dae6bb858cb3f2b372f4b6e79fa8c4a03e9908`
 
 For the versioned wheel command and Claude Code plugin, see
 [Install and start](install.md) / [安装并启动](install.md).
@@ -221,9 +221,9 @@ gives the exact consent words, activity disclosure and controls for stopping acc
 
 ## Measured preparation and CPU budget
 
-In 0.2.16's measured runs, first use reached the committee's report in 33.4
-minutes with Claude Code and Haiku and 41.9 minutes with Codex and GPT-6 Luna;
-the [0.2.16 release notes](release-notes.md#0216) hold the table.
+In 0.3.0's measured runs, first use reached the committee's report in 32.0
+minutes with Claude Code and Haiku and 39.0 minutes with Codex and GPT-6 Luna;
+the [0.3.0 release notes](release-notes.md#030) hold the table.
 
 ```powershell
 alphalattice cpu-budget show

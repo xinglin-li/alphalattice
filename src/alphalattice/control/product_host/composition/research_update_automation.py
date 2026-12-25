@@ -309,6 +309,21 @@ _PAUSES: Final = 6
 worker that comes to rest asks again however often."""
 _MEMBERSHIP_CHANGED = "workspace_data_update.membership_changed_review_required"
 """An update stopped since the stocks it was planned for changed under it: a new plan's to do."""
+_OVERTAKEN: Final = frozenset(
+    {
+        "workspace_data_update.stale_plan",
+        "portfolio_calibration.stale_plan",
+        "strategy_score.stale_plan",
+        "portfolio_update.parent_advanced",
+        "portfolio_update.source_changed_before_seal",
+        "portfolio_update.market_snapshot_changed",
+        "research_update.parent_advanced",
+        "research_update.source_changed_before_readback",
+        "research_update.source_changed_before_seal",
+    }
+)
+"""An update stopped since other work moved the data after its plan, each worded so: the same day
+planned again reads what moved."""
 
 
 def _refused(answer: Mapping[str, object]) -> bool:
@@ -1173,7 +1188,8 @@ class ResearchUpdateAutomation:
         Still on its way or not readable, it is read again; deferred, it is resumed at its retry
         time; published short of the latest ready session, that session is planned at once;
         stopped, its words name the way on and the next ready session plans again. Stopped at a
-        stock its own rule set aside, it is planned once more at once. An earlier open day it
+        stock its own rule set aside, it is planned once more at once, and so is a day other work
+        overtook, as often as a refused day is asked again on a pause. An earlier open day it
         only waited for has ended once it neither moves nor waits: the newest due session is
         planned at once.
         """
@@ -1196,6 +1212,11 @@ class ResearchUpdateAutomation:
             if self.ledger.set_aside(entries) and not any("continues" in e for e in entries):
                 self._set_aside[package] = task_id
                 self._pending += [package] if package not in self._pending else []
+            return
+        if status == "BLOCKED" and read.get("failure_code") in _OVERTAKEN:
+            if self._pauses[package] < _PAUSES and package not in self._pending:
+                self._pauses[package] += 1
+                self._pending.append(package)
             return
         update = read.get("update")
         target = update.get("target_session") if isinstance(update, dict) else None

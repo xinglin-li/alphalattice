@@ -1,5 +1,5 @@
 # AlphaLattice research workstation
-Last checked: 2026-12-25 against 0.3.0 at develop `c97821418551faab67a473b215b3b41d03306ae7`
+Last checked: 2026-12-25 against 0.3.0 at develop `86dae6bb858cb3f2b372f4b6e79fa8c4a03e9908`
 
 Give your Claude Code or Codex agent one research intent and the repository link.
 It sets AlphaLattice up in your folder. With the Claude Code plugin it continues in the
