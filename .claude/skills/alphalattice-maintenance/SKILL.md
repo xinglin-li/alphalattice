@@ -115,7 +115,7 @@ moment, and the program lists what is due with its reason:
 - Superseded: a newer correction replaces the older; never keep both.
 - Duplicates: merged into one.
 - Wrong: one that fails a check against the current checkout or Host is deleted.
-- Expired: one not verified for about 30 days, or across a version, is re-checked or deleted; a
+- Expired: a `method` one not verified for about 30 days, or any one across a version, is re-checked or deleted; a
   fixed defect's workaround is deleted.
 - Finished: a `state` memory goes when its work ends.
 
@@ -127,7 +127,7 @@ count before and after; there is no separate ledger.
 1. Before: copy `.alphalattice/user/` (without `backups/`) and each shipped file that
    `git status --porcelain` shows modified into `.alphalattice/user/backups/<YYYY-MM-DD>/`.
 2. Upgrade: inspect the current installation, and use its checkout branch (`git pull`) or release-wheel install route. Follow the upgrade and readiness answers. Ask about the target version only when the installation and request leave it unresolved. Stop your own Host through the existing release's launcher, preserving the absolute workspace and data-root paths. The [operating reference](../alphalattice-research/references/operating.md) explains shutdown. Wait for the workspace lease to be released before replacing the installation.
-   - **Moving to 0.2.16:** from 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13, 0.2.16 opens the same data root and workspace in place. Back up `.alphalattice/user/` and stop the old Host first, as the upgrade steps say.
+   - **Moving to 0.3.0:** from 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13, 0.3.0 opens the same data root and workspace in place. Back up `.alphalattice/user/` and stop the old Host first, as the upgrade steps say.
    - **Moving to 0.2.10 or later from an earlier release:** 0.2.10 and every later release refuse an earlier-format workspace or backup by name and open only data in their BLAKE3 format. Preserve the old data root, workspace and backups for their original release. Use a fresh, absolute data root and a new workspace when starting the new Host. A named earlier-format refusal means the original release is needed to read or restore that store. Keep the person's layer backed up independently of these stores.
    - For other version changes, use the workspace and data root admitted by that release's upgrade instructions. The installation routes leave `.alphalattice/user/` in place.
    - A detached Host stops when idle by default. If the person chooses residency, pass

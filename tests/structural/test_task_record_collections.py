@@ -17,8 +17,9 @@ PREPARATION = "control/product_host/data_preparation/"
 STRICT_READERS = {
     COMPOSITION + "decision_advancement.py": (
         "DecisionAdvancementApplication",
-        "_plan admit _stopped _completed_input reusable publication_task readback _cycle_owner "
-        "expected_minutes unfinished",
+        # Admission reads twice: the same day's update under way, then this plan's own ended Task.
+        "_plan admit admit _stopped _completed_input reusable publication_task readback "
+        "_cycle_owner expected_minutes unfinished",
     ),
     COMPOSITION + "evidence_review_application.py": (
         "EvidenceReviewApplication",
@@ -61,8 +62,6 @@ STRICT_READERS = {
         "PortfolioUpdateApplication",
         "reusable admit readback publication_task",
     ),
-    # The factor page opens on its newest study: one not read is a refusal, never an older shown.
-    COMPOSITION + "research_experiment_projection.py": ("", "read_workbench_factors"),
     COMPOSITION + "research_experiments.py": (
         "ResearchExperimentApplication",
         "_prerequisites intents _qualification _risk_studies "
@@ -72,8 +71,6 @@ STRICT_READERS = {
         "StrategyActivation",
         "standing _newest_book",
     ),
-    # A strategy shows its newest book: one not read is a refusal, never an older book shown.
-    COMPOSITION + "strategy_board.py": ("", "_saved"),
     COMPOSITION + "strategy_calibration.py": (
         "StrategyCalibrationApplication",
         "prepare published_input reusable admit readback",
@@ -133,6 +130,9 @@ STRICT_READERS = {
 # resolved stop under its successor from readable canonical records in admission order; they
 # grant no authority either.
 PARTIAL_READERS = {
+    # Both pages name each record they cannot read beside the rest (their `lost`).
+    COMPOSITION + "research_experiment_projection.py": ("", "read_workbench_factors"),
+    COMPOSITION + "strategy_board.py": ("", "_saved"),
     COMPOSITION + "local_web_session.py": ("LocalPortfolioWebSession", "_recovery_commands"),
     COMPOSITION + "evidence_review_application.py": (
         "EvidenceReviewApplication",

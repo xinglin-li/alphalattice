@@ -2726,14 +2726,14 @@ figure.page-quote { display: grid; grid-template-columns: max-content minmax(0, 
 .verdict-quote + .verdict-quote { margin-top: var(--space-3); }
 .verdict-quote > blockquote { margin: 0; color: var(--text); font-size: var(--style-text-size); line-height: var(--style-text-leading); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .verdict-quote.is-whole > blockquote { display: block; }
-.verdict-quote:not([data-cut], .is-whole) > button, .verdict-quote:not(.is-whole) .when-whole, .verdict-quote.is-whole .when-cut { display: none; }
+html body[data-page] .verdict-quote:not([data-cut], .is-whole) > button, .verdict-quote:not(.is-whole) .when-whole, .verdict-quote.is-whole .when-cut { display: none; }
 .verdict-quote.is-whole > button > .icon { transform: rotate(180deg); }
 @container reading-lane (width < 1080px) {
 }
 @container reading-lane (width < 640px) {
 }
 
-/* A page's quiet rows after Phoenix's settings: one card under its head, a hairline between two, a name over its grey line at the left and what it
+/* A page's quiet rows: one card under its head, a hairline between two, a name over its grey line at the left and what it
  * comes to, or its control, at the right; Data and Settings are made of them. */
 .plain-rows { min-width: 0; }
 .plain-box { overflow: hidden; }

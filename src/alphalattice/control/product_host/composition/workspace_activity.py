@@ -39,6 +39,7 @@ import re
 import subprocess
 import threading
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager, nullcontext, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -86,10 +87,19 @@ from alphalattice.control.product_host.composition.portfolio_research_operations
     PortfolioResearchOperations,
     task_status_body,
 )
+from alphalattice.control.product_host.composition.session_wakes import (
+    FLOW_OVER,
+    READ_IN_ITS_TURN,
+    RoadWake,
+    SessionsAtWork,
+    Told,
+    event_of,
+    told_by,
+)
 from alphalattice.control.product_host.plugins.registry import BUILTIN_NATIVE_HOSTS
 from alphalattice.control.product_host.publication.goals import sessions_of
 from alphalattice.control.task_control.contracts import TaskLifecycle
-from alphalattice.control.task_control.registry import DuckDbTaskControlRegistry
+from alphalattice.control.task_control.registry import DuckDbTaskControlRegistry, TaskNotFoundError
 from alphalattice.control.task_control.timing import (
     read_stage_spans,
     seconds_running,
@@ -117,7 +127,6 @@ from alphalattice.interface.local_application.activity import (
 )
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
-    WAIT_EXITS,
     outcome_of,
     refusal_words,
 )
@@ -146,7 +155,7 @@ from alphalattice.interface.local_application.portfolio_research import (
 )
 from alphalattice.interface.local_application.questions import asked_questions, person_question
 from alphalattice.kernel.clock import clock_metadata, utc_now
-from alphalattice.kernel.execution import Loop, ThreadWork, execution_port, failing_loops
+from alphalattice.kernel.execution import TIMERS, Loop, ThreadWork, execution_port, failing_loops
 from alphalattice.protocols.plugin_contract.agent_host import WakeStatus
 
 if TYPE_CHECKING:
@@ -162,6 +171,7 @@ _ENUM_TOKEN = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
 _CLASS_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,79}")
 _REFERENCE_VALUE = re.compile(r"^[A-Za-z0-9_.:,\-/]{1,128}$")
 _SESSION_ID = re.compile(r"^[A-Za-z0-9_.\-]{1,128}$")
+_UUID = re.compile(r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
 
 
 def safe_enum_token(value: object) -> str | None:
@@ -259,6 +269,12 @@ class WorkspaceActivity:
     _wake_sender: ThreadWork | None = field(default=None, init=False, repr=False)
     _wake_capability: dict[str, object] | None = field(default=None, init=False, repr=False)
     _operations: PortfolioResearchOperations | None = field(default=None, init=False, repr=False)
+    _sessions: SessionsAtWork | None = field(default=None, init=False, repr=False)
+    _held_tasks: set[UUID] = field(default_factory=set, init=False, repr=False)
+    """The Tasks a held wake waits on; the wake thread's own."""
+    _road_wakes: dict[str, RoadWake] = field(default_factory=dict, init=False, repr=False)
+    """Each road's wake from its answer until it is sent or its session read that answer."""
+    _road_wake_lock: Lock = field(init=False, repr=False)
     _artifacts: ArtifactResolver | None = field(default=None, init=False, repr=False)
     _missing: int = field(default=0, init=False)
     _appends: int = field(default=0, init=False)
@@ -278,6 +294,7 @@ class WorkspaceActivity:
         silently retried; operation execution remains separate.
         """
         self._wake_lock = Lock()
+        self._road_wake_lock = Lock()
         runtime = self.workspace / "runtime"
         set_aside(runtime, (runtime / f"{LEDGER_0_2_7}{end}" for end in ("", "-wal", "-shm")))
         if not history.recording():
@@ -329,20 +346,28 @@ class WorkspaceActivity:
         self._wake_sender = execution_port().open_threads(
             "codex-wake", workers=1, host_lifetime=True
         )
+        self._sessions = SessionsAtWork(
+            self.clock, TIMERS if operations is None else operations.timers, self._wakes_due
+        )
         for held in registry.interrupt_wakes(observed_at=self.clock()):
             self._isolated(functools.partial(self._record_wake, held))
 
     def replay_wakes(self) -> None:
-        """Send every pending wake whose Task reached its event while no hook saw it.
+        """Decide every pending wake whose Task reached its event while no hook saw it, and every
+        road's wake a stopped Host held.
 
         The start's replay, once the Host has resumed its Tasks.
         """
         self._wake_changed(None)
+        if self._operations is not None:
+            self._isolated(self._road_wakes_again)
 
     def close(self) -> None:
         """Finish the wake being sent."""
         with self._wake_lock:
             sender, self._wake_sender = self._wake_sender, None
+        if self._sessions is not None:
+            self._sessions.close()
         if sender is not None:
             sender.close(cancel_pending=False)
 
@@ -380,12 +405,112 @@ class WorkspaceActivity:
         release is the road's event, as a Task's end is the event of a road waiting on it."""
         self.gate.after_release(lambda: self.queue_road_advance(road_id))
 
-    def queue_road_wake(self, thread: str, line: str) -> None:
+    def queue_road_wake(self, road_id: str, wake: RoadWake) -> None:
         """Queue one road answer's Host-authored line to its Codex thread, once, on the wake
-        thread and through the Host's own Codex; an undelivered line is logged by name."""
+        thread and through the Host's own Codex; an undelivered line is logged by name. The road
+        calls this before it answers, so the session's own read of that answer settles it."""
+        with self._road_wake_lock:
+            if (earlier := self._road_wakes.get(road_id)) is not None:
+                self._settle_road_wake(road_id, earlier, "REPLACED")  # by the road's next answer
+            self._road_wakes[road_id] = wake
+        self._decide_road_wake(road_id)
+
+    def _decide_road_wake(self, road_id: str) -> None:
         with self._wake_lock:
             if self._wake_sender is not None:
-                self._wake_sender.submit(self._wake_step, lambda: _road_wake(thread, line))
+                self._wake_sender.submit(self._wake_step, lambda: self._send_road_wake(road_id))
+
+    def _road_wakes_again(self) -> None:
+        """Take up the road wakes a stopped Host held."""
+        assert self._operations is not None
+        for road_id, wake in self._operations.roads.ledger.held_wakes().items():
+            with self._road_wake_lock:
+                self._road_wakes[road_id] = wake._replace(held=True)
+            self._decide_road_wake(road_id)
+
+    def _send_road_wake(self, road_id: str) -> None:
+        """Send a road's wake to a silent session, or hold it while its session is at work."""
+        sessions, operations = self._sessions, self._operations
+        wake = self._road_wakes.get(road_id)
+        if wake is None or sessions is None or operations is None:
+            return  # its session read the answer
+        over = wake.goal is not None and self._flow_over(wake.thread, goal=wake.goal)
+        silent = over or sessions.silent(wake.thread)
+        with self._road_wake_lock:
+            if self._road_wakes.get(road_id) != wake:
+                return  # read, or answered anew, meanwhile
+            if not silent:
+                if not wake.held:
+                    self._road_wakes[road_id] = held = wake._replace(held=True)
+                    operations.roads.ledger.wake(road_id, "HELD", held)
+                return
+            # The one attempt is recorded before the send, as a Task's is.
+            self._settle_road_wake(road_id, wake, FLOW_OVER if over else "SENT")
+        if not over:
+            _road_wake(wake.thread, wake.line)
+
+    def _settle_road_wake(self, road_id: str, wake: RoadWake, state: str) -> None:
+        """End a road's wake, under its lock; one that was never held has no record to end."""
+        if wake.held and self._operations is not None:
+            self._operations.roads.ledger.wake(road_id, state)
+        del self._road_wakes[road_id]
+
+    # ------------------------------------------------- what a session has read
+
+    def session_asking(self, thread: str) -> AbstractContextManager[None]:
+        """One request of a Codex session, until its answer is sent."""
+        return nullcontext() if self._sessions is None else self._sessions.asking(thread)
+
+    def session_worked(self, thread: str) -> None:
+        """A helper answered a road of this Codex session."""
+        if self._sessions is not None:
+            self._sessions.worked(thread)
+
+    def session_told(self, thread: str, answer: dict[str, Any]) -> Callable[[], None] | None:
+        """What an answer tells the Codex session that asked: a step that settles its wakes for
+        it, run once the session has the answer; none when the answer tells of no event."""
+        told = told_by(answer)
+        if told is None or self._registry is None:
+            return None
+        return functools.partial(self._isolated, lambda: self._settle_told(thread, told))
+
+    def _settle_told(self, thread: str, told: Told) -> None:
+        registry, operations = self._registry, self._operations
+        assert registry is not None
+        passed = set[str]()
+        if told.road is not None and operations is not None:
+            road_id, checkpoint = told.road
+            with self._road_wake_lock:
+                wake = self._road_wakes.get(road_id)
+                if wake is not None and (wake.thread, wake.checkpoint) == (thread, checkpoint):
+                    self._settle_road_wake(road_id, wake, READ_IN_ITS_TURN)
+            # A road stands on the Tasks it was given, a date's update among them, at a checkpoint
+            # and at its own end; one cancelled tells nothing of them.
+            state = operations.roads.ledger.read(road_id)
+            stands = state is not None and (checkpoint is not None or state.ended == "ENDED")
+            for value in state.inputs.values() if state is not None and stands else ():
+                if isinstance(value, str):
+                    passed.add(value)
+        for task in {*told.tasks, *told.offered, *passed}:
+            if not _UUID.fullmatch(task):
+                continue
+
+            def event(held: dict[str, Any], now: str, task: str = task) -> str | None:
+                reached: str | None = None
+                if now == told.tasks.get(task) or task in passed:
+                    reached = event_of(now)
+                elif held.get("awaited_request") in told.offered.get(task, ()):
+                    reached = "OFFERED"
+                return reached
+
+            with suppress(TaskNotFoundError):
+                registry.settle_wake(
+                    UUID(task),
+                    thread,
+                    event,
+                    reason=READ_IN_ITS_TURN,
+                    observed_at=self.clock(),
+                )
 
     def drain_wakes(self) -> None:
         """Wait for the wakes already handed to the wake thread (tests)."""
@@ -394,49 +519,97 @@ class WorkspaceActivity:
         if barrier is not None:
             barrier.result(timeout=120)
 
+    def _wakes_due(self) -> None:
+        """The timer's call: look at every held wake again, on the wake thread."""
+        with self._wake_lock:
+            if self._wake_sender is not None:
+                self._wake_sender.submit(self._wake_step, self._send_held)
+
+    def _send_held(self) -> None:
+        tasks, self._held_tasks = self._held_tasks, set()
+        for task in tasks:
+            self._isolated(functools.partial(self._send_wakes, task))
+        with self._road_wake_lock:
+            roads = list(self._road_wakes)
+        for road_id in roads:
+            self._isolated(functools.partial(self._send_road_wake, road_id))
+
     def _send_wakes(self, task_id: UUID | str | None) -> None:
-        """Send each pending wake whose Task needs its lead now, once (WAKE, R1).
+        """Decide each pending wake whose Task needs its lead now (WAKE, R1): one Task whose
+        record cannot be read keeps its own wakes alone."""
+        registry = self._registry
+        if registry is None or self._dispatcher is None:
+            return
+        for held in registry.wake_registrations(None if task_id is None else UUID(str(task_id))):
+            if held["state"] == "PENDING":
+                self._isolated(functools.partial(self._send_wake, held))
+
+    def _flow_over(self, thread: str, *, goal: str | None = None, task: UUID | None = None) -> bool:
+        """Whether this goal, or the goal this Task ran for, is the workspace's first use, is over
+        and is this Codex session's own: another session that waits on the same Task still hears.
+        One that cannot be read is not over: its wakes still go out."""
+        if self._operations is None:
+            return False
+        goals = self._operations.goals
+        with suppress(ValueError):
+            first = goals.first_use()
+            if first is None or first.state == "OPEN":
+                return False
+            ran = goals.store.attributed(first.goal_id)
+            if {"vendor": "codex", "session_id": thread} not in sessions_of(ran):
+                return False
+            if task is None:
+                return goal == str(first.goal_id)
+            return any(entry.get("task_id") == str(task) for entry in ran)
+        return False
+
+    def _send_wake(self, held: Mapping[str, Any]) -> None:
+        """Send one wake to its silent session, once, or hold it while the session is at work.
 
         A Codex turn ends its shell's children with it, so the Host, which outlives turns,
         queues the one line. The attempt is committed before the call; a failure is named in the
         Task's activity and never retried, and the lead's next read of the Task shows its state.
         """
-        registry, dispatcher = self._registry, self._dispatcher
-        if registry is None or dispatcher is None:
+        registry, dispatcher, sessions = self._registry, self._dispatcher, self._sessions
+        assert registry is not None and dispatcher is not None and sessions is not None
+        task = UUID(held["task_id"])
+        status = dispatcher.status(task)
+        lifecycle = status.lifecycle.value
+        event = event_of(lifecycle)
+        awaited, operations = held.get("awaited_request"), self._operations
+        if event is None and operations is not None and operations.offers(status, awaited):
+            event = "OFFERED"
+        if event is None:
             return
-        for held in registry.wake_registrations(None if task_id is None else UUID(str(task_id))):
-            if held["state"] != "PENDING":
-                continue
-            task = UUID(held["task_id"])
-            status = dispatcher.status(task)
-            lifecycle = status.lifecycle.value
-            event = WAIT_EXITS.get(lifecycle)
-            if event is None and outcome_of({"lifecycle": lifecycle}) != "PENDING":
-                event = "ENDED"
-            awaited = held.get("awaited_request")
-            if event is None and (operations := self._operations) is not None:
-                event = "OFFERED" if operations.offers(status, awaited) else None
-            claimed = (
-                None
-                if event is None
-                else registry.claim_wake(
-                    held["registration_id"],
-                    task,
-                    event=event,
-                    lifecycle=lifecycle,
-                    observed_at=self.clock(),
-                )
+        if self._flow_over(held["thread_id"], task=task):
+            registry.settle_wake(
+                task,
+                held["thread_id"],
+                lambda _, _now: event,
+                reason=FLOW_OVER,
+                observed_at=self.clock(),
             )
-            if claimed is None or event is None:
-                continue
-            result = _queue_wake(
-                claimed["thread_id"],
-                _wake_line(event, status.task_kind, lifecycle, status.latest_failure_code, awaited)
-                + f" Read and verify it with {claimed['read_command']}",
-                claimed.get("codex_path"),
-            )
-            registry.finish_wake(held["registration_id"], task, result, observed_at=self.clock())
-            self._record_wake({**claimed, "result": result})
+            return
+        if not sessions.silent(held["thread_id"]):
+            self._held_tasks.add(task)
+            return
+        claimed = registry.claim_wake(
+            held["registration_id"],
+            task,
+            event=event,
+            lifecycle=lifecycle,
+            observed_at=self.clock(),
+        )
+        if claimed is None:
+            return
+        result = _queue_wake(
+            claimed["thread_id"],
+            _wake_line(event, status.task_kind, lifecycle, status.latest_failure_code, awaited)
+            + f" Read and verify it with {claimed['read_command']}",
+            claimed.get("codex_path"),
+        )
+        registry.finish_wake(held["registration_id"], task, result, observed_at=self.clock())
+        self._record_wake({**claimed, "result": result})
 
     def _record_wake(self, held: Mapping[str, Any]) -> None:
         """Name a wake's outcome in its Task's activity: queued, or its failure."""

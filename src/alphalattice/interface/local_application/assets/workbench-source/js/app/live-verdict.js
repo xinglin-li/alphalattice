@@ -178,10 +178,11 @@ const LiveVerdict = (() => {
     const from = (x, deep) => [{...x, deep}, ...turns.filter((y) => y.under === x.id).flatMap((y) => from(y, deep + 1))], all = turns.filter((x) => !x.under).map((x) => from(x, 0));
     return [...all.filter((one) => one.some(doubts)), ...all.filter((one) => !one.some(doubts))].flat();
   }
-  /* What a message says of this company stands first, and where the rest is of others the whole waits behind a press. */
+  /* A message is one line, what it says of this company where that is told apart, and the whole of a longer one waits behind a press;
+   * when it was said is under the pointer. */
   function turn(x) {
-    const own = x.words && x.whole.length > 1.3 * x.words.length;
-    return html`<li style="--deep:${x.deep}"><p class="risk-by${doubts(x) ? ' is-watch' : ''}">${Board.kind('seat', x.member.toLowerCase())}<span>${icon(STEPS[didOf(x)] || 'review')}${say('did_' + didOf(x))}</span><small class="num">${x.under ? later(x.seconds) : clock(x.at)}</small></p>${own ? html`<p>${x.words}</p>${Board.fold(html`<div class="is-apart">${marked(x.whole)}</div>`, say('whole'))}` : marked(x.whole)}</li>`;
+    const own = x.words && x.whole.length > 1.3 * x.words.length, whole = marked(x.whole);
+    return html`<li style="--deep:${x.deep}"><p class="risk-by${doubts(x) ? ' is-watch' : ''}" data-tip="${x.under ? later(x.seconds) : clock(x.at)}">${Board.kind('seat', x.member.toLowerCase())}<span>${icon(STEPS[didOf(x)] || 'review')}${say('did_' + didOf(x))}</span></p>${Board.fold(own ? html`<p>${x.words}</p><div class="is-apart">${whole}</div>` : whole, say('whole'))}</li>`;
   }
   /* A part of what stands of it, under its name and with how many it holds where that is more than one; nothing of one that is empty. */
   const part = (title, body, n = 0) => isBlank(body) ? '' : html`<section class="risk-part" aria-label="${title}"><h3>${title}${n > 1 ? html` <span class="page-count num">${count(n)}</span>` : ''}</h3>${body}</section>`;
@@ -226,7 +227,7 @@ const LiveVerdict = (() => {
     const shown = new Set([...cited, ...(risks.length ? [] : others.flatMap((f) => f.passages))]), files = readOf(v, h).filter((f) => !f.passages.some((p) => shown.has(p.id)));
     const missing = [...unread(v, h), h.missing ? t(h.missing === 1 ? 'evidence.review.passage_missing' : 'evidence.review.passages_missing', {n: count(h.missing)}) : ''].filter(Boolean);
     const words = quotes(v, cited, marks), turns = v.turns[h.ticker] || [], found = part(say(risks.length ? 'also' : 'findings'), others.length ? html`<ul class="risk-found">${others.map(other)}</ul>` : '', others.length);
-    const file = (f) => html`<li><span>${dated(f)}${f.passages.length ? html` <small class="num">${say('passages', {n: count(f.passages.length)})}</small>` : ''}</span>${way(f)}</li>`;
+    const file = (f) => html`<li${f.passages.length ? html` data-tip="${say('passages', {n: count(f.passages.length)})}"` : ''}>${fileOf(f)}</li>`;
     const parts = html`${h.level === 'calm' && !h.found.length ? html`<p>${say('read_nothing')}</p>` : ''}${part(say('risk'), those(told), told.length)}${part(t('workbench.board.next'), those(risks.filter((r) => r.next).map((r) => html`<p>${r.next}</p>`)))}${risks.length ? '' : found}${price(v, h, one)}${part(say('quotes'), those(words), words.length)}
       ${part(say('reviewers'), turns.length ? html`<ol class="risk-talk">${talks(turns).map(turn)}</ol>` : '', new Set(turns.map((x) => x.member)).size)}${alike(v, h)}${risks.length ? found : ''}${part(say(shown.size ? 'files_also' : 'files'), files.length ? html`<ul class="risk-files">${files.map(file)}</ul>` : '', files.length)}${part(say('left_out'), those(missing.map((x) => html`<p>${x}</p>`)))}`;
     return html`<div class="reader-parts risk-one">${Panel.beside(parts, factsOf(v, h, one.value, shown))}</div>`;

@@ -8,7 +8,7 @@ is. A page is one statement, a goal's end and the one sentence it came to includ
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Final, Literal, NamedTuple
 
 from alphalattice.foundation.data_layer.history_file_results import (
@@ -23,6 +23,9 @@ from alphalattice.foundation.data_layer.log import HostLog
 
 type EntrySource = Literal["goal", "day", "file"]
 type EntryKind = Literal["research", "backtest", "factor", "day"]
+type Holds = Callable[[str | None, bool], bool]
+"""Whether a list holds a goal, by its title and whether anything was done under it: an update of a
+day, or a study or a judged file that finished."""
 KINDS: Final[tuple[EntryKind, ...]] = ("research", "backtest", "factor", "day")
 """What an entry was, for the person: a research unless its every study was a factor screen or a
 book's own, a day where it brought the positions up to a date or was a first use, which is there
@@ -38,12 +41,18 @@ _STUDY: Final = (
 )
 _ENTRIES: Final = (
     "ran AS MATERIALIZED (SELECT k.goal_id, max(k.state_seq, k.lifecycle_seq) AS moved_seq,"
-    f" l.name IN {_DAYS} AS days,"
+    f" l.name IN {_DAYS} AS days, k.lifecycle = 'SUCCEEDED' AS ended,"
     f" {_STUDY} AS study"
     " FROM task k JOIN definition_lineage l ON l.definition_id = k.type_id"
     " WHERE k.goal_id IS NOT NULL),"
     " work AS MATERIALIZED (SELECT goal_id, max(moved_seq) AS moved_seq, max(days) AS days,"
-    " min(study) AS first_study, max(study) AS last_study FROM ran GROUP BY goal_id),"
+    " min(study) AS first_study, max(study) AS last_study,"
+    " max(days OR ended AND ifnull(study, 'file') <> 'file') AS did FROM ran GROUP BY goal_id),"
+    " came AS MATERIALIZED (SELECT w.goal_id FROM trial_scope w JOIN trial t"
+    " ON t.trial_id = w.trial_id WHERE t.state = 'completed' AND w.goal_id IS NOT NULL"
+    " UNION SELECT h.goal_id FROM hypothesis h JOIN event e ON e.seq = h.stated_seq"
+    " JOIN trial t ON t.trial_id = json_extract(e.attrs, '$.trial_id')"
+    " WHERE t.state = 'completed' AND h.goal_id IS NOT NULL),"
     " used AS MATERIALIZED (SELECT CAST(json_extract(attrs, '$.subject.goal_id') AS TEXT)"
     " AS goal_id, max(seq) AS moved_seq FROM event WHERE type = 'product.operation' GROUP BY 1),"
     " entries AS MATERIALIZED ("
@@ -59,6 +68,9 @@ _ENTRIES: Final = (
     " LEFT JOIN event c ON c.seq = (SELECT max(e.seq) FROM event e"
     " WHERE e.type = 'goal.closed' AND e.subject_id = g.goal_id)"
     " LEFT JOIN work w ON w.goal_id = g.goal_id LEFT JOIN used u ON u.goal_id = g.goal_id"
+    " WHERE entry_held(json_extract(s.attrs, '$.title'), 0)"
+    " OR entry_held(json_extract(s.attrs, '$.title'), ifnull(w.did, 0)"
+    " OR g.goal_id IN (SELECT goal_id FROM came))"
     " UNION ALL SELECT 'day', 'day', 0, k.task_id, k.workspace_id, NULL, k.state,"
     " k.requested_seq, k.ended_seq, NULL, k.experience_id, max(k.state_seq, k.lifecycle_seq)"
     " FROM task k WHERE k.workspace_id IS NOT NULL AND k.type_id IN (SELECT definition_id"
@@ -70,8 +82,10 @@ _ENTRIES: Final = (
     " JOIN selection s ON s.selection_id = t.selection_id"
     " LEFT JOIN hypothesis h ON h.hypothesis_id = t.hypothesis_id WHERE h.goal_id IS NULL)"
 )
-"""Each entry of the store, what it was, and the event of its own that moved it last: every goal,
-a day's update asked for under neither a goal nor another Task, and a file tried for no goal."""
+"""Each entry of the store, what it was, and the event of its own that moved it last: every goal
+the reader's list holds, a day's update asked for under neither a goal nor another Task, and a file
+tried for no goal. What was done under a goal is looked for only where its title alone does not
+settle it."""
 _PAGED: Final = (
     "held AS MATERIALIZED (SELECT i.*, max(i.moved_seq, ifnull(m.made_seq, 0)) AS last_seq,"
     " v.note_seq FROM entries i LEFT JOIN experience_made m ON m.experience_id = i.experience_id"
@@ -172,8 +186,10 @@ _PAGE: Final = (
 )
 
 _STUDIES: Final = (
-    "SELECT json_group_array(json_object('task_id', task_id, 'study', study)) FROM"
-    f" (SELECT k.task_id, {_STUDY} AS study FROM task k"
+    "SELECT json_group_array(json_object('task_id', task_id, 'study', study, 'horizon',"
+    " CASE WHEN study LIKE 'factor.%' THEN ifnull(horizon, 1) END)) FROM"
+    f" (SELECT k.task_id, {_STUDY} AS study, json_extract(k.record_json,"
+    " '$.input.payload.plan.document.factor.prediction_horizon_sessions') AS horizon FROM task k"
     " JOIN definition_lineage l ON l.definition_id = k.type_id"
     " WHERE (k.goal_id = ?1 OR k.task_id IN (SELECT t.task_id FROM trial_scope w"
     " JOIN trial t ON t.trial_id = w.trial_id WHERE w.goal_id = ?1))"
@@ -194,7 +210,7 @@ _DONE: Final = (
     " UNION SELECT trial_id, NULL FROM trial WHERE hypothesis_id IS NULL),"
     " found AS (SELECT 'research' AS kind, ended_seq, subject_id AS own, subject_id AS work"
     " FROM entries WHERE workspace_id = ?2 AND source = 'goal' AND kind = 'research'"
-    " AND state = 'done'"
+    " AND state = 'done' AND entry_held(title, 0)"
     " UNION ALL SELECT CASE substr(study, 1, instr(study || '.', '.') - 1) WHEN 'day' THEN 'day'"
     " WHEN 'factor' THEN 'factor' WHEN 'alpha' THEN 'model' WHEN 'portfolio' THEN 'backtest' END,"
     " ended_seq, task_id, coalesce(goal_id, task_id) FROM ended"
@@ -208,7 +224,8 @@ _DONE: Final = (
 )
 """Everything of a workspace that came to a result of its own, with the entry it stands in: a
 research its agent finished, a day's positions, a judged file or a book's own backtest, a factor
-study and a trained model."""
+study and a trained model. A goal that is held only for what was done under it counts by that
+alone."""
 _READ_ON: Final = (
     "SELECT u.name, min(iif(t.task_id IN (SELECT value FROM json_each(?2)), s.valid_from, NULL)),"
     " max(iif(t.task_id IN (SELECT value FROM json_each(?2)), s.valid_to, NULL))"
@@ -264,6 +281,9 @@ class EntryStudy(NamedTuple):
     task_id: str
     study: str
     """What it studied, as its program names it."""
+    horizon: int | None
+    """How many sessions ahead a factor study looked, one where it named none; None for any
+    other."""
 
 
 class Entry(NamedTuple):
@@ -333,9 +353,14 @@ class EntryPage(NamedTuple):
     """When the positions decided at each session's close were bought: at the next one's open."""
 
 
+def _every(_title: str | None, _did: bool) -> bool:
+    return True
+
+
 def entries(
     log: HostLog,
     *,
+    holds: Holds = _every,
     workspace: str | None = None,
     kind: EntryKind | None = None,
     work: str | None = None,
@@ -346,6 +371,7 @@ def entries(
 
     Args:
         log: The Host's log.
+        holds: Which goals the list holds; every one unless said.
         workspace: Whose entries; None for every workspace of this store.
         kind: Only this kind.
         work: Only the entry of this id, or those whose id ends in these characters.
@@ -354,15 +380,16 @@ def entries(
     """
     moved, last = (None, None) if after is None else after
     asked = (METHOD, workspace, kind, work, moved, last)
-    page = _answered(log, _PAGE, (*asked, -1 if limit is None else limit))
+    page = _answered(log, _PAGE, (*asked, -1 if limit is None else limit), holds)
     held = sorted((_entry(row) for row in page["entries"]), key=_moved, reverse=True)
     counts = {name: page["counts"].get(name, 0) for name in KINDS}
     return EntryPage(tuple(held), counts, *(page[name] for name in EntryPage._fields[2:]))
 
 
-def _answered(log: HostLog, asks: str, values: tuple[object, ...]) -> Any:
+def _answered(log: HostLog, asks: str, values: tuple[object, ...], holds: Holds) -> Any:
     """The one document a statement over the entries answers."""
     with log.reading() as con:
+        con.create_function("entry_held", 2, holds, deterministic=True)
         con.create_function("entry_kind", 3, kind_of, deterministic=True)
         return json.loads(con.execute(asks, values).fetchone()[0])
 
@@ -373,9 +400,10 @@ def studies(log: HostLog, goal: str) -> tuple[EntryStudy, ...]:
     return tuple(EntryStudy(**one) for one in json.loads(found[0][0]))
 
 
-def done(log: HostLog, workspace: str) -> tuple[Done, ...]:
-    """What came to a result of its own in `workspace`, by when it ended."""
-    return tuple(Done(*one) for one in _answered(log, _DONE, (METHOD, workspace)))
+def done(log: HostLog, workspace: str, holds: Holds = _every) -> tuple[Done, ...]:
+    """What came to a result of its own in `workspace`, by when it ended, in the goals that the
+    list `holds`."""
+    return tuple(Done(*one) for one in _answered(log, _DONE, (METHOD, workspace), holds))
 
 
 def read_on(

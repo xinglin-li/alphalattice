@@ -35,7 +35,7 @@ function transport(state) {
   if(u.pathname==='/api/workbench/today'){
    if(state.noBook)return {status:'NO_BOOK',date:null};
    const update=q.get('update'),named=q.get('date')||update&&'2026-12-'+update.slice(-2),other=update?update.startsWith('other-'):state.second&&q.get('book')!==BOOK,ran=other?[NEWER,'2026-12-21']:Object.keys(DAYS),date=named||(state.waiting?'2026-12-18':ran[0]);
-   if(!ran.includes(date))return {status:'NO_BOOK',date};
+   if(!ran.includes(date))return {status:'NO_BOOK',date,days:ran,said:'No positions for '+date};
    return {...clone(RAN),newer:null,status:'TODAY',date,book_task_id:other?OTHER:BOOK,days:ran,earlier_update:other?null:DAYS[date].update,latest:!state.waiting&&date===NEWER,selector:{update_task_id:(other?'other-':'update-')+date.slice(-2),update_publication_hash:H('u'),position_basis:'CONDITIONAL_ESTIMATE'},compared:{session:'12-18',words:'the close of 12-18'},...clone(other?{...VALUES['2026-12-18'],holdings:[held('OTHR','Another strategy\'s','0.00%','9.99%',{move:'opened'})]}:VALUES[date])};
   }
   if(u.pathname==='/api/controls')return {activation:{status:'ACTIVE',book_task_id:BOOK,next_requests:{}}};
@@ -143,6 +143,30 @@ async function holdingsAnswerTheDay(lang) {
  markup=await turn('after');assert.equal(q().get('date'),'2026-12-18');
  markup=await turn('after');assert.deepEqual([q().get('date'),rows(markup).length],['2026-12-21',3]);
  assert.equal(arrow(markup,'after').attrs['data-value'],'','nothing after the latest');
+}
+// A page asked for a day shows that day's own figures under its date, or says that it has none: never another day's.
+async function aDayStandsUnderItsOwnDate(lang) {
+ const {c,D,word,go,page,text,rows,choices}=await groupPages(lang);await connect(c);const NONE='2026-12-16',REPLAYED=SESSIONS[0];
+ const open=async address=>{await go(address);return page();},headOf=markup=>/id="(?:holdingsSession|todayDate)"[^]*?class="num">(\d{4}-\d\d-\d\d)</.exec(markup)?.[1];
+ const REBALANCE='#page=portfolio&list=changes',ranOn=day=>'&book='+BOOK+'&performance=forward&date='+day,held=markup=>[...rows(markup),...rows(markup,'moved')].length;
+ // The day in the head is the day the figures are of, as their own read says it.
+ for(const day of Object.keys(DAYS)){
+  let markup=await open('#page=portfolio'+ranOn(day));assert.deepEqual([headOf(markup),D.today().value.date,held(markup)>0],[day,day,true]);
+  markup=await open(REBALANCE+ranOn(day));assert.equal(headOf(markup),day);
+  if(rows(markup,'moved').length)assert.ok(text(markup).includes('\u2192 '+day.slice(5)),'the rebalance names the day it led to: '+text(markup).slice(0,300));
+  assert.deepEqual(choices(markup),Object.keys(DAYS).map(one=>'ran:'+one),'what a day changed is told of the days it ran alone');
+ }
+ // A day it did not run is said on every page a day is asked of, however the address asks.
+ for(const at of ['#page=overview','#page=portfolio',REBALANCE,'#page=evidence'])for(const asks of ['&date='+NONE,ranOn(NONE)]){
+  const markup=await open(at+asks);assert.deepEqual([headOf(markup),held(markup)],[NONE,0],at+asks);
+  assert.ok(text(markup).includes('No positions for '+NONE)&&!text(markup).includes('Passed review'),at+asks+': '+text(markup).slice(0,300));
+ }
+ // A day of the backtest has its holdings, and no rebalance.
+ const session=async address=>{await go(address+'&book='+BOOK+'&session='+REPLAYED);await D.openPortfolio(BOOK,REPLAYED,'portfolio');return page();};
+ let markup=await session('#page=portfolio');
+ assert.deepEqual([headOf(markup),D.raw().holdings_basis.formation_session,rows(markup).length],[REPLAYED,REPLAYED,3]);assert.ok(!text(markup).includes(word('workbench.page.today_whole')),'and no report of another day');
+ markup=await session(REBALANCE);
+ assert.deepEqual([headOf(markup),held(markup)],[REPLAYED,0]);assert.ok(text(markup).includes(word('workbench.page.holdings_changes_none',{date:c.day.dayOnly(REPLAYED)})),text(markup).slice(0,300));
 }
 // Two strategies run, on dates that overlap: the book in view offers and opens its own days alone.
 async function aBookKeepsItsOwnDays(lang) {
@@ -427,6 +451,6 @@ async function coverageAssertions() {
 }
 (async()=>{
  const finish=library.guard('portfolio layout');
- for(const lang of ['en','zh']){await holdingsAnswerTheDay(lang);await aBookKeepsItsOwnDays(lang);await performanceSaysHowItDid(lang);await compareAddsASecondBook(lang);}
+ for(const lang of ['en','zh']){await holdingsAnswerTheDay(lang);await aDayStandsUnderItsOwnDate(lang);await aBookKeepsItsOwnDays(lang);await performanceSaysHowItDid(lang);await compareAddsASecondBook(lang);}
  await transportAssertions();await overlappingPerformanceReads();await coverageAssertions();finish();
 })().catch(error=>{console.error(error);process.exitCode=1;});

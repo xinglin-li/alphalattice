@@ -5,11 +5,11 @@ const {run,assert,makeContext,check,q,settle,markupNodes,hasClass,decode} = requ
 const {words,rowsOf,figuresOf,RAN} = require('./workbench_day.cjs');
 const {missing,countIn} = require('./page_lists.cjs');
 
-const month=(name,ic,excess,trend=null,trend_offered=null)=>({month:name,ic,excess,days:20,trend,trend_offered});
+const month=(name,ic,excess,trend=null)=>({month:name,ic,excess,days:20,trend});
 const tenths=(...values)=>values.map((excess,i)=>({excess,t:excess===null?null:i/2}));
 const RISING=tenths(-0.004,-0.003,-0.002,-0.001,0,0.001,0.002,0.003,0.004,0.005),MIXED=tenths(0.001,-0.002,0.003,-0.001,0,0.001,0.002,-0.003,0.004,0.002);
 const RECORD={names:100,horizon:5,start:'2026-07-01',end:'2026-12-16',days:120,ic:0.05,ic_t:3.1,offered:{ic:0.02,ic_t:1.4},recent:0.04,before:0.06,excess:0.0021,excess_t:2.4,standing:'holds',trained:'2026-07',next:'2027-01',tenths:RISING,
-  months:[month('2026-10',0.09,0.004),month('2026-11',-0.03,-0.002,0.05,0.03),month('2026-12',0.09,0.004,0.04,0.02)]};
+  months:[month('2026-10',0.09,0.004),month('2026-11',-0.03,-0.002,0.05),month('2026-12',0.09,0.004,0.04)]};
 const model=(task_id,name,more={})=>({task_id,name,short:name.split(' ')[0],method:'regularized_linear',features:12,made:'2026-12-01T10:00:00Z',start:'2020-01-02',end:'2026-07-31',serves:[],record:null,standing:null,ic:null,ic_t:null,excess:null,excess_t:null,leans:[],trainings:[],first:null,...more});
 const trained=(at,ic)=>({month:at,start:`${Number(at.slice(0,4))-5}-${at.slice(5)}-02`,end:at+'-01',rows:126000,ic}),QUARTERS=['2026-10','2026-07','2026-04','2026-01','2025-10','2025-07','2025-04'];
 const USED=model('used','Trend ranking',{serves:['Trend Rebound'],record:RECORD,standing:'holds',ic:0.05,ic_t:3.1,excess:0.0021,excess_t:2.4,
@@ -17,9 +17,9 @@ const USED=model('used','Trend ranking',{serves:['Trend Rebound'],record:RECORD,
   first:{day:'2026-12-16',rows:[['Texas Instruments','TXN',1,4],['Oracle','ORCL',2,null],['Kroger','KR',3,3]].map(([name,ticker,rank,before])=>({name,ticker,rank,before}))}});
 const WEAK=model('weak','Reversal ranking',{made:'2026-12-05T10:00:00Z',standing:'unproven',ic:0.01,ic_t:0.6}),BARE=model('bare','First try',{made:'2026-11-05T10:00:00Z'});
 
-function reader({hash='#page=alpha',models=[USED,WEAK,BARE],fail=null,day=RAN}={}) {
-  const reads=[],c=makeContext({hash,inspectorDom:true,body:async url=>{reads.push(url);if(url.startsWith('/api/workbench/models?')){if(fail?.())throw Error('fixture.unreadable: Not read.');return {status:'MODELS',names:20,models};}
-    if(url.startsWith('/api/workbench/factors'))return {status:'FACTORS',studies:[],test:{factors:[{factor:'rev_5'}]},papers_at:''};
+function reader({hash='#page=alpha',models=[USED,WEAK,BARE],lost=[],fail=null,day=RAN}={}) {
+  const reads=[],c=makeContext({hash,inspectorDom:true,body:async url=>{reads.push(url);if(url.startsWith('/api/workbench/models?')){if(fail?.())throw Error('fixture.unreadable: Not read.');return {status:'MODELS',names:20,models,lost};}
+    if(url.startsWith('/api/workbench/factors'))return {status:'FACTORS',studies:[],test:{factors:[{factor:'rev_5'}]}};
     return url==='/api/models'?{models:[{model_id:'regularized_linear',state:'INSTALLED'},{model_id:'my_trees',state:'NOT_ACTIVE',next_requests:{}}]}:{capabilities:[{capability:'portfolio.my_rule',state:'ACTIVE',workspace:true}]};}}),p=c.probe;
   c.queueMicrotask=queueMicrotask;p.Data.today=()=>({value:day,error:null,loading:false});p.readRoute();
   const page=()=>String(p.LiveViews.page()),open=async()=>{page();await settle();page();await settle();return page();};
@@ -44,8 +44,8 @@ run('workbench_models',async()=>{
   await check('each part opens with its answer: how many months it ranked right, what the top tenth earned and whether they rise in order',async()=>{
     const markup=await reader().open(),mixed=await reader({models:[{...USED,record:{...RECORD,horizon:1,tenths:MIXED}}]}).open();
     assert.deepEqual(said(markup,'IC by month'),['','2 months with a positive IC, 1 negative']);assert.deepEqual(barsIn(part(markup,'IC by month')),['','is-below',''],'the order of its scores in one colour');
-    assert.deepEqual(said(markup,'Return by decile'),['','+0.50% top group excess every 5 sessions; groups rise monotonically']);assert.deepEqual(barsIn(part(markup,'Return by decile')),[...Array(4).fill('is-rest is-below'),...Array(5).fill('is-rest'),''],'ten bars, the top one alone in colour');
-    assert.deepEqual(said(mixed,'Return by decile'),['','+0.20% top group excess daily; groups not monotonic']);
+    assert.deepEqual(said(markup,'Return by decile'),['','+0.50% top group excess every 5 sessions; return rises with the score']);assert.deepEqual(barsIn(part(markup,'Return by decile')),[...Array(4).fill('is-rest is-below'),...Array(5).fill('is-rest'),''],'ten bars, the top one alone in colour');
+    assert.deepEqual(said(mixed,'Return by decile'),['','+0.20% top group excess daily; return does not rise with the score']);
     const few=await reader({models:[{...USED,record:{...RECORD,tenths:tenths(...Array(9).fill(0.001),null)}}]}).open();assert.ok(!names(few).includes('Return by decile'),'where a tenth held no name there is no such picture');
   });
   await check('what it leans on is a bar a factor with its share, by its name, and one that was tested leads to its test',async()=>{
@@ -66,11 +66,16 @@ run('workbench_models',async()=>{
     assert.equal(rows.length,6);assert.deepEqual(rows[1],['2026-07 2021-07 \u2013 2026-07','126,000','Negative IC','\u22120.010']);
     const all=rowsOf(await r.press('ranking-whole','usedtrainings'),'model-trainings');assert.equal(all.length,7);assert.deepEqual(all[6].slice(2),['\u2013','\u2013'],'one before its record began says nothing');assert.equal(rowsOf(await r.press('ranking-whole','usedtrainings'),'model-trainings').length,6);
   });
-  await check('whether its ranking still holds is in sight: the mean of six months over the months themselves, beside the same over every stock; what is folded says its answer in its head',async()=>{
-    const markup=await reader().open(),own=part(markup,'IC by month');assert.deepEqual(linesIn(own),['index','ours']);assert.deepEqual([...own.matchAll(/class="plot-ended is-(\w+)"[^>]*>([^<]*)/g)].map(([,kind,name])=>[kind,name]).sort(),[['index','All stocks'],['ours','6-month mean']]);
-    assert.deepEqual(linesIn(part(await reader({models:[{...USED,record:{...RECORD,offered:null}}]}).open(),'IC by month')),['ours'],'one that ranks every name has one line');
-    assert.deepEqual(linesIn(part(await reader({models:[{...USED,record:{...RECORD,months:RECORD.months.map(x=>({...x,trend:null,trend_offered:null}))}}]}).open(),'IC by month')),[],'and none before it has six months');
+  await check('whether its ranking still holds is in sight: the mean of six months over the months themselves; what is folded says its answer in its head',async()=>{
+    const markup=await reader().open(),own=part(markup,'IC by month');assert.deepEqual(linesIn(own),['ours']);assert.deepEqual([...own.matchAll(/class="plot-ended is-(\w+)"[^>]*>([^<]*)/g)].map(([,kind,name])=>[kind,name]),[['ours','6-month mean']]);
+    assert.deepEqual(linesIn(part(await reader({models:[{...USED,record:{...RECORD,months:RECORD.months.map(x=>({...x,trend:null}))}}]}).open(),'IC by month')),[],'and none before it has six months');
     const shut=part(markup,'Monthly excess of the top 20');assert.ok(!shut.includes('plot-field'));assert.equal(words(shut),'Monthly excess of the top 20 2 months ahead of the mean, 1 behind');
+  });
+  await check('one whose records cannot be read says so on its own row and in its place, with a way to ask again, and the others stand',async()=>{
+    const r=reader({models:[{...BARE,unread:{task_id:'bare',failure_code:'research_experiment.refused'}},WEAK],lost:[{task_id:'0000-lost1234',failure_code:'research_experiment.task_binding_mismatch'}],hash:'#page=alpha&card=bare'}),markup=await r.open(),rows=list(markup),say=key=>require('node:vm').runInContext('t',r.c)('workbench.page.'+key);
+    assert.ok(rows.find(([key])=>key==='bare')[2].includes(say('judged_lost')));assert.ok(rows.find(([key])=>key==='weak')[2].includes(say('model_unproven')));
+    const said=words(markup);assert.ok(said.includes(say('model_records_not_read'))&&!said.includes(say('model_no_record_said')));assert.ok(said.includes('lost1234'),'a study that cannot be read is named under the list');
+    const before=r.reads.filter(x=>x.startsWith('/api/workbench/models?')).length;await r.press('ranking-again');assert.equal(r.reads.filter(x=>x.startsWith('/api/workbench/models?')).length,before+1);
   });
   await check('it holds its whole list',async()=>assert.deepEqual(missing('alpha',countIn(markupNodes(await reader().open()))),[]));
   await check('a press on another reads it, by its address too; one with no record says what to ask for and keeps no empty part',async()=>{

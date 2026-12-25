@@ -75,16 +75,16 @@ const LiveStrategies = (() => {
     if (kind === 'day') return DataTable.render('day', {label, rows: days === undefined ? null : days || [], key: (row) => row.update || row.day, plain: true, lead, columns: dayColumns(own), open: (row) => row.way && {page: row.way[0], extra: row.way[1]}, empty: days ? '' : LiveHistory.failed()});
     return DataTable.render(kind, {label, rows: x.periods[kind], key: (row) => row.key, plain: true, lead, columns: [{key: 'when', word: say('when'), say: span, by: (row) => row.key}, ...sides(), moved('fall', t('workbench.board.fall'), (row) => row)]});
   }
-  /* ---- the last days its book changed, and what it holds now ---- */
-  /* Of the one that runs on its latest day, of any other on the last day of its backtest. A day it ran opens as that day, and one of
-   * its backtest as that session. */
+  /* ---- what it holds now, on the first screen with its course, and the last days its book changed ---- */
+  /* Of the one that runs on its latest day, of any other on the last day of its backtest. A day it ran opens as that day; one of its
+   * backtest opens nothing, since no page tells what it changed. */
   const TEN = 10, bookOf = (x, v) => v ? LiveCompany.cards(v) : LiveCompany.book(x.key), heldIn = (value) => (value?.rows || []).filter((row) => row.now > 0).sort((a, b) => b.now - a.now);
-  const dayOf = (x, one) => ({page: 'portfolio', extra: {book: x.key, performance: one.lived ? 'forward' : '', date: one.lived ? one.date : '', session: one.lived ? '' : one.date, forward_update: '', list: 'changes'}});
-  function recent(x, value) {
+  const dayOf = (x, v, one) => v?.days.includes(one.date) ? {page: 'portfolio', extra: {book: x.key, performance: 'forward', date: one.date, session: '', forward_update: '', list: 'changes'}} : null;
+  function recent(x, v, value) {
     if (!value) return Board.card('recent', {name: say('recent'), ic: 'swap'}, Board.held());
     if (!value.moves?.length) return '';
     const kinds = MOVES.map((move) => ({key: move, word: LiveToday.say(move), say: (one) => count(one[move] || 0), width: 'count'}));
-    return Board.card('recent', {name: say('recent'), ic: 'swap'}, DataTable.render('recent', {label: say('recent'), rows: value.moves, key: (one) => one.date, plain: true, open: (one) => dayOf(x, one),
+    return Board.card('recent', {name: say('recent'), ic: 'swap'}, DataTable.render('recent', {label: say('recent'), rows: value.moves, key: (one) => one.date, plain: true, open: (one) => dayOf(x, v, one),
       columns: [{key: 'when', word: t('workbench.page.history_day'), say: (one) => one.date}, ...kinds, {key: 'turnover', word: t('workbench.page.holdings_session_turnover'), say: (one) => one.turnover, width: 'number'}]}));
   }
   const share = (row) => fmt(row.now, 2) + '%';
@@ -125,16 +125,16 @@ const LiveStrategies = (() => {
 
   const failed = () => S.error ? Board.unread(say('not_read'), 'strategies-again') : '';
   /* The page while it is read, in its own form: the pictures have their names, and what is not known yet is grey. */
-  const waiting = () => html`<div class="page-column" aria-busy="true"><p class="sr-only" role="status">${say('reading')}</p>${Board.title()}<p class="page-note">${Board.bar()}</p>${Board.strip(Array.from({length: FIGURES}, () => ({name: Board.bar(), note: Board.bar()})), t('workbench.nav.strategies'))}${[['line', say('returns')], ['recent', say('recent'), 'swap'], ['holds', say('holds'), 'pie']].map(([key, name, ic]) => Board.card(key, {name, ic, lined: key === 'line'}, Board.held()))}<div class="page-cards">${[['months', say('monthly')], ['rolling', say('rolling')]].map(([key, name]) => Board.card(key, {name}, Board.held()))}</div></div>`;
+  const waiting = () => html`<div class="page-column" aria-busy="true"><p class="sr-only" role="status">${say('reading')}</p>${Board.title()}<p class="page-note">${Board.bar()}</p>${Board.strip(Array.from({length: FIGURES}, () => ({name: Board.bar(), note: Board.bar()})), t('workbench.nav.strategies'), true)}${[['line', say('returns')], ['holds', say('holds'), 'pie'], ['recent', say('recent'), 'swap']].map(([key, name, ic]) => Board.card(key, {name, ic, lined: key === 'line'}, Board.held()))}<div class="page-cards">${[['months', say('monthly')], ['rolling', say('rolling')]].map(([key, name]) => Board.card(key, {name}, Board.held()))}</div></div>`;
   function page() {
     read();
     const {value: v} = S, again = failed();
     const head = objectHead(t('workbench.nav.strategies'), '', '', '', [], {plain: true});
     if (!v) return html`${head}${again || waiting()}`;
-    if (!v.strategies.length) return html`${head}${again || emptyState(say('none'), '', 'page-empty', '', {ask: say('none_ask')})}`;
+    if (!v.strategies.length) return html`${head}${Board.lost(v.lost)}${again || emptyState(say('none'), '', 'page-empty', '', {ask: say('none_ask')})}`;
     const x = chosen(v.strategies), day = running(x), book = Data.today().loading ? {} : bookOf(x, day), held = book.value?.status === 'COMPANIES' ? book.value : book.value || book.error ? {} : null, standing = html`<span class="page-running${x.forward ? '' : ' is-still'}">${x.standing}</span>${Board.judged(x.judged)}<span>${x.basis.join(' · ')}</span>`;
-    return html`${head}<div class="page-column">${Board.title(x.name, standing, html`${others(v.strategies, x)}${holdings(x)}`)}<div class="page-said">${x.said}</div>${Board.strip(x.opened.filter((f) => f.key !== 'turnover').map((f) => ({name: f.name, value: f.value, tone: f.key === 'excess' || f.key === 'beyond' ? Board.toneOf(f.value) : '', note: f.note, tip: f.meaning})), x.name)}
-      ${Panel.beside(html`${course(x, day)}${recent(x, held)}${holds(x, held)}${steady(x)}${periods(x, day)}`, about(x))}${every(v.strategies, x)}${again}${Panel.follow({tables: ['holds'], read: (key) => opened(x, day, held, key)})}</div>`;
+    return html`${head}<div class="page-column is-on-fifths">${Board.title(x.name, standing, html`${others(v.strategies, x)}${holdings(x)}`)}<div class="page-said">${x.said}</div>${Board.strip(x.opened.filter((f) => f.key !== 'turnover').map((f) => ({name: f.name, value: f.value, tone: f.key === 'excess' || f.key === 'beyond' ? Board.toneOf(f.value) : '', note: f.note, tip: f.meaning})), x.name, true)}
+      ${Panel.beside(html`${course(x, day)}${holds(x, held)}${recent(x, day, held)}${steady(x)}${periods(x, day)}`, about(x))}${every(v.strategies, x)}${Board.lost(v.lost)}${again}${Panel.follow({tables: ['holds'], read: (key) => opened(x, day, held, key)})}</div>`;
   }
   /* The strategy the first page leads with, read once the day has come: undefined while on its way, null where there is none. */
   function first() {

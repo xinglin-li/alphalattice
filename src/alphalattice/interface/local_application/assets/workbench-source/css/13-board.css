@@ -28,14 +28,14 @@ html body[data-page] #main .page-asked { flex: 1 1 0; min-width: 0; max-width: n
 #main .page-standing > a:hover { text-decoration: underline; }
 #main .page-standing > a.page-verdict { color: var(--text); }
 .page-verdict > small { color: var(--muted); }
-/* A strip of figures, two lines high: each its name, and under it its value with what it is held against beside it; a hairline between two. */
-.page-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(var(--page-stat), 1fr)); margin: 0; padding: 0 var(--space-6); border: 1px solid var(--line); border-radius: var(--radius-block); }
-.page-stat { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); align-content: start; align-items: baseline; gap: 0 var(--space-2); min-width: 0; padding: var(--space-2) var(--space-4); border-left: 1px solid var(--line); }
+/* A strip of figures, two lines high: each its name, and under it its value with what it is held against beside it, or under it where
+   the two have no room on one line; a hairline between two. Each is as wide as its words ask. */
+.page-strip { display: flex; margin: 0; padding: 0 var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-block); }
+.page-stat { flex: 1 1 auto; min-width: min-content; padding: var(--space-2) var(--space-4); border-left: 1px solid var(--line); }
 .page-stat:first-child { padding-left: 0; border-left: 0; }
 .page-stat > dt, .page-stat-note { color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
-.page-stat > dt { grid-column: 1 / -1; }
-.page-stat > dd { margin: 0; }
-.page-stat-note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page-stat > dt { white-space: nowrap; }
+.page-stat > dd { display: inline-block; max-width: 100%; margin: 0 var(--space-2) 0 0; }
 .page-stat > .num a { color: inherit; text-decoration: none; }
 .page-stat > .num a:hover { color: var(--accent); }
 .page-stat > .num { font-size: var(--style-figure-size); line-height: var(--style-figure-leading); font-weight: var(--weight-strong); white-space: nowrap; }
@@ -58,7 +58,7 @@ body[data-page] .page-daily { margin-right: var(--space-3); display: inline-flex
 .page-daily b { color: var(--text); font-weight: var(--weight-body); }
 .page-daily .warn { color: var(--warning); }
 .page-daily:hover, .page-daily:hover > b { color: var(--accent); }
-/* A figure's card, after MLflow's: its name with the choices and the way beside it, what it came to with a grey line beside that, and its picture. Cards stand two in a row and share their edges; the last of an odd number takes the whole row. */
+/* A figure's card: its name with the choices and the way beside it, what it came to with a grey line beside that, and its picture. Cards stand two in a row and share their edges; the last of an odd number takes the whole row. */
 .page-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--page-gap); }
 /* The large picture with the agent's work beside it, two parts to one. */
 @container reading-lane (width >= 900px) { .page-cards.is-beside:has(> :nth-child(2)) { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); } }
@@ -73,7 +73,7 @@ html body[data-page] :is(#main, #inspector) .card-head > h2 { display: flex; ali
 .is-folded > .card-led { flex: 1 1 0; order: 1; margin: 0; }
 :is(.is-folded, .is-lined) > .card-head > .page-tools { order: 2; }
 /* One on a single line over a picture of rows. */
-.page-card.is-lined { display: flex; flex-wrap: wrap; align-content: flex-start; align-items: center; gap: 0 var(--space-3); }
+.page-card.is-lined { display: flex; flex-wrap: wrap; align-content: flex-start; align-items: center; gap: 0 var(--space-2); }
 html body[data-page] #main .is-lined > .card-head > h2 { min-height: var(--control-md); }
 .page-card.is-lined > .card-led { flex: 1 1 auto; order: 1; margin: 0; }
 .is-lined > :not(.card-head, .card-led) { flex: 0 0 100%; order: 3; min-width: 0; }
@@ -83,18 +83,21 @@ html body[data-page] #main .is-lined > .card-head > h2 { min-height: var(--contr
 /* A word to press at the head's end stands on the card's own edge, its room outside it. */
 :is(.card-head, .page-title, .is-own > .part-head) [data-control="quiet"]:last-child { margin-right: calc(-1 * var(--space-2) - 1px); }
 /* The agent's work: its parts under one another, each a line on what it is of and its rows. */
-.work-both { display: grid; gap: var(--space-4) var(--space-8); }
+.work-both { display: grid; gap: var(--space-2) var(--space-8); }
 .work-both > div { min-width: 0; }
 .work-both :is(.card-held, .card-none) { min-height: calc(var(--plot-low) + var(--space-16)); }
 @container reading-lane (width >= 900px) { .page-card:only-child > .work-both:has(> div + div) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
-.work-part { margin-bottom: var(--space-4); }
+.work-part { margin-bottom: var(--space-1); }
 .work-part:last-child { margin-bottom: 0; }
 .page-asks + .work-part { margin-top: var(--space-4); }
 html body[data-page] #main .work-part > h3 { margin: 0; font-size: var(--style-text-size); line-height: var(--style-text-leading); font-weight: var(--weight-body); }
-.page-row.is-work { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) max-content; }
+/* A work's name with how long ago beside it, and what came of it under both: its card is narrow in every window. */
+.page-row.is-work { grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--space-4); padding-block: var(--space-05); }
+.work-day { grid-area: 1 / 2; }
+.work-said { grid-column: 1 / -1; }
 .work-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .work-said, .work-day { color: var(--muted); }
-.work-said > .state-mark { white-space: normal; }
+.work-said > .state-mark { vertical-align: top; white-space: normal; }
 .work-held { display: grid; align-content: center; min-height: var(--page-row); }
 /* A fold among a panel's words: no rule and no room of its own. */
 html body[data-page] #main .reveal-details.is-plain { padding: 0; border-top: 0; }
@@ -102,7 +105,7 @@ html body[data-page] #main .reveal-details.is-plain { padding: 0; border-top: 0;
 html body[data-page] #main .record-lines { margin: 0; padding-left: var(--space-4); }
 .record-lines > li + li { margin-top: var(--space-1); }
 .record-lines + .page-note { margin-top: var(--space-3); }
-/* A thing that has a page of its own, by the rules of MLflow's page of a run: its mark and its name, larger than a page's, close
+/* A thing that has a page of its own: its mark and its name, larger than a page's, close
    under the way back; on the same line how it ended, how long it took, when, and its id; and its tabs over a line. */
 .lane:has(> #main > .object-header.is-thing) { margin-top: calc(-1 * var(--space-4)); }
 html body[data-page] #main .object-header.is-thing { min-height: 0; margin: 0; }
@@ -110,6 +113,9 @@ html body[data-page] #main .object-header.is-thing { min-height: 0; margin: 0; }
 .object-header.is-thing .title-line { gap: var(--space-1) var(--space-3); min-height: var(--control-md); }
 html body[data-page] #main .object-header.is-thing h1 { display: flex; align-items: center; gap: var(--space-2); font-size: var(--style-page-size); line-height: var(--style-page-leading); }
 .object-header.is-thing .kind.is-tile { width: var(--style-page-leading); height: var(--style-page-leading); border-radius: var(--radius-round); }
+/* The page that lists them has a page's name, no larger than any other's. */
+html body[data-page] #main .object-header.is-place h1 { font-size: var(--style-name-size); line-height: var(--style-name-leading); }
+.object-header.is-place .kind.is-tile { width: var(--style-name-leading); height: var(--style-name-leading); }
 .thing-fact { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
 .thing-id { padding-inline: var(--space-1); border-radius: var(--radius-control); background: var(--ground); }
 .object-header.is-thing:not(:has(+ .tabs)) { padding-bottom: var(--space-4); box-shadow: inset 0 -1px 0 var(--line-strong); }
@@ -119,8 +125,8 @@ html body[data-page] #main .object-header.is-thing + .tabs [data-control="tab"] 
 html body[data-page] #main .object-header.is-thing + .tabs [data-control="tab"][aria-selected="true"] { box-shadow: inset 0 calc(-1 * var(--space-1)) 0 var(--accent); }
 .page-column.is-thing { padding-top: var(--space-4); }
 html body[data-page] #main .is-thing .part-holds > p { max-width: none; }
-.is-thing .page-stat-note { grid-column: 1 / -1; }
-@container reading-lane (width >= 640px) { .is-thing .page-strip { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); } }
+.is-thing .page-stat > .page-stat-note { display: block; }
+.is-thing .page-stat { flex: 1 1 0; }
 .card-led { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); margin: 0; color: var(--muted); }
 .card-led:not(:last-child) { margin-bottom: var(--space-4); }
 .card-led + .page-rows { margin-top: calc(-1 * var(--space-2)); }
@@ -188,7 +194,7 @@ html body[data-page] #main .page-head h2 { margin: 0; }
 body[data-page][data-reading] .page-head [data-control="segment"] { min-height: var(--control-xs); margin: 0; padding: 0 var(--space-2); border-color: transparent; border-radius: var(--radius-control); background: none; }
 body[data-page][data-reading] .page-head [data-control="segment"][aria-pressed=true] { background: var(--chosen); }
 /* ---- a kind ---- */
-/* What kind a thing is, in the form of MLflow's tag: its mark and its word on a pale ground that is no state's colour. */
+/* What kind a thing is: its mark and its word on a pale ground that is no state's colour. */
 .kind { display: inline-flex; align-items: center; gap: var(--space-1); max-width: 100%; padding-inline: var(--space-1); border-radius: var(--radius-control); font-size: var(--style-text-size); line-height: var(--style-text-leading); font-weight: var(--weight-body); vertical-align: bottom; white-space: nowrap; }
 .kind > .icon { flex: none; }
 .kind.is-tile { justify-content: center; width: var(--control-md); height: var(--control-md); padding: 0; }
@@ -224,6 +230,7 @@ body[data-page] #main .page-name > small { color: var(--text); font-size: var(--
 .page-opened p { margin: 0; }
 .page-next > b { margin-right: var(--space-1); font-weight: var(--weight-strong); }
 .page-row.is-watch { grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--space-3); padding-block: var(--space-2); }
+.page-row.is-watch > .page-chip { margin-right: calc(-1 * var(--space-1)); } /* its word stands on the edge, its room outside it */
 .page-row.is-watch > .page-name { display: flex; align-items: baseline; gap: var(--space-2); }
 .page-row.is-watch > .page-name > small { flex: none; }
 .page-share { color: var(--warning); }
@@ -243,16 +250,22 @@ body[data-page] #main .page-name > small { color: var(--text); font-size: var(--
 .page-asks { margin: 0 0 0 calc(-1 * var(--space-2) - 1px); }
 .page-asks .icon:first-child { color: var(--warning); }
 @container reading-lane (width >= 900px) {
-  .page-strip { display: flex; }
-  .page-stat { flex: 1 1 auto; }
+  .page-strip.is-even { display: grid; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+  /* A page whose strip has five: what it did stands under the first three, what it is under the last two, its values under the last. */
+  .is-on-fifths > .panel-beside:not(.is-alone) { grid-template-columns: minmax(0, calc(60% - var(--space-4) / 5 - 1px / 5)) minmax(0, 1fr); }
+  .is-on-fifths > .panel-beside > .panel-main { padding-right: var(--space-4); }
+  .is-on-fifths > .panel-beside > .panel-about { padding-left: var(--space-4); }
+  .is-on-fifths > .panel-beside .facts-properties { grid-template-columns: calc(50% - var(--space-2)) minmax(0, 1fr); }
 }
 @container reading-lane (width < 900px) {
 .page-cards { grid-template-columns: minmax(0, 1fr); }
 }
 @container reading-lane (width < 640px) {
-  .page-stat-note { grid-column: 1 / -1; white-space: normal; }
+  .page-stat { min-width: 0; }
+  .page-stat > dt { white-space: normal; }
+  .page-stat > .page-stat-note { display: block; }
   html body[data-page] #main .page-asked { flex: 1 0 100%; order: 1; white-space: normal; }
-.page-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); padding-inline: var(--space-4); }
+.page-strip { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .page-strip > .page-stat:nth-child(n + 3) { border-top: 1px solid var(--line); }
 .page-card { padding: var(--space-3) var(--space-4); }
 .page-stat:nth-child(odd) { padding-left: 0; border-left: 0; }
@@ -261,7 +274,6 @@ body[data-page] #main .page-name > small { color: var(--text); font-size: var(--
 .page-strip > :first-child:nth-last-child(odd) ~ .page-stat { padding-left: var(--space-4); border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
 .page-strip > :first-child:nth-last-child(odd) ~ .page-stat:nth-child(even) { padding-left: 0; border-left: 0; }
 .page-row { gap: var(--space-2); }
-.work-name { white-space: normal; }
 .page-title > .page-tools { margin-left: 0; }
 .page-title > .page-tools:has(> [data-control="quiet"]:first-child) { margin-left: calc(-1 * var(--space-2) - 1px); }
 }

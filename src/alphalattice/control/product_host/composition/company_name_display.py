@@ -133,18 +133,18 @@ def page_companies(
 
 def listed_companies(
     market: MarketDataRepository,
-    market_profile_id: str,
     review: EvidenceReviewApplication | None,
     english: Mapping[str, str],
     language: str,
 ) -> dict[str, tuple[str, str]]:
     """Each company of the workspace's list by its listing: its ticker, and its name on a page in
     this language."""
-    source = market.source_admission_manifest(market_profile_id=market_profile_id)
+    from ..data_preparation.left_out import listed  # lazy: a page that lists companies alone
+
     rows = [
-        {"listing_id": one.listing_id, "name": one.symbol}
-        for one in (() if source is None else source.listings)
-        if one.symbol in english
+        {"listing_id": listing, "name": ticker}
+        for listing, ticker in listed(market).items()
+        if ticker in english
     ]
     shown = page_companies(rows, review, english, language)
     return {row["listing_id"]: (row["name"], shown.get(row["name"], row["name"])) for row in rows}

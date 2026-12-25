@@ -75,6 +75,7 @@ class Reading:
         findings_left_out: The analyst receipt's count of findings past the limit by issuer.
         carried_findings: Earlier findings by their qualified handle, with their child unit.
         expired_children: Earlier units whose evidence window ended before the page was made.
+        put_off: Each company the entry before was to buy and could not (`day_put_off`).
         expired: Whether the review's evidence had expired when the page was made.
         open_passed: Whether the date's entry open had passed when the page was made.
     """
@@ -94,6 +95,7 @@ class Reading:
     findings_left_out: Mapping[str, int] = field(default_factory=dict)
     expired_children: frozenset[str] = frozenset()
     carried_findings: Mapping[str, str] = field(default_factory=dict)
+    put_off: Sequence[Mapping[str, Any]] = ()
 
 
 Move = Literal["opened", "increased", "reduced", "exited", "kept"]
@@ -131,6 +133,13 @@ def left_out_words(
             companies=("、" if language == "zh" else ", ").join(companies),
         )
         yield words, tuple(row["symbols"])
+
+
+def put_off_words(row: Mapping[str, Any], language: Language) -> str:
+    """Why the entry before could not buy a company, and since when, in a page's words."""
+    key = f"report.today.put_off.{row['why'].rpartition('.')[2] or 'none'}"
+    words = catalog_words()[key]["zh-CN" if language == "zh" else "en"]
+    return words.format(day=row["since"][5:])
 
 
 def day_counts(moves: Iterable[Move], *, compared: bool) -> dict[str, int]:
@@ -1250,7 +1259,27 @@ class _Page:
 
     def _everything(self) -> str:
         exits = self._table(self.exits, self.word("exits")) if self.exits else ""
-        return f'<section class="all">{self._table(self.held, self.word("all"))}{exits}</section>'
+        held = self._table(self.held, self.word("all"))
+        return f'<section class="all">{held}{exits}{self._put_off()}</section>'
+
+    def _put_off(self) -> str:
+        """The companies the entry before was to buy and could not, each with the share it was to
+        have and why: the day before names them among its holdings, and this one does not."""
+        rows = self.reading.put_off
+        if not rows:
+            return ""
+        heads = (self.word("company"), self.word("put_off.planned"), self.word("put_off.bought"))
+        body = "".join(
+            f"<tr><th scope=row>{self.name(row['name'])}<br><small>"
+            f"{html.escape(put_off_words(row, self.reading.language))}</small></th>"
+            f"<td>{row['planned']}</td><td><b>{self.word('put_off.none')}</b></td></tr>"
+            for row in rows
+        )
+        return (
+            f'<section class="card"><table><caption>{self.word("put_off")}</caption><thead><tr>'
+            f"{''.join(f'<th scope=col>{head}</th>' for head in heads)}</tr></thead>"
+            f"<tbody>{body}</tbody></table></section>"
+        )
 
     def _findings(self) -> str:
         """Each reviewed company with what its filings say, then those with nothing to say."""
@@ -1494,8 +1523,8 @@ def _without_facts(text: str) -> str:
 
 
 _DARK: Final = """
- --sheet:#11171c;--ground:#1f272d;--text:#e8ecf0;--muted:#92a4b3;--accent:#4299e0;
- --line:#28333b;--line-strong:#37444f;--chosen:rgba(138,202,255,.16);
+ --sheet:#1d1e1e;--ground:#262727;--text:#f1f2ee;--muted:#a9adab;--accent:#4299e0;
+ --line:#343636;--line-strong:#4a4d4d;--chosen:rgba(255,255,255,.1);
  --rise:#41b88a;--fall:#ec6a6a;--warning:#dd9a42
 """
 STYLE: Final = """

@@ -9,10 +9,11 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import nullcontext
 from pathlib import Path
 from secrets import token_hex
-from threading import RLock
+from threading import Lock, RLock
 from typing import Final, NamedTuple, cast
 from uuid import UUID
 
+from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
 from alphalattice.control.data_platform.data_decision_rule import (
     QUARANTINE,
     KeptListing,
@@ -85,6 +86,7 @@ def session_work_declaration(operation: str, vendor: str) -> dict[str, object]:
 
 
 SESSION_WORK_TITLE = "Session work: "
+_SESSION_WORK = re.compile(rf"{SESSION_WORK_TITLE}[a-z-]+ [a-z-]+")
 
 
 def session_work_named(title: str | None) -> str | None:
@@ -93,6 +95,12 @@ def session_work_named(title: str | None) -> str | None:
     if command == title:
         return None
     return next((o for o, g in GRAMMAR.items() if f"{g.noun} {g.verb}" == command), None)
+
+
+def opened_by_host(title: str | None) -> bool:
+    """Whether a goal of this title is one the Host opened by itself for a session, the commands of
+    earlier releases among them: what was done under it is its name, never this."""
+    return title is not None and _SESSION_WORK.fullmatch(title) is not None
 
 
 def session_work_operation(declaration: GoalDeclaration) -> str | None:
@@ -260,6 +268,18 @@ SCHEDULE = "daily-schedule"
 under the Task's id beside the Goals' and never one of them."""
 
 
+_ENTRIES: BoundedMemo[Path, dict[tuple[str, int, int], bytes]] = BoundedMemo(
+    capacity=1_024,
+    cache_id="product_host.goal_entries",
+    retained_size_estimate=lambda _folder, held: sum(200 + len(body) for body in held.values()),
+    byte_capacity=33_554_432,
+)
+"""What each goal's record holds, by its folder: every entry's own words, by its name and when
+and how large it was written. An entry is written once, so only one not held yet is opened."""
+_ENTRIES_READING: Final = Lock()
+"""One reader opens what is new while the others wait for it."""
+
+
 class RuledDay(NamedTuple):
     """What the Host's rule recorded of one dated Task, as its delivery discloses it."""
 
@@ -269,6 +289,28 @@ class RuledDay(NamedTuple):
     kept: tuple[KeptListing, ...] = ()
     retained: tuple[KeptObservations, ...] = ()
     panel: tuple[KeptPanel, ...] = ()
+
+
+def _entries_named(folder: Path) -> dict[tuple[str, int, int], str]:
+    """The entries a goal's folder lists now, oldest first; none for a goal that recorded none."""
+    try:
+        with os.scandir(folder) as listing:
+            found = [
+                ((item.name, item.stat().st_mtime_ns, item.stat().st_size), item.path)
+                for item in listing
+                if item.name.endswith(".json")
+            ]
+    except (FileNotFoundError, NotADirectoryError):
+        return {}
+    return dict(sorted(found))
+
+
+def _entry(path: str) -> bytes:
+    """One entry's words as they stand alone, so that many are read as one list."""
+    value = json.loads(Path(path).read_bytes())
+    if not isinstance(value, dict):
+        raise ValueError("goal.attribution_invalid")
+    return json.dumps(value).encode()
 
 
 class GoalStore:
@@ -302,8 +344,12 @@ class GoalStore:
 
     def declaration_of(self, goal_id: UUID | None) -> GoalDeclaration | None:
         """What a goal is declared to be by its last revision, whose words are the ones a person
-        reads; nothing for no goal, or for one this store does not hold."""
-        goal = None if goal_id is None else self.head(goal_id)
+        reads; nothing for no goal, for one this store does not hold, and for one whose record
+        cannot be read: what it asked for then stands under the words the history holds."""
+        try:
+            goal = None if goal_id is None else self.head(goal_id)
+        except (ValueError, OSError):
+            return None
         return None if goal is None else goal.declaration
 
     def head(self, goal_id: UUID) -> Goal | None:
@@ -614,25 +660,28 @@ class GoalStore:
 
     def first_use_attributed(self, goal_id: UUID) -> tuple[dict[str, object], ...]:
         """A first use's whole record: what the goals it resumed recorded, then its own."""
-        resumed = self._resumed(goal_id)
+        own = self.attributed(goal_id)
+        resumed = self._resumed(own)
         earlier = () if resumed is None else self.first_use_attributed(resumed)
-        return (*earlier, *self.attributed(goal_id))
+        return (*earlier, *own)
 
-    def _resumed(self, goal_id: UUID) -> UUID | None:
-        named = (e[RESUMES] for e in self.attributed(goal_id) if RESUMES in e)
+    @staticmethod
+    def _resumed(entries: Iterable[Mapping[str, object]]) -> UUID | None:
+        """The ended first use these entries of a goal say it resumes."""
+        named = (e[RESUMES] for e in entries if RESUMES in e)
         return next((UUID(str(value)) for value in named), None)
 
     def resume(self, goal_id: UUID, ended: UUID) -> None:
         """Record once the ended first use this goal resumes: the entry's one writer. A goal that
         names itself, or one already behind it, is refused, so the record read back always ends."""
         with self.lock:
-            if self._resumed(goal_id) == ended:
+            if self._resumed(self.attributed(goal_id)) == ended:
                 return  # a crash's retry
             earlier: UUID | None = ended
             while earlier is not None:
                 if earlier == goal_id:
                     raise ValueError("goal.attribution_invalid")
-                earlier = self._resumed(earlier)
+                earlier = self._resumed(self.attributed(earlier))
             self.attribute(goal_id, {RESUMES: str(ended)})
 
     def issue_opening(self, goal_id: UUID, decisions: Sequence[str], at: str) -> bool:
@@ -650,15 +699,24 @@ class GoalStore:
             return True
 
     def attributed(self, goal_id: UUID) -> tuple[dict[str, object], ...]:
-        """Every request and event recorded under a goal, oldest first."""
+        """Every request and event recorded under a goal, oldest first, the caller's own to change.
+
+        The folder is listed at each ask and only an entry it has not held yet is opened, so one
+        recorded since is in the answer, one that is gone is not, and one a backup restored, which
+        carries another time or size, is read again.
+        """
         folder = self.content.root / "attribution" / str(goal_id)
-        if not folder.is_dir():
-            return ()
         try:
-            entries = tuple(json.loads(p.read_bytes()) for p in sorted(folder.glob("*.json")))
-            if any(not isinstance(entry, Mapping) for entry in entries):
-                raise ValueError("goal.attribution_invalid")
-            return tuple(dict(entry) for entry in entries)
+            named = _entries_named(folder)
+            held = _ENTRIES.get(folder, {})
+            if held.keys() != named.keys():
+                with _ENTRIES_READING:
+                    held = _ENTRIES.get(folder, {})
+                    if held.keys() != named.keys():
+                        held = {row: held.get(row) or _entry(path) for row, path in named.items()}
+                        _ENTRIES[folder] = held
+            entries: list[dict[str, object]] = json.loads(b"[%b]" % b",".join(held.values()))
+            return tuple(entries)
         except (TypeError, ValueError, OSError) as error:
             raise ValueError("goal.attribution_invalid") from error
 

@@ -21,14 +21,19 @@
   border-bottom: 1px solid var(--line-strong);
 }
 /* ---- the window ---- */
-/* The ground is one piece: its wash lies on the whole window, under the strip around the sheet and under the navigation
-   alike. The page stands on the sheet, in one column, and the navigation to its right. The frame never scrolls: only what
-   the sheet holds does (`.lane`), its bar inside the sheet. What stands over the lane keeps to the lane's column. */
+/* The ground is one piece, under the strip around the sheet and under the navigation alike; a faint light stands on it at
+   the navigation's outer edge, as wide as the navigation. The page stands on the sheet, in one column, and the navigation
+   to its right. The frame never scrolls: only what the sheet holds does (`.lane`), its bar inside the sheet. What stands
+   over the lane keeps to the lane's column. */
 .window {
   display: grid;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr) var(--side-width);
   height: var(--vh);
-  background: var(--wash), var(--ground);
+  background: var(--ground);
+  background-image: var(--side-light);
+  background-position: right;
+  background-size: var(--side-width) 100%;
+  background-repeat: no-repeat;
   isolation: isolate;
   --column: max(var(--layout-pad), calc((100% - var(--sheet-bar) - var(--layout-max)) / 2 + var(--layout-pad)));
 }
@@ -440,7 +445,7 @@ html body[data-page] #main .part-said > .text-btn { padding-inline: 0; }
 .focus-mode .top {
   display: none;
 }
-.focus-mode .window { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.focus-mode .window { grid-template: minmax(0, 1fr) / minmax(0, 1fr); background: var(--ground); }
 @media (prefers-reduced-motion:reduce) {
 .inspector[data-open] {
     animation: none;

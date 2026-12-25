@@ -70,14 +70,15 @@ GROUND = {
         *("#2272b4", "#0e538b", "rgba(34,114,180,.16)", "#117a58", "#c43636", "#975a0c"),
     },
     "dark": {
-        *("#11171c", "#1f272d", "#28333b", "#37444f", "#e8ecf0", "#92a4b3"),
-        *("#4299e0", "#bae1fc", "rgba(138,202,255,.16)", "#41b88a", "#ec6a6a", "#dd9a42"),
+        *("#1d1e1e", "#262727", "#343636", "#4a4d4d", "#f1f2ee", "#a9adab"),
+        *("#4299e0", "#ffffff", "rgba(255,255,255,.1)", "#41b88a", "#ec6a6a", "#dd9a42"),
     },
 }
 LAW = "LAWS.md, The ground"
-# the groups that hold the ground's colours; the wash behind the frame is one value of its own
+# the groups that hold the ground's colours; the light at the navigation's edge is one value of
+# its own
 COLOURS = ("role.ground", "role.ink", "role.line", "role.fill", "role.tone")
-WASH = "wash"
+SIDE_LIGHT = "side-light"
 CHARTS = ("component.chart", "component.picture", "component.tries")
 CHART_SHEET = "13-chart.css"
 CHIPS = "component.kinds"
@@ -204,7 +205,7 @@ def off_the_ground(groups: dict[str, dict], css: dict[str, str]) -> list[str]:
         kind = next((k for start, k in kinds.items() if name.startswith(start)), None)
         if kind and of[name].startswith(("scale.", "role.depth")):
             return value in GROUND[kind] or value.startswith("calc(")
-        if name == WASH or of[name] in (*CHARTS, CHIPS) or not COLOUR.search(value):
+        if name == SIDE_LIGHT or of[name] in (*CHARTS, CHIPS) or not COLOUR.search(value):
             return True
         themes = [mode] if mode in ("light", "dark") else ["light", "dark"]
         return of[name] in COLOURS and all(value in GROUND[theme] for theme in themes)

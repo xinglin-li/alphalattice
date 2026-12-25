@@ -71,7 +71,8 @@ class RequestFields(RequestFieldModel):
     strategy_idea: str | None = Field(default=None, min_length=1, max_length=300)
     """The idea a new strategy file tries, in one sentence; written down before its first day."""
     strategy_label: str | None = Field(default=None, min_length=1, max_length=60)
-    """A few words that name the kind of idea, such as `momentum`."""
+    """A few words that name this version, as `10 names` or `Monthly rebalance`; two versions never
+    share one."""
     strategy_chance: float | None = Field(default=None, ge=0, le=1)
     """The chance, from 0 to 1, that the file beats holding its list after costs."""
     changed_from: str | None = None

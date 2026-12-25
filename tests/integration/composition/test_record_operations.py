@@ -7,6 +7,7 @@ import json
 import re
 import shutil
 import threading
+from collections import Counter
 from collections.abc import Iterator
 from contextlib import closing
 from dataclasses import replace
@@ -29,7 +30,10 @@ from alphalattice.control.product_host.composition.strategy_scorecards import (
     CATEGORY,
     scorecard_store,
 )
-from alphalattice.control.product_host.publication.goals import GoalStore
+from alphalattice.control.product_host.publication.goals import (
+    GoalStore,
+    session_work_declaration,
+)
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.control.task_control.strategy_authoring import CHECKED, STARTS
 from alphalattice.control.task_control.strategy_file import keep, read_strategy
@@ -135,11 +139,14 @@ class Bench(NamedTuple):
         title: str,
         kind: str = "RESEARCH",
         beside: goal_history.Opening | None = None,
+        declared: dict[str, Any] | None = None,
         **ended: Any,
     ) -> str:
-        """A goal of this title, opened, and ended when `ended` says how."""
-        declared = GoalDeclaration.model_validate(
-            {
+        """A goal of this title, opened as `declared` where that is given, and ended when `ended`
+        says how."""
+        declaration = GoalDeclaration.model_validate(
+            declared
+            or {
                 "title": title,
                 "objective": f"What of {title}?",
                 "kind": kind,
@@ -157,7 +164,7 @@ class Bench(NamedTuple):
             "intent_registered_at": NOW,
             "submitted_by": "claude",
             "change_reason": "Opened.",
-            "declaration": declared,
+            "declaration": declaration,
         }
         goal = self.host.goals.store.publish(Goal.seal(**values), None)
         goal_history.opened(goal, "claude", {} if beside is None else beside.given())
@@ -174,9 +181,12 @@ class Bench(NamedTuple):
         failure: str | None = None,
         *,
         session: str = "2026-12-24",
+        study: str | None = None,
+        document: dict[str, Any] | None = None,
         **parent: str,
     ) -> str:
-        """A Task of this kind as it stands; a day's decides this session."""
+        """A Task of this kind as it stands; a day's decides this session, a study's runs this
+        program as its document asks."""
         asked = {name: value for name, value in REQUESTED.items() if name != "goal_id"}
         named, task_id = asked | {"type": kind} | parent, uuid7()
         self.log.record(
@@ -188,6 +198,8 @@ class Bench(NamedTuple):
         }
         if kind == BOOK_DAY:
             plan = {"strategy_package_id": "calm-book", "observed_through": session}
+        if study is not None:
+            plan = {"program": {"kind": study}, "document": document or {}}
         saved = {"failure_code": failure, "input": {"payload": {"plan": plan}}}
         for moved in dict.fromkeys(("RUNNING", lifecycle)):
             self.log.record(
@@ -320,6 +332,212 @@ def test_the_list_says_each_work_in_its_own_words(worked: Bench) -> None:
     assert {row["lesson"] for name, row in rows.items() if name != "Calm names"} == {None}
 
 
+def screened(horizon: int, *asked: tuple[str, float]) -> dict[str, Any]:
+    """The readback of a factor study asked about these factors, each with its t value, beside
+    others up to 53; none of them passed."""
+    others = ((f"f{at:02d}", 0.1) for at in range(53 - len(asked)))
+    items = [
+        {
+            "factor_id": factor,
+            "classification": "DIRECTIONAL_NOT_CONFIRMED",
+            "mean_oriented_rank_ic": 0.01,
+            "rank_ic_hac_t_stat": t,
+            "rank_ic_raw_p_value": 0.4,
+            "rank_ic_by_q_value": 1.0,
+            "mean_oriented_simple_spread": 0.001,
+            "simple_spread_hac_t_stat": 0.5,
+            "rank_ic_positive_hit_rate": 0.5,
+            "fold_evidence": [],
+        }
+        for factor, t in (*asked, *others)
+    ]
+    named = [factor for factor, _ in asked]
+    split = {
+        "windows": [{"fold_index": 0, "validation_sessions": ["2020-01-29", "2025-01-31"]}],
+        "sealed_holdout": {"first_session": "2025-12-22"},
+    }
+    return {
+        "document": {"factor": {"factor_ids": named, "prediction_horizon_sessions": horizon}},
+        "timing": {"temporal_scope": {}},
+        "result": {
+            "program": {"evidence_policy": {"fdr_alpha": 0.05}},
+            "walk_forward_plan": {"formal_split": split},
+            "redundancy_structure": {"clusters": []},
+            "evidence_report": {"hypothesis_count": len(items), "items": items},
+        },
+    }
+
+
+INTERNAL = "The 2026-12-24 daily update ran to success (update task 01a2ae29, seven of seven)."
+"""What an agent closed a session's own work with: its own words, which no person reads."""
+MOMENTUM, HALF_YEAR, REVERSAL = "mom_252_21", "mom_126_21", "rev_21"
+FACTORS = "factor.screening-development"
+BY_ITSELF: dict[str, tuple[str, list[dict[str, Any]], bool, tuple[Any, ...] | None]] = {
+    "four factor tests": (
+        "EXPERIMENT_PLAN",
+        [
+            screened(21, (MOMENTUM, -0.47)),
+            screened(1, (MOMENTUM, 2.29)),
+            screened(21, (HALF_YEAR, -0.47)),
+            screened(21, (HALF_YEAR, -0.47)),
+        ],
+        False,
+        (
+            "factor",
+            "Factor test, 1 and 21 days",
+            "Momentum (1 year), next 21 trading days; Momentum (1 year), next trading day; "
+            "Momentum (6 months), next 21 trading days",
+            "Next 21 trading days: 0 of 53 factors passed; Momentum (1 year): failed, t \u22120.47."
+            " Next trading day: 0 of 53 factors passed; Momentum (1 year): failed, t 2.29."
+            " Next 21 trading days: 0 of 53 factors passed; Momentum (6 months): failed,"
+            " t \u22120.47.",
+        ),
+    ),
+    "one factor test": (
+        "EXPERIMENT_PLAN",
+        [screened(21, (REVERSAL, 0.84), (MOMENTUM, -0.47))],
+        True,
+        (
+            "factor",
+            "Factor test, 21 days",
+            "2 factors, next 21 trading days",
+            "0 of 53 factors passed; best of the 2 asked, Reversal (1 month): failed, t 0.84.",
+        ),
+    ),
+    "a look at the evidence": ("EVIDENCE_PREVIEW", [], False, None),
+    "a day asked for": ("RESEARCH_UPDATE_PLAN", [], True, None),
+    "a day asked for and reviewed": ("RESEARCH_UPDATE_PLAN", [], True, None),
+}
+"""What five sessions of a real workspace did before they had a question of a person's: the request
+each began with, the factor studies it finished, whether its agent closed it, and the row it is."""
+
+
+@pytest.fixture
+def by_themselves(bench: Bench) -> Bench:
+    """Those five, beside the day another goal ran and a person's own question."""
+    bodies: dict[str, dict[str, Any]] = {}
+    for name, (operation, studied, closed, _) in BY_ITSELF.items():
+        declared = session_work_declaration(operation, "claude-code")
+        ended = ENDED | {"submission": SAID.model_copy(update={"summary": INTERNAL})}
+        goal = bench.goal(name, declared=declared, **(ended if closed else {}))
+        for body in studied:
+            task = bench.task(
+                "research_experiment",
+                "SUCCEEDED",
+                study=FACTORS,
+                document=body["document"],
+                goal_id=goal,
+            )
+            bodies[task] = body
+        if name.endswith("reviewed"):
+            bench.task("chief_risk_officer.portfolio_review", "SUCCEEDED", goal_id=goal)
+    bench.keys["the day"] = bench.task(DAY, "SUCCEEDED")
+    bench.goal("Calm names", **ENDED)
+    bench.host.goal_ends.read()
+    bench.host.goals.clock = lambda: datetime.now(UTC)
+    bench.host.experiments = SimpleNamespace(readback=lambda task: bodies[str(task)])
+    return bench
+
+
+@pytest.mark.proves("composition.every_finished_work_stands_in_one_list")
+def test_what_a_session_did_by_itself_is_listed_by_what_it_finished(by_themselves: Bench) -> None:
+    """Nobody asked for it by a question, so it says what was done and what came, never its command
+    nor what its agent closed it with; one that finished nothing of its own is in no list, no count
+    and no search. The day it asked for stands once, as itself."""
+    rows = listed(by_themselves)
+    held = {name: row for name, (*_, row) in BY_ITSELF.items() if row is not None}
+
+    assert rows.keys() == {*held, "the day", "Calm names"}
+    said = ("kind", "title", "asked", "conclusion")
+    assert {name: tuple(rows[name][one] for one in said) for name in held} == held
+    assert {(rows[name]["outcome"], rows[name]["lesson"]) for name in held} == {(None, None)}
+    whole: Any = record.listing(by_themselves.host)
+    assert (whole["total"], whole["counts"]) == (
+        4,
+        {"research": 1, "backtest": 0, "factor": 2, "day": 1},
+    )
+    paged: Any = record.listing(by_themselves.host, limit=3)
+    rest: Any = record.listing(by_themselves.host, limit=3, cursor=paged["next"])
+    assert (len(paged["entries"]), len(rest["entries"]), rest["next"]) == (3, 1, None)
+    for words, found in {
+        "research-update": set(),
+        "seven of seven": set(),
+        "momentum": {"four factor tests"},
+        "session work": set(),
+    }.items():
+        assert listed(by_themselves, words=words).keys() == found, words
+    states: Any = record.read_workbench_record(by_themselves.host, {"states": ["1"]})
+    assert sum(states["states"].values()) == 4
+    done: Any = record.read_workbench_record(by_themselves.host, {"done": ["366"]})
+    assert sum((Counter(day["counts"]) for day in done["days"]), Counter()) == {
+        "day": 1,
+        "research": 1,
+        "factor": 5,
+    }
+
+
+@pytest.mark.proves("composition.an_id_finds_its_work_whole")
+@pytest.mark.parametrize("name", BY_ITSELF.keys(), ids=BY_ITSELF.keys())
+def test_what_a_session_did_by_itself_is_found_by_its_id(by_themselves: Bench, name: str) -> None:
+    """Listed or not, and nothing of it reads as a person's question or its answer."""
+    entry: Any = record.show(by_themselves.host, by_themselves.keys[name], faced=True)
+
+    row = BY_ITSELF[name][-1]
+    assert (entry["title"], entry["asked"], entry["conclusion"]) == (row or (None,) * 4)[1:]
+    assert entry["session_work"] is True
+    assert (entry["found"], entry["next"], entry["not_done"]) == ([], [], [])
+
+
+@pytest.mark.proves("composition.every_finished_work_stands_in_one_list")
+def test_a_factor_test_reads_in_the_readers_language(by_themselves: Bench) -> None:
+    spoken = REQUEST_LANGUAGE.set("zh")
+    try:
+        row = listed(by_themselves)["one factor test"]
+    finally:
+        REQUEST_LANGUAGE.reset(spoken)
+
+    assert (row["title"], row["asked"]) == (
+        "\u56e0\u5b50\u68c0\u9a8c \u00b7 21 \u65e5",
+        "2 \u4e2a\u56e0\u5b50\uff0c\u9884\u6d4b\u5176\u540e 21 \u4e2a\u4ea4\u6613\u65e5",
+    )
+    assert not re.search("[A-Za-su-z]", row["conclusion"]), row["conclusion"]
+
+
+@pytest.mark.proves("composition.every_finished_work_stands_in_one_list")
+def test_a_day_or_a_file_under_a_sessions_own_work_stands_as_itself(bench: Bench) -> None:
+    """The day by its strategy and session, whose report has its answer; a file by its name."""
+    declared = session_work_declaration("RESEARCH_UPDATE_RUN", "codex")
+    day = bench.goal("its own day", declared=declared, **ENDED)
+    bench.task(DAY, "SUCCEEDED", goal_id=day)
+    tried = bench.goal("its own file", declared=declared, **ENDED)
+    bench.file("calm", tried, 0.2)
+    again = bench.goal("a file of before", declared=declared)
+    tries.join(bench.log, bench.workspace, bench.keys["calm"], again, actor=AGENT)
+    broken = bench.goal("a broken file", declared=declared)
+    bench.file("broken", broken, None)
+    running = bench.goal("a study that runs", declared=declared)
+    bench.task("research_experiment", "RUNNING", study=FACTORS, goal_id=running)
+
+    rows = listed(bench)
+
+    assert rows.keys() == {"its own day", "its own file", "a file of before"}
+    own, file = rows["its own day"], rows["its own file"]
+    assert (own["kind"], own["title"], own["asked"]) == ("day", "calm-book \u00b7 2026-12-28", None)
+    assert (own["conclusion"], own["conclusion_in_report"]) == (None, True)
+    assert (file["title"], file["conclusion"]) == ("calm", "better")
+
+
+@pytest.mark.proves("composition.every_finished_work_stands_in_one_list")
+def test_a_test_whose_results_are_lost_keeps_its_place(by_themselves: Bench) -> None:
+    def lost(_task: UUID) -> None:
+        raise ValueError("research_experiment.evidence_missing")
+
+    by_themselves.host.experiments = SimpleNamespace(readback=lost)
+    row = listed(by_themselves)["one factor test"]
+
+    assert (row["title"], row["asked"], row["conclusion"]) == ("Factor test, 21 days", None, None)
+
+
 @pytest.mark.proves("composition.every_finished_work_stands_in_one_list")
 @pytest.mark.parametrize("kind", [DAY, BOOK_DAY], ids=["a-strategys", "a-saved-books"])
 def test_every_day_is_named_by_its_strategy_and_its_session(
@@ -447,7 +665,7 @@ def test_the_last_days_count_what_was_done_by_the_readers_own_clock(
 
     none = dict.fromkeys(("day", "research", "backtest", "factor", "model"), 0)
     shown = [{"date": f"2026-12-{on}", "counts": none | said} for on, said in days.items()]
-    assert read(done="14", tz=clock) == {"status": "DONE", "total": 3, "days": shown}
+    assert read(done="14", tz=clock) == {"status": "DONE", "days": shown}
     assert read(done="2", tz=clock)["days"] == shown[-2:]
     found = {on: read(day=f"2026-12-{on}", tz=clock)["entries"] for on in days}
     assert {on: {one["id"] for one in rows} for on, rows in found.items()} == {
@@ -479,6 +697,9 @@ def test_the_page_says_each_work_as_a_person_would_name_it(worked: Bench) -> Non
     }
     leads = {name: round(row["lead"], 2) for name, row in rows.items() if row["lead"] is not None}
     assert leads == {"Calm names": 0.2, "loose": 0.3}, "the best try's, where one was judged"
+    stood = Counter(row["state"] for row in rows.values())
+    held: Any = record.read_workbench_record(worked.host, {"states": ["1"]})
+    assert {state: n for state, n in held["states"].items() if n} == stood
     days = {name: row for name, row in rows.items() if row["update"]}
     assert days.keys() == {"First use", "day"}
     assert days["day"]["update"] == worked.keys["day"]
@@ -824,6 +1045,37 @@ def test_a_try_says_what_was_changed_from_its_parent(bench: Bench) -> None:
 
 
 @pytest.mark.proves("composition.an_id_finds_its_work_whole")
+def test_versions_under_one_label_go_by_the_names_their_files_have(bench: Bench) -> None:
+    """A label that names one version alone is its name; two that share one are told apart by what
+    each file calls itself, and by the label again where a file is no longer kept."""
+    folder = bench.host.workspace_session.workspace / CHECKED
+    source = STARTS["hold-the-list"]
+    title = re.search(r'name = "([^"]*)"', source)
+    assert title is not None
+    files = [
+        read_strategy(source.replace(title[1], name).encode())
+        for name in ("Winners 10", "Winners monthly", "Winners 60")
+    ]
+    goal = bench.goal("Winners", **ENDED)
+    for one, label in zip(files, ("momentum", "momentum", "60 names"), strict=True):
+        keep(folder, one)
+        tries.enter(
+            bench.log,
+            bench.workspace,
+            replace(FILE_ENTRY, file=one.hash, label=label, goal=goal),
+            actor=AGENT,
+        )
+
+    def names() -> list[str]:
+        found: Any = record.show(bench.host, goal)
+        return [one["name"] for one in found["tries_list"]]
+
+    assert names() == ["Winners 10", "Winners monthly", "60 names"]
+    shutil.rmtree(folder)
+    assert names() == ["momentum", "momentum", "60 names"]
+
+
+@pytest.mark.proves("composition.an_id_finds_its_work_whole")
 def test_a_reviewed_goal_names_the_filings_its_review_quotes(bench: Bench) -> None:
     """Each with its page at the SEC, which its report opens; one the review only read is not among
     them, and a review that cannot be read says why."""
@@ -1106,9 +1358,10 @@ def test_an_id_opens_one_work_of_this_workspace_or_none(worked: Bench) -> None:
 
 
 @pytest.mark.proves("composition.a_work_opens_with_how_it_was_done")
-def test_a_work_opens_on_the_steps_it_took(worked: Bench) -> None:
+def test_a_work_opens_on_the_steps_it_took(worked: Bench, monkeypatch: pytest.MonkeyPatch) -> None:
     """Its entry counts them, the page reads them all, and one is read whole by its key; a work
-    of too few steps, or that is no goal's, has none."""
+    of too few steps, or that is no goal's, has none; and one whose steps cannot be read keeps
+    its entry and the counts of the others."""
     calm = worked.keys["Calm names"]
 
     answer = record.read_workbench_process(worked.host, {"goal_id": [calm]})
@@ -1148,6 +1401,19 @@ def test_a_work_opens_on_the_steps_it_took(worked: Bench) -> None:
         dropped: {"steps": None} | none_lost,
         day: None,
     }
+    steps_of = record.process_of
+
+    def spoiled(host: Any, goal: Any, *rest: Any) -> Any:
+        if str(goal.goal_id) == calm:
+            raise ValueError("goal.narrative_invalid")
+        return steps_of(host, goal, *rest)
+
+    with monkeypatch.context() as patch:  # one goal's own records: the others keep their counts
+        patch.setattr(record, "process_of", spoiled)
+        others: Any = record.read_workbench_process(worked.host, {"of": [calm, dropped]})
+        assert others["works"] == {calm: None, dropped: several["works"][dropped]}
+        entry: Any = record.read_workbench_record(worked.host, {"id": [calm]})
+        assert (entry["status"], "process" in entry) == ("RECORD_ENTRY", False)
     for name in ("day", "loose", "Damaged"):
         none = record.read_workbench_process(worked.host, {"goal_id": [worked.keys[name]]})
         assert none["status"] == "NO_PROCESS"

@@ -5782,7 +5782,7 @@ window.ALPHA_ZH = {
   "--request-timeout is seconds of HTTP waiting, above 0 and at most 600.": "--request-timeout 是 HTTP 等待的秒数，大于 0 且至多 600。",
   "No feature trial has this ID in this workspace.": "此工作区中没有这个 ID 的特征试验。",
   "No Portfolio result with this hash is recorded in this workspace.": "此工作区中没有记录这个哈希的组合结果。",
-  "This session is outside the report's window; the report reads without it.": "此交易日在报告的窗口之外；报告在不含它的情况下读取。",
+  "This session is outside the report's window; the report reads without it.": "所选日期不在回测区间内。",
   "This service does not resume Tasks; the Task's own record says why it stopped.": "此服务不恢复任务；任务自己的记录说明了它停止的原因。",
   "Not a field of this section": "不是此部分的字段",
   "Too small": "太小",

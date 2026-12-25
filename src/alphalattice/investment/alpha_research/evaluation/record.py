@@ -103,7 +103,7 @@ def model_record(
         else None,
         "trained": max((v for v in vintages if v <= last), default=None),
         "next": min((v for v in vintages if v > last), default=None),
-        "months": [_month(months[: at + 1], days, ics, offered) for at in range(len(months))],
+        "months": [_month(months[: at + 1], days, ics) for at in range(len(months))],
     }
 
 
@@ -141,28 +141,23 @@ def first_names(now: Mapping[str, float], earlier: Mapping[str, float]) -> list[
 
 
 def _month(
-    months: Sequence[str],
-    days: Mapping[str, _Day],
-    ranked: Mapping[str, float],
-    offered: Mapping[str, float],
+    months: Sequence[str], days: Mapping[str, _Day], ranked: Mapping[str, float]
 ) -> dict[str, Any]:
     """The last of `months` by itself, and the mean IC of the last few up to it, once as many
-    stand: over what the model ranks, and over every name where it ranks fewer."""
-
-    def upto(of: Mapping[str, float]) -> float | None:
-        ics = [ic for day, ic in of.items() if months[-_RECENT] <= day[:7] <= months[-1]]
-        return float(np.mean(ics)) if ics else None
-
+    stand."""
     read = [(one.ic, one.excess) for day, one in days.items() if day[:7] == months[-1]]
     ic, excess = np.mean(read, axis=0).tolist()
-    enough = len(months) >= _RECENT
+    recent = [
+        value
+        for day, value in ranked.items()
+        if len(months) >= _RECENT and months[-_RECENT] <= day[:7] <= months[-1]
+    ]
     return {
         "month": months[-1],
         "ic": ic,
         "excess": excess,
         "days": len(read),
-        "trend": upto(ranked) if enough else None,
-        "trend_offered": upto(offered) if enough else None,
+        "trend": float(np.mean(recent)) if recent else None,
     }
 
 

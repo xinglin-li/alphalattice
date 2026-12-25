@@ -95,6 +95,10 @@ function readRoute() {
     page = 'team'; q.set('page', page);
     history.replaceState(history.state, '', '#' + q);
   }
+  if (page === 'evidence' && q.get('date') && !q.get('review_selector') && !q.get('review_publication')) { // a day's review is asked for by its day
+    page = 'overview'; q.set('page', page); q.set('open', 'review');
+    history.replaceState(history.state, '', '#' + q);
+  }
   if (SHOWN_REVIEW.includes(page) && !q.get('desk') && Object.keys(OFF_DESK).some((key) => q.get(key))) {
     q.set('desk', '1');
     history.replaceState(history.state, '', '#' + q);

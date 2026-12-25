@@ -822,6 +822,45 @@ def test_a_mapping_reverted_after_an_admission_that_took_none_of_it_is_admitted_
     assert states == [[("DELISTED",)], [("ACTIVE",)]]
 
 
+def _workspaces_admitted_at_once_take_turns(store: MarketDataRepository, database: Path) -> None:
+    """A writer's attached rows have one name on the store's one connection: two workspaces'
+    writers, each at its market tables and its sectors, wait for one another. Each runs inside a
+    Task, which fails on a cursor or a statement it leaves open."""
+    with store.database.transaction() as connection:
+        for symbol in SYMBOLS:
+            digests = [fixture_digest(name) for name in "abc"]
+            connection.execute(
+                "INSERT INTO sector_classification_current VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [f"listing-{symbol.lower()}", "fixture", symbol, "Technology", None, *digests, NOW],
+            )
+    release_workspace_database(database)
+    second = database.parent.parent / "second"
+    second.mkdir()
+    shutil.copy2(database, second / database.name)
+    history.workspace_on_log(second, "second", workspace_id="w2", root=history.store().root)
+    files = {"w1": database, "w2": second / database.name}
+    together = Barrier(len(files))
+
+    def admit(workspace_id: str) -> tuple[Any, Any]:
+        lease = ResourceLease(uuid.uuid4(), ResourceAmounts(cpu=1))
+        with use_resource_lease(lease), task_resource_lifetime(strict=True):
+            together.wait()
+            market = world.admit(files[workspace_id], workspace_id)
+            sectors = world.admit_sectors(files[workspace_id], workspace_id)
+            read = world.sector_map(
+                ("listing-aapl",), session=DAYS[-1], cutoff_us=world_reads.LATEST
+            )
+            finish_task_resources(succeeded=True)
+        assert read == {"listing-aapl": "Technology"}
+        return market, sectors
+
+    with ThreadPoolExecutor(len(files)) as writers:
+        done = dict(zip(files, writers.map(admit, files), strict=True))
+    taken = [market["rows"].get("raw_bar", 0) for market, _ in done.values()]
+    assert sorted(taken) == [0, len(DAYS) * len(SYMBOLS)]  # the same rows, held once
+    assert all(sectors is not None for _, sectors in done.values())
+
+
 @pytest.mark.proves("market_data_ops.world_holds_the_workspace_market_tables")
 @pytest.mark.parametrize(
     ("focus", "workspace"),
@@ -839,6 +878,7 @@ def test_a_mapping_reverted_after_an_admission_that_took_none_of_it_is_admitted_
         pytest.param("qualified-membership-returns", "written", id="qualified-membership-returns"),
         pytest.param("delta-revisions", "published", id="delta-revisions"),
         pytest.param("delta-own-times", "published", id="delta-own-times"),
+        pytest.param("two-writers", "written", id="two-writers"),
         pytest.param("delta-bar", "published", id="delta-bar"),
         pytest.param("delta-action", "published", id="delta-action"),
     ],
@@ -857,6 +897,9 @@ def test_a_workspace_open_admits_its_market_tables_once_and_a_correction_from_it
         _market_reference_reuses_one_manifest(
             store, manifest, membership_changes=focus == "reference-later-membership"
         )
+        return
+    if focus == "two-writers":
+        _workspaces_admitted_at_once_take_turns(store, database)
         return
     if focus == "qualified-membership-returns":
         ids = tuple(listing.listing_id for listing in manifest.listings)

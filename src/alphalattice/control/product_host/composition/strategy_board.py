@@ -22,15 +22,17 @@ from alphalattice.control.product_host.composition.day_facts import (
     result_beside_index,
 )
 from alphalattice.control.product_host.composition.local_web_query import _optional
+from alphalattice.control.product_host.composition.plain_refusals import (
+    refused,
+    task_record_refusal,
+)
 from alphalattice.control.product_host.composition.portfolio_result_context import (
     installed_source_binding,
 )
 from alphalattice.control.product_host.composition.strategy_judge_task import few
-from alphalattice.control.product_host.composition.task_kinds import (
-    RESEARCH_EXPERIMENT_TASK_KIND,
-)
 from alphalattice.control.product_host.research_authoring.timing import binding_temporal_scope
 from alphalattice.control.task_control.contracts import TaskLifecycle, TaskRecord
+from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.interface.local_application.person_report import Language
 from alphalattice.interface.local_application.portfolio_research import (
     LocalPortfolioResearchService,
@@ -82,17 +84,16 @@ def strategy_board(operations: _PortfolioOperationsCore, language: Language) -> 
         language: The language of the page's words.
 
     Returns:
-        `strategy_page`, under the status `STRATEGIES`.
+        `strategy_page`, under the status `STRATEGIES`, and a refusal for each whose own record
+        cannot be read (`lost`).
     """
     running = () if operations.activations is None else operations.activations.running()
     manifest = operations.workspace_manifest
     other = "trial" if manifest is not None and manifest.purpose == "TRYOUT" else "saved"
-    strategies = [
-        replace(one, state="in_use" if one.package in running else other)
-        for one in _held(operations)
-    ]
+    held, lost = _held(operations)
+    strategies = [replace(one, state="in_use" if one.package in running else other) for one in held]
     strategies.sort(key=lambda one: one.state != "in_use")
-    return {"status": "STRATEGIES", **strategy_page(strategies, language)}
+    return {"status": "STRATEGIES", **strategy_page(strategies, language), "lost": lost}
 
 
 def compared_strategies(
@@ -104,7 +105,7 @@ def compared_strategies(
         LocalWebError: Fewer or more of them, one named twice, or one the workspace does not hold.
     """
     few(keys, "strategy")
-    lines = {one.key: one.line for one in _held(operations)}
+    lines = {one.key: one.line for one in _held(operations)[0]}
     if not lines.keys() >= set(keys):
         raise LocalWebError("local_web.query_parameter_invalid:strategy")
     beside = read_beside([{"daily": _daily(lines[key])} for key in keys])
@@ -112,55 +113,67 @@ def compared_strategies(
     return {"status": "COMPARED"} | beside | {"tries": [{"strategy": k} | one for k, one in named]}
 
 
-def _held(operations: _PortfolioOperationsCore) -> list[Strategy]:
-    """Every strategy as its record tells it, read once until a book or a study ends."""
-    saved = _saved(operations)
+type _Lost = list[dict[str, Any]]
+"""A refusal for each record that could not be read, naming its Task."""
+
+
+def _held(operations: _PortfolioOperationsCore) -> tuple[list[Strategy], _Lost]:
+    """Every strategy as its record tells it, read once until a book or a study ends; and those
+    whose record cannot be read, which are asked for again at the next read."""
+    saved, lost = _saved(operations)
     key = ("strategies", tuple(task.task_id for _, task in saved))
     if (held := operations.todays.get(key)) is None:
-        held = operations.todays[key] = {"strategies": _read(operations, saved)}
-    strategies: list[Strategy] = held["strategies"]
-    return strategies
+        strategies, unread = _read(operations, saved)
+        held = {"strategies": strategies, "lost": unread}
+        if not unread:
+            operations.todays[key] = held
+    return held["strategies"], lost + held["lost"]
 
 
-def _saved(operations: _PortfolioOperationsCore) -> list[tuple[str, TaskRecord]]:
+def _saved(operations: _PortfolioOperationsCore) -> tuple[list[tuple[str, TaskRecord]], _Lost]:
     """Every strategy's own Task, the newest first: an installed one's newest book under its
-    package's id, and each finished study of a policy under none."""
+    package's id, and each finished study of a policy under none; and what could not be read."""
     found: list[tuple[str, TaskRecord]] = []
     packages = set[str]()
-    ended = (
-        task
-        for task in operations.workspace_session.task_control_registry.tasks()
-        if task.lifecycle is TaskLifecycle.SUCCEEDED
-    )
+    batch = operations.workspace_session.task_control_registry.record_collection()
+    ended = [task for task in batch.records if task.lifecycle is TaskLifecycle.SUCCEEDED]
+    planned, refusals = operations.experiments.plans(ended)
+    of_a_policy = {task.task_id for task, plan in planned if plan.portfolio_source}
     for task in sorted(ended, key=lambda task: task.admitted_at, reverse=True):
         if task.task_kind == PORTFOLIO_PUBLIC_TASK_KIND:
             package = portfolio_research_task_input(task).selected_strategy_package_id
             if package not in packages:
                 packages.add(package)
                 found.append((package, task))
-        elif task.task_kind == RESEARCH_EXPERIMENT_TASK_KIND:
-            plan, _ = operations.experiments._of(task)
-            if plan.portfolio_source:
-                found.append(("", task))
-    return found
+        elif task.task_id in of_a_policy:
+            found.append(("", task))
+    return found, [task_record_refusal(task) for task in batch.refused_task_ids] + refusals
 
 
 def _read(
     operations: _PortfolioOperationsCore, saved: Sequence[tuple[str, TaskRecord]]
-) -> list[Strategy]:
-    """Each strategy with its figures and its line, the index read once for all of them."""
+) -> tuple[list[Strategy], _Lost]:
+    """Each strategy with its figures and its line, the index read once for all of them; and those
+    whose own record cannot be read."""
     workspace = operations.workspace_session.workspace
     sessions = index_sessions(workspace)
-    books = [
-        book_record(operations, package, task) if package else study_record(operations, task)
-        for package, task in saved
-    ]
-    days = [replayed_days(book["series"], sessions) for book in books]
-    index = index_returns(workspace, [day for own in days for day in own])
+    books, lost = [], []
+    for package, task in saved:
+        try:
+            book = (
+                book_record(operations, package, task)
+                if package
+                else study_record(operations, task)
+            )
+            books.append((package, task, book, replayed_days(book["series"], sessions)))
+        except (ValueError, LookupError, OSError) as error:
+            code = public_failure(error, "research_experiment.refused")
+            lost.append(refused(code) | {"task_id": str(task.task_id)})
+    index = index_returns(workspace, [day for *_, own in books for day in own])
     return [
         _strategy(package, task, book, own, result_beside_index(own, index))
-        for (package, task), book, own in zip(saved, books, days, strict=True)
-    ]
+        for package, task, book, own in books
+    ], lost
 
 
 def book_record(

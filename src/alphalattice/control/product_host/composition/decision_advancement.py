@@ -420,6 +420,15 @@ class _DataStopped(Exception):
         self.result = result
 
 
+def _work_asked(asked: TaskInputEnvelope) -> dict[str, object]:
+    """A dated update's sealed plan without the time of asking and the three hashes that hold it:
+    the daily update and an agent planning one day a moment apart ask for the same work."""
+    plan = cast("dict[str, Any]", asked.payload["plan"])
+    data, request = plan["data_plan"], plan["data_plan"]["request"]
+    asking = {"content_hash": None, "request_hash": None, "requested_at": None}
+    return {**plan, "data_plan": {**data, "request": request | asking} | asking} | asking
+
+
 def _blocked_by(result: StageExecutionResult) -> _DataStopped:
     """A data step that did not finish, as the update's block: its code, fitted as a caught
     refusal's (`failure_code_from`), and the cause its owner saw beside it."""
@@ -1135,6 +1144,18 @@ class DecisionAdvancementApplication:
                 joined=duplicate.duplicate_active and not resumes,
                 expected_task_hash=active.record_hash if resumes else None,
             )
+        asked = _work_asked(envelope)
+
+        def underway(task: TaskRecord) -> bool:
+            return (
+                task.task_kind == envelope.task_kind
+                and task.lifecycle in (TaskLifecycle.QUEUED, TaskLifecycle.RUNNING)
+                and _work_asked(task.input) == asked
+            )
+
+        # Read before the plan's freshness: the one under way may already have moved the data.
+        if duplicate is None and (first := next(filter(underway, registry.tasks()), None)):
+            return CommandAdmission(first.task_id, first.lifecycle.value, joined=True)
         retained = (
             duplicate.record
             if duplicate is not None
@@ -1165,7 +1186,11 @@ class DecisionAdvancementApplication:
         ):
             raise ValueError("research_update.source_changed_before_admission")
         admitted = registry.admit(
-            input_envelope=envelope, goal=goal, plan=workflow, observed_at=self.clock()
+            input_envelope=envelope,
+            goal=goal,
+            plan=workflow,
+            observed_at=self.clock(),
+            same_work=underway,
         )
         task = admitted.record
         return CommandAdmission(

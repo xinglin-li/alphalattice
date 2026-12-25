@@ -118,6 +118,7 @@ const Settings = (() => {
     const ticket = ++updateTicket;
     updateReading = (async () => {
       try {
+        await Data.afterOwn();
         const value = await Data.readShared('/api/research-update/automation', true);
         if (ticket === updateTicket) { update = {...update, value, refused: '', error: null}; }
       } catch (e) { if (ticket === updateTicket) update = {...update, refused: String(e?.message || e), error: e}; }

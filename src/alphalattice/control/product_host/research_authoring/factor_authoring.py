@@ -15,6 +15,7 @@ from alphalattice.foundation.feature_engine.catalog.contracts import (
     FeatureCatalog,
     desktop_core_feature_bundle,
 )
+from alphalattice.foundation.feature_engine.catalog.papers import cited_definitions
 from alphalattice.foundation.feature_engine.producers.factors.catalog import (
     default_extension_kernel_registry,
     installed_formula_specs,
@@ -41,6 +42,8 @@ def describe_feature_input(
         None if workspace is None else feature_catalog_for(workspace, recorded)
     ) or FeatureCatalog.load()
     specs = {spec.factor_id: spec for spec in installed_formula_specs(catalog)}
+    shown = cited_definitions(spec.model_dump(mode="json") for spec in specs.values())
+    cited = {one["factor_id"]: one for one in shown}
     registry = default_extension_kernel_registry()
     core = desktop_core_feature_bundle()
     columns = []
@@ -74,7 +77,7 @@ def describe_feature_input(
                 "recorded_methodology_hash": recorded.methodology_hash if recorded else None,
                 "recorded_implementation_hash": recorded.implementation_hash if recorded else None,
                 "current_methodology_hash": current_method,
-                "current_definition": spec.model_dump(mode="json") if spec else None,
+                "current_definition": cited.get(factor_id),
             }
         )
     return {

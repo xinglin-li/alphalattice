@@ -116,6 +116,7 @@ from alphalattice.interface.local_application.goals import (
     daily_reading_limit,
     goal_delegation,
     is_first_use,
+    yes_requests,
 )
 from alphalattice.interface.local_application.portfolio_research import (
     OperationCaller,
@@ -347,9 +348,59 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             from . import committee  # lazy: this answer reads the committee's setting
 
             answer = committee.standing_daily(workspace, enabled=request.committee_daily_enabled)
+        elif request.operation == "ANALYST_READS_SET":
+            from .evidence_review_bundles import standing_reads  # lazy: a repeated yes
+
+            answer = standing_reads(
+                workspace, request.analyst_reads_mode, request.analyst_reads_bundles
+            )
         else:
             return None
         return answer and {**answer, "detail": worded("person_confirmation.already_stands")}
+
+    def _yes_in_turn(
+        self,
+        request: PortfolioResearchOperationRequest,
+        provenance: RequestProvenance | None,
+        execute: Callable[[PortfolioResearchOperationRequest], dict[str, object]],
+    ) -> dict[str, object] | None:
+        """A yes an agent relays by its question alone, where that yes is several requests: each
+        goes in order as that relay's own, so its owner checks and records it as one sent by
+        itself, up to the first refused; one admitted before is not sent again. None for any
+        other answer."""
+        said = request.person_confirmation
+        if request.operation != "DECISION_ANSWER" or said is None:
+            return None
+        asked = next(iter(self.goals.store.decisions.asked(str(request.decision_id))), None)
+        if asked is None or request.decision_answer != "approve":
+            return None
+        requests = yes_requests(asked.code, asked.request)
+        if not requests or not self.goals.asked(asked, provenance):
+            return None
+        words, typed = asked.request["words"], said.shown or said.question
+        shown = None if typed in (words, asked.request["words_zh"]) else typed
+        given = said.model_copy(
+            update={"question": words, "shown": shown, "question_code": asked.code}
+            | {"question_id": asked.id}
+        )
+        for each in requests:
+            decision = decision_hash(each)
+            relay = PortfolioResearchOperationRequest(
+                **each, person_confirmation=given.model_copy(update={"decision_hash": decision})
+            )
+            body = (
+                self._standing_answer(relay) if decision in asked.request.get("used", ()) else None
+            ) or execute(relay)
+            if refusal_code(body) is not None:
+                return body
+        return {
+            "status": "DECISION_ANSWERED",
+            "decision_id": asked.id,
+            "decision_answer": request.decision_answer,
+            "question_code": asked.code,
+            "road": "conversation",
+            **({"attributed_goal_id": asked.goal} if asked.goal else {}),
+        }
 
     def _relay_refusal(self, error: ValueError) -> dict[str, object]:
         """Word a relay refusal, including the Goal owner's offered continuation."""
@@ -392,6 +443,10 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                     )
                 finally:
                     REQUEST_PROVENANCE.reset(scope)
+        if caller != "HUMAN":
+            run = partial(self._execute_request, caller=caller, agent_execution=agent_execution)
+            if (answered := self._yes_in_turn(request, provenance, run)) is not None:
+                return answered
         try:
             request, issued_key = self.goals.identify_relay(
                 request, caller, provenance, self.roads.asks
@@ -472,7 +527,9 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 request, caller, completed or goal, provenance, self.roads.asks
             )
         except ValueError as error:
-            if str(error).startswith("person_confirmation.already_used:"):
+            if str(error).startswith(
+                "person_confirmation.already_used:"
+            ) or self.goals.answered_alike(request, provenance):
                 standing = self._standing_answer(request)
                 if standing is not None:
                     return standing
@@ -883,6 +940,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         takes its positions alone (`position_rows`), since its first screen reads no Risk, carries
         the floors it has read (`floor`), and reads the date as it was published (`day`)."""
         from . import committee  # lazy: this operation reads the committee
+        from .day_facts import day_put_off  # lazy: the modules a day's own read is made with
         from .research_delivery import score_names  # lazy: numpy, for a delivery only
 
         assert request.update_task_id is not None
@@ -917,6 +975,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             "scores": score_names(self._packages.get(str(readback.get("strategy_package_id")))),
             "before": before,
             "carried": carried,
+            "put_off": day_put_off(self, rows),
             "read_update": partial(self._read_review_update, floor=floor),
             "day": day,
         }
@@ -963,7 +1022,15 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 review = resume_first_use_review(self)
                 answer = {**answer, **({"first_use_review": review} if review else {})}
             if request.operation in {"GOAL_SUBMIT", "GOAL_ABANDON"}:
-                self._settle_first_use(self.goals.first_use() or self.goals.store.tryout())
+                first = self.goals.first_use()
+                self._settle_first_use(first or self.goals.store.tryout())
+                if (
+                    first is not None
+                    and first.state != "OPEN"
+                    and self._automation is not None
+                    and (line := self._automation.said_on()) is not None
+                ):
+                    answer = {**answer, "daily_update": line}
             return answer
         except ValidationError as error:
             return {
@@ -1099,6 +1166,8 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 from .person_answers import network_set  # lazy: only the person sets it
 
                 network_set(cast(Any, self), enabled=request.network_enabled)
+                if self._automation is not None:
+                    self._automation.follow_soon()  # the schedule may stand on that answer
             elif request.network_enabled:
                 # Recall's models, fetched beside the data preparation, never on its path.
                 self.start_first_use_packs(delegated.goal_id)

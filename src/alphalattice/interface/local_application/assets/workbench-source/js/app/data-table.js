@@ -76,8 +76,8 @@ const DataTable = (() => {
   }
   const acts = (all) => html`<td class="is-acts">${all.map((a) => btnAttrs(icon(a.ic), a.action, a.value, 'icon-btn compact table-act', html`aria-label="${a.word}" data-tip="${a.word}"`))}</td>`;
   function line(id, s, row, columns) {
-    const key = s.spec.key(row), on = s.ticked.has(key);
-    return html`<tr data-key="${key}"${s.spec.peek ? ' data-peek' : ''}${on ? html` class="is-ticked"` : ''}${s.spec.here === key ? ' aria-current="true"' : ''}>${columns.map((x, i) => i ? html`<td class="${place(x, i)}">${cell(x.say(row))}</td>` : named(id, s, row, columns))}${s.spec.acts ? acts(s.spec.acts(row)) : ''}</tr>`;
+    const key = s.spec.key(row), on = s.ticked.has(key), still = typeof s.spec.open === 'function' && !s.spec.open(row); // it opens nothing
+    return html`<tr data-key="${key}"${s.spec.peek ? ' data-peek' : ''}${on || still ? html` class="${on ? 'is-ticked' : 'is-still'}"` : ''}${s.spec.here === key ? ' aria-current="true"' : ''}>${columns.map((x, i) => i ? html`<td class="${place(x, i)}">${cell(x.say(row))}</td>` : named(id, s, row, columns))}${s.spec.acts ? acts(s.spec.acts(row)) : ''}</tr>`;
   }
   /* A row on its way: a grey bar where each word will stand, so that the row and its columns are as high and as wide as they
    * will be. */

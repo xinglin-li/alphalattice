@@ -754,6 +754,9 @@ def explain(
             ),
             "next_requests": {"models": {"operation": "MODEL_EXTENSIONS"}},
         }
+    if base == "research_update.source_changed_before_admission":
+        again = {"operation": "RESEARCH_UPDATE_PLAN", "strategy_package_id": strategy_package_id}
+        return {**refusal_words(code), "next_requests": {"plan": again}}
     if base == "research_update.human_confirmation_required":
         return {
             "detail": (

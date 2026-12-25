@@ -1035,7 +1035,7 @@ GRAMMAR: Final[dict[str, Command]] = {
     "STORAGE_EVIDENCE_REBUILD": Command(
         "storage",
         "rebuild",
-        "Deprecated, removed in 0.3.0: refuses; the retrieval store keeps no evidence index.",
+        "Deprecated: refuses; the retrieval store keeps no evidence index.",
     ),
     "STORAGE_PIN": Command(
         "storage",

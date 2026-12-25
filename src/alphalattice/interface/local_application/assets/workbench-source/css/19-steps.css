@@ -1,4 +1,4 @@
-/* 19-steps — how a work was done (live-steps.js), after MLflow's trace explorer: the tree of its steps, the one that is chosen, and beside the whole its grades; each rolls by itself while the page holds still. */
+/* 19-steps — how a work was done (live-steps.js): the tree of its steps, the one that is chosen, and beside the whole its grades; each rolls by itself while the page holds still. NOTICE names its source. */
 .steps { min-width: 0; }
 .steps-side > header, .step-head { display: flex; align-items: center; gap: var(--space-1) var(--space-3); min-height: var(--step-row); }
 .steps-side > header { justify-content: space-between; padding: 0 var(--space-2); }

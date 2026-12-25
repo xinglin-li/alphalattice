@@ -716,8 +716,9 @@ def _by_relay(choice: str | None, at: str) -> dict[str, object]:
 
 def _settle_answered(connection: Connection, question: AnsweredQuestion, words: str) -> None:
     """Admit `words` to the question and settle it, inside the relay's own write: an open
-    question takes them, and a question answered with the same words takes another unused
-    request of that one answer, whose choice, road and time stay the first one's.
+    question takes them, and an answered one takes another unused request of that one answer,
+    relayed with the whole answer or with the part of it that request is about. The question
+    keeps the first one's words, choice, road and time; each relay keeps its own words.
 
     Raises:
         ValueError: `person_confirmation.question_not_issued`, `.question_answered` or
@@ -736,12 +737,10 @@ def _settle_answered(connection: Connection, question: AnsweredQuestion, words: 
     first = asked.get("decision")
     told: dict[str, object] = {}
     if answer is None and not consumed:
-        used, first = [], question.decision
+        answer, used, first = words, [], question.decision
         told = _by_relay(question.choice, question.at)
-    elif not (
-        answer == words
-        and {asked.get("decision"), question.decision} <= question.one_answer
-        and question.decision not in used
+    elif answer is None or not (
+        {first, question.decision} <= question.one_answer and question.decision not in used
     ):
         raise ValueError(
             "person_confirmation.question_answered"
@@ -751,7 +750,7 @@ def _settle_answered(connection: Connection, question: AnsweredQuestion, words: 
     settled = {"decision": first, "used": [*used, question.decision], **told}
     connection.execute(
         "UPDATE decision SET answer = ?, consumed = 1, request = ? WHERE id = ?",
-        (words, json.dumps(asked | settled), question.question_id),
+        (answer, json.dumps(asked | settled), question.question_id),
     )
 
 

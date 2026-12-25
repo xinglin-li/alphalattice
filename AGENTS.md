@@ -1,5 +1,5 @@
 # AlphaLattice: guide for your research agent
-Last checked: 2026-12-22 against 0.2.16 at develop `b2352d391b705537c1c15daf84174abd37bd76aa`
+Last checked: 2026-12-25 against 0.3.0 at develop `c97821418551faab67a473b215b3b41d03306ae7`
 
 **Once a session, at its start:** run `Get-Content
 .alphalattice/user/memory/MEMORY.md, .alphalattice/user/guide.md` (or `cat`),
@@ -35,9 +35,8 @@ leave it open and ask it again. Never paraphrase or invent them or send the pers
 to a page to click. Words that say no person gave them are refused
 (`person_confirmation.not_the_persons_words`): with no person to ask, leave the
 decision undone and say so. Each yes answers one request, once. The daily network question's yes is the one
-standing exception: it answers its two requests (network on, SEC filings at the
-default budget), and under it you may send the Evidence install the Host offers,
-as it stands; the Host takes nothing else for it.
+standing exception: it answers all it asks (the SEC budget, who reads, the network),
+and under it you may send the Evidence install the Host offers, as it stands.
 
 - Network access, except preparation and default SEC acquisition under the first
   use's delegation.
@@ -279,7 +278,8 @@ Use each answer's own offered relay, including no, with the person's exact words
 At `RELAY_FIRST_USE_ANSWERS`, use that ask, or the offered wait while Overview shows it, then the
 offered command.
 When an answer carries `network_use`, say its `words` in one line. A relayed
-daily network yes stands until the person tells you to stop.
+daily network yes stands until the person tells you to stop. After the first use it turns the
+daily update on: say the closing answer's `daily_update` line.
 
 The road: data, the strategy's models and Risk, its whole-support book (the
 numerical check), activation with the date's update in the same act, then Evidence:
@@ -300,7 +300,7 @@ membership changes, deciding its data issues, activating its book, and
 setting up Evidence with recent SEC filings within the default budget and the
 retrieval model download at the size its setup states. Tell
 the person each act in one line, a data issue only by an answer's `left_out`;
-they stop the book by telling you, or on **Portfolio**. Accepted submission, abandonment or expiry ends the delegation and
+they stop the book by telling you, or on **Performance**. Accepted submission, abandonment or expiry ends the delegation and
 closes the network it opened. The `FIRST_USE` declaration is never revised.
 
 `strategy build` runs the research strategy's required whole-support Alpha and
@@ -317,9 +317,8 @@ Load the alphalattice-research Skill for questions about whether a signal, facto
 pattern predicts returns, including "Do last month's biggest gainers keep rising?"
 Answer through a Factor study. Start with `alphalattice study controls`, then use
 `alphalattice study plan` and `alphalattice study run` for the admitted input and
-method. Say up front that the evidence is one trading session ahead. For a monthly
-prediction question, describe the result as a one-day screen. Cite the product's
-answers as the sole source for research numbers.
+method. Say its horizon up front: 1, 5 or 21 sessions ahead, 21 for a question about
+a month. Cite the product's answers as the sole source for research numbers.
 Use its CLI to read workspace results and source data. The Host owns the workspace
 database, the data root and its Parquet files. Keep any saved requests or reports
 in the assigned workspace's output folder. If controls cannot express the question,

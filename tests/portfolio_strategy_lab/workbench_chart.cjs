@@ -33,6 +33,9 @@ run('workbench_chart',async()=>{
     const all=['A','B','C'].map((name,i)=>({name,values:[0,0.1+i/1000]})),drawn=n=>Chart.lines('few-'+n,{label:'Few',days:days(2),lines:all.slice(0,n)});
     const names=ended(drawn(2));assert.deepEqual(names.map(([name])=>name),['B +10.1%','A +10.0%']);assert.ok(names[1][1]-names[0][1]>=10-1e-9,'they never cover one another');
     const ends=(name)=>Number(/--plot-ends:(\d+)px/.exec(String(Chart.lines('end',{label:'End',days:days(2),lines:[{name,values:[0,0.095]}]})))[1]);assert.deepEqual([ends('AB'),ends('\u8d85\u989d')],[80,89],'the room beside them is as wide as they are reckoned, with 4 px to spare');
+    const long=String(Chart.lines('long',{label:'Long',days:days(2),lines:['Momentum, low volume','Equal-weight benchmark'].map((name,i)=>({name,values:[0,5+i/1000]}))}));
+    assert.deepEqual([...long.matchAll(/<span>([^<]*)<\/span> <b>([^<]*)<\/b><\/small>/g)].map(([,name,figure])=>[name,figure]),[['Equal-weight benchmark','+500.1%'],['Momentum, low volume','+500.0%']],'a name that does not fit beside its figure has a line of its own, the figure under it');
+    const [first,second]=ended(long).map(([,top])=>top);assert.ok(first>=5-1e-9&&second-first>=20-1e-9,'two lines of words keep the room of two, and stay in the picture');
     assert.ok(!String(drawn(2)).includes('plot-key'));assert.deepEqual([ended(drawn(3)),marked(drawn(3),'plot-key').map(n=>/is-nth-\d/.exec(n.attrs.class)[0]),words(String(drawn(3)).split('<figcaption>')[1])],[[],['is-nth-1','is-nth-2','is-nth-3'],'A B C']);
   });
   await check('a place of a line has its name clear of the dots, and a day from which something held has its own at its head',async()=>{

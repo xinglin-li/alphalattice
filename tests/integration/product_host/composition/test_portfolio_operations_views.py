@@ -378,9 +378,10 @@ def test_a_day_is_composed_once_until_its_words_change(monkeypatch):
     ]
     known = {"result": {"line": line}, "first": "2026-12-17", "picked": "2026-12-15"}
     known |= {"due": NOW + timedelta(hours=3), "chosen": {}, "sectors": {}, "listed": {}}
+    known["put_off"] = []
     facts = iter([known])  # and no second read
     monkeypatch.setattr(workbench_review, "workbench_review", lambda *_: None)
-    monkeypatch.setattr(day_facts, "day_facts", lambda _host, _readback: next(facts))
+    monkeypatch.setattr(day_facts, "day_facts", lambda *_: next(facts))
     monkeypatch.setattr(
         views,
         "first_screen",
@@ -390,6 +391,7 @@ def test_a_day_is_composed_once_until_its_words_change(monkeypatch):
                 "names": reading.companies,
                 "compared": None,
                 "holdings": [],
+                "counts": {},
                 "top": {"now": "0.0%", "before": ""},
             }
         ),
@@ -404,6 +406,7 @@ def test_a_day_is_composed_once_until_its_words_change(monkeypatch):
             "committee": ["a word"],
             "floor": said,
             "readback": {"realized_performance": realized, "position_rows": ROWS},
+            "put_off": [],
             "review": reviewer(),
         },
     )

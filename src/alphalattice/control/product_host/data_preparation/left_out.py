@@ -42,6 +42,36 @@ _HELD: BoundedMemo[tuple[object, ...], dict[str, str]] = BoundedMemo(
 """What the last sessions asked of could not judge, by their store as it was last written."""
 
 
+_LISTED: BoundedMemo[tuple[object, ...], dict[str, dict[str, str]]] = BoundedMemo(
+    capacity=2, cache_id="product_host.listed"
+)
+"""The workspace's list and the roster admitted from it, by their store as it was last written."""
+_PROFILE: Final = "us-current-index-research"
+
+
+def listed(market: MarketDataRepository) -> dict[str, str]:
+    """The ticker of every company of the workspace's list, by its listing; none before there is
+    a list."""
+    return dict(_rosters(market).get("list", {}))
+
+
+def _rosters(market: MarketDataRepository) -> dict[str, dict[str, str]]:
+    """The list a workspace's source named and the roster admitted from it, each listing with its
+    ticker; proved once until the market store or the Host's catalogue is written."""
+    key = (str(market.path), *coverage.written(market))
+    if (held := _LISTED.get(key)) is None:
+        source = market.source_admission_manifest(market_profile_id=_PROFILE)
+        readiness, admitted = market.readiness.load(_PROFILE), None
+        if readiness is not None and readiness.active_manifest_revision is not None:
+            admitted = market.load_universe_manifest_revision(readiness.active_manifest_revision)
+        held = _LISTED[key] = {
+            name: {item.listing_id: item.symbol for item in roster.listings}
+            for name, roster in (("list", source), ("admitted", admitted))
+            if roster is not None
+        }
+    return held
+
+
 def left_out(
     market: MarketDataRepository,
     panel: PanelStateRepository,
@@ -99,26 +129,18 @@ def _read_aside(
     names: Mapping[str, str],
     session: date,
 ) -> dict[str, str]:
-    readiness = market.readiness.load("us-current-index-research")
-    if readiness is None or readiness.active_manifest_revision is None:
+    rosters = _rosters(market)
+    if "admitted" not in rosters:
         return {}
-    manifest = market.load_universe_manifest_revision(readiness.active_manifest_revision)
-    profile = manifest.profile.market_profile_id
     # A company set aside may stand outside the admitted roster; its source roster names it.
-    source = market.source_admission_manifest(market_profile_id=profile)
-    symbols = {
-        item.listing_id: item.symbol
-        for roster in (source, manifest)
-        if roster is not None
-        for item in roster.listings
-        if not names or item.symbol in names
-    }
+    both = {**rosters.get("list", {}), **rosters["admitted"]}
+    symbols = {one: symbol for one, symbol in both.items() if not names or symbol in names}
     return {
         symbols[row.listing_id]: quarantine_qualification_domain(
             tuple(code for code in row.reason_codes if not code.startswith("LEGACY_"))
         )
         for row in panel.panel_source_exclusions(
-            market_profile_id=profile, sessions=(session,), listing_ids=tuple(sorted(symbols))
+            market_profile_id=_PROFILE, sessions=(session,), listing_ids=tuple(sorted(symbols))
         )
     }
 

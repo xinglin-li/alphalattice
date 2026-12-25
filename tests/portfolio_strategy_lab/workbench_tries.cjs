@@ -29,13 +29,14 @@ const FAILS=[['rev_5',0.9],['my_own_factor',-1.3],['vol_21',null]].map(([factor,
 const BESIDE={...HOLDS[0],factor:'beta_252',asked:false,state:'failed',t:2.1,spread:0.004,alike:[]}; // tested with them and not asked about
 const STUDY={study:'study-1',goal_id:'which',title:'Which factors work',question:'Which of them still tell next month?',horizon:21,factors:4,ended_at:'2026-12-24T16:00:00Z'},OLDER={...STUDY,study:'study-0',title:null,question:null,factors:1,ended_at:'2026-12-20T16:00:00Z'};
 const TEST={study:'study-1',horizon:21,from:'2020-01-02',to:'2021-12-31',sealed_from:'2022-12-20',todays_members:true,tested:5,passed:1,needed:3.71,factors:[HOLDS[0],BESIDE,...FAILS]};
+const SOURCES={published:'mclean',papers_at:'https://papers.test/',papers:{ang:{by:'Ang, Hodrick 2006',doi:'10.1/ang'},jeg:{by:'Jegadeesh, Titman 1993',doi:'10.1/jeg'},daniel:{by:'Daniel, Moskowitz 2016',doi:'10.1/daniel'},mclean:{by:'McLean, Pontiff 2016',doi:'10.1/mclean'}},factors:{mom_252_21:{family:'momentum',paper:'jeg',against:'daniel'},rev_5:{family:'reversal',person:'A Person',against:null},vol_21:{family:'volatility',paper:'ang',against:null},beta_252:{family:'systematic',origin:'common',against:null}}};
 const strategy=(key,name)=>({key,name,state:'saved',standing:'saved',forward:false,opened:[],judged:{kind:'none',from:'2024-04-02',to:'2026-12-22'},said:'',built:[],basis:['Backtest','after costs'],spans:[{name:'All',line:line(['2024-04-02',0,0],['2026-12-22',0.7,0.4])}]});
 
 /* A Host with these answers; `answers` changes one of them by the start of its path. */
 function reader(hash,answers={}) {
   const reads=[],own={
     '/api/workbench/researches':{researches:[WINNERS,CALM]},'/api/experience-research?goal_id=winners':whole(WINNERS,TRIES),'/api/experience-research?goal_id=calm':whole(CALM,TRIES.slice(0,2)),
-    '/api/workbench/compare?':{status:'COMPARED',days:DAYS,same_span:true,tries:[came(5,{t:2.95}),came(4,{t:1.66,lead:0.082})]},'/api/workbench/factors':{status:'FACTORS',studies:[STUDY,OLDER],running:0,test:TEST,papers_at:'https://papers.test/'},
+    '/api/workbench/compare?':{status:'COMPARED',days:DAYS,same_span:true,tries:[came(5,{t:2.95}),came(4,{t:1.66,lead:0.082})]},'/api/workbench/factors':{status:'FACTORS',studies:[STUDY,OLDER],running:0,test:TEST,sources:SOURCES},
     '/api/workbench/strategies?':{status:'STRATEGIES',names:['Strategy','S&P 500'],strategies:[strategy('book-1','Trend'),strategy('book-2','Calm')]},'/api/workbench/try?':BOOKS,'/api/workbench/models':{status:'MODELS',models:[]},'/api/workbench/record':RECORD,'/api/workbench/history?':{status:'DAYS',days:CAME},...answers};
   const c=makeContext({hash,body:async url=>{reads.push(url);const path=Object.keys(own).filter(one=>url.startsWith(one)).sort((a,b)=>b.length-a.length)[0],answer=own[path];if(answer instanceof Error)throw answer;return answer||{};}}),p=c.probe;
   p.readRoute();
@@ -61,7 +62,7 @@ run('workbench_tries',async()=>{
     const dot=key=>every.find(n=>n.attrs['data-value']===key);assert.deepEqual(new Set(every.map(n=>n.attrs['data-value'])),new Set(['try-1','try-2','try-3']));
     assert.ok(every.every(n=>hasClass(n,'is-lead')),'each is on the way to the best one');assert.equal(led(markup,'t'),'t 2.95 '+r.in('t')('workbench.page.tries_stands',{word:'Passed',mark:'2.83'}));
     const [mark]=markup.match(/class="plot-level" d="[^"]*"/);assert.equal(mark.split('L').length,4,'the mark goes on to the edge from the last try that has one');
-    assert.deepEqual([...markup.matchAll(/<small class="plot-ended[^>]*>([^<]*)</g)].map(([,name])=>name),['Threshold 2.83'],'and says what one has to pass today');
+    assert.deepEqual([...markup.matchAll(/<small class="plot-ended[^>]*>([^<]*)</g)].map(([,name])=>name),['Threshold 2.83'],'and says what one has to pass today');assert.ok(words(markup).includes(r.in('t')('workbench.page.tries_road'))&&!words(markup).includes(r.in('t')('workbench.page.tries_road_other')),'and what the lines between them are, those there are');
     assert.equal(dot('try-3').attrs['aria-label'],'Cheap names too Result Passed t value 2.95 Threshold 2.83');
     assert.deepEqual(rowsOf(markup,'tries').map(row=>row.slice(0,4)),[['Cheap names too','Passed','+8.3%','2.95'],['Always invested','Failed','+8.2%','1.66'],['Yearly winners','Failed','+5.4%','1.08'],['Half a year','Insufficient sample','+2.1% full period','\u2013'],['Broken file','Run failed','\u2013','\u2013']],'under a year its excess is the span\'s own, never a year\'s');
   });
@@ -115,7 +116,7 @@ run('workbench_tries',async()=>{
     assert.deepEqual(rows.slice(0,3),[['Result','Passed','Failed'],['Annual excess','+5.0%','+8.2% +3.2'],['t value','2.95','1.66 \u22121.29']]);
     assert.ok(markup.includes('<b>+8.2%</b>')&&markup.includes('<b>2.95</b>'));
     assert.deepEqual(rowsOf(markup,'beside-years'),[['2017 5 days','+1.0%','+1.0% 0.0'],['2025','+50.0%','+40.0% \u221210.0'],['Years ahead','\u2013','0 of 2']]);
-    assert.deepEqual([...markup.matchAll(/<small class="plot-ended[^>]*>([^<]*)</g)].map(([,name])=>words(name)),['Cheap names too +500.0%','Always invested +400.0%'],'each line is named where it ends');
+    assert.deepEqual([...markup.matchAll(/<small class="plot-ended[^>]*>(.*?)<\/small>/g)].map(([,name])=>words(name)),['Cheap names too +500.0%','Always invested +400.0%'],'each line is named where it ends');
     const turned=await r.press('beside-base','try-2');assert.equal(q(r.c).get('chosen'),'try-2,try-3');assert.ok(turned.includes('Always invested'));
     assert.ok(r.reads.some(url=>url==='/api/workbench/compare?trial=try-2&trial=try-3'));
   });
@@ -123,6 +124,12 @@ run('workbench_tries',async()=>{
     const at='#page=alpha-compare&kind=tries&goal=winners&chosen=try-3,try-4',apart={status:'COMPARED',same_span:false};
     const some=words(await reader(at,{'/api/workbench/compare?':{...apart,days:DAYS.slice(1),tries:[came(5),came(4)]}}).open()),none=await reader(at,{'/api/workbench/compare?':{...apart,days:[],tries:[]}}).open();
     assert.ok(some.includes('2021-06 \u2013 2025-12'),some);assert.ok(!none.includes('page-picture'));assert.equal(rowsOf(none,'beside-measures').length,1);
+  });
+  await check('a comparison leaves out by name a test whose result cannot be read, whether its list or the Host says so, and the others stand',async()=>{
+    const gone={...TRIES[0],trial:'try-9',label:'Gone',state:'damaged',word:undefined,word_today:undefined,deepest_fall:undefined},at='#page=alpha-compare&kind=tries&goal=winners&chosen=try-3,try-9,try-2',lost=[{trial:'try-1',failure_code:'content_store.tampered',detail:'x'}];
+    const r=reader(at,{'/api/experience-research?goal_id=winners':whole(WINNERS,[...TRIES,gone])}),markup=await r.open();
+    assert.ok(r.reads.includes('/api/workbench/compare?trial=try-3&trial=try-2'),r.reads.join());assert.ok(words(markup).includes('Left out, result unavailable: Gone'),words(markup));r.p.navigate('portfolio-studies',{goal:'winners',chosen:'',kind:''});assert.ok(rowsOf(await r.open(),'tries').some(row=>row[0]==='Gone'&&row[1]==='Unavailable'),'and its own list never says it is in another workspace');assert.equal(rowsOf(markup,'beside-measures')[0].length,3);
+    const late=await reader(at.replace('try-9','try-1'),{'/api/workbench/compare?':{status:'COMPARED',days:DAYS,same_span:true,tries:[came(5),came(4)],lost}}).open();assert.ok(words(late).includes('Left out, result unavailable: '),words(late));assert.equal(rowsOf(late,'beside-measures')[0].length,3);
   });
   await check('saved strategies stand beside one another on the same page, by their own names',async()=>{
     const r=reader('#page=alpha-compare&kind=strategies&chosen=book-1,book-2',{'/api/workbench/compare?':{status:'COMPARED',days:DAYS,same_span:true,tries:[came(5),came(4)]}}),markup=await r.open();
@@ -143,14 +150,22 @@ run('workbench_tries',async()=>{
   });
   await check('a factor opened answers at the head of each part: its years, which companies it puts first and last and which of them are held, its likes and the models that take it',async()=>{
     const row=(ticker,value)=>({ticker,name:'The '+ticker,value}),ends={status:'FACTOR',session:'2026-12-22',companies:469,highest:[row('TXN',0.0004),row('AAA',0.0003)],lowest:[row('ZZZ',-0.0002),row('ORCL',-0.0001)]},models={status:'MODELS',models:[{name:'Momentum model',leans:[{factor:'beta_252',share:0.5},{factor:'mom_252_21',share:0.068}]},{name:'Without',leans:[]}]};
-    const r=reader('#page=factor&card=mom_252_21',{'/api/workbench/factor?':ends,'/api/workbench/models':models,'/api/workbench/factors':{status:'FACTORS',studies:[STUDY,OLDER],running:0,test:{...TEST,factors:[{...HOLDS[0],alike:['beta_252']},BESIDE,...FAILS]},papers_at:'https://papers.test/'}}),read=[];r.p.Data.today=()=>({value:RAN,error:null,loading:false});r.p.Panel.follow=(spec)=>read.push(spec);await r.open();read.at(-1).read('mom_252_21');await settle();
+    const r=reader('#page=factor&card=mom_252_21',{'/api/workbench/factor?':ends,'/api/workbench/models':models,'/api/workbench/factors':{status:'FACTORS',studies:[STUDY,OLDER],running:0,test:{...TEST,factors:[{...HOLDS[0],alike:['beta_252']},BESIDE,...FAILS]},sources:SOURCES}}),read=[];r.p.Data.today=()=>({value:RAN,error:null,loading:false});r.p.Panel.follow=(spec)=>read.push(spec);await r.open();read.at(-1).read('mom_252_21');await settle();
     const {name,kind,measures,body,aside}=read.at(-1).read('mom_252_21'),papers=markupNodes(String(aside[0].rows.map(([,value])=>value).join(''))).filter(n=>hasClass(n,'factor-paper')).map(n=>n.attrs.href);
-    assert.equal(name,'Momentum (1 year)');assert.equal(words(kind),'Momentum');assert.equal(measures.length,5);assert.ok(papers.length>=3&&papers.every(href=>href.startsWith('https://papers.test/10.')),papers.join());
+    assert.equal(name,'Momentum (1 year)');assert.equal(words(kind),'Momentum');assert.equal(measures.length,5);assert.deepEqual(papers,['jeg','daniel','mclean'].map(key=>'https://papers.test/10.1/'+key),'its paper, the one against its family, the one on what is published');
     assert.deepEqual(parts(body),['By year','Top and bottom today','Highly correlated factors','Used in']);
     assert.deepEqual(rowsOf(body,'factor-spans').map(row=>row.map(cell=>cell.replace(/^.* (?=[+\u2212\d])/,''))).map(row=>row.slice(1)),[['0.030','+1.00%'],['\u22120.004','\u22120.20%']]);
     assert.ok(part(body,'Top and bottom today').startsWith('The portfolio holds 1 of the top 2 and 0 of the bottom 2 2026-12-22, 469 stocks'),part(body,'Top and bottom today'));assert.deepEqual(rowsOf(body,'factor-first').map(cells=>cells.map(cell=>cell.replace(' Held',''))),[['The TXN TXN','4.000'],['The AAA AAA','3.000']],'very small ones are counted in the power of ten the head names');assert.ok(words(body).includes('\u00d7 10\u207b\u2074'));
     assert.deepEqual(rowsOf(body,'factor-alike').map(cells=>cells[0]),['Market beta (1 year)']);assert.deepEqual(rowsOf(body,'factor-used').map(cells=>cells.slice(0,2)),[['Momentum model','2 / 2']]);
+    const from=(key)=>facts(read.at(-1).read(key).aside).Definition;assert.equal(from('rev_5').Source,'A Person');assert.equal(from('beta_252').Source,'A common measure, from no one paper');assert.deepEqual(Object.keys(from('my_own_factor')),[],'its author states its formula, which is not read here');
     const own=read.at(-1).read('my_own_factor');assert.equal(words(own.kind),'Custom');assert.ok(!words(own.body).includes('undefined')&&!words(own.body).includes('Used in'));
+  });
+  await check('a study whose results cannot be read says why and leaves the others to choose from; a record that cannot be read is named under the rest',async()=>{
+    const lost=[{task_id:'99999999-8888-7777-6666-5555e14eb5a9',failure_code:'research_experiment.task_binding_mismatch',detail:'x'}],answer={status:'FACTORS',studies:[STUDY,OLDER],running:0,sources:SOURCES},unread={task_id:'study-1',failure_code:'factor_research.verified_readback_unavailable',detail:''};
+    const beside=words(await reader('#page=factor',{'/api/workbench/factors':{...answer,test:TEST,unread:null,lost}}).open());assert.ok(beside.includes('Records unavailable (1): e14eb5a9')&&beside.includes('Factors tested'),beside);
+    const r=reader('#page=factor',{'/api/workbench/factors':{...answer,test:null,unread,lost:[]}}),said=await r.open();assert.ok(words(said).includes(r.in('t')('workbench.page.factor_results_not_read'))&&words(said).includes('Which factors work'),words(said));assert.ok(!said.includes('page-strip')&&!said.includes('data-table="factors"'));
+    await r.press('factor-study','study-0');assert.ok(r.reads.includes('/api/workbench/factors?study=study-0'));
+    const alone=words(await reader('#page=factor',{'/api/workbench/factors':{...answer,studies:[OLDER],test:null,unread:lost[0],lost}}).open());assert.ok(alone.includes('2026-12-20')&&!alone.includes('Records unavailable'),alone);
   });
   await check('another study is asked for by its name, and one of no goal is called by its day',async()=>{
     const r=reader('#page=factor');assert.ok(words(await r.open()).includes('2026-12-20'));
@@ -170,6 +185,8 @@ run('workbench_tries',async()=>{
     assert.ok(words(card.replace(/^[^>]*>/,'')).startsWith('Backtests Open backtests Momentum 5 tests, 1 passed'),words(card));
     assert.deepEqual(ways(card).map(way=>[way.get('page'),way.get('goal')]),[['portfolio-studies','winners']],'one with no try yet waits for its first');
     assert.deepEqual(dots(card).map(n=>[n.attrs['data-action'],n.attrs['data-value']]),['try-1','try-2','try-3'].map(key=>['tries-open','winners:'+key]));
+    assert.ok(!card.includes('plot-way'),'did any pass: the dots and the mark, and no way between them');
+    assert.ok(!words(card).includes('Always invested'),'the best alone has its name');
     await r.press('tries-open','winners:try-3');assert.deepEqual(['page','goal','card'].map(key=>q(r.c).get(key)),['portfolio-studies','winners','try-3']);
   });
 });

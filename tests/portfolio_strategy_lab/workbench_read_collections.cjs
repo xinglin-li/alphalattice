@@ -25,7 +25,7 @@ function fixture(owners = {}, initial = '#page=history') {
   };
   const c = {
     console, URLSearchParams, Date, Number, Math, Set, Map, Object, Array, String, Promise, JSON, Boolean, Error,
-    setTimeout: () => 0, clearTimeout() {}, queueMicrotask: () => {},
+    ...library.clock, queueMicrotask: () => {},
     app: {page: new URLSearchParams(initial.slice(1)).get('page') || 'history', book: '', session: '', input: '', inputs: [], tasks: [], compareOther: ''},
     window: {addEventListener() {}}, document: {hidden: false, body: {dataset: {}}, addEventListener() {}, querySelector: () => null},
     location: {get hash() {return hash;}, search: '', get href() {return 'http://127.0.0.1:1/workbench.html' + hash;}},

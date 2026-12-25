@@ -1,6 +1,7 @@
 """Update warming uses the ordinary verified Forward read owner; a Host's start queues none."""
 
 from contextlib import nullcontext
+from datetime import UTC, datetime
 from pathlib import Path
 from queue import Queue
 from threading import Event
@@ -10,7 +11,11 @@ from uuid import uuid4
 
 import pytest
 
-from alphalattice.control.product_host.composition import company_days
+from alphalattice.control.product_host.composition import (
+    company_days,
+    forward_prewarm,
+    local_web_session,
+)
 from alphalattice.control.product_host.composition.local_web_session import (
     LocalPortfolioWebSession,
     LocalWebSessionError,
@@ -30,10 +35,13 @@ from alphalattice.investment.portfolio_strategy_lab.application.advancement_task
     ADVANCEMENT_TASK_KIND,
 )
 
+NOW = datetime(2026, 12, 25, 9, 30, tzinfo=UTC)
+
 
 @pytest.fixture(autouse=True)
 def readied(monkeypatch):
-    """The books whose companies were read ahead, in order."""
+    """The books whose companies were read ahead, in order; nothing is loaded for a first page."""
+    monkeypatch.setattr(forward_prewarm, "FIRST_LOADS", ())
     books = Queue()
     monkeypatch.setattr(company_days, "ready_companies", lambda _owner, book: books.put(book))
     return books
@@ -44,7 +52,10 @@ def _operations(states, **owners):
     return SimpleNamespace(
         **owners,
         dispatcher=SimpleNamespace(
-            observe_while_awake=lambda action: action(), serving_request=nullcontext
+            observe_while_awake=lambda action: action(),
+            serving_request=nullcontext,
+            clock=lambda: NOW,
+            serving=lambda: False,
         ),
         activations=SimpleNamespace(summary=lambda package: states[package]),
         _research_history=lambda: SimpleNamespace(
@@ -90,11 +101,7 @@ def test_start_queues_no_read_and_a_wake_reads_only_the_latest_active_book(monke
         assert release.wait(5)
         return {"status": "READ"}
 
-    monkeypatch.setattr(
-        "alphalattice.control.product_host.composition.local_web_session.read_workbench_portfolio",
-        read,
-    )
-    prewarm = PortfolioForwardPrewarm(operations)
+    prewarm = PortfolioForwardPrewarm(operations, read)
     woken = []
     prewarm.wake = lambda: woken.append("wake")
     prewarm.start()
@@ -119,6 +126,46 @@ def test_start_queues_no_read_and_a_wake_reads_only_the_latest_active_book(monke
         assert prewarm.close()
 
 
+@pytest.mark.proves("product_host.what_is_made_ready_ahead_gives_way_to_a_request")
+def test_first_loads_and_a_read_ahead_give_way_to_a_request(monkeypatch):
+    """requirement: a start loads one by one what the first page would be the first to import; what
+    is left, and a book to be read ahead, waits while a request is answered and is looked at again
+    by the Host's one timer, never at once."""
+    served, done, armed = [False], Queue(), Queue()
+
+    def load(name):
+        def step(_operations):
+            served[0] = True  # a request comes while this one loads
+            done.put(name)
+
+        return step
+
+    monkeypatch.setattr(forward_prewarm, "FIRST_LOADS", (load("first"), load("second")))
+    operations = _operations({"held": _active(uuid4())})
+    operations.dispatcher.serving = lambda: served[0]
+    timers = SimpleNamespace(
+        job=lambda _name, _clock, fire: SimpleNamespace(arm=lambda due: armed.put((due, fire)))
+    )
+    prewarm = PortfolioForwardPrewarm(operations, lambda *_, **__: done.put("book"), timers)
+    prewarm.start()
+    try:
+        assert done.get(timeout=5) == "first"
+        due, fire = armed.get(timeout=5)
+        assert due > NOW
+        prewarm.wake()  # a day first shown, by the request still being answered
+        assert armed.get(timeout=5)[0] > NOW and done.empty()
+        served[0] = False
+        fire()
+        assert done.get(timeout=5) == "second"
+        armed.get(timeout=5)
+        served[0] = False
+        fire()
+        assert done.get(timeout=5) == "book"
+    finally:
+        assert prewarm.close()
+    assert done.empty() and armed.empty()
+
+
 def test_update_wake_preserves_activity_and_requires_terminal_success():
     task_id = uuid4()
     state = [TaskLifecycle.SUCCEEDED]
@@ -130,7 +177,7 @@ def test_update_wake_preserves_activity_and_requires_terminal_success():
     )
     observed, wakes = [], []
     dispatcher = SimpleNamespace(on_command_returned=lambda *args: observed.append(args))
-    prewarm = PortfolioForwardPrewarm(operations)
+    prewarm = PortfolioForwardPrewarm(operations, read_workbench_portfolio)
     prewarm.wake = lambda: wakes.append("wake")
     prewarm.attach(dispatcher)
     for kind in (DATA_UPDATE_TASK_KIND, ADVANCEMENT_TASK_KIND, PORTFOLIO_UPDATE_TASK_KIND):
@@ -159,11 +206,7 @@ def test_pending_wakes_coalesce_and_reads_remain_serial(monkeypatch):
         assert release[index].wait(5)
         return {"status": "READ"}
 
-    monkeypatch.setattr(
-        "alphalattice.control.product_host.composition.local_web_session.read_workbench_portfolio",
-        read,
-    )
-    prewarm = PortfolioForwardPrewarm(operations)
+    prewarm = PortfolioForwardPrewarm(operations, read)
     prewarm.start()
     prewarm.wake()
     try:
@@ -190,10 +233,6 @@ def test_bounded_stop_retains_session_until_the_read_has_ended(tmp_path: Path, m
         assert release.wait(5)
         return {"status": "READ"}
 
-    monkeypatch.setattr(
-        "alphalattice.control.product_host.composition.local_web_session.read_workbench_portfolio",
-        read,
-    )
     retained = SimpleNamespace(__exit__=lambda *args: exits.append(args))
     session = LocalPortfolioWebSession(
         workspace=tmp_path,
@@ -201,7 +240,7 @@ def test_bounded_stop_retains_session_until_the_read_has_ended(tmp_path: Path, m
         resolver=None,
     )
     session.session = retained
-    session.forward_prewarm = PortfolioForwardPrewarm(operations)
+    session.forward_prewarm = PortfolioForwardPrewarm(operations, read)
     session.forward_prewarm.start()
     session.forward_prewarm.wake()
     try:
@@ -224,8 +263,6 @@ def test_bounded_stop_retains_session_until_the_read_has_ended(tmp_path: Path, m
 def test_host_stop_spends_one_allowance_across_its_owners(
     tmp_path, monkeypatch, timeout, allowance
 ):
-    from alphalattice.control.product_host.composition import local_web_session
-
     tick = 10.0
     monkeypatch.setattr(local_web_session, "monotonic", lambda: tick, raising=False)
     session = LocalPortfolioWebSession(
@@ -323,11 +360,7 @@ def test_failed_verification_leaves_foreground_readable_and_worker_wakeable(monk
         repaired.set()
         return {"status": "READ"}
 
-    monkeypatch.setattr(
-        "alphalattice.control.product_host.composition.local_web_session.read_workbench_portfolio",
-        read,
-    )
-    prewarm = PortfolioForwardPrewarm(operations)
+    prewarm = PortfolioForwardPrewarm(operations, read)
     prewarm.start()
     prewarm.wake()
     try:
@@ -429,7 +462,7 @@ def test_returned_refusal_is_a_failed_prewarm_cycle():
         return {"status": "REFUSED", "failure_code": "portfolio_update.artifact_missing"}
 
     operations.execute = execute
-    prewarm = PortfolioForwardPrewarm(operations)
+    prewarm = PortfolioForwardPrewarm(operations, read_workbench_portfolio)
     prewarm.start()
     prewarm.wake()
     try:

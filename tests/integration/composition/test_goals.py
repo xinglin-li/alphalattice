@@ -11,10 +11,15 @@ from uuid import UUID, uuid4
 import pytest
 
 from alphalattice.control.product_host.composition.goals import USAGE_EVENT, GoalApplication
-from alphalattice.control.product_host.publication.goals import GoalStore, session_work_declaration
+from alphalattice.control.product_host.publication.goals import (
+    GoalStore,
+    opened_by_host,
+    session_work_declaration,
+)
 from alphalattice.foundation.data_layer import history
 from alphalattice.interface.local_application.cli_contract import RequestProvenance
 from alphalattice.interface.local_application.goals import Goal, GoalCompletion, GoalSubmission
+from alphalattice.interface.local_application.operations import GRAMMAR
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest as Request,
 )
@@ -247,6 +252,15 @@ def test_a_goal_the_host_opened_owes_nothing_more(goals: GoalApplication) -> Non
 
     said, _objective = _event(opened["goal_id"], "goal.set")
     assert "asks" not in said and "sentence" not in said and "end_asks" not in opened
+
+
+@pytest.mark.proves("composition.a_works_facts_are_kept_as_they_happen")
+def test_a_goal_the_host_opened_is_known_by_its_title() -> None:
+    """Whatever request began it, one an earlier release named otherwise too; never a question."""
+    own = {session_work_declaration(operation, "codex")["title"] for operation in GRAMMAR}
+
+    assert all(map(opened_by_host, [*map(str, own), "Session work: experiment plan"]))
+    assert not any(map(opened_by_host, [None, "", "Session work: is it worth it?", "study plan"]))
 
 
 @pytest.mark.proves("composition.a_works_facts_are_kept_as_they_happen")

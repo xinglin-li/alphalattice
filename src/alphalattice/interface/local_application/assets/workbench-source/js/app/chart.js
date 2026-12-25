@@ -1,8 +1,8 @@
 /* The pictures, each in the form that suits what it says: a few lines over the same days, bars, a path of tries, dots on two axes,
  * and pairs of a ring and a dot. Each stands in a card (`Board.card`) under the one figure that is its answer. What
- * the owner should look at has a colour and its name beside it, and the rest is grey and says itself under the pointer. A measure
- * of the finish is MLflow's own (its experiment overview at 8518056, Apache-2.0): a line 2 wide, a dashed one with its name inside
- * at its right end, no line behind lines and bars, and one legend under three lines or more. */
+ * the owner should look at has a colour and its name beside it, and the rest is grey and says itself under the pointer. The
+ * finish: a line 2 wide, a dashed one with its name inside at its right end, no line behind lines and bars, and one legend under
+ * three lines or more. NOTICE names its source. */
 const Chart = (() => {
   const say = (key, slots) => t('workbench.board.' + key, slots);
   const WIDE = 1000, HIGH = 300, plots = new Map(), drawn = new Set();
@@ -78,7 +78,7 @@ const Chart = (() => {
    * right, where the names `ends` stand; `roads` are in the same shares. */
   function named(spots, {aside, room, high, roads = [], ends = [], narrow = LEAST}) {
     const [full, least] = [[FULL, WIDEST], [narrow, narrow < LEAST ? LEAST : HALF]].map(([width, most]) => {
-      const wide = (width - aside - room) / 100, tall = high / 100, words = ends.map((x) => [100 * wide, x.top * tall - LINE / 2, 100 * wide + room, x.top * tall + LINE / 2]);
+      const wide = (width - aside - room) / 100, tall = high / 100, words = ends.map((x) => [100 * wide, (x.top - x.spare) * tall - LINE / 2, 100 * wide + room, (x.top + x.spare) * tall + LINE / 2]);
       return sidesOf(spots.map((x) => ({...x, x: x.left * wide, y: x.top * tall})), 100 * wide + room, high, roads.map(([left, top]) => [left * wide, top * tall]), words, (most - aside - room) / (width - aside - room));
     });
     return spots.map((x, i) => called(x.name, full[i], least[i]));
@@ -98,12 +98,15 @@ const Chart = (() => {
   /* One standing up across it, its name at its head. */
   const upright = (left, name) => html`<i class="plot-since" style="left:${at(left)}">${name}</i>`;
   /* The names at a picture's right end, {top, name, cls, ink}, each at the height its line ends at, or as near as the others leave
-   * it; and the room they take. */
-  const LONGEST = 172, roomOf = (all) => Math.min(LONGEST, Math.max(LINE, ...all.map((x) => Math.ceil(AWAY + wideOf(x.name) + param('space-1')))));
+   * it; and the room they take. A name that does not fit beside its figure has a line of its own, the figure under it, and is cut
+   * only where it is longer than the room alone. `spare` is how far it stands past a line of words on either side. */
+  const LONGEST = 172, linesOf = (name) => AWAY + wideOf(name) > LONGEST && /^(.+) (\S*\d\S*)$/.exec(name)?.slice(1) || [name];
+  const roomOf = (all) => Math.min(LONGEST, Math.max(LINE, ...all.flatMap((x) => linesOf(x.name)).map((words) => Math.ceil(AWAY + wideOf(words) + param('space-1')))));
+  const figured = (name) => { const [words, figure] = linesOf(name); return figure ? html`<span>${words}</span> <b>${figure}</b>` : name; };
   function endsOf(all, high) {
-    const apart = 100 * LINE / high, tops = all.map((x) => ({...x})).sort((a, b) => a.top - b.top);
-    tops.forEach((x, i) => { if (i) x.top = Math.max(x.top, tops[i - 1].top + apart); });
-    for (let i = tops.length - 1, most = 100; i >= 0; i--) { tops[i].top = Math.min(tops[i].top, most); most = tops[i].top - apart; }
+    const apart = 100 * LINE / high, tops = all.map((x) => ({...x, spare: apart * (linesOf(x.name).length - 1) / 2})).sort((a, b) => a.top - b.top);
+    tops.reduce((least, x) => { x.top = Math.max(x.top, least + x.spare); return x.top + x.spare + apart; }, 0);
+    tops.reduceRight((most, x) => { x.top = Math.min(x.top, most - x.spare); return x.top - x.spare - apart; }, 100);
     return tops;
   }
   const inkOf = (x) => x.ink ? html` style="--dot-ink:${x.ink}"` : '';
@@ -132,7 +135,7 @@ const Chart = (() => {
     plots.set(id, plot);
     drawn.add(id);
     const said = plot.said ? html`<span class="plot-said num">${plot.said()}</span>` : '';
-    const ended = ({top, name, cls: look, ink}) => html`<small class="plot-ended ${look}" style="top:${at(top)}${ink ? ';--dot-ink:' + ink : ''}">${name}</small>`;
+    const ended = ({top, name, cls: look, ink}) => html`<small class="plot-ended ${look}" style="top:${at(top)}${ink ? ';--dot-ink:' + ink : ''}">${figured(name)}</small>`;
     const field = ({scale, words, unit, marks, ends = []}) => html`<div class="plot-part">${standing(scale, words, unit)}<div class="plot-field">${marks}${ends.map(ended)}</div></div>`;
     return html`<figure class="page-picture${once}${cls}${fields[0].unit ? ' is-named' : ''}" style="--plot-ends:${room}px;--plot-tick:${tick}px">
       <div class="page-plot${plot.band ? ' is-bands' : ''}" tabindex="0" role="group" data-plot="${id}" aria-label="${label}"${plot.chosen ? html` data-chosen style="${spanStyle(plot)}"` : ''}>${fields.map(field)}<div class="plot-over"><i class="plot-span" aria-hidden="true"></i><i class="plot-day" aria-hidden="true"></i><output class="plot-tip"></output></div></div>

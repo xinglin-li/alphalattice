@@ -85,7 +85,7 @@ def test_a_model_that_chooses_is_read_over_its_candidates_and_the_choice_apart()
     own = model_record(scored, 1, ("2026-01", "2026-04", "2026-07", "2026-12"), True)
     assert (own["names"], own["trained"], own["next"]) == (104, "2026-04", "2026-07")
     assert model_record(scored, 1, (), False)["offered"] is None
-    assert own["offered"]["ic"] != own["ic"] and own["months"][-1]["trend_offered"] is not None
+    assert own["offered"]["ic"] != own["ic"]
 
 
 @pytest.mark.proves("alpha_research.a_model_stands_by_the_months_it_was_scored_on")

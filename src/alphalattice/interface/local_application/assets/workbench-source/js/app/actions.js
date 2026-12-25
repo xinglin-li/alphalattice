@@ -401,6 +401,7 @@ function dispatchAction(name, value) {
 }
 
 const Events = (() => {
+  let todayTo = ''; // where a press of Today is on its way to
   function onClick(e) {
     const b = e.target.closest('[data-action]');
     if (!b && !e.target.closest('a, button, input, select, textarea, label, summary, .menu')) { // the row opens the object wherever it is clicked
@@ -420,7 +421,7 @@ const Events = (() => {
     }
     const link = e.target.closest('a[href^="#page="]');
     if (link) {
-      if (link.dataset.entry === 'overview') { LiveActivity.comeBack(); link.href = Window.entryUrlOf('overview'); } // the address drawn before kept the pause
+      if (link.dataset.entry === 'overview') { LiveActivity.comeBack(); link.href = Window.entryUrlOf('overview'); todayTo = link.hash === location.hash ? '' : link.hash; } // the address drawn before kept the pause
       else if (typeof LiveActivity !== 'undefined') LiveActivity.pauseFollowing?.();
       closeDialog();
     }
@@ -581,7 +582,9 @@ const Events = (() => {
       }
     }, true);
     window.addEventListener('hashchange', () => {
-      if (typeof LiveActivity !== 'undefined') LiveActivity.pauseFollowing?.();
+      const byToday = todayTo && location.hash === todayTo; // the press brought the following back, and its own move leaves it so
+      todayTo = '';
+      if (!byToday && typeof LiveActivity !== 'undefined') LiveActivity.pauseFollowing?.();
       Data.beginNavigation();
       stampEntry();
       hideToast();

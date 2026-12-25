@@ -269,11 +269,10 @@ class PortfolioOperationsSessions(_PortfolioOperationsCore):
         return self.goals.store.head(UUID(provenance.goal_id))
 
     def _settle_first_use(self, goal: Goal | None) -> None:
-        """Close the network a goal's delegation opened, once that first use or trial is over.
+        """Close what a goal's delegation opened, once that first use or trial is over, and have
+        the schedule read whether the person's yes is now its to take.
 
-        The goal grants nothing after it: its end, by submission, abandonment or its
-        hours passing, closes what its delegation opened, recorded in its ledger, and the source
-        consent it gave goes back to none.
+        Its end is by submission, abandonment or its hours passing.
         """
         if (
             goal is None
@@ -281,6 +280,16 @@ class PortfolioOperationsSessions(_PortfolioOperationsCore):
             or self.goals.delegated_steps(goal)
         ):
             return
+        self.close_delegation(goal)
+        if self._automation is not None:
+            self._automation.follow_soon()
+
+    def close_delegation(self, goal: Goal) -> None:
+        """Close the network a goal's delegation opened, once that goal is over.
+
+        The goal grants nothing after its end: what its delegation opened is closed, recorded in
+        its ledger, and the source consent it gave goes back to none.
+        """
         delegation = goal_delegation(goal.declaration.kind, goal.goal_id)
         # The review road the Host started for it stops with it; an ended road stays as it ended.
         for entry in self.goals.store.attributed(goal.goal_id):

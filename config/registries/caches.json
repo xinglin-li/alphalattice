@@ -3202,7 +3202,7 @@
         "src/alphalattice/control/product_host/composition/research_experiments.py::ResearchExperimentApplication._ledger_path"
       ],
       "definition_line": 3112,
-      "key": "Task UUID + recorded/current; entry record/fingerprint/implementation",
+      "key": "Task UUID + recorded/current; entry record/fingerprint/implementation; for a trained model its Task UUID, the identity of every record read and its code",
       "dependency_coverage": "Entry dependencies revalidated; trust-boundary reads full",
       "invalidation_rule": "invalid fingerprint/currentness read rejects/removes",
       "size_bound": "unbounded",
@@ -4474,6 +4474,25 @@
       "source_commit": "0aa95337f5c5c30427664dd33f9e2f4cc0075325",
       "description": "Keeps the input status the process last read whole for a workspace; a later request, Task or thread rechecks it instead of reading it whole again."
     },
+    "src/alphalattice/control/product_host/composition/research_experiment_projection.py::factor_came": {
+      "owner": "alphalattice.control.product_host.composition",
+      "defined_by": [
+        "src/alphalattice/control/product_host/composition/research_experiment_projection.py::factor_came"
+      ],
+      "definition_line": 356,
+      "key": "the readback of a Host's experiment owner, equal only for the same owner, and the Task's ID",
+      "dependency_coverage": "Yes: only a finished study is asked for, and its published results are written once; the line keeps the study's own figures and factor names, with no word of a language in it. A study that cannot be read raises and is not kept",
+      "invalidation_rule": "none is owed: another study has another Task ID, and another Host's owner is another key, held in memory with all it holds until the last of its lines is evicted or the process ends",
+      "size_bound": "512 entries",
+      "bound_scope": "process",
+      "eviction": "LRU at the bound",
+      "safe_to_drop": "Yes: the study is read again through the Host",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory lru_cache of factor_came"
+      },
+      "description": "Keeps, of each finished factor study a session ran by itself, what it was asked and came to, since the research log says them at every visit."
+    },
     "src/alphalattice/control/product_host/composition/strategy_scorecards.py::kept_line": {
       "owner": "alphalattice.control.product_host.composition",
       "defined_by": [
@@ -4549,6 +4568,63 @@
         "path_expression": "In-memory _HELD in its module, instance, or call namespace"
       },
       "description": "Keeps which companies the last sessions asked of could not judge, so the data page reads them from memory."
+    },
+    "src/alphalattice/control/product_host/publication/goals.py::<module>._ENTRIES::goal-entries": {
+      "owner": "alphalattice.control.product_host.publication",
+      "defined_by": [
+        "src/alphalattice/control/product_host/publication/goals.py::_ENTRIES"
+      ],
+      "definition_line": 264,
+      "key": "the folder of a goal's entries; within it each entry's file name, size and time of writing",
+      "dependency_coverage": "Yes: an entry is written once and never changed, and the folder is listed again at every ask",
+      "invalidation_rule": "a file added or changed is read, and one that is gone leaves the answer, at the next ask; process end",
+      "size_bound": "1024 folders and 32 MiB",
+      "bound_scope": "process",
+      "eviction": "LRU at the bound",
+      "safe_to_drop": "Yes: the entries are read again",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory _ENTRIES in its module, instance, or call namespace"
+      },
+      "description": "Keeps what each goal's entries said, so a page's asks list the folder and open only what is new."
+    },
+    "src/alphalattice/capabilities/domain_contracts/source_identity.py::<module>._LISTED::source-form-names": {
+      "owner": "alphalattice.capabilities.domain_contracts",
+      "defined_by": [
+        "src/alphalattice/capabilities/domain_contracts/source_identity.py::_LISTED"
+      ],
+      "definition_line": 954,
+      "key": "the cache folder of source forms",
+      "dependency_coverage": "Yes: a form is found by its source's own digest, so one another process adds later is a miss and is made again",
+      "invalidation_rule": "this process's own writes are added as they are made; process end",
+      "size_bound": "2 folders",
+      "bound_scope": "process",
+      "eviction": "LRU at the bound",
+      "safe_to_drop": "Yes: the folder is listed again",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory _LISTED in its module, instance, or call namespace"
+      },
+      "description": "Keeps the names in the cache folder of source forms, so a start lists it once and not for each module."
+    },
+    "src/alphalattice/control/product_host/data_preparation/left_out.py::<module>._LISTED::listed-companies": {
+      "owner": "alphalattice.control.product_host.data_preparation",
+      "defined_by": [
+        "src/alphalattice/control/product_host/data_preparation/left_out.py::_LISTED"
+      ],
+      "definition_line": 45,
+      "key": "market store's path, and when it and the Host's catalogue were last written",
+      "dependency_coverage": "Yes: the list and the roster admitted from it are rows of the store as last written",
+      "invalidation_rule": "a store written since has another key; process end",
+      "size_bound": "2 entries",
+      "bound_scope": "process",
+      "eviction": "LRU at the bound",
+      "safe_to_drop": "Yes: the list is read and proved again",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory _LISTED in its module, instance, or call namespace"
+      },
+      "description": "Keeps the workspace's list and the roster admitted from it, so the reads of one page prove them once."
     }
   }
 }

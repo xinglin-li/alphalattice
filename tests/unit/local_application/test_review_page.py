@@ -462,11 +462,11 @@ def _delivered(rows, exits, issues, commentary):
 def _listed(shown):
     """The companies on watch as the day's own pages list them."""
     page = shown | {"companies": watched_companies(shown, "en")}
-    day = {"holdings": [], "compared": None, "top": {"now": "0.0%", "before": ""}}
+    day = {"holdings": [], "counts": {}, "compared": None, "top": {"now": "0.0%", "before": ""}}
     now = datetime(2026, 12, 23, tzinfo=UTC)
     waits = {"result": None, "first": "2026-12-24", "due": now, "picked": "2026-12-22"}
-    facts = waits | {"sectors": {}, "listed": {}, "chosen": {}}
-    return today_page(day, facts, page, "en", now=now)["reviewed_as"]["companies"]
+    facts = waits | {"sectors": {}, "listed": {}, "chosen": {}, "put_off": []}
+    return today_page(day, facts, page, "en", now=now, names={})["reviewed_as"]["companies"]
 
 
 DEAR, RULED = "It is dear.", "A court ruled against it."

@@ -1105,12 +1105,12 @@ class WorkspaceDataUpdateApplication:
     def _planned(self, fresh: bool, recovery_task_id: UUID | None) -> dict[str, object]:
 
         waiting = None if fresh or recovery_task_id is not None else self._waiting()
-        if waiting is not None:
+        binding = self._binding()
+        state = read_workspace_inputs(self.session.workspace, binding, allow_transition=True)
+        if waiting is not None and not self._overtaken(waiting, state):
             planned = self._plan_of(waiting)
             self.last_plan = planned
             return self._plan_answer(planned, self.clock(), admitted=True)
-        binding = self._binding()
-        state = read_workspace_inputs(self.session.workspace, binding, allow_transition=True)
         now = self.clock()
         stopped = (
             (self.session.task_control_registry.task(recovery_task_id),)
@@ -1331,6 +1331,17 @@ class WorkspaceDataUpdateApplication:
                 TaskLifecycle.DEFERRED,
             )
         )
+
+    def _overtaken(self, task: TaskRecord, state: WorkspaceInputStatus) -> bool:
+        """Whether a data update owed its recovery stopped before it wrote anything and the data
+        has moved since its plan: it can never run, so a new plan is made and takes its place."""
+        if (
+            task.lifecycle is not TaskLifecycle.RECOVERY_REQUIRED
+            or task.active_work_item_id != _STAGES[0]
+        ):
+            return False
+        plan = self._plan_of(task, require_current=False)
+        return plan.change is None and plan.before != state
 
     def _plan_answer(
         self, planned: WorkspaceDataUpdatePlan, now: datetime, *, admitted: bool
@@ -2094,7 +2105,12 @@ class WorkspaceDataUpdateApplication:
         ):
             raise ValueError("workspace_data_update.stale_plan")
         admitted = registry.admit(
-            input_envelope=envelope, goal=goal, plan=workflow, observed_at=self.clock()
+            input_envelope=envelope,
+            goal=goal,
+            plan=workflow,
+            observed_at=self.clock(),
+            same_work=lambda task: self._overtaken(task, plan.before),
+            supersede_owed=True,
         ).record
         return CommandAdmission(task_id=admitted.task_id, lifecycle=admitted.lifecycle.value)
 
@@ -2512,8 +2528,10 @@ class WorkspaceDataUpdateApplication:
                     self.session.workspace, plan.binding, allow_transition=plan.change is not None
                 )
                 != plan.before
-            ):
-                raise ValueError("workspace_data_update.stale_plan")
+            ):  # another update moved the data while this one waited: running it again never helps
+                return StageExecutionResult(
+                    StageDisposition.BLOCKED, failure_code="workspace_data_update.stale_plan"
+                )
             content = plan.content_hash
         elif stage == _STAGES[1]:
             if self.network_work(plan) and not self._source_access_admitted():

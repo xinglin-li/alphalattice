@@ -612,7 +612,7 @@ def _shown(reading: Reading, parts: Mapping[str, Any], reader: Language | None =
     """A reading as its `reader` reads it, the Workbench's viewer where none is named, each company
     by its name in that language."""
     language = reader or BROWSER_LANGUAGE.get() or reading.language
-    rows = position_names(parts["readback"])
+    rows = [*position_names(parts["readback"]), *reading.put_off]
     names = page_companies(rows, parts["review"], reading.companies, language)
     return replace(reading, companies=names, language=language)
 
@@ -632,6 +632,7 @@ def update_delivery(
     scores: Mapping[str, str] | None = None,
     before: Mapping[str, str] | None = None,
     carried: Collection[str] = (),
+    put_off: Sequence[Mapping[str, Any]] = (),
     read_update: Callable[[UUID, str], dict[str, object]] | None = None,
     day: PublishedDay | None = None,
 ) -> tuple[dict[str, object], Reading]:
@@ -642,9 +643,10 @@ def update_delivery(
     chosen, and in its record the data issues the Host's rule decided.
     Its page speaks the person's language (`GoalStore.persons_words`), else the one most of its
     short lines are written in, else the command's, and names each holding by its recorded name
-    (`companies`) beside its share before (`before`), and each score by its own (`scores`). A
-    page gives the `day` it opened, whose review is read as it was published; an export gives
-    none, and its review and analyses are proved whole.
+    (`companies`) beside its share before (`before`), and each score by its own (`scores`), with
+    the companies the entry before could not buy (`put_off`). A page gives the `day` it opened,
+    whose review is read as it was published; an export gives none, and its review and analyses are
+    proved whole.
     """
     goal_id: object = (readback.get("committee_context") or {}).get("goal_id")
     # The day's own ledger, where the person's schedule ran it: read once, for its decisions and
@@ -790,4 +792,4 @@ def update_delivery(
         if said
         else page_language(snapshot, reading.objections, REQUEST_LANGUAGE.get())
     )
-    return snapshot, replace(reading, language=language)
+    return snapshot, replace(reading, language=language, put_off=put_off)

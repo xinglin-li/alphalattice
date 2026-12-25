@@ -46,6 +46,7 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
 )
 from alphalattice.capabilities.domain_contracts.waits import CEILING
 from alphalattice.control.product_host.composition.plain_refusals import refused
+from alphalattice.control.product_host.composition.session_wakes import RoadWake
 from alphalattice.control.task_control.contracts import START_REFUSALS, TaskLifecycle
 from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.history import held
@@ -57,6 +58,7 @@ from alphalattice.interface.local_application.cli_contract import (
     reflection_offer,
     worded,
 )
+from alphalattice.interface.local_application.native_usage import HOST_CODEX
 from alphalattice.interface.local_application.review_evidence import (
     REVIEW_DETAIL,
     analyst_dispatch_invocation,
@@ -172,12 +174,14 @@ _EVENTS: Final[
     "road.ended": (("outcome",), "optional", True),
     "road.settled": ((), "none", True),
     "road.answer": (("folder", "digest"), "none", True),
+    "road.wake": (("state",), "optional", True),
 }
 """Each road event's required attributes, its text and whether it commits at once: an approval,
 a decision, an end and an answer received are what no record can rebuild. An answer its thread
 accepted carries that answer as its text in its own version (`ROAD_ANSWER_TEXT_VERSION`), which
 the log installs at its first use, so a log an earlier Host made takes it beside its textless
-rows (`RoadState.accepted`)."""
+rows (`RoadState.accepted`). A wake is recorded only when it is held, and once more when it is
+sent or settled, so a Host that stopped in between decides it again."""
 
 READS_ONLY: Final = "session_reads_only"
 _SUBMITTER: Final = ("agent_vendor", "agent_session", "goal_id", READS_ONLY)
@@ -983,6 +987,23 @@ class RoadLedger:
         attrs = {"checkpoint_seq": checkpoint_seq, "advancing": True, **requester}
         self._record("road.decided", road_id, attrs, dict(decision), actor="agent")
 
+    def wake(self, road_id: str, state: str, wake: RoadWake | None = None) -> None:
+        """Record a road's wake: HELD with the wake, then what became of it."""
+        self._record("road.wake", road_id, {"state": state}, wake and list(wake))
+
+    def held_wakes(self) -> dict[str, RoadWake]:
+        """Each road's wake a stopped Host still held."""
+        log = self._log()
+        if log.lineage("event_type", "road.wake") is None:
+            return {}
+        rows = log.read(
+            "SELECT e.subject_id, t.text, max(e.seq) FROM event e"
+            " LEFT JOIN event_text t ON t.seq = e.seq WHERE e.type = 'road.wake'"
+            " AND e.subject_kind = ? AND e.workspace_id = ? GROUP BY e.subject_id",
+            (_SUBJECT, self.workspace_id),
+        )  # beside max(), SQLite reads the other columns from that same row
+        return {road: RoadWake(*json.loads(text)) for road, text, _ in rows if text is not None}
+
     def settled(self, road_id: str) -> None:
         """Settle an advance whose answer matches the checkpoint already recorded."""
         self._record("road.settled", road_id, {}, actor="host")
@@ -1631,6 +1652,11 @@ class Roads:
                     )
             elif digest not in state.received.get(named, frozenset()):
                 return False
+        # The answer is a helper's; the session it works for waits for it in its own turn.
+        if (observer := self.operations.observer) is not None and (
+            state.requester.get("agent_vendor") == HOST_CODEX
+        ):
+            observer.session_worked(state.requester["agent_session"])
         self._queue_advance(road_id)  # a replay too: the road files what it holds once free
         return True
 
@@ -1833,11 +1859,14 @@ class Roads:
             else:
                 seq = self.ledger.checkpoint(state.road_id, kind, step, refs)
                 checkpoint = (seq, kind, step, refs)
-        if checkpoint is not None:
-            answer = _answer(state, checkpoint, spec)
-        else:
-            answer = self._ended(self.ledger.read(state.road_id) or state)
-        self._wake(state, kind, answer)
+            current = self.ledger.read(state.road_id) or state
+            if checkpoint is not None:
+                answer = _answer(state, checkpoint, spec)
+            else:
+                answer = self._ended(current)
+            # A call that waits on this answer reads it under the same lock: never before its wake
+            # is there for that read to settle.
+            self._wake(current, kind, answer)
         return answer
 
     def _decide(
@@ -2062,23 +2091,20 @@ class Roads:
         held = answer["checkpoint"]
         return {**answer, "checkpoint": {**held, **spec.asked(chain, held)}}
 
-    def _wake(self, state: RoadState, kind: str, answer: Mapping[str, Any] | None = None) -> None:
+    def _wake(self, state: RoadState, kind: str, answer: Mapping[str, Any]) -> None:
         """Queue the road's Codex wake once, at the answer it waits for: a Host-authored line on
         the activity's wake sender, through the Host's own Codex. A refusal's line names the
-        requests it owes before its retry, since a bare run there walks the refused step again."""
-        observer = self.operations.observer
-        if observer is None:
-            return
-        with self._lock:  # a wake registered while this walk ran is read with its checkpoint
-            current = self.ledger.read(state.road_id)
-        thread = ((current or state).wake or {}).get("thread")
-        if not thread:
+        requests it owes before its retry, since a bare run there walks the refused step again.
+        Under the owner's lock, on the state read with that answer, so a wake registered while its
+        walk ran counts."""
+        observer, thread = self.operations.observer, (state.wake or {}).get("thread")
+        if observer is None or not thread:
             return
         line = (
             f"The road {state.road} reached {kind}. "
             f"Read it with: alphalattice road run --road-id {state.road_id}"
         )
-        if answer is not None and answer.get("outcome") == REFUSED_AT_START:
+        if answer.get("outcome") == REFUSED_AT_START:
             owed = [
                 command(request, prefix=("alphalattice",))
                 for request in answer["next_requests"].values()
@@ -2088,17 +2114,13 @@ class Roads:
                 "Task it was given was refused at its start and will never run."
                 + (f" Send: {'; '.join(owed)}." if owed else "")
             )
-        elif kind == "REFUSED" and answer is not None:
+        elif kind == "REFUSED":
             owed = [
                 command(request, prefix=("alphalattice",))
                 for name, request in answer["next_requests"].items()
                 if name != "run"
             ]
-            if (
-                current is not None
-                and current.checkpoint
-                and _stops(self.specs.get(state.road), current.checkpoint)
-            ):
+            if state.checkpoint and _stops(self.specs.get(state.road), state.checkpoint):
                 line = (
                     f"The road {state.road} stopped ({answer['failure_code']}). "
                     f"Read it with: alphalattice road run --road-id {state.road_id}"
@@ -2109,7 +2131,9 @@ class Roads:
                     + (f"Send first: {'; '.join(owed)}. " if owed else "")
                     + f"Then try it again: alphalattice road run --road-id {state.road_id}"
                 )
-        observer.queue_road_wake(str(thread), line)
+        goal, checkpoint = state.requester.get("goal_id"), answer.get("checkpoint_seq")
+        wake = RoadWake(str(thread), line, checkpoint, goal)
+        observer.queue_road_wake(state.road_id, wake)
 
     def _still_running(
         self, road_id: str, *, waked: bool = False, past: int | None = None

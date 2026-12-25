@@ -18,19 +18,19 @@ const HELD=work(3,'day','BALANCED_G2_G6_EQUAL_CAPITAL \u00b7 2026-12-23',{source
 const BROKE=work(2,'backtest','Read ahead',{source:'file',conclusion:null,outcome:null,state:'stopped',why:'The strategy file has an error.',tries:1});
 const ALL=[FILE,CUT,GOING,MANY,LEFT,STALE,HELD,BROKE,FIRST],COUNTS={research:3,backtest:2,factor:1,day:3};
 const listing=(entries,more)=>({status:'RECORD',total:entries.length,counts:COUNTS,next:null,entries,...more});
-const trial=(key,t,yearly,more)=>({trial:key,label:key,state:'completed',word_today:t>2.8?'better':'cannot be told from luck',t,mark_today:2.8,from:'2017-12-22',to:'2025-12-18',lead:{yearly,error:yearly/t},deepest_fall:-0.3,todays_members:true,...more});
+const trial=(key,t,yearly,more)=>({trial:key,label:'momentum',name:key,state:'completed',word_today:t>2.8?'better':'cannot be told from luck',t,mark_today:2.8,from:'2017-12-22',to:'2025-12-18',lead:{yearly,error:yearly/t},deepest_fall:-0.3,todays_members:true,...more});
 const DID_NOT_RUN={word:'did not run',word_today:'did not run',t:undefined,mark_today:undefined,lead:undefined,deepest_fall:undefined,failed:{code:'task_control.strategy_failed',what:"line 15: KeyError: 2017",change:'x'}};
 const whole=(row,more)=>({...row,status:'RECORD_ENTRY',rests_on:[],not_done:[],found:[],taught:[],next:[],to_test:[],stopped:null,by:null,lists:[],span:null,best:null,process:null,tries_list:[],next_requests:{},...more});
 /* A try opened, as its own read answers it. */
 const BOOKS=({yearly=0.25,last=[0,4.4]}={})=>({days:['2017-12-22','2025-12-18'],came_to:{strategy:last,list:[0,2.1]},ahead:last[1]-2.1,strategy:{yearly_return:yearly,sharpe:1.19,deepest_fall:-0.3},list:{yearly_return:0.16,sharpe:0.86,deepest_fall:-0.36},years:[{year:2025,sessions:250,strategy:0.3,list:0.1}],months:[{month:'2025-12',strategy:0.01,list:0}],basis_points_a_side:5,last_book:{session:'2025-12-18',cash:0,names:[{listing_id:'a',ticker:'AAA',weight:1}]},says:null,said_before:null});
 
-/* How much was done, and the steps of the goals asked for: what goes on took four, the one left open has too few to show. */
-const DONE={status:'DONE',total:41,days:[{date:'2026-12-24',counts:{research:1,backtest:0,factor:0,day:1}},{date:'2026-12-25',counts:{research:2,backtest:1,factor:0,day:0}}]};
+/* How the works stand, and the steps of the goals asked for: what goes on took four, the one left open has too few to show. */
+const STOOD={status:'STATES',states:{dropped:1,finished:4,open:1,reading:0,running:1,stopped:2,unreadable:0}};
 const walked=asked=>({status:'PROCESS_COUNTS',works:Object.fromEntries(asked.getAll('of').map(id=>[id,id===idOf(6)?{steps:41,lost:2,lost_seconds:54}:{steps:id===idOf(4)?null:4,lost:0,lost_seconds:0}]))});
 /* A Host with these works: what it was asked, and each answer by the start of its path. */
 function reader(answers={},hash='#page=requests') {
   const reads=[],own={'/api/workbench/record':listing(ALL),'/api/workbench/history?day=':{status:'DAYS',days:{'update-3':DAY,'update-1':{...DAY,day:'2026-12-22'}}},'/api/experience-research':{tries:[trial(idOf(8),4.6,0.089)]},'/api/workbench/try?':BOOKS(),...answers};
-  own['/api/workbench/record?done=']??=DONE;own['/api/workbench/process?of=']??=walked;
+  own['/api/workbench/record?states=']??=STOOD;own['/api/workbench/process?of=']??=walked;
   const c=makeContext({hash,body:async url=>{reads.push(decodeURIComponent(url));const path=Object.keys(own).filter(one=>decodeURIComponent(url).startsWith(one)).sort((a,b)=>b.length-a.length)[0],answer=own[path];if(answer instanceof Error)throw answer;return typeof answer==='function'?answer(new URLSearchParams(url.split('?')[1])):answer||{};}}),p=c.probe;
   c.setTimeout=fn=>{fn();return 1;};c.clearTimeout=()=>{};
   p.Data.tasks=()=>tasks;p.readRoute();
@@ -68,11 +68,11 @@ run('workbench_record',async()=>{
     const all=[work(20,'research','A',{tries:5,lead:-0.065}),work(19,'research','B',{tries:1,passed:1,word:'passed',lead:0.02}),work(18,'research','C',{tries:3,word:'short'}),work(17,'factor','D'),work(16,'research','E',{state:'running',tries:2,conclusion:null,finished_at:null})];
     assert.deepEqual(rows(await reader({'/api/workbench/record':listing(all)}).open()).map(row=>row[1]),['Under way 2 tests, 0 passed','5 tests, none passed, best annual excess \u22126.5%','1 test, 1 passed, annual excess +2.0%','3 tests, insufficient sample','D came to something.']);
   });
-  await check('over the list stands how much was done and today, how many strategies were tested, and what was lost where every goal is on screen',async()=>{
+  await check('over the list stands how its works ended, how many tests they made, and what was lost where every goal is on screen',async()=>{
     const tried={'/api/workbench/researches':{researches:[{goal_id:idOf(6),tried:13,passed_today:2},{goal_id:null,tried:2,passed_today:1}]}},r=reader(tried),markup=await r.open();
-    assert.deepEqual(figuresOf(markup),[['Finished','41','3 today'],['Strategy tests','15','3 passed'],['Wasted steps','2','54 s']]);
-    assert.deepEqual(figuresOf(await r.press('record-kind','day')).map(row=>row[0]),['Finished','Strategy tests'],'a part of the works says nothing of them all');
-    assert.ok(!(await reader({...tried,'/api/workbench/record?done=':{status:'refused'}}).open()).includes('page-strip'),'without the record there is no strip');
+    assert.deepEqual(figuresOf(markup),[['Finished','4','Under way 1 \u00b7 Open 1 \u00b7 Stopped 2 \u00b7 Dropped 1'],['Tests','15','3 passed'],['Wasted steps','2','54 s']]);
+    assert.deepEqual(figuresOf(await r.press('record-kind','day')).map(row=>row[0]),['Finished','Tests'],'a part of the works says nothing of them all');
+    assert.ok(!(await reader({...tried,'/api/workbench/record?states=':{status:'refused'}}).open()).includes('page-strip'),'without the record there is no strip');
   });
   await check('the steps of the goals on screen are asked for ten at a time, and a list without a goal has no column for them',async()=>{
     const goals=Array.from({length:14},(_,i)=>work(60-i,'research','R'+i)),r=reader({'/api/workbench/record':listing(goals)});await r.open();
@@ -100,7 +100,7 @@ run('workbench_record',async()=>{
   });
   await check('the works of one day, from a bar of the first page, are asked for by the reader\'s own days, counted as that day\'s, and let go with a press',async()=>{
     const r=reader({'/api/workbench/record?day=2026-12-23':listing([HELD],{counts:{research:0,backtest:0,factor:0,day:1}})},'#page=requests&day=2026-12-23'),markup=await r.open(),zone=Intl.DateTimeFormat().resolvedOptions().timeZone;
-    const asked=r.reads.filter(url=>url.startsWith('/api/workbench/record?'));assert.ok(asked.length&&asked.every(url=>new URLSearchParams(url.split('?')[1]).get('tz')===zone),asked.join());
+    const asked=r.reads.filter(url=>url.startsWith('/api/workbench/record?')&&!url.endsWith('?states=1'));assert.ok(asked.length&&asked.every(url=>new URLSearchParams(url.split('?')[1]).get('tz')===zone),asked.join());
     assert.deepEqual(shown(markup),[3]);const free=/data-action="record-day" data-value=""[^>]*>([^]*?)<\/button>/.exec(markup);assert.equal(words(free[1]),'Dec 23');
     const all=await r.press('record-day','');assert.equal(shown(all).length,9);assert.equal(q(r.c).get('day'),null);assert.ok(!all.includes('data-action="record-day"'));
     r.c.setRoute('#page=overview');r.p.PRODUCT_ACTIONS['record-day']('2026-12-22');assert.deepEqual([q(r.c).get('page'),q(r.c).get('day')],['requests','2026-12-22']);
@@ -163,8 +163,15 @@ run('workbench_record',async()=>{
     const r=opened(4,whole(STALE,{stopped:{where:null,step:null,code:null,why:null,go_on:'',request:{}}})),open=await r.open();assert.match(titled(open),/^Never closed Open /);
     assert.deepEqual(parts(open),['Question','Progress','Next step']);assert.ok(part(open,'Next step').includes(r.say('record_ask_on',{name:'Never closed',day:'Dec 1',id:'00000004'})));assert.ok(!words(open).includes('under way'));
     const left=await opened(5,whole(LEFT)).open();assert.deepEqual(parts(left),['Question','Reason abandoned','Next step']);assert.equal(part(left,'Reason abandoned'),'Too few days.');
-    const own=opened(2,whole(work(2,'research','Session work: x',{session_work:'RESEARCH_UPDATE_RUN',asked:'The work this session began'}),{taught:[{line:'A wait that reaches its cap can be continued.',saved_at:NOW}]})),markup=await own.open();
-    assert.ok(!words(markup).includes('reaches its cap'));assert.ok(titled(markup).startsWith(own.in('codeWords')('RESEARCH_UPDATE_RUN')));
+    const did=work(2,'factor','Factor test',{session_work:true,asked:'Reversal (1 month), next 21 trading days',conclusion:'0 of 53 factors passed; Reversal (1 month): failed, t 0.84.',outcome:null}),own=opened(2,whole(did,{taught:[{line:'A wait that reaches its cap can be continued.',saved_at:NOW}]})),markup=await own.open();
+    assert.ok(!words(markup).includes('reaches its cap'));assert.ok(titled(markup).startsWith('Factor test Finished '),titled(markup));assert.equal(part(markup,'Conclusion'),did.asked+' '+did.conclusion,'what it was asked and what came, as the Host says them');
+    assert.deepEqual(rows(await reader({'/api/workbench/record':listing([did])}).open())[0].slice(0,2),['Factor test',did.conclusion]);
+  });
+  await check('the count beside a name is of what passed, none too, and only a try alone is said by its own verdict',async()=>{
+    for(const [tries,passed,word,said,mark] of [[13,2,'passed','Passed 2/13','is-passed'],[8,0,'failed','Passed 0/8','is-none'],[3,0,'short','Passed 0/3','is-none'],[1,0,'failed','Failed','is-failed'],[1,1,'passed','Passed','is-passed']]){
+      const markup=await opened(6,whole({...MANY,tries,passed,word})).open();assert.ok(titled(markup).startsWith('Momentum '+said+' '),titled(markup));
+      assert.ok(markupNodes(markup).some(n=>hasClass(n,'state-mark')&&hasClass(n,mark)),said);
+    }
   });
   await check('a work whose own record the Host has not read yet says so, and claims no end',async()=>{
     const r=reader({'/api/workbench/record':listing([work(12,'research','Older',{state:'reading',conclusion:null,outcome:null,finished_at:null})])});

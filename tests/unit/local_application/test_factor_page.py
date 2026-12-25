@@ -7,7 +7,17 @@ import numpy as np
 import pytest
 
 from alphalattice.capabilities.validation.screening_statistics import benjamini_yekutieli
-from alphalattice.interface.local_application.factor_page import factor_test, needed_t
+from alphalattice.interface.local_application.factor_page import (
+    FactorCame,
+    factor_came,
+    factor_test,
+    needed_t,
+)
+from alphalattice.interface.local_application.record_report import (
+    asked_said,
+    came_said,
+    work_name,
+)
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/factor_page.py"
 HALVES = [["2020-01-02", "2020-06-30"], ["2020-07-01", "2020-12-31"]]
@@ -108,3 +118,63 @@ def test_a_factor_reaches_the_mark_where_the_studys_own_correction_passes_it(str
     assert [bool(abs(t) >= mark) for t in drawn] == [q_values[name] <= 0.05 for name in names]
     if not strong:
         assert mark == pytest.approx(3.71, abs=0.005)
+
+
+@pytest.mark.proves("local_application.a_factor_stands_by_its_studys_own_results")
+def test_a_study_in_one_line_names_the_highest_of_those_it_was_asked_about() -> None:
+    """Never one that it tested beside them, though it came higher."""
+    assert factor_came(_study(), 21) == FactorCame(21, 4, 1, 3, "mom_252_21", "passed", 4.4)
+
+
+@pytest.mark.proves("local_application.a_factor_stands_by_its_studys_own_results")
+@pytest.mark.parametrize(
+    ("one", "asked", "came"),
+    [
+        (
+            FactorCame(1, 53, 2, 1, "mom_252_21", "passed", 4.4),
+            "Momentum (1 year), next trading day",
+            "2 of 53 factors passed; Momentum (1 year): passed, t 4.40.",
+        ),
+        (
+            FactorCame(5, 53, 0, 1, "mine_10", "short", None),
+            "mine 10, next 5 trading days",
+            "0 of 53 factors passed; mine 10: insufficient sample.",
+        ),
+        (
+            FactorCame(21, 53, 0, 53, "rev_21", "failed", -0.5),
+            "53 factors, next 21 trading days",
+            "0 of 53 factors passed; best of the 53 asked, Reversal (1 month): failed,"
+            " t \u22120.50.",
+        ),
+    ],
+    ids=["one", "too-few-days-and-ones-own", "every-one"],
+)
+def test_a_test_is_said_by_what_it_was_asked_and_what_came(
+    one: FactorCame, asked: str, came: str
+) -> None:
+    assert (asked_said(one, "en"), came_said([one], "en")) == (asked, came)
+
+
+@pytest.mark.proves("local_application.a_factor_stands_by_its_studys_own_results")
+@pytest.mark.parametrize(
+    ("days", "en", "zh"),
+    [
+        ([1], "Factor test, 1 day", "\u56e0\u5b50\u68c0\u9a8c \u00b7 1 \u65e5"),
+        ([21, 21], "Factor test, 21 days", "\u56e0\u5b50\u68c0\u9a8c \u00b7 21 \u65e5"),
+        (
+            [21, 1, 5],
+            "Factor test, 1, 5 and 21 days",
+            "\u56e0\u5b50\u68c0\u9a8c \u00b7 1\u30015\u300121 \u65e5",
+        ),
+    ],
+    ids=["one-day", "twice-the-same", "several"],
+)
+def test_a_factor_test_is_named_by_the_days_it_looked_ahead(
+    days: list[int], en: str, zh: str
+) -> None:
+    """Beside whatever else the work did, each once."""
+    ran = [("factor.screening-development", one) for one in days]
+
+    assert (work_name([], ran, "en"), work_name([], ran, "zh")) == (en, zh)
+    both = work_name(["10 names", "10 names", None], [*ran, ("portfolio", None)], "en")
+    assert both == f"10 names \u00b7 {en} \u00b7 Backtest"

@@ -5,22 +5,31 @@
   </picture>
 </p>
 
-<h3 align="center">Your own investment committee in Claude Code or Codex.</h3>
+<h3 align="center">You ask the question. Your agent runs the research.</h3>
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/cover-en-dark.png">
-    <img width="100%" src="docs/assets/readme/cover-en-light.png" alt="On the left, a request for holdings in Codex or Claude Code. On the right, the in-app browser shows the weights, changes and committee objections.">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/cover-en-dark.webp">
+    <img width="100%" src="docs/assets/readme/cover-en-light.webp" alt="On the left, a question in Codex or Claude Code: does buying the past year’s winners beat holding every large US company? On the right, the report in the Workbench: eight versions tested, none passed. The best one beat the list by 8.1 points a year, and its t value stays under the threshold.">
+  </picture>
+  <br><sub>A real study: 8 tests on 2017–2025 prices, with survivorship bias. The question and the answer are the run’s own, shortened. An example, not investment advice.</sub>
+</p>
+
+<p align="center">Try enough strategies and one will look good by chance. AlphaLattice checks whether it was skill or luck,<br>and keeps every step on record. Works in Claude Code and Codex.</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/firm-en-dark.svg">
+    <img width="100%" src="docs/assets/readme/firm-en-light.svg" alt="You are at the top and your agent, Claude Code or Codex, is under you. Under it are five departments, Data, Research, Portfolio, Risk and Library, each with the report it hands in.">
   </picture>
 </p>
 
-<p align="center">Ask for a US stock portfolio by date. See holdings, changes and objections in the in-app browser.<br>AlphaLattice stores data and computes weights locally. Your agent reads filings and fills four committee roles.</p>
+<p align="center">AlphaLattice stores its data and computes every weight on your computer. Your agent reads the filings.<br>It covers large US companies. It never trades, and nothing it says is investment advice.</p>
 
-<p align="center"><strong>Custom factors &amp; models · Cited filings · Recorded dissent · Saved corrections · English &amp; Chinese · Open source</strong></p>
+<p align="center"><strong>Strategies judged against luck · Custom factors &amp; models · Cited filings · Recorded dissent · Saved corrections · English &amp; Chinese · Open source</strong></p>
 
 <p align="center">
-  <a href="#get-started"><strong>Get started</strong></a> &nbsp;·&nbsp; <a href="https://xinglin-li.github.io/alphalattice/example/report-en.html"><strong>See a real report</strong></a> &nbsp;·&nbsp; <a href="docs/public-source/README.md"><strong>Docs</strong></a> &nbsp;·&nbsp; <a href="README.zh-CN.md"><strong>简体中文</strong></a><br>
-  <sub>0.3 Workbench preview with data from a real report for 2026-12-21. This example is neither investment advice nor a current portfolio.</sub>
+  <a href="#get-started"><strong>Get started</strong></a> &nbsp;·&nbsp; <a href="https://xinglin-li.github.io/alphalattice/example/report-en.html"><strong>See a real report</strong></a> &nbsp;·&nbsp; <a href="docs/public-source/README.md"><strong>Docs</strong></a> &nbsp;·&nbsp; <a href="README.zh-CN.md"><strong>简体中文</strong></a>
 </p>
 
 <p align="center">
@@ -58,23 +67,33 @@ Send this message to install AlphaLattice.
 Set up AlphaLattice in this folder as "For AI agents" in the README of https://github.com/xinglin-li/alphalattice says.
 ```
 
+In the Codex terminal or the ChatGPT desktop app, you can [install the plugin](docs/public-source/install.md#codex) instead.
+
 Once Codex confirms setup, **start a new session in the same folder**. Trust the folder if prompted, then send the following request.
 
 ```text
 Positions for December 22, 2026, reviewed.
 ```
 
-On your first run, you decide whether to allow daily downloads, who reads the filings and whether the committee meets daily. You can change your answers later.
+The first run asks you one question: whether to keep the workspace up to date each day. A yes lets AlphaLattice download prices and filings within a set budget, and lets up to three helpers of your agent read the filings on your own plan. After the first run, AlphaLattice then updates the workspace by itself each trading day while it is running. You can change any part later.
+
+**Want a look first?** Send this in place of the portfolio request.
+
+```text
+Show me a five-minute trial.
+```
+
+The trial ranks the Nasdaq-100 stocks by past return. Your agent then reviews the first eight and writes a report. It downloads prices, filings and two small search models the first time, and closes its network access when it ends. The ranking is an illustration, not a list of positions to hold.
 
 <details>
 <summary>Start AlphaLattice from a terminal</summary>
 
-Run the command below in PowerShell from your chosen folder. It installs [0.2.16 from PyPI](https://pypi.org/project/alphalattice/0.2.16/) with locked dependencies and starts the local service. Open the Workbench link it prints and keep the terminal open while you work.
+Run the command below in PowerShell from your chosen folder. It installs [0.3.0 from PyPI](https://pypi.org/project/alphalattice/0.3.0/) with locked dependencies and starts the local service. Open the Workbench link it prints and keep the terminal open while you work.
 
 For macOS and Linux, see [Install and start](docs/public-source/install.md). The [Host operating guide](.agents/skills/alphalattice-research/references/operating.md) lists all command variants.
 
 ```powershell
-if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { & { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from alphalattice==0.2.16 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.2.16/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.2.16/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }
+if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { & { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from alphalattice==0.3.0 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.3.0/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.3.0/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }
 ```
 
 </details>
@@ -88,18 +107,18 @@ If the user asks you to install or use AlphaLattice, follow these steps in the f
 1. **Download.** You need [uv](https://docs.astral.sh/uv/getting-started/installation/). Run the command below in PowerShell or Bash. Repeat until it ends with `READY`. On macOS and Linux, use `curl` in place of `curl.exe`.
 
 ```text
-curl.exe -fL --retry 5 --retry-all-errors -O https://github.com/xinglin-li/alphalattice/releases/download/v0.2.16/alphalattice-0.2.16-py3-none-any.whl -O https://github.com/xinglin-li/alphalattice/releases/download/v0.2.16/alphalattice-runtime-requirements.txt -O https://github.com/xinglin-li/alphalattice/releases/download/v0.2.16/alphalattice-runtime-overrides.txt -o alphalattice-codex.toml https://raw.githubusercontent.com/xinglin-li/alphalattice/v0.2.16/.codex/config.toml ; uvx --isolated --managed-python --python 3.14 --from alphalattice==0.2.16 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -c "print('READY')"
+curl.exe -fL --retry 5 --retry-all-errors -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.0/alphalattice-0.3.0-py3-none-any.whl -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.0/alphalattice-runtime-requirements.txt -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.0/alphalattice-runtime-overrides.txt -o alphalattice-codex.toml https://raw.githubusercontent.com/xinglin-li/alphalattice/v0.3.0/.codex/config.toml ; uvx --isolated --managed-python --python 3.14 --from alphalattice==0.3.0 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -c "print('READY')"
 ```
 
 2. **Set up only after `READY`.** Run the following as one command. End it with the flag for your host, `--host codex` or `--host claude-code`.
 
 ```text
-mkdir .codex ; cp alphalattice-codex.toml .codex/config.toml ; uvx --offline --isolated --managed-python --python 3.14 --from alphalattice==0.2.16 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . configure --host codex
+mkdir .codex ; cp alphalattice-codex.toml .codex/config.toml ; uvx --offline --isolated --managed-python --python 3.14 --from alphalattice==0.3.0 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . configure --host codex
 ```
 
 3. **End your turn as soon as you see `LOCAL_DECLARATIONS_VALIDATED`**, regardless of any other steps offered. The guide, specialists and local server load only at session startup. Tell the user to open a new session in the same folder, trust the folder if prompted and paste their request there. Provide the request ready to paste, with their date and in their language. The report uses that language. For example, `Positions for December 22, 2026, reviewed.` or `给我 2026 年 12 月 22 日的持仓，要复核过的。`
 4. In the new session, read the project’s `AGENTS.md` in full and follow it. Pass the user’s request and date through unchanged.
-5. Ask the user whether to fetch fresh data online each day, who should read the filings and whether the committee should meet daily. Never answer for them.
+5. The first use asks the user one question: whether to keep the workspace up to date each day. Pass on their own answer. Never answer for them.
 6. In that session, if a command is refused, run the command shown in the refusal.
 7. Never open the AlphaLattice database directly or promise a return.
 
@@ -139,6 +158,14 @@ Do last month's biggest gainers keep rising?
 
 AlphaLattice checks what happened 1, 5 or 21 trading days later using data on your computer. It shows the evidence and flags missing or inconclusive results. You can review every attempt.
 
+### Judge a strategy of your own
+
+```text
+Does buying the past year's biggest winners beat holding every large US company? Try eight versions, changing one thing at a time.
+```
+
+Your agent writes each version as one Python file. AlphaLattice backtests it day by day over past prices, compares it with holding every stock in its universe at equal weight, and says whether its excess return can be told from luck. Every version you test raises the bar. In the run at the top of this page all eight versions beat the list, and none by enough to rule out luck. For now a strategy file is judged; it does not run every day yet.
+
 ### Add a factor of your own
 
 ```text
@@ -153,28 +180,27 @@ AlphaLattice includes 53 factors. For a new one, your agent writes the formula, 
 Have we tried momentum before? What did we conclude?
 ```
 
-Your workspace keeps your studies and the lessons you asked the agent to remember. You can pick up where you left off, even in a new session or with a different agent.
+Your workspace keeps every study, the ones that failed included, and the lessons you asked the agent to remember. Find them on the **Research log** page by name or ID, or pick one up in a new session or with a different agent.
 
 ## What a report holds
 
-Your agent delivers a single HTML file. Open it in any browser. The verdict, headlines and reasons are in the language of your request. The longer notes on a filing may stay in English.
+The report opens in the Workbench. You can also save it as one HTML file that opens in any browser. The verdict, headlines and reasons are in the language of your request. The longer notes on a filing may stay in English.
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/report-en-dark.png">
-    <img width="100%" src="docs/assets/readme/report-en-light.png" alt="The portfolio passed with six disputed holdings. The report lists three companies to watch, links to their filings and shows how much of the portfolio was reviewed.">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/report-en-dark.webp">
+    <img width="100%" src="docs/assets/readme/report-en-light.webp" alt="The portfolio passed, with reservations. The report lists the companies to watch, each with its risk, its weight and the filing behind it.">
   </picture>
-  <br><sub>Excerpt from a real report for 2026-12-23, generated by Claude Code with Haiku. This example does not constitute investment advice.</sub>
+  <br><sub>Excerpt from a real report for 2026-12-28, generated by Claude Code with Haiku. This example does not constitute investment advice.</sub>
 </p>
 
 | Report section | What you’ll find |
 | --- | --- |
 | **Verdict** | The committee’s decision, reasons and reservations |
-| **To watch** | Risks in filings, affected weights and source passages |
+| **Watch** | Risks in filings, affected weights and source passages |
 | **Disputed** | Who suggested reducing or avoiding a stock and who replied |
-| **Holdings** | Each holding’s weight and the top ten combined |
-| **Changes** | New positions, increases, reductions and exits |
-| **Gaps** | Companies with no new filings and files that couldn’t be read |
+| **All holdings** | Each weight, the top ten combined, and what is new, increased, reduced or exited |
+| **Not read** | Companies with no new filings and files that couldn’t be read |
 
 ## How it works
 
@@ -184,6 +210,16 @@ Your agent delivers a single HTML file. Open it in any browser. The verdict, hea
 4. **Read filings.** Your agent checks each company’s new filings for events that could affect holdings.
 5. **Convene the committee.** Four roles cover portfolio management, stock selection, risk and review. Each writes independently before the group debates the findings.
 6. **Deliver the report.** You get the verdict, objections and evidence. You decide what to do next.
+
+## How we research, and how we test
+
+- **The more you try, the higher the bar.** Every strategy tried is counted, and the one you pick has to beat the best that luck alone would give among that many.
+- **Only what was known that day.** Every price and filing carries the moment it became public. Nothing later than the decision is used.
+- **Measured against doing nothing.** Each strategy is compared with simply holding the same list, after the same costs.
+- **Overlapping days are not counted twice.** Errors are estimated over blocks of 21 days, so many days do not look like much evidence.
+- **"We cannot tell" is an answer.** A result no different from luck says so.
+
+[What is done at each step, and the code that does it](docs/public-source/methods.md)
 
 ## Why you can check every figure
 
@@ -198,29 +234,54 @@ See the [design principles](docs/public-source/design-principles.md) for details
 
 ## You stay in charge
 
-- **Initial permission lasts up to 24 hours.** Your first request authorizes AlphaLattice to prepare data, resolve data issues by rule, go online, fetch filings within budget and activate the portfolio. It reports each step. Permission ends when the work finishes, is abandoned or times out.
-- **Daily downloads require your consent.** Your agent asks once. Approval lasts until you withdraw it. Default limits are 3 filings per company and 10 MB each, up to 600 filings and 3 GB overall.
+- **Initial permission lasts up to 24 hours.** Your first request authorizes AlphaLattice to prepare data, resolve data issues by rule, go online, fetch filings within budget and activate the portfolio. Your agent tells you each step, and a data issue only when it changes the result. Permission ends when the work finishes, is abandoned or times out.
+- **Daily downloads require your consent.** Your agent asks once. Approval lasts until you withdraw it. Default limits are 3 filings per company and 20 MB each, up to 600 filings and 3 GB overall.
+- **A data issue no rule settles is yours to decide when it touches a company you hold or are about to hold.** By default, each update settles up to 10 data issues touching at most 2% of the stocks by rule. Past that, your agent chooses for the other companies while its goal is open. You are also asked when your holdings cannot be checked.
 - **The committee can decline to endorse the entire portfolio** or leave a decision to you. It can’t change the numbers.
-- **Stop at any time** through your agent or the **Portfolio** page.
+- **Stop at any time.** Tell your agent, or press **Stop** on the Workbench’s **Performance** page, under **Diagnostics and sources**. Press Ctrl K and type the page’s name to open it. **Daily update** turns off in **Settings**. Asking your agent to turn the network off ends it too.
 - [See which decisions require your approval](AGENTS.md#what-only-a-person-decides).
 
 ## The Workbench
 
-Open the Workbench in the browser built into Codex or Claude Code. Track tasks, check holdings and changes, and revisit reviews and studies in English or Chinese.
+In the Claude Code and Codex desktop apps, the Workbench opens in the built-in browser, beside your conversation. In a terminal, your agent gives you a link to open in your own browser. It speaks English and Chinese.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/overview-en-dark.webp">
+    <img width="100%" src="docs/assets/readme/overview-en-light.webp" alt="The Overview. The strategy beside the S&P 500, the work the agent completed each day, the day’s rebalance and the committee’s review.">
+  </picture>
+  <br><sub>The Overview, with a real portfolio and review for 2026-12-28. The curve is a backtest after costs, with survivorship bias. An example, not investment advice.</sub>
+</p>
+
+| Page | What you’ll find |
+| --- | --- |
+| **Overview** | Your strategy beside the S&P 500, the work your agent completes each day, the day’s rebalance and review, and any decision waiting for you |
+| **Backtests** | Every test of a strategy and the threshold its t value has to clear, which rises with each test |
+| **Factor tests** | The factors tested, the t value of each and which ones clear the threshold |
+| **Models** | The strategies each model serves and whether its scores agreed with later returns |
+| **Strategies** | The return, drawdown, turnover and cost of each strategy |
+| **Holdings** and **Rebalance** | Each weight, and what is new, increased, reduced or exited |
+| **Risks** | The committee’s verdict and the companies to watch, with the filings behind them |
+| **Research log** | The conclusion, steps and time of every piece of work. Each opens its report, and you can go through what was done step by step |
+| **Data** | How recent and complete your prices and filings are |
+
+**Settings** holds the daily update, network access, the language and the appearance. Press Ctrl K to find any other page, task or study by name.
 
 Run `alphalattice --workspace <workspace> workbench link` for a fresh link. With no work pending, the background service stops after 15 idle minutes and restarts when needed. You can also [keep it running](docs/public-source/cli.md#background-host-residency).
 
 ## Before you start
 
-- **Windows** is the supported platform. On macOS, install OpenMP first with `brew install libomp`.
+- **Windows** is the supported platform.
 - Use your own **Claude Code or Codex** account. Your provider bills usage separately.
 - **The first run** downloads Python 3.14, locked dependencies, prices and filings. Your agent asks before downloading anything else.
-- **The background service has a 10 GB memory budget.** Leave extra memory for your OS and coding app, plus disk space for AlphaLattice, its data and your workspace.
+- **The background service has a 10 GB memory budget.** Leave extra memory for your OS and coding app, plus disk space for AlphaLattice, its data and your workspace. <!-- 0.3.0: the memory from the candidate's real runs -->
 - You can **back up workspace data and results** and restore them to a new folder. The latest 7 backups are kept by default. See [Data and care](docs/public-source/data-and-care.md).
 
 ## Time and cost
 
 We measured 0.2.16 on one Windows desktop, with one run per case and most other work paused. Costs use each provider’s published rates.
+
+<!-- 0.3.0: minutes, dollars and memory from the candidate's real runs -->
 
 | Task | Claude Code with Haiku | Codex with GPT-6 Luna |
 | --- | --- | --- |
@@ -234,14 +295,24 @@ The background service has a 10 GB memory budget. See the [release notes](docs/p
 - **The built-in strategy is an example.** It illustrates the full workflow without recommending the strategy or proving it profitable.
 - **Survivorship bias inflates historical results.** Studies start from today’s list of companies, which omits those that failed or dropped out earlier.
 - **The default screen requires about ten years of price history.** That excludes newer companies such as Palantir, CrowdStrike and Arm.
-- **Reviews cover SEC filings only.** They exclude news and cap the number of filings. Files over 10 MB are skipped. The report names the affected companies.
+- **Reviews cover SEC filings only.** They exclude news and cap the number of filings. Files over 20 MB are skipped. The report names the affected companies.
 - **These holdings are for research only.** They are neither investment advice nor orders. AlphaLattice never trades.
 
-## 0.2.16, now
+## Questions people ask
 
-**0.2.16 is the current release.** New workspaces calculate adjusted prices locally, so repeat runs for the same date produce the same holdings. If a holding’s price is late, AlphaLattice flags it and updates the portfolio using the previous close. Leaving a drive disconnected no longer triggers automatic deletion of workspace results or backups. See the [0.2.16 release notes](docs/public-source/release-notes.md#0216).
+### Why not Claude Code with an experiment tracker?
 
-From 0.2.13 or later, follow the [upgrade steps](docs/public-source/upgrading.md#upgrade-from-02152) to keep using your existing data and workspaces. For earlier versions, [start in a new folder](docs/public-source/upgrading.md#start-with-fresh-data-on-0210) and use the original version to open the old one.
+A tracker shows you what your agent did. AlphaLattice gives it the data, checks whether a result is skill or luck, and lets the market grade it.
+
+Try thirty versions and one will look good. A tracker records all thirty and will not tell you that the best one was chance. AlphaLattice counts every try, and the more there are, the higher the bar.
+
+If you are building an agent app of your own and want to see each step it takes, a tracker is the better tool for that.
+
+## 0.3.0, now
+
+**0.3.0 is the current release.** The Workbench is new. Each page is one finished report, and every piece of work your agent does opens as a report with its steps. A first use asks one question instead of three. A strategy you describe is written as a file and judged against luck, and your agent can search the filings of every company on your list for a sentence. See the [0.3.0 release notes](docs/public-source/release-notes.md#030).
+
+From 0.2.13 or later, follow the [upgrade steps](docs/public-source/upgrading.md#upgrade-from-0216) to keep using your existing data and workspaces. For earlier versions, [start in a new folder](docs/public-source/upgrading.md#start-with-fresh-data-on-0210) and use the original version to open the old one.
 
 ## Documentation
 
@@ -250,6 +321,7 @@ From 0.2.13 or later, follow the [upgrade steps](docs/public-source/upgrading.md
 | [Install and start](docs/public-source/install.md) | Installation, startup and removal |
 | [Getting started](docs/public-source/getting-started.md) | First-run requirements and questions |
 | [Research flows](docs/public-source/research-flows.md) | Studies, portfolios, reviews and saved lessons |
+| [Methods](docs/public-source/methods.md) | How factors, models, portfolios and strategies are tested |
 | [Data and care](docs/public-source/data-and-care.md) | Updates, backups and storage |
 | [Extending](docs/public-source/extending.md) | Factors, models and plugins |
 | [Privacy](docs/public-source/privacy.md) | What gets recorded and how to turn it off |
@@ -260,12 +332,17 @@ From 0.2.13 or later, follow the [upgrade steps](docs/public-source/upgrading.md
 
 ## Roadmap
 
-0.2.16 is the last 0.2 release.
+0.3.0 is the first 0.3 release.
 
-- **0.3** will put the Workbench and report beside your conversation, as shown in the opening image. Plans include one-step installation in Claude Code or Codex and a short trial to preview a report. Your agent will write your strategy as code. AlphaLattice will test it on past data and run it daily with your approval. If data is incomplete, AlphaLattice will pause and tell you.
-- **0.4** will screen all factors in one request. Each result will show the number of attempts and use the deflated Sharpe ratio and the probability of backtest overfitting (PBO) to assess the role of chance. A final test will use previously unseen data. Historical studies will use the actual index members for each date. We’ll also add company financials.
-- **0.5** will let you choose your stock universe, schedule, risk model and data source.
-- **Later plans** include macroeconomic data as first published (ALFRED), news with your consent, multiple strategies in one portfolio and a stable 1.0 release.
+Still to come:
+
+- **Your own strategy, every day.** A strategy file can be tested today. Once you approve it, it will also run each day, with its results beside what its history led you to expect.
+- **Quick answers.** Ask about one stock, an industry or your portfolio and hear back in seconds, with no study to set up.
+- **Lessons that last.** What a study taught will be kept, checked against later work and handed to the next agent.
+- **Your agents in view.** Who does the work, with which prompts and skills, and how well it goes.
+- **A wider search.** Several strategies tried in one request, where a return came from, and when a strategy stopped working.
+- **More choices.** Your own stock universe, schedule, risk model and data source.
+- **Later:** company financials, macroeconomic data as first published (ALFRED), news with your consent and several strategies in one portfolio.
 
 Requests in [issues](https://github.com/xinglin-li/alphalattice/issues) set the priorities. New features appear first on the `next` branch.
 
@@ -289,4 +366,4 @@ AlphaLattice produces research results. It never issues trading instructions or 
 
 AlphaLattice is licensed under [Apache-2.0](LICENSE). [NOTICE](NOTICE) lists third-party material. Downloaded data and models have [their own terms](docs/public-source/third-party-and-data.md). The software license grants no rights to the data.
 
-Last checked: 2026-12-23 against 0.2.16 at develop `b427c08e0028fd70cdb85d9916fbdef4e600fdfc`
+Last checked: 2026-12-25 against 0.3.0 at develop `c97821418551faab67a473b215b3b41d03306ae7`

@@ -1,5 +1,6 @@
 """Where each company stood by the scores a saved book was chosen by."""
 
+import operator
 from datetime import date
 from types import SimpleNamespace
 
@@ -35,8 +36,10 @@ def test_the_best_is_first_a_tie_follows_the_listings_and_none_is_none():
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_company_ranks_as_the_engine_ranked_it")
-def test_a_book_a_policy_of_ones_own_weighed_has_no_recipe_of_ours():
+def test_a_book_a_policy_of_ones_own_weighed_has_no_recipe_of_ours(monkeypatch):
     """The engine ranked none of its companies for it."""
+    # the owner's comparison lists the moves this checkout keeps, which no unit test may read
+    monkeypatch.setattr(f"{book_recipe.__module__}.recipe_hashes_match", operator.eq)
     authority, ours = SimpleNamespace(components=()), FROZEN_RESEARCH_BOOK_RECIPES[0]
     assert book_recipe(authority, ours.recipe_hash) == ours
     assert book_recipe(authority, "blake3:" + "0" * 64) is None

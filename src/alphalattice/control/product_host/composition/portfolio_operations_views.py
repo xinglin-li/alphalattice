@@ -543,10 +543,10 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                 if not delivered:  # what an open committee's members say is not the day's answer
                     parts |= {"committee": None, "floor": None}
                 snapshot, reading = update_delivery(**parts)
-                facts = self._day_facts(parts["readback"])
+                facts = self._day_facts(parts["readback"], parts["put_off"])
                 moments = _moments(snapshot) + ([] if facts["result"] else [facts["due"]])
                 ahead = [at for at in moments if at > now]
-                rows = position_names(parts["readback"])
+                rows = [*position_names(parts["readback"]), *facts["put_off"]]
                 names = page_companies(rows, parts["review"], reading.companies, language)
                 said = replace(reading, language=language, companies=names)
                 shown = first_screen(snapshot, said).answer()
@@ -558,7 +558,7 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                     )
                 else:
                     shown["verdict"] = None
-                shown |= today_page(shown, facts, read, language, now=now)
+                shown |= today_page(shown, facts, read, language, now=now, names=names)
                 shown["strategy"] = strategy_name(entry["strategy_package_id"], language)
                 # the saved book this day extends, as its own reading names it
                 shown["book_task_id"] = parts["readback"]["realized_performance"][
@@ -591,13 +591,13 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             **({} if delivered else {"verdict": None}),
         }
 
-    def _day_facts(self, readback: dict[str, Any]) -> dict[str, Any]:
+    def _day_facts(self, readback: dict[str, Any], put_off: list[dict[str, Any]]) -> dict[str, Any]:
         """What an update says alike in every language, read once a Host."""
         from .day_facts import day_facts  # lazy: the index's prices and the book's own sources
 
         key = ("facts", readback["realized_performance"]["publication_hash"])
         if (held := self.todays.get(key)) is None:
-            held = self.todays[key] = day_facts(self, readback)
+            held = self.todays[key] = day_facts(self, readback, put_off)
         return held
 
     def _day_chosen(self, readback: dict[str, Any]) -> dict[str, Any]:

@@ -4,11 +4,17 @@ A copy of that workspace holds those kept before it was made."""
 from __future__ import annotations
 
 import json
+from collections import Counter
+from collections.abc import Sequence
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Final
 
+from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceSecurityError
+from alphalattice.control.task_control.strategy_authoring import CHECKED
+from alphalattice.control.task_control.strategy_file import StrategyFile, StrategyRefused, kept
 from alphalattice.control.workspace_runtime.content_store import ContentAddressedStore
+from alphalattice.control.workspace_runtime.paths import resolve_confined
 
 CATEGORY: Final = "strategy-judge"
 _LINES_HELD: Final = 1024
@@ -47,4 +53,29 @@ def judged_sessions(workspace: Path, digest: str) -> int:
     return int(kept_line(workspace, digest)["span"]["sessions"])
 
 
-__all__ = ["CATEGORY", "judged_sessions", "kept_line", "kept_scorecard", "scorecard_store"]
+def checked_file(workspace: Path, file: str | None) -> StrategyFile | None:
+    """A strategy file as it was checked; None where the workspace no longer keeps its bytes."""
+    if file is None:
+        return None
+    try:
+        return kept(resolve_confined(workspace, CHECKED), file)
+    except (OSError, WorkspaceSecurityError, StrategyRefused):
+        return None
+
+
+def version_names(
+    workspace: Path, versions: Sequence[tuple[str | None, str | None]]
+) -> list[str | None]:
+    """What each version of a research is called, from its label and its file: a label names one
+    version alone, so those that share one go by the name each file gives itself."""
+    held = Counter(label for label, _ in versions)
+    alone = [
+        None if held[label] == 1 else checked_file(workspace, file) for label, file in versions
+    ]
+    return [
+        label if one is None else one.name for one, (label, _) in zip(alone, versions, strict=True)
+    ]
+
+
+__all__ = ["CATEGORY", "checked_file", "judged_sessions", "kept_line", "kept_scorecard"]
+__all__ += ["scorecard_store", "version_names"]

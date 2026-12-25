@@ -19,7 +19,7 @@ const cardOf=(markup,key)=>words((markup.split(`data-part="${key}"`)[1]||'').spl
 
 run('workbench_prices',async()=>{
   await check('its figures say how far the prices go, how many companies can be used, the years held, the issues that wait and the filings',async()=>{
-    assert.deepEqual(figuresOf(await reader().open()),[['Prices through','12-16','last close 12-24'],['Usable companies','2','of 5 in the universe'],['History','10 years','since 2016-12-15'],['Price issues','0','9 settled'],['Filings','7','the last one 2 days ago']]);
+    assert.deepEqual(figuresOf(await reader().open()),[['Prices through','12-16','last close 12-24'],['Usable companies','2','of 5 in the universe'],['History','10 years','since 2016-12-15'],['Price issues','0','9 settled'],['Filings','7','latest 2 days ago']]);
     const early={...HELD,filings:0,kinds:HELD.kinds.map(x=>x.kind==='filings'?kind('filings',0,null):x)},figures=figuresOf(await reader({value:early,around:{...AROUND,waits:null,settled:0}}).open());
     assert.deepEqual(figures.slice(3),[['Price issues',''],['Filings','0','None']],'an answer not in yet is not a nought');
   });

@@ -147,10 +147,11 @@ class FilingPriceStore:
             port.publish("corporate_action", provider, _arrow(rows))
 
     def _registered(self, listing: str) -> bool:
-        found = self._port.lake.execute(
-            "SELECT 1 FROM lake.world.listing WHERE listing_id = ? LIMIT 1", (listing,)
-        )
-        return storage.first(found) is not None
+        with self._port.writing() as lake:  # it sees what the open block has not committed yet
+            found = lake.execute(
+                "SELECT 1 FROM lake.world.listing WHERE listing_id = ? LIMIT 1", (listing,)
+            )
+            return storage.first(found) is not None
 
 
 def _defined(family: str, name: str, text: str, spec: dict[str, Any], *, version: int = 1) -> str:

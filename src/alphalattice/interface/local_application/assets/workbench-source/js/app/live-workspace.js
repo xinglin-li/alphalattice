@@ -1079,7 +1079,7 @@ const LiveWorkspace = (() => {
   // the family every first use prepares is named by what it holds; one a person named keeps that name
   const familyName=(id)=>id==='factor-development' ? t('workbench.page.inputs_daily') : id;
   const inputLifecycle=(lifecycle)=>lifecycle==='REGISTERED' ? t('workbench.page.inputs_first') : lifecycle==='SUCCEEDED' ? sayInputs('later') : lifecycle ? coded(lifecycle) : '';
-  /* ---- Data's three pages, after Phoenix's settings: their names at the left, and at the right cards with a head ---- */
+  /* ---- Data's three pages: their names at the left, and at the right cards with a head ---- */
   function dataRooms(body) {
     const cutoff=Data.inputs().map(x=>x.cutoff).filter(Boolean).sort().at(-1), asks=askingYou().length;
     return Board.rooms(t(dockWord('data')),[{page:'data',ic:'data',name:sayData('overview')},{page:'inputs',ic:'cube',name:sayData('research'),note:cutoff ? cutoff.slice(5) : ''},{page:'issues',ic:'warning',name:sayData('issues'),waits:asks}],here(),body);

@@ -107,21 +107,22 @@ run('workbench_verdict',async()=>{
   });
   await check('one with nothing serious says what was read of it, and why where it was not; one no one could read opens its company',async()=>{
     const r=reader();assert.deepEqual(partsOf(await r.beside('BBB')).slice(0,2),[['Findings','Legal A small suit 8-K 2026-12-03 Open filing A suit was filed. Expand Collapse'],['Price since the filing','\u22123.0% 14 sessions, S&P 500 +1.0%']]);
-    const calm=await r.beside('CCC');assert.match(text(calm.split('class="panel-main">')[1]),/^Read, no findings\. /);assert.deepEqual(partsOf(calm).slice(1),[['Filings read','10-Q 2026-12-05 Open filing'],['Not read','3 passages missing']]);assert.match(factsOf(calm),/^About this review Reviewed /);
+    const calm=await r.beside('CCC');assert.match(text(calm.split('class="panel-main">')[1]),/^Read, no findings\. /);assert.deepEqual(partsOf(calm).slice(1),[['Filings read','10-Q 2026-12-05'],['Not read','3 passages missing']]);assert.match(factsOf(calm),/^About this review Reviewed /);
     assert.deepEqual(r.reads('company').at(-1).get('filed'),'2026-12-05','its price since the newest that was read');
     assert.match(text(await r.card('DDD')),/^Delta Rail DDD No new filing Weight 1\.50% /);
   });
   await check('what the reviewers said stands as one part, the objections first: who said it, when and in what words, and each answer under what it answers',async()=>{
     const body=await reader({answer:()=>SEATED}).beside('AAA'),said=body.split('class="risk-talk">')[1].split('</ol>')[0];assert.equal(body.split('class="risk-talk">').length,2);
     assert.deepEqual([...said.matchAll(/style="--deep:(\d)"/g)].map(([,deep])=>deep),['0','1','2','0','0']);
-    assert.match(text(said),/^Signal analyst objects \d\d:01 Its score is low\. Its score is low\. Other of this message speaks of other companies\. Full text Collapse Reviewer challenges 40 s later The IRS may prevail, the filing says\. Portfolio manager replies 3 min later Said 3 Reviewer adopts \d\d:04 Said 4 Risk analyst supports \d\d:05 Said 5$/,'what it says of this company stands first');
+    assert.match(text(said),/^Signal analyst objects Its score is low\. Its score is low\. Other of this message speaks of other companies\. Full text Collapse Reviewer challenges The IRS may prevail, the filing says\. Full text Collapse Portfolio manager replies Said 3 Full text Collapse Reviewer adopts Said 4 Full text Collapse Risk analyst supports Said 5 Full text Collapse$/,'what it says of this company stands first, and every opinion is drawn the same way');
+    assert.deepEqual([...said.matchAll(/class="risk-by[^>]*data-tip="([^"]*)"/g)].map(([,when])=>when.replace(/^\d\d:/,'')),['01','40 s later','3 min later','04','05'],'when it was said is under the pointer');
     assert.match(said,/<div class="is-apart"><p>Its score is low\. Other/,'and the whole message waits behind a press');
     assert.deepEqual(partsOf(body).map(([name])=>name),['Risk','Watch next','Price since the filing','Filing text','Reviewers','Other holdings with this risk','Other findings']);assert.match(text(body),/Reviewers 4 Signal/,'and how many of them spoke');
   });
   await check('one that a reviewer objects to and no filing speaks of begins with the objection',async()=>{
     const line='It takes three days to sell.',raised={...REVIEW,companies:[{tickers:['CCC'],line,against:1,said:[{member:'RISK',position:'OBJECT',line,on:['CCC']}],form:'',filed:'',risks:[]}],holdings:REVIEW.holdings.map(h=>h.ticker==='CCC'?{...h,level:'watch',topic:'OBJECTED',heavy:2}:h),
       risks:[{serious:true,tickers:['CCC'],title:line,why:'',next:'',passages:[],marks:{}}],turns:{CCC:[say('6','RISK','STANCE',{position:'OBJECT',words:line,whole:line})]}};
-    const body=await reader({answer:()=>raised}).beside('CCC'),[first,second]=partsOf(body);assert.equal(first[0],'Reviewers');assert.match(first[1],/^Risk analyst objects \d\d:06 It takes three days to sell\.$/);assert.deepEqual(second,['Filings read','10-Q 2026-12-05 Open filing']);assert.match(body,/<time datetime="2026-12-21T20:06:00Z"/,'since it was raised');
+    const body=await reader({answer:()=>raised}).beside('CCC'),[first,second]=partsOf(body);assert.equal(first[0],'Reviewers');assert.match(first[1],/^Risk analyst objects It takes three days to sell\. Full text Collapse$/);assert.deepEqual(second,['Filings read','10-Q 2026-12-05']);assert.match(body,/<time datetime="2026-12-21T20:06:00Z"/,'since it was raised');
   });
   await check('one read serves the page; a language, a new record or Try again reads once more',async()=>{
     const history=[...HISTORY],r=reader({history});await r.open();await r.open();assert.equal(r.reads().length,1);assert.deepEqual([...r.reads()[0]],[['language','en']]);

@@ -180,8 +180,8 @@ def test_an_update_of_no_saved_book_has_no_result(tmp_path):
         "schedule": {"formation_session": "2026-12-22", **_ends("2026-12-24")},
         "publication": {"active_entry": None, "pending_proposal": None},
     }
-    said = day_facts.day_facts(_operations("5", tmp_path), readback)
-    none = {"sectors": {}, "listed": {}, "chosen": {}}
+    said = day_facts.day_facts(_operations("5", tmp_path), readback, [])
+    none = {"sectors": {}, "listed": {}, "chosen": {}, "put_off": []}
     due = {"first": "2026-12-24", "due": datetime(2026, 12, 24, 23, tzinfo=UTC)}
     assert said == {"result": None, "picked": "2026-12-22"} | due | none
 
@@ -221,6 +221,42 @@ def test_each_industry_says_its_part_of_the_list_the_book_chooses_from(monkeypat
     held, listed = day_facts.day_sectors(operations, readback)
     assert (asked, held) == ([date(2026, 12, 18)], {"A": "Energy"})
     assert listed == {"Energy": 25.0, "Technology": 50.0, "": 25.0}
+
+
+@pytest.mark.proves("product_host.a_day_says_what_its_entry_could_not_buy")
+def test_a_day_names_each_company_the_entry_before_could_not_buy():
+    """Only one planned, not held before and not bought; one held on and one sold are the day's
+    own. A record without a missed order opens nothing more."""
+    listings, tickers = tuple("abcd"), ("KDP", "HAS", "MPC", "BKR")
+    entered = {
+        "missed_executions": 2,
+        "target_weights": [0.00496, 0.02, 0.0, 0.004],
+        "pretrade_weights": [0.0, 0.01, 0.02, 0.0],
+        "entry": {"weights": [0.0, 0.02, 0.0, 0.0], "schedule": {"entry_session": "2026-12-23"}},
+    }
+    asked = []
+    operations = SimpleNamespace(
+        _research_history=lambda: SimpleNamespace(
+            checkpoint=lambda name: SimpleNamespace(
+                ordered_listing_ids=listings, listing_labels=tickers
+            )
+        ),
+        data_issues=SimpleNamespace(
+            left_out=lambda day: (
+                asked.append(day) or [{"why": "data.left_out.prices", "symbols": ["KDP", "GEN"]}]
+            )
+        ),
+    )
+    publication = {"active_entry": entered, "checkpoint_hash": "checkpoint"}
+    said = day_facts.day_put_off(operations, {"publication": publication})
+    assert [(row["listing_id"], row["name"], row["planned"], row["why"]) for row in said] == [
+        ("a", "KDP", "0.50%", "data.left_out.prices"),
+        ("d", "BKR", "0.40%", ""),
+    ]
+    assert {row["since"] for row in said} == {"2026-12-23"} and asked == [date(2026, 12, 23)]
+    for none in (None, entered | {"missed_executions": 0}):
+        whole = {"publication": publication | {"active_entry": none}}
+        assert day_facts.day_put_off(None, whole) == []
 
 
 AXIS = ("a", "b", "c", "d")

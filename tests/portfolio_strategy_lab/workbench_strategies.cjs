@@ -40,7 +40,8 @@ run('workbench_strategies',async()=>{
   await check('its last rebalances stand by what each did, each the way to its day, and what it holds now by weight, each company opening on its own',async()=>{
     const r=reader(),markup=await r.open();
     assert.deepEqual(rowsOf(markup,'recent'),[['2026-12-23','2','1','1','1','1.3%'],['2026-12-18','0','3','0','0','0.9%']]);
-    const to=ways(markup.split('data-part="recent"')[1].split('</section>')[0]);assert.deepEqual(to.map(way=>[way.get('page'),way.get('list'),way.get('book'),way.get('performance'),way.get('date'),way.get('session')]),[['portfolio','changes',RUNS.key,'forward','2026-12-23',null],['portfolio','changes',RUNS.key,null,null,'2026-12-18']],'a day of its backtest is one of its sessions');
+    const to=ways(markup.split('data-part="recent"')[1].split('</section>')[0]);assert.deepEqual(to.map(way=>[way.get('page'),way.get('list'),way.get('book'),way.get('performance'),way.get('date'),way.get('session')]),[['portfolio','changes',RUNS.key,'forward','2026-12-23',null]],'a day it did not run opens nothing, since no page tells what it changed');
+    assert.deepEqual(markupNodes(markup).filter(n=>n.tag==='tr'&&hasClass(n,'is-still')).map(n=>n.attrs['data-key']),['2026-12-18'],'and does not light up under the pointer');
     const held=rowsOf(markup,'holds');assert.deepEqual(held.map(cells=>[cells[0],cells[1],cells.at(-1)])[0],['Texas Instruments TXN','Technology','2.50%']);assert.ok(!held.some(cells=>cells[0].includes('ORCL')),'one it let go is not held');
     let opened;r.p.Window.openInspector=thing=>{opened=thing;};r.c.setRoute('#page=strategies&card=held:TXN');r.page();await settle();r.page();await settle();assert.match(words(opened.title),/^Texas Instruments TXN/);
   });
@@ -86,7 +87,7 @@ run('workbench_strategies',async()=>{
     assert.ok(card('months').startsWith('Excess by month +0.3% a month on average \u00b7 worst \u22122% in 2026-11'),card('months'));assert.ok(card('months').endsWith('2026-10 2026-11 2026-12'),'the oldest first');
     assert.deepEqual(markupNodes(markup).filter(n=>hasClass(n,'plot-bar')).map(n=>/is-(gain|loss)/.exec(n.attrs.class)[1]),['gain','loss','gain']);
     assert.ok(card('rolling').startsWith('Rolling one-year excess 76% of days ahead \u00b7 worst \u22124.5%'),card('rolling'));
-    assert.deepEqual(markupNodes(markup).filter(n=>hasClass(n,'page-card')).map(n=>n.attrs['data-part']),['line','recent','holds','months','rolling'],'its course, what it did last and what it holds, and then how steadily it was ahead');
+    assert.deepEqual(markupNodes(markup).filter(n=>hasClass(n,'page-card')).map(n=>n.attrs['data-part']),['line','holds','recent','months','rolling'],'its course and what it holds, what it did last, and then how steadily it was ahead');
     const young=await reader().open();for(const none of ['months','rolling'])assert.ok(!young.includes(`data-part="${none}"`),none);
   });
   await check('the day read on the picture says its date and where each line stands beside it; a span drawn over it says what its days came to, and lets go',async()=>{
@@ -144,7 +145,7 @@ run('workbench_strategies',async()=>{
   });
   await check('while they are read the page stands in its own form: its pictures named, and grey where a name or a figure will stand',()=>{
     const markup=reader().page(),nodes=markupNodes(markup),grey=nodes.filter(n=>hasClass(n,'ph')).length;
-    assert.deepEqual(nodes.filter(n=>n.attrs['data-part']).map(n=>n.attrs['data-part']),['line','recent','holds','months','rolling']);assert.equal(nodes.filter(n=>hasClass(n,'page-stat')).length,5);assert.equal(grey,2+5*3+5*5,'its name, its sentence, each figure\'s three lines and each picture\'s five');
+    assert.deepEqual(nodes.filter(n=>n.attrs['data-part']).map(n=>n.attrs['data-part']),['line','holds','recent','months','rolling']);assert.equal(nodes.filter(n=>hasClass(n,'page-stat')).length,5);assert.equal(grey,2+5*3+5*5,'its name, its sentence, each figure\'s three lines and each picture\'s five');
   });
   await check('one being read and one not read say so, and what was read is not lost',async()=>{
     const waiting=reader();assert.ok(words(waiting.page()).includes('Loading strategies'));await settle();

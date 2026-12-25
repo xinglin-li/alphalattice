@@ -839,12 +839,13 @@ class StrategyCalibrationApplication:
             Ready stage result with exact plan, observations or prepared-input evidence.
 
         Raises:
-            ValueError: Current source is stale, stage is unknown or retained calibration data is
-                invalid.
+            ValueError: Stage is unknown or retained calibration data is invalid.
         """
         if stage == STAGES[0]:
             if self._source(plan.binding) != plan.source_hash:
-                raise ValueError("portfolio_calibration.stale_plan")
+                return StageExecutionResult(
+                    StageDisposition.BLOCKED, failure_code="portfolio_calibration.stale_plan"
+                )
             content = plan.plan_hash
         elif stage == STAGES[1]:
             content = self._observations(plan, captured).content_hash

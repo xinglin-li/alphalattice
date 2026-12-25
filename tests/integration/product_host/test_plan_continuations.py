@@ -1,9 +1,13 @@
 """Verified expired plans offer their exact next declaration, never a default."""
 
+import inspect
 import json
+from collections.abc import Iterator
 from contextlib import nullcontext
 from datetime import UTC, date, datetime, time, timedelta
+from functools import partial
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import Mock
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
@@ -1061,6 +1065,201 @@ def test_a_resumed_update_follows_every_bind_of_its_own_data_stage(
     observations = working_binds.call_count
     assert [resumed_on(), resumed_on()] == [last, last]  # a repeated resume moves nothing further
     assert working_binds.call_count - observations == 2
+
+
+@pytest.mark.proves("product_host.a_run_whose_data_moved_offers_its_plan")
+def test_a_run_whose_data_moved_since_its_plan_offers_that_plan_again() -> None:
+    """The daily update began between an agent's plan and its run: the refusal says so without a
+    fault, and offers the same strategy's plan, whose run joins the update under way."""
+    from alphalattice.control.product_host.composition import portfolio_operations
+    from alphalattice.control.product_host.composition.portfolio_operations_recovery import (
+        PortfolioOperationsRecovery,
+    )
+    from alphalattice.interface.local_application.portfolio_research import (
+        PortfolioResearchOperationRequest,
+    )
+
+    plan = _research_update_plan(fixture_digest("research update authority"))
+    moved = "research_update.source_changed_before_admission"
+    sent = CommandSubmission(
+        "research_update", "REFUSED_INVALID_COMMAND", datetime.now(UTC), refusal_detail=moved
+    )
+    operations: Any = SimpleNamespace(
+        service=True,
+        research_updates=SimpleNamespace(resuming=lambda _: plan, reusable=lambda _: None),
+        dispatcher=SimpleNamespace(submit=lambda _: sent),
+        data_update=None,
+    )
+    operations._run_answer = partial(PortfolioOperationsRecovery._run_answer, operations)
+    answer = portfolio_operations.execute(
+        operations,
+        PortfolioResearchOperationRequest(
+            operation="RESEARCH_UPDATE_RUN", update_plan_hash=plan.content_hash
+        ),
+        caller="INSTALLED_AGENT",
+    )
+    assert (answer["failure_code"], answer["task_id"]) == (moved, None)
+    assert "daily update" in answer["detail"]
+    assert answer["next_requests"] == {
+        "plan": {
+            "operation": "RESEARCH_UPDATE_PLAN",
+            "strategy_package_id": plan.package_id,
+        }
+    }
+    assert refusal_problem(answer, operation="RESEARCH_UPDATE_RUN") is None
+
+
+@pytest.mark.proves("product_host.one_day_asked_twice_is_one_update")
+def test_a_day_already_done_answers_its_run_with_the_read_of_its_positions() -> None:
+    """The daily update published the day before the agent's run: the answer names what to read."""
+    from alphalattice.control.product_host.composition import portfolio_operations
+    from alphalattice.interface.local_application.portfolio_research import (
+        PortfolioResearchOperationRequest,
+    )
+
+    published = uuid4()
+    updates = SimpleNamespace(resuming=lambda _: None, reusable=lambda _: published)
+    operations: Any = SimpleNamespace(service=True, research_updates=updates)
+    request = {"operation": "RESEARCH_UPDATE_RUN", "update_plan_hash": fixture_digest("a plan")}
+    answer = portfolio_operations.execute(
+        operations, PortfolioResearchOperationRequest(**request), caller="INSTALLED_AGENT"
+    )
+    assert (answer["status"], answer["publication_task_id"]) == ("REUSED_EXACT", str(published))
+    read = {"operation": "RESEARCH_UPDATE_READBACK", "task_id": str(published)}
+    assert answer["next_requests"] == {"read": read}
+    _assert_request(answer["next_requests"]["read"], read)
+
+
+@pytest.mark.proves("product_host.a_task_overtaken_in_the_queue_ends_by_name")
+@pytest.mark.parametrize(
+    "code",
+    [
+        "portfolio_calibration.stale_plan",
+        "portfolio_update.parent_advanced",
+        "portfolio_update.source_changed_before_seal",
+        "portfolio_update.market_snapshot_changed",
+    ],
+)
+def test_a_calibration_or_book_update_overtaken_in_the_queue_ends_by_name(code, monkeypatch):
+    """What another update moved is no unknown error: the Task stops at once, its words say that
+    nothing was lost and to plan again, and any other error is still raised."""
+    from alphalattice.control.product_host.composition import (
+        portfolio_updates,
+        strategy_calibration,
+        task_recovery,
+    )
+
+    if code.startswith("portfolio_calibration."):
+        owner: Any = object.__new__(strategy_calibration.StrategyCalibrationApplication)
+        owner._source = lambda _binding: "moved"
+        plan: Any = SimpleNamespace(binding=None, source_hash="planned", plan_hash="plan")
+        stopped = owner.execute_step(plan, strategy_calibration.STAGES[0], lambda _stage: "")
+    else:
+        held = "advanced" if code.endswith("parent_advanced") else "parent"
+        moved = "moved" if "source_changed" in code else "planned"
+        plan = SimpleNamespace(checkpoint_hash="book", parent_hash="parent", source_hash="planned")
+        plan.raw_market_hash = plan.market_hash = "planned"
+        plan.strategy_package_id = plan.observed_through = None
+        owner = object.__new__(portfolio_updates.PortfolioUpdateApplication)
+        owner.session = SimpleNamespace(workspace=None)
+        owner.history = lambda _hash: (SimpleNamespace(content_hash=held),)
+        owner._checkpoint = owner._plan_of = lambda _task: plan
+        owner._market = lambda *_: SimpleNamespace(content_hash="corrected")
+        owner.continued_market = lambda raw, _previous: raw
+        monkeypatch.setattr(
+            portfolio_updates, "workspace_score_source_identity", lambda _workspace: moved
+        )
+        stage = portfolio_updates.STAGES[code.endswith("market_snapshot_changed")]
+        step: Any = {"task": None, "execution": None}
+        stopped = owner.execute_stage(**step, work_item=SimpleNamespace(stage_id=stage))
+        with pytest.raises(ValueError, match=r"portfolio_update\.stage_unknown"):
+            owner.execute_stage(**step, work_item=SimpleNamespace(stage_id="another"))
+    assert (stopped.disposition.value, stopped.failure_code) == ("BLOCKED", code)
+    words = task_recovery.stop_detail("portfolio", code, "TASK")
+    assert "Nothing was lost" in words and "Plan the same work again" in words
+
+
+def _asked_again(plan):
+    """The same day's plan as another asker seals it a moment later."""
+    data = plan.data_plan
+    held = {
+        name: getattr(data.request, name)
+        for name in inspect.signature(type(data.request).create).parameters
+    }
+    held["requested_at"] += timedelta(seconds=1)
+    request = type(data.request).create(**held)
+    fields = {n: getattr(data, n) for n in type(data).model_fields if n != "content_hash"}
+    data = type(data).seal(**{**fields, "request": request})
+    fields = {n: getattr(plan, n) for n in type(plan).model_fields if n != "content_hash"}
+    return type(plan).create(**{**fields, "data_plan": data})
+
+
+@pytest.mark.proves("product_host.one_day_asked_twice_is_one_update")
+def test_only_the_time_of_asking_is_left_out_of_what_an_update_asks():
+    """Two plans of one day differ in four fields, and every other field is a difference."""
+    plan = _research_update_plan(fixture_digest("research update authority"))
+    envelope = decision_advancement.task_contract(plan)[0]
+    again = decision_advancement.task_contract(_asked_again(plan))[0]
+    asked = decision_advancement._work_asked(envelope)
+    assert again.input_hash != envelope.input_hash
+    assert decision_advancement._work_asked(again) == asked
+
+    def leaves(value: Any, path: tuple[Any, ...] = ()) -> Iterator[tuple[Any, ...]]:
+        nested = value.items() if isinstance(value, dict) else ()
+        if isinstance(value, list | tuple):
+            nested = enumerate(value)
+        inner = [leaf for key, item in nested for leaf in leaves(item, (*path, key))]
+        yield from inner or [path]
+
+    left_out = set()
+    for path in leaves(envelope.payload["plan"]):
+        changed = json.loads(json.dumps(envelope.payload["plan"]))
+        holder = changed
+        for key in path[:-1]:
+            holder = holder[key]
+        holder[path[-1]] = "another"
+        other: Any = SimpleNamespace(payload={"plan": changed})
+        if decision_advancement._work_asked(other) == asked:
+            left_out.add(path)
+    assert left_out == {
+        ("content_hash",),
+        ("data_plan", "content_hash"),
+        ("data_plan", "request", "request_hash"),
+        ("data_plan", "request", "requested_at"),
+    }
+
+
+@pytest.mark.proves("product_host.one_day_asked_twice_is_one_update")
+@pytest.mark.parametrize("seen_before_the_lock", [True, False], ids=["seen", "at-once"])
+@pytest.mark.parametrize("lifecycle", list(TaskLifecycle), ids=lambda state: state.value)
+def test_one_day_asked_twice_joins_only_the_update_under_way(
+    tmp_path, monkeypatch, lifecycle, seen_before_the_lock
+):
+    """The second asker is answered by the update queued or running, though that one has already
+    moved the data; one that ended, stopped or was asked to stop is never joined."""
+    app, plan, updates, _data, _checkpoint = _planned_update(tmp_path, monkeypatch)
+    first = _stopped_task(decision_advancement.task_contract(plan), lifecycle)
+    new = SimpleNamespace(task_id=uuid4(), lifecycle=TaskLifecycle.QUEUED)
+
+    def admit(*, same_work, **_sealed):
+        """As the registry asks each Task inside its own transaction."""
+        joined = same_work(first)
+        return SimpleNamespace(record=first if joined else new, duplicate_active=joined)
+
+    updates.session.task_control_registry = SimpleNamespace(
+        tasks=lambda: [first] if seen_before_the_lock else [],
+        duplicate_admission=lambda **_sealed: None,
+        admit=admit,
+    )
+    under_way = lifecycle in (TaskLifecycle.QUEUED, TaskLifecycle.RUNNING)
+    app._require = app._fresh = lambda _plan: None
+    data_now = "moved" if under_way and seen_before_the_lock else plan.data_plan.before
+    monkeypatch.setattr(decision_advancement, "read_workspace_inputs", lambda *_: data_now)
+    answer = app.admit(_asked_again(plan))
+    assert (answer.task_id, answer.joined) == (
+        first.task_id if under_way else new.task_id,
+        under_way,
+    )
 
 
 @pytest.mark.parametrize("preprocess", [False, True])

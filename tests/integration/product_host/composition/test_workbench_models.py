@@ -5,6 +5,7 @@ updates added and the companies the last of them rated highest."""
 from collections import Counter
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from threading import Lock
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -12,6 +13,9 @@ import numpy as np
 import pytest
 
 from alphalattice.control.product_host.composition import workbench_models
+from alphalattice.control.product_host.composition.research_experiments import (
+    ResearchExperimentApplication,
+)
 from alphalattice.control.product_host.composition.workbench_models import read_workbench_models
 from alphalattice.interface.local_application.web import LocalWebError
 from tests._support.identity_fixtures import fixture_digest
@@ -87,7 +91,9 @@ def _operations(running=()):
     registry = SimpleNamespace(task=lambda task: SimpleNamespace(admitted_at=made[task]))
     return SimpleNamespace(
         experiments=SimpleNamespace(
-            listing=lambda: {"experiments": rows}, folder_of=lambda task: Path(str(task))
+            listing=lambda: {"experiments": rows},
+            folder_of=lambda task: Path(str(task)),
+            model_reading=lambda _task, _records, work_out: work_out(),
         ),
         workspace_session=SimpleNamespace(task_control_registry=registry, workspace=Path("w")),
         workspace_manifest=manifest,
@@ -273,6 +279,34 @@ def test_a_model_in_use_is_trained_again_where_its_strategy_runs_and_says_whom_i
     }
 
 
+@pytest.mark.proves("product_host.a_model_that_cannot_be_read_is_named")
+def test_one_damaged_training_says_so_on_its_own_model_and_the_others_stand(measured, installed):
+    """The other keeps its trainings and is not worked out again; the damaged one is asked for at
+    each read, and stands once its record is mended. A study that cannot be read is named."""
+    host, worked = _operations(running=("OWN",)), Counter()
+
+    def counted(_task, _records, work_out):
+        worked["times"] += 1
+        return work_out()
+
+    host.experiments.model_reading = counted
+    unknown = {"task_id": str(FAILED), "failure_code": "research_experiment.task_binding_mismatch"}
+    rows = host.experiments.listing()["experiments"]
+    host.experiments.listing = lambda: {"experiments": rows, "refusals": [unknown]}
+    installed.trained["2026-12 spoiled recipe"] = ()
+    damaged, sound = read_workbench_models(host, {})["models"]
+    told = damaged["unread"]
+    assert (told["task_id"], told["status"], damaged["trainings"]) == (str(TREND), "REFUSED", [])
+    assert (bool(damaged["name"]), len(damaged["serves"]), damaged["standing"]) == (True, 1, None)
+    assert (sound["unread"], len(sound["trainings"])) == (None, 1)
+    del installed.trained["2026-12 spoiled recipe"]
+    page = read_workbench_models(host, {})
+    assert (page["models"][0]["unread"], len(page["models"][0]["trainings"])) == (None, 3)
+    assert (page["lost"], worked["times"]) == ([unknown], 3)
+    host.experiments.listing = lambda: {"experiments": rows}  # as it answers with none refused
+    assert read_workbench_models(host, {})["lost"] == []
+
+
 @pytest.mark.proves("product_host.the_models_page_is_worked_out_once")
 def test_a_model_is_worked_out_once_until_a_day_or_a_training_is_added(
     measured, installed, monkeypatch
@@ -297,6 +331,40 @@ def test_a_model_is_worked_out_once_until_a_day_or_a_training_is_added(
     installed.trained["2026-12 1 recipe"] = (1, 0, 0)
     newest = read_workbench_models(host, {})["models"][0]["trainings"][0]
     assert newest["month"] == "2026-12"
+
+
+@pytest.mark.proves("product_host.the_models_page_is_worked_out_once")
+def test_a_models_reading_is_kept_over_a_restart_until_a_record_is_added_or_its_study_refused(
+    tmp_path,
+):
+    """A damaged entry is worked out again; a refused study is worked out at every read, and
+    nothing of it is kept."""
+
+    def started():
+        host = ResearchExperimentApplication.__new__(ResearchExperimentApplication)
+        host.session = SimpleNamespace(workspace=tmp_path)
+        host._ledger, host._ledger_lock = {}, Lock()
+        return host
+
+    made = Counter()
+
+    def read(*records):
+        def work_out():
+            made["times"] += 1
+            return {"ic": 0.1 + 0.2, "trainings": [{"rows": made["times"]}]}
+
+        return started().model_reading(TREND, records, work_out)
+
+    first = read("code", ("day", None))
+    assert (read("code", ("day", None)), made["times"]) == (first, 1)
+    assert read("code", ("later", None))["trainings"] == [{"rows": 2}]
+    (kept,) = tmp_path.rglob("*.json")
+    kept.write_text("{", encoding="utf-8")
+    assert read("code", ("later", None))["trainings"] == [{"rows": 3}]
+    started().refuse_verification(TREND, "changed")
+    assert not kept.exists()
+    assert [read("code", ("later", None))["trainings"][0]["rows"] for _ in range(2)] == [4, 5]
+    assert not kept.exists()
 
 
 @pytest.mark.proves("product_host.the_models_page_is_worked_out_once")

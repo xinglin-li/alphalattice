@@ -756,6 +756,29 @@ def test_a_holding_with_no_price_says_since_when_beside_its_name(language, words
     assert catalog_words()["report.left"][words] in text.split("\n")
 
 
+@pytest.mark.proves("local_application.a_holding_with_no_price_says_since_when")
+@pytest.mark.parametrize(("language", "words"), [("en", "en"), ("zh", "zh-CN")])
+def test_a_company_the_entry_before_could_not_buy_has_its_own_table(language, words):
+    """The report of the day before names it among its holdings, so this one says where it went:
+    the share it was to have, that it was not bought, and why; it counts as no holding."""
+    off = {"name": "KDP", "planned": "0.50%", "since": "2026-12-23", "why": "data.left_out.prices"}
+    reading = replace(READING, language=language, companies=NAMES | {"KDP": "Keurig Dr Pepper"})
+    without = _text(person_page(_snapshot(), RECORD, reading))
+    lines = _text(person_page(_snapshot(), RECORD, replace(reading, put_off=[off]))).split("\n")
+    catalog = catalog_words()
+    said = catalog["report.today.put_off.prices"][words].format(day="12-23")
+    at = lines.index("KDP")
+    assert lines[at - 1] == "Keurig Dr Pepper"
+    assert [line for line in lines[at + 1 :] if line][:3] == [
+        said,
+        "0.50%",
+        catalog["report.put_off.none"][words],
+    ]
+    assert "KDP" not in without and catalog["report.put_off"][words] not in without.split("\n")
+    shown = first_screen(_snapshot(), replace(reading, put_off=[off])).answer()
+    assert "KDP" not in {row["ticker"] for row in shown["holdings"]}
+
+
 @pytest.mark.proves("local_application.a_book_on_an_unsettled_session_says_so")
 @pytest.mark.parametrize(("language", "words"), [("en", "en"), ("zh", "zh-CN")])
 def test_a_book_on_an_unsettled_session_says_its_volume_will_move(language, words):

@@ -15,6 +15,8 @@ html body[data-page] #main .table-controls > h2 { margin: 0; }
 .is-sheet col.is-name { width: var(--table-name); }
 /* In a part of a thing opened, where no words share the width, the name has all that the figures leave. */
 .part-holds .is-sheet:not(:has(col.is-text)) col.is-name { width: auto; }
+/* Columns that start where the even cells of the strip over the table do, four of them or five. */
+.is-sheet { --strip-edge: calc(var(--space-4) + 1px); --strip-quarter: calc((100cqi - 2 * var(--strip-edge)) / 4); --strip-fifth: calc((100cqi - 2 * var(--strip-edge)) / 5); --strip-first: calc(2 * var(--strip-edge) - var(--space-2)); }
 .is-sheet col.is-number { width: var(--table-number); }
 .is-sheet col.is-count { width: var(--table-count); }
 .is-sheet col.is-figures { width: var(--table-figures); }
@@ -30,6 +32,20 @@ html body[data-page] #main .table-controls > h2 { margin: 0; }
 /* On a page its words stand under the figures and the cards over it. */
 .page-card .is-sheet :is(th, td):first-child { padding-left: 0; }
 .page-card .is-sheet :is(th, td):last-child { padding-right: 0; }
+@container table (width >= 800px) {
+  .is-sheet col.is-quarter { width: var(--strip-quarter); }
+  .is-sheet col.is-fifth { width: var(--strip-fifth); }
+  .is-sheet col.is-name.is-quarter { width: calc(var(--strip-quarter) + var(--strip-first)); }
+  .is-sheet col.is-name.is-fifth { width: calc(var(--strip-fifth) + var(--strip-first)); }
+  /* What was done and why share one cell's width: a chip and a place have all of it, in either language. */
+  .is-sheet:has(col.is-after-move) col.is-move { width: calc(var(--table-number) + var(--space-2)); }
+  .is-sheet col.is-after-move { width: calc(var(--strip-fifth) - var(--table-number) - var(--space-2)); }
+  .is-sheet:has(col.is-after-move) :is(td, th):is(.is-move, .is-after-move) { padding-right: 0; }
+  .is-sheet:has(col.is-fifth) col.is-road { width: auto; }
+  /* What it was stands under the strip's last cell, and what it is on the column's own edge. */
+  .is-sheet:has(col.is-fifth) col.is-figures { width: calc(var(--strip-fifth) + var(--space-2) - var(--table-number)); }
+  .is-sheet:has(col.is-fifth) td.is-figures > .table-cell > span { display: flex; justify-content: space-between; }
+}
 @container table (width >= 640px) {
   :is(.page-column, .panel-main) > .table .is-sheet :is(th, td):first-child { padding-left: calc(var(--space-4) + 1px); }
   :is(.page-column, .panel-main) > .table .is-sheet :is(th, td):last-child { padding-right: calc(var(--space-4) + 1px); }
@@ -40,10 +56,10 @@ html body[data-page] #main .table-controls > h2 { margin: 0; }
 .is-sheet :is(.is-number, .is-count, .is-figures):not(.is-name) + .is-text { padding-left: var(--space-8); }
 .is-sheet .is-date { font-variant-numeric: tabular-nums; }
 /* The column the rows stand by is tinted down its whole height, under its head too. */
-.is-sheet col.is-sorted { background: color-mix(in srgb, var(--accent) var(--tint-wash), transparent); }
+.is-sheet col.is-sorted { background: var(--sorted); }
 .is-sheet thead { position: sticky; top: 0; z-index: var(--layer-sticky); background: var(--sheet); }
 .is-sheet thead :is(th, td) { padding-block: calc(var(--space-1) + var(--space-05)); background: var(--sheet); border-bottom: 1px solid var(--line); box-shadow: none; vertical-align: top; }
-.is-sheet thead th[aria-sort] { background: color-mix(in srgb, var(--accent) var(--tint-wash), var(--sheet)); }
+.is-sheet thead th[aria-sort] { background: linear-gradient(var(--sorted), var(--sorted)), var(--sheet); }
 .table-order { display: inline-flex; align-items: center; gap: var(--space-1); max-width: 100%; padding: 0; color: inherit; font: inherit; text-align: inherit; }
 .table-order > span { white-space: normal; text-align: inherit; }
 .table-order > .icon { display: none; color: var(--muted); }
@@ -59,6 +75,9 @@ button.table-order:hover { color: var(--accent); }
 .table-name > .table-cell, .table-open { flex: 0 1 auto; min-width: 0; }
 body[data-page] .table-open { display: block; height: auto; min-height: 0; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; text-align: left; text-decoration: none; }
 body[data-page] .table-open:hover { text-decoration: underline; }
+.table-coded { display: grid; grid-template-columns: minmax(0, 1fr) var(--table-code); align-items: baseline; }
+.table-open:has(> .table-cell > .table-coded), .table-open:has(> .table-coded) { flex: 1 1 auto; }
+.table-coded > span { overflow: hidden; text-overflow: ellipsis; }
 .table-cell small { margin-left: var(--space-1); color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
 .table-under { display: block; overflow: hidden; color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); text-overflow: ellipsis; white-space: nowrap; }
 .table-under.is-narrow { display: none; }
@@ -82,7 +101,7 @@ html body[data-page] #main .table :is(.table-foot, .page-none) { padding: var(--
 html body[data-page] #main .is-marked ~ .table-foot { padding-left: calc(var(--space-6) + 1px); }
 .is-waiting .ph { width: 60%; vertical-align: middle; }
 .table-cell > .ph { width: var(--space-6); vertical-align: middle; }
-.is-waiting:hover td { background: none; }
+.data-table tbody tr:is(.is-waiting, .is-still):hover td { background: none; }
 @container table (width < 800px) { .is-least-2 { display: none; } }
 @container table (width < 640px) {
   .is-least-1 { display: none; }

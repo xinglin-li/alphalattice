@@ -1,5 +1,5 @@
 # Getting started
-Last checked: 2026-12-23 against 0.2.16 at develop `b427c08e0028fd70cdb85d9916fbdef4e600fdfc`
+Last checked: 2026-12-25 against 0.3.0 at develop `c97821418551faab67a473b215b3b41d03306ae7`
 
 For the versioned wheel command and Claude Code plugin, see
 [Install and start](install.md) / [安装并启动](install.md).
@@ -14,16 +14,15 @@ wheel, and Local Web. The [README](../../README.md) states the scope of platform
 
 ## Prerequisites by system
 
-The 0.2.16 checkout and wheel use Python 3.14, uv and a browser. A source checkout
+The 0.3.0 checkout and wheel use Python 3.14, uv and a browser. A source checkout
 uses locked Node dependencies to build the Workbench.
-From 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13, [upgrade in place](upgrading.md#upgrade-from-02152) using
+From 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13, [upgrade in place](upgrading.md#upgrade-from-0216) using
 your existing data root and workspace. From releases before 0.2.10,
 [start with a fresh data root and workspace](upgrading.md#start-with-fresh-data-on-0210).
 
 - **Windows:** nothing more.
-- **macOS:** releases up to and including 0.2.16 need libomp, which LightGBM loads to train and score models:
-  `brew install libomp`. Later releases need nothing more. They use the OpenMP runtime scikit-learn's package brings, or
-  Homebrew's `libomp` where that is installed.
+- **macOS:** nothing more. The models use the OpenMP runtime scikit-learn's package brings, or Homebrew's `libomp`
+  where that is installed. Releases up to and including 0.2.16 need `brew install libomp`.
 - **Linux:** libatomic1, which the locked Node loads to build the Workbench, and libgomp1, which LightGBM
   loads to train and score models: `sudo apt install libatomic1 libgomp1`, or your distribution's packages.
 
@@ -86,7 +85,7 @@ holds the installation and launch procedure.
 
 5. Choose a fresh data root, then start one Host on a new workspace and keep
    its printed launch link. Run in a folder whose `alphalattice-data` is new for
-   0.2.16.
+   0.3.0.
 
    ```powershell
    $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'
@@ -180,16 +179,18 @@ both supported uses. To see one before you start, ask for the trial:
   It asks one question: whether to keep the workspace up to date each day. A yes
   allows market data and SEC filings within the default budget (3 per issuer, 600
   documents and 3 GB overall), and up to three helpers of your agent to read the
-  filings on your own plan's usage, until you tell it to stop. You can change any
-  part by saying so. First use continues without waiting for your answer. First
+  filings on your own plan's usage, until you tell it to stop. Once the first use is
+  over, the same yes turns the daily update on for the strategy that runs: each trading
+  day, while AlphaLattice is running, it updates the data and the research positions by
+  itself. You can change any part by saying so. First use continues without waiting for your answer. First
   use convenes its own committee and completes after the floor closes. A later
   date gives the portfolio manager's view instead. You can ask for a committee on
   one date, or on every day, at any time.
-- **Daily update:** open a new session in the same folder and say
-  `Positions for <next session>, reviewed.` It uses the installed strategy and
-  standing network yes to update data and produce that session's reviewed research
-  positions, following your daily committee setting. It asks nothing further unless
-  a decision belongs to you.
+- **A day's review:** the daily update does not review by itself. Open a new session
+  in the same folder and say `Positions for <next session>, reviewed.` It uses the
+  installed strategy and standing network yes to update data and produce that session's
+  reviewed research positions, following your daily committee setting. It asks nothing
+  further unless a decision belongs to you.
 
 Your first-use sentence becomes the goal's unchanged objective. Its delegation
 lasts 24 hours from opening: the agent handles the admitted preparation and
@@ -198,9 +199,10 @@ expiry ends that delegation. The separate continuing permission above survives
 it. The [agent guide](../../AGENTS.md) owns the flow and the list of
 [person decisions](../../AGENTS.md#what-only-a-person-decides).
 
-Follow Tasks, results and review in the Workbench. Deactivate the book on
-**Portfolio**, or ask the agent to run
-[another strategy in its place](cli.md#put-another-strategy-to-work). To stop the goal, use **Stop** in Local Web or ask the agent to
+Follow Tasks, results and review in the Workbench. Ask the agent to stop the book or to
+run [another strategy in its place](cli.md#put-another-strategy-to-work). You can also press
+**Stop** on the **Performance** page, under **Diagnostics and sources**: press Ctrl K and type
+the page's name. To stop the goal, use **Stop** in Local Web or ask the agent to
 abandon it; cancel a running Task separately.
 
 An answer can name a next step. A refusal can identify a data shortfall, missing

@@ -1716,7 +1716,8 @@
   "next_action": "ASK_A_PERSON_TO_ALLOW_NETWORK_ACCESS"
  },
  "workspace_data_update.stale_plan": {
-  "detail": "The workspace's data changed since this update was planned; plan it again and run the new plan.",
+  "message_id": "workspace_data.moved_after_the_plan",
+  "detail": "workspace_data.moved_after_the_plan",
   "next_action": "DATA_UPDATE_PLAN"
  },
  "workspace_data_update.transition_not_verified": {
@@ -2667,5 +2668,49 @@
   "message_id": "road.operation_unknown",
   "detail": "road.operation_unknown",
   "next_action": "READ_CAPABILITIES_SCHEMA"
+ },
+ "research_update.source_changed_before_admission": {
+  "detail": "The workspace's data has moved on since this plan was made, as it does once the daily update has begun. Plan the same strategy again and run the new plan; an update already under way is joined, never repeated.",
+  "next_action": "PLAN_THE_UPDATE_AGAIN"
+ },
+ "portfolio_calibration.stale_plan": {
+  "message_id": "workspace_data.moved_after_the_plan",
+  "detail": "workspace_data.moved_after_the_plan",
+  "next_action": "PLAN_AGAIN_AND_RUN_THE_NEW_PREVIEW"
+ },
+ "strategy_score.stale_plan": {
+  "message_id": "workspace_data.moved_after_the_plan",
+  "detail": "workspace_data.moved_after_the_plan",
+  "next_action": "PLAN_AGAIN_AND_RUN_THE_NEW_PREVIEW"
+ },
+ "portfolio_update.parent_advanced": {
+  "message_id": "workspace_data.moved_after_the_plan",
+  "detail": "workspace_data.moved_after_the_plan",
+  "next_action": "PLAN_THE_UPDATE_AGAIN"
+ },
+ "portfolio_update.source_changed_before_seal": {
+  "message_id": "workspace_data.moved_after_the_plan",
+  "detail": "workspace_data.moved_after_the_plan",
+  "next_action": "PLAN_THE_UPDATE_AGAIN"
+ },
+ "portfolio_update.market_snapshot_changed": {
+  "message_id": "workspace_data.moved_after_the_plan",
+  "detail": "workspace_data.moved_after_the_plan",
+  "next_action": "PLAN_THE_UPDATE_AGAIN"
+ },
+ "research_update.parent_advanced": {
+  "message_id": "workspace_data.moved_after_the_plan",
+  "detail": "workspace_data.moved_after_the_plan",
+  "next_action": "PLAN_THE_UPDATE_AGAIN"
+ },
+ "research_update.source_changed_before_readback": {
+  "message_id": "workspace_data.moved_after_the_plan",
+  "detail": "workspace_data.moved_after_the_plan",
+  "next_action": "PLAN_THE_UPDATE_AGAIN"
+ },
+ "research_update.source_changed_before_seal": {
+  "message_id": "workspace_data.moved_after_the_plan",
+  "detail": "workspace_data.moved_after_the_plan",
+  "next_action": "PLAN_THE_UPDATE_AGAIN"
  }
 }

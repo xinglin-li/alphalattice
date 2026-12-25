@@ -26,11 +26,14 @@ from alphalattice.control.product_host.composition.local_web_query import named
 from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.composition.strategy_scorecards import (
     CATEGORY,
+    checked_file,
     kept_line,
     kept_scorecard,
     scorecard_store,
+    version_names,
 )
 from alphalattice.control.product_host.composition.task_kinds import STRATEGY_JUDGE_TASK_KIND
+from alphalattice.control.product_host.publication.goals import opened_by_host
 from alphalattice.control.product_host.research_authoring.feature_activations import (
     workspace_feature_catalog,
 )
@@ -62,11 +65,11 @@ from alphalattice.control.task_control.strategy_file import (
 )
 from alphalattice.control.task_control.strategy_guard import MEMORY, StrategyRefused
 from alphalattice.control.workspace_runtime.content_store import (
-    ContentAddressedStoreError,
     full_content_proof,
 )
 from alphalattice.control.workspace_runtime.paths import make_confined_parents, resolve_confined
 from alphalattice.foundation.data_layer import experiences, history
+from alphalattice.foundation.data_layer.history_entries import studies as finished_studies
 from alphalattice.foundation.data_layer.history_file_research import (
     Research,
     ResearchTry,
@@ -101,6 +104,7 @@ from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE, worded
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
 from alphalattice.interface.local_application.failure_codes import public_failure
+from alphalattice.interface.local_application.record_report import spoken, work_name
 from alphalattice.interface.local_application.web import LocalWebError
 from alphalattice.investment.portfolio_strategy_lab.application import strategy_trial
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import Word
@@ -554,8 +558,12 @@ def _one_research(
     )
     ran = [one for one in found.studies if asked or one.question is not None]
     moments = {one.trial_id: one.asked_us for one in ran}
+    names = version_names(workspace, [(one.label, one.file) for one in found.tries])
     lines = [
-        *((one.asked_us, _research_try(workspace, one, found.files_now)) for one in found.tries),
+        *(
+            (one.asked_us, _research_try(workspace, one, found.files_now) | {"name": name})
+            for one, name in zip(found.tries, names, strict=True)
+        ),
         *(
             (at, line | {"asked_at": _moment(at)})
             for line in read_studies(ran)
@@ -566,6 +574,10 @@ def _one_research(
         {"number": number} | line
         for number, (_, line) in enumerate(sorted(lines, key=lambda one: one[0]), 1)
     ]
+    if opened_by_host(title):  # nobody's question
+        files = (one.get("name") for one in tries)
+        studied = ((one.study, one.horizon) for one in finished_studies(log, str(goal)))
+        title, question = work_name(files, studied, spoken()), None
     return {
         "goal_id": goal,
         "title": title,
@@ -610,17 +622,29 @@ def read_opened_try(query: Mapping[str, list[str]], workspace: Path) -> dict[str
 
 def read_compared(trials: Sequence[str], workspace: Path) -> dict[str, object]:
     """Two to five judged files' tries on the days they share, in the order named; refused by name
-    when one of them has no such result."""
+    when one of them has no such result. One whose scorecard cannot be read is left out and named
+    (`lost`) while two others stand."""
     few(trials, "trial")
-    try:
-        scorecards = _judged(workspace, trials)
-    except DataError as error:
-        return refused(public_failure(error, "experience.history_unavailable"))
-    if None in scorecards:
-        return refused("experience.trial_unknown")
-    beside = read_beside([one for one in scorecards if one is not None])
-    named = zip(trials, beside["tries"], strict=False)
-    return {"status": "COMPARED"} | beside | {"tries": [{"trial": t} | one for t, one in named]}
+    held: dict[str, dict[str, Any]] = {}
+    lost: list[dict[str, Any]] = []
+    for trial in trials:
+        try:
+            (scorecard,) = _judged(workspace, [trial])
+        except DataError as error:
+            return refused(public_failure(error, "experience.history_unavailable"))
+        except (ValueError, LookupError, OSError) as error:
+            code, why = _unread(error)
+            lost.append({"trial": trial, "failure_code": code, "detail": why})
+            continue
+        if scorecard is None:
+            return refused("experience.trial_unknown")
+        held[trial] = scorecard
+    if len(held) < 2:
+        return {"status": "REFUSED"} | lost[0]
+    beside = read_beside(list(held.values()))
+    named = zip(held, beside["tries"], strict=False)
+    tries = [{"trial": trial} | one for trial, one in named]
+    return {"status": "COMPARED"} | beside | {"tries": tries, "lost": lost}
 
 
 def few(keys: Sequence[str], named: str) -> None:
@@ -643,11 +667,7 @@ def _judged(workspace: Path, trials: Sequence[str]) -> list[dict[str, Any] | Non
 def _told(workspace: Path, file: str | None) -> dict[str, Any] | None:
     """How a file names itself, in how many parts it trades and the most one name may be; None
     where the workspace no longer keeps its checked bytes."""
-    if file is None:
-        return None
-    try:
-        one = kept(resolve_confined(workspace, CHECKED), file)
-    except (OSError, WorkspaceSecurityError, StrategyRefused):
+    if (one := checked_file(workspace, file)) is None:
         return None
     return {"name": one.name, "parts": one.parts, "largest_name": one.largest_name}
 
@@ -676,8 +696,8 @@ def _lesson(saved: Iterable[Mapping[str, Any]], reviewed: set[str | None]) -> di
 
 def _research_try(workspace: Path, one: ResearchTry, files_now: int) -> dict[str, Any]:
     """A try as a line of its research. The history may know one whose scorecard this workspace does
-    not hold, as one judged after this copy of it was made: its line says so, without a word or a
-    figure. Any other fault of a scorecard is raised: missing and wrong are two things."""
+    not hold, as one judged after this copy of it was made, or cannot read: its line says which,
+    without a word or a figure, and the other lines stand."""
     said: dict[str, Any] = {
         "trial": one.trial_id,
         "file": one.file,
@@ -694,11 +714,22 @@ def _research_try(workspace: Path, one: ResearchTry, files_now: int) -> dict[str
     assert one.files_then is not None  # an ended try with a scorecard had started
     try:
         scorecard = kept_line(workspace, one.result.scorecard)
-    except ContentAddressedStoreError as error:
-        if not str(error).startswith("content_store.artifact_missing"):
-            raise
-        return said | {"state": "unreadable", "why": worded("strategy_judge.scorecard_elsewhere")}
-    return said | read_try(scorecard, one.result, files_then=one.files_then, files_now=files_now)
+        return said | read_try(
+            scorecard, one.result, files_then=one.files_then, files_now=files_now
+        )
+    except (ValueError, LookupError, OSError) as error:
+        code, why = _unread(error)
+        missing = code.startswith("content_store.artifact_missing")
+        return said | {"state": "unreadable" if missing else "damaged", "why": why}
+
+
+def _unread(error: ValueError | LookupError | OSError) -> tuple[str, str]:
+    """The code and the words of a scorecard that was not read: missing and wrong are two things."""
+    code = public_failure(error, "strategy_judge.scorecard_unreadable")
+    missing = code.startswith("content_store.artifact_missing")
+    return code, worded(
+        "strategy_judge.scorecard_elsewhere" if missing else "strategy_judge.scorecard_unreadable"
+    )
 
 
 def _moment(at_us: int) -> str:

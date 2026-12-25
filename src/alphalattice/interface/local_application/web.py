@@ -55,6 +55,7 @@ from email.message import Message
 from functools import partial
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import BufferedReader
 from pathlib import Path
 from select import select
 from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, cast
@@ -263,6 +264,8 @@ class LocalWebResponse:
     cache_control: str | None = None
     location: str | None = None
     """Where a redirect sends the browser (the launch route only)."""
+    told: Callable[[], None] | None = field(default=None, compare=False, repr=False)
+    """Run once the client has this answer: what it told the client's session."""
     framed: bool = False
     """Whether this origin's own pages may frame the answer; no other origin ever may."""
     """How long a browser may keep this response; `None` is `no-store`.
@@ -413,6 +416,14 @@ class LocalWebApplication:
     wake_delivery: Callable[[str], dict[str, object] | None] | None = field(
         default=None, repr=False
     )
+    session_asking: Callable[[str], AbstractContextManager[None]] | None = field(
+        default=None, repr=False
+    )
+    """Held around each request of a Codex session until its answer is sent."""
+    session_told: Callable[[str, dict[str, Any]], Callable[[], None] | None] | None = field(
+        default=None, repr=False
+    )
+    """What an answer tells the Codex session that asked, to settle once it is sent."""
     ingress: threading.BoundedSemaphore = field(
         default_factory=lambda: threading.BoundedSemaphore(INGRESS_CAPACITY), init=False, repr=False
     )
@@ -867,6 +878,21 @@ class LocalWebApplication:
             if held:
                 self.ingress.release()
 
+    @staticmethod
+    def _codex_session(admitted: AdmittedRequest) -> str | None:
+        """The Codex session whose own request this is; its telemetry and call records are not."""
+        route, who = admitted.route, admitted.provenance
+        if route is None or route.path == CALL_PATH or route.otlp or who is None:
+            return None
+        return who.session if who.vendor == "codex" else None
+
+    def asking(self, admitted: AdmittedRequest) -> AbstractContextManager[None]:
+        """The session's request, from its arrival until its answer is sent."""
+        session = self._codex_session(admitted)
+        if session is None or self.session_asking is None:
+            return nullcontext()
+        return self.session_asking(session)
+
     def _dispatch_route(
         self, admitted: AdmittedRequest, route: Route, payload: dict[str, Any], operation: Any
     ) -> LocalWebResponse:
@@ -989,10 +1015,14 @@ class LocalWebApplication:
             )
 
             answer = {**answer, "yaml": rewrite_in_declaration_dialect(answer["yaml"])}
+        session = self._codex_session(admitted)
         return LocalWebResponse(
             HTTPStatus.OK,
             answer_bytes(answer),
             "application/json; charset=utf-8",
+            told=None
+            if session is None or self.session_told is None or not isinstance(answer, dict)
+            else self.session_told(session, answer),
         )
 
     def _refuse(
@@ -1244,6 +1274,8 @@ class _Handler(BaseHTTPRequestHandler):
         headers = cast(Mapping[str, str], self.headers)
         if _accepts_problem(self.headers.get_all("Accept", [])):
             response = _problem_response(response)
+        # A client killed with its turn never reads the answer its Host worked out meanwhile.
+        told = None if response.told is None or self._client_left() else response.told
         try:
             self.send_response(response.status)
             self.send_header("Content-Type", response.content_type)
@@ -1276,6 +1308,8 @@ class _Handler(BaseHTTPRequestHandler):
                 )
             self.end_headers()
             self.wfile.write(response.body)
+            if told is not None:
+                told()
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             # Delivery can fail after an operation has committed. Close only the
             # socket; never retry dispatch or pretend the client received its result.
@@ -1283,6 +1317,14 @@ class _Handler(BaseHTTPRequestHandler):
         # Stop can begin after the headers were sent. Finish this response but
         # never read another request from its keep-alive socket afterwards.
         self.close_connection |= cast(_Server, self.server).stopping.is_set()
+
+    def _client_left(self) -> bool:
+        """Whether the client closed its end while its answer was worked out."""
+        try:
+            readable, _, _ = select([self.connection], [], [], 0)
+            return bool(readable) and not cast(BufferedReader, self.rfile).peek(1)
+        except (OSError, ValueError):  # a reset, or a socket already closed
+            return True
 
     def _discard_announced_body(self) -> None:
         """Read and drop a refused request's announced body after its answer.
@@ -1341,7 +1383,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._discard_announced_body()
             return
         application = self.application
-        with application.request_scope():
+        with application.request_scope(), application.asking(outcome):
             body = self.rfile.read(outcome.content_length) if outcome.content_length else b""
             self._respond(
                 application.dispatch(outcome, body),

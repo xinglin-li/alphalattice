@@ -73,13 +73,13 @@ const Researches = (() => {
   /* How it ended, by the count of tries of today: what passed the day it was judged may not pass now. */
   const ENDED = {better: 'passed', worse: 'failed', 'cannot be told from luck': 'failed', 'the span is too short to tell': 'short', 'did not run': 'stopped', 'not measured': 'none'};
   const endedAs = (word) => ENDED[word] || 'none';
-  const kindOf = (x) => ENDED[x.word_today] || (x.state === 'unreadable' ? 'elsewhere' : x.state === 'running' ? 'running' : x.state === 'registered' ? 'queued' : 'none');
+  const kindOf = (x) => ENDED[x.word_today] || (x.state === 'unreadable' ? 'elsewhere' : x.state === 'damaged' ? 'lost' : x.state === 'running' ? 'running' : x.state === 'registered' ? 'queued' : 'none');
   const MOVING = {running: 'running', queued: 'waiting'}; // the shape of a try that has not ended
   /* One that ended and whose scorecard this workspace does not hold has no word: it says where that is not. */
   const wordOf = (x) => t('workbench.page.judged_' + kindOf(x));
   const markOf = (x) => MOVING[kindOf(x)] || kindOf(x), stateOf = (x) => Board.kind('result', kindOf(x));
   const METHODS = {'factor.screening-development': 'factor', 'alpha.model-development': 'model', 'portfolio.policy-development': 'portfolio', 'risk.covariance-development': 'risk'};
-  const nameOf = (x) => x.label || [METHODS[x.method] ? say('of_' + METHODS[x.method]) : codeWords(x.method || x.file || ''), x.candidate].filter(Boolean).join(' ');
+  const nameOf = (x) => x.name || x.label || [METHODS[x.method] ? say('of_' + METHODS[x.method]) : codeWords(x.method || x.file || ''), x.candidate].filter(Boolean).join(' ');
   /* Its excess in its own errors and the mark it has to pass today; a study's are its measure's own. */
   const scoreOf = (x) => { const {t: score, mark, mark_today: today} = x.measure || x; return {score, mark, today}; };
   /* What every row of a column says alike stands once, under the column's name; nothing where they differ. */

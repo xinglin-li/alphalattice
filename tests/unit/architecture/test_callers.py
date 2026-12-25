@@ -1,10 +1,11 @@
 """Which type errors are new beside a side's: pure counts of (file, words)."""
 
+import os
 from collections import Counter
 
 import pytest
 
-from devtools.architecture.callers import beyond, made_by_joins
+from devtools.architecture.callers import beyond, clear, made_by_joins
 
 TEST_SOURCE = "src/devtools/architecture/callers.py"
 ONE_OF = 'Argument 1 has incompatible type "Literal[{0}]"; expected "Literal[{1}]"'
@@ -56,3 +57,13 @@ def test_an_error_is_followed_only_to_the_join_it_came_in_with() -> None:
         joins, stands, lambda name: Counter(("a.py", word) for word in holds[name].split())
     )
     assert found == {("a.py", "made"): 1}
+
+
+@pytest.mark.proves("architecture.a_held_cache_entry_fails_no_callers_judgment")
+def test_an_old_entry_that_cannot_be_removed_stays_and_fails_nothing(tmp_path) -> None:
+    (tmp_path / "held.json").mkdir()  # no system unlinks a folder: refused as a held file is
+    for age, name in enumerate(["held.json", "old.json", "new.json"]):
+        (tmp_path / name).touch()
+        os.utime(tmp_path / name, (age, age))
+    clear(tmp_path, 1)
+    assert sorted(entry.name for entry in tmp_path.iterdir()) == ["held.json", "new.json"]

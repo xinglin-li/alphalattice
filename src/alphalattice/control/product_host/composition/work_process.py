@@ -17,6 +17,7 @@ from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.history_steps import steps_kept
 from alphalattice.interface.local_application.cli_contract import error_projection, worded
 from alphalattice.interface.local_application.process_page import ProcessPage, Told, Work
+from alphalattice.interface.local_application.record_report import entry_word
 
 if TYPE_CHECKING:
     from alphalattice.control.product_host.composition.application_session import (
@@ -81,7 +82,7 @@ def process_of(
     )
     work = Work(
         id=ident,
-        title=str(entry["title"]),
+        title=str(entry["title"] or entry_word(f"kind.{entry['kind']}", language)),
         asked=entry["asked"],
         conclusion=entry["conclusion"],
         opened_us=_at(entry["opened_at"]),

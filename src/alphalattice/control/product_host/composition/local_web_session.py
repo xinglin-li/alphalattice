@@ -16,7 +16,7 @@ from datetime import date, datetime
 from functools import partial
 from http import HTTPStatus
 from pathlib import Path
-from threading import Event, Lock, Thread
+from threading import Lock, Thread
 from time import monotonic
 from typing import TYPE_CHECKING, Any, Final, cast, get_args
 from urllib.parse import urlencode
@@ -35,6 +35,9 @@ from alphalattice.control.product_host.composition.application_session import (
 from alphalattice.control.product_host.composition.first_start import (
     FirstStart,
     refusal_reason,
+)
+from alphalattice.control.product_host.composition.forward_prewarm import (
+    PortfolioForwardPrewarm,
 )
 from alphalattice.control.product_host.composition.goal_case_routes import (
     CASE_ROUTES,
@@ -65,7 +68,6 @@ from alphalattice.control.product_host.composition.local_web_recovery import (
 from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.composition.reference_prefixes import ReferenceLedger
 from alphalattice.control.product_host.composition.research_workspace import (
-    ResearchWorkspaceDecisionUpdate,
     ResearchWorkspaceEvidenceReview,
     ResearchWorkspaceManifest,
     ResearchWorkspaceManifestHolder,
@@ -93,10 +95,6 @@ from alphalattice.control.product_host.composition.task_kinds import (
 from alphalattice.control.product_host.composition.task_kinds import (
     RESEARCH_EXPERIMENT_TASK_KIND as STUDY_TASK_KIND,
 )
-from alphalattice.control.product_host.maintenance.signals import (
-    MaintenanceBackgroundHost,
-    MaintenanceWakeController,
-)
 from alphalattice.control.product_host.research_authoring.factor_inputs import (
     carried_binding_checker,
 )
@@ -114,7 +112,6 @@ from alphalattice.control.task_control.runner import (
 )
 from alphalattice.control.workspace_runtime.content_store import (
     release_verified_process_cache,
-    verified_model_read_scope,
 )
 from alphalattice.control.workspace_runtime.database import (
     WORKSPACE_MARKET_DATA_DATABASE_FILENAME,
@@ -501,141 +498,6 @@ class EvidenceReviewAuthority:
     """False when the workspace verified but no Provider credential is admitted."""
 
     selected_analysis_publication_hash: str | None = None
-
-
-class PortfolioForwardPrewarm:
-    """One coalescing background reader for the latest active book in this Host."""
-
-    def __init__(self, operations: PortfolioResearchOperations) -> None:
-        """Retain existing read owners without creating a Task or publication.
-
-        Args:
-            operations: This Host's admitted operation owners.
-        """
-        self.operations = operations
-        self._wake = MaintenanceWakeController()
-        self._stopping = Event()
-        self._started = False
-        self._host = MaintenanceBackgroundHost(
-            wake=self._wake,
-            run_once=lambda: operations.dispatcher.observe_while_awake(self._read_once),
-        )
-
-    def attach(self, dispatcher: LocalBackgroundDispatcher) -> None:
-        """Preserve command-return observations and add a non-blocking update wake.
-
-        Args:
-            dispatcher: The Host dispatcher whose activity observer is already attached.
-        """
-        observed = dispatcher.on_command_returned
-
-        def command_returned(kind: str, task_id: UUID, failure: str | None) -> None:
-            try:
-                if observed is not None:
-                    observed(kind, task_id, failure)
-            finally:
-                if failure is None and not self._stopping.is_set():
-                    self._wake_after_update(kind, task_id)
-
-        dispatcher.on_command_returned = command_returned
-
-    def _wake_after_update(self, kind: str, task_id: UUID) -> None:
-        from ..maintenance.data_update import (  # lazy: successful data or Portfolio update
-            DATA_UPDATE_TASK_KIND,
-        )
-
-        if kind not in {DATA_UPDATE_TASK_KIND, ADVANCEMENT_TASK_KIND, PORTFOLIO_UPDATE_TASK_KIND}:
-            return
-        # Only terminal success warms new data, since a returned worker may have stopped.
-        try:
-            task = self.operations.workspace_session.task_control_registry.task(task_id)
-        except Exception:
-            return
-        if task is not None and task.lifecycle is TaskLifecycle.SUCCEEDED:
-            self.wake()
-
-    def start(self) -> None:
-        """Start the serial reader, with no read queued: its first read follows a completed
-        eligible update or a day first shown, so none competes with the Host's first answer."""
-        self._host.start()
-        self._started = True
-
-    def wake(self) -> None:
-        """Coalesce another read request without doing any read in the caller."""
-        if not self._stopping.is_set():
-            self._wake.event.set()
-
-    def close(self, *, timeout: float | None = None) -> bool:
-        """Stop accepting work and join before this Host releases its read resources.
-
-        Args:
-            timeout: Bounded join allowance, or None to wait for the current read.
-
-        Returns:
-            Whether no background read remains live.
-        """
-        self._stopping.set()
-        if not self._started:
-            return True
-        quiet = self._host.close(timeout=0.0 if timeout is None else timeout)
-        if timeout is None and not quiet:
-            self._host.wait_stopped()
-            return True
-        return quiet
-
-    @property
-    def last_error_code(self) -> str | None:
-        """Return the existing maintenance owner's bounded read failure code."""
-        return self._host.last_error_code
-
-    @verified_model_read_scope()
-    def _read_once(self) -> None:
-        if self._stopping.is_set():
-            return
-        manifests = self.operations.manifests
-        assert manifests is not None
-        bindings = manifests.current.decision_updates
-        if not bindings:
-            return
-        from alphalattice.investment.alpha_research.scores.model_renewal import (  # lazy: on use
-            verified_lifecycle_admissions,
-        )
-
-        with verified_lifecycle_admissions():
-            self._read_bound_book(bindings)
-
-    def _read_bound_book(self, bindings: tuple[ResearchWorkspaceDecisionUpdate, ...]) -> None:
-        activations = self.operations.activations
-        if activations is None:
-            return
-        candidates: list[tuple[datetime, str, UUID]] = []
-        for binding in bindings:
-            state = activations.summary(binding.strategy_package_id)
-            if state.get("status") != "ACTIVE":
-                continue
-            book = state.get("book_task_id")
-            activated = state.get("activated_at")
-            if not isinstance(book, str) or not isinstance(activated, str):
-                continue
-            task_id = UUID(book)
-            when = datetime.fromisoformat(activated)
-            if when.tzinfo is None:
-                continue
-            candidates.append((when, binding.strategy_package_id, task_id))
-        if candidates and not self._stopping.is_set():
-            # One exact book per cycle bounds retained work. A wake during this
-            # read requests at most one following cycle on the same serial worker.
-            task_id = max(candidates, key=lambda row: (row[0], row[1], str(row[2])))[2]
-            from .company_days import ready_companies  # lazy: a book's ledgers, on use
-
-            # the companies first: Home asks for them as it opens, and joins this read of them
-            ready_companies(self.operations, str(task_id))
-            if not self._stopping.is_set():
-                read_workbench_portfolio(
-                    self.operations,
-                    {"task_id": [str(task_id)], "performance": ["latest"]},
-                    caller="SERVICE_AUTOMATION",
-                )
 
 
 @dataclass(slots=True)
@@ -1184,7 +1046,9 @@ class LocalPortfolioWebSession:
             artifacts=self.operations.artifact_reference,
             operations=self.operations,
         )
-        self.forward_prewarm = PortfolioForwardPrewarm(self.operations)
+        self.forward_prewarm = PortfolioForwardPrewarm(
+            self.operations, read_workbench_portfolio, self._timers
+        )
         self.forward_prewarm.attach(self.dispatcher)
         self.operations.day_shown = self.forward_prewarm.wake
         attach_native_usage(self, self.operations, activity)
@@ -2071,6 +1935,7 @@ def build_local_web_application(
     web.workspace_purpose = operations.workspace_manifest.purpose
     if activity is not None:
         web.wake_delivery = activity.wake_delivery
+        web.session_asking, web.session_told = activity.session_asking, activity.session_told
         _activity_routes(web, activity)
     _native_session_routes(web, operations)
     session = operations.workspace_session

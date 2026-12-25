@@ -3002,6 +3002,8 @@ def _line_document(parser: _Parser, args: argparse.Namespace) -> Callable[[], di
     repeat = getattr(args, "person_repeat", None)
     question_code = getattr(args, "person_question_code", None)
     question_id = getattr(args, "question_id", None)
+    if operation == "DECISION_ANSWER" and said is not None and asked is None:
+        question_id = given.get("decision_id")  # the question it answers, whose words the Host has
     if question_id is not None and said is None:
         parser.error("--question-id requires --person-said")
     typed = asked  # beside a registered code, the words the agent says it showed the person

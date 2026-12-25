@@ -220,6 +220,11 @@ def test_completed_alpha_hands_off_to_portfolio_without_refitting(
         assert body["status"] == "EXPERIMENT_PUBLISHED", (
             live.dispatcher.failure(UUID(task_id)) or body
         )
+        # A Host that starts has this study's check on disk alone, and answers the same from it.
+        live.operations.experiments._ledger.clear()
+        restarted = _json(live, f"/api/experiments/readback?task_id={task_id}")
+        assert restarted["verification_basis"].startswith("SEALED ")
+        assert json.dumps(_facts(restarted)) == json.dumps(_facts(body))
         assert body["portfolio_source"]["alpha_task_id"] == parent_id
         assert "risk_surface_hash" not in body["portfolio_source"]  # no Risk study is linked
         [card] = _json(live, "/api/workbench/strategies")["strategies"]
@@ -2344,6 +2349,8 @@ def test_a_factor_studys_full_verification_is_kept_across_a_restart_and_builds_n
     """regression: every Host that started verified a factor study in full at its first read, and
     built the Risk estimators to do it; a restarted one answers the same bytes."""
 
+    from dataclasses import replace
+
     from alphalattice.control.product_host.composition import research_experiments as owner
     from alphalattice.investment.risk_research.experiments.compiler import RiskExperimentCompiler
 
@@ -2363,6 +2370,11 @@ def test_a_factor_studys_full_verification_is_kept_across_a_restart_and_builds_n
         kept = _json(live, readback)["verification_basis"]
     with _session(inputs) as restarted:
         again = _json(restarted, readback)
+        # A model's study has no view of its own, and its check is kept all the same.
+        studies, key = restarted.operations.experiments, (UUID(published[0]), True)
+        model = replace(studies._kept_on_disk(key), view=None)
+        studies._keep_on_disk(key, model)
+        assert studies._kept_on_disk(key) == model
     assert kept.startswith("SEALED ") and again["verification_basis"] == kept
     assert json.dumps(_facts(again)) == json.dumps(_facts(first))
 

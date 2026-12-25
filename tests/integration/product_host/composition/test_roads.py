@@ -280,7 +280,7 @@ def table_road(tmp_path: Path) -> Iterator[tuple[Roads, list[bool]]]:
         ),
         observer=SimpleNamespace(
             queue_road_advance=queue_road_advance,
-            queue_road_wake=lambda _thread, line: _INSTALLS.wakes.append(line),
+            queue_road_wake=lambda _road, wake: _INSTALLS.wakes.append(wake.line),
         ),
         goals=SimpleNamespace(store=SimpleNamespace(decisions=unsettled)),
         dispatcher=SimpleNamespace(
@@ -514,7 +514,19 @@ def test_an_install_that_blocks_is_answered_once_and_never_admitted_again_on_its
     which answers it with the step owed, first in the woken caller's line, and admits it again
     neither on that wake nor at the Host's start: only the caller's retry admits it once more."""
     roads, walking = table_road
-    wake = {"thread": "lead-thread"}
+    wake, queue = {"thread": "lead-thread"}, roads.operations.observer.queue_road_wake
+    ahead: list[bool] = []
+
+    def queue_beside_a_waiting_call(road_id: str, told: Any) -> None:
+        """A call that waits on the road's answer reads it while its wake is registered."""
+        until = time.monotonic() + 5
+        call = threading.Thread(target=roads._awaited, args=(road_id, 0, None, until))
+        call.start()
+        call.join(0.3)
+        ahead.append(not call.is_alive())
+        queue(road_id, told)
+
+    roads.operations.observer.queue_road_wake = queue_beside_a_waiting_call
 
     def run(**call: Any) -> dict[str, Any]:
         fields = {"road": None, "given": None, "road_id": None, "decision": None}
@@ -539,6 +551,7 @@ def test_an_install_that_blocks_is_answered_once_and_never_admitted_again_on_its
         f"The road blocked reached REFUSED ({_NO_NETWORK}). Send first: alphalattice network "
         f"show. Then try it again: alphalattice road run --road-id {road_id}"
     ], _INSTALLS.wakes
+    assert ahead == [False]  # no call reads the answer before its wake is there to settle
     restarted = Roads(roads.operations, tuple(roads.specs.values()), frozenset())
     restarted.ledger = roads.ledger
     restarted.task_moved(None)  # the Host's start replays its roads: the stop stays the caller's

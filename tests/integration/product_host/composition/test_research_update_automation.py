@@ -472,6 +472,150 @@ def test_a_day_whose_manifest_moves_under_its_cycle_is_planned_again_at_once(
     assert running.readback()["status"] == status
 
 
+@pytest.mark.parametrize("refused_at", [PLAN, RUN], ids=("plan", "run"))
+@pytest.mark.parametrize(
+    "code",
+    [
+        "strategy_score.workspace_inputs_not_ready",
+        "research_update.source_changed_before_admission",
+        "research_update.parent_advanced",
+        "catalog.replace_blocked",
+    ],
+)
+def test_a_day_refused_once_is_asked_again_in_its_own_session(
+    tmp_path: Path, refused_at: str, code: str
+) -> None:
+    """Whatever refuses a strategy's day, the next idle asks for it again and it runs."""
+    hosts, refusals = _Hosts(tmp_path), [code]
+    running = hosts.host(ONE)
+
+    def answer(operation: str) -> dict[str, object]:
+        if operation == refused_at and refusals:  # a run is refused as its admission says it
+            status = "REFUSED" if operation == PLAN else "REFUSED_INVALID_COMMAND"
+            return {"status": status, "failure_code": refusals.pop()}
+        if operation == PLAN:
+            return {"status": "PLANNED", "update_plan_hash": "a" * 64}
+        return {"status": "REUSED_EXACT", "task_id": None}
+
+    hosts.answer = answer
+    running.configure(enabled=True, package_ids=(BOOK,), chosen_by="HUMAN")
+    running._cycle()
+    running.command_completed()
+    for _ in range(3):
+        running._cycle()
+    before = [PLAN] if refused_at == PLAN else [PLAN, RUN]
+    assert [operation for operation, _ in hosts.asked] == [*before, PLAN, RUN]
+
+
+def _planned_then(answers: dict[str, object], operation: str) -> dict[str, object]:
+    """A day that is planned and run, but for the plan's own answers in `answers`."""
+    if operation == PLAN:
+        return {"status": "PLANNED", "update_plan_hash": "a" * 64, **answers}
+    return {"status": "REUSED_EXACT", "task_id": None}
+
+
+HELD = {"status": "REFUSED", "failure_code": "catalog.replace_blocked"}
+
+
+def test_a_refused_day_no_idle_follows_is_asked_again_after_a_pause_and_not_without_end(
+    tmp_path: Path,
+) -> None:
+    """A file held for a moment ends with no Task: a pause asks again, six times a session, an
+    idle however often, and the next session begins afresh."""
+    hosts = _Hosts(tmp_path)
+    running = hosts.host(ONE)
+    hosts.answer = partial(_planned_then, HELD)
+    running.configure(enabled=True, package_ids=(BOOK,), chosen_by="HUMAN")
+    counted = []
+    for minutes in (0, 9, 1, *(10,) * 7):
+        hosts.now += timedelta(minutes=minutes)
+        for _ in range(3):  # no turn beyond the one that is due
+            running._cycle()
+        counted.append(len(hosts.asked))
+    assert counted == [1, 1, 2, 3, 4, 5, 6, 7, 7, 7]
+    running.command_completed()
+    for _ in range(3):
+        running._cycle()
+    assert len(hosts.asked) == 8
+    assert hosts.next_day(running) == [BOOK]
+    hosts.answer = partial(_planned_then, {})
+    hosts.now += timedelta(minutes=10)
+    running._cycle()
+    assert [operation for operation, _ in hosts.asked] == [PLAN, PLAN, RUN]
+
+
+def test_an_idle_a_plan_ran_through_asks_a_refused_day_again_at_once(tmp_path: Path) -> None:
+    """The Task it would wait for ended while it was planned: no later idle tells of it."""
+    hosts = _Hosts(tmp_path)
+    running = hosts.host(ONE)
+
+    def answer(operation: str) -> dict[str, object]:
+        if len(hosts.asked) == 1:
+            running.command_completed()
+            return dict(HELD)
+        return _planned_then({}, operation)
+
+    hosts.answer = answer
+    running.configure(enabled=True, package_ids=(BOOK,), chosen_by="HUMAN")
+    running._cycle()
+    assert running.readback()["next_due_at"] == hosts.now.isoformat()
+    running._cycle()
+    assert [operation for operation, _ in hosts.asked] == [PLAN, PLAN, RUN]
+
+
+@pytest.mark.parametrize("raised_at", [PLAN, RUN], ids=("plan", "run"))
+def test_a_day_whose_operation_raises_is_owed_as_a_refused_one(
+    tmp_path: Path, raised_at: str
+) -> None:
+    """The next idle, or a pause, asks for it again: the worker's backoff alone would not."""
+    hosts, faults = _Hosts(tmp_path), [OSError("held")]
+    running = hosts.host(ONE)
+
+    def answer(operation: str) -> dict[str, object]:
+        if operation == raised_at and faults:
+            raise faults.pop()
+        return _planned_then({}, operation)
+
+    hosts.answer = answer
+    running.configure(enabled=True, package_ids=(BOOK,), chosen_by="HUMAN")
+    with pytest.raises(OSError, match="held"):
+        running._cycle()
+    assert running.readback()["next_due_at"] == (hosts.now + timedelta(minutes=10)).isoformat()
+    running.command_completed()
+    running._cycle()
+    before = [PLAN] if raised_at == PLAN else [PLAN, RUN]
+    assert [operation for operation, _ in hosts.asked] == [*before, PLAN, RUN]
+
+
+@pytest.mark.parametrize("taken_off", [False, True], ids=("beside-it", "taken-off-meanwhile"))
+def test_a_strategy_whose_plan_always_raises_holds_no_other_and_returns_only_while_chosen(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, taken_off: bool
+) -> None:
+    """Its neighbour's day goes on, and one the person took off meanwhile is not asked again."""
+    running, asked = _Hosts(tmp_path).host(BOTH), []
+    broken, other = sorted((BOOK, DRAFTED))
+
+    def execute(request: Any) -> dict[str, object]:
+        if request.operation == PLAN:
+            asked.append(request.strategy_package_id)
+            if request.strategy_package_id == broken:
+                if taken_off:
+                    running.configure(enabled=True, package_ids=(other,), chosen_by="HUMAN")
+                raise OSError("broken")
+        return _planned_then({}, request.operation)
+
+    monkeypatch.setattr(running, "execute", execute)
+    running.configure(enabled=True, package_ids=(BOOK, DRAFTED), chosen_by="HUMAN")
+    with pytest.raises(OSError, match="broken"):
+        running._cycle()
+    running._cycle()
+    assert asked == [broken, other]
+    if taken_off:
+        running.command_completed()
+        running._cycle()
+        assert asked == [broken, other]
+
+
 SAID_YES = datetime(2026, 9, 9, 21, tzinfo=UTC)
 
 

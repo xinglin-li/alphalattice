@@ -1,8 +1,9 @@
 /* How a work was done, step by step: a tree of its steps at the left, and beside it the one that is chosen, with what it was given
- * and what it came to; beside the whole stand its grades and what the next work should know (`/api/workbench/process`). After
- * MLflow's trace explorer (its v2, at 8518056, Apache-2.0): a row of two lines with the tile of its kind, the lines that join a
+ * and what it came to; beside the whole stand its grades and what the next work should know (`/api/workbench/process`). A
+ * step is a row of two lines with the tile of its kind, the lines that join a
  * step to the one it stands under, and the timeline that takes the place of the narrow tree. The first step is the whole; the
- * address names the one chosen (`step`), and the up and down keys go through the tree. */
+ * address names the one chosen (`step`), and the up and down keys go through the tree.
+ * NOTICE names its source. */
 const LiveSteps = (() => {
   const say = (key, slots) => t('workbench.page.steps_' + key, slots);
   const S = {work: '', chosen: null, folds: new Map(), shut: new Set(), whole: new Set(), side: 'went', timed: false};
@@ -32,7 +33,7 @@ const LiveSteps = (() => {
     return seen([...all.values()][0]);
   }
   const mark = (x) => x.state === 'failed' ? html`<span class="step-mark" role="img" aria-label="${say('state_failed')}" data-tip="${say('state_failed')}">${icon('warning')}</span>` : '';
-  const more = (x) => [timed(x), x.more].filter(Boolean).map((one) => html`<span class="num">${one}</span>`);
+  const more = (x, headed = false) => [headed && x.state === 'running' ? '' : timed(x), x.more].filter(Boolean).map((one) => html`<span class="num">${one}</span>`);
   function row(x, {chosen, shown, whole}) {
     const open = x.under.some((one) => shown.has(one.key)), lines = x.on.map((on, i) => html`<i class="step-line${on ? ' is-on' : ''}${i === x.on.length - 1 ? ' is-last' : ''}"></i>`);
     const from = 100 * (Date.parse(x.began) - whole.from) / whole.lasts, part = 100 * (Date.parse(x.ended || whole.until) - Date.parse(x.began)) / whole.lasts;
@@ -72,7 +73,7 @@ const LiveSteps = (() => {
   function one(x, work, {busy}) {
     const whole = S.whole.has(x.key) && Researches.step(work, x.key).value?.step || x, body = went(x, whole), held = !isBlank(body), side = held ? S.side : 'facts';
     const tabs = tabStrip(say('views'), [...held ? ['went'] : [], 'facts'].map((key) => ({word: say('view_' + key), action: 'step-side', value: key, on: key === side})));
-    return html`<article class="step-one" aria-label="${x.name}"><header class="step-head">${Board.tile('step', x.kind)}<h2>${x.name}</h2><small>${more(x)}</small>${x.state === 'done' ? '' : Board.state(x.state === 'failed' ? 'stopped' : 'running', say('state_' + x.state))}</header>${tabs}<div class="step-body" tabindex="0">${side === 'went' ? body : facts(x, busy)}</div></article>`;
+    return html`<article class="step-one" aria-label="${x.name}"><header class="step-head">${Board.tile('step', x.kind)}<h2>${x.name}</h2><small>${more(x, true)}</small>${x.state === 'done' ? '' : Board.state(x.state === 'failed' ? 'stopped' : 'running', say('state_' + x.state))}</header>${tabs}<div class="step-body" tabindex="0">${side === 'went' ? body : facts(x, busy)}</div></article>`;
   }
 
   /* ---- its grades, and what the next work should know ---- */

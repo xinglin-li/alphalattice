@@ -27,27 +27,30 @@ ground (MA1): one ladder of type, two control heights, two corners, two shadows 
 
 **MA1. The ground.**
 
-*Source:* borrowed: MLflow's pages and design system (Apache-2.0)\
+*Source:* borrowed: NOTICE names it\
 *Adapted:* its measures over our own content, with the navigation at the right, as the person settled them on 2026-12-24.
 
 A page is drawn with these values and no other, each from its token in `design/parameters.json`:
 
 | | Light | Dark |
 |---|---|---|
-| The sheet; the ground behind it | `#ffffff`; `#f7f7f7` | `#11171c`; `#1f272d` |
-| A line; a control's line | `#ebebeb`; `#cbcbcb` | `#28333b`; `#37444f` |
-| Ink; what stands beside it | `#161616`; `#6f6f6f` | `#e8ecf0`; `#92a4b3` |
-| The one blue; its ink on what is chosen | `#2272b4`; `#0e538b` | `#4299e0`; `#bae1fc` |
-| What is chosen | the blue at 16 percent | `#8acaff` at 16 percent |
+| The sheet; the ground behind it | `#ffffff`; `#f7f7f7` | `#1d1e1e`; `#262727` |
+| A line; a control's line | `#ebebeb`; `#cbcbcb` | `#343636`; `#4a4d4d` |
+| Ink; what stands beside it | `#161616`; `#6f6f6f` | `#f1f2ee`; `#a9adab` |
+| The one blue; its ink on what is chosen | `#2272b4`; `#0e538b` | `#4299e0`; `#ffffff` |
+| What is chosen | the blue at 16 percent | white at 10 percent |
 | A rise; a fall, and the heaviest of the risks | `#117a58`; `#c43636` | `#41b88a`; `#ec6a6a` |
 | What needs the person | `#975a0c` | `#dd9a42` |
 
-- Type on its line: 13/20 the text and, at 600, a card's or a section's name; 12/20 what stands beside it; 18/24 a page's name and a figure; 22/28 the name of a thing that opens as a page of its own; weights 400 and 600. Sizes that stand close together (13, 14, 16) read as untidy and not as an order: MLflow's own scale has none between 13 and 18.
+- Type on its line: 13/20 the text and, at 600, a card's or a section's name; 12/20 what stands beside it; 18/24 a page's name and a figure; 22/28 the name of a thing that opens as a page of its own; weights 400 and 600. Sizes that stand close together (13, 14, 16) read as untidy and not as an order, so none stands between 13 and 18.
 - A control is 32 px high and a small one 24. A corner is 4 px, and 8 on the sheet, a card and what floats; only a dot, a switch and a scrollbar's thumb are round.
 - Two shadows: the sheet's, and a floating layer's.
 - A distance is 4, 8, 12, 16, 24 or 32 px. The older sheets still hold 2 and 20.
 
-The wash of colour lies on the whole window, behind the sheet and the navigation alike, with no seam between them.
+The ground lies on the whole window, behind the sheet and the navigation alike, with no seam between them. In Dark it is a
+grey black with no hue, as that of the hosts a page is opened in, and no line, fill or text of the dark theme has a hue: blue stays
+for what can be pressed and a chart's main line. A faint spectrum stands at the navigation's outer edge alone and is all but gone
+where the navigation meets the page; a word on it keeps 4.5:1, by less light and never by another ink, and increased contrast has none.
 The frame never scrolls: only the sheet's content does. A chart's own marks have inks of their own
 (`component.picture`), and a kind's chip one of six pale grounds that are no state's colour (`component.kinds`, `Board.kind`).
 One more value enters this law first, with its reason.
@@ -68,7 +71,7 @@ hairline second and containment last.
 
 **MA3. One card.**
 
-*Source:* borrowed: MLflow's overview charts\
+*Source:* borrowed: NOTICE names it\
 *Adapted:* `Board.card` draws every card of a page, and `Panel.section` a part of a thing opened: a line of 1 px, corner 8, 24 px at its sides, 16 over and under what it holds and 24 between two, no shadow; `Chart` draws every picture in one.\
 *Why:* A figure alone on a page has no place to say its name, its span and the way on (the person, 2026-12-24).
 
@@ -77,7 +80,8 @@ the one figure that is the answer, at 18/600 in ink, with one grey sentence besi
 number stands once on a page. Two cards share a row and its edges, an odd last one takes the whole row, and the page's one
 large picture leads alone. A card with a picture is no higher than 300 px, its name, its figure and its days among them, so
 that the first screen holds the list as well; only the picture a page is of stands higher, 360 at most. A strip of figures is
-two lines high: a name, and under it the figure with what it is held against beside it. A card being read keeps its
+two lines high: a name, and under it the figure with what it is held against beside it, or under it where the two have no room on one
+line; no word of it is cut. A card being read keeps its
 place: its name, a bar where its figure will stand and four grey rows. One with nothing, and one not read, says so in one
 sentence in its middle, with what to do next. Elsewhere a section stands apart by --gap-block and its name, on the sheet
 itself.
@@ -203,7 +207,7 @@ within 1 px of their line's middle).
 
 **CO1. The one blue.**
 
-*Source:* borrowed: MLflow's design system\
+*Source:* borrowed: NOTICE names it\
 *Adapted:* `--accent` marks what is chosen, what can be pressed and what passed; `--rise` and `--fall` mark rises and falls alone; `--warning` marks a company to watch, a failure and what needs the person.
 
 Everything else is ink on the ground. Never tone grounds, borders, body text or unsigned numbers, and never mark
@@ -266,7 +270,7 @@ severity are attention. Its mark and its word tell the two apart, not its colour
 
 **CT1. One control ladder.**
 
-*Source:* borrowed: MLflow's design system\
+*Source:* borrowed: NOTICE names it\
 *Adapted:* Two heights, 32 px and 24 for a small one (MA1). Fitts's law motivates usable target sizes.
 
 No other rule sets control height, and longer words never increase it. The workshop shows each
@@ -276,7 +280,7 @@ component at its step.
 
 **CT2. Buttons.**
 
-*Source:* borrowed: MLflow's design system\
+*Source:* borrowed: NOTICE names it\
 *Adapted:* A button is 32 px high (24 compact) with corner 4 and a control's line; the one primary of a page or region is the blue; a critical action's words are amber; panel confirmation is plain.
 
 Icon buttons are bare glyphs that fill under the pointer. Boxes have no local Refresh, and hover never
@@ -443,7 +447,9 @@ State is said once, with the owner cause, hover code and lawful `STOP_WAYS` acti
 clickable; the record persists, and only a primary blocker gets a banner. Host corrections
 retain problems, authored answers and remaining rounds as attention, while collection failures
 retain successful peers, workspace admission and independent readers beside their named
-refusal. An unsuccessful reread keeps the last successful rows, with the refusal.
+refusal. A record a list cannot read is named under it (`Board.lost`), and one asked for that
+cannot be read leaves the list to choose another from. An unsuccessful reread keeps the last
+successful rows, with the refusal.
 
 *Held by:* review, `live-tasks.js` `runBody`,
 `workbench_handoffs.cjs` (the CORRECT round, a cold History refusal and failed Task resync),
@@ -643,7 +649,7 @@ of the plot. Crosshair and hover give the readings; inline meters remain part of
 
 **PG1. The frame.**
 
-*Source:* borrowed: MLflow's sheet and navigation\
+*Source:* borrowed: NOTICE names it\
 *Adapted:* `role.frame` owns the sheet's and the navigation's measures; `ENTRIES` and `PAGE_GROUPS` in `js/app/window.js` its rows and what stands under each. The navigation stands at the right.\
 *Why:* The page is one raised sheet beside a conversation, and every department's page is one press away (the person, 2026-12-24).
 
@@ -804,8 +810,8 @@ standing; its Report owns the sealed deliverable.
 | Models | does its ranking hold, and what does it look at | its rank IC month by month under the mean of its last six, and what each tenth of its ranking earned, read beside the list of models |
 | Data | is it fresh and whole | how much of the list each kind of data covers |
 | Settings | what runs by itself | the switches |
-| Research log | what was done, and what it came to | how much was done and tested, then a row a work |
-| Backtests | did any version pass, and what led there | every try by its t value, under the mark that rises with them |
+| Research log | what was done, and what it came to | how the works stand and how much was tested, then a row a work |
+| Backtests | did any version pass, and what led there | every try by its t value, under the mark that rises with them, joined to the one it came from; on the Overview the dots and the mark alone |
 | Compare | which of these, on the same days | their courses over the days they share |
 | Factor tests | which factors still tell what follows | every factor by its t value and how much it separates |
 
@@ -827,7 +833,7 @@ The research log lists everything done in the workspace, a row of one line a wor
 then the last moved: its name after the mark of its kind, what it came to, its steps and how many were wasted, how long it took
 and how long ago it was done. What it came to is a finding out of the record's own figures: how many of its tests passed and
 what the best earned above its benchmark, or what a day changed; one that is not finished says how it stands, and why; any
-other has the words its report closed with. Over the rows stand how much was done and tested, and the steps wasted where every
+other has the words its report closed with. Over the rows stand how many of them ended each way, how much was tested, and the steps wasted where every
 goal is on screen. The page has the head of an opened thing, since the agent's other pages will stand beside it as its tabs.
 An address with a day lists that day's alone, by the reader's own zone, and a press lets the day go. A finished day opens that
 day's own report; any other work opens on a page of its own (LS5), in one order of parts named by nouns, and the parts nobody
@@ -909,7 +915,7 @@ hash and line-by-line logs folded to a grey count.
 
 *Source:* classic: Nielsen's recognition rather than recall\
 *Adapted:* `detailSplit` and `component.detail` retain the list and a single level-up trail; `Panel` is the drawer of a thing
-opened from a table, after MLflow's trace and Phoenix's span.
+opened from a table.
 
 One detail opens whole beside its own list at `--detail-width`, overlays under 900 px,
 closes on repeat press/X/Esc and hosts Facts or Record beneath the head, while saved objects
@@ -929,7 +935,7 @@ with `Panel.beside`. A company is one and the same drawer from every page: over 
 above that page (`part`), and closing it leaves the page as it was. The drawer reads from top to bottom and has no tabs; a thing whose parts each fill a screen opens as a
 page and takes PG7's. One that came to nothing opens nowhere.
 
-A work opens on a page of its own, after MLflow's page of a run. Under the way back to its list stand its mark and its name,
+A work opens on a page of its own. Under the way back to its list stand its mark and its name,
 and on the same line how it ended, how long it took, when, and the end of its id; then its tabs, none of which is empty. Its
 report is at the left, each part under its own name, the words on the sheet and a card only round a table, a picture or
 figures, and nothing in it folds (`Panel.own`); what it is stands at the right, three parts of the width to two. Its tries
@@ -941,7 +947,7 @@ have the whole width. While it is read the page has the same two columns.
 
 **LS7. A list and its reader.**
 
-*Source:* borrowed: MLflow's Issues (Apache-2.0)\
+*Source:* borrowed: NOTICE names it\
 *Adapted:* `Reader` draws it: the list a third of the page and 280 px at least, the reader the rest and 480 at least, with a line between them that is dragged and stays where it was put.\
 *Why:* A thing that is read through needs its text on the page, and the list beside it to go on from.
 
@@ -1019,7 +1025,7 @@ hooks/messages, never session-wide usage.
 
 **LY1. One floating surface.**
 
-*Source:* borrowed: MLflow's design system\
+*Source:* borrowed: NOTICE names it\
 *Adapted:* A detail, a dialog, a menu, a tip and a toast are the sheet's own ground with a line, corner 8 and `--shadow-float`.
 
 What floats looks the same everywhere, and nothing shows through it.
@@ -1037,7 +1043,7 @@ A detail, dialog or drawer never changes the positioning frame of its fixed menu
 
 **LY3. Material inside floating surfaces.**
 
-*Source:* borrowed: MLflow's design system\
+*Source:* borrowed: NOTICE names it\
 *Adapted:* Retired with the glass on 2026-12-24; what stands inside a floating surface is drawn as on the sheet.
 
 See LY1.

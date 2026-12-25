@@ -219,7 +219,7 @@
    }
   },
   "scale.type": {
-   "about": "Shared typography scale (law 75), as font size / line height: 12 / 20 for a label, a note, a unit and a chart's words; 13 / 20 for text, controls and the name of a card or a section (600); 18 / 24 for the name of a page, a drawer or a dialog, and for a figure; 22 / 28 for the name of a thing that opens as a page of its own. Nothing between them: sizes that stand next to one another read as untidy, not as an order. Weights are 400 and 600. After MLflow's own scale (12, 13, 18, 22, 32), read in its code on 2026-12-24.",
+   "about": "Shared typography scale (law 75), as font size / line height: 12 / 20 for a label, a note, a unit and a chart's words; 13 / 20 for text, controls and the name of a card or a section (600); 18 / 24 for the name of a page, a drawer or a dialog, and for a figure; 22 / 28 for the name of a thing that opens as a page of its own. Nothing between them: sizes that stand next to one another read as untidy, not as an order. Weights are 400 and 600. NOTICE names its source.",
    "tokens": {
     "font-ui": {
      "base": "\"Inter\",\"Noto Sans SC\",-apple-system,BlinkMacSystemFont,\"Segoe UI Variable\",\"Segoe UI\",\"Noto Sans CJK SC\",\"PingFang SC\",\"Hiragino Sans GB\",\"Microsoft YaHei UI\",\"Microsoft YaHei\",Arial,sans-serif",
@@ -408,32 +408,34 @@
    }
   },
   "role.ground": {
-   "about": "One ground in each appearance (the chosen design's code, 2026-12-24): #fafaf9 in Light, #0c0d0e in Dark, the page straight on it; a layer above it, a menu, a dialog or a pressed segment, is a sheet of its own; a band is #f2f2ef or #17191c.",
+   "about": "One ground in each appearance (the chosen design's code, 2026-12-24): #f7f7f7 in Light, #262727 in Dark, the page's sheet on it; a layer above it, a menu, a dialog or a pressed segment, is a sheet of its own; the dark ones are neutral, as the hosts a page is opened in (2026-12-25).",
    "tokens": {
     "sheet": {
      "light": "#ffffff",
-     "dark": "#11171c"
+     "dark": "#1d1e1e"
     },
     "ground": {
      "light": "#f7f7f7",
-     "dark": "#1f272d"
+     "dark": "#262727"
     },
-    "wash": {
-     "base": "linear-gradient(197deg, rgba(66,153,224,.07) 12%, rgba(120,90,220,.055) 38%, rgba(40,180,150,.05) 60%, transparent 85%)",
-     "about": "the colour over the whole window, under the sheet and the side alike"
+    "side-light": {
+     "light": "linear-gradient(to left, transparent, color-mix(in srgb, var(--ground) 30%, transparent) 40%, color-mix(in srgb, var(--ground) 75%, transparent) 64%, color-mix(in srgb, var(--ground) 90%, transparent)), linear-gradient(180deg, rgba(96,190,255,.17) 2%, rgba(156,130,255,.15) 27%, rgba(255,130,188,.14) 50%, rgba(255,196,112,.15) 73%, rgba(96,222,178,.16) 98%)",
+     "dark": "linear-gradient(to left, transparent, color-mix(in srgb, var(--ground) 30%, transparent) 40%, color-mix(in srgb, var(--ground) 75%, transparent) 64%, color-mix(in srgb, var(--ground) 90%, transparent)), linear-gradient(180deg, rgba(88,190,255,.12) 2%, rgba(138,112,255,.12) 27%, rgba(255,108,176,.10) 50%, rgba(255,176,92,.08) 73%, rgba(92,226,176,.10) 98%)",
+     "contrast": "none",
+     "about": "the faint spectrum at the navigation's outer edge, all but gone where it meets the page: the ground lies over it, thickest under the names of the groups, whose grey keeps 4.5:1"
     }
    }
   },
   "role.ink": {
-   "about": "Text and interface inks: #111110 in Light and #f1f2f4 in Dark. Muted ink mixes the text ink into the local ground by --muted-mix, so it keeps 4.5:1 on the page.",
+   "about": "Text and interface inks: #161616 in Light and #f1f2ee in Dark. Muted ink mixes the text ink into the local ground by --muted-mix, so it keeps 4.5:1 on the page.",
    "tokens": {
     "text": {
      "light": "#161616",
-     "dark": "#e8ecf0"
+     "dark": "#f1f2ee"
     },
     "muted": {
      "light": "#6f6f6f",
-     "dark": "#92a4b3",
+     "dark": "#a9adab",
      "contrast": "color-mix(in srgb, var(--text) 80%, var(--sheet))"
     },
     "accent": {
@@ -443,7 +445,7 @@
     },
     "chosen-ink": {
      "light": "#0e538b",
-     "dark": "#bae1fc"
+     "dark": "#ffffff"
     }
    }
   },
@@ -452,12 +454,12 @@
    "tokens": {
     "line": {
      "light": "#ebebeb",
-     "dark": "#28333b",
+     "dark": "#343636",
      "contrast": "var(--muted)"
     },
     "line-strong": {
      "light": "#cbcbcb",
-     "dark": "#37444f",
+     "dark": "#4a4d4d",
      "contrast": "var(--text)",
      "about": "the edge of a control"
     },
@@ -471,11 +473,16 @@
    "tokens": {
     "chosen": {
      "light": "rgba(34,114,180,.16)",
-     "dark": "rgba(138,202,255,.16)"
+     "dark": "rgba(255,255,255,.1)"
     },
     "over": {
      "base": "color-mix(in srgb, var(--chosen) 50%, transparent)",
      "about": "under the pointer: half of what is chosen"
+    },
+    "sorted": {
+     "light": "color-mix(in srgb, var(--accent) var(--tint-wash), transparent)",
+     "dark": "color-mix(in srgb, var(--text) 5%, transparent)",
+     "about": "the column a table's rows stand by; in Dark a shade of the ink, as every ground there has no hue"
     }
    }
   },
@@ -856,6 +863,10 @@
     "table-min": {
      "base": "660px",
      "about": "a table rolls sideways under this width (law 90)"
+    },
+    "table-code": {
+     "base": "56px",
+     "about": "a ticker under the others of its column: the widest of the lists here, CMCSA, takes 48, and 4 stand before it"
     },
     "table-name": {
      "base": "28%"
@@ -1444,7 +1455,7 @@
    }
   },
   "component.picture": {
-   "about": "A picture in the form of MLflow's own charts (its experiment overview, read on 2026-12-24): bars, a few lines, rows lying down and dots, in a figure's card. No line stands behind but one dashed.",
+   "about": "A picture: bars, a few lines, rows lying down and dots, in a figure's card. No line stands behind but one dashed. NOTICE names its source.",
    "tokens": {
     "plot-high": {
      "base": "164px",
@@ -1479,7 +1490,7 @@
     },
     "plot-row": {
      "base": "20px",
-     "about": "a row lying down: its name, its marks and its figure, at the step MLflow's charts name their lines at"
+     "about": "a row lying down: its name, its marks and its figure"
     },
     "plot-row-few": {
      "base": "32px",
@@ -1490,7 +1501,7 @@
      "about": "the industries there are, a row each: how high the picture beside them stands"
     },
     "plot-low": {
-     "base": "96px",
+     "base": "72px",
      "about": "a small picture over what it is of"
     },
     "plot-line": {
@@ -1499,7 +1510,7 @@
     },
     "plot-end": {
      "base": "4px",
-     "about": "a dot on a line of few days, its whole width (MLflow's)"
+     "about": "a dot on a line of few days, its whole width"
     },
     "plot-dash": {
      "base": "4px",
@@ -1511,7 +1522,7 @@
     },
     "plot-spot-on": {
      "base": "10px",
-     "about": "the one that is open, or under the pointer (MLflow's)"
+     "about": "the one that is open, or under the pointer"
     },
     "plot-press": {
      "base": "24px",
@@ -1527,11 +1538,11 @@
     },
     "plot-dim": {
      "base": ".2",
-     "about": "the other lines, while a name of the legend is pointed at (MLflow's)"
+     "about": "the other lines, while a name of the legend is pointed at"
     },
     "plot-shade": {
      "base": "14%",
-     "about": "what lies under a line or between two (MLflow's)"
+     "about": "what lies under a line or between two"
     },
     "lane-names": {
      "base": "112px",
@@ -1547,7 +1558,7 @@
     },
     "bar-ink": {
      "base": "#8acaff",
-     "about": "one series: MLflow's light blue"
+     "about": "one series: a light blue"
     },
     "line-ink": {
      "base": "#4299e0",
@@ -1555,24 +1566,24 @@
     },
     "gain-ink": {
      "base": "#8ddda8",
-     "about": "a gain's bar: MLflow's green"
+     "about": "a gain's bar: green"
     },
     "loss-ink": {
      "base": "#f792a6",
-     "about": "a loss's bar: MLflow's red"
+     "about": "a loss's bar: red"
     },
     "watch-ink": {
      "base": "#de7921",
-     "about": "a company to watch: MLflow's amber"
+     "about": "a company to watch: amber"
     },
     "rest-ink": {
      "light": "#939393",
-     "dark": "#8396a5",
+     "dark": "#969a99",
      "about": "what the one series is read against, and a dot that comes near"
     },
     "rest-bar": {
      "light": "#d0d0d0",
-     "dark": "#445461",
+     "dark": "#565a59",
      "about": "a bar beside it, and a dot of the rest"
     }
    }
@@ -1599,10 +1610,6 @@
     "page-stroke": {
      "base": "1.75px",
      "about": "our line"
-    },
-    "page-stat": {
-     "base": "132px",
-     "about": "the least width of a figure in the strip"
     },
     "page-split": {
      "base": "36px",
@@ -1639,7 +1646,7 @@
    }
   },
   "component.kinds": {
-   "about": "The ground and the ink of a chip that says what kind a thing is: six of MLflow's tags, measured in its demo on 2026-12-24 in both themes. None is a state's colour, and its green is left out, since green is what rose.",
+   "about": "The ground and the ink of a chip that says what kind a thing is: six, in both themes. None is a state's colour, and there is no green, since green is what rose. NOTICE names its source.",
    "tokens": {
     "chip-blue-ground": {
      "light": "rgba(1,68,255,.06)",
@@ -1683,7 +1690,7 @@
     },
     "chip-grey-ground": {
      "light": "rgba(22,22,22,.05)",
-     "dark": "rgba(232,236,240,.08)"
+     "dark": "rgba(255,255,255,.08)"
     },
     "chip-grey-ink": {
      "base": "var(--text)"
@@ -1778,7 +1785,7 @@
    }
   },
   "component.reader": {
-   "about": "A list and, beside it, the one of it that is read, in the measures of MLflow's Issues.",
+   "about": "A list and, beside it, the one of it that is read. NOTICE names its source.",
    "tokens": {
     "reading-list": {
      "base": "280px",
@@ -1803,7 +1810,7 @@
    }
   },
   "component.steps": {
-   "about": "How a work was done, in the measures of MLflow's trace explorer (its v2).",
+   "about": "How a work was done: the measures of its steps. NOTICE names its source.",
    "tokens": {
     "step-tree": {
      "base": "324px",
@@ -1905,6 +1912,10 @@
   "bar-wide": "how far that bar goes, as a share of the same (chart.js)",
   "dot-ink": "the one colour of a thing, in its table, its picture and its comparison (data-table.js)",
   "deep": "how far in a step stands in its tree (panel.js)",
+  "strip-edge": "a strip's room and its line, before the words of its first cell (14-table.css)",
+  "strip-quarter": "a cell of an even strip of four, for the columns under it (14-table.css)",
+  "strip-fifth": "a cell of an even strip of five, for the columns under it (14-table.css)",
+  "strip-first": "what the first column has beyond its cell, so that the next starts under the second (14-table.css)",
   "step-from": "when a step began, along the whole of its work (live-steps.js)",
   "step-part": "how much of the whole a step took (live-steps.js)",
   "reader-part": "how much of the page a list beside its reader takes, as it was dragged (reader.js)",

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from statistics import NormalDist
-from typing import Any, Final
+from typing import Any, Final, NamedTuple
 
 _STATES: Final = {"POSITIVE_OOS_EVIDENCE": "passed", "INSUFFICIENT_EVIDENCE": "short"}
 """How a factor ended; every other class is one that did not pass."""
@@ -18,6 +18,31 @@ _FIGURES: Final = {
     "hit_rate": "rank_ic_positive_hit_rate",
 }
 """A figure of the page, and the name the study's evidence keeps it under."""
+
+
+class FactorCame(NamedTuple):
+    """What a factor study was asked and came to, for a line that names it."""
+
+    horizon: int
+    tested: int
+    passed: int
+    asked: int
+    """How many factors it was asked about."""
+    factor: str | None
+    """The one of them that came highest."""
+    state: str | None
+    t: float | None
+    """Its t value; None where too few days gave it none."""
+
+
+def factor_came(body: Mapping[str, Any], horizon: int) -> FactorCame:
+    """A factor study in one line: how many of those it tested passed, and the one of those it was
+    asked about that came highest."""
+    test = factor_test(body, horizon)
+    asked = [one for one in test["factors"] if one["asked"]]
+    best: Mapping[str, Any] = next(iter(asked), {})
+    figures = (best.get(name) for name in ("factor", "state", "t"))
+    return FactorCame(horizon, test["tested"], test["passed"], len(asked), *figures)
 
 
 def factor_test(body: Mapping[str, Any], horizon: int) -> dict[str, Any]:
@@ -101,4 +126,4 @@ def needed_t(p_values: Sequence[float], alpha: float) -> float:
     return NormalDist().inv_cdf(1.0 - each * max(passed, default=1) / 2.0)
 
 
-__all__ = ["factor_test", "needed_t"]
+__all__ = ["FactorCame", "factor_came", "factor_test", "needed_t"]

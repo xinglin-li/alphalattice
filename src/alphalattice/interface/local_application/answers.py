@@ -680,9 +680,10 @@ class ExperienceResearchAnswer(_Answer):
     in place of a file; one that ended has its word and its `measure`: how its score ranked the
     returns that followed, that measure in errors as `t`, and the `mark` it had to pass, which
     counts the tries of its own idea alone. A file has its number here and among every file this
-    machine tried; its trial, its label and its idea; the trial it was changed from; when it was
-    asked, and whether another research had tried it before; and its state, `unreadable` with
-    its `why` where this workspace does not hold its scorecard. One that ended has the
+    machine tried; its trial, its label and its idea, and its `name`: the label where that names it
+    alone, what its file calls itself where versions share one; the trial it was changed from; when
+    it was asked, and whether another research had tried it before; and its state, `unreadable`
+    with its `why` where this workspace does not hold its scorecard. One that ended has the
     span it was measured on, its word, its lead with the error and the lead it needed to be better,
     and its deepest fall, or what stopped it. `t` is its lead in errors, `mark` what that had to
     pass when it was judged and `mark_today` what it would now. A span too short to tell has none

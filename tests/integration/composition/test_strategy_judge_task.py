@@ -40,7 +40,6 @@ from alphalattice.control.task_control.strategy_file import keep, kept, read_str
 from alphalattice.control.task_control.strategy_guard import StrategyRefused
 from alphalattice.control.workspace_runtime.content_store import (
     ContentAddressedStore,
-    ContentAddressedStoreError,
     full_content_proof,
 )
 from alphalattice.foundation.data_layer.history_file_results import file_result
@@ -295,6 +294,7 @@ class TestOnOneHost:
             assert line["lead"] == {"over_the_span": pytest.approx(led)}
             assert line["deepest_fall"] == first["strategy"]["deepest_fall"]
             assert (line["label"], line["idea"]) == ("hold the list", ENTRY["strategy_idea"])
+            assert line["name"] == line["label"]  # no other version has it
             assert (line["number"], line["number_in_all"]) == (
                 1,
                 first["files_tried"]["when_judged"],
@@ -395,8 +395,8 @@ class TestOnOneHost:
         self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         """A copied folder shares its original's history and holds the scorecards of its own day:
-        the try judged since is one line that says so, and the rest of the list stands. A result
-        that is proved not to be what was written is refused, and never called missing."""
+        a try judged since, or whose scorecard is damaged, is one line that says which, a
+        comparison leaves it out by name, and the others stand."""
         answers_here(monkeypatch, equal)
         kept_in = "artifacts/strategy-judge"
         tried = []
@@ -416,16 +416,23 @@ class TestOnOneHost:
         assert line["why"] == worded("strategy_judge.scorecard_elsewhere") and "word" not in line
         assert (line["label"], line["idea"]) == ("hold the list", ENTRY["strategy_idea"])
         assert strategy_judge_task.read_compared(tried[:2], tmp_path)["status"] == "COMPARED"
-        with pytest.raises(ContentAddressedStoreError, match="artifact_missing"):
-            strategy_judge_task.read_compared(tried[1:], tmp_path)
+        alone = strategy_judge_task.read_compared(tried[1:], tmp_path)
+        assert (alone["status"], alone["trial"]) == ("REFUSED", tried[2])
+        assert str(alone["failure_code"]).startswith("content_store.artifact_missing")
+        beside = cast("dict[str, Any]", strategy_judge_task.read_compared(tried, tmp_path))
+        assert [one["trial"] for one in beside["tries"]] == tried[:2]
+        assert [one["trial"] for one in beside["lost"]] == [tried[2]]
         since = file_result(ledger()[0], tried[2])
         assert since is not None
         lost = scorecard_store(tmp_path).artifact_path(
             category=CATEGORY, content_hash=since.scorecard, extension="json"
         )
         lost.write_bytes(b"{}")
-        with full_content_proof(), pytest.raises(ContentAddressedStoreError, match="tampered"):
-            strategy_judge_task.read_researches(tmp_path, live.operations.goals.store)
+        with full_content_proof():
+            loose = strategy_judge_task._one_research(tmp_path, None, None)["tries"]
+        (line,) = (one for one in loose if one["trial"] == tried[2])
+        assert (line["state"], "word" in line) == ("damaged", False)
+        assert line["why"] == worded("strategy_judge.scorecard_unreadable")
 
     @pytest.mark.proves("composition.a_file_is_entered_judged_and_read_back_by_one_command")
     def test_a_file_that_answers_wrongly_ends_its_try_with_what_to_change(

@@ -88,6 +88,18 @@ const Data = (() => {
       if (signal?.aborted) abort();
     });
   }
+  /* The Host works on one answer at a time, so what a page stands on is asked for first. What the side and the head say besides
+   * waits until none of it is under way: a page asks for its next part as it draws the one before. */
+  const OWN = /^\w+:\/api\/(workbench\/|session\b|research-history\b|experiments$|data-update\b|workspace\/data-issues\b)/, PATIENCE = 6000;
+  async function afterOwn() {
+    const until = Date.now() + PATIENCE, own = () => [...reads].filter(([key]) => OWN.test(key)).map(([, wire]) => wire.pending);
+    for (let waits = own(); waits.length && Date.now() < until; waits = own()) {
+      let bell;
+      await Promise.race([Promise.allSettled(waits), new Promise((go) => { bell = setTimeout(go, until - Date.now()); })]);
+      clearTimeout(bell);
+      await new Promise((go) => setTimeout(go, 0)); // the answer's page is drawn, and has asked for what it wants next
+    }
+  }
   const get = (key, fallback) => source?.[key] !== undefined ? source[key] : fallback;
   const forwardPerformance = () => source?.forward_performance || null;
   const rollingPerformance = () => source?.rolling_performance || null;
@@ -474,6 +486,8 @@ const Data = (() => {
     const ticket = ++decisionsGeneration;
     decisionsReading = true;
     try {
+      await afterOwn();
+      if (ticket !== decisionsGeneration) return;
       const value = await read('/api/decisions');
       if (ticket !== decisionsGeneration) return;
       decisions = value.decisions || []; decisionsError = '';
@@ -914,7 +928,7 @@ const Data = (() => {
     recent: (n = 8) => { const opened = readPreference('objects.recent'), ids = Array.isArray(opened) ? opened.map((k) => String(k).split(':').slice(1).join(':')) : []; const rows = historyRows(); const first = ids.map((id) => rows.find((r) => r.task_id === id || r.id.endsWith(':' + id))).filter(Boolean); return groupTaskSuccessors([...new Set([...first, ...rows])]).slice(0, n); },
     workspaceFacts: () => workspace, history: historyRows, historyRefusals: () => historyRefusals, historyError: () => historyError, portfolioEntries, hasMoreHistory: () => Boolean(historyCursor), get historyLoading() { return Boolean(historyPaging); },
     experiments: () => experiments, experimentRefusals: () => experimentRefusals, get experimentsError() { return experimentsError; }, refreshExperiments, declaredOf, inputVersion, lifecycleOf,
-    decisions: () => decisions, get decisionsError() { return decisionsError; }, get decisionsPending() { return decisionsPending(); }, refreshDecisions,
+    afterOwn, decisions: () => decisions, get decisionsError() { return decisionsError; }, get decisionsPending() { return decisionsPending(); }, refreshDecisions,
     preparation: () => preparation, setPreparation: (body) => { preparation = body?.status ? body : preparation; },
     inputs: () => inputVersions, tasks: () => activeTasks, dailyHeld, taskRefusals: () => taskRefusals, comparison: () => comparison,
     taskAttention, taskSuccessor, groupTaskSuccessors, taskOf: id => taskOwners.get(id) || null,

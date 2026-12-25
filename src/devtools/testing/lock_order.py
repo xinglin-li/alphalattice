@@ -34,6 +34,7 @@ PRODUCT = Path(__file__).resolve().parents[2] / "alphalattice"
 ORDER: tuple[str, ...] = (
     "control.product_host.composition.roads.Roads._road_locks",
     "control.product_host.composition.roads.Roads._lock",
+    "control.product_host.composition.workspace_activity.WorkspaceActivity._road_wake_lock",
     "foundation.data_layer.history_runtime._once",
     "foundation.data_layer.governance.COPYING",
     "foundation.data_layer.arrays._writing",
@@ -117,6 +118,7 @@ AFTER: dict[str, tuple[str, ...]] = {
     "a memo or cache of what its holder already read or proved": (
         "capabilities.domain_contracts.bounded_memo.BoundedMemo._lock",
         "capabilities.domain_contracts.bounded_memo._CANONICAL_PROOF_LOCK",
+        "capabilities.domain_contracts.source_identity._LISTING",
         "capabilities.domain_contracts.source_identity._ROLE_READ",
         "capabilities.domain_contracts.source_identity._RoleSources._observations",
         "capabilities.domain_contracts.source_identity._TREE_LOCK",
@@ -130,6 +132,7 @@ AFTER: dict[str, tuple[str, ...]] = {
         "._ledger_lock",
         "control.product_host.composition.resource_estimates.ResourceGate._lock",
         "control.product_host.composition.resource_estimates._GATES_LOCK",
+        "control.product_host.publication.goals._ENTRIES_READING",
         "control.product_host.storage.inventory._StageMeasure.lock",
         "control.product_host.storage.plan_previews.PreviewRegistry._lock",
         "control.workspace_runtime.content_store._ProvedValues.lock",
@@ -217,6 +220,7 @@ AFTER: dict[str, tuple[str, ...]] = {
     "a few fields in memory, set or read together": (
         "control.product_host.composition.evidence_review_application"
         ".EvidenceReviewApplication._answer_turns_lock",
+        "control.product_host.composition.session_wakes.SessionsAtWork._lock",
         "control.product_host.composition.workspace_activity.WorkspaceActivity._lock",
         "control.product_host.composition.workspace_activity.WorkspaceActivity._wake_lock",
         "control.product_host.plugins.registry.PluginRegistry._source_lock",

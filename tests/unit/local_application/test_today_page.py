@@ -26,6 +26,7 @@ def _held(ticker, move, *, was=0.0, held=0.0):
 
 DAY = {
     "compared": {"session": "2026-12-22", "words": "12-22"},
+    "counts": {"held": 3, "before": 3, "net": 0, "opened": 1, "increased": 1, "exited": 1},
     "top": {"count": 10, "now": "19.4%", "before": "18.5%"},
     "holdings": [
         _held("APA", "kept", was=2.4, held=2.4),
@@ -53,8 +54,11 @@ DUE = datetime(2026, 12, 24, 23, tzinfo=UTC)
 
 def _page(language="zh", *, day=None, review=None, now=DUE - timedelta(hours=1), **facts):
     known = {"result": None, "first": "2026-12-24", "sectors": {}, "listed": {}, "chosen": {}}
+    known |= {"put_off": []}
     facts = known | {"due": DUE, "picked": "2026-12-22"} | facts
-    return today_page(DAY | (day or {}), facts, review, language, now=now)
+    return today_page(
+        DAY | (day or {}), facts, review, language, now=now, names={"KDP": "Keurig Dr Pepper"}
+    )
 
 
 @pytest.mark.proves("local_application.a_day_opens_on_its_result_against_the_index")
@@ -245,3 +249,24 @@ def test_each_holding_says_how_it_stands_in_the_review():
 def test_a_day_without_positions_is_told_why_in_one_sentence(facts, zh, en):
     told = [day_without("2026-12-24", facts, language) for language in ("zh", "en")]
     assert told == [{"said": zh, "why": "", "ask": ""}, {"said": en, "why": "", "ask": ""}]
+
+
+@pytest.mark.proves("local_application.a_day_says_what_its_entry_could_not_buy")
+def test_what_the_entry_before_could_not_buy_has_its_row_and_its_place_in_the_counts():
+    """The day before named it among its holdings, so the two days' counts differ by it too; a
+    first day, compared with none, has the row alone."""
+    off = {"name": "KDP", "planned": "0.50%", "since": "2026-12-23", "why": "data.left_out.prices"}
+    page = _page("en", put_off=[off], sectors={"KDP": "Consumer Defensive"})
+    (row,) = page["put_off"]
+    assert (row["ticker"], row["name"]) == ("KDP", "Keurig Dr Pepper")
+    assert (row["planned"], row["sector"]) == ("0.50%", "Consumer Defensive")
+    assert "12-23" in row["reason"]
+    counts = page["counts"]
+    assert (counts["before"], counts["net"], counts["put_off"]) == (4, -1, 1)
+    assert counts["before"] + counts["opened"] - counts["exited"] - 1 == counts["held"]
+    assert all(one["ticker"] != "KDP" for one in page["holdings"])
+    whys = ("data.left_out.prices", "data.left_out.history", "data.left_out.sector", "")
+    said = {_page(put_off=[off | {"why": why}])["put_off"][0]["reason"] for why in whys}
+    assert len(said) == 4
+    first = _page(day={"counts": {"held": 3}}, put_off=[off])
+    assert first["counts"] == {"held": 3} and first["put_off"]

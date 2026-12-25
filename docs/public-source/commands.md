@@ -1215,7 +1215,7 @@ This command has no command-specific arguments.
 
 ### storage rebuild
 
-Deprecated, removed in 0.3.0: refuses; the retrieval store keeps no evidence index.
+Deprecated: refuses; the retrieval store keeps no evidence index.
 
 - Required `--index`.
 

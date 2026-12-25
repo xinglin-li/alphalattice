@@ -1222,6 +1222,17 @@ def analyst_reads_answer(
     return answer | ({"person_questions": [question]} if step else analyst_reads_offer(question))
 
 
+def standing_reads(
+    workspace: Path, mode: str | None, bundles: int | None
+) -> dict[str, object] | None:
+    """The setting's answer where the person's latest choice is already ``mode`` for this many
+    bundles; None where it differs."""
+    record = analyst_reading_record(workspace)
+    if record is None or record["mode"] != mode or record["answered_for"] < (bundles or 1):
+        return None
+    return {**analyst_reads_answer(workspace), "next_requests": {}}
+
+
 def analyst_answer_stands(record: dict[str, Any]) -> bool:
     """An answer that stands for the workspace: one given to a question that said so, or the
     person's own setting, which names no review."""

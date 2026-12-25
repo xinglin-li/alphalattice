@@ -1,6 +1,6 @@
 /* 16-risk — the companies that need care: the reviewer's own words, and one company opened. */
 .risk-said { max-width: var(--risk-said); margin-top: var(--space-1); }
-:is(.risk-said, .risk-quote, .risk-one) .verdict-quote > button { margin-left: calc(-1 * var(--space-2)); }
+:is(.risk-said, .risk-quote, .risk-one) .verdict-quote > button { margin-left: calc(-1 * var(--space-2) - 1px); }
 /* ---- which companies ---- */
 .risk-share { margin-left: auto; }
 /* Six standings keep to one line on a narrow page. */
@@ -30,17 +30,20 @@ html body[data-page] .risk-part > h3 { margin: 0 0 var(--space-1); font-size: va
 /* What the reviewers said of it: each answer a step in under what it answers. */
 .risk-talk { display: grid; gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
 .risk-talk > li { padding-left: calc(var(--deep) * var(--space-6)); }
-.risk-talk > li > p + p { margin-top: var(--space-1); }
+/* Each opinion is one line until its whole is asked for, which then stands in its place. */
+.risk-talk .verdict-quote { margin-top: var(--space-1); }
+.risk-talk .verdict-quote:not(.is-whole) > blockquote { -webkit-line-clamp: 1; }
+.risk-talk .is-whole > blockquote > p:has(+ .is-apart) { display: none; }
 .risk-by { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); }
+.risk-by > .kind { min-width: calc(var(--space-16) + var(--space-4)); }
 .risk-by > span:not(.kind) { display: inline-flex; align-items: center; gap: var(--space-1); }
 .risk-by > span:not(.kind) > .icon { flex: none; color: var(--muted); }
 .risk-by.is-watch > span:not(.kind), .risk-by.is-watch > span:not(.kind) > .icon { color: var(--warning); }
-.risk-by > small { color: var(--muted); font-size: inherit; }
 .risk-found { display: grid; gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
 .risk-found .risk-quote { margin-top: var(--space-2); }
 .risk-file { display: flex; align-items: center; gap: var(--space-1); width: max-content; max-width: 100%; }
 a.risk-file { text-decoration: none; }
 a.risk-file:hover { text-decoration: underline; }
 .risk-files { margin: 0; padding: 0; list-style: none; }
-.risk-files > li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: var(--control-md); border-bottom: 1px solid var(--line); }
-.risk-files small { margin-left: var(--space-2); color: var(--muted); }
+.risk-files > li:not(:last-child) { border-bottom: 1px solid var(--line); }
+.risk-files > li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: var(--control-md); }

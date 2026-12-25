@@ -26,6 +26,9 @@ from alphalattice.foundation.market_data_ops.publication.projection import (
     project_research_columns,
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
+    HELD_WEIGHT_EPSILON,
+)
 from alphalattice.kernel import storage
 
 if TYPE_CHECKING:
@@ -91,7 +94,11 @@ def work_of(update: str) -> str:
     return update if opened is None else goals_of(opened[0], (update,)).get(update, update)
 
 
-def day_facts(operations: _PortfolioOperationsCore, readback: Mapping[str, Any]) -> dict[str, Any]:
+def day_facts(
+    operations: _PortfolioOperationsCore,
+    readback: Mapping[str, Any],
+    put_off: Sequence[Mapping[str, Any]],
+) -> dict[str, Any]:
     """The facts of an update a page says, alike in every language.
 
     Args:
@@ -101,9 +108,9 @@ def day_facts(operations: _PortfolioOperationsCore, readback: Mapping[str, Any])
     Returns:
         `result` (`day_result`); `first`, the session that brings the first one, and when it is
         `due` (`first_result`); `picked`, the session its stocks were chosen on; `sectors` and
-        `listed` (`day_sectors`); and `chosen` (`day_chosen`).
+        `listed` (`day_sectors`); `chosen` (`day_chosen`); and `put_off` (`day_put_off`).
     """
-    sectors, listed = day_sectors(operations, readback)
+    sectors, listed = day_sectors(operations, readback, put_off)
     first, due = first_result(readback)
     return {
         "result": day_result(operations, readback["realized_performance"]),
@@ -113,7 +120,65 @@ def day_facts(operations: _PortfolioOperationsCore, readback: Mapping[str, Any])
         "sectors": sectors,
         "listed": listed,
         "chosen": day_chosen(operations, readback),
+        "put_off": put_off,
     }
+
+
+def day_put_off(
+    operations: _PortfolioOperationsCore, readback: Mapping[str, Any]
+) -> list[dict[str, Any]]:
+    """The companies the book was to buy at its last entry and could not, as a day after it says.
+
+    An entry that finds no price buys nothing: the day before names the company among its holdings,
+    and no later day holds it.
+
+    Args:
+        operations: The Host's operations: its History and the owner of its data faults.
+        readback: The update as a delivery's parts hold it.
+
+    Returns:
+        Each company's `listing_id` and ticker (`name`), the share it was to have (`planned`), the
+        day it was to be bought (`since`) and the reason its data was set aside for that day
+        (`why`), "" where the day has no price of it.
+    """
+    from ....investment.portfolio_strategy_lab.reporting.static import (  # lazy: a few days alone
+        format_book_weight,
+    )
+
+    publication = readback["publication"]
+    entered = publication.get("active_entry") or {}
+    if not entered.get("missed_executions"):
+        return []
+    axis = operations._research_history().checkpoint(publication["checkpoint_hash"])
+    before = entered["pretrade_weights"] or [0.0] * len(axis.ordered_listing_ids)
+    rows = zip(
+        axis.ordered_listing_ids,
+        entered["target_weights"],
+        entered["entry"]["weights"],
+        before,
+        strict=True,
+    )
+    missed = {
+        listing: target
+        for listing, target, bought, was in rows
+        if target > HELD_WEIGHT_EPSILON >= max(bought, was)
+    }
+    if not missed:
+        return []
+    since = date.fromisoformat(str(entered["entry"]["schedule"]["entry_session"]))
+    said = operations.data_issues.left_out(since)
+    why = {ticker: one["why"] for one in said for ticker in one["symbols"]}
+    labels = dict(zip(axis.ordered_listing_ids, axis.listing_labels, strict=True))
+    return [
+        {
+            "listing_id": listing,
+            "name": labels[listing],
+            "planned": format_book_weight(target, precision=2),
+            "since": since.isoformat(),
+            "why": why.get(labels[listing], ""),
+        }
+        for listing, target in sorted(missed.items(), key=lambda one: (-one[1], labels[one[0]]))
+    ]
 
 
 def day_chosen(operations: _PortfolioOperationsCore, readback: Mapping[str, Any]) -> dict[str, Any]:
@@ -202,11 +267,14 @@ def day_chosen(operations: _PortfolioOperationsCore, readback: Mapping[str, Any]
 
 
 def day_sectors(
-    operations: _PortfolioOperationsCore, readback: Mapping[str, Any]
+    operations: _PortfolioOperationsCore,
+    readback: Mapping[str, Any],
+    put_off: Sequence[Mapping[str, Any]] = (),
 ) -> tuple[dict[str, str], dict[str, float]]:
-    """Each position's industry by its ticker, as the book's own strategy classified it on the
-    session its weights were formed, and the part of the whole list's companies each industry is
-    in percent, "" those of none on record; empty where the workspace keeps no such record."""
+    """Each position's industry by its ticker, and that of each company `put_off`, as the book's own
+    strategy classified it on the session its weights were formed, and the part of the whole list's
+    companies each industry is in percent, "" those of none on record; empty where the workspace
+    keeps no such record."""
     from .company_name_display import position_names  # lazy: as on every read of a day
     from .portfolio_result_context import saved_portfolio_sectors  # lazy: as above
 
@@ -224,7 +292,7 @@ def day_sectors(
     )["by_listing"]
     held = {
         row["name"]: known[row["listing_id"]]
-        for row in position_names(readback)
+        for row in (*position_names(readback), *put_off)
         if known.get(row["listing_id"])
     }
     companies = Counter(sector or "" for sector in known.values())

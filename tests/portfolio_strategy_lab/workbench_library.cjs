@@ -228,4 +228,6 @@ library.codes = () => {
   if (result.status !== 0) throw new Error('owner enums unreadable: ' + (result.stderr || result.error));
   return JSON.parse(result.stdout);
 };
+// A clock for a harness that never waits: what is put off to the next turn runs there, and nothing with a time of its own beats.
+library.clock = {setTimeout: (go, ms) => ms ? 0 : setImmediate(go), clearTimeout() {}};
 module.exports = library;

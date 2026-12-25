@@ -21,15 +21,19 @@ It includes the following third-party material, each under its own license:
   src/alphalattice/interface/local_application/assets/fonts/OFL.txt.
 - The Workbench's icons, and values of its look
   (src/alphalattice/interface/local_application/assets/workbench-source: js/app/icons.js,
-  design/parameters.json, js/app/chart.js and css/13-chart.css): the paths of icons, colours, type
+  design/parameters.json, LAWS.md, js/app/chart.js, css/13-chart.css, js/app/board.js,
+  js/app/live-steps.js, css/19-steps.css and js/app/reader.js): the paths of icons, colours, type
   sizes, spacing and corners of the design system in MLflow v3.19.0
-  (https://github.com/mlflow/mlflow, under mlflow/server/js/vendor/design-system), and the form of
-  the charts of its experiment overview (mlflow/server/js/src/experiment-tracking/pages/
-  experiment-overview), Copyright 2018 Databricks, Inc. All rights reserved., licensed under the
-  Apache License, Version 2.0, whose text is LICENSE; the design system's own package.json names
-  the ISC License. Changed: each path is taken out of its React component and written into one
-  table, the values are written as custom properties, and the charts are drawn by code of this
-  product. No other part of MLflow is included, nor its name or logo as ours.
+  (https://github.com/mlflow/mlflow, under mlflow/server/js/vendor/design-system), and, at its
+  commit 8518056, the form of the charts of its experiment overview
+  (mlflow/server/js/src/experiment-tracking/pages/experiment-overview), the three bars of its
+  IssueSeverityGlyph, and the measures and form of the steps of its trace explorer (its v2) and of
+  the list and reader of its Issues (experiment-issues), Copyright 2018 Databricks, Inc. All rights
+  reserved., licensed under the Apache License, Version 2.0, whose text is LICENSE; the design
+  system's own package.json names the ISC License. Changed: each path is taken out of its React
+  component and written into one table, the values are written as custom properties, and the charts,
+  the steps and the reader are drawn by code of this product, and the bars written in its own
+  templates. No other part of MLflow is included, nor its name or logo as ours.
 - The cl100k_base token encoding
   (src/alphalattice/protocols/actor_execution/cl100k_base.tiktoken.gz): the cl100k_base rank file
   published by OpenAI for tiktoken (https://github.com/openai/tiktoken, MIT License), fetched from

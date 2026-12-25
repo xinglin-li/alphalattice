@@ -15,8 +15,9 @@ const Board = (() => {
   const toneOf = (words) => String(words).startsWith('+') ? 'gain' : String(words).startsWith('\u2212') ? 'loss' : '';
   const bar = () => html`<span class="ph" aria-hidden="true"></span>`; // in the place of words still on their way
   /* A figure with its words; one that brings no `value` is still read. */
-  const figure = ({name, value = bar(), tone = '', note = '', tip = ''}) => html`<div class="page-stat"><dt>${tip ? html`<span class="hint" data-tip="${tip}" tabindex="0">${name}</span>` : name}</dt><dd class="num ${tone}">${value}</dd>${note ? html`<dd class="page-stat-note" data-tip="@overflow">${note}</dd>` : ''}</div>`;
-  const strip = (cells, label) => html`<dl class="page-strip" aria-label="${label}">${cells.filter(Boolean).map(figure)}</dl>`;
+  const figure = ({name, value = bar(), tone = '', note = '', tip = ''}) => html`<div class="page-stat"><dt>${tip ? html`<span class="hint" data-tip="${tip}" tabindex="0">${name}</span>` : name}</dt><dd class="num ${tone}">${value}</dd>${note ? html`<dd class="page-stat-note">${note}</dd>` : ''}</div>`;
+  /* `even`: cells of one width, whose first letters the columns of the table under them start at (`is-quarter`, `is-fifth`). */
+  const strip = (cells, label, even = false) => html`<dl class="page-strip${even ? ' is-even' : ''}" aria-label="${label}">${cells.filter(Boolean).map(figure)}</dl>`;
   /* A figure's card opens in one way: what it is of, with its choices (`tools`) and the way to its page beside it; the one figure
    * that is its answer (`value`), with a grey sentence beside it (`note`); and under them its picture. */
   const led = (value, note = '') => html`<p class="card-led"><b class="num">${value}</b>${note ? html`<span>${note}</span>` : ''}</p>`;
@@ -33,6 +34,8 @@ const Board = (() => {
    * (`failed`); `unread` asks again. */
   const held = (long = false) => html`<div class="card-held${long ? ' is-long' : ''}" aria-busy="true" aria-label="${t('Reading')}">${Array.from({length: 5}, () => html`<span class="ph"></span>`)}</div>`;
   const none = (words, failed = false) => html`<div class="card-none${failed ? ' is-failed' : ''}">${words}</div>`;
+  /* The records a list could not read, under what it could: which they are, by the last of their IDs, and why the first was not. */
+  const NAMED = 5, lost = (all) => all?.length ? notRead(say('lost', {n: count(all.length), ids: [...all.slice(0, NAMED).map((one) => one.task_id.slice(-8)), ...(all.length > NAMED ? ['\u2026'] : [])].join(', ')}), {body: all[0]}) : '';
   const unread = (words, action) => none(html`<p>${words}</p>${btn(t('Try again'), action)}`, true);
   /* The pages of one place, their names in a list at its left and over it on a narrow page: each with its icon, a grey word
    * (`note`), or how many things in it wait for the person (`waits`). */
@@ -60,26 +63,26 @@ const Board = (() => {
   const toneFor = (move) => ({opened: 'gain', increased: 'gain', reduced: 'loss', exited: 'loss'})[move] || '';
   const bare = (weight) => String(weight).replace('%', '');
   /* The weight before and the weight now; a side the company was not held on is a dash. */
-  const weights = (row) => html`<span>${row.before === null && row.move !== 'opened' ? '' : html`<span class="still">${row.move === 'opened' ? '\u2013' : bare(row.before)} \u2192</span> `}${row.move === 'exited' ? '\u2013' : row.now}</span>`;
+  const weights = (row) => html`<span>${row.before === null && row.move !== 'opened' ? '' : html`<span class="still">${row.move === 'opened' ? '\u2013' : bare(row.before)}</span> `}<span>${row.before === null && row.move !== 'opened' ? '' : '\u2192 '}${row.move === 'exited' ? '\u2013' : row.now}</span></span>`;
   /* The same in plain words, for what the pointer says. */
   const weighed = (row) => `${row.move === 'opened' || row.before === null ? '\u2013' : row.before} \u2192 ${row.move === 'exited' ? '\u2013' : row.now}`;
   const points = (row) => signed(row.points, 'ratio');
   /* ---- a state, and how a strategy was judged ---- */
   /* A state is a shape and a word: a tick, a cross, a turning mark, an empty ring. */
-  const SHAPES = {passed: 'checkcircle', seen: 'checkcircle', failed: 'ban', running: 'activity', waiting: 'clock', short: 'partial', none: 'ring', elsewhere: 'ring', watch: 'warning', stopped: 'warning'};
+  const SHAPES = {passed: 'checkcircle', seen: 'checkcircle', failed: 'ban', running: 'activity', waiting: 'clock', short: 'partial', none: 'ring', elsewhere: 'ring', lost: 'info', watch: 'warning', stopped: 'warning'};
   const state = (kind, word) => html`<span class="state-mark is-${kind}">${icon(SHAPES[kind])}<span>${word}</span></span>`;
   /* What kind a thing is, as a chip: its mark and its word on a pale ground, the same in a list, on the thing that is opened and in
    * its title. One table for every page: `words` is where the kinds of a sort have their words, and a kind's ground is one of the
    * six of the design (`chip-…`), none of which is a state's colour. */
   const KINDS = {
     work: {words: 'report.entry.kind.', research: ['note', 'blue'], backtest: ['rise', 'teal'], factor: ['bars', 'violet'], day: ['history', 'grey']},
-    result: {words: 'workbench.page.judged_', passed: ['checkcircle', 'blue'], failed: ['ban', 'grey'], short: ['partial', 'amber'], stopped: ['warning', 'amber'], running: ['activity', 'grey'], queued: ['clock', 'grey'], elsewhere: ['outside', 'grey'], none: ['ring', 'grey']},
+    result: {words: 'workbench.page.judged_', passed: ['checkcircle', 'blue'], failed: ['ban', 'grey'], short: ['partial', 'amber'], stopped: ['warning', 'amber'], running: ['activity', 'grey'], queued: ['clock', 'grey'], elsewhere: ['outside', 'grey'], lost: ['info', 'amber'], none: ['ring', 'grey']},
     family: {words: 'workbench.page.factor_family_', momentum: ['linear', 'blue'], trend: ['rise', 'blue'], reversal: ['turned', 'blue'], seasonality: ['calendar', 'blue'], volatility: ['speed', 'violet'], systematic: ['globe', 'violet'], moments: ['grouped', 'violet'], lottery: ['lightning', 'violet'],
       liquidity: ['stream', 'teal'], volume: ['dollar', 'teal'], technical: ['measure', 'pink'], own: ['user', 'grey']},
     sector: {words: 'workbench.sector.', technology: ['chip', 'blue'], communication_services: ['speech', 'blue'], financial_services: ['dollar', 'teal'], real_estate: ['office', 'teal'], healthcare: ['plusbox', 'pink'], consumer_defensive: ['shop', 'pink'], consumer_cyclical: ['credit', 'violet'],
       energy: ['data', 'amber'], utilities: ['lightning', 'amber'], industrials: ['wrench', 'grey'], basic_materials: ['cube', 'grey']},
     step: {words: 'workbench.page.step_kind_', work: ['note', 'grey'], person: ['user', 'blue'], agent: ['agent', 'violet'], review: ['approve', 'violet'], data: ['data', 'teal'], filing: ['text', 'teal'], backtest: ['rise', 'teal'], study: ['nodes', 'blue'], strategy: ['layers', 'blue'], positions: ['pie', 'pink'], note: ['edit', 'grey'], other: ['wrench', 'grey']},
-    move: {words: 'workbench.page.today_', opened: ['plus', 'blue'], increased: ['above', 'teal'], reduced: ['below', 'pink'], exited: ['minus', 'grey']},
+    move: {words: 'workbench.page.today_', opened: ['plus', 'blue'], increased: ['above', 'teal'], reduced: ['below', 'pink'], exited: ['minus', 'grey'], put_off: ['clock', 'amber']},
     risk: {words: 'workbench.page.review_topic_', legal_regulatory: ['gavel', 'violet'], governance_controls: ['office', 'blue'], capital_dilution: ['pie', 'pink'], commercial_counterparty: ['connect', 'teal'], liquidity_going_concern: ['dollar', 'amber'], operations_supply: ['wrench', 'teal'],
       product_safety_cyber: ['exposed', 'violet'], corporate_action_listing: ['branch', 'blue'], objected: ['speech', 'amber'], none: ['info', 'grey']},
     seat: {words: 'workbench.page.review_seat_', alpha: ['nodes', 'blue'], risk: ['review', 'violet'], cro: ['approve', 'teal'], pm: ['portfolio', 'grey']},
@@ -94,8 +97,8 @@ const Board = (() => {
 
   /* How a holding stands in its review, in one mark and one word on every page; amber is for the ones to watch alone. */
   const LEVELS = {watch: 'watch', minor: 'none', calm: 'passed', quiet: 'none', missed: 'short'};
-  /* How heavy a risk is, by the Host's rank from one to three (`how_heavy`), as three bars: their count says it without the colour
-   * (MLflow's IssueSeverityGlyph, at 8518056, Apache-2.0). */
+  /* How heavy a risk is, by the Host's rank from one to three (`how_heavy`), as three bars: their count says it without the colour.
+   * NOTICE names its source. */
   const heavyWord = (rank) => t('workbench.board.heavy_' + rank), heavy = (rank, said = '') => html`<svg class="heavy-mark is-${rank}" viewBox="0 0 12 11" role="img" aria-label="${said || heavyWord(rank)}">${[0, 1, 2].map((i) => html`<rect x="${4.5 * i}" y="${7 - 3 * i}" width="3" height="${4 + 3 * i}" rx="0.5"${i < rank ? ' class="is-on"' : ''}/>`)}</svg>`;
   const levelWord = (level) => t('workbench.page.review_level_' + level), level = (one, rank = 0) => rank ? html`<span class="state-mark">${heavy(rank)}<span>${levelWord(one)}</span></span>` : state(LEVELS[one], levelWord(one));
 
@@ -111,11 +114,11 @@ const Board = (() => {
     const said = x.said.filter((s) => AGAINST.has(s.position) || s.position === 'RESERVE');
     return html`${x.risks.map(told)}${x.against ? html`<ul class="page-seats">${said.map(seat)}</ul>` : ''}`;
   }
-  const source = (x) => x.form ? `${x.form}${x.filed ? ' · ' + String(x.filed).slice(5) : ''}` : '';
+  const source = (x) => x.form ? html`<span class="page-source num">${x.form}${x.filed ? ' ' + String(x.filed).slice(5) : ''}</span>` : '';
   /* `inline`: it opens under its row; without, in the panel. */
   function watched(x, key, inline = true) {
     const open = inline && opened() === key;
-    const face = html`<span class="page-name"><b>${x.name || codes(x)}</b><small>${named(x) ? html`<span>${codes(x)}</span>` : ''}<span class="page-share num">${x.share}</span></small></span><span class="page-source num">${source(x)}${x.against ? html` <span class="page-chip warn">${say('against', {n: count(x.against)})}</span>` : ''}</span><span class="page-reason">${x.line}</span>`;
+    const face = html`<span class="page-name"><b>${x.name || codes(x)}</b><small>${named(x) ? html`<span>${codes(x)}</span>` : ''}<span class="page-share num">${x.share}</span>${source(x)}</small></span>${x.against ? html`<span class="page-chip warn">${say('against', {n: count(x.against)})}</span>` : html`<span></span>`}<span class="page-reason">${x.line}</span>`;
     return html`<li class="page-item is-watch${open ? ' is-open' : ''}">${btnAttrs(face, 'card', key, 'page-row is-watch', inline ? html`aria-expanded="${open}"` : '')}${open ? html`<div class="page-opened">${reason(x)}</div>` : ''}</li>`;
   }
   const quote = (x) => html`<figure class="page-quote">${fold(x.text)}<figcaption>${x.address ? html`<a href="${x.address}" target="_blank" rel="noopener noreferrer">${x.form} · ${x.filed}${icon('arrow')}</a>` : html`${x.form} · ${x.filed}`}</figcaption></figure>`;
@@ -123,5 +126,5 @@ const Board = (() => {
   // only a passage its place cuts, or one whose unmarked paragraphs wait (`is-apart`), is unfolded
   function markCut() { for (const text of $$('.verdict-quote > blockquote')) text.parentElement.toggleAttribute('data-cut', text.scrollHeight > text.clientHeight + 1 || Boolean(text.querySelector('.is-apart'))); }
   function unfold(button) { button.setAttribute('aria-expanded', String(button.parentElement.classList.toggle('is-whole'))); }
-  return {opened, press, toneOf, SHAPES, rooms, KINDS, kind, tile, card, led, bar, held, none, unread, strip, title, head, section, choose, days, name, weights, weighed, points, toneFor, state, heavy, heavyWord, level, levelWord, judged, against, reason, watched, fold, markCut, unfold};
+  return {opened, press, toneOf, SHAPES, rooms, KINDS, kind, tile, card, led, bar, held, none, unread, lost, strip, title, head, section, choose, days, name, weights, weighed, points, toneFor, state, heavy, heavyWord, level, levelWord, judged, against, reason, watched, fold, markCut, unfold};
 })();

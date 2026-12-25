@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import asdict
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
@@ -582,7 +582,8 @@ class WorkspaceDataChanges:
                     listing_id=v.listing_id,
                     provider=provider.name,
                     requested_as_of=plan.request.target_market_session,
-                    now=plan.request.request_clock,
+                    # as of when its price came, which is after the plan was made
+                    now=v.updated_at.replace(tzinfo=UTC),
                 )
                 is None
                 for v in rows

@@ -4,6 +4,7 @@ relayed. The first one stands."""
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -24,6 +25,7 @@ from alphalattice.control.product_host.composition import (
     evidence_review_bundles,
     person_answers,
     portfolio_operations_dispatch,
+    research_update_automation,
     strategy_activation,
 )
 from alphalattice.control.product_host.composition.committee import committee_daily
@@ -32,6 +34,7 @@ from alphalattice.control.product_host.composition.evidence_review_bundles impor
     analyst_reading_record,
     set_analyst_reads,
 )
+from alphalattice.control.product_host.composition.first_use_journey import FirstUseJourney
 from alphalattice.control.product_host.composition.person_answers import unanswered
 from alphalattice.control.product_host.composition.portfolio_operations_installs import (
     PortfolioOperationsInstalls,
@@ -61,9 +64,11 @@ from alphalattice.interface.local_application import web
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     RequestProvenance,
+    worded,
 )
 from alphalattice.interface.local_application.goals import (
     DAILY_REQUESTS,
+    FIRST_USE_HOURS,
     SETTING_QUESTIONS,
     decision_hash,
     first_use_asks,
@@ -79,6 +84,7 @@ from alphalattice.investment.portfolio_strategy_lab.publication.portfolio_ledger
     PortfolioLedgerStore,
 )
 from alphalattice.kernel.door import question_key
+from alphalattice.protocols.actor_execution.bundles import moment_text
 from tests._support.earlier_opening import EARLIER_NETWORK_ASK, asked_by_an_earlier_release
 from tests._support.identity_fixtures import fixture_digest
 from tests._support.scheduled_workspaces import book as running_book
@@ -609,6 +615,66 @@ def test_a_relayed_yes_opens_the_network_only_after_its_other_parts_are_recorded
 
 
 @pytest.mark.proves("product_host.one_yes_opens_a_first_uses_daily")
+def test_a_yes_said_in_parts_is_one_answer_and_a_part_said_again_is_read_back(live: Any) -> None:
+    """An agent quotes for each command the part of the person's answer it is about: all three
+    are that one yes, and the question keeps its first words. A part sent again in other words
+    reads its setting back, records nothing and asks the person nothing."""
+    opening = _Opening(live, "codex")
+    budget, reading, network = (dict(request) for _words, request in DAILY_REQUESTS[:3])
+    daily, helpers = "Yes, keep it up to date.", "Yes, up to three may read, later ones too."
+    for request, words in ((budget, daily), (reading, helpers), (network, daily)):
+        opening.relay(request, words)
+    assert _network(live) and opening.again() == {}
+    assert _held(live)["reading"]["mode"] == "SUBAGENTS"
+    goals = live.operations.goals
+    (asked,) = goals.store.decisions.asked(opening.question["question_id"])
+    assert not asked.open and asked.said == daily
+    written = goals.store.attributed(goals.first_use().goal_id)
+    relayed = [entry["relayed"]["words"] for entry in written if "relayed" in entry]
+    assert relayed == [daily, helpers, daily]
+    for request in (budget, reading, network):
+        again = opening.relay(request, "Both: yes.")
+        stands = ("person_confirmation.already_stands", "evidence_review.consent_in_force")
+        assert again["detail"] in {worded(key) for key in stands}, again
+    assert [e for e in goals.store.attributed(goals.first_use().goal_id) if "relayed" in e] == [
+        entry for entry in written if "relayed" in entry
+    ]
+
+
+@pytest.mark.proves("product_host.one_yes_opens_a_first_uses_daily")
+@pytest.mark.parametrize("stopped", [False, True], ids=["whole", "after-the-budget"])
+def test_a_yes_relayed_by_its_question_alone_is_each_request_it_stands_for(
+    live: Any, stopped: bool
+) -> None:
+    """One command, `decision answer`: the Host sends what the question named, in order, each
+    recorded as that relay's own. After a stop it sends what is missing; said again, nothing."""
+    opening = _Opening(live, "codex")
+    asked = UUID(opening.question["question_id"])
+    yes = {"operation": "DECISION_ANSWER", "decision_id": asked, "decision_answer": "approve"}
+    said = {"question": None, "words": "Yes, every day.", "question_id": str(asked)}
+    if stopped:
+        opening.relay(dict(DAILY_REQUESTS[0][1]), said["words"])
+        assert not _network(live)
+    goals = live.operations.goals
+
+    def relays() -> list[tuple[str, str]]:
+        written = goals.store.attributed(goals.first_use().goal_id)
+        return [(e["operation"], e["relayed"]["words"]) for e in written if "relayed" in e]
+
+    for _ in range(2):  # the second time everything stands
+        told = opening.agent.send(said, **yes)
+        assert (told["status"], told["question_code"]) == (
+            "DECISION_ANSWERED",
+            opening.question["code"],
+        )
+        assert relays() == [(r["operation"], said["words"]) for _words, r in DAILY_REQUESTS[:3]]
+    assert _network(live) and opening.again() == {}
+    assert _held(live)["reading"]["mode"] == "SUBAGENTS"
+    stranger = Agent(live).send(said, **yes)
+    assert stranger["failure_code"] == "person_confirmation.question_not_issued", stranger
+
+
+@pytest.mark.proves("product_host.one_yes_opens_a_first_uses_daily")
 def test_a_click_stopped_after_the_network_opened_is_not_asked_again(
     live: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1081,12 +1147,16 @@ def test_a_real_book_takes_the_old_strategys_place_in_the_open_host(
 
         opened = Mock(wraps=owner.ledger.load_execution)
         ready = Mock(wraps=owner.updating)
+        automation = live.operations.automation
+        soon = Mock(wraps=automation.follow_soon)  # the yes that waited for a strategy to run
         with monkeypatch.context() as counted:
             question = _deploy(agent, PACKAGE)
             counted.setattr(owner.ledger, "load_execution", opened)
             counted.setattr(owner, "updating", ready)
+            counted.setattr(automation, "follow_soon", soon)
             done = yes(question)
         assert done["activation_result"]["status"] == "ACTIVATED"
+        soon.assert_called_once_with()
         # Each is read again on the click, then once under the gate.
         assert (opened.call_count, ready.call_count) == (2, 2)
         rows = {v.strategy_package_id: v for v in owner.manifest().decision_updates or ()}
@@ -1141,6 +1211,7 @@ def test_a_swap_cut_at_any_step_goes_on_in_its_task_and_the_next_daily_runs_one(
     moved, and the next day asks for the new one and for what the old one still owes."""
     world, old = swapped
     workspace, automation = world.live.workspace, world.live.operations.automation
+    assert automation.answer_read(60)  # the start's own look is behind it
     # No cycle is due while the swap is cut; the next day's are run below, one after another.
     monkeypatch.setattr(type(automation.wake), "set_next_due", lambda _wake, _due: None)
     automation.installed = (old,)
@@ -1196,6 +1267,7 @@ def test_a_swap_lets_the_writer_go_before_it_waits_for_a_running_cycle(
     world, old = swapped
     live, owner = world.live, world.activation
     automation = live.operations.automation
+    assert automation.answer_read(60)  # the start's own look is behind it
     monkeypatch.setattr(type(automation.wake), "set_next_due", lambda _wake, _due: None)
     automation.installed = (old,)
     automation.configure(enabled=True, package_ids=(old,), chosen_by="HUMAN")
@@ -1231,6 +1303,336 @@ def test_a_swap_lets_the_writer_go_before_it_waits_for_a_running_cycle(
             break
     assert body["activation_result"]["replaced"] == [old], body
     assert ran == [(old,)] and automation.settings().package_ids == (PACKAGE,)
+
+
+@pytest.fixture
+def daily(live: Any, monkeypatch: pytest.MonkeyPatch) -> _Daily:
+    """A first use to open in a Host where a strategy of the person's runs, its schedule never
+    set."""
+    case = _Daily(live, "the-book", monkeypatch)
+    case.starts()
+    return case
+
+
+class _Daily:
+    """The person's first use and their daily update, read as the page reads it. A day the
+    schedule would run is answered as one that waits, so nothing is computed."""
+
+    def __init__(self, live: Any, name: str, patch: pytest.MonkeyPatch) -> None:
+        self.live, self.name, self.patch = live, name, patch
+        self.goals, self.schedule = live.operations.goals, live.operations.automation
+        self.schedule.installed = (name,)
+        self.schedule.execute = lambda _request: {"status": "OBSERVATIONS_PENDING", "task_id": None}
+
+    def starts(self) -> None:
+        """The person's strategy starts to run forward: what its activation hands the schedule."""
+        self.schedule.manifest = self.schedule.manifest.with_bindings(
+            decision_updates=(running_book(self.name, "first"),)
+        )
+        self.schedule.follow_soon()
+
+    def asks(self, road: str) -> _Opening:
+        """The first use's opening, which asks the one question."""
+        self.opening = _Opening(self.live, road)
+        self.goal = self.goals.first_use().goal_id
+        return self.opening
+
+    def ends(self, how: str = "given-up") -> dict[str, Any]:
+        """The first use is reported or given up, and what its agent is told."""
+        request: dict[str, Any] = {"operation": "GOAL_ABANDON", "change_reason": "Done."}
+        if how == "reported":
+            open_still = {"criterion_id": "book", "answer": "NOT_ASSESSED", "note": "Closed."}
+            told = {"outcome": "NOT_ACHIEVED", "summary": "Closed.", "criteria": [open_still]}
+            # Its review is published: what that takes is the review's own cases'.
+            self.patch.setattr(FirstUseJourney, "hold", lambda *_: None)
+            request = {"operation": "GOAL_SUBMIT", "goal_submission": told}
+        answer = self.opening.agent.send(goal_id=self.goal, **request)
+        assert "failure_code" not in answer and answer["state"] != "OPEN", answer
+        return answer
+
+    def passes(self) -> None:
+        """The first use's hours pass with no request from anyone: the time its wake is set to."""
+        assert self.schedule.answer_read(60)
+        left = self.schedule.wake.seconds_until_due(self.schedule.clock())
+        assert 0 < left <= FIRST_USE_HOURS * 3600
+        later = self.goals.clock() + timedelta(hours=FIRST_USE_HOURS)
+        self.patch.setattr(self.goals, "clock", lambda: later)
+        self.schedule.follow_soon()
+
+    def turned(self, on: bool) -> None:
+        """The person's own switch on the page."""
+        names = [self.name] if on else []
+        payload = {"automation_enabled": on, "automation_package_ids": names}
+        _json(self.live, "/api/research-update/automation", method="POST", payload=payload)
+
+    def network(self, on: bool) -> None:
+        """The person's own network switch, which is also how an agent carries their stop."""
+        payload = {"network_enabled": on}
+        _json(self.live, "/api/workspace/network", method="POST", payload=payload)
+
+    def aged(self) -> None:
+        """Every setting so far was recorded before anything the person has said."""
+        for record in (self.schedule.index.root / "index/research-update-automation").iterdir():
+            os.utime(record, (0, 0))
+
+    @property
+    def runs(self) -> list[str]:
+        """The strategies the daily update runs once the schedule has read the person's answer,
+        by what the page reads; none while it is off."""
+        assert self.schedule.answer_read(60)
+        body = _json(self.live, "/api/research-update/automation")
+        on = body["status"] == "ENABLED_SERVICE_LIFETIME"
+        assert on or body["status"] == "DISABLED", body
+        assert (body["next_due_at"] is not None) is on, body
+        return list(body["settings"]["package_ids"]) if on else []
+
+
+@pytest.mark.proves("product_host.a_first_uses_yes_turns_the_daily_update_on")
+@pytest.mark.parametrize(
+    ("road", "ends"),
+    [
+        ("page", "reported"),
+        ("codex", "reported"),
+        ("page", "given-up"),
+        ("codex", "its-hours-pass"),
+    ],
+)
+def test_a_first_uses_yes_turns_the_daily_update_on_at_its_end(
+    daily: _Daily, road: str, ends: str
+) -> None:
+    """The person said yes to be kept up to date: once their first use is over, and never while
+    it is still at work, the schedule runs their strategy, under that yes as they gave it."""
+    opening = daily.asks(road)
+    opening.yes(daily.patch)
+    assert daily.runs == []
+    if ends == "its-hours-pass":
+        daily.passes()
+    else:
+        told = daily.ends(ends)["daily_update"]
+        assert moment_text(daily.schedule.readback()["next_due_at"]) in told
+    assert daily.runs == [daily.name]
+    [asked] = daily.goals.store.decisions.asked(opening.question["question_id"])
+    settings = daily.schedule.settings()
+    given = settings.approval
+    assert given.recorded_at == datetime.fromisoformat(asked.request["answered_at"])
+    # The question never said what a day's rule may settle: its first day's report does.
+    assert "schedule_decides" in daily.schedule._owed(daily.name, settings)
+    if road == "page":
+        # They pressed it: the question alone is kept, and no agent carried their words.
+        assert given.relayed == {"question": opening.question["words"]}
+        return
+    assert given.relayed == {
+        "question": opening.question["words"],
+        "words": asked.said,
+        "relayed_at": asked.request["answered_at"],
+        "agent_vendor": "codex",
+        "agent_session": opening.agent.provenance.session,
+    }
+
+
+@pytest.mark.proves("product_host.a_first_uses_yes_turns_the_daily_update_on")
+@pytest.mark.parametrize(
+    "case", ["a-no", "an-earlier-releases-question", "unanswered", "a-yes-recorded-in-part"]
+)
+def test_only_a_whole_yes_to_the_daily_update_turns_it_on(daily: _Daily, case: str) -> None:
+    """A no, a question still open, the question of 0.2.16, whose yes promised the network alone,
+    and a yes whose network was never recorded turn nothing on, and nothing is said of it."""
+    opening = daily.asks("codex" if case == "a-yes-recorded-in-part" else "page")
+    if case == "an-earlier-releases-question":
+        _issued_earlier(daily.live, opening.question)
+    if case == "a-yes-recorded-in-part":
+        opening.yes(daily.patch, crash_after=2)
+    elif case != "unanswered":
+        choice = "decline" if case == "a-no" else "approve"
+        assert _click(daily.live, opening.question, choice)["status"] == "DECISION_ANSWERED"
+    assert "daily_update" not in daily.ends()
+    assert daily.runs == []
+
+
+@pytest.mark.proves("product_host.a_first_uses_yes_turns_the_daily_update_on")
+def test_a_daily_update_turned_off_after_the_yes_was_taken_stays_off(daily: _Daily) -> None:
+    """The yes is taken once: the time their switch was recorded is not what holds it off."""
+    daily.asks("page").yes(daily.patch)
+    daily.ends()
+    assert daily.runs == [daily.name]
+    daily.turned(False)
+    daily.aged()
+    daily.schedule.follow_soon()
+    assert daily.runs == []
+
+
+@pytest.mark.proves("product_host.a_first_uses_yes_turns_the_daily_update_on")
+@pytest.mark.parametrize("on", [True, False], ids=["on", "off"])
+def test_what_the_person_set_during_the_first_use_stays_as_they_set_it(
+    daily: _Daily, on: bool
+) -> None:
+    """Their own switch is newer than their answer at the start, so the end changes nothing."""
+    daily.asks("codex").yes(daily.patch)
+    daily.turned(True)
+    if not on:
+        daily.turned(False)
+    settings = daily.schedule.settings()
+    daily.ends()
+    assert daily.runs == ([daily.name] if on else [])
+    assert daily.schedule.settings() == settings
+
+
+@pytest.mark.proves("product_host.a_first_uses_yes_turns_the_daily_update_on")
+def test_a_capital_the_person_declared_is_no_choice_of_the_schedule(daily: _Daily) -> None:
+    """A capital set during the first use is kept, and the yes still turns the update on."""
+    daily.asks("page").yes(daily.patch)
+    daily.schedule.set_capital(daily.name, 250_000.0)
+    daily.ends()
+    assert daily.runs == [daily.name]
+    assert daily.schedule.settings().capital_usd_by_package == {daily.name: 250_000.0}
+
+
+@pytest.mark.proves("product_host.a_first_uses_yes_turns_the_daily_update_on")
+def test_a_yes_waits_for_a_strategy_that_runs(live: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A first use that ends before its strategy runs turns nothing on; the yes stands, and the
+    strategy the person starts later is kept up to date."""
+    daily = _Daily(live, "the-book", monkeypatch)
+    daily.asks("page").yes(monkeypatch)
+    assert "daily_update" not in daily.ends()
+    assert daily.runs == []
+    daily.starts()
+    assert daily.runs == [daily.name]
+
+
+@pytest.mark.proves("product_host.a_first_uses_yes_turns_the_daily_update_on")
+@pytest.mark.parametrize("left", ["held-update", "dated-update", "review-road"])
+def test_a_first_use_is_over_once_nothing_it_started_still_runs(daily: _Daily, left: str) -> None:
+    """Its dated update, held or on its way, and its review end before the schedule begins, so
+    no strategy has two updates at once."""
+    daily.asks("page").yes(daily.patch)
+    with daily.patch.context() as running:
+        if left == "held-update":
+            due = daily.schedule.clock() + timedelta(days=2)
+            daily.schedule.hold(due, lambda: None, daily.goal)
+            daily.passes()
+        elif left == "dated-update":
+            registry = type(daily.live.session.task_control_registry)
+            running.setattr(registry, "pending_task_for_kind", lambda _registry, _kind: object())
+            daily.ends()
+        else:
+            roads, walks = daily.live.operations.roads, SimpleNamespace(ended=None)
+            daily.goals.store.attribute(daily.goal, {"review_road": "the-review"})
+            running.setattr(roads, "cancel_when_free", lambda _road: None)  # a walk still holds it
+            running.setattr(roads.ledger, "read", lambda _road: walks)
+            daily.ends()
+        assert daily.runs == []
+    if left == "held-update":
+        daily.schedule.hold(None, None, daily.goal)
+    daily.schedule.command_completed()  # the Host's worker is idle
+    assert daily.runs == [daily.name]
+
+
+@pytest.mark.proves("product_host.a_first_uses_yes_turns_the_daily_update_on")
+def test_a_host_stopped_at_the_end_turns_the_daily_update_on_when_it_starts_again(
+    swapped: tuple[ActivationReviewHost, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first use is over and the Host stops before the schedule is set: the next Host comes
+    to the same end, with no request from anyone."""
+    world, _old = swapped
+    monkeypatch.delenv(NETWORK_SWITCH, raising=False)
+    schedule = research_update_automation.ResearchUpdateAutomation
+    monkeypatch.setattr(  # the strategy whose book this Host serves is ready to be updated
+        research_update_automation,
+        "ResearchUpdateAutomation",
+        lambda **given: schedule(**{**given, "installed_package_ids": (PACKAGE,)}),
+    )
+    _bind(world, running_book(PACKAGE, "first"))
+    daily = _Daily(world.live, PACKAGE, monkeypatch)
+    daily.asks("page").yes(monkeypatch)
+    with monkeypatch.context() as cut:
+        cut.setattr(daily.schedule.index, "commit", Mock(side_effect=ValueError("host.closing")))
+        assert "daily_update" not in daily.ends()  # a refusal never fails the first use's end
+        assert daily.runs == []
+        world.live.stop()
+    assert _Daily(world.again(), PACKAGE, monkeypatch).runs == [PACKAGE]
+
+
+@pytest.mark.proves("product_host.a_first_uses_yes_turns_the_daily_update_on")
+def test_a_first_use_taken_up_again_turns_it_on_only_at_its_own_end(
+    live: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A first use whose hours passed before its strategy ran is taken up in a new session, which
+    asks nothing the person has answered: the update waits for that one's end, then runs by the
+    same yes."""
+    daily = _Daily(live, "the-book", monkeypatch)
+    first = daily.asks("codex")
+    first.yes(daily.patch)
+    daily.passes()
+    assert daily.runs == []
+    first.agent = Agent(live)
+    assert first.again() == {}
+    ended, daily.goal = daily.goal, daily.goals.first_use().goal_id
+    assert daily.goal != ended
+    daily.starts()
+    assert daily.runs == []
+    daily.ends()
+    assert daily.runs == [daily.name]
+    assert daily.schedule.settings().approval.relayed["question"] == first.question["words"]
+
+
+@pytest.mark.proves("product_host.a_first_uses_yes_turns_the_daily_update_on")
+def test_the_persons_stop_turns_the_daily_update_off_for_good(daily: _Daily) -> None:
+    """The question says until you say stop, and a stop is the network off. Another yes to the
+    network while it is on is no stop, and the network on again is no new yes."""
+    daily.asks("page").yes(daily.patch)
+    daily.ends()
+    daily.network(True)
+    assert daily.runs == [daily.name]
+    daily.network(False)
+    assert daily.runs == []
+    daily.network(True)
+    assert daily.runs == []
+
+
+@pytest.mark.proves("product_host.a_first_uses_yes_turns_the_daily_update_on")
+def test_a_yes_given_after_a_stop_turns_the_daily_update_on_again(daily: _Daily) -> None:
+    """A second first use asks again after the stop, and its yes is newer than what it ended."""
+    daily.asks("page").yes(daily.patch)
+    daily.passes()
+    assert daily.runs == [daily.name]
+    daily.network(False)
+    assert daily.runs == []
+    daily.aged()
+    second = daily.asks("page")
+    second.yes(daily.patch)
+    assert daily.runs == []
+    daily.ends()
+    assert daily.runs == [daily.name]
+    [asked] = daily.goals.store.decisions.asked(second.question["question_id"])
+    given = daily.schedule.settings().approval.recorded_at
+    assert given == datetime.fromisoformat(asked.request["answered_at"])
+
+
+@pytest.mark.proves("product_host.a_first_uses_yes_turns_the_daily_update_on")
+def test_the_persons_stop_never_waits_for_a_day_the_schedule_is_running(daily: _Daily) -> None:
+    """A day records in the goals' store under the schedule's lock, and the network is set under
+    the store's lock: the one that sets it only wakes the schedule, so both end."""
+    daily.asks("page").yes(daily.patch)
+    daily.ends()
+    assert daily.runs == [daily.name]
+    running, told = Event(), Event()
+
+    def day(request: Any) -> dict[str, Any]:
+        if request.operation != "RESEARCH_UPDATE_RUN":
+            return {"status": "PLANNED", "update_plan_hash": fixture_digest("the day")}
+        running.set()
+        assert told.wait(60)
+        daily.goals.store.attribute(daily.goal, {"the_day": "recorded"})
+        return {"status": "OBSERVATIONS_PENDING", "task_id": None}
+
+    daily.schedule.execute = day
+    daily.turned(False)
+    daily.turned(True)
+    assert running.wait(60)
+    daily.network(False)
+    told.set()
+    assert daily.runs == [daily.name]  # the switch they pressed since is its own yes
+    assert {"the_day": "recorded"} in daily.goals.store.attributed(daily.goal)
 
 
 def _cut(patch: pytest.MonkeyPatch, owner: Any, step: str) -> Event:

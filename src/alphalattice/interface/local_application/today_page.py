@@ -10,13 +10,13 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import date, datetime
 from decimal import Decimal
 from itertools import pairwise
 from typing import Any, Final
 
-from alphalattice.interface.local_application.person_report import Language
+from alphalattice.interface.local_application.person_report import Language, put_off_words
 from alphalattice.interface.local_application.record_report import why_said
 from alphalattice.interface.local_application.strategy_page import (
     score_word,
@@ -35,6 +35,7 @@ def today_page(
     language: Language,
     *,
     now: datetime,
+    names: Mapping[str, str],
 ) -> dict[str, Any]:
     """Compose what the page shows of one day beside its own answer.
 
@@ -45,6 +46,7 @@ def today_page(
             delivered.
         language: The language of the words; an author's stay as written.
         now: The Host's moment, which says whether the close a first result waits for has passed.
+        names: Each company's name on this page, by its ticker.
 
     Returns:
         `result`, the last settled day with both figures and the line, and `waits`, what stands in
@@ -58,18 +60,22 @@ def today_page(
         how `heavy` its risk; `sectors`, what each industry holds and held and how far it stands
         from its part of the list, and `apart`, how far they stand from it in all; and
         `reviewed_as`, the companies to watch and how many holdings stand at each level, or None
-        before it is delivered.
+        before it is delivered; and `put_off`, each company the entry before was to buy and could
+        not, with why and since when, which `counts` has among what the day before was to hold.
     """
     result, first, sectors = facts["result"], facts["first"], facts["sectors"]
     chosen, by_sector = facts["chosen"], _sectors(day, sectors, facts["listed"])
     ranks, holds = chosen.get("ranks", {}), chosen.get("holds", {})
     stands = {} if review is None else {r["ticker"]: r for r in review["holdings"]}
     owed = not result and facts["due"] <= now
+    put_off = _put_off(facts["put_off"], sectors, names, language)
     word, at = ("owed", facts["picked"]) if owed else ("first", first)
     return {
         "result": _result(result, language),
         "waits": "" if result else _word(word, language, day=_day(at, language)),
         "owed": owed,
+        "counts": _counts(day["counts"], len(put_off)),
+        "put_off": put_off,
         "top": {**day["top"], "points": _points(day["top"]["now"], day["top"]["before"])},
         "moved": _moved(day) | {"across": _across(by_sector)} if day["compared"] else None,
         "picked": facts["picked"],
@@ -125,6 +131,34 @@ def day_without(day: str, facts: Mapping[str, Any], language: Language) -> dict[
         "why": (why_said(stopped, "day", language) or "") if why == "stopped" else "",
         "ask": _word("without.ask", language, name=waits) if waits else "",
     }
+
+
+def _put_off(
+    rows: Sequence[Mapping[str, Any]],
+    sectors: Mapping[str, str],
+    names: Mapping[str, str],
+    language: Language,
+) -> list[dict[str, Any]]:
+    """Each company the entry before was to buy and could not, as a row beside the day's own."""
+    return [
+        {
+            "ticker": row["name"],
+            "name": names.get(row["name"], row["name"]),
+            "planned": row["planned"],
+            "since": row["since"],
+            "reason": put_off_words(row, language),
+            "sector": sectors.get(row["name"], ""),
+        }
+        for row in rows
+    ]
+
+
+def _counts(counts: Mapping[str, int], put_off: int) -> dict[str, int]:
+    """The day's counts, with what was put off among those the day before was to hold."""
+    if not put_off or "before" not in counts:
+        return dict(counts)
+    before = counts["before"] + put_off
+    return {**counts, "before": before, "net": counts["held"] - before, "put_off": put_off}
 
 
 def _word(key: str, language: Language, **slots: object) -> str:

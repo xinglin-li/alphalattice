@@ -275,6 +275,8 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
         if automation is not None:
             # Once the start has let the writer go: a cycle holds the schedule and waits for it.
             self.workspace_session.mutation_gate.after_release(automation.follow)
+            # A strategy that starts after its first use's end is what the person's yes waits for.
+            self.workspace_session.mutation_gate.after_release(automation.follow_soon)
 
     def _book_review_standing(self, task_id: UUID) -> dict[str, object]:
         """Compose the Task publication and the review owner's exact-result standing."""

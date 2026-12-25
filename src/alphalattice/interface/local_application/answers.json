@@ -843,6 +843,12 @@
  "GOAL_SUBMIT": {
   "fields": [
    {
+    "name": "daily_update",
+    "kind": "string",
+    "required": false,
+    "meaning": "At a first use's end, the one line to say to the person: their daily update is on and when it runs next. Absent until it is on."
+   },
+   {
     "name": "native_observation",
     "kind": "object",
     "required": false,
@@ -948,6 +954,12 @@
  },
  "GOAL_ABANDON": {
   "fields": [
+   {
+    "name": "daily_update",
+    "kind": "string",
+    "required": false,
+    "meaning": "At a first use's end, the one line to say to the person: their daily update is on and when it runs next. Absent until it is on."
+   },
    {
     "name": "status",
     "kind": "string",
@@ -10937,7 +10949,7 @@
     "name": "wake",
     "kind": "object",
     "required": true,
-    "meaning": "The wake: its `registration_id`, `thread_id` and `read_command`, the Task's `lifecycle`, its `state` (`PENDING`, `ATTEMPTED`, `DELIVERED` -- queued to the thread, which Codex takes while the thread is idle -- or `UNDELIVERED`) and, once sent, its `event` and `result` (`delivered`: queued, or the named `failure`). The same thread's pending wake is the one held; a settled one is answered again while the Task has not moved."
+    "meaning": "The wake: its `registration_id`, `thread_id` and `read_command`, the Task's `lifecycle`, its `state` (`PENDING`, `ATTEMPTED`, `DELIVERED` -- queued to the thread, which Codex takes while the thread is idle -- `UNDELIVERED`, or `SETTLED`: never sent, for the `reason` it names, the thread having read the event itself or its first use being over) and, once decided, its `event` and, once sent, its `result` (`delivered`: queued, or the named `failure`). It is sent once the thread has asked the Host nothing for a minute. The same thread's pending wake is the one held; a settled one is answered again while the Task has not moved."
    }
   ]
  },

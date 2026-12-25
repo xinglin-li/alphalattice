@@ -62,17 +62,20 @@ const LiveBeside = (() => {
     const none = html`${head}<div class="page-column">${emptyState(say('none'), html`${link(t(dockWord('portfolio-studies')), 'portfolio-studies', 'button primary')}${link(say('models'), 'alpha-compare', 'button', {kind: 'models', goal: '', chosen: ''})}${link(say('books'), 'compare', 'button')}`, 'page-empty', '', {ic: 'beside', ask: ''})}</div>`;
     const waiting = html`${head}<div class="page-column"><div class="try-waiting" aria-busy="true"><span class="ph"></span></div></div>`;
     if (keys.length < 2) return none;
-    const {title, one, all, error} = held(), here = new Map((all || []).map((x) => [x.key, x])), members = keys.map((key) => here.get(key)).filter(Boolean);
+    const {title, one, all, error} = held(), here = new Map((all || []).map((x) => [x.key, x])), named = keys.map((key) => here.get(key)).filter(Boolean);
     if (error) return html`${head}${notRead(say('not_read'), error, '', again)}`;
     if (!all) return waiting;
-    if (members.length < keys.length) return none;
-    const compared = Researches.beside(keys, saved() ? 'strategy' : 'trial');
+    /* One without figures, or whose result the Host cannot read, is named and left out, and the others stand. */
+    const known = named.filter((x) => x.known);
+    if (known.length < 2) return none;
+    const compared = Researches.beside(known.map((x) => x.key), saved() ? 'strategy' : 'trial');
     if (compared.error) return html`${head}${notRead(say('not_read'), compared.error, '', again)}`;
     if (!compared.value) return waiting;
-    const {days, tries: figures, same_span: same} = compared.value, others = all.filter((x) => !keys.includes(x.key) && x.known);
+    const {days, tries: figures, same_span: same, lost = []} = compared.value, others = all.filter((x) => !keys.includes(x.key) && x.known);
+    const gone = new Set(lost.map((x) => x.trial)), members = known.filter((x) => !gone.has(x.key)), left = named.filter((x) => !members.includes(x));
     if (one) Panel.follow({tables: [], list: keys, read: (key) => LiveTries.opened(one, key)});
     const span = days.length ? [Researches.months(days[0], days.at(-1)), ...new Set(members.flatMap((x) => x.basis))].join(' \u00b7 ') : '';
-    const top = html`<div>${Board.title(title, span)}${same ? '' : html`<p class="try-note">${icon('warning')}<span>${days.length ? say('shared', {span: Researches.months(days[0], days.at(-1))}) : say('apart')}</span></p>`}</div>${bar(members, others)}`;
+    const top = html`<div>${Board.title(title, span)}${same ? '' : html`<p class="try-note">${icon('warning')}<span>${days.length ? say('shared', {span: Researches.months(days[0], days.at(-1))}) : say('apart')}</span></p>`}${left.length ? html`<p class="try-note">${icon('warning')}<span>${say('left_out', {names: left.map((x) => x.name).join(I18N.zh ? '\u3001' : ', ')})}</span></p>` : ''}</div>${bar(members, others)}`;
     if (!days.length) return html`${head}<div class="page-column">${top}${measures(members, [])}</div>`;
     const lines = members.map((x, i) => ({name: x.name, ink: LiveTries.INKS[i], dashed: i === MOST - 1, values: figures[i].came_to}));
     const draws = Board.choose(tried('picture_of'), 'beside-draws', S.draws, [['net', t('workbench.page.strategies_net')], ['excess', say('over')], ['fall', t('workbench.page.strategies_fall')]]);

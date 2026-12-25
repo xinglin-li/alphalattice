@@ -590,7 +590,7 @@ class WorkspaceMaintenanceCoordinator:
                     phase=MaintenancePhase.MARKET_DATA,
                     status=MaintenanceStatus.DEFERRED,
                     observed_at=now,
-                    retry_after_at=outcome.deferred.retry_after_at if outcome.deferred else None,
+                    retry_after_at=outcome.retry_after_at,
                     failure_code=outcome.failure_code,
                 )
             if outcome.status is CurrentUniverseOnboardingStatus.BLOCKED:
@@ -646,12 +646,10 @@ class WorkspaceMaintenanceCoordinator:
                         status=MaintenanceStatus.BLOCKED
                         if outcome.status is CurrentUniverseOnboardingStatus.BLOCKED
                         else MaintenanceStatus.DEFERRED
-                        if outcome.deferred is not None
+                        if outcome.status is CurrentUniverseOnboardingStatus.DEFERRED
                         else MaintenanceStatus.RUNNING,
                         observed_at=now,
-                        retry_after_at=outcome.deferred.retry_after_at
-                        if outcome.deferred
-                        else None,
+                        retry_after_at=outcome.retry_after_at,
                         failure_code=outcome.failure_code,
                     )
             if request.candidate_recheck is not None:

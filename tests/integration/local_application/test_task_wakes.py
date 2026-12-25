@@ -19,6 +19,7 @@ import pytest
 
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
+from alphalattice.control.product_host.composition import session_wakes
 from alphalattice.control.task_control.contracts import TaskEvidence, TaskStageReceipt
 from alphalattice.control.task_control.queue import write_queue_setting
 from alphalattice.interface.local_application import cli_invocation, native_bridge
@@ -41,6 +42,13 @@ NO_ROLLOUT = (
     "Error: failed to queue session message: thread/queue/add failed: failed to read thread: "
     f"invalid thread-store request: no rollout found for thread id {THREAD} (code -32603)"
 )
+
+
+@pytest.fixture(autouse=True)
+def silent_sessions(monkeypatch):
+    """Each lead here has ended its turn: when a wake waits for that is
+    `composition/test_session_wakes.py`'s."""
+    monkeypatch.setattr(session_wakes, "QUIET_SECONDS", 0.0)
 
 
 @pytest.fixture

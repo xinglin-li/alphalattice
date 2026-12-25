@@ -7,35 +7,13 @@ const LiveFactors = (() => {
   const shows = () => app.page === 'factor' && !hashParams().get('study');
 
   /* ---- a factor in words ---- */
-  /* The family of each factor the product computes, and the paper it comes from or the person it is named after. */
-  const KNOWN = {
-    amihud_21: ['liquidity', 'amihud'], amihud_252: ['liquidity', 'amihud'], beta_252: ['systematic', 'sharpe'], beta_63: ['systematic', 'sharpe'], bollinger_pctb_20_2: ['technical', 'John Bollinger'], cmf_21: ['technical', 'Marc Chaikin'],
-    corwin_schultz_spread_21: ['liquidity', 'corwin'], coskew_252: ['moments', 'harvey'], cutler_rsi_14: ['technical', 'J. Welles Wilder'], directional_strength_14: ['technical', 'J. Welles Wilder'], dist_52w_high: ['trend', 'george'], dist_52w_low: ['trend'],
-    dollar_volume_21: ['liquidity'], dollar_volume_252: ['liquidity'], downside_beta_252: ['systematic', 'downside'], downside_vol_63: ['volatility', 'ang'], drawdown_252: ['trend'], garman_klass_vol_21: ['volatility', 'garman'], idio_skew_252: ['moments', 'harvey'],
-    idio_vol_252: ['volatility', 'ang'], information_discreteness_252: ['momentum', 'da'], kurt_63: ['moments'], ma_gap_50_200: ['trend', 'lo'], market_corr_252: ['systematic'], market_corr_63: ['systematic'], max_21: ['lottery', 'bali'], min_21: ['lottery', 'bali'],
-    mom_126_21: ['momentum', 'jegadeesh93'], mom_252_21: ['momentum', 'jegadeesh93'], momentum_consistency_252: ['momentum', 'grinblatt'], obv_slope_63: ['technical', 'Joseph Granville'], parkinson_vol_21: ['volatility', 'parkinson'], price_to_ma_200: ['trend', 'lo'],
-    price_volume_corr_63: ['volume', 'karpoff'], residual_mom_252_21: ['momentum', 'blitz'], return_autocorr_21: ['volume', 'jegadeesh90'], rev_21: ['reversal', 'jegadeesh90'], rev_5: ['reversal', 'jegadeesh90'], rev_63: ['reversal', 'jegadeesh90'], rogers_satchell_vol_21: ['volatility', 'rogers'],
-    seasonality_12m: ['seasonality', 'heston'], skew_252: ['moments'], skew_63: ['moments'], stoch_k_14: ['technical', 'George Lane'], top5_return_mean_21: ['lottery', 'bali'], trend_r2_252: ['trend'], vol_21: ['volatility', 'ang'], vol_252: ['volatility', 'ang'], vol_63: ['volatility', 'ang'],
-    volume_trend_slope_63: ['volume', 'blume'], volume_vol_63: ['volume', 'blume'], volume_zscore_21: ['volume', 'blume'], yang_zhang_vol_21: ['volatility', 'yang'],
-  };
-  /* What is known against a family, by the paper that found it. */
-  const AGAINST = {momentum: 'daniel', reversal: 'avramov', volatility: 'cakici', systematic: 'frazzini', moments: 'boyer', technical: 'sullivan', lottery: 'hou', trend: 'george', liquidity: 'amihud', seasonality: 'heston', volume: ''};
-  /* Each paper by its authors and year, and its DOI; where a DOI is opened, the Host says. */
-  const PAPERS = {
-    amihud: ['Amihud 2002', '10.1016/S1386-4181(01)00024-6'], sharpe: ['Sharpe 1964', '10.1111/j.1540-6261.1964.tb02865.x'], corwin: ['Corwin, Schultz 2012', '10.1111/j.1540-6261.2012.01729.x'], harvey: ['Harvey, Siddique 2000', '10.1111/0022-1082.00247'],
-    george: ['George, Hwang 2004', '10.1111/j.1540-6261.2004.00695.x'], downside: ['Ang, Chen, Xing 2006', '10.1093/rfs/hhj035'], ang: ['Ang, Hodrick, Xing, Zhang 2006', '10.1111/j.1540-6261.2006.00836.x'], garman: ['Garman, Klass 1980', '10.1086/296072'],
-    parkinson: ['Parkinson 1980', '10.1086/296071'], rogers: ['Rogers, Satchell 1991', '10.1214/aoap/1177005835'], yang: ['Yang, Zhang 2000', '10.1086/209650'], jegadeesh93: ['Jegadeesh, Titman 1993', '10.1111/j.1540-6261.1993.tb04702.x'],
-    grinblatt: ['Grinblatt, Moskowitz 2004', '10.1016/S0304-405X(03)00176-4'], blitz: ['Blitz, Huij, Martens 2011', '10.1016/j.jempfin.2011.01.003'], da: ['Da, Gurun, Warachka 2014', '10.1093/rfs/hhu003'], jegadeesh90: ['Jegadeesh 1990', '10.1111/j.1540-6261.1990.tb05110.x'],
-    bali: ['Bali, Cakici, Whitelaw 2011', '10.1016/j.jfineco.2010.08.014'], lo: ['Lo, Mamaysky, Wang 2000', '10.1111/0022-1082.00265'], heston: ['Heston, Sadka 2008', '10.1016/j.jfineco.2007.02.003'], blume: ['Blume, Easley, O\u2019Hara 1994', '10.1111/j.1540-6261.1994.tb04424.x'], karpoff: ['Karpoff 1987', '10.2307/2330874'],
-    daniel: ['Daniel, Moskowitz 2016', '10.1016/j.jfineco.2015.12.002'], avramov: ['Avramov, Chordia, Goyal 2006', '10.1111/j.1540-6261.2006.01060.x'], cakici: ['Bali, Cakici 2008', '10.1017/S002210900000274X'], frazzini: ['Frazzini, Pedersen 2014', '10.1016/j.jfineco.2013.10.005'],
-    boyer: ['Boyer, Mitton, Vorkink 2010', '10.1093/rfs/hhp041'], sullivan: ['Sullivan, Timmermann, White 1999', '10.1111/0022-1082.00163'], hou: ['Hou, Loh 2016', '10.1016/j.jfineco.2016.02.013'], mclean: ['McLean, Pontiff 2016', '10.1111/jofi.12365'],
-  };
-  const known = (x) => KNOWN[x.factor] || [], nameOf = (x) => KNOWN[x.factor] ? say('name_' + x.factor) : x.factor.replaceAll('_', ' '), // the workspace's own by the name it was given
-    familyOf = (x) => known(x)[0] ? say('family_' + known(x)[0]) : '';
+  /* What the Host says of a factor the product computes: its family, and the paper it comes from or the person it is named after. */
+  const from = (x) => S.sources?.factors[x.factor] || {}, worded = (x) => catalogWord('workbench.page.factor_name_' + x.factor), nameOf = (x) => worded(x) ? say('name_' + x.factor) : x.factor.replaceAll('_', ' '), // one with no name here goes by the one it was given
+    familyOf = (x) => from(x).family ? say('family_' + from(x).family) : '';
+  /* A paper by its authors and year, opened at its DOI. */
   function paper(key) {
-    if (!PAPERS[key]) return key;
-    const [by, at] = PAPERS[key], cut = by.lastIndexOf(' ') + 1;
-    return html`<a class="factor-paper" href="${S.papersAt}${at}" target="_blank" rel="noopener noreferrer">${by.slice(0, cut)}<span>${by.slice(cut)}${icon('arrow')}</span></a>`;
+    const {by, doi} = S.sources.papers[key], cut = by.lastIndexOf(' ') + 1;
+    return html`<a class="factor-paper" href="${S.sources.papers_at}${doi}" target="_blank" rel="noopener noreferrer">${by.slice(0, cut)}<span>${by.slice(cut)}${icon('arrow')}</span></a>`;
   }
   const wordOf = (x) => t('workbench.page.judged_' + x.state), stateOf = (x) => Board.state(x.state, wordOf(x));
   const number = (value, places) => value == null ? '' : fmt(value, places), rise = (part) => part == null ? '' : html`<span class="${Board.toneOf(share(part))}">${share(part)}</span>`;
@@ -84,21 +62,24 @@ const LiveFactors = (() => {
     const own = drawn(x, {shown}), [value, note] = own ? stood(x) : [];
     return own && Board.card('t', {name: say('picture'), value, note}, own);
   }
-  /* What the page of the work that asked for the study says of it: its measures over the picture, one of that page's parts. */
-  function led(study, x) {
+  /* What the page of the work that asked for the study says of it: its measures over the picture, one of that page's parts.
+   * `unread`: its results are kept and cannot be read. */
+  function led(study, x, unread = null) {
+    if (unread) return {body: Panel.section(say('picture'), Board.none(html`<p>${say('results_not_read')}</p>`, true))};
     const own = x && drawn(x, {shown: KINDS.asked, away: true}), way = study && link(say('all', {n: count(x.tested)}), 'factor', 'text-btn', {test: x.study, card: '', part: ''});
     return {body: Panel.section(say('picture'), !x ? html`${waiting()}${Board.held()}` : html`${figures(study, x, true)}${own && html`${Board.led(...stood(x))}${own}`}`, {tools: way})};
   }
 
   /* ---- the table ---- */
+  /* The studies, one of them in view: `study` is none where that one is no longer among them. */
+  const chooser = (studies, study) => studies.length > (study ? 1 : 0) ? picker('factorStudy', studies.map((one) => ({value: one.study, title: titleOf(one), meta: `${countText(one.factors, 'workbench.page.factor_count_one', 'workbench.page.factor_count')} \u00b7 ${counted('ahead', one)}`})), {action: 'factor-study', selected: study?.study || '', label: say('study')}) : '';
   /* `x` is the test of the study in view; without it the table holds its place while they are read. */
   function table(studies = [], study = null, x = null) {
     const rows = x?.factors, n = (kind) => rows?.filter(KINDS[kind]).length, kind = x ? kindIn(x) : 'all';
-    const choice = studies.length > 1 ? picker('factorStudy', studies.map((one) => ({value: one.study, title: titleOf(one), meta: `${countText(one.factors, 'workbench.page.factor_count_one', 'workbench.page.factor_count')} \u00b7 ${counted('ahead', one)}`})), {action: 'factor-study', selected: study.study, label: say('study')}) : '';
     const kinds = Board.choose(tried('ended'), 'factors-show', kind, [...(x && some(x) ? [['asked', say('asked_about'), n('asked')]] : []), ['all', tried('all'), n('all')], ...ENDED.filter((state) => state !== 'short' || n(state)).map((state) => [state, t('workbench.page.judged_' + state), n(state)])]);
     const columns = [
       {key: 'name', word: say('factor'), say: nameOf},
-      {key: 'family', word: say('family'), least: 1, width: 'state', say: (one) => Board.kind('family', known(one)[0] || 'own'), by: familyOf},
+      {key: 'family', word: say('family'), least: 1, width: 'state', say: (one) => Board.kind('family', from(one).family || 'own'), by: familyOf},
       {key: 'state', word: tried('ended'), width: 'state', say: stateOf, by: (one) => one.state === 'passed' ? 1 : 0},
       {key: 't', word: tried('t'), width: 'number', say: (one) => number(one.t, 2), by: (one) => one.t},
       {key: 'ic', word: say('ic'), width: 'number', say: (one) => number(one.ic, 3), by: (one) => one.ic},
@@ -107,7 +88,7 @@ const LiveFactors = (() => {
       {key: 'better', word: say('better'), least: 2, off: true, width: 'date', say: (one) => say('better_' + one.better)},
     ];
     const near = x ? nearest(x, KINDS[kind]) : new Set(), looks = {word: say('look'), of: (one) => `${nameOf(one)} ${familyOf(one)}`};
-    return DataTable.render('factors', {label: say('factor'), rows: rows && rows.filter(KINDS[kind]), key: (one) => one.factor, columns, order: ['t'], unit: say('unit'), lead: html`${choice}${kinds}`, find: looks, open: true, ink: (one) => near.has(one) ? 'var(--line-ink)' : 'var(--rest-bar)', empty: html`<p class="page-none">${say('no_such')}</p>`});
+    return DataTable.render('factors', {label: say('factor'), rows: rows && rows.filter(KINDS[kind]), key: (one) => one.factor, columns, order: ['t'], unit: say('unit'), lead: html`${study ? chooser(studies, study) : ''}${kinds}`, find: looks, open: true, ink: (one) => near.has(one) ? 'var(--line-ink)' : 'var(--rest-bar)', empty: html`<p class="page-none">${say('no_such')}</p>`});
   }
 
   /* ---- one factor, opened ---- */
@@ -117,13 +98,13 @@ const LiveFactors = (() => {
   const FORM = /^(.*?)_(\d+)(?:_|$)/;
   function worked(one) {
     const [, stem, n] = FORM.exec(one.factor) || [null, one.factor, ''];
-    return known(one).length ? say('how_' + stem, {n}) : Researches.factor(one.factor).value?.formula || '';
+    return worded(one) ? say('how_' + stem, {n}) : Researches.factor(one.factor).value?.formula || '';
   }
   /* What it measures and how, where it comes from and what is known against it, each with its paper. */
   function about(one) {
-    const [family, from] = known(one), cite = (word, by) => html`${word}${by ? html` ${paper(by)}` : ''}`, how = [say('how'), worked(one)];
-    if (!family) return held([how]);
-    return [[say('measures'), say('says_' + one.factor)], how, ...(from ? [[say('source'), paper(from)]] : []), [say('known'), html`<span class="factor-known">${cite(say('known_' + family), AGAINST[family])}</span>${PAPERS[from] ? html`<span class="factor-known">${cite(say('known_after'), 'mclean')}</span>` : ''}`]];
+    const {family, paper: own, person, origin, against} = from(one), {published} = S.sources, cite = (word, by) => html`<span class="factor-known">${word}${by ? html` ${paper(by)}` : ''}</span>`;
+    return held([[say('measures'), worded(one) && say('says_' + one.factor)], [say('how'), worked(one)], [say('source'), own ? paper(own) : person || origin && say('origin_' + origin)],
+      [say('known'), family && html`${cite(say('known_' + family), against)}${own ? cite(say('known_after'), published) : ''}`]]);
   }
   /* Its study's days, one span after another: how well it ranked the companies in each, and what the highest tenth came to over the
    * lowest. */
@@ -166,7 +147,7 @@ const LiveFactors = (() => {
     const one = x.factors.find((y) => y.factor === key);
     if (!one) return null;
     const measures = held([[tried('t'), number(one.t, 2), '', tried('mark', {mark: number(x.needed, 2)})], [say('ic'), number(one.ic, 3)], [say('spread'), rise(one.spread), '', one.spread_t == null ? '' : `t ${number(one.spread_t, 2)}`], [say('hit'), Researches.plain(one.hit_rate, 0)], [say('q'), number(one.q, 3)]]);
-    return {kind: Board.kind('family', known(one)[0] || 'own'), name: nameOf(one), state: stateOf(one), measures, body: html`${byYear(one, x)}${ends(one)}${alike(one, x)}${used(one)}`,
+    return {kind: Board.kind('family', from(one).family || 'own'), name: nameOf(one), state: stateOf(one), measures, body: html`${byYear(one, x)}${ends(one)}${alike(one, x)}${used(one)}`,
       aside: [{title: say('about'), rows: about(one)}, {title: say('this_test'), rows: held([[say('better'), say('better_' + one.better)], [tried('span'), html`${Researches.months(x.from, x.to)}${Researches.biased(x).map((word) => html`<small>${word}</small>`)}`], [say('looks'), counted('ahead', x)], [say('tested'), count(x.tested)], [say('from_work'), study?.goal_id ? link(titleOf(study), 'requests', 'text-btn', {card: study.goal_id, part: ''}) : '']])}]};
   }
 
@@ -175,11 +156,12 @@ const LiveFactors = (() => {
     const head = objectHead(t(dockWord('factor')), '', '', '', [], {plain: true, views: ''}), {value, error} = Researches.factors(hashParams().get('test')), again = btn(t('Try again'), 'researches-again');
     if (error) return html`${head}${notRead(say('not_read'), error, '', again)}`;
     if (!value) return html`${head}<div class="page-column">${Board.title()}${waiting()}${Board.card('t', {name: say('picture')}, Board.held())}${table()}</div>`;
-    const {studies, test: x, running} = value, study = x && studies.find((one) => one.study === x.study);
-    S.papersAt = value.papers_at;
-    if (!study) return html`${head}${emptyState(running ? say('under_way') : say('none'), '', 'page-empty', '', {ic: 'bars', ask: running ? '' : say('none_ask')})}`;
+    const {studies, test: x, running, unread = null, lost = []} = value, study = studies.find((one) => one.study === (x?.study || unread?.task_id)), apart = Board.lost(lost.filter((one) => one.task_id !== unread?.task_id)), choice = unread ? chooser(studies, study) : '';
+    S.sources = value.sources;
+    if (unread) return html`${head}<div class="page-column">${study ? Researches.heading(titleOf(study), {question: study.question, at: study.ended_at, goal: study.goal_id}) : ''}${notRead(say('results_not_read'), {body: unread}, '', again)}${choice ? html`<div class="table-controls">${choice}</div>` : ''}${apart}</div>`;
+    if (!study) return html`${head}${apart}${emptyState(running ? say('under_way') : say('none'), '', 'page-empty', '', {ic: 'bars', ask: running ? '' : say('none_ask')})}`;
     Panel.follow({tables: ['factors'], read: (key) => opened(x, key, study)});
-    return html`${head}<div class="page-column">${Researches.heading(titleOf(study), {question: study.question, at: study.ended_at, goal: study.goal_id})}${figures(study, x)}${picture(x, KINDS[kindIn(x)])}${table(studies, study, x)}</div>`;
+    return html`${head}<div class="page-column">${Researches.heading(titleOf(study), {question: study.question, at: study.ended_at, goal: study.goal_id})}${figures(study, x)}${picture(x, KINDS[kindIn(x)])}${table(studies, study, x)}${apart}</div>`;
   }
   const lead = (value) => { const [test, card] = value.split(':'); navigate('factor', {test, card}); };
   return {shows, page, led, nameOf, lead, show: (kind) => { S.kind = kind; patchMain(); }, choose: (test) => { replaceHash({test, card: ''}); patchMain(); }};

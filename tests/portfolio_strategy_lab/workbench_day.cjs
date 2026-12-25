@@ -43,7 +43,7 @@ function rowsOf(markup,table) {
   return one.split('<tr data-key=').slice(1).map(row=>row.split('</tr>')[0].split(/<td[^>]*>/).slice(1).map(words)).map(cells=>one.includes('class="is-box"')?cells.slice(1):cells);
 }
 /* The figures of a page's strip, each its name, its value and the note under it. */
-const figuresOf=markup=>String(markup).split('<dl class="page-strip"')[1].split('</dl>')[0].split('<dt').slice(1).map(one=>[one.split('</dt>')[0],...one.split(/<dd[^>]*>/).slice(1).map(part=>part.split('</dd>')[0])].map((part,i)=>words(i?part:part.replace(/^[^>]*>/,''))));
+const figuresOf=markup=>String(markup).split(/<dl class="page-strip[^"]*"/)[1].split('</dl>')[0].split('<dt').slice(1).map(one=>[one.split('</dt>')[0],...one.split(/<dd[^>]*>/).slice(1).map(part=>part.split('</dd>')[0])].map((part,i)=>words(i?part:part.replace(/^[^>]*>/,''))));
 /* One company of the day opened, in the shape its own read answers it (`/api/workbench/company`), and the day's review of it
  * (`/api/workbench/review`). */
 const COMPANY={status:'COMPANY',id:'ADI',ticker:'ADI',date:'2026-12-23',days:['2026-12-17','2026-12-18','2026-12-21','2026-12-22','2026-12-23'],close:[100,102,104,103,101.5],index:{name:'S&P 500',close:[500,505,510,500,505]},lived_said:'Held for real from Dec 21',

@@ -1157,6 +1157,7 @@ class _PortfolioOperationsCore:
                     published=self._published_days,
                     closing=self._closing_strategies,
                     resume=partial(research_update_automation.resume_held, self),
+                    first_use=research_update_automation.FirstUseYes(self),
                     admit=self.dispatcher._admit,
                     timers=self.timers,
                 )
@@ -1248,6 +1249,8 @@ class _PortfolioOperationsCore:
         def start_first_use_packs(self, goal_id: UUID) -> None: ...
 
         def _settle_first_use(self, goal: Goal | None) -> None: ...
+
+        def close_delegation(self, goal: Goal) -> None: ...
 
         def _observe(self, step: Callable[[], _Observed]) -> _Observed | None: ...
 

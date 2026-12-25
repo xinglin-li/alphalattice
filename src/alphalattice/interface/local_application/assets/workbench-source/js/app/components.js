@@ -1406,7 +1406,7 @@ function plainRow({name, line = '', end = '', to = null, extra = {}, id = '', op
   if (!to && body === null) return html`<div class="plain-row"${id ? html` id="${id}"` : ''}>${face}</div>`;
   return to ? link(html`${face}${icon('chevron')}`, to, 'plain-row', extra) : html`<details class="reveal-details plain-fold"${id ? html` id="${id}"` : ''}${open ? ' open' : ''}><summary class="plain-row">${face}${icon('chevron')}</summary>${body}</details>`;
 }
-/* They stand in a card with its head, after Phoenix's settings: its icon and name, how many it holds, a grey word, what can be done
+/* They stand in a card with its head: its icon and name, how many it holds, a grey word, what can be done
  * with it at the right (`tools`), and one line under its rows (`foot`). */
 const plainRows = (title, rows, {key = '', ic = '', n = null, note = '', tools = '', foot = ''} = {}) => html`<section class="page-card is-sheet plain-rows"${key ? html` data-part="${key}"` : ''}${title ? html` aria-label="${title}"` : ''}>${title ? html`<header class="card-head"><h2>${ic ? icon(ic) : ''}${title}</h2>${n === null ? '' : html`<span class="page-count num">${count(n)}</span>`}${note ? html`<span class="page-note">${note}</span>` : ''}${tools ? html`<span class="page-tools">${tools}</span>` : ''}</header>` : ''}<div class="plain-box">${rows}</div>${foot ? html`<p class="sheet-foot">${foot}</p>` : ''}</section>`;
 /* An id by its end, or by `word` where it is a place, with the whole of it on hover and the way to copy it. */

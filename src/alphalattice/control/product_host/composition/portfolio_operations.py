@@ -162,6 +162,12 @@ def execute(
                         "status": "REUSED_EXACT",
                         "task_id": None,
                         "publication_task_id": str(reused_task),
+                        "next_requests": {
+                            "read": {
+                                "operation": "RESEARCH_UPDATE_READBACK",
+                                "task_id": str(reused_task),
+                            }
+                        },
                     }
                 sent = operations.dispatcher.submit(
                     DecisionAdvancementCommand(operations.research_updates, plan)
@@ -178,7 +184,11 @@ def execute(
                     "operation": request.operation,
                     "update_plan_hash": request.update_plan_hash,
                 }
-                return operations._run_answer(sent, plan.data_plan, again=again)
+                answer = operations._run_answer(sent, plan.data_plan, again=again)
+                if sent.refusal_detail is None:
+                    return answer
+                # A refused admission in its code's words, with its way on where it names none.
+                return explain(sent.refusal_detail, strategy_package_id=plan.package_id) | answer
             except RecoveryStartHeld as error:
                 offer = operations._task_replan(error.stopped) or {}
                 return {

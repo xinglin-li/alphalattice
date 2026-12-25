@@ -159,7 +159,7 @@ def _companies(
     )
     aside = set_aside(issues.market, issues.panel, names, issues.clock().date())
     unqualified = coverage.unqualified(issues.market, _PROFILE)
-    shown = dict(listed_companies(issues.market, _PROFILE, review, names, language).values())
+    shown = dict(listed_companies(issues.market, review, names, language).values())
 
     def why(symbol: str) -> dict[str, Any]:
         if symbol in aside:

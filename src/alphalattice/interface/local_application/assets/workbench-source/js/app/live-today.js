@@ -102,11 +102,14 @@ const LiveToday = (() => {
   const letGo = (v) => { const sector = sectorOf(v); return sector ? btn(html`${sectorWord(sector)}${icon('close')}`, 'today-sector', sector, 'button') : ''; };
   const company = (row) => html`${row.name || row.ticker}${row.name && row.name !== row.ticker ? html` <small>${row.ticker}</small>` : ''}`;
   const moves = (v) => v.holdings.filter((row) => MOVES.includes(row.move));
+  /* What the entry before was to buy and could not: a row of its own kind beside the day's changes, held on neither day. */
+  const putOff = (v) => (v.put_off || []).map((row) => ({...row, move: 'put_off', before: row.planned, now: '\u2013', held: 0, points: 0}));
   const movedOf = (v) => MOVES.reduce((n, move) => n + (v.counts[move] || 0), 0);
-  const kindWords = (v) => MOVES.filter((move) => v.counts[move]).map((move) => `${say(move)} ${count(v.counts[move])}`).join(' \u00b7 ');
-  const names = () => ({key: 'company', word: say('company'), say: company, by: (row) => row.name || row.ticker});
+  const kindWords = (v) => [...MOVES, 'put_off'].filter((move) => v.counts[move]).map((move) => `${say(move)} ${count(v.counts[move])}`).join(' \u00b7 ');
+  /* In a table the tickers stand under one another, after names of any length. */
+  const names = (width) => ({key: 'company', word: say('company'), say: (row) => row.name && row.name !== row.ticker ? html`<span class="table-coded"><span data-tip="@overflow">${row.name}</span><small>${row.ticker}</small></span>` : row.ticker, by: (row) => row.name || row.ticker, width});
   const industry = (face = sectorKind, least = 1) => ({key: 'sector', word: say('sector'), say: (row) => face(row.sector), by: (row) => sectorWord(row.sector), least});
-  const change = (by) => ({key: 'change', word: say('change'), say: (row) => html`<span class="${Board.toneFor(row.move)}">${Board.points(row)}</span>`, by, width: 'number'});
+  const change = (by) => ({key: 'change', word: say('change'), say: (row) => html`<span class="${Board.toneFor(row.move)}">${row.move === 'put_off' ? '\u2013' : Board.points(row)}</span>`, by, width: 'number'});
   /* An industry is found by its word, as a company by its name. */
   const table = (id, label, rows, columns, order, lead, v = null) => DataTable.render(id, {label, rows, key: keyOf(id), columns: columns.filter(Boolean), open: true, order: [order], lead, ...(v?.book_task_id ? {peek: (row) => LiveCompany.rowCard(v, row)} : {}),
     unit: say('companies'), find: {word: say('search'), of: (row) => `${row.ticker} ${row.name} ${sectorWord(row.sector)}`}});
@@ -115,15 +118,15 @@ const LiveToday = (() => {
   function positions(v) {
     const levels = (v.reviewed_as?.levels || []).filter((x) => x.count), level = levels.some((x) => x.level === S.level) ? S.level : '';
     const lead = levels.length ? Board.choose(say('review'), 'today-level', level, [['', say('every')], ...levels.map((x) => [x.level, Board.levelWord(x.level), x.count])]) : '';
-    return table('held', say('all_held'), within(v, held(v)).filter((row) => !level || row.level === level), [names(), industry(), v.rule && {key: 'ranks', word: say('ranks'), say: (row) => row.ranks, least: 1}, {key: 'weight', word: say('weight'), say: (row) => row.now, by: (row) => row.held, width: 'number'},
+    return table('held', say('all_held'), within(v, held(v)).filter((row) => !level || row.level === level), [names('quarter'), {...industry(), width: 'quarter'}, v.rule && {key: 'ranks', word: say('ranks'), say: (row) => row.ranks, least: 1}, {key: 'weight', word: say('weight'), say: (row) => row.now, by: (row) => row.held, width: 'number'},
       v.compared && change((row) => row.points), levels.length && {key: 'review', word: say('review'), say: levelOf, by: (row) => levels.findIndex((x) => x.level === row.level), width: 'state'}], 'weight', html`${lead}${letGo(v)}`, v);
   }
   /* What the day changed stands by how far each went, either way, with the score that made it. */
   function changed(v) {
     const c = v.counts, kind = c[S.kind] ? S.kind : '', top = Chart.shiftTop(v.holdings);
-    const lead = Board.choose(say('changes'), 'today-kind', kind, [['', say('every')], ...MOVES.filter((move) => c[move]).map((move) => [move, say(move)])]);
-    return table('moved', say('changes'), within(v, moves(v)).filter((row) => !kind || row.move === kind), [names(), {key: 'move', word: say('move'), say: (row) => Board.kind('move', row.move), width: 'move'}, v.rule && {key: 'reason', word: say('reason'), say: (row) => row.reason, least: 'under'}, industry(sectorWord, 2),
-      {key: 'road', word: say('road'), face: Chart.shiftScale(top), say: (row) => Chart.shift(lined(row), top), width: 'road', least: 1}, {key: 'weight', word: say('weight'), say: Board.weights, by: (row) => row.held, width: 'figures'}, change((row) => Math.abs(row.points))], 'change', html`${lead}${letGo(v)}`, v);
+    const lead = Board.choose(say('changes'), 'today-kind', kind, [['', say('every')], ...[...MOVES, 'put_off'].filter((move) => c[move]).map((move) => [move, say(move)])]);
+    return table('moved', say('changes'), within(v, [...moves(v), ...putOff(v)]).filter((row) => !kind || row.move === kind), [names('fifth'), {key: 'move', word: say('move'), say: (row) => Board.kind('move', row.move), width: 'move'}, v.rule && {key: 'reason', word: say('reason'), say: (row) => row.reason, least: 'under', width: 'after-move'}, {...industry(sectorWord, 2), width: 'fifth'},
+      {key: 'road', word: say('road'), face: Chart.shiftScale(top), say: (row) => row.move === 'put_off' ? '' : Chart.shift(lined(row), top), width: 'road', least: 1}, {key: 'weight', word: say('weight'), say: Board.weights, by: (row) => row.held, width: 'figures'}, change((row) => Math.abs(row.points))], 'change', html`${lead}${letGo(v)}`, v);
   }
   /* ---- the short lists of the first page, each row of which opens in the panel ---- */
   /* The few the day moved the most, either way; the first to watch; the ten largest. */
@@ -145,6 +148,10 @@ const LiveToday = (() => {
    * the list the strategy picks from, the furthest over first and the two the card names in colour, and is pressed to show its
    * companies. */
   const inSectors = (v) => v.sectors.filter((x) => x.held);
+  function heaviest(v) {
+    const first = (v.sectors || []).filter((x) => x.sector && x.held).reduce((one, x) => !one || x.held > one.held ? x : one, null);
+    return first && {name: sectorName(first), share: first.share};
+  }
   const bySector = (v) => v.sectors?.length ? Chart.pairs({label: say('by_sector'), rows: inSectors(v).map((x) => ({name: sectorName(x), now: x.held, said: x.share}))}) : '';
   const besideList = (v) => Chart.pairs({label: say('by_sector'), act: 'today-sector',
     rows: v.sectors.filter((x) => x.held || (x.sector && x.of_list)).sort((a, b) => !a.sector - !b.sector || b.gap - a.gap).map((x) => ({key: x.held ? x.sector : '', name: sectorName(x), now: x.held, was: x.of_list, tone: x.sector && [v.apart?.most, v.apart?.least].includes(x.sector) ? 'one' : '', said: x.over, tip: `${t('workbench.page.holdings_listed')} ${x.listed} \u00b7 ${say('holdings')} ${x.share}`, on: x.sector && x.sector === sectorOf(v)}))});
@@ -159,7 +166,8 @@ const LiveToday = (() => {
   function opened(v, key, more = () => []) {
     if (key === 'said') return v.reviewed_as?.said ? {name: say('said'), state: verdict(v), body: html`<p>${v.reviewed_as.said}</p>`} : null;
     const id = key.slice(key.indexOf(':') + 1), row = v.holdings.find((one) => one.id === id) || v.holdings.find((one) => one.ticker === id), risk = v.reviewed_as?.companies.find((one) => one.tickers.includes(row ? row.ticker : id)), ranked = held(v), rank = ranked.indexOf(row) + 1;
-    return row || risk ? LiveCompany.opened(v, row?.id || id, {name: company(row || risk), ticker: row?.ticker || id, row, risk, share: risk?.share, state: row ? levelOf(row) : '', dates: v.picked ? dates(v.picked, v.date) : row ? more(row) : [], rank: rank ? `${count(rank)} / ${count(ranked.length)}` : ''}) : null;
+    const off = !row && putOff(v).find((one) => one.ticker === id);
+    return row || risk || off ? LiveCompany.opened(v, row?.id || id, {name: company(row || risk || off), ticker: row?.ticker || id, row, risk, share: risk?.share, state: row ? levelOf(row) : off ? html`${Board.kind('move', 'put_off')} ${say('put_off_open', {day: off.since.slice(5), share: off.planned})}` : '', dates: v.picked ? dates(v.picked, v.date) : row ? more(row) : [], rank: rank ? `${count(rank)} / ${count(ranked.length)}` : ''}) : null;
   }
 
   /* What a page's panel follows: the tables of the day, the short list what is open stands in, and what else (`own`) the page
@@ -190,5 +198,5 @@ const LiveToday = (() => {
     return words ? html`<p class="page-way">${words}</p>` : '';
   }
   const set = (name) => (value) => { S[name] = value; patchMain(); };
-  return {movedOf, kindWords, positions, changed, biggest, risks, bySector, besideList, largest, sectorsMoved, SIDES, sectorWord, sectorKind, company, dates, follow, opened, near, missed, leftOut, instead, awaited, dayWords, dayOnly, days, go, reviewAt, reportAt, verdict, verdictOf, report, unfinished, dayNamed, land, facts, kind: set('kind'), level: set('level'), sector: (name) => { S.sector = S.sector === name ? '' : name; patchMain(); }, say, refused};
+  return {movedOf, kindWords, positions, changed, biggest, risks, bySector, heaviest, besideList, largest, sectorsMoved, SIDES, sectorWord, sectorKind, company, dates, follow, opened, near, missed, leftOut, instead, awaited, dayWords, dayOnly, days, go, reviewAt, reportAt, verdict, verdictOf, report, unfinished, dayNamed, land, facts, kind: set('kind'), level: set('level'), sector: (name) => { S.sector = S.sector === name ? '' : name; patchMain(); }, say, refused};
 })();

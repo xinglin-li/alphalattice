@@ -16,9 +16,12 @@ from alphalattice.capabilities.domain_contracts.page_frame import (
     document_open_slot,
 )
 from alphalattice.interface.local_application.cli_contract import (
+    BROWSER_LANGUAGE,
     NETWORK_ACCESS_REFUSALS,
+    REQUEST_LANGUAGE,
     error_projection,
 )
+from alphalattice.interface.local_application.factor_page import FactorCame
 from alphalattice.interface.local_application.message_catalog import catalog_words, language_of
 from alphalattice.interface.local_application.person_report import STYLE, Language, whole_record
 
@@ -49,12 +52,96 @@ def short(entry_id: str) -> str:
     return entry_id[-SHORT:]
 
 
+def spoken() -> Language:
+    """The language of whoever asks: the page's, else the command's."""
+    return BROWSER_LANGUAGE.get() or REQUEST_LANGUAGE.get()
+
+
+def work_name(
+    files: Iterable[str | None], studies: Iterable[tuple[str, int | None]], language: Language
+) -> str | None:
+    """What a work that nobody asked by a question is called: the files it tried by their names, its
+    studies by what each did and how many days ahead they looked, every one once; None where it did
+    neither."""
+    ran: dict[str, set[int]] = {}
+    for study, horizon in studies:
+        ran.setdefault(step_word(study, language), set()).update(filter(None, (horizon,)))
+    names = [*filter(None, files), *(_ahead_of(one, days, language) for one, days in ran.items())]
+    return " \u00b7 ".join(dict.fromkeys(names)) or None
+
+
+def _ahead_of(name: str, days: Iterable[int], language: Language) -> str:
+    """A study's name with the days it looked ahead, the fewest first."""
+    held = sorted(days)
+    if held in ([], [1]):
+        return entry_word("test.day", language, name=name) if held else name
+    *others, last = map(str, held)
+    said = " and ".join(filter(None, (", ".join(others), last)))
+    if language == "zh":
+        said = "\u3001".join((*others, last))
+    return entry_word("test.days", language, name=name, days=said)
+
+
 def step_word(step: str, language: Language) -> str:
     """What a Task or a study does, in a few words; its own name where it has none here."""
     key = f"step.{step.replace('.', '_').replace('-', '_')}"
     if f"report.entry.{key}" in catalog_words():
         return entry_word(key, language)
     return step.replace("_", " ").replace(".", " ").capitalize()
+
+
+def _page_word(key: str, language: Language, **slots: object) -> str:
+    """The words the factor page has for the same thing."""
+    words = catalog_words()[f"workbench.page.{key}"]["zh-CN" if language == "zh" else "en"]
+    return str(words.format(**slots))
+
+
+def _factor_name(factor: str, language: Language) -> str:
+    named = f"factor_name_{factor}"
+    known = f"workbench.page.{named}" in catalog_words()
+    return _page_word(named, language) if known else factor.replace("_", " ")
+
+
+def _ahead(one: FactorCame, language: Language) -> str:
+    if one.horizon == 1:
+        return _page_word("factor_ahead_one", language)
+    return _page_word("factor_ahead", language, n=one.horizon)
+
+
+def asked_said(one: FactorCame, language: Language) -> str:
+    """What a factor test was asked: the factor where it was one, and how far ahead it looked."""
+    if one.asked == 1 and one.factor is not None:
+        named = _factor_name(one.factor, language)
+    else:
+        named = entry_word("test.factors", language, n=one.asked)
+    return entry_word("test.asked", language, factors=named, ahead=_ahead(one, language))
+
+
+def came_said(tests: Iterable[FactorCame], language: Language) -> str:
+    """What factor tests came to, a sentence each: how many of all the factors passed, and the one
+    asked for, the highest where there were several; how far ahead each looked where they are
+    several tests."""
+    held, said = list(tests), []
+    for one in held:
+        line = entry_word("test.passed", language, passed=one.passed, tested=one.tested)
+        if one.factor is not None:
+            ended = _page_word(f"judged_{one.state}", language).lower()
+            if one.t is not None:
+                t = f"{one.t:.2f}".replace("-", "\u2212")
+                ended = entry_word("test.ended", language, ended=ended, t=t)
+            line = entry_word(
+                "test.one" if one.asked == 1 else "test.highest",
+                language,
+                passed=line,
+                n=one.asked,
+                name=_factor_name(one.factor, language),
+                ended=ended,
+            )
+        if len(held) > 1:
+            ahead = _ahead(one, language)
+            line = entry_word("test.each", language, ahead=ahead[:1].upper() + ahead[1:], came=line)
+        said.append(line + ("\u3002" if language == "zh" else "."))
+    return ("" if language == "zh" else " ").join(said)
 
 
 _REFUSED: Final = {
@@ -240,4 +327,5 @@ def _basis(one: Mapping[str, Any], language: Language) -> str:
     return f"<b>{html.escape(entry_word(f'basis.{one["kind"]}', language))}</b><span>{told}</span>"
 
 
-__all__ = ["SHORT", "entry_language", "entry_page", "entry_word", "short", "step_word", "why_said"]
+__all__ = ["SHORT", "asked_said", "came_said", "entry_language", "entry_page", "entry_word"]
+__all__ += ["short", "spoken", "step_word", "why_said", "work_name"]

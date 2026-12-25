@@ -821,6 +821,7 @@
     "alphalattice.control.product_host.composition.strategy_calibration": "Compose Strategy calibration at its first read or run.",
     "alphalattice.control.product_host.composition.strategy_scoring": "Compose Strategy scoring at its first read or run.",
     "alphalattice.control.product_host.composition.task_operations": "Dispatch only Task and supervised-run requests.",
+    "alphalattice.control.product_host.composition.task_recovery": "Word a stopped study's recovery only for a study sent again.",
     "alphalattice.control.product_host.composition.upgrade_overview": "Read upgrade standing or acknowledge an upgrade only on its route.",
     "alphalattice.control.product_host.composition.verification_sweep": "Read or run a saved-study verification sweep when due or requested.",
     "alphalattice.control.product_host.composition.workspace_activity": "Attach workspace activity when the full Host composes.",
@@ -895,6 +896,9 @@
     "alphalattice.control.product_host.composition.record_operations": "Loaded by the read of the record and by a goal's export; a Host's start and first answer run none of it.",
     "alphalattice.interface.local_application.record_report": "Loaded to name the file of an entry's page; no other command draws one.",
     "alphalattice.control.product_host.composition.workbench_models": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.investment.portfolio_strategy_lab.reporting.static": "Loaded on the day after an entry that could not buy a company; every other day prints no planned share.",
+    "alphalattice.control.product_host.data_preparation.left_out": "Loaded by a page that lists the workspace's companies; naming one holding opens no market store.",
+    "alphalattice.capabilities.domain_contracts.identity_successors": "Read ahead once a Host stands idle; its start reads none of the ledger's files.",
     "alphalattice.foundation.data_layer.history_entries": "Loaded by the read of the record; a Host's start and first answer run none of it.",
     "alphalattice.control.product_host.composition.workbench_review": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
     "alphalattice.control.product_host.composition.opened_things": "Read the companies of an opened try or factor only for the page that opens it.",
@@ -1430,26 +1434,6 @@
     "src/alphalattice/foundation/market_data_ops/storage/duckdb.py::MarketDataRepository.raw_bar_sessions_by_listing::attach-file": {
       "count": 2,
       "reason": "a SQL statement held in a name its scope binds more than once, which the guard cannot read; one binding per statement makes it readable"
-    },
-    "src/alphalattice/foundation/market_data_ops/storage/filing_price_store.py::FilingPriceStore._registered::shared-lake": {
-      "count": 1,
-      "reason": "read inside the writer's block, which must see the rows that block has not committed yet"
-    },
-    "src/alphalattice/foundation/market_data_ops/storage/world.py::_admit::shared-lake": {
-      "count": 4,
-      "reason": "a publish's own statements: its attached rows and temp tables live on the one connection that then writes them"
-    },
-    "src/alphalattice/foundation/market_data_ops/storage/world.py::_revisions::shared-lake": {
-      "count": 1,
-      "reason": "a publish's own statements: its attached rows and temp tables live on the one connection that then writes them"
-    },
-    "src/alphalattice/foundation/market_data_ops/storage/world.py::admit_sectors::shared-lake": {
-      "count": 4,
-      "reason": "a publish's own statements: its attached rows and temp tables live on the one connection that then writes them"
-    },
-    "src/alphalattice/foundation/market_data_ops/storage/world.py::publish::shared-lake": {
-      "count": 2,
-      "reason": "a publish's own statements: its attached rows and temp tables live on the one connection that then writes them"
     },
     "src/alphalattice/kernel/door/decisions.py::Decisions.pending_plugin_activations::attach-file": {
       "count": 1,

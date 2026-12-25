@@ -112,9 +112,9 @@ def by_goal_delegation(actor: str) -> bool:
 
 
 DAILY_NETWORK_ASK: Final = str(person_question("network.daily_updates")["words"])
-"""The one line a first use asks at its start, word for word: the person's yes, relayed by
-`DAILY_NETWORK_RELAY`, is theirs until they say stop, which is relayed to `network set --enabled
-false`; the delegation ends with its goal and never answers it."""
+"""The one line a first use asks at its start, word for word: the person's yes is theirs until
+they say stop, which is relayed to `network set --enabled false`; the delegation ends with its
+goal and never answers it."""
 
 DAILY_NETWORK_ASKS: Final = frozenset(
     {
@@ -187,13 +187,22 @@ def daily_network_decisions() -> frozenset[str]:
 
 def one_answer_requests(code: str, issued: Mapping[str, Any]) -> frozenset[str]:
     """The requests a yes to an issued question is sent as, by decision hash, where they are
-    several: the daily yes is the SEC budget, who reads the filings and the network, relayed with
-    the same words, and a yes that keeps the reading with the agent is its one more. A question
-    an earlier release issued named no helpers, so its yes is the budget and the network alone."""
+    several: the daily yes is the SEC budget, who reads the filings and the network, and a yes
+    that keeps the reading with the agent is its one more. A question an earlier release issued
+    named no helpers, so its yes is the budget and the network alone."""
     if code != "network.daily_updates":
         return frozenset()
     yes = (request for _words, request in DAILY_REQUESTS[:4])
     return frozenset(decision_hash(r) for r in yes if asks_who_reads(issued) or not _reads(r))
+
+
+def yes_requests(code: str, issued: Mapping[str, Any]) -> tuple[dict[str, Any], ...]:
+    """The requests a yes to an issued question stands for, in the order they are recorded, where
+    they are several: what the Host sends when that yes is relayed by its question alone."""
+    if code != "network.daily_updates":
+        return ()
+    yes = (request for _words, request in DAILY_REQUESTS[:3])
+    return tuple(dict(each) for each in yes if asks_who_reads(issued) or not _reads(each))
 
 
 def asks_who_reads(issued: Mapping[str, Any]) -> bool:
@@ -281,8 +290,9 @@ _DAILY_RELAYS: Final = tuple(
     for words, _request in DAILY_REQUESTS
 )
 DAILY_NETWORK_RELAY: Final = _DAILY_RELAYS[:3]
-"""The yes's requests as the commands that relay the person's answer, verbatim but its words, in
-order. Each names its question's code, so the Host records the answer as that question's."""
+"""The yes's requests as commands of their own, verbatim but its words, in order: the relay of a
+question that carries no id, and of one an earlier release offered. Each names its question's
+code, so the Host records the answer as that question's."""
 
 
 def daily_reading_limit(goal: object) -> AnalystReadLimit:
@@ -423,15 +433,19 @@ def first_use_begins(
 def _first_use_prompt(
     question: dict[str, Any], prefix: Sequence[str], vendor: str
 ) -> dict[str, Any]:
-    """The opening's question, with tool options and the commands for each answer, in order;
-    each names the id the Host issued it under, when it offered one. `yes_but` is the one more
-    command of a yes that keeps the reading with the agent."""
-    named = ("--question-id", str(question["question_id"])) if question.get("question_id") else ()
-    # A no changes no setting, so this first use keeps the network its own delegation opened.
-    no = (
-        *("decision", "answer", "--decision", str(question.get("question_id"))),
-        *("--answer", "decline", "--person-said", "<their words>", "--asked", question["words"]),
-    )
+    """The opening's question, with tool options and the one command for each answer, which names
+    the question by the id the Host issued it under: a yes sends what the question's words offer.
+    `yes_but` is the one more command of a yes that keeps the reading with the agent. A question
+    without an id keeps the yes's own requests, in order."""
+    issued = question.get("question_id")
+    said = ("--person-said", "<their words>")
+
+    def answers(choice: str) -> tuple[str, ...]:
+        # A no changes no setting: this first use keeps the network its own delegation opened.
+        asked = () if issued else ("--asked", question["words"])
+        return "decision", "answer", "--decision", str(issued), "--answer", choice, *said, *asked
+
+    you_read = (*DAILY_REQUESTS[3][0], *said, "--question-id", str(issued))
     options = (
         ("Yes, every day", "每天更新"),
         ("No, only this first use", "只做这一次"),
@@ -450,15 +464,20 @@ def _first_use_prompt(
             return dict(header="Daily", question=words, multiSelect=False, options=offered)
         return {"title": words, "options": [label[i] for label in options]}
 
-    def relays(commands: Iterable[tuple[str, ...]]) -> list[list[str]]:
-        return [[*prefix, *command, *named] for command in commands]
+    def relays(*commands: tuple[str, ...]) -> list[list[str]]:
+        return [[*prefix, *command] for command in commands]
 
     return {
         "kind": question["code"],
         "prompt": prompt(0, question["words"]),
         "prompt_zh": prompt(1, question["words_zh"]),
-        "relay": [relays(DAILY_NETWORK_RELAY), [[*prefix, *no]]],
-        "yes_but": {"you_read_the_filings_yourself": relays([_DAILY_RELAYS[3]])[0]},
+        "relay": [
+            relays(answers("approve")) if issued else relays(*DAILY_NETWORK_RELAY),
+            relays(answers("decline")),
+        ],
+        "yes_but": {
+            "you_read_the_filings_yourself": relays(you_read if issued else _DAILY_RELAYS[3])[0]
+        },
     }
 
 

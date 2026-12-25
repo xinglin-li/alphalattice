@@ -5978,18 +5978,20 @@ def run(
         templates = _next_commands(
             body, client.workspace, listed=listed, left=True, options=options
         )
-        recovery = (
-            body.get("failure_code") if args.command == "first-use" and not next_command else None
-        )
+        recovery = None if next_command else body.get("failure_code")
+        first_use, asked = args.command == "first-use", document.get("operation")
         detail = None
-        if recovery == DELIVERY_LOST:
+        if first_use and recovery == DELIVERY_LOST:
             next_command = _rerun(_entry_of(client), args)
             prior = body.get("detail") or client_refusal(DELIVERY_LOST).detail
             detail = f"{worded(prior)} {worded('local_client.first_use_resume_safe')}"
-        elif recovery == "catalog.replace_blocked" and not (
-            body.get("next_commands") or body.get("next_requests") or commands or templates
-        ):
-            next_command = _rerun(_entry_of(client), args)
+        elif (first_use or asked in _SENT_AGAIN - READ_OPERATIONS) and (
+            recovery == "catalog.replace_blocked"
+            and not (body.get("next_commands") or body.get("next_requests") or commands)
+            and not templates
+        ):  # the same line goes on once the file is let go; a read would only read the stop again
+            prefix = _entry_of(client)
+            next_command = _rerun(prefix, args) if first_use else command(document, prefix=prefix)
         repair = body.get("next_templates")  # the owner's own whole request, sent as printed
         repair = repair if isinstance(repair, dict) else {}
         told = {k: v for k, v in body.items() if k != "next_templates"} if repair else body

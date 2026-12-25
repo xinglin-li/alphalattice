@@ -80,6 +80,7 @@ run('workbench_steps',async()=>{
   await check('one still under way claims no end, and no work without steps has the tab',async()=>{
     const going=reader({'/api/workbench/record?id=':{...ENTRY,state:'running',finished_at:null},'/api/workbench/process':{...PROCESS,steps:[step(ID,null,'work','The whole',0,null),step('go',ID,'study','Studies',5,null),STEPS[1]]}}),markup=await going.open();
     assert.ok(rows(markup)[0].said.endsWith('running'),rows(markup)[0].said);
+    assert.equal(words(markup.split('class="step-head">')[1].split('</header>')[0]),'The whole Running','what runs says so once at its head');
     assert.ok(!(await reader({'/api/workbench/record?id=':{...ENTRY,process:null}}).open()).includes('step-row'));
   });
   await check('steps that were not read say so and are asked for again',async()=>{

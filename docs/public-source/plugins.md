@@ -1,5 +1,5 @@
 # Write and verify a plugin
-Last checked: 2026-12-23 against 0.2.16 at develop `b427c08e0028fd70cdb85d9916fbdef4e600fdfc`
+Last checked: 2026-12-25 against 0.3.0 at develop `c97821418551faab67a473b215b3b41d03306ae7`
 
 AlphaLattice supports workspace factor plugins and installed Evidence source
 plugins. This guide uses the installed CLI to build a custom factor that

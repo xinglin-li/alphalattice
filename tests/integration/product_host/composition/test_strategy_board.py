@@ -9,6 +9,9 @@ import numpy as np
 import pytest
 
 from alphalattice.control.product_host.composition import strategy_board as owner
+from alphalattice.control.product_host.composition.research_experiments import (
+    ResearchExperimentApplication,
+)
 from alphalattice.control.product_host.composition.strategy_board import (
     compared_strategies,
     read_workbench_strategies,
@@ -19,6 +22,7 @@ from alphalattice.interface.local_application.web import LocalWebError
 from alphalattice.investment.portfolio_strategy_lab.application.task import (
     PORTFOLIO_PUBLIC_TASK_KIND,
 )
+from alphalattice.protocols.research_authoring.contracts import AuthoringError
 
 TEST_SOURCE = "src/alphalattice/control/product_host/composition/strategy_board.py"
 ONE, OTHER = "BALANCED_G2_G6_EQUAL_CAPITAL", "MY_OWN_PACKAGE"
@@ -45,14 +49,22 @@ def _study(day, **changed):
     return _task(day, RESEARCH_EXPERIMENT_TASK_KIND, **{"policy": True} | changed)
 
 
+def _registry(tasks):
+    batch = SimpleNamespace(records=tasks, refused_task_ids=())
+    return SimpleNamespace(record_collection=lambda: batch)
+
+
 @pytest.fixture
 def host(monkeypatch):
     """A Host whose saved Tasks are `tasks`, each replayed over `sessions`; `reads` names each one
-    whose record was opened."""
+    whose record was opened. The record of a day in `spoiled` cannot be read, nor can the plan of a
+    study whose `policy` is None."""
     reads, held = [], {"sessions": SESSIONS}
 
     def record(task):
         reads.append(task.task_id.int)
+        if task.task_id.int in held.get("spoiled", ()):
+            raise AuthoringError("portfolio_research.verified_readback_unavailable")
         figures = {"annualized_return": 0.2, "sharpe": 1.0, "maximum_drawdown": 0.1}
         return {
             "series": [
@@ -88,15 +100,22 @@ def host(monkeypatch):
         },
     )
 
-    def made(*tasks, running=(), purpose="RESEARCH", sessions=SESSIONS):
-        held["sessions"] = sessions
+    def planned(task):
+        if task.policy is None:
+            raise AuthoringError("research_experiment.task_binding_mismatch")
+        return SimpleNamespace(portfolio_source=task.policy), None
+
+    studies = SimpleNamespace(_of=planned)
+
+    def made(*tasks, running=(), purpose="RESEARCH", sessions=SESSIONS, spoiled=()):
+        held.update(sessions=sessions, spoiled=spoiled)
         return SimpleNamespace(
             workspace_session=SimpleNamespace(
                 workspace="workspace",
-                task_control_registry=SimpleNamespace(tasks=lambda: tasks),
+                task_control_registry=_registry(tasks),
             ),
             experiments=SimpleNamespace(
-                _of=lambda task: (SimpleNamespace(portfolio_source=task.policy), None)
+                plans=lambda some: ResearchExperimentApplication.plans(studies, some)
             ),
             activations=SimpleNamespace(running=lambda: running),
             workspace_manifest=SimpleNamespace(purpose=purpose),
@@ -144,8 +163,25 @@ def test_the_records_are_read_once_until_another_strategy_is_saved(host):
     own.activations = SimpleNamespace(running=lambda: (ONE,))
     assert (_board(own, "zh")[0]["state"], own.reads) == ("in_use", [9])
     tasks = (_book(9, ONE), _study(10))
-    own.workspace_session.task_control_registry = SimpleNamespace(tasks=lambda: tasks)
+    own.workspace_session.task_control_registry = _registry(tasks)
     assert (len(_board(own)), own.reads) == (2, [9, 10, 9])
+
+
+@pytest.mark.proves("product_host.a_strategy_that_cannot_be_read_is_named")
+def test_a_strategy_that_cannot_be_read_is_named_and_the_others_stand(host):
+    """One study's plan and another's record are refused: the rest stand and can be compared, and
+    what was not read is asked for again at the next visit."""
+    own = host(_book(9, ONE), _study(10, policy=None), _study(11), _study(12), spoiled=(11,))
+
+    page = read_workbench_strategies(own, {})
+
+    assert [UUID(one["key"]).int for one in page["strategies"]] == [12, 9]
+    assert [(UUID(one["task_id"]).int, one["failure_code"]) for one in page["lost"]] == [
+        (10, "research_experiment.task_binding_mismatch"),
+        (11, "portfolio_research.verified_readback_unavailable"),
+    ]
+    beside = compared_strategies(own, [str(UUID(int=12)), str(UUID(int=9))])
+    assert (beside["status"], own.reads) == ("COMPARED", [12, 11, 9] * 2)
 
 
 @pytest.mark.proves("product_host.a_strategy_stands_beside_the_index")

@@ -14,6 +14,8 @@ from hashlib import sha256
 from pathlib import Path
 from threading import Event, Thread
 from types import SimpleNamespace
+from typing import Any
+from unittest.mock import Mock
 from uuid import UUID
 
 import pyarrow as pa
@@ -34,6 +36,7 @@ from alphalattice.control.product_host.maintenance.data_update import (
     read_workspace_inputs,
 )
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
+from alphalattice.foundation.data_layer.history import held
 from alphalattice.foundation.feature_engine.contracts import (
     FeatureBuildOutcome,
     FeatureBuildStatus,
@@ -1951,6 +1954,69 @@ def test_a_failed_backup_stops_the_next_update_by_name_and_its_rerun_resumes(
         final = _json(service, f"/api/status?task_id={sent['task_id']}")
         assert final["lifecycle"] == "SUCCEEDED", final
         assert list((tmp_path / "backups").rglob("generations/*.json"))
+    finally:
+        service.stop()
+
+
+@pytest.mark.proves("product_host.an_overtaken_data_update_gives_way_to_a_newer_plan")
+@pytest.mark.parametrize("left_stuck", [False, True], ids=["waiting", "left-by-an-earlier-build"])
+def test_a_data_update_overtaken_in_the_queue_ends_by_name_and_holds_back_nothing(
+    qualified, tmp_path, monkeypatch, left_stuck
+):
+    """The daily update moved the data while this one waited its turn: it stops at once with its
+    own words and offers no recovery that could only fail again. One an earlier build left owing
+    its recovery never answers a newer plan: that plan's run takes its place in one write."""
+    workspace = tmp_path / "workspace"
+    shutil.copytree(qualified, workspace)
+    manifest = bind_existing_data_workspace(workspace)
+    admit_market_fixture(workspace, manifest.workspace_id)
+    monkeypatch.setenv("ALPHALATTICE_BACKUP_ROOT", str(tmp_path / "backups"))
+    service = data_update_session(workspace, manifest)
+    service.start()
+
+    def state(task_id: object) -> tuple[str, str | None]:
+        read = _json(service, f"/api/status?task_id={task_id}")
+        return read["lifecycle"], read.get("failure_code")
+
+    def update_again() -> str:
+        planned = _json(service, "/api/data-update/plan", method="POST", payload={})
+        run = {"update_plan_hash": planned["plan_hash"]}
+        sent = _json(service, "/api/data-update/run", method="POST", payload=run)
+        service.dispatcher.drain_for_tests()
+        assert sent["task_id"] != str(waiting) and state(sent["task_id"])[0] == "SUCCEEDED", sent
+        return str(sent["task_id"])
+
+    try:
+        app = service.operations.data_update
+        app.plan()
+        waiting = app.admit(app.last_plan).task_id
+        market = MarketDataRepository(workspace)
+        payload = market.readiness.load("us-current-index-research").__dict__.copy()
+        payload["observed_at"] = payload.pop("updated_at")
+        market.readiness.save(**{**payload, "last_checked_at": NOW})
+        if left_stuck:
+            stale = Mock(side_effect=ValueError("workspace_data_update.stale_plan"))
+            with monkeypatch.context() as earlier:
+                earlier.setattr(app, "execute_step", stale)
+                with pytest.raises(ValueError, match="stale_plan"):
+                    app.execute(waiting)
+            assert state(waiting)[0] == "RECOVERY_REQUIRED"
+            newer = update_again()
+            assert state(waiting)[0] == "CANCELLED"
+            with held().reading() as log:
+                told = log.execute(
+                    "SELECT details_json FROM workspace_task_event"
+                    " WHERE task_id = ? AND kind = 'task.superseded'",
+                    [str(waiting)],
+                ).fetchall()
+            assert [json.loads(row[0]) for row in told] == [{"by": newer}]
+            return
+        app.execute(waiting)
+        assert state(waiting) == ("BLOCKED", "workspace_data_update.stale_plan")
+        view: Any = service.operations.recovery_view(waiting)
+        ways = {way["action"]: way["available"] for way in view["actions"]}
+        assert ways == {"CANCEL": True, "RECOVER": False, "REPLAN": True}
+        update_again()
     finally:
         service.stop()
 

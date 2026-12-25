@@ -694,6 +694,11 @@ class LocalBackgroundDispatcher:
         finally:
             self._release_admission(activity=False, observing=True)
 
+    def serving(self) -> bool:
+        """Whether a request is being answered now."""
+        with self._lock:
+            return self._serving > 0
+
     def foreground_idle(self) -> bool:
         """Observe an idle turn before beginning a non-writing slice."""
         with self._lock:

@@ -103,6 +103,12 @@ REGISTER: dict[tuple[str, str, str], str] = {
     "recovery; only theirs can be an own move, and a blocked update keeps its own stop's way on",
     (
         "control/product_host/composition/decision_advancement.py",
+        "DecisionAdvancementApplication.admit.underway",
+        "QUEUED,RUNNING",
+    ): "the same day asked twice joins the update under way; one owed its recovery, deferred, "
+    "cancelling or ended does not do the day now, so a second asker is never answered by it",
+    (
+        "control/product_host/composition/decision_advancement.py",
         "DecisionAdvancementApplication.admit",
         "BLOCKED,SUCCEEDED",
     ): "an exact terminal update can disclose its completed result or its owner's stop and "

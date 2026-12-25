@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 import importlib
 import json
+import os
 import sys
 from collections import Counter
 from collections.abc import Callable
@@ -1086,16 +1087,31 @@ def test_a_cached_canonical_form_hashes_as_the_parsed_one_and_a_bad_entry_is_par
         lambda source, *args, **kwargs: parses.append(source) or parse(source, *args, **kwargs),
     )
     syntax = 0  # each request parses every source's syntax once, its process memo empty
+    listed: list[Path] = []  # each listing of the cache's folder
+    scan = os.scandir
+
+    def listing(path: object) -> object:
+        if isinstance(path, Path):  # a folder's removal lists it by a number or a string
+            listed.append(path)
+        return scan(path)
+
+    monkeypatch.setattr(os, "scandir", listing)
 
     def digests(cache: Path) -> tuple[dict[str, str], int]:
         monkeypatch.setenv(CACHE_ROOT_ENV, str(cache))
         parses.clear()
         source_identity._PARSED.clear()
+        source_identity._LISTED.clear()
         keyed.clear()
+        listed.clear()
         # one request parses the closure, then reads its canonical form: each source keyed once
         source_identity.number_deciding_closure(entry, root=tree, rule=rule)
         digests = canonical_closure(entry, root=tree, rule=rule), len(parses) - syntax
         assert set(keyed.values()) <= {1}
+        assert [path.parent.parent for path in listed] == [cache], "its folder is listed once"
+        if case != "changed between reads":  # what the process kept itself is found again
+            assert canonical_closure(entry, root=tree, rule=rule) == digests[0]
+            assert (len(parses) - syntax, len(listed)) == (digests[1], 1)
         return digests
 
     cold, _ = digests(tmp_path / "cold")

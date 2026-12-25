@@ -13,7 +13,8 @@ from __future__ import annotations
 import json
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from contextvars import copy_context
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from functools import partial
 from itertools import pairwise
@@ -27,6 +28,7 @@ import numpy.typing as npt
 
 from alphalattice.capabilities.data.calendar import exchange_calendar
 from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
+from alphalattice.capabilities.domain_contracts.waits import CEILING
 from alphalattice.capabilities.portfolio_backtesting.execution import drift_holdings
 from alphalattice.control.product_host.composition.company_name_display import (
     company_names,
@@ -52,6 +54,7 @@ from alphalattice.control.product_host.composition.portfolio_result_context impo
     installed_authority,
     saved_sector_context,
 )
+from alphalattice.control.product_host.data_preparation.left_out import listed
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.company_page import (
@@ -82,9 +85,12 @@ from alphalattice.investment.portfolio_strategy_lab.policies.kept_scores import 
     kept_scores,
     ranks_on,
 )
+from alphalattice.kernel.execution import execution_port
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import BookSelector
 
 if TYPE_CHECKING:
+    from concurrent.futures import Future
+
     from alphalattice.control.product_host.composition.portfolio_operations_core import (
         _PortfolioOperationsCore,
     )
@@ -148,6 +154,14 @@ class _Book:
     left_out: Sequence[Mapping[str, Any]] = ()
     """What was done with the companies a data fault kept from being judged for the last day, as
     its owner says it; none for a replayed day."""
+    beside: Future[dict[str, Any]] | None = None
+    """Those two while they are worked out on a thread of their own; None once they are here."""
+
+    def whole(self) -> _Book:
+        """The book with what was worked out beside its rows."""
+        if self.beside is None:
+            return self
+        return replace(self, beside=None, **self.beside.result(timeout=CEILING))
 
 
 @dataclass(frozen=True, slots=True)
@@ -553,7 +567,8 @@ def _replayed(operations: _PortfolioOperationsCore, book: UUID, day: date | None
 
 
 def _updated(operations: _PortfolioOperationsCore, selector: Mapping[str, Any]) -> _Book:
-    """A book up to the day one of its updates proposes, from its replay on."""
+    """A book up to the day one of its updates proposes, from its replay on; its risk and whom a
+    fault kept out are worked out `beside`, while its days and their prices are read."""
     application, manifest = operations.application, operations.workspace_manifest
     assert application is not None and manifest is not None
     ledger, workspace = application.ledger, operations.workspace_session.workspace
@@ -567,6 +582,16 @@ def _updated(operations: _PortfolioOperationsCore, selector: Mapping[str, Any]) 
     positions = portfolio_update_positions(value, chain[: own + 1])
     formed, first = positions.schedule.formation_session, min(lived)
     tickers: Mapping[str, str] = readback["listing_labels"]
+
+    def told() -> dict[str, Any]:
+        row = lived[positions.schedule.entry_session]
+        return {
+            "risk": dated_risk(workspace, manifest, readback, positions),
+            "left_out": _kept_out(operations, row, tickers),
+        }
+
+    aside = execution_port().held_threads("book-beside", workers=1)
+    beside = aside.submit(copy_context().run, told)  # its request's own verified reads with it
     rows: dict[date, _Row] = {}
     sectors: Mapping[str, str | None] = {}
     task = readback["realized_performance"]["source_book_task_id"]
@@ -588,8 +613,7 @@ def _updated(operations: _PortfolioOperationsCore, selector: Mapping[str, Any]) 
         sectors=sectors,
         lived=first,
         chosen=operations._day_chosen(readback) or None,
-        risk=dated_risk(workspace, manifest, readback, positions),
-        left_out=_kept_out(operations, lived[positions.schedule.entry_session], tickers),
+        beside=beside,
     )
 
 
@@ -647,7 +671,8 @@ def _issued(
     """Each day a book was held since it began, and the scores each update sealed.
 
     A day is told by the update issued for it, as its own page is; one no update was issued for,
-    by the entry settled for it afterwards, on the axis of the update before.
+    by the entry settled for it afterwards, on the axis of the update before. A company that entry
+    was to buy and could not was held on no day.
     """
     settled: dict[date, _Row] = {}
     issued: dict[date, _Row] = {}
@@ -687,6 +712,12 @@ def _issued(
                     part.ordered_listing_ids,
                     scores,
                 )
+    for day in settled.keys() & issued.keys():
+        plan, done = issued[day], settled[day]
+        if plan.listings == done.listings:
+            stood = done.held if done.before is None else np.maximum(done.held, done.before)
+            held = np.where(stood > HELD_WEIGHT_EPSILON, plan.held, 0.0)
+            issued[day] = _Row(plan.formed, plan.listings, held, plan.before)
     return settled | issued, scored
 
 
@@ -723,18 +754,11 @@ def _rule(recipe: FrozenHistoricalBookRecipe) -> dict[str, int]:
     return {"picks": recipe.top_k, "leaves": recipe.exit_rank, "parts": recipe.tranches}
 
 
-def _listed(workspace: Path) -> dict[str, str]:
-    """Every company of the workspace's list, its ticker by its listing."""
-    market = MarketDataRepository(workspace)
-    source = market.source_admission_manifest(market_profile_id="us-current-index-research")
-    return {} if source is None else {one.listing_id: one.symbol for one in source.listings}
-
-
 def _days(workspace: Path, book: _Book, sessions: Sequence[date]) -> BookDays:
     """The last years of a book's days on one axis: its own companies, then the list's others."""
     recorded = sorted(book.rows)
-    listed, taken = _listed(workspace), set(book.tickers.values())
-    others = [listing for listing, ticker in listed.items() if ticker not in taken]
+    symbols, taken = listed(MarketDataRepository(workspace)), set(book.tickers.values())
+    others = [listing for listing, ticker in symbols.items() if ticker not in taken]
     own = (listing for day in reversed(recorded) for listing in book.rows[day].listings)
     listings = tuple(dict.fromkeys((*own, *others)))
     columns = {listing: at for at, listing in enumerate(listings)}
@@ -767,11 +791,13 @@ def _days(workspace: Path, book: _Book, sessions: Sequence[date]) -> BookDays:
     def shares(side: str) -> npt.NDArray[np.float32]:
         return np.array([spread(day, side) for day in days], dtype=np.float32)
 
+    formed_on = chosen_on[-1] or days[-1]
+    prices = list_prices(workspace, listings, days, formed_on, entered, counted > 0)
     return BookDays(
-        book=book,
+        book=book.whole(),
         days=days,
         listings=listings,
-        tickers={one: book.tickers.get(one) or listed.get(one) or one for one in listings},
+        tickers={one: book.tickers.get(one) or symbols.get(one) or one for one in listings},
         held=shares("held"),
         before=shares("before"),
         entered=tuple(entered),
@@ -780,9 +806,7 @@ def _days(workspace: Path, book: _Book, sessions: Sequence[date]) -> BookDays:
         formed=formed,
         ranks=ranks,
         ranked_of={s: int(rows[rows.any(axis=1)][-1].max()) for s, rows in ranks.items()},
-        prices=list_prices(
-            workspace, listings, days, chosen_on[-1] or days[-1], entered, counted > 0
-        ),
+        prices=prices,
     )
 
 

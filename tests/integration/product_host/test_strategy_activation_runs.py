@@ -24,7 +24,7 @@ from uuid import UUID
 import pytest
 
 from alphalattice.capabilities.alpha_modeling.runtime.service import AlphaModelRuntimeService
-from alphalattice.capabilities.domain_contracts.waits import wait_until
+from alphalattice.capabilities.domain_contracts.waits import WaitTimeout, wait_until
 from alphalattice.control.product_host.composition.local_web_session import (
     LocalPortfolioWebSession,
 )
@@ -881,6 +881,25 @@ def test_a_selected_portfolio_book_runs_in_daily_and_refuses_missing_risk(
     assert updates.updates.history(checkpoint.content_hash) == history
 
 
+def _still_awaited(tasks: Any, wanted: Any, automation: Any) -> dict[str, object]:
+    """What a day that did not end still waits for: each Task not over, each update never asked
+    for, and the schedule's own last attempt, which names a refusal."""
+    updates = [t.input.payload["plan"] for t in tasks if t.task_kind == ADVANCEMENT_TASK_KIND]
+    asked = {(plan["package_id"], plan["target"]) for plan in updates}
+    ended = {"SUCCEEDED", "BLOCKED", "CANCELLED"}
+    schedule = automation.readback()
+    return {
+        "open": [
+            (str(task.task_id), task.task_kind, task.lifecycle.value)
+            for task in tasks
+            if task.lifecycle.value not in ended
+        ],
+        "never_asked": sorted(set(wanted) - asked),
+        "last_attempt": schedule["last_attempt_in_service"],
+        "next_due_at": schedule["next_due_at"],
+    }
+
+
 @pytest.mark.proves("product_host.the_daily_after_a_swap_runs_the_new_one_and_settles_the_old")
 def test_the_daily_after_a_swap_publishes_the_new_strategy_and_settles_the_old(
     study_host: SimpleNamespace, capsys
@@ -913,7 +932,10 @@ def test_the_daily_after_a_swap_publishes_the_new_strategy_and_settles_the_old(
                     found[plan["package_id"], plan["target"]] = task
             return found if not open_ and set(wanted) <= set(found) else None
 
-        return wait_until(ended, timeout=4 * SETTLE_SECONDS, what=what)
+        try:
+            return wait_until(ended, timeout=4 * SETTLE_SECONDS, what=what)
+        except WaitTimeout as late:
+            raise AssertionError(_still_awaited(registry.tasks(), wanted, automation)) from late
 
     offered = live.operations.execute(
         PortfolioResearchOperationRequest(operation="CONTROLS", strategy_package_id=PACKAGE)

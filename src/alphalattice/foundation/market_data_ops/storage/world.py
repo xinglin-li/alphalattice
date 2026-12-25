@@ -1696,33 +1696,35 @@ def publish(
     if market_snapshots.VERSIONS in held and market_snapshots.anchored(connection):
         market_snapshots.bind_pending_reads(connection, database, port.root, live=True)
     started = port.log.clock()
-    run = port.lake.execute
     universe_manifests, universe_stage = [], {}
-    try:
-        kinds, scopes, observed, days = _delta(port.lake, connection, None if whole else through)
-        providers = _register(run)
-        with port.admitting():  # one catalog snapshot holds every batch this publish makes
-            admitted = (
-                _admit(
-                    port,
-                    providers,
-                    observed,
-                    days,
-                    capture_versions=remember if snapshots else None,
+    with port.writing() as lake:  # one publish at a time: its attached rows have one name
+        run = lake.execute
+        try:
+            kinds, scopes, observed, days = _delta(lake, connection, None if whole else through)
+            providers = _register(run)
+            with port.admitting():  # one catalog snapshot holds every batch this publish makes
+                admitted = (
+                    _admit(
+                        port,
+                        lake,
+                        providers,
+                        observed,
+                        days,
+                        capture_versions=remember if snapshots else None,
+                    )
+                    if kinds & MARKET_KINDS
+                    else {"rows": {}}
                 )
-                if kinds & MARKET_KINDS
-                else {"rows": {}}
-            )
-            if kinds & {"reference", "universe"}:
-                universe_manifests, universe_stage = _admit_universe_contents(
-                    database, workspace_id, connection, scopes
-                )
-            if kinds & {"bars", "actions"}:
-                _revisions(port, workspace_id)
-    finally:
-        for drop in DROPS:
-            run(drop).complete()
-        run(f"DETACH DATABASE IF EXISTS {WORKSPACE}").complete()
+                if kinds & {"reference", "universe"}:
+                    universe_manifests, universe_stage = _admit_universe_contents(
+                        database, workspace_id, connection, scopes
+                    )
+                if kinds & {"bars", "actions"}:
+                    _revisions(port, lake, workspace_id)
+        finally:
+            for drop in DROPS:
+                run(drop).complete()
+            run(f"DETACH DATABASE IF EXISTS {WORKSPACE}").complete()
     _record_admission_summary(
         workspace_id,
         sorted(providers),
@@ -1962,104 +1964,105 @@ def admit_sectors(database: Path, workspace_id: str) -> dict[str, Any] | None:
     )
     forward = {"effective_session", "prior_sector_name", "sector_name"} <= revision_columns
 
-    run = port.lake.execute
-    run(f"ATTACH ':memory:' AS {WORKSPACE}").complete()
-    try:
-        for name, rows in source_rows.items():
-            port.lake.register("sector_rows", rows)
-            try:
-                run(f"CREATE TABLE {WORKSPACE}.{tables[name]} AS FROM sector_rows").complete()
-            finally:
-                port.lake.unregister("sector_rows")
-        started = port.log.clock()
-        providers = sorted(
-            source_rows["current"]["provider"].unique().to_numpy(zero_copy_only=False)
-        )
-        rows = 0
-        dropped: dict[str, int] = {}
-        for provider in providers:
-            history.define(
-                "provider", provider, f"The {provider} market data provider, as 0.2.7 named it."
+    with port.writing() as lake:
+        run = lake.execute
+        run(f"ATTACH ':memory:' AS {WORKSPACE}").complete()
+        try:
+            for name, rows in source_rows.items():
+                lake.register("sector_rows", rows)
+                try:
+                    run(f"CREATE TABLE {WORKSPACE}.{tables[name]} AS FROM sector_rows").complete()
+                finally:
+                    lake.unregister("sector_rows")
+            started = port.log.clock()
+            providers = sorted(
+                source_rows["current"]["provider"].unique().to_numpy(zero_copy_only=False)
             )
-            history.define(
-                "sector_scheme", provider, f"The sector classification supplied by {provider}."
-            )
-            scheme = port.log.require_lineage("sector_scheme", provider)
-            alias = port.log.lineage("provider", LISTING_ALIAS)
-            prior = (
-                "(SELECT arg_min(r.prior_sector_name, r.effective_session)"
-                f" FROM {WORKSPACE}.sector_classification_revision r"
-                " WHERE r.listing_id = c.listing_id AND r.provider = c.provider"
-                " AND r.effective_session IS NOT NULL)"
-                if forward
-                else "NULL"
-            )
-            changed = (
-                " UNION ALL SELECT a.listing_id, r.effective_session AS valid_from,"
-                " r.sector_name AS sector_code"
-                f" FROM {WORKSPACE}.sector_classification_revision r"
-                " JOIN lake.world.provider_symbol a ON a.symbol = r.listing_id"
-                " AND a.provider_id = ?"
-                " WHERE r.provider = ? AND r.effective_session IS NOT NULL"
-                " AND r.sector_name IS NOT NULL"
-                " QUALIFY row_number() OVER (PARTITION BY a.listing_id, r.effective_session"
-                " ORDER BY r.retrieved_at DESC) = 1"
-                if forward
-                else ""
-            )
-            params = [alias, provider, *([alias, provider] if forward else []), scheme]
-            batch = port.lake.sql(
-                "WITH facts AS (SELECT a.listing_id, min(l.first_session) AS valid_from,"
-                f" coalesce({prior}, c.sector_name) AS sector_code"
-                f" FROM {WORKSPACE}.sector_classification_current c"
-                " JOIN lake.world.provider_symbol a ON a.symbol = c.listing_id"
-                " AND a.provider_id = ?"
-                " JOIN lake.world.listing l ON l.listing_id = a.listing_id"
-                f" WHERE c.provider = ? GROUP BY ALL{changed})"
-                " SELECT ? AS scheme_id, listing_id,"
-                " strftime(valid_from, '%Y-%m-%d') AS valid_from,"
-                " strftime(lead(valid_from) OVER (PARTITION BY listing_id ORDER BY valid_from)"
-                " - INTERVAL 1 DAY, '%Y-%m-%d') AS valid_to,"
-                " sector_code FROM facts ORDER BY listing_id, valid_from",
-                params=params,
-            ).to_arrow_table()
-            expected = storage.first(
-                run(
-                    f"SELECT count(*) FROM {WORKSPACE}.sector_classification_current"
-                    " WHERE provider = ?",
-                    [provider],
+            rows = 0
+            dropped: dict[str, int] = {}
+            for provider in providers:
+                history.define(
+                    "provider", provider, f"The {provider} market data provider, as 0.2.7 named it."
                 )
-            )[0]
-            pc = import_module("pyarrow.compute")  # lazy: the optional data extra
+                history.define(
+                    "sector_scheme", provider, f"The sector classification supplied by {provider}."
+                )
+                scheme = port.log.require_lineage("sector_scheme", provider)
+                alias = port.log.lineage("provider", LISTING_ALIAS)
+                prior = (
+                    "(SELECT arg_min(r.prior_sector_name, r.effective_session)"
+                    f" FROM {WORKSPACE}.sector_classification_revision r"
+                    " WHERE r.listing_id = c.listing_id AND r.provider = c.provider"
+                    " AND r.effective_session IS NOT NULL)"
+                    if forward
+                    else "NULL"
+                )
+                changed = (
+                    " UNION ALL SELECT a.listing_id, r.effective_session AS valid_from,"
+                    " r.sector_name AS sector_code"
+                    f" FROM {WORKSPACE}.sector_classification_revision r"
+                    " JOIN lake.world.provider_symbol a ON a.symbol = r.listing_id"
+                    " AND a.provider_id = ?"
+                    " WHERE r.provider = ? AND r.effective_session IS NOT NULL"
+                    " AND r.sector_name IS NOT NULL"
+                    " QUALIFY row_number() OVER (PARTITION BY a.listing_id, r.effective_session"
+                    " ORDER BY r.retrieved_at DESC) = 1"
+                    if forward
+                    else ""
+                )
+                params = [alias, provider, *([alias, provider] if forward else []), scheme]
+                batch = lake.sql(
+                    "WITH facts AS (SELECT a.listing_id, min(l.first_session) AS valid_from,"
+                    f" coalesce({prior}, c.sector_name) AS sector_code"
+                    f" FROM {WORKSPACE}.sector_classification_current c"
+                    " JOIN lake.world.provider_symbol a ON a.symbol = c.listing_id"
+                    " AND a.provider_id = ?"
+                    " JOIN lake.world.listing l ON l.listing_id = a.listing_id"
+                    f" WHERE c.provider = ? GROUP BY ALL{changed})"
+                    " SELECT ? AS scheme_id, listing_id,"
+                    " strftime(valid_from, '%Y-%m-%d') AS valid_from,"
+                    " strftime(lead(valid_from) OVER (PARTITION BY listing_id ORDER BY valid_from)"
+                    " - INTERVAL 1 DAY, '%Y-%m-%d') AS valid_to,"
+                    " sector_code FROM facts ORDER BY listing_id, valid_from",
+                    params=params,
+                ).to_arrow_table()
+                expected = storage.first(
+                    run(
+                        f"SELECT count(*) FROM {WORKSPACE}.sector_classification_current"
+                        " WHERE provider = ?",
+                        [provider],
+                    )
+                )[0]
+                pc = import_module("pyarrow.compute")  # lazy: the optional data extra
 
-            if len(pc.unique(batch["listing_id"])) != expected:
-                raise DataError(
-                    "a sector classification has no admitted market listing;"
-                    " admit its market data first",
-                    code="market_data.sector_listing_missing",
-                )
-            if batch.num_rows:
-                with stage(
-                    port.root,
-                    "sector",
-                    port.log.require_lineage("provider", provider),
-                    batch,
-                    lag=MARKET_CLOSE,
-                ) as staged:
-                    done = port.commit(staged)
-                    rows += done.rows
-                    for reason, count in done.dropped.items():
-                        dropped[reason] = dropped.get(reason, 0) + count
-        _record_admission_summary(
-            workspace_id,
-            providers,
-            {"dataset": "sector", "marks": marks, "rows": {"sector": rows}}
-            | ({"dropped": dropped} if dropped else {}),
-            started,
-        )
-        return {"rows": {"sector": rows}}
-    finally:
-        run(f"DETACH {WORKSPACE}").complete()
+                if len(pc.unique(batch["listing_id"])) != expected:
+                    raise DataError(
+                        "a sector classification has no admitted market listing;"
+                        " admit its market data first",
+                        code="market_data.sector_listing_missing",
+                    )
+                if batch.num_rows:
+                    with stage(
+                        port.root,
+                        "sector",
+                        port.log.require_lineage("provider", provider),
+                        batch,
+                        lag=MARKET_CLOSE,
+                    ) as staged:
+                        done = port.commit(staged)
+                        rows += done.rows
+                        for reason, count in done.dropped.items():
+                            dropped[reason] = dropped.get(reason, 0) + count
+            _record_admission_summary(
+                workspace_id,
+                providers,
+                {"dataset": "sector", "marks": marks, "rows": {"sector": rows}}
+                | ({"dropped": dropped} if dropped else {}),
+                started,
+            )
+            return {"rows": {"sector": rows}}
+        finally:
+            run(f"DETACH {WORKSPACE}").complete()
 
 
 def sector_map(
@@ -2121,9 +2124,9 @@ def sector_transitions(
         return tuple(transitions)
 
 
-def _revisions(port: Any, workspace_id: str) -> None:
+def _revisions(port: Any, lake: Any, workspace_id: str) -> None:
     """Retain each workspace's original journal row once, at its own observation time."""
-    run = port.lake.execute
+    run = lake.execute
     for table in REVISION_TABLES:
         type_, columns = REVISIONS[table]
         history.define(
@@ -2208,6 +2211,7 @@ def _fill(lake: Any, table: str, columns: Mapping[str, Sequence[str]]) -> None:
 
 def _admit(
     port: Any,
+    lake: Any,
     providers: set[str],
     observed: Mapping[str, int],
     days: Mapping[date, int] | None,
@@ -2221,10 +2225,10 @@ def _admit(
     time, by 0.2.7 listing id, and a session at the earliest observation of the rows
     of its day (`days`; a day beyond them, of the calendar's reach, at the latest), where the
     journal names them."""
-    run, w = port.lake.execute, WORKSPACE
+    run, w = lake.execute, WORKSPACE
     named = storage.first(run(f"SELECT coalesce(list(listing_id), []) FROM {w}.listing"))[0]
     run("CREATE OR REPLACE TEMP TABLE market_ids (old VARCHAR, new UUID)").complete()
-    _fill(port.lake, "market_ids", {"old": named, "new": [world_listing(old) for old in named]})
+    _fill(lake, "market_ids", {"old": named, "new": [world_listing(old) for old in named]})
     listings = run(
         "SELECT l.listing_id, l.mic, p.currency, p.calendar_id, p.provider,"
         " strftime(least(min(b.first), min(m.effective_from), min(a.effective_date),"
@@ -2248,7 +2252,7 @@ def _admit(
     }
     run("CREATE OR REPLACE TEMP TABLE market_providers (name VARCHAR, id VARCHAR)").complete()
     names = sorted(providers)
-    _fill(port.lake, "market_providers", {"name": names, "id": [provider_ids[n] for n in names]})
+    _fill(lake, "market_providers", {"name": names, "id": [provider_ids[n] for n in names]})
     rows: dict[str, int] = {}
     dropped: dict[str, int] = {}
     rewritten: dict[str, int] = {}
@@ -2295,7 +2299,7 @@ def _admit(
         commit("listing", provider, _arrow(batch), MARKET_OBSERVED)
     for provider, batch in _symbols(run, dated, ids, provider_ids, observed).items():
         commit("provider_symbol", provider, _arrow(batch), MARKET_OBSERVED)
-    for provider, batch in _bars(port.lake):
+    for provider, batch in _bars(lake):
         commit("raw_bar", provider, batch, MARKET_CLOSE)
     for provider, batch in _grouped(_actions(run, dated)).items():
         commit("corporate_action", provider, _arrow(batch), MARKET_CLOSE)

@@ -1,5 +1,5 @@
 # Use the CLI
-Last checked: 2026-12-23 against 0.2.16 at develop `b427c08e0028fd70cdb85d9916fbdef4e600fdfc`
+Last checked: 2026-12-25 against 0.3.0 at develop `c97821418551faab67a473b215b3b41d03306ae7`
 
 Use `alphalattice <noun> <verb>`. Global `--workspace`, `--view`,
 `--goal` and `--lang` options work before the noun or after the action. Most
@@ -468,14 +468,21 @@ points the person there in one sentence and goes on, and `if_answered_here` keep
 prompt and relay for an answer given in the conversation. With the Workbench closed, ask it
 with the native question tool from its `prompt`, or `prompt_zh` for a person who reads Chinese.
 Relay only the person's words that answer it. If the person has not answered it,
-leave it open and ask it again. A yes is three commands, sent in this order:
-`evidence-consent set --per-issuer 3`, `analyst-reads set --mode SUBAGENTS --bundles 512` and
-`network set --enabled true`. The network is last because its record is what says the question
-was answered: a stop before it asks the same question again, and repeating the earlier commands
-changes nothing. An earlier choice of who reads is kept. No is
-`decision answer --decision <id> --answer decline`, which changes no setting:
-this first use still finishes under its own delegation, and its review asks who reads. Every
-command passes `--person-said`, and a yes's pass `--question-code network.daily_updates`. When the person says yes and
+leave it open and ask it again. Either answer is one command,
+`decision answer --decision <id> --answer approve --person-said "<their words>"`, or `decline`.
+On a yes the Host records what the question named, in this order: the SEC budget
+(`evidence-consent set --per-issuer 3`), who reads (`analyst-reads set --mode SUBAGENTS --bundles 512`)
+and the network (`network set --enabled true`). The network is last because its record is what
+says the question was answered: a stop before it asks the same question again, and repeating the
+yes records only what is still missing. An earlier choice of who reads is kept. Once the first use
+is over (reported, given up or past its hours, with its update and its review ended), the Host turns the
+daily update on by itself for the strategies that run, under that yes, and the answer that ends the
+first use says so in `daily_update`. It does this once: a schedule the person sets or turns off themselves
+since stays as they left it. Their stop, `network set --enabled false`, also turns off the daily update
+that this yes turned on; the network on again does not turn it back on. The three
+commands still take the yes one by one, each with `--question-code network.daily_updates`. A no
+changes no setting: this first use still finishes under its own delegation, and its review asks
+who reads. When the person says yes and
 changes a part, relay the yes first and then that part: `yes_but` holds the command that keeps
 the reading with the agent, and `evidence-consent set` changes the budget. While the network is
 held offline, the opening says why a yes waits. Each offered question carries its `question_id`,
@@ -483,7 +490,8 @@ and each relay names it with `--question-id`; a relay under a registered code wi
 refused (`person_confirmation.question_id_required`). The Host admits the answer only to the
 question it issued in this session and still holds open, settles that question in the same
 step, and records the words you showed (`--asked`) beside the registered words. The commands
-of one yes carry the same words, belong to that answer and are each admitted once. Any other answer to a question already answered,
+of one yes belong to that answer and are each admitted once, whether each carries the whole answer or the part it is about.
+The same answer sent again while it stands reads the setting back. Any other answer to a question already answered,
 or one the Host never offered, is refused (`person_confirmation.question_answered`,
 `person_confirmation.question_not_issued`) and the setting keeps its value. An answered question
 drops out of the opening, and the review uses the recorded reading choice within its limits. `alphalattice evidence-consent show` reads the source budget; `alphalattice evidence-consent set --per-issuer 10` changes it with the required authority. Omitted `--documents` and `--bytes` retain the current total bounds; a wider budget needs the person's decision. See [network consent and revocation](privacy.md#workspace-network-and-consent).
@@ -597,7 +605,8 @@ runs the printed continuation after your reply. The Host prepares the data meanw
 `--notify codex-queue` to return at once while the Host keeps its notification; a notice
 names the continuation when the Task ends, needs a decision or is deferred, for `strategy
 build` also when its Risk study first offers the Strategy controls, and for the
-review road when it reaches its next checkpoint. The
+review road when it reaches its next checkpoint. The notice comes once your agent has asked
+the Host nothing for a minute; news it read itself in the meantime sends none. The
 Host checks that its Codex home can read the thread before it registers the wake.
 If registration answers `local_client.codex_thread_not_found` or
 `local_client.codex_unreachable`, run `activity wait` in the foreground or start the

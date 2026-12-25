@@ -4,19 +4,19 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import NoReturn
 from uuid import uuid4
 
 import duckdb
 
 from alphalattice.capabilities.domain_contracts.project_layout import resolve_playpen_root
 from alphalattice.control.product_host.composition.local_web_session import LocalPortfolioWebSession
-from alphalattice.control.product_host.composition.verification_sweep import SWEEP_TASK_KIND
+from alphalattice.control.product_host.composition.verification_sweep import (
+    StudyVerificationSweep,
+)
 from alphalattice.control.task_control.contracts import (
-    ResearchGoal,
-    ResearchPlan,
     TaskEvidence,
     TaskExecutionCompatibility,
-    TaskInputEnvelope,
     TaskLifecycle,
     TaskRecord,
     TaskStageReceipt,
@@ -28,7 +28,11 @@ from alphalattice.kernel import storage
 from tests.portfolio_strategy_lab import local_web_support as web
 from tests.portfolio_strategy_lab.host_requests import _json, _request
 from tests.portfolio_strategy_lab.node_runner import run_node
-from tests.workspace_task_runner.task_control_support import digest, task_contract
+from tests.workspace_task_runner.task_control_support import digest
+
+
+def _no_studies() -> NoReturn:
+    raise AssertionError("a Task whose steps the case itself records reads no study")
 
 
 def test_real_task_records_drive_home_badges_and_grouped_history(
@@ -36,31 +40,15 @@ def test_real_task_records_drive_home_badges_and_grouped_history(
 ) -> None:
     """Real records drive Home attention, Tasks closure and grouped history."""
     assert live.session is not None
-    registry = live.session.task_control_registry
+    session, registry = live.session, live.session.task_control_registry
     now = live.clock()
 
     def record(salt: str, failure_code: str | None) -> TaskRecord:
-        _input, _goal, template = task_contract(salt=salt)
-        envelope = TaskInputEnvelope.create(
-            task_kind=SWEEP_TASK_KIND,
-            input_schema_id="study-verification-sweep",
-            payload={"qa_fixture": salt},
+        sweep = StudyVerificationSweep(
+            session=session, experiments=_no_studies, installed=lambda: salt, clock=lambda: now
         )
-        goal = ResearchGoal.create(
-            goal_kind="VERIFY_SAVED_STUDIES",
-            input_hash=envelope.input_hash,
-            deliverable_kind="StudyVerificationSweepReport",
-            summary="QA fixture: preserve Task Control checkpoints without scientific work.",
-        )
-        plan = ResearchPlan.create(
-            goal_hash=goal.goal_hash,
-            workflow_definition_hash=template.workflow_definition_hash,
-            verifier_catalog_hash=template.verifier_catalog_hash,
-            work_items=template.work_items,
-        )
-        admitted = registry.admit(
-            input_envelope=envelope, goal=goal, plan=plan, observed_at=now
-        ).record
+        admitted = registry.task(sweep.admit("ALL").task_id)
+        envelope, plan = admitted.input, admitted.plan
         started = registry.start_next(
             compatibility=TaskExecutionCompatibility.create(
                 task_contract_hash=digest("qa-badge-contract"),

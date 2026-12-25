@@ -1,5 +1,5 @@
-/* icons.js -- MLflow's own icons (its design system in v3.19.0, Apache License 2.0; NOTICE names it): one path each on a 16 by
- * 16 grid, in the colour of the words beside it. None is drawn here but the product's mark. */
+/* icons.js -- the icons: one path each on a 16 by 16 grid, in the colour of the words beside it. NOTICE names its source; none
+ * is drawn here but the product's mark. */
 const ICON = {
   home: '<path fill-rule="evenodd" d="M7.625 1.1a.75.75 0 0 1 .75 0l6.25 3.61a.75.75 0 0 1 .375.65v8.89a.75.75 0 0 1-.75.75h-4.5a.75.75 0 0 1-.75-.75V10H7v4.25a.75.75 0 0 1-.75.75h-4.5a.75.75 0 0 1-.75-.75V5.355a.75.75 0 0 1 .375-.65zM2.5 5.79V13.5h3V9.25a.75.75 0 0 1 .75-.75h3.5a.75.75 0 0 1 .75.75v4.25h3V5.792L8 2.616z"/>',
   rise: '<path d="M1 1v13.25c0 .414.336.75.75.75H15v-1.5H2.5V1z"/><path d="m15.03 5.03-1.06-1.06L9.5 8.44 7 5.94 3.47 9.47l1.06 1.06L7 8.06l2.5 2.5z"/>',

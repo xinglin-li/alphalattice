@@ -456,7 +456,7 @@ def _run(argv: list[str] | None) -> int:
                             "install",
                             "--python",
                             sys.executable,
-                            "alphalattice[data,data-live,live-evidence,quant,semantic]==0.2.16",
+                            "alphalattice[data,data-live,live-evidence,quant,semantic]==0.3.0",
                         ]
                     ),
                     "interpreter": sys.executable

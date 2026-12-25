@@ -1,6 +1,7 @@
-/* 13-chart — the pictures in a figure's card (chart.js). The finish is MLflow's own: a scale of small grey words with no line at
+/* 13-chart — the pictures in a figure's card (chart.js). The finish: a scale of small grey words with no line at
  * it, nothing behind lines and bars but the one dashed, bars round at their free end, lines 2 wide, one legend centred under three
- * of them or more, and a sheet for what stands under the pointer. A mark takes its colour from `--dot-ink`. */
+ * of them or more, and a sheet for what stands under the pointer. A mark takes its colour from `--dot-ink`.
+ * NOTICE names its source. */
 .page-picture { container: picture / inline-size; min-width: 0; margin: 0; }
 .is-named > .page-plot { margin-top: var(--plot-word); }
 .is-lined .page-plot { margin-top: var(--space-2); }
@@ -26,6 +27,7 @@
 .page-axis > span { transform: translateX(-50%); }
 .page-axis > small { left: calc(100% + 2 * var(--plot-away)); font-size: inherit; }
 .plot-ended { left: calc(100% + var(--plot-away)); max-width: calc(var(--plot-ends) - var(--plot-away)); overflow: hidden; text-overflow: ellipsis; transform: translateY(-50%); }
+.plot-ended > :is(span, b) { display: block; overflow: hidden; font-weight: inherit; text-overflow: ellipsis; }
 .plot-ended:is(.is-ours, .is-line), :is(.is-lead, .is-ours, .is-line) > .plot-called { color: var(--accent); font-weight: var(--weight-strong); }
 .is-watch > .plot-called { color: var(--warning); font-weight: var(--weight-strong); }
 :is(.at-right, .at-left) { top: calc(50% - var(--plot-word) / 2); }
@@ -92,7 +94,7 @@ body[data-page] .plot-bar { position: absolute; inset-block: 0; min-height: 0; p
 .cell-bar { position: relative; flex: 1 1 auto; min-width: 0; height: var(--space-3); }
 .cell-bar::before { content: ""; position: absolute; inset-block: 0; left: var(--bar-from); width: var(--bar-wide); min-width: 1px; border-radius: var(--radius-control); background: var(--dot-ink, var(--bar-ink)); }
 .cell-bar::after { content: ""; position: absolute; inset-block: calc(-1 * var(--space-1)); left: var(--bar-zero); border-left: 1px solid var(--line-strong); }
-:is(.plot-bar, .is-key).is-rest { --dot-ink: var(--rest-bar); }
+:is(.plot-bar, .plot-key, .is-key).is-rest { --dot-ink: var(--rest-bar); }
 /* ---- a dot stands for one thing, with the card's colour round it; the rest is light, and a colour is for what to look at ---- */
 .plot-way { stroke: var(--rest-bar); }
 .plot-way.is-on { stroke: var(--line-ink); stroke-width: var(--plot-line); }

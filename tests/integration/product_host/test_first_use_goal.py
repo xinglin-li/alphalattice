@@ -83,6 +83,7 @@ from alphalattice.interface.local_application.cli_contract import (
 )
 from alphalattice.interface.local_application.goals import (
     DAILY_NETWORK_ASK,
+    DAILY_NETWORK_RELAY,
     FIRST_USE_HOURS,
     NEW_RESEARCH_SCOPE,
     Goal,
@@ -811,25 +812,24 @@ def test_the_daily_yes_relayed_as_offered_outlives_the_first_use(
         assert batch["prompt"][words] == question["words"]
         assert batch["prompt_zh"][words] == question["words_zh"]
         assert set(batch["prompt"]) == fields and len(batch["prompt"]["options"]) == 2
-        assert batch["relay"][0][0][-2:] == ["--question-id", question["question_id"]]
-        assert question["question_id"] in batch["relay"][1][0]
+        # One command an answer: it names the question by its id, and holds none of its words.
         assert [
-            [line[line.index("--person-said") - 4 : line.index("--person-said")] for line in option]
-            for option in batch["relay"]
+            [line[line.index("decision") :] for line in option] for option in batch["relay"]
         ] == [
             [
-                ["evidence-consent", "set", "--per-issuer", "3"],
-                ["--mode", "SUBAGENTS", "--bundles", "512"],
-                ["network", "set", "--enabled", "true"],
-            ],
-            [["--decision", question["question_id"], "--answer", "decline"]],
+                [
+                    *("decision", "answer", "--decision", question["question_id"]),
+                    *("--answer", choice, "--person-said", "<their words>"),
+                ]
+            ]
+            for choice in ("approve", "decline")
         ]
     watch = body["before_first_use"][0]
     assert "workbench link" in watch and "http://" not in watch
     yes, no = item["relay"]
-    network_on = yes[-1]  # last: its record is what says the opening was answered
     command = _session_commands(live, monkeypatch, capsys)
-    code, delegated = command(*network_on[1 : network_on.index("--person-said")])
+    network_on = ("network", "set", "--enabled", "true")
+    code, delegated = command(*yes[0][1 : yes[0].index("decision")], *network_on)
     assert code == 0 and "daily_question" in delegated, delegated
     agreed = said != "no"
     here = [item["yes_but"]["you_read_the_filings_yourself"]] if "yourself" in said else []
@@ -894,6 +894,11 @@ def test_the_daily_yes_relayed_as_offered_outlives_the_first_use(
         assert command("evidence-consent", "show")[1]["consent"]["actor"] == "HUMAN"
 
 
+def _own_relay(offer: list[str]) -> list[str]:
+    """The daily yes's first request relayed by itself, as an earlier release's offer had it."""
+    return [*offer[: offer.index("decision")], *DAILY_NETWORK_RELAY[0]]
+
+
 def _assert_question_id_recovery(
     live: Any,
     case: str,
@@ -908,9 +913,9 @@ def _assert_question_id_recovery(
     qid = question["question_id"]
     typo = qid[:-1] + ("0" if qid[-1] != "0" else "1")
     words = "Yes, that's what I want."
-    original = [
-        words if value == "<their words>" else value for value in offered[code]["relay"][0][0][1:]
-    ]
+    offer = offered[code]["relay"][0][0]
+    offer = offer if analyst else _own_relay(offer)
+    original = [words if value == "<their words>" else value for value in offer[1:]]
     if "--question-id" not in original:
         original.extend(_named(question))
     shown = question["words_zh"] if case == "id_typo_network_zh" else question["words"]
@@ -954,8 +959,12 @@ def _assert_question_id_recovery(
         wrong[wrong.index("--question-id") + 1] = typo
     exit_code, envelope = _cli(live, *wrong, envelope=True)
     data = envelope["data"]
-    assert (exit_code, _code(data)) == (2, refusal), data
+    assert (exit_code, _code(data)) == ((2, refusal) if refusal else (0, None)), data
     assert goals.store.attributed(active_goal) == before
+    if case == "id_settled":  # the same answer again, while it stands: read back, nothing recorded
+        assert data["analyst_reads"] == "SUBAGENTS"
+        assert data["detail"] == worded("person_confirmation.already_stands")
+        return
 
     if case.startswith("id_typo_"):
         retry = shlex.split(envelope["next_commands"]["relay"])
@@ -987,7 +996,7 @@ def _assert_question_id_recovery(
     else:
         assert envelope["next_commands"] is None
         assert envelope["next_templates"] is None
-        assert ("No question of this code is open" in data["detail"]) == (case != "id_settled")
+        assert data["detail"] == worded("person_confirmation.no_open_questions")
 
 
 COMMITTEE_SHOWN = "你希望每日更新也召集委员会吗\uff1f"  # its fullwidth question mark
@@ -1019,7 +1028,7 @@ def _named(question: dict[str, Any]) -> tuple[str, ...]:
         ("id_other_words", "person_confirmation.question_not_issued"),
         ("id_no_asked", "person_confirmation.question_not_issued"),
         ("id_another_goal", "person_confirmation.analyst_offer_changed"),
-        ("id_settled", "person_confirmation.analyst_offer_changed"),
+        ("id_settled", None),
         ("id_none_open", "person_confirmation.question_not_issued"),
         ("after_its_report", None),
         ("relay_id_after_report", None),
@@ -1163,6 +1172,8 @@ def test_a_coded_answer_is_admitted_only_against_the_hosts_open_question(
         return
     if case in {"relay_network_id", "relay_typo_without_code"}:
         question = asked["network.daily_updates"]
+        offer = offered["network.daily_updates"]["relay"][0]
+        offer[0] = [*_own_relay(offer[0]), *_named(question)]
         words = "Yes, keep it up to date."
         if case == "relay_typo_without_code":
             qid = question["question_id"]
@@ -2059,7 +2070,9 @@ class _LiveFirstDay:
         )
         from alphalattice.control.task_control.registry import TaskTransitionRejected
         from alphalattice.interface.local_application.dispatcher import LocalBackgroundDispatcher
+        from alphalattice.kernel.execution import TIMERS
 
+        self.timers = TIMERS
         self.timeline: list[str] = []
         self.ids: dict[str, UUID] = {}
         self.gates = {salt: Event() for salt in _HELD}
@@ -2199,7 +2212,10 @@ def _first_day(
     workspace control reads it (`allowed`): the book run admitted and let finish, its command's
     return handed to the Host, then the book activated, naming the review's folder; with `held`,
     the date's data is not yet ready, so no update is admitted."""
-    from alphalattice.control.product_host.composition import first_use_evidence
+    from alphalattice.control.product_host.composition import (
+        first_use_evidence,
+        research_update_automation,
+    )
     from alphalattice.control.product_host.composition.application_session import (
         WorkspaceApplicationSession,
     )
@@ -2213,6 +2229,7 @@ def _first_day(
     access = lambda *_, **__: NetworkAccess(allowed, "X")
     monkeypatch.setattr(control, "network_access", access)
     monkeypatch.setattr(first_use_evidence, "network_access", access)
+    monkeypatch.setattr(research_update_automation, "network_access", access)
     create_data_root(tmp_path / "root")
     with (
         HostLog.open(tmp_path / "root") as log,
@@ -3305,6 +3322,31 @@ def test_a_first_use_stopped_by_a_fault_prints_its_own_line(
         offered, line[3] = answer["next_templates"]["first_use"], "<sentence>"
     sent = shlex.split(offered or "")
     assert sent[-len(line) :] == (line if goes_on else [])
+
+
+@pytest.mark.proves("local_application.a_plan_a_held_file_refused_is_sent_again")
+@pytest.mark.parametrize("offered", [False, True], ids=["none", "its-own-way"])
+def test_an_updates_plan_a_held_file_refused_prints_itself_again(
+    tmp_path, monkeypatch, capsys, offered
+):
+    """Planning again is what goes on once the file is let go, unless the refusal offered its own
+    way. A read that reports a stop with that code is never told to read it again."""
+    way = {"next_requests": {"read": {"operation": "STATUS", "task_id": TASK["task_id"]}}}
+    refusal = {"status": "REFUSED", "failure_code": "catalog.replace_blocked"}
+    refusal |= way if offered else {}
+    served = SimpleNamespace(workspace=tmp_path, timeout=1.0, goal=None, workspace_purpose=None)
+    served.exchange = lambda *_, **__: (dict(refusal), json.dumps(refusal).encode())
+    monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
+    monkeypatch.setattr(client, "attached", lambda *_, **__: served)
+
+    def printed(*line: str) -> dict[str, Any]:
+        assert cli.main(["--workspace", str(tmp_path), *line], serve=lambda _: 99) == 2
+        return json.loads(capsys.readouterr().out)
+
+    line = ["research-update", "plan", "--package", "RETURN_G6_MU_ONLY"]
+    again = shlex.split(printed(*line).get("next_command") or "")
+    assert again[-len(line) :] == ([] if offered else line)
+    assert "next_command" not in printed("workspace", "show")
 
 
 @pytest.mark.proves("product_host.an_unfinished_first_use_is_found_again")

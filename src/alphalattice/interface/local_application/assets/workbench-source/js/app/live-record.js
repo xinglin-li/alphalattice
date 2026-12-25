@@ -1,6 +1,6 @@
 /* The library: everything done in the workspace, a row a work of any kind, what is under way first and then the last moved
- * (`/api/workbench/record`): what it came to in one line, how many steps it took, how long, and when it was done. A row opens a page of its own,
- * after MLflow's run: its report with what it is at the right, the steps it took and its tries, a tab each; a finished day's
+ * (`/api/workbench/record`): what it came to in one line, how many steps it took, how long, and when it was done. A row opens a page of its own:
+ * its report with what it is at the right, the steps it took and its tries, a tab each; a finished day's
  * report is that day's own page. What a day came to is read after the list, for the rows on screen alone. */
 const LiveRecord = (() => {
   const S = {kind: '', state: '', words: '', held: null, typing: 0, lapse: 0}, LIST = 'record';
@@ -9,19 +9,21 @@ const LiveRecord = (() => {
   const KINDS = ['research', 'backtest', 'factor', 'day'], STATES = ['finished', 'open', 'stopped', 'dropped', 'running'];
 
   /* ---- a work in words ---- */
-  /* A day is named by its strategy on every page, what a session opened by itself by what it did, and any other as it was asked. */
-  const own = (x) => x.kind === 'day' ? x.strategy || word('kind.day') : x.session_work ? codeWords(x.session_work) : '';
+  /* A day is named by its strategy on every page, what a session opened by itself by what was done, as the Host says, and any other
+   * as it was asked. */
+  const own = (x) => x.kind === 'day' ? x.strategy || word('kind.day') : '';
   const titleOf = (x) => own(x) || x.title || word('kind.' + x.kind);
   const triedOf = (x) => Researches.tally(x.tries, x.passed);
-  /* What was asked, in the asker's words; what a session took up by itself has none, and a day says what it is for. */
-  const askedOf = (x) => x.asked && !x.session_work ? x.asked : x.kind === 'day' ? say('day_asked', {name: titleOf(x)}) : '';
+  /* What was asked, in the asker's words, or in the Host's where a session asked it by itself; a day says what it is for. */
+  const askedOf = (x) => x.asked ? x.asked : x.kind === 'day' ? say('day_asked', {name: titleOf(x)}) : '';
   const OUTCOMES = {ACHIEVED: 'seen', PARTLY_ACHIEVED: 'short', NOT_ACHIEVED: 'none'}, HALTED = {running: 'running', open: 'waiting', reading: 'waiting', dropped: 'none'}, UNENDED = new Set(['running', 'open']);
   const reviewed = (day) => day.unreadable ? Board.state('stopped', word('state.unreadable')) : day.waits ? Board.state('waiting', t('workbench.page.today_review_unfinished')) : day.watched ? Board.state('watch', t('workbench.page.overview_risks', {n: count(day.watched)})) : day.verdict ? Board.state('seen', say('day_clear')) : Board.state('none', t('workbench.page.review_none'));
   /* How it ended: a try by its verdict and how many passed, a day by what its review found, any other as its report answered. */
   function ended(x, day) {
     if (x.state !== 'finished') return Board.state(HALTED[x.state] || 'stopped', x.source === 'file' && x.state === 'stopped' ? t('workbench.page.judged_stopped') : word('state.' + x.state));
     if (day) return reviewed(day);
-    if (x.tries) return Board.state(x.word, html`${t('workbench.page.judged_' + x.word)}${x.tries > 1 ? html` <small class="num">${count(x.passed)}/${count(x.tries)}</small>` : ''}`);
+    if (x.tries > 1) return Board.state(x.passed ? 'passed' : 'none', html`${t('workbench.page.judged_passed')} <small class="num">${count(x.passed)}/${count(x.tries)}</small>`); // a count is of what passed, none too
+    if (x.tries) return Board.state(x.word, t('workbench.page.judged_' + x.word));
     return Board.state(OUTCOMES[x.outcome] || 'seen', word(x.outcome ? 'outcome.' + x.outcome.toLowerCase() : 'state.finished'));
   }
   /* What a day changed: the companies that came in and went out, else those whose part moved; and once settled, its return. */
@@ -99,15 +101,15 @@ const LiveRecord = (() => {
     const {day} = dayIn(), letGo = day ? btn(html`${LiveToday.dayOnly(day)}${icon('close')}`, 'record-day', '', 'button') : '';
     return DataTable.render(LIST, {label: t(dockWord('requests')), rows, total, key: keyOf, columns, open, before: (x) => Board.tile('work', x.kind), unit: say('unit'), lead: html`${kinds}${state}${letGo}`, find: {word: say('find'), ask: look}, empty: error ? unread(error) : html`<p class="page-none">${t('workbench.page.table_not_found')}</p>`});
   }
-  /* How much was done in all and today, by the reader's own days, how many strategies were tested, and what was lost on the way
-   * where every goal of the workspace is on screen. */
+  /* How the works of the list stand, how many tests they made, and what was lost on the way where every goal of the
+   * workspace is on screen. */
   function sums({rows, total}) {
-    const {value, error} = Researches.record({done: 1, tz: Intl.DateTimeFormat().resolvedOptions().timeZone}), tried = Researches.all().value?.researches, sum = (all, of) => all.reduce((n, one) => n + of(one), 0);
+    const {value, error} = Researches.record({states: 1}), tried = Researches.all().value?.researches, sum = (all, of) => all.reduce((n, one) => n + of(one), 0);
     const goals = rows?.filter((x) => x.source === 'goal') || [], walked = Researches.walked(goals), whole = goals.length && rows.length === total && !S.kind && !S.state && !S.words && !dayIn().day && goals.every((x) => x.id in walked), lost = whole ? goals.map((x) => walked[x.id]).filter((x) => x?.lost) : [];
-    const done = value?.days && value, lapsed = error || value && !done;
-    return lapsed ? '' : Board.strip([
-      {name: word('state.finished'), value: done && count(done.total), note: done && say('done_today', {n: count(sum(Object.values(done.days.at(-1)?.counts || {}), Number))})},
-      {name: say('tested'), value: tried && count(sum(tried, (x) => x.tried)), note: tried ? say('passed_n', {n: count(sum(tried, (x) => x.passed_today))}) : ''},
+    const stood = value?.states, others = stood ? ['running', ...STATES.slice(1, -1), 'reading', 'unreadable'].filter((state) => stood[state]).map((state) => html`${word('state.' + state)} ${count(stood[state])}`) : [];
+    return error || value && !stood ? '' : Board.strip([
+      {name: word('state.finished'), value: stood && count(stood.finished), note: others.length ? html`${others.map((one, i) => html`${i ? ' \u00b7 ' : ''}${one}`)}` : ''},
+      {name: say('tested'), value: tried && say('tested_n', {n: count(sum(tried, (x) => x.tried))}), note: tried ? say('passed_n', {n: count(sum(tried, (x) => x.passed_today))}) : ''},
       whole && {name: steps('lost'), value: count(sum(lost, (x) => x.lost)), note: lost.length ? durationText(1000 * sum(lost, (x) => x.lost_seconds)) : ''},
     ], t(dockWord('requests')));
   }
@@ -129,7 +131,7 @@ const LiveRecord = (() => {
     if (error && !value) return {body: unread(error)};
     if (files && x.tries_list.length) return LiveTries.led(files);
     if (x.tries_list.length) return x.state === 'stopped' ? {body: Panel.section(word('stopped'), Board.held())} : LiveTries.leading();
-    return !test || value && !value.test ? {} : LiveFactors.led(value?.studies.find((one) => one.study === test.task_id), value?.test);
+    return !test || value && !value.test && !value.unread ? {} : LiveFactors.led(value?.studies.find((one) => one.study === test.task_id), value?.test, value?.unread);
   }
   /* What was tried and why each was left, a line each in the order they were made. */
   function reasons(x) {

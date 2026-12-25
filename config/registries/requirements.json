@@ -566,6 +566,12 @@
       "layer": "contract",
       "seconds": 8
     },
+    "architecture.a_held_cache_entry_fails_no_callers_judgment": {
+      "description": "Two commit stages that clear the same old cache entry would refuse a sound commit in the second.",
+      "owner": "devtools.architecture",
+      "layer": "unit",
+      "seconds": 1
+    },
     "architecture.a_join_that_breaks_a_caller_is_named": {
       "description": "A joined tree whose function changed its return, name or arguments under an unchanged caller is refused by that caller's type error, and an error one side already had is not.",
       "owner": "devtools.architecture",
@@ -867,6 +873,13 @@
       "seconds": 10,
       "lower_layer": "The dispatcher queues the offers in the Host's decision log and records them in its goal store; no unit owns that order."
     },
+    "composition.a_flows_wakes_end_with_it": {
+      "description": "Once a first use is over none of its pending wakes is sent, and another Task's still is.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 4,
+      "lower_layer": "It needs a composed Host: its Task journal, road ledger and HTTP boundary each hold a part of the rule."
+    },
     "composition.a_judged_run_goes_on_to_the_last_session": {
       "description": "If a run could not go on through its shut year from its own last book, a file's first day at work would hold a book nobody had judged.",
       "owner": "alphalattice.control.product_host.composition",
@@ -937,6 +950,13 @@
       "layer": "integration",
       "seconds": 1,
       "lower_layer": "The Goal composition owner imports Host facilities that the unit layer cannot load."
+    },
+    "composition.a_wake_is_never_lost": {
+      "description": "A wake no session read is sent once: after a command killed with its turn, a Host stopped while the wake was held, and beside a Task whose record cannot be read.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 8,
+      "lower_layer": "It needs a composed Host: its Task journal, road ledger and HTTP boundary each hold a part of the rule."
     },
     "composition.a_work_opens_with_how_it_was_done": {
       "description": "If a work's page could not read its steps from the log and its owners' records, a person could not see why it took as long as it did.",
@@ -1091,6 +1111,20 @@
       "owner": "alphalattice.control.product_host.composition",
       "layer": "integration",
       "seconds": 10
+    },
+    "composition.one_bad_study_never_takes_the_factor_page": {
+      "description": "The factor tests' page names a study that cannot be read, says why, and shows all the others, so an older workspace with one bad study still opens.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "Which record is unreadable is its owner's own refusal, met by the read that lists them all."
+    },
+    "composition.one_event_is_told_to_a_session_once": {
+      "description": "A Codex session hears an event of its Task or road once: its own read settles its wake, and a wake goes out only once the session has asked nothing for a minute.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 12,
+      "lower_layer": "It needs a composed Host: its Task journal, road ledger and HTTP boundary each hold a part of the rule."
     },
     "composition.only_a_finished_first_use_owns_its_last_delegated_network_state": {
       "description": "A network cleanup belongs only to a finished first-use Goal and follows its last delegated network choice.",
@@ -3089,6 +3123,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "evaluation.a_refused_write_is_no_finding_where_its_command_is_printed_again": {
+      "description": "The fault walk forgives a refusal only where its own refused write caused it and the answer prints the command again; without that command, or under another fault, it stays a finding.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
     "evaluation.a_scripted_day_closes_after_its_update_backup_settles": {
       "description": "A scripted day's closure reads the update's automatic backup again while it is pending, goes on once it settles, and refuses by name past its bound.",
       "owner": "devtools.evaluation",
@@ -3944,6 +3984,12 @@
       "seconds": 30,
       "retired": "2026-11-20: the opt-in derived Feature reads are retired; the stored table is the one reader"
     },
+    "feature_engine.each_formula_names_its_own_paper": {
+      "description": "If a formula named another paper than its own, a person or an agent would open it to check the factor and find a study of something else.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "unit",
+      "seconds": 1
+    },
     "feature_engine.factor_handoff_refuses_a_changed_input": {
       "description": "If a Factor handoff accepted a corrupt copy, a changed source or a tampered kept body, Alpha research would train on inputs its binding never named.",
       "lower_layer": "The refusals come from a real binding over a real Factor-scale workspace, its kept bodies on the data root and the Panel reader; no unit holds those together.",
@@ -4228,6 +4274,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.a_day_says_what_its_entry_could_not_buy": {
+      "description": "Were a company the entry could not buy left out of the day's page, a reader would look for a holding that vanished and find counts that do not add up.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.a_day_without_positions_is_told_why": {
       "description": "A day with no positions is told why in one sentence: closed, before the strategy began, its update stopped with the reason, under way or cancelled, or not updated yet with what to say.",
       "owner": "alphalattice.interface.local_application",
@@ -4380,6 +4432,13 @@
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
+    },
+    "local_application.a_plan_a_held_file_refused_is_sent_again": {
+      "description": "If a plan refused because another program held a file named no command, an agent would be left with a cause and nothing to do once the file is free.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "It needs the command line's parse, the refused answer and the printed envelope together, which no unit holds."
     },
     "local_application.a_published_reviews_next_action_keeps_its_words": {
       "description": "A published review that names its next action from the dated read carries that read's words with it, so the road's end says what to do now.",
@@ -4607,7 +4666,7 @@
       "lower_layer": "The id is issued by a served Host's decision store when it offers the question, and the relay is checked against the agent session's binding; a unit test has neither."
     },
     "local_application.an_open_workbench_asks_the_opening": {
-      "description": "If a first use asked its questions in the conversation while the open Workbench shows them on Home, the person would be asked twice; and if it dropped their relays, an answer given there would have no way in.",
+      "description": "If a first use asked its questions in the conversation while the open Workbench shows them on Overview, the person would be asked twice; and if it dropped their relays, an answer given there would have no way in.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
@@ -5206,6 +5265,12 @@
       "seconds": 20,
       "retired": "2026-11-27: a split reported late continues the issued prefix rebased by its ratio, proved by market_data_ops.a_late_split_through_the_wire_continues_the_issued_prefix"
     },
+    "market_data_ops.a_long_absence_asks_before_it_is_fetched": {
+      "description": "If a few months away needed an approval the daily update would stop for nothing, and if years were fetched unasked it would spend the provider's limit without the person's word.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1
+    },
     "market_data_ops.a_membership_transition_is_its_exits_then_entries": {
       "description": "A move from one member set to the next is recorded as its exits and then its entries, numbered on from the given sequence.",
       "owner": "alphalattice.foundation.market_data_ops",
@@ -5329,6 +5394,13 @@
       "owner": "alphalattice.foundation.market_data_ops",
       "layer": "unit",
       "seconds": 1
+    },
+    "market_data_ops.an_unfinished_download_says_when_it_goes_on": {
+      "description": "If a download that a provider's limit cut short ended the daily update with an error instead of the time it goes on, the person's day would stop for good at the first busy provider.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 12,
+      "lower_layer": "Its proof is the coordinator's own cycle over the real registry and store, which no unit test of one function holds."
     },
     "market_data_ops.bars_are_admitted_in_whole_years_under_a_bound": {
       "description": "A provider's bars are admitted as consecutive whole years while their count fits a bound, a year over it alone.",
@@ -6648,6 +6720,13 @@
       "lower_layer": "The index's return is read from a workspace's own market store, which the unit layer may not open.",
       "seconds": 10
     },
+    "product_host.a_day_says_what_its_entry_could_not_buy": {
+      "description": "An entry that finds no price of a company buys none of it; were the day after silent, a planned holding would vanish and the two days' counts would not add up.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The day's facts are joined where the workspace's records are, whose modules the unit layer refuses."
+    },
     "product_host.a_day_without_positions_says_why": {
       "description": "A day with no positions answers with the sentence and the reason a person reads, and names the work that holds the update that stopped.",
       "owner": "alphalattice.control.product_host",
@@ -6724,6 +6803,13 @@
       "seconds": 1,
       "lower_layer": "It walks the road's own analyses step, a product-host composition module, which a unit test may not import."
     },
+    "product_host.a_first_uses_yes_turns_the_daily_update_on": {
+      "description": "A person's yes to the first use's question turns their daily update on once, when that first use is over, and their stop ends it.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "The answer, the goal's end, the running strategy and the schedule have four owners in a served Host; no unit of one owner sees what the end of a first use leaves with the others."
+    },
     "product_host.a_floor_says_what_each_member_holds_of_a_holding": {
       "description": "A closed committee gives each member's strictest position on each holding with the short line of the message that took it, and the holdings objected to are those its report disputes.",
       "owner": "alphalattice.control.product_host",
@@ -6752,6 +6838,13 @@
         "why": "It serves the curated Factor workspace with a person's own foreground command and trains one small LightGBM study through it: 237 s on the Windows workshop host, not yet measured on a Mac.",
         "decided": "2026-12-24: granted by the test manager: one Large nightly-only journey, bound to macOS, since only a Host that a Mac's own command starts again in place meets this load; its seconds fall to twice the first hosted reading."
       }
+    },
+    "product_host.a_goals_entry_is_read_once": {
+      "description": "Every page asks what a goal recorded, and an entry never changes once written; were each opened again at every ask, a first page would wait for thousands of reads.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The store's module brings the workspace's databases with it, which the unit layer refuses."
     },
     "product_host.a_held_file_leaves_an_activation_its_first_use": {
       "description": "If an activation another program's open file stopped offered only its cancel, a first use would end one step before positions.",
@@ -6834,6 +6927,13 @@
       "owner": "alphalattice.control.product_host",
       "layer": "integration",
       "seconds": 20
+    },
+    "product_host.a_model_that_cannot_be_read_is_named": {
+      "description": "A trained model whose sealed records cannot be read says so on its own row, and all the other models stand.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "lower_layer": "The read composes the studies, the installed strategies and their sealed arrays, which a unit test may not import.",
+      "seconds": 1
     },
     "product_host.a_moved_update_binding_refuses_its_start_for_good": {
       "description": "If a queued update whose sealed binding moved were refused before Task Control's start, it would sit queued forever with nothing to run or end it.",
@@ -6963,7 +7063,7 @@
       "lower_layer": "The plan and its refusal are product-host composition contracts over a real workspace manifest; a unit test may not import product-host composition."
     },
     "product_host.a_restarted_host_reads_a_factor_study_from_its_kept_check": {
-      "description": "A restarted Host answers a factor study it once checked in full from the check kept on disk, the same bytes, and builds no estimator to read it.",
+      "description": "A restarted Host answers a study it once checked in full from the check kept on disk, the same bytes, and builds no estimator to read it.",
       "owner": "alphalattice.control.product_host",
       "layer": "integration",
       "seconds": 10,
@@ -7074,6 +7174,13 @@
       "seconds": 5,
       "lower_layer": "It reads the first use's goal and the update attributed to it from the goal store on disk, which no unit holds."
     },
+    "product_host.a_run_whose_data_moved_offers_its_plan": {
+      "description": "If a planned update's run were refused by its code alone, an agent that planned while the daily update began would be left with no words and no next command.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "It needs the update's route, the dispatcher's refused submission and the refusal's words together, which no unit holds."
+    },
     "product_host.a_schedule_stops_only_for_its_own_strategies_change": {
       "description": "A person's automatic Daily goes on through another strategy's installation, activation or retirement, and stops, naming what changed, only when its own strategy or the data it reads changes.",
       "owner": "alphalattice.control.product_host",
@@ -7150,6 +7257,20 @@
       "seconds": 2,
       "lower_layer": "It joins the saved books' ledgers, the studies' records and the index's prices, which only the Host holds together."
     },
+    "product_host.a_strategy_that_cannot_be_read_is_named": {
+      "description": "A saved strategy whose plan or record cannot be read is named on the page, and all the others stand and can still be compared.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "Which record is unreadable is its owner's own refusal, met by the read that joins the books and the studies."
+    },
+    "product_host.a_study_sent_again_waits_or_names_its_recovery": {
+      "description": "If a study a killed Host left were answered by its recorded state alone, sending it again after the restart would read as stopped, with no words or way on, while the Host is about to resume it.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "It needs the dispatcher's own hold on a waiting recovery and its worker thread beside the study's answer, which no unit holds."
+    },
     "product_host.a_swap_cut_anywhere_ends_by_itself_with_one_running": {
       "description": "If a Host stopped inside a swap left two strategies running, or none, or a second Task to finish it, the next daily update would decide for the wrong one.",
       "owner": "alphalattice.control.product_host",
@@ -7163,6 +7284,13 @@
       "layer": "integration",
       "seconds": 10,
       "lower_layer": "The two waits meet only in a Host that runs a start's Task and a schedule's cycle on one workspace."
+    },
+    "product_host.a_task_overtaken_in_the_queue_ends_by_name": {
+      "description": "If a Task whose data another update moved while it waited were retried as an unknown error, the recovery it offers would fail again each time and never end.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "It needs each owner's stage and the recovery's words together, product-host modules a unit test may not import."
     },
     "product_host.a_trial_goes_from_an_empty_folder_to_its_report": {
       "description": "A five-minute trial goes from an empty folder to its closed goal by sending only what the Host offered at each step, over the shipped stocks in their real sectors.",
@@ -7226,6 +7354,13 @@
       "layer": "integration",
       "seconds": 1,
       "lower_layer": "The unit layer may not import product_host.composition."
+    },
+    "product_host.an_overtaken_data_update_gives_way_to_a_newer_plan": {
+      "description": "If a data update whose data moved before it began answered later plans with itself, no newer update could ever start in that workspace.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "It needs a served Host, its queue and a real workspace whose data moves between an update's admission and its start."
     },
     "product_host.an_undated_daily_answers_the_latest_settled_session": {
       "description": "An undated Daily reads the latest settled session and offers its plan when an older update holds the book.",
@@ -7444,6 +7579,13 @@
       "seconds": 20,
       "lower_layer": "Each case runs a Host loop's own thread, or the served Host itself; no unit owns the threads and the answers together."
     },
+    "product_host.one_day_asked_twice_is_one_update": {
+      "description": "If the daily update and an agent asking for the same day were two updates, each such morning would end with a stopped update beside a finished day.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "It needs a sealed update plan, its owner's admission and the Task registry's own transaction together, which no unit holds."
+    },
     "product_host.one_question_puts_a_strategy_to_work": {
       "description": "One question says what starting a strategy would do; the person's yes, by either road, starts exactly that once, and terms that moved, another strategy or no yes start nothing.",
       "owner": "alphalattice.control.product_host",
@@ -7658,7 +7800,7 @@
       "lower_layer": "Only a fresh interpreter shows what the Host's start imports, since a unit test's process has already loaded every adapter."
     },
     "product_host.the_models_page_is_worked_out_once": {
-      "description": "What sealed records say of the trained models is worked out once a Host, and again when a model is trained or put to work or a strategy's update adds a day.",
+      "description": "What sealed records say of a trained model is worked out once and kept over a restart, and again when a record is added or the scrub refuses its study.",
       "owner": "alphalattice.control.product_host",
       "layer": "integration",
       "lower_layer": "The read composes the studies, the installed strategies and their sealed arrays, which a unit test may not import.",
@@ -7748,6 +7890,13 @@
       "layer": "integration",
       "seconds": 30,
       "lower_layer": "The case needs real guarded acquisition, a verified analysis Task and the Host's committee admission together."
+    },
+    "product_host.what_is_made_ready_ahead_gives_way_to_a_request": {
+      "description": "What a first page would be the first to import is loaded at the Host's start, one by one, and it and a book read ahead stand back while a request is answered, whose processor they would take.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The unit layer may not import product_host.composition (testing.layer_contract), and the forward prewarm is that module's owner."
     },
     "product_host.what_waits_is_read_beside_other_reads": {
       "description": "Reading what waits on a person leaves the task log free, so another page's read of a Task never waits for it.",

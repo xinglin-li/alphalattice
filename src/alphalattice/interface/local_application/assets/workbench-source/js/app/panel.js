@@ -82,7 +82,7 @@ const Panel = (() => {
   /* A part of what it did: its name, how many it holds, what is `said` beside the name, its own action, and what it holds. In the
    * drawer it is a card, whose head folds it (`shut`: it starts so); one folded by hand stays so on the next thing, one that holds
    * nothing is its head alone, with a 0, and what is `said` is the answer that stands in its head while it is folded. On a page of
-   * its own (`own`) it stands as a part of MLflow's run does, under its name: words plain, and a card round a table, a picture or
+   * its own (`own`) it stands under its name: words plain, and a card round a table, a picture or
    * figures, and what is said always beside the name. */
   const folded = new Map();
   let paged = false;

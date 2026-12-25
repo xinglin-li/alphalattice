@@ -16,19 +16,25 @@ from uuid import UUID
 import numpy as np
 
 from alphalattice.capabilities.alpha_modeling.contracts import AlphaEstimatorContent
+from alphalattice.capabilities.domain_contracts.waits import CEILING
 from alphalattice.control.product_host.composition.company_name_display import (
     company_names,
     listed_companies,
 )
 from alphalattice.control.product_host.composition.local_web_query import _optional
+from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.composition.portfolio_result_context import (
     installed_authority,
 )
 from alphalattice.control.product_host.composition.strategy_calibration import RESULT_CATEGORY
 from alphalattice.control.task_control.contracts import TaskLifecycle
+from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
 from alphalattice.foundation.data_layer import history
+from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.interface.local_application.strategy_page import model_name, strategy_name
 from alphalattice.interface.local_application.web import LocalWebError
+from alphalattice.investment.alpha_research.evaluation import metrics as _metrics
+from alphalattice.investment.alpha_research.evaluation import record as _record_rules
 from alphalattice.investment.alpha_research.evaluation.metrics import HELD_NAMES
 from alphalattice.investment.alpha_research.evaluation.record import (
     ScoredSessions,
@@ -56,6 +62,7 @@ from alphalattice.investment.portfolio_strategy_lab.policies.lifecycle_research 
 from alphalattice.investment.portfolio_strategy_lab.publication.artifacts import (
     PortfolioResearchArtifactStore,
 )
+from alphalattice.kernel.execution import execution_port
 from alphalattice.kernel.identity import blake3_from_filename
 
 if TYPE_CHECKING:
@@ -79,7 +86,6 @@ _MEASURED: Final = {
     "excess_t": "held_excess_t",
 }
 """A figure of the page, and the measure a study's own run recorded it as."""
-_PROFILE: Final = "us-current-index-research"
 _CHILDREN: Final = "lifecycle-model-children"
 """Where a store keeps each fit of a model."""
 _LAST_UPDATES: Final = 3
@@ -111,8 +117,11 @@ def read_workbench_models(
         its months with what each learned from and how the months after it came out; `leans` the
         factors its newest training leaned on, each with its share, the largest first; and `first`
         the ten companies one in use rates highest on its last day. A model's figures never change,
-        so they are worked out once, and again when one is trained or put to work, or a strategy's
-        update adds a day.
+        so they are worked out once and kept on disk, and again when it is trained or put to work,
+        or a strategy's update adds a day.
+
+        One bad record never takes the page: a model whose records cannot be read says why
+        (`unread`), and a study that cannot be read at all is named beside the rest (`lost`).
     """
     if set(query) - {"language"}:
         raise LocalWebError("workbench.query_field_unknown")
@@ -121,17 +130,22 @@ def read_workbench_models(
         raise LocalWebError("local_web.query_parameter_invalid:language")
     language: Language = "zh" if asked == "zh" else "en"
     registry = operations.workspace_session.task_control_registry
-    every = cast("list[dict[str, Any]]", operations.experiments.listing()["experiments"])
+    listing = operations.experiments.listing()
+    every = cast("list[dict[str, Any]]", listing["experiments"])
     ended = (ALPHA_EXPERIMENT_KIND, TaskLifecycle.SUCCEEDED)
     rows = {str(row["task_id"]): row for row in every if (row["kind"], row["lifecycle"]) == ended}
     used = {task: use for task, use in _used(operations).items() if task in rows}
-    sealed = _sealed(operations, {task: used.get(task) for task in rows})
-    measured = _measured(operations, tuple(task for task in rows if task not in used))
-    companies = _companies(operations, language) if any(u.updates for u in used.values()) else {}
+    # the log's own process answers this one, a second at first, while the rest is read here
+    aside = execution_port().held_threads("study-measures", workers=1)
+    unused = tuple(task for task in rows if task not in used)
+    measures = aside.submit(_measured, operations, unused)
+    read = {task: _read(operations, task, used.get(task)) for task in rows}
+    companies = _companies(operations, language) if any(o["updates"] for o in read.values()) else {}
+    measured = measures.result(timeout=CEILING)
     models = []
     for task, row in rows.items():
-        use, own = used.get(task), sealed[task]
-        told = own["record"] or _told(measured.get(task, {}))
+        use, own = used.get(task), read[task]
+        told = own["record"] or _told({} if own["unread"] else measured.get(task, {}))
         models.append(
             {
                 "task_id": task,
@@ -143,51 +157,76 @@ def read_workbench_models(
                 "end": row["sessions"]["end"],
                 "serves": [strategy_name(one, language) for one in use.serves] if use else [],
                 "record": own["record"],
-                "first": _first(use.updates, companies) if use and use.updates else None,
+                "first": _first(own["updates"], companies) if own["updates"] else None,
                 **{name: told[name] for name in ("standing", *_MEASURED)},
                 "leans": own["leans"],
                 "trainings": own["trainings"],
+                "unread": own["unread"],
             }
         )
     models.sort(key=lambda m: (bool(m["serves"]), m["made"]), reverse=True)
-    return {"status": "MODELS", "names": HELD_NAMES, "models": models}
+    lost = listing.get("refusals", [])  # said only where one is refused
+    return {"status": "MODELS", "names": HELD_NAMES, "models": models, "lost": lost}
 
 
 class _Use(NamedTuple):
     """What a model does for the strategies that run on it: their packages, its component in the
-    last one's authority, with the store that holds it, and what that strategy's last updates
-    prepared of it."""
+    last one's authority, with the store that holds it, and the hashes that strategy's updates ran
+    under."""
 
     serves: tuple[str, ...]
     component: Any
     authority: LifecyclePortfolioAuthority
     store: PortfolioResearchArtifactStore
-    updates: list[PreparedPortfolioComponentInput]
+    hashes: set[str]
+
+
+def _read(operations: _PortfolioOperationsCore, task: str, use: _Use | None) -> dict[str, Any]:
+    """What a model's own records say of it, and what its strategy's last `updates` prepared of
+    it; where one of them cannot be read, `unread` says why, and it is asked for again."""
+    workspace = operations.workspace_session.workspace
+    try:
+        kept = PortfolioResearchArtifactStore(workspace / "artifacts")  # where the updates write
+        updates = (
+            _latest_inputs(kept, use.hashes, use.component.component_recipe_hash) if use else []
+        )
+        return _sealed(operations, task, use, updates) | {"updates": updates, "unread": None}
+    except (ValueError, LookupError, OSError) as error:
+        code = public_failure(error, "research_experiment.refused")
+        blank: dict[str, Any] = {"record": None, "leans": [], "trainings": [], "updates": []}
+        return blank | {"unread": refused(code) | {"task_id": task}}
 
 
 def _sealed(
-    operations: _PortfolioOperationsCore, models: Mapping[str, _Use | None]
-) -> dict[str, dict[str, Any]]:
-    """What the sealed records say of each model, by its study: its `record` where a strategy uses
-    it, its `trainings` and what the newest of them `leans` on. Read once a Host: the key names
-    every record read, so a new one is another key."""
-    kept = {task: _stores(operations, task, use) for task, use in models.items()}
-
-    def named(task: str, use: _Use | None) -> tuple[object, ...]:
-        day = use.updates[0].content_hash if use and use.updates else None
-        own = use and (use.authority.authority_hash, use.component.receipt_hash)
-        return task, own, day, tuple(one[-1] for one in kept[task])
-
-    key = ("models", tuple(named(task, use) for task, use in models.items()))
+    operations: _PortfolioOperationsCore,
+    task: str,
+    use: _Use | None,
+    updates: Sequence[PreparedPortfolioComponentInput],
+) -> dict[str, Any]:
+    """What the sealed records say of a model: its `record` where a strategy uses it, its
+    `trainings` and what the newest of them `leans` on. The key names every record read, so a new
+    one is another key; under it a Host holds the answer, and the studies' ledger keeps it over a
+    restart."""
+    stores, latest = _stores(operations, task, use), updates[0] if updates else None
+    own = use and (use.authority.authority_hash, use.component.receipt_hash)
+    records = (task, own, latest and latest.content_hash, tuple(one[-1] for one in stores))
+    key = ("model", records)
     if (held := operations.todays.get(key)) is None:
         held = operations.todays[key] = operations.readbacks.read(
             key,
-            lambda: {
-                task: _learned(kept[task], use and _record(operations, use))
-                for task, use in models.items()
-            },
+            lambda: operations.experiments.model_reading(
+                UUID(task),
+                (_code(), records),
+                lambda: _learned(stores, use and _record(operations, use, latest)),
+            ),
         )
     return held
+
+
+def _code() -> tuple[str, ...]:
+    """The code a model's figures are worked out by, so that one kept by another is not read."""
+    files = (__file__, _record_rules.__file__, _metrics.__file__)
+    return tuple(verified_file_digest(Path(one)) for one in files)
 
 
 def _measured(
@@ -221,7 +260,6 @@ def _used(operations: _PortfolioOperationsCore) -> dict[str, _Use]:
         return {}
     own = {v.strategy_id: v.artifact for v in manifest.research_strategies or ()}
     workspace = operations.workspace_session.workspace
-    kept = PortfolioResearchArtifactStore(workspace / "artifacts")  # where its updates write
     found: dict[str, _Use] = {}
     for package in operations.activations.running():
         hashes = {
@@ -238,12 +276,15 @@ def _used(operations: _PortfolioOperationsCore) -> dict[str, _Use]:
             for component in authority.components:
                 task = str(component.task_id)
                 serves = (*(found[task].serves if task in found else ()), package)
-                updates = _latest_inputs(kept, hashes, component.component_recipe_hash)
-                found[task] = _Use(serves, component, authority, store, updates)
+                found[task] = _Use(serves, component, authority, store, hashes)
     return found
 
 
-def _record(operations: _PortfolioOperationsCore, use: _Use) -> dict[str, Any]:
+def _record(
+    operations: _PortfolioOperationsCore,
+    use: _Use,
+    latest: PreparedPortfolioComponentInput | None,
+) -> dict[str, Any]:
     """How the model ranked what followed, on its strategy's record and the days its updates
     added."""
     workspace = operations.workspace_session.workspace
@@ -252,7 +293,7 @@ def _record(operations: _PortfolioOperationsCore, use: _Use) -> dict[str, Any]:
         PortfolioResearchArtifactStore(workspace / "artifacts"),
         use.authority,
         use.component,
-        use.updates[0] if use.updates else None,
+        latest,
     )
     trained = _trained(workspace, operations.workspace_manifest, use.component.component_id)
     return model_record(joined, *trained)
@@ -353,7 +394,7 @@ def _companies(operations: _PortfolioOperationsCore, language: Language) -> dict
     names = company_names(
         operations.workspace_session.workspace, None if review is None else review.registry
     )
-    return listed_companies(issues.market, _PROFILE, review, names, language)
+    return listed_companies(issues.market, review, names, language)
 
 
 def _joined(

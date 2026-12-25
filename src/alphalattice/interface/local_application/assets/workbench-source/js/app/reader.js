@@ -1,4 +1,4 @@
-/* A list and, beside it, the one of it that is read, after MLflow's Issues (its experiment-issues at 8518056, Apache-2.0). The list
+/* A list and, beside it, the one of it that is read (NOTICE names its source). The list
  * takes a third of the page, or what the line between the two was dragged to; the reader's head stays while its text rolls. The first
  * is read until another is chosen, so nothing stands blank; the address names the one chosen (`card`), and the up and down keys go
  * through the list. On a narrow page the one that is pressed opens under its own row.

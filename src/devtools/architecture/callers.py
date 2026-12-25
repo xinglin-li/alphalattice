@@ -154,6 +154,15 @@ def _source(root: Path, tree: str) -> tuple[str, ...]:
     return tuple(_names(root, "rev-parse", *(f"{tree}:{path}" for path in INPUTS)))
 
 
+def clear(home: Path, keep: int) -> None:
+    """Leave the newest sources' errors. Runs side by side clear the same old ones, and Windows
+    refuses the second: what one run cannot remove is left to the next, and fails no judgment."""
+    with suppress(OSError):  # one was gone before its age was read
+        for old in sorted(_kept(home, suffix=".json"), key=os.path.getmtime)[:-keep]:
+            with suppress(OSError):
+                old.unlink()
+
+
 def errors(root: Path, tree: str, cache: Path) -> Errors:
     """The errors of one commit's or tree's source, made once for the tools installed here."""
     source, tools = _source(root, tree), _tools(root)
@@ -187,8 +196,7 @@ def errors(root: Path, tree: str, cache: Path) -> Errors:
         replace_with_retry(warm, cache / f"mypy-{time.time_ns()}-{tools}-{source[0]}")
     for old in _kept(cache, prefix="mypy-")[:-CACHES]:
         shutil.rmtree(old, ignore_errors=True)
-    for old in sorted(_kept(home, suffix=".json"), key=os.path.getmtime)[:-KEPT]:
-        old.unlink(missing_ok=True)
+    clear(home, KEPT)
     return found
 
 

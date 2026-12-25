@@ -7,6 +7,7 @@ import shutil
 from dataclasses import asdict
 from datetime import date, datetime, timedelta
 from functools import partial
+from itertools import count
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -1438,7 +1439,9 @@ def test_an_excluded_new_candidate_keeps_every_current_member_and_its_audit(
 def test_a_removed_historical_member_still_receives_its_owed_pre_exit_tail(
     qualified_seed, tmp_path
 ):
-    """behaviour: candidate projection never discards a real member's last owed session."""
+    """Candidate projection never discards a real member's last owed session, and while a book
+    holds the one that left, its price is proved as of when it came: after the plan, on a clock
+    that moves."""
     from alphalattice.control.data_platform.readiness import WorkspaceReadinessGate
     from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
     from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
@@ -1505,14 +1508,17 @@ def test_a_removed_historical_member_still_receives_its_owed_pre_exit_tail(
         provider=provider,
         source_loader=lambda **_: candidate,
     ).refresh_sources_if_due(observed_at=NOW)
+    seconds = count(1)
     with LocalPortfolioWebSession(
         workspace=workspace,
         workspace_manifest=binding,
         resolver=_Resolver(_resolved()),
         data_provider=provider,
         data_source_loader=lambda **_: candidate,
-        clock=lambda: NOW,
+        clock=lambda: NOW + timedelta(seconds=next(seconds)),
     ) as live:
+        held = {"a" * 64: ("b" * 64, (removed.listing_id,))}
+        live.operations.data_update.portfolio_obligations = lambda: held
         plan = _json(live, "/api/data-update/plan", method="POST", payload={})
         assert plan["status"] == "CONFIRMATION_REQUIRED"
         assert plan["change"]["removals"] == [removed.symbol]
@@ -1523,6 +1529,8 @@ def test_a_removed_historical_member_still_receives_its_owed_pre_exit_tail(
         live.dispatcher.drain_for_tests(timeout=300)
         status = _json(live, "/api/status?task_id=" + started["task_id"])
         assert status["lifecycle"] == "SUCCEEDED", status
+        receipt = live.operations.data_update.readback(UUID(started["task_id"]))["receipt"]
+        assert len(receipt["valuation_receipt_hashes"]) == 1
     events = market.membership_events("us-current-index-research")
     assert [(event.listing_id, event.kind) for event in events] == [(removed.listing_id, "EXIT")]
     assert events[0].effective_session > NOW.date()

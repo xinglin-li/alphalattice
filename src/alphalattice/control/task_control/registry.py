@@ -80,6 +80,7 @@ _WAKE_STATES = {
     "task.wake_attempted": "ATTEMPTED",
     "task.wake_delivered": "DELIVERED",
     "task.wake_undelivered": "UNDELIVERED",
+    "task.wake_settled": "SETTLED",
 }
 """A Codex wake's journal events and the state each leaves it in (WAKE). They sit beside the
 Task's record and change none of it."""
@@ -2294,6 +2295,50 @@ class DuckDbTaskControlRegistry:
             return {**held, **attempt, "state": "ATTEMPTED"}
 
         return self._write(operation, control_only=True)
+
+    def settle_wake(
+        self,
+        task_id: UUID,
+        thread_id: str,
+        told: Callable[[dict[str, Any], str], str | None],
+        *,
+        reason: str,
+        observed_at: datetime,
+    ) -> None:
+        """Settle a session's pending wake on a Task, in one write, once nobody needs it.
+
+        ``told`` answers, from the wake and its Task's lifecycle now, the event the session
+        already has, or None to leave the wake pending. A settled wake is never sent; its receipt
+        keeps the ``reason``. A session holds one pending wake a Task (`register_wake`).
+        """
+        self._db_time(observed_at)
+
+        def pending(wakes: Sequence[dict[str, Any]]) -> dict[str, Any] | None:
+            waits = (w for w in wakes if w["state"] == "PENDING" and w["thread_id"] == thread_id)
+            return next(waits, None)
+
+        def operation(connection: sqlite3.Connection) -> None:
+            lifecycle = self._task_row(connection, task_id).lifecycle.value
+            wake = pending(self._wakes_from(connection, task_id))
+            if wake is None or (event := told(wake, lifecycle)) is None:
+                return
+            self._event(
+                connection,
+                task_id=task_id,
+                execution_id=None,
+                kind="task.wake_settled",
+                details={
+                    "registration_id": wake["registration_id"],
+                    "event": event,
+                    "lifecycle": lifecycle,
+                    "reason": reason,
+                },
+                observed_at=observed_at,
+            )
+
+        # Most answers tell of a Task no wake waits on: they write nothing.
+        if pending(self.wake_registrations(task_id)) is not None:
+            self._write(operation, control_only=True)
 
     def finish_wake(
         self, registration_id: str, task_id: UUID, result: dict[str, Any], *, observed_at: datetime

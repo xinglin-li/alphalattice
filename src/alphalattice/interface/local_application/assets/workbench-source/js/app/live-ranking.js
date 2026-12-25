@@ -23,11 +23,11 @@ const LiveRanking = (() => {
   /* ---- a model in words and figures ---- */
   const nameOf = (m) => m.name || methodWords(m.method);
   const MARKS = {holds: 'passed', fading: 'watch', unproven: 'short'};
-  const stateOf = (m) => m.standing ? Board.state(MARKS[m.standing], say(m.standing)) : Board.state('none', say('no_record'));
+  const kindOf = (m) => m.unread ? 'lost' : MARKS[m.standing] || 'none', standOf = (m) => m.unread ? t('workbench.page.judged_lost') : say(m.standing || 'no_record');
   const days = (n) => pluralText(n, 'workbench.page.model_day_one', 'workbench.page.model_day', {n: count(n)}), every = (n) => pluralText(n, 'workbench.page.model_every_one', 'workbench.page.model_every', {n: count(n)});
   const ic = (value) => fmt(value, 3), scoreOf = (value) => say('t', {t: fmt(value, 2)});
   const earned = (value) => value === null ? '' : signedShare(value, 2);
-  const markOf = (m) => html`<span class="state-mark is-${MARKS[m.standing] || 'none'}">${icon(Board.SHAPES[MARKS[m.standing] || 'none'])}</span>`, wordOf = (m) => html`<span class="reader-word">${say(m.standing || 'no_record')}</span>`;
+  const markOf = (m) => html`<span class="state-mark is-${kindOf(m)}">${icon(Board.SHAPES[kindOf(m)])}</span>`, wordOf = (m) => html`<span class="reader-word">${standOf(m)}</span>`;
   /* What the columns of a model are that no study of factors tests by itself: a day or a few of one company, its industry, the market. */
   const OWN = new Set(['sessions_since_252_high', 'ppo_12_26', 'ppo_signal_gap_9', 'recovery_from_21d_low', 'trend_r2_21', 'trend_r2_63', 'momentum_sign_consistency_21', 'momentum_sign_consistency_63', 'mean_return_acceleration_5_21', 'at_own_high_share_63',
     'stock_sharpe_21', 'stock_sharpe_63', 'return_run_length_21', 'high_extension', 'observed_breadth_positive_share', 'market_drawdown_252', 'sector_trend_20', 'sector_recovery_from_low_21', 'natr_5', 'observed_new_high_low_share', 'direction_balance_3',
@@ -39,11 +39,9 @@ const LiveRanking = (() => {
   const pictured = (m, name) => `model:${m.task_id}:${name}`, marked = (value) => ({value, name: say('mean')});
   /* How many went the right way, and how many the wrong one. */
   const split = (rows, of, word) => { const right = rows.filter((x) => of(x) > 0).length; return {value: count(right), note: say(word, {n: count(rows.length - right)})}; };
-  /* Whether its ranking still holds: how each month came out, and over them the mean of the six up to it, beside the same over every
-   * stock where it ranks some of them. */
+  /* Whether its ranking still holds: how each month came out, and over them the mean of the six up to it. */
   function byMonth(m) {
-    const {months, offered} = m.record, mean = (name, kind, field) => ({name: say(name), kind, tell: ic, values: months.map((x) => x[field])});
-    const over = [offered && mean('trend_all', 'index', 'trend_offered'), mean('trend', 'ours', 'trend')].filter((x) => x && x.values.filter(Number.isFinite).length > 1);
+    const {months} = m.record, trend = {name: say('trend'), kind: 'ours', tell: ic, values: months.map((x) => x.trend)}, over = trend.values.filter(Number.isFinite).length > 1 ? [trend] : [];
     return part(say('by_month'), split(months, (x) => x.ic, 'months_right'),
       Chart.bars(pictured(m, 'ic'), {label: say('by_month'), over, rows: months.map((x) => ({name: x.month, value: x.ic, said: [[say('ic'), ic(x.ic)], [say('days'), count(x.days)]]}))}));
   }
@@ -122,7 +120,7 @@ const LiveRanking = (() => {
       r && {name: say('recent'), value: ic(r.recent), note: r.before === null ? '' : say('before', {ic: ic(r.before)})},
       m.excess !== null && {name: r ? pluralText(r.horizon, 'workbench.page.model_excess_day', 'workbench.page.model_excess_days', {n: count(v.names), days: count(r.horizon)}) : say('excess', {n: count(v.names)}), value: earned(m.excess), tone: Board.toneOf(earned(m.excess)), note: m.excess_t === null ? '' : scoreOf(m.excess_t)},
       r && {name: say('scored'), value: count(r.days), note: say('scored_from', {month: r.start.slice(0, 7)})}], nameOf(m));
-    const missing = m.standing ? '' : emptyState(say('no_record_said'), '', '', '', {ask: say('no_record_ask', {name: nameOf(m)})});
+    const missing = m.unread ? notRead(say('records_not_read'), {body: m.unread}, '', btn(t('Try again'), 'ranking-again')) : m.standing ? '' : emptyState(say('no_record_said'), '', '', '', {ask: say('no_record_ask', {name: nameOf(m)})});
     const said = r ? html`<p>${say('said', {n: count(r.names), days: days(r.horizon)})}</p>` : '', pair = (...all) => all.some((x) => !isBlank(x)) ? html`<div class="reader-pair">${all}</div>` : '';
     const parts = html`${r ? pair(byMonth(m), tenths(m)) : ''}${pair(leans(m), first(m))}${trainings(m)}${r ? excess(v, m) : ''}`;
     return html`<div class="reader-parts">${missing}${said}${m.ic === null && m.excess === null ? '' : figures}${Panel.beside(parts, facts(m))}</div>`;
@@ -151,15 +149,15 @@ const LiveRanking = (() => {
     const by = ORDERS[S.order], rows = v && [...v.models].sort((a, b) => by(b) - by(a) || String(b.made).localeCompare(a.made));
     return Reader.draw('model', {label: say('all'), part: 26, stands: true, lead: v && v.models.length >= MANY ? Board.choose(say('order'), 'ranking-order', S.order, Object.keys(ORDERS).map((x) => [x, say('order_' + x)])) : '', rows, key: (m) => m.task_id,
       row: (m) => ({mark: markOf(m), name: nameOf(m), aside: aged(m.made), under: html`${wordOf(m)}${m.serves.length ? html`<span class="page-chip">${say('in_use')}</span>` : ''}`, figure: m.ic === null ? '' : html`${say('ic')} ${ic(m.ic)}`}),
-      read: (m) => ({name: nameOf(m), state: html`${stateOf(m)}${m.serves.length ? html`<span class="page-chip">${say('in_use')}</span>` : ''}`, tools: link(html`${say('open_study')}${icon('arrow')}`, 'alpha', 'text-btn compact', {study: m.task_id, card: '', part: ''}), body: reading(v, m)})});
+      read: (m) => ({name: nameOf(m), state: html`${Board.state(kindOf(m), standOf(m))}${m.serves.length ? html`<span class="page-chip">${say('in_use')}</span>` : ''}`, tools: link(html`${say('open_study')}${icon('arrow')}`, 'alpha', 'text-btn compact', {study: m.task_id, card: '', part: ''}), body: reading(v, m)})});
   }
   function page() {
     read();
     const v = S.value, head = objectHead(t(dockWord('alpha')), '', '', '', menu());
     if (S.error) return html`${head}<div class="page-column">${Board.unread(say('not_read'), 'ranking-again')}</div>`;
-    if (v && !v.models.length) return html`${head}${emptyState(say('none'), '', 'page-empty', '', {ic: 'nodes', ask: say('none_ask')})}`;
+    if (v && !v.models.length) return html`${head}${Board.lost(v.lost)}${emptyState(say('none'), '', 'page-empty', '', {ic: 'nodes', ask: say('none_ask')})}`;
     Panel.follow({at: 'part', tables: ['model-first'], read: (key) => key === KINDS ? kinds() : company(v, key)});
-    return html`${head}<div class="page-column"${v ? '' : ' aria-busy="true"'}>${list(v)}</div>`;
+    return html`${head}<div class="page-column"${v ? '' : ' aria-busy="true"'}>${list(v)}${Board.lost(v?.lost)}</div>`;
   }
   const whole = (key) => { S.whole[S.whole.has(key) ? 'delete' : 'add'](key); patchMain(); };
   return {shows, page, whole, order: (value) => { S.order = value; patchMain(); }, again: () => { S.again++; patchMain(); }};

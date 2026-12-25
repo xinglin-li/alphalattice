@@ -5039,7 +5039,7 @@
       "consumers": [
         "cli:storage rebuild"
       ],
-      "description": "Deprecated, removed in 0.3.0: refuses; the retrieval store keeps no evidence index.",
+      "description": "Deprecated: refuses; the retrieval store keeps no evidence index.",
       "implementations": [
         "alphalattice.control.product_host.composition.data_operations:route"
       ],

@@ -91,15 +91,15 @@ from alphalattice.foundation.market_data_ops.runtime import universe_maintenance
 from alphalattice.foundation.market_data_ops.runtime.diagnostics import (
     audit_bounded_restatements,
 )
-from alphalattice.foundation.market_data_ops.runtime.refresh import (
-    RefreshGapDisposition,
-    normal_refresh_plan,
-)
 from alphalattice.foundation.market_data_ops.runtime.universe_maintenance import (
     CurrentUniverseMaintenance,
     CurrentUniverseMaintenanceStatus,
     chunk_apply_at,
     current_universe_maintenance_id,
+)
+from alphalattice.foundation.market_data_ops.runtime.universe_onboarding import (
+    CurrentUniverseOnboardingOutcome,
+    CurrentUniverseOnboardingStatus,
 )
 from alphalattice.foundation.market_data_ops.sources.contracts import (
     CandidateDataRecheck,
@@ -275,23 +275,6 @@ def test_membership_identity_is_stable_while_temporal_admission_changes() -> Non
     assert first.membership_fingerprint == acquisition.membership_fingerprint
     assert reduced.revision_sha256 != first.revision_sha256
     assert _request().request_hash != _request(cutoff=NOW + timedelta(minutes=1)).request_hash
-
-
-def test_three_month_absence_is_incremental_but_historical_gap_needs_approval() -> None:
-    three_months = normal_refresh_plan(date(2026, 5, 1), date(2026, 8, 3))
-    assert three_months.disposition is RefreshGapDisposition.NORMAL_INCREMENT
-    assert three_months.missing_calendar_days == 94
-    assert three_months.fetch_start == date(2026, 3, 17)
-    assert len(three_months.windows) == 1
-
-    extended = normal_refresh_plan(date(2025, 12, 31), date(2026, 8, 3))
-    assert extended.disposition is RefreshGapDisposition.EXTENDED_CATCH_UP
-    assert len(extended.windows) == 2
-    assert extended.windows[0].end + timedelta(days=1) == extended.windows[1].start
-
-    historical = normal_refresh_plan(date(2025, 1, 1), date(2026, 8, 3))
-    assert historical.disposition is RefreshGapDisposition.EXPLICIT_APPROVAL_REQUIRED
-    assert historical.windows == ()
 
 
 def test_action_audit_receipts_chain_rolling_windows_to_full_anchor(tmp_path: Path) -> None:
@@ -696,6 +679,73 @@ def test_stale_candidate_membership_cannot_bypass_active_quarantine_child(
 
     assert outcome.status is MaintenanceStatus.BLOCKED
     assert outcome.failure_code == "workspace_maintenance.membership_revision_mismatch"
+
+
+@pytest.mark.proves("market_data_ops.an_unfinished_download_says_when_it_goes_on")
+@pytest.mark.parametrize(
+    ("asked", "ends"),
+    [
+        ("a-recheck", "deferred"),
+        ("a-recheck", "blocked"),
+        ("a-recheck", "running"),
+        ("the-first-download", "deferred"),
+        ("the-first-download", "blocked"),
+    ],
+)
+def test_a_download_that_did_not_finish_stops_its_cycle_with_the_time_to_go_on(
+    tmp_path: Path, asked: str, ends: str
+) -> None:
+    """A provider's limit ends the cycle as deferred until its own time, a refusal as blocked, and
+    a recheck with work left as running: none of them ends the Daily with an error."""
+    manifest, market_data, feature_state, panel_state = _maintenance_workspace(
+        tmp_path, eligible_listing_ids=("listing-aapl", "listing-msft")
+    )
+    later = NOW + timedelta(minutes=5) if ends == "deferred" else None
+    code = None if ends == "running" else "data.rate_limited"
+    outcome = CurrentUniverseOnboardingOutcome(
+        *("onboarding", CurrentUniverseOnboardingStatus(ends), 2, 1, 0, 0, 0),
+        failure_code=code,
+        retry_after_at=later,
+    )
+    first = asked == "the-first-download"
+    standing = (
+        WorkspaceReadinessStatus.ONBOARDING_IN_PROGRESS
+        if first
+        else WorkspaceReadinessStatus.RESEARCH_READY
+    )
+    gate = WorkspaceMutationGate()
+    coordinator = WorkspaceMaintenanceCoordinator(
+        market_data=market_data,
+        feature_state=feature_state,
+        panel_state=panel_state,
+        manifest=manifest,
+        provider=SimpleNamespace(name="fixture"),
+        mutation_gate=gate,
+        readiness_gate=SimpleNamespace(
+            refresh_sources_if_due=lambda **_: WorkspaceReadinessDecision(standing),
+            resume_onboarding=lambda: SimpleNamespace(
+                runner=SimpleNamespace(run=lambda **_: outcome)
+            ),
+            candidate_data=SimpleNamespace(
+                completed_if_unchanged=lambda *_, **__: None,
+                advance=lambda *_, **__: (outcome, None),
+            ),
+        ),
+        feature_foundation=SimpleNamespace(catalog=FeatureCatalog.load(), manifest=manifest),
+        registry=DuckDbWorkspaceMaintenanceRegistry(market_data.path, gate=gate),
+    )
+    recheck = CandidateDataRecheck(
+        *(fixture_digest(name) for name in ("onboarding", "source", "parent")),
+        ("listing-new",),
+        date(2026, 7, 31),
+    )
+    request = _request().with_changes(candidate_data_recheck=None if first else recheck)
+    stopped = coordinator.run(request, observed_at=NOW)
+    assert (stopped.phase, stopped.status) == (
+        MaintenancePhase.MARKET_DATA,
+        MaintenanceStatus[ends.upper()],
+    )
+    assert (stopped.retry_after_at, stopped.failure_code) == (later, code)
 
 
 def test_cycle_blocked_inside_quality_governance_resumes_it_when_run_again(

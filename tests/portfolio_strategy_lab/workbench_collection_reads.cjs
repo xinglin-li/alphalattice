@@ -65,7 +65,7 @@ function environment(transport) {
       return held?.rawText ?? JSON.stringify(body);
     }};
   }
-  const c = {console, URLSearchParams, Date, Number, Math, Set, Map, Object, Array,
+  const c = {...library.clock, console, URLSearchParams, Date, Number, Math, Set, Map, Object, Array,
     String, Promise, JSON, Boolean, Error, AbortController,
     app:{page:'books',book:null,session:null,input:null,tasks:[],inputs:[],compareOther:null},
     window:{ALPHA_PRODUCT:true,FIXTURES:null,addEventListener(){}},
@@ -286,14 +286,13 @@ async function sharedInternalReads() {
     const experiments=e.hold('/api/experiments',{experiments:[{task_id:TASK}],refusals:[]});
     const decisions=e.hold('/api/decisions',{decisions:[{kind:'fixture'}]});
     const result=Promise.all([e.data.refreshHistory(),e.data.refreshDecisions()]);
-    for(const held of [history,experiments,decisions]){
+    for(const held of [history,experiments]){
       await entered(held);assert.ok(held.request.signal,'application collection uses the internal wire signal');
       assert.equal(held.request.signal.aborted,false);
     }
-    e.move('history');
-    for(const held of [history,experiments,decisions]){
-      assert.equal(held.request.signal.aborted,false,'application collection survives page leave');held.release();
-    }
+    e.move('history');history.release();for(let n=0;n<5;n++)await tick();
+    assert.ok(!decisions.entered,'the page has its own reads first: what waits on a person is asked for after the last of them');
+    experiments.release();await entered(decisions);e.move('books');decisions.release();
     await result;
     assert.ok([history,experiments,decisions].every(held=>!held.request.signal.aborted),'completed application collections are not aborted');
     assert.equal(e.data.portfolioEntries().length,1);

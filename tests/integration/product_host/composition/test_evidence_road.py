@@ -29,6 +29,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from alphalattice.control.product_host.composition import session_wakes
 from alphalattice.control.product_host.composition.goals import AnalystOfferChanged
 from alphalattice.control.product_host.composition.research_experiment_plan import (
     review_requests,
@@ -1495,8 +1496,8 @@ def test_a_bundle_the_road_prepares_opens_its_committee_thread_for_the_lead(
     cro = _lead(service, capsys, "review", "continue", "--dir", str(folder.parent.parent))
     assert (cro["road_id"], cro["step"]) == (road_id, "analyses"), cro
     assert Path(cro["checkpoint"]["cro_bundle"]["bundle_directory"]).is_dir(), cro
-    stale = _lead(service, capsys, *relay, exits=None)
-    assert stale["failure_code"] == "person_confirmation.analyst_offer_changed", stale
+    again = _lead(service, capsys, *relay)  # the answer it repeats stands, and nothing changes
+    assert (again["status"], again["analyst_reads"]) == ("ANALYST_READS", "SUBAGENTS"), again
     state = roads.ledger.read(road_id)
     assert state.decisions == {
         checkpoint_seq: {
@@ -2934,11 +2935,12 @@ def codex_queue(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
 
 @pytest.mark.proves("product_host.a_codex_lead_is_woken_at_each_road_checkpoint")
 def test_a_codex_lead_is_woken_once_at_each_checkpoint_and_never_at_a_tasks_end(
-    host: Any, capsys: pytest.CaptureFixture[str], codex_queue: Any
+    host: Any, capsys: pytest.CaptureFixture[str], codex_queue: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """With `--notify codex-queue`, `strategy-book review` returns at once and the Host queues
     one line to the thread at each of the road's checkpoints, naming the read that answers it;
     no Task's end queues one, and a call that answers at once leaves the road's wake as it was."""
+    monkeypatch.setattr(session_wakes, "QUIET_SECONDS", 0.0)  # the lead has ended its turn
     service = host()
     _sub_agents_read(service)
     analysts = str(_place(service, "codex-analysts"))

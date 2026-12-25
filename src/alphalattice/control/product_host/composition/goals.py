@@ -1673,6 +1673,24 @@ class GoalApplication:
             raise ValueError(f"person_confirmation.already_used:{used['nonce']}")
         return {**record, "key": key, **road_binding}
 
+    def answered_alike(
+        self,
+        request: PortfolioResearchOperationRequest,
+        provenance: RequestProvenance | None,
+    ) -> bool:
+        """Whether the question this relay names has this same answer already, relayed or pressed
+        in its own session, whatever words this relay carries."""
+        said = request.person_confirmation
+        if said is None or said.question_id is None:
+            return False
+        found = next(iter(self.store.decisions.asked(said.question_id)), None)
+        if found is None or found.open or not self.asked(found, provenance):
+            return False
+        if found.code == ANALYST_READS_QUESTION:
+            given = found.request.get("choice"), found.request.get("analyst_reads_bundles")
+            return given == (request.analyst_reads_mode, request.analyst_reads_bundles)
+        return said.decision_hash in found.request.get("used", ())
+
     def _question_id_refusal(
         self,
         document: Mapping[str, Any],

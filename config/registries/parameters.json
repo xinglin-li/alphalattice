@@ -12317,6 +12317,11 @@
 "count": 1,
 "description": "A process keeps the closures of at most 128 recent role inputs, evicting the least recently used."
 },
+"src/alphalattice/capabilities/domain_contracts/source_identity.py::capacity::2": {
+"class": "LIMIT",
+"count": 1,
+"description": "A process keeps the listing of the folder of source forms for at most two roots, the checkout's own and one a test names."
+},
 "src/alphalattice/capabilities/domain_contracts/source_identity.py::capacity::2048": {
 "class": "LIMIT",
 "count": 2,
@@ -14041,6 +14046,11 @@
 "class": "METHOD",
 "count": 1,
 "description": "The admission commit info version from which its owed events are read as a list, one per admission."
+},
+"src/alphalattice/foundation/data_layer/history_entries.py::_answered::2": {
+"class": "METHOD",
+"count": 1,
+"description": "The arguments of the SQL function that says whether the reader's list holds a goal."
 },
 "src/alphalattice/foundation/data_layer/history_entries.py::_answered::3": {
 "class": "METHOD",
