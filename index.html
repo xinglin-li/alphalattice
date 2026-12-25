@@ -23,9 +23,9 @@
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
   <link rel="preload" href="assets/inter.woff2" as="font" type="font/woff2" crossorigin>
-  <link href="styles.css?v=239399d83c" rel="stylesheet">
-  <script src="assets/study-en.js?v=87014f6c3a" defer></script>
-  <script src="site.js?v=727a5016ec" defer></script>
+  <link href="styles.css?v=f2b823df62" rel="stylesheet">
+  <script src="assets/study-en.js?v=c8d5257636" defer></script>
+  <script src="site.js?v=0265a68196" defer></script>
 </head>
 <body id="top">
 <svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -49,6 +49,7 @@
   <symbol id="w-person" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M8 1a3.25 3.25 0 1 0 0 6.5A3.25 3.25 0 0 0 8 1M6.25 4.25a1.75 1.75 0 1 1 3.5 0 1.75 1.75 0 0 1-3.5 0M8 9a8.74 8.74 0 0 0-6.836 3.287.75.75 0 0 0-.164.469v1.494c0 .414.336.75.75.75h12.5a.75.75 0 0 0 .75-.75v-1.494a.75.75 0 0 0-.164-.469A8.74 8.74 0 0 0 8 9m-5.5 4.5v-.474A7.23 7.23 0 0 1 8 10.5c2.2 0 4.17.978 5.5 2.526v.474z"></path></symbol>
   <symbol id="w-passed" viewBox="0 0 16 16"><path d="M11.53 6.53 7 11.06 4.47 8.53l1.06-1.06L7 8.94l3.47-3.47z"></path><path fill-rule="evenodd" d="M0 8a8 8 0 1 1 16 0A8 8 0 0 1 0 8m8-6.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13"></path></symbol>
   <symbol id="w-failed" viewBox="0 0 16 16"><path d="M6.94 8 4.97 6.03l1.06-1.06L8 6.94l1.97-1.97 1.06 1.06L9.06 8l1.97 1.97-1.06 1.06L8 9.06l-1.97 1.97-1.06-1.06z"></path><path fill-rule="evenodd" d="M0 8a8 8 0 1 1 16 0A8 8 0 0 1 0 8m8-6.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13"></path></symbol>
+  <symbol id="w-none" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13M0 8a8 8 0 1 1 16 0A8 8 0 0 1 0 8"></path></symbol>
   <symbol id="w-clock" viewBox="0 0 16 16"><path d="M7.25 4v4c0 .199.079.39.22.53l2 2 1.06-1.06-1.78-1.78V4z"></path><path fill-rule="evenodd" d="M8 0a8 8 0 1 0 0 16A8 8 0 0 0 8 0M1.5 8a6.5 6.5 0 1 1 13 0 6.5 6.5 0 0 1-13 0"></path></symbol>
   <symbol id="w-day" viewBox="0 0 16 16"><path d="m3.507 7.73.963-.962 1.06 1.06-2.732 2.732L-.03 7.732l1.06-1.06.979.978a7 7 0 1 1 2.041 5.3l1.061-1.06a5.5 5.5 0 1 0-1.604-4.158"></path><path d="M8.25 8V4h1.5v3.69l1.78 1.78-1.06 1.06-2-2A.75.75 0 0 1 8.25 8"></path></symbol>
 </svg>
@@ -109,7 +110,7 @@
     </div>
     <div class="under">
       <div class="stop"><div class="ticks" id="ticks"></div><div id="card" aria-live="polite"></div></div>
-      <p class="note"><span id="basis"></span> The conversation is an illustration. An example, not investment advice.</p>
+      <p class="note"><span id="basis"></span> <span id="talkis"></span> An example, not investment advice.</p>
     </div>
    </div>
   </section>
@@ -119,7 +120,7 @@
       <p class="needs"><b id="need"></b><span>chance that at least one of <b id="many"></b> unrelated versions looks good by luck alone</span></p>
       <p class="keys"><span>What a result has to reach</span><span class="own">This study’s best result</span></p>
       <svg id="rise" preserveAspectRatio="none" aria-hidden="true"></svg>
-      <label><span>Versions tried<b id="count"></b></span><input type="range" id="tried" min="1" max="50" value="13"></label>
+      <label><span>Versions tried<b id="count"></b></span><input type="range" id="tried" min="1" max="50" value="8"></label>
       <p class="stands" id="stands" aria-live="polite"></p>
     </div>
   </section>

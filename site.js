@@ -12,7 +12,7 @@ const lasted = (seconds) => { const all = Math.round(seconds), m = Math.floor(al
 const share = (v, places = 1) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(places)}%`, plainly = (v) => (v < 0 ? '−' : '') + Math.abs(v).toFixed(2);
 
 /* ---- the research log ---- */
-const TILE = {work: 'w-researchlog', person: 'w-person', backtest: 'w-backtests', strategy: 'w-strategies', rebalance: 'w-rebalance', research: 'w-researchlog', factor: 'w-factortests', day: 'w-day'};
+const TILE = {other: 'w-settings', note: 'w-researchlog', work: 'w-researchlog', person: 'w-person', backtest: 'w-backtests', strategy: 'w-strategies', rebalance: 'w-rebalance', research: 'w-researchlog', factor: 'w-factortests', day: 'w-day'};
 const KINDS = {research: tr('Research', '研究'), backtest: tr('Backtest', '回测'), factor: tr('Factor test', '因子检验'), day: tr('Daily update', '每日更新')}, RUNNING = tr('Running', '进行中');
 const tile = (kind) => `<i class="tile">${icon(TILE[kind])}</i>`, named = (kind, name) => `<span class="name">${tile(kind)}<b>${safe(name)}</b></span>`;
 const frame = $('#window'), said = $('#said'), rows = $('#rows'), chosen = $('#chosen'), had = study.works.length;
@@ -31,15 +31,15 @@ const line = (x, i) => {
   const joins = x.deep === 0 ? '' : x.deep === 1 ? `<i class="in last${end ? ' end' : ''}"></i>` : `<i class="in off"></i><i class="in last${last ? ' end' : ''}"></i>`;
   return `<li${x.deep < 2 ? ' class="whole"' : ''}><button type="button" class="face" data-row="${i}"><span class="words">${joins}${tile(x.kind)}<b>${safe(x.name)}</b></span><span class="lasted">${x.lasts ? lasted(x.lasts) : ''}</span><span class="more">${safe(x.more)}</span><span class="lane"><i style="--from:${(100 * x.from / study.lasts).toFixed(2)};--part:${(100 * x.lasts / study.lasts).toFixed(2)}"></i></span></button></li>`;
 };
-$('#name').textContent = study.title; $('#ident').textContent = study.id;
+$('#name').textContent = study.title; $('#name').parentElement.classList.toggle('long', study.title.length > (zh ? 24 : 40)); $('#ident').textContent = study.id;
 rows.style.setProperty('--rows', study.rows.length); rows.innerHTML = study.rows.map(line).join('');
 const PASSED = tr('Passed', '通过'), FAILED = tr('Failed', '未通过'), PASSED_OR = (x) => x.passed ? PASSED : FAILED;
-const lines = $$('li', rows), bars = $$('.lane i', rows), verdict = (passed) => `<span class="passed${passed ? '' : ' no'}">${icon(passed ? 'w-passed' : 'w-failed')}${passed ? PASSED : FAILED}</span>`;
-const result = (x) => x.said || (x.t === undefined ? lasted(x.lasts) : tr(`t ${x.t.toFixed(2)}, above the threshold of ${study.mark.toFixed(2)}.`, `t 值 ${x.t.toFixed(2)}，高于临界值 ${study.mark.toFixed(2)}。`));
+const lines = $$('li', rows), bars = $$('.lane i', rows), none = !study.passed, verdict = (passed) => `<span class="passed${passed ? '' : ' no'}">${icon(passed ? 'w-passed' : 'w-failed')}${passed ? PASSED : FAILED}</span>`;
+const result = (x) => x.change || x.said || x.idea || (x.t === undefined ? lasted(x.lasts) : tr(`t ${x.t.toFixed(2)}, above the threshold of ${study.mark.toFixed(2)}.`, `t 值 ${x.t.toFixed(2)}，高于临界值 ${study.mark.toFixed(2)}。`));
 function choose(i) {
   const x = study.rows[i];
   lines.forEach((one, at) => one.classList.toggle('on', at === i));
-  write(chosen, x ? `<b>${safe(x.name)}</b>${x.passed ? verdict(true) : ''}<p>${safe(result(x))}</p>` : '');
+  write(chosen, x ? `<b>${safe(x.name)}</b>${x.passed || none && x === best ? verdict(x.passed) : ''}<p>${safe(result(x))}</p>` : '');
 }
 
 /* ---- two courses side by side: ours and what it is held against ---- */
@@ -93,8 +93,8 @@ function concern(i) {
 }
 function pages() {
   const [excess, span, t, mark, sharpe, itsSharpe, fall, itsFall, ahead] = study.figures, held = tr('Benchmark', '基准'), counts = day.counts;
-  $('#report').innerHTML = `<h3>${tr('Conclusion', '结论')}</h3><p class="quiet">${safe(study.ask)}</p><p>${safe(study.answer)}</p><div class="best">${tr('Best test', '最优检验')}<b>${safe(best.name)}</b>${verdict(best.passed)}</div>`
-    + `<div class="card"><div class="strip"><div>${tr('Annual excess', '年化超额')}<b>${excess}</b>${span}</div><div>${tr('t value', 't 值')}<b>${t}</b>${tr('Threshold', '临界值')} ${mark}</div><div>${tr('Sharpe', '夏普')}<b>${sharpe}</b>${held} ${itsSharpe}</div><div>${tr('Max drawdown', '最大回撤')}<b>${fall}</b>${held} ${itsFall}</div></div><p class="lead-line"><b>${ahead}</b>${tr('Excess', '超额')}</p><div class="drawing">${course({...study, names: [best.name, tr('Equal-weight benchmark', '等权基准')], H: 216})}</div></div>`;
+  $('#report').innerHTML = `<h3>${tr('Conclusion', '结论')}</h3><p class="quiet">${safe(study.ask)}</p><p>${safe(study.told)}</p><div class="best">${tr('Best test', '最优检验')}<b>${safe(best.name)}</b>${verdict(best.passed)}</div>`
+    + `<div class="card"><div class="strip"><div>${tr('Annual excess', '年化超额')}<b>${excess}</b>${span}</div><div>${tr('t value', 't 值')}<b>${t}</b>${tr('Threshold', '临界值')} ${mark}</div><div>${tr('Sharpe', '夏普')}<b>${sharpe}</b>${held} ${itsSharpe}</div><div>${tr('Max drawdown', '最大回撤')}<b>${fall}</b>${held} ${itsFall}</div></div><p class="lead-line"><b>${ahead}</b>${tr('Excess', '超额')}</p><div class="drawing">${course({...study, names: [best.name, tr('Equal-weight benchmark', '等权基准')], H: study.real ? 194 : 216})}</div></div>`;
   const ranked = tests.map((x, i) => [x, i]).sort(([a], [b]) => b.t - a.t);
   $('#tests').innerHTML = `<header><h3>${tr('t value of each test, in order', '历次检验的 t 值')}</h3><span><span class="way-key own">${tr('Path to the best test', '最优检验的改进过程')}</span><span class="way-key">${tr('Other changes', '其他改进')}</span></span></header><div class="card"><p class="lead-line"><b>t ${best.t.toFixed(2)}</b>${tr(`${PASSED_OR(best)}. Threshold ${study.mark.toFixed(2)}; it rises with each further test.`, `${PASSED_OR(best)}，临界值 ${study.mark.toFixed(2)}。检验次数越多，临界值越高。`)}</p><div class="drawing">${road()}</div></div>`
     + `<h3>${tr('Result of each test', '历次检验结果')}</h3><div class="table results"><div class="head"><span>${tr('Test', '检验')}</span><span>${tr('Result', '结果')}</span><span>${tr('Annual excess', '年化超额')}</span><span>${tr('t value', 't 值')}</span><span>${tr('Max drawdown', '最大回撤')}</span></div>${ranked.map(([x, i]) => `<div data-test="${i}"><b>${safe(x.name)}</b><span>${verdict(x.passed)}</span><span>${share(x.yearly)}</span><span>${plainly(x.t)}</span><span>${share(x.fall)}</span></div>`).join('')}</div>`;
@@ -140,11 +140,11 @@ function draw() {
     else for (const part of ['.lasted', '.more']) $(part, lines[i]).style.opacity = busy ? 0 : 1;
   });
   if (!picked) choose(over ? study.rows.indexOf(best) : ended.length ? study.rows.indexOf(ended.at(-1)) : -1);
-  write($('#clock'), lasted(at)); write($('#stepCount'), String(over ? study.rows.length : begun.length)); write($('#testCount'), String(tests.filter((x) => over || x.from <= at).length || ''));
-  write($('#state'), over ? `${icon('w-passed')}${PASSED} ${study.passed}/${study.tried}` : `<i class="spin"></i>${RUNNING}`);
-  const words = Math.ceil(study.ask.length * clamp(now / TYPED)), last = tests.at(-1), told = over ? 1 : tested ? (at - last.from - last.lasts) / (study.lasts - last.from - last.lasts) : 0, answer = study.answer.split(apart);
+  write($('#clock'), lasted(at)); write($('#stepCount'), String(study.starts.filter((x) => over || x <= at).length)); write($('#testCount'), String(tests.filter((x) => over || x.from <= at).length || ''));
+  $('#state').classList.toggle('no', over && none); write($('#state'), over ? `${icon(none ? 'w-none' : 'w-passed')}${PASSED} ${study.passed}/${study.tried}` : `<i class="spin"></i>${RUNNING}`);
+  const words = Math.ceil(study.asked.length * clamp(now / TYPED)), last = tests.at(-1), told = over ? 1 : tested ? (at - last.from - last.lasts) / (study.lasts - last.from - last.lasts) : 0, answer = study.answer.split(apart);
   const log = ended.slice(-4).map((x) => `<li><span>${safe(x.name)}</span><span>${lasted(x.lasts)}</span></li>`).join('');
-  if (!STOPS[Math.max(0, stop)].talk || held === 'again') write(said, `<p class="ask">${safe(study.ask.slice(0, words))}</p>` + (now >= CAME ? `<p class="worked"><i></i>${over ? tr('Worked for', '用时') : tr('Working for', '进行中')} ${lasted(at)}</p>` + (tested ? `<p class="answer">${safe(answer.slice(0, Math.ceil(answer.length * told)).join(apart))}</p>` : `<ol class="log">${log}</ol>`) : ''));
+  if (!STOPS[Math.max(0, stop)].talk || held === 'again') write(said, `<p class="ask">${safe(study.asked.slice(0, words))}</p>` + (now >= CAME ? `<p class="worked"><i></i>${over ? tr('Worked for', '用时') : tr('Working for', '进行中')} ${lasted(over ? study.session : at)}</p>` + (tested ? `<p class="answer">${safe(answer.slice(0, Math.ceil(answer.length * told)).join(apart))}</p>` : `<ol class="log">${log}</ol>`) : ''));
 }
 /* The later stops go on with the conversation: what was asked next, and what came of it. */
 function speak() {
@@ -168,10 +168,10 @@ const finish = () => { if (now < END) { now = END; draw(); } halt(); };
 /* ---- the stage: the window stays while the page goes by, and each stretch of it is one stop of the story.
    After archify's pinned stage (github.com/tt-a1i/archify, Apache-2.0). On a phone nothing is pinned: a stop is swiped to. ---- */
 const word = (n, first) => { const said = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split(' ')[n] || String(n); return first ? said[0].toUpperCase() + said.slice(1) : said; };
-const first = day.watch[0], counts = day.counts, FLATTERS = tr('Companies that failed or dropped out earlier are missing, which flatters the past.', '名单取自今天的成分股，退市和落选的公司不在其中，历史成绩因此偏高。'), STUDIED = tr(`A real study of ${study.tried} tests on ${study.span} prices, replayed faster than it ran. ${FLATTERS}`, `真实研究：${study.span} 年行情，${study.tried} 次检验，加速回放。${FLATTERS}`);
+const first = day.watch[0], counts = day.counts, ALL = tests.every((x) => x.yearly > 0), FLATTERS = tr('Companies that failed or dropped out earlier are missing, which flatters the past.', '名单取自今天的成分股，退市和落选的公司不在其中，历史成绩因此偏高。'), STUDIED = tr(`A real study of ${study.tried} tests on ${study.span} prices, replayed faster than it ran. ${FLATTERS}`, `真实研究：${study.span} 年行情，${study.tried} 次检验，加速回放。${FLATTERS}`);
 const STOPS = [
   {size: 1, title: tr('Ask in one sentence.', '一句话提问。'), body: tr('Your agent runs every test, and each one keeps its time and its result.', '智能体逐项检验，用时和结果全部列出。'), basis: STUDIED, page: () => now < OPENS ? 'log' : 'steps'},
-  {size: 1.5, title: tr(`${word(study.tried, true)} versions, ${study.passed ? `${word(study.passed)} hold${study.passed > 1 ? '' : 's'}` : 'none holds'} up.`, study.passed ? `${study.tried} 个版本，${study.passed} 个站得住。` : `${study.tried} 个版本，没有一个站得住。`), body: tr(`With ${word(study.tried)} tries, one good result by chance is no surprise, so each is held to a stricter standard.`, `试了 ${study.tried} 次，碰巧出一个好结果并不难，标准也要相应提高。`), basis: STUDIED, page: (part) => part < .4 ? 'report' : 'tests'},
+  {size: 1.5, title: tr(`${word(study.tried, true)} versions, ${study.passed ? `${word(study.passed)} hold${study.passed > 1 ? '' : 's'}` : 'none holds'} up.`, none ? `${study.tried} 个版本，没有一个站得住。` : `${study.tried} 个版本，${study.passed} 个站得住。`), body: none && study.real ? tr(`${ALL ? 'Every one' : 'The best'} beat holding them all, the best by ${study.lead.toFixed(1)} points a year. None by enough to rule out luck.`, `${ALL ? '全部跑赢等权持有' : '最好的跑赢等权持有'}，最多每年多 ${study.lead.toFixed(1)} 个百分点，但都不足以排除运气。`) : tr(`With ${word(study.tried)} tries, one good result by chance is no surprise, so each is held to a stricter standard.`, `试了 ${study.tried} 次，碰巧出一个好结果并不难，标准也要相应提高。`), basis: STUDIED, page: (part) => part < .4 ? 'report' : 'tests'},
   {size: 1, title: tr('See what each day changes.', '每日变化，一目了然。'), body: tr('The strategy beside the S&P 500, and what the day added and cut.', '策略与标普 500 的走势对照，以及当天新增和退出的持仓。'), basis: tr(`A real day, ${day.date}. The curve is worked out from past prices after costs, not earned. ${FLATTERS}`, `真实的一天：${day.date}。曲线按历史行情扣除成本推算，并非实际收益。${FLATTERS}`), page: () => 'day',
     talk: [tr(`Show me the positions for ${day.date}.`, `给我 ${day.date} 的持仓。`), lasted(day.took), tr(`${counts.held} holdings: ${counts.opened} new, ${counts.exited} exited. Review: ${day.verdict[0].toLowerCase()}${day.verdict.slice(1)}. I’ve opened the day in your browser.`, `持仓 ${counts.held} 只，新增 ${counts.opened} 只，退出 ${counts.exited} 只。复核${day.verdict}。当天的页面已在浏览器里打开。`)]},
   {size: 1, title: tr('A risk comes with its source.', '每条风险都有出处。'), body: tr('The reviewer’s concern, and the filing’s own words behind it.', '上面是复核意见，下面是公告原文。'), basis: tr(`A real review for ${day.date}, with an excerpt of the filing.`, `真实复核：${day.date}，公告原文为节选。`), page: () => 'risks',
@@ -193,7 +193,7 @@ function tell() {
   if (at !== stop) {
     const opening = stop < 0; stop = at; held = '';
     if (at > 0) finish();
-    write($('#card'), `<h3>${STOPS[at].title}</h3><p>${STOPS[at].body}</p>`); write($('#basis'), STOPS[at].basis); speak();
+    write($('#card'), `<h3>${STOPS[at].title}</h3><p>${STOPS[at].body}</p>`); write($('#basis'), STOPS[at].basis); write($('#talkis'), study.real && !STOPS[at].talk ? tr('The question and the answer are the run’s own, shortened.', '问题和回答取自这次运行，有删节。') : tr('The conversation is an illustration.', '对话为示意。')); speak();
     if (!opening) { $('#card').classList.remove('swap'); void $('#card').offsetWidth; $('#card').classList.add('swap'); }
   }
   $$('#ticks button').forEach((one, i) => { one.style.setProperty('--full', (small ? +(i === at) : i < at ? 1 : i > at ? 0 : part).toFixed(3)); one.setAttribute('aria-current', i === at); });
@@ -248,16 +248,17 @@ const seen = (node, part, then) => { if (!node) return; if (still.matches || !('
     range.setAttribute('aria-valuetext', tr(`${n} versions, ${chance}%`, `${n} 个版本，${chance}%`));
     $('#need').textContent = chance + '%'; $('#many').textContent = $('#count').textContent = n; $('#bead .drop').setAttribute('d', `M0 0V${B - y(need)}`);
     $('#bead').setAttribute('transform', `translate(${x(n)} ${y(need)})`);
-    write($('#stands'), `<span>${passes ? tr(`After ${n} ${n > 1 ? 'tries' : 'try'}, this study’s best result still holds up.`, `试到 ${n} 个，最好的结果仍然站得住。`) : tr(`After ${n} ${n > 1 ? 'tries' : 'try'}, the same result would not hold up.`, `试到 ${n} 个，同样的结果就站不住了。`)}</span>`);
+    const needs = study.error * need, near = Math.abs(needs - study.lead) < .05 ? 2 : 1;
+    write($('#stands'), `<span>${none ? n !== study.tried ? tr(`After ${n} ${n > 1 ? 'tries' : 'try'}, the same ${study.lead.toFixed(near)} points a year would have to be ${needs.toFixed(near)}.`, `试到 ${n} 个，同样每年领先 ${study.lead.toFixed(near)} 个百分点，就须达到 ${needs.toFixed(near)}。`) : tr(`After ${n} tries, the best lead was ${study.lead.toFixed(near)} points a year. It needed ${needs.toFixed(near)}.`, `试到 ${n} 个，最好的每年领先 ${study.lead.toFixed(near)} 个百分点，要排除运气须达到 ${needs.toFixed(near)}。`) : passes ? tr(`After ${n} ${n > 1 ? 'tries' : 'try'}, this study’s best result still holds up.`, `试到 ${n} 个，最好的结果仍然站得住。`) : tr(`After ${n} ${n > 1 ? 'tries' : 'try'}, the same result would not hold up.`, `试到 ${n} 个，同样的结果就站不住了。`)}</span>`);
   }
   let own = false; range.oninput = () => { own = true; set(+range.value); };
   set(study.tried);
-  if (!still.matches) seen($('#rise'), .6, () => { const start = performance.now(), until = Math.min(study.bars.length, study.turns + 6); (function sweep(time) { if (own) return; const p = clamp((time - start) / 3400); set(Math.round(p < .6 ? 1 + (until - 1) * (1 - Math.pow(1 - p / .6, 2)) : until + (study.tried - until) * (1 - Math.pow(1 - (p - .6) / .4, 2)))); if (p < 1) requestAnimationFrame(sweep); })(start); });
+  if (!still.matches) seen($('#rise'), .6, () => { const start = performance.now(), until = none ? study.bars.length : Math.min(study.bars.length, study.turns + 6); (function sweep(time) { if (own) return; const p = clamp((time - start) / 3400); set(Math.round(p < .6 ? 1 + (until - 1) * (1 - Math.pow(1 - p / .6, 2)) : until + (study.tried - until) * (1 - Math.pow(1 - (p - .6) / .4, 2)))); if (p < 1) requestAnimationFrame(sweep); })(start); });
 })();
 
 /* ---- the four cards: each detail is of the real records ---- */
-$('#ideas').innerHTML = [...new Set([1, 2, 3, study.best, 4])].map((i) => tests[i]).filter(Boolean).slice(0, 4).map((x, i) => `<li style="--n:${i}"><p>${safe(x.idea)}</p><small><b>${safe(x.name)}</b>${lasted(x.lasts)}${verdict(x.passed)}</small></li>`).join('');
-$('#lesson').innerHTML = `<p>${safe(study.lesson)}</p><small>${tile('research')}<b>${safe(study.title)}</b><code>${safe(study.id)}</code></small>`;
+$('#ideas').innerHTML = [...new Set([1, 2, 3, study.best, 4])].map((i) => tests[i]).filter(Boolean).slice(0, 4).map((x, i) => `<li style="--n:${i}"><p>${safe(x.change || x.idea)}</p><small><b>${safe(x.name)}</b>${lasted(x.lasts)}${verdict(x.passed)}</small></li>`).join('');
+$('#lesson').classList.toggle('long', study.lesson.length > (zh ? 60 : 130)); $('#lesson').innerHTML = `<p>${safe(study.lesson)}</p><small>${tile('research')}<b>${safe(study.title)}</b><code>${safe(study.id)}</code></small>`;
 $('#days').innerHTML = `<li class="next" style="--n:0"><i></i><b>${safe(day.daily[1].split(' · ')[1] || day.daily[1])}</b><span>${safe(day.daily[0])} ${safe(day.daily[1].split(' · ')[0])}</span></li>` + day.before.map((x, i) => `<li style="--n:${i + 1}"><i></i><b>${safe(x.date)}</b><span>${safe(x.told)}</span></li>`).join('');
 $$('.cards>article').forEach((card) => seen(card, .35, () => card.classList.add('seen')));
 
