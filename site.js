@@ -83,7 +83,7 @@ $('#concern').innerHTML = `<header><h3>${safe(x.name)}</h3><small>${safe(x.ticke
 }
 function pages() {
 const [excess, span, t, mark, sharpe, itsSharpe, fall, itsFall, ahead] = study.figures, held = tr('Benchmark', '基准'), counts = day.counts;
-$('#report').innerHTML = `<h3>${tr('Conclusion', '结论')}</h3><p class="quiet">${safe(study.ask)}</p><p>${safe(study.told)}</p><div class="best">${tr('Best test', '最优检验')}<b>${safe(best.name)}</b>${verdict(best.passed)}</div>`
+$('#report').innerHTML = `<h3>${tr('Conclusion', '结论')}</h3>${study.ask ? `<p class="quiet">${safe(study.ask)}</p>` : ''}<p>${safe(study.told)}</p><div class="best">${tr('Best test', '最优检验')}<b>${safe(best.name)}</b>${verdict(best.passed)}</div>`
 + `<div class="card"><div class="strip"><div>${tr('Annual excess', '年化超额')}<b>${excess}</b>${span}</div><div>${tr('t value', 't 值')}<b>${t}</b>${tr('Threshold', '临界值')} ${mark}</div><div>${tr('Sharpe', '夏普')}<b>${sharpe}</b>${held} ${itsSharpe}</div><div>${tr('Max drawdown', '最大回撤')}<b>${fall}</b>${held} ${itsFall}</div></div><p class="lead-line"><b>${ahead}</b>${tr('Excess', '超额')}</p><div class="drawing">${course({...study, names: [best.name, tr('Equal-weight benchmark', '等权基准')], H: study.real ? 194 : 216})}</div></div>`;
 const ranked = tests.map((x, i) => [x, i]).sort(([a], [b]) => b.t - a.t);
 $('#tests').innerHTML = `<header><h3>${tr('t value of each test, in order', '历次检验的 t 值')}</h3><span><span class="way-key own">${tr('Path to the best test', '最优检验的改进过程')}</span><span class="way-key">${tr('Other changes', '其他改进')}</span></span></header><div class="card"><p class="lead-line"><b>t ${best.t.toFixed(2)}</b>${tr(`${PASSED_OR(best)}. Threshold ${study.mark.toFixed(2)}; it rises with each further test.`, `${PASSED_OR(best)}，临界值 ${study.mark.toFixed(2)}。检验次数越多，临界值越高。`)}</p><div class="drawing">${road()}</div></div>`
@@ -176,7 +176,7 @@ const {gone, part, at} = where(), small = phone.matches;
 if (at !== stop) {
 const opening = stop < 0; stop = at; held = '';
 if (at > 0) finish();
-write($('#card'), `<h3>${STOPS[at].title}</h3><p>${STOPS[at].body}</p>`); write($('#basis'), STOPS[at].basis); write($('#talkis'), study.real && !STOPS[at].talk ? tr('The question and the answer are the run’s own, shortened.', '问题和回答取自这次运行，有删节。') : tr('The conversation is an illustration.', '对话为示意。')); speak();
+write($('#card'), `<h3>${STOPS[at].title}</h3><p>${STOPS[at].body}</p>`); write($('#basis'), STOPS[at].basis); write($('#talkis'), study.real && !STOPS[at].talk ? study.real : tr('The conversation is an illustration.', '对话为示意。')); speak();
 if (!opening) { $('#card').classList.remove('swap'); void $('#card').offsetWidth; $('#card').classList.add('swap'); }
 }
 $$('#ticks button').forEach((one, i) => { one.style.setProperty('--full', (small ? +(i === at) : i < at ? 1 : i > at ? 0 : part).toFixed(3)); one.setAttribute('aria-current', i === at); });
@@ -219,7 +219,7 @@ const seen = (node, part, then) => { if (!node) return; if (still.matches || !('
 (function bar() {
 const {line, rise, tries, best: top, luck} = study.reach, range = $('#tried'), svg = $('#rise'), tip = $('#tip'), N = line.length, H = 262, B = 230, T = 24, L = 30, lead = tries[top][1], all = tries.map((x) => x[1]), ahead = all.filter((v) => v > 0).length;
 const most = Math.max(...line, ...all), unit = [1, 2, 3, 5, 10].find((u) => most < u * 3.2), low = Math.floor(Math.min(0, ...all) / unit) * unit, y = (v) => B - (B - T) * (v - low) / (unit * 3.2 - low), p = line.map(y);
-const count = (n, first) => zh ? n === 2 ? '两' : (n > 9 ? n > 19 ? '二十' : '十' : '') + ' 一二三四五六七八九'[n % 10].trim() : word(n, first), told = ([name, came, asked]) => tr(`${came.toFixed(1)} ahead, needed ${asked.toFixed(1)}`, `领先 ${came.toFixed(1)}，须达到 ${asked.toFixed(1)}`);
+const count = (n, first) => zh ? n === 2 ? '两' : (n > 9 ? n > 19 ? '二十' : '十' : '') + ' 一二三四五六七八九'[n % 10].trim() : word(n, first), told = ([name, came, asked]) => tr(`${came.toFixed(1)} ahead, needed ${asked.toFixed(1)}`, `领先 ${came.toFixed(1)}，需要 ${asked.toFixed(1)}`);
 const d = (i) => p[i + 1] - p[i], m = p.map((_, i) => i && i < N - 1 ? 2 * d(i - 1) * d(i) / (d(i - 1) + d(i)) : 0); m[0] = y(rise) - y(0); m[N - 1] = (3 * d(N - 2) - m[N - 2]) / 2;
 let own = false, at = tries.length, W, step; const x = (n) => L + step * (n - 1), clear = (rect, text) => { const {x, y, width, height} = $(text, svg).getBBox(); for (const [k, v] of Object.entries({x: x - 5, y, width: width + 10, height})) $(rect, svg).setAttribute(k, v); };
 function draw() {
