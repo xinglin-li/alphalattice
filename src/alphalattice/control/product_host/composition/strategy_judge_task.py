@@ -12,8 +12,8 @@ from __future__ import annotations
 import json
 import shutil
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, date, datetime
-from functools import lru_cache
 from operator import itemgetter
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Protocol
@@ -24,6 +24,12 @@ from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceSe
 from alphalattice.capabilities.domain_contracts.environment import package_versions
 from alphalattice.control.product_host.composition.local_web_query import named
 from alphalattice.control.product_host.composition.plain_refusals import refused
+from alphalattice.control.product_host.composition.strategy_scorecards import (
+    CATEGORY,
+    kept_line,
+    kept_scorecard,
+    scorecard_store,
+)
 from alphalattice.control.product_host.composition.task_kinds import STRATEGY_JUDGE_TASK_KIND
 from alphalattice.control.product_host.research_authoring.feature_activations import (
     workspace_feature_catalog,
@@ -56,7 +62,7 @@ from alphalattice.control.task_control.strategy_file import (
 )
 from alphalattice.control.task_control.strategy_guard import MEMORY, StrategyRefused
 from alphalattice.control.workspace_runtime.content_store import (
-    ContentAddressedStore,
+    ContentAddressedStoreError,
     full_content_proof,
 )
 from alphalattice.control.workspace_runtime.paths import make_confined_parents, resolve_confined
@@ -76,6 +82,7 @@ from alphalattice.foundation.data_layer.history_file_results import (
     record_result,
 )
 from alphalattice.foundation.data_layer.history_file_tries import (
+    Considered,
     FileEntry,
     FileFault,
     RunningTry,
@@ -91,7 +98,7 @@ from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     sessions_held,
 )
 from alphalattice.foundation.market_data_ops.storage import world_reads
-from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE
+from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE, worded
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.interface.local_application.web import LocalWebError
@@ -103,7 +110,10 @@ from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_scorecard
     read_scorecard,
     read_try,
 )
-from alphalattice.investment.portfolio_strategy_lab.reporting.study_tries import read_studies
+from alphalattice.investment.portfolio_strategy_lab.reporting.study_tries import (
+    measured,
+    read_studies,
+)
 from alphalattice.investment.risk_research.experiments.contracts import RISK_RETURN_PREPARATION_KIND
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.identity import canonical_json, identity_blake3, tagged_blake3
@@ -121,9 +131,6 @@ if TYPE_CHECKING:
     from .operation_route_families import WorkspaceOperationCall
 
 _STAGE: Final = "judge"
-_CATEGORY: Final = "strategy-judge"
-_LINES_HELD: Final = 1024
-"""How many tries' lines the Host keeps read, each a few hundred bytes of a 100 KB scorecard."""
 _KEPT: Final = f"{FOLDER}/.judging"
 """Where an open try keeps its answers, by its id, until it ends."""
 _HOST: Final = ("host", "host")
@@ -179,7 +186,7 @@ class StrategyJudgeCommand:
         trial, file = self.entered
         envelope = TaskInputEnvelope.create(
             task_kind=STRATEGY_JUDGE_TASK_KIND,
-            input_schema_id=_CATEGORY,
+            input_schema_id=CATEGORY,
             payload={"trial": trial, "file": file},
         )
         goal = ResearchGoal.create(
@@ -242,7 +249,7 @@ class StrategyJudgeCommand:
             evidence=(
                 TaskEvidence(
                     evidence_kind=_VERIFIER,
-                    reference=f"playpen://{_CATEGORY}/{digest}",
+                    reference=f"playpen://{CATEGORY}/{digest}",
                     content_hash=digest,
                 ),
             ),
@@ -283,8 +290,8 @@ class StrategyJudgeCommand:
 
     def _publish(self, scorecard: dict[str, Any]) -> str:
         document = json.dumps(scorecard, sort_keys=True, allow_nan=False).encode()
-        return _store(self.session.workspace).publish_document(
-            category=_CATEGORY, payload=document, extension="json"
+        return scorecard_store(self.session.workspace).publish_document(
+            category=CATEGORY, payload=document, extension="json"
         )
 
     def verify_stage(
@@ -293,12 +300,12 @@ class StrategyJudgeCommand:
         """Read the scorecard back before the Task names it."""
         (item,) = evidence
         with full_content_proof():
-            _kept_scorecard(self.session.workspace, item.content_hash)
+            kept_scorecard(self.session.workspace, item.content_hash)
         return evidence
 
     def answer(self, trial: str, standing: StandingResult) -> dict[str, Any]:
         """The scorecard of a try that has ended, as it reads today."""
-        scorecard = _kept_scorecard(self.session.workspace, standing.scorecard)
+        scorecard = kept_scorecard(self.session.workspace, standing.scorecard)
         span = scorecard["span"]
         return {"status": "JUDGED", "trial": trial} | read_scorecard(
             scorecard,
@@ -320,32 +327,6 @@ class StrategyJudgeCommand:
         if projection.lifecycle is TaskLifecycle.BLOCKED and projection.latest_failure_code:
             return refused(projection.latest_failure_code)
         return {}
-
-
-def _store(workspace: Path) -> ContentAddressedStore:
-    return ContentAddressedStore(workspace / "artifacts", uri_prefix=f"playpen://{_CATEGORY}")
-
-
-def _kept_scorecard(workspace: Path, digest: str) -> dict[str, Any]:
-    """The scorecard document of an ended try, as it was written."""
-    document = _store(workspace).load_document(
-        category=_CATEGORY, content_hash=digest, extension="json"
-    )
-    scorecard = json.loads(document)
-    assert isinstance(scorecard, dict)
-    return scorecard
-
-
-@lru_cache(maxsize=_LINES_HELD)
-def _kept_line(workspace: Path, digest: str) -> dict[str, Any]:
-    """What a research's one line of a try reads of its scorecard, without the returns of its days.
-    A scorecard never changes once it is written, and every try of the workspace is listed at each
-    visit, so it is opened once."""
-    scorecard = _kept_scorecard(workspace, digest)
-    if "failed" in scorecard:
-        return {name: scorecard[name] for name in ("span", "failed")}
-    fall = scorecard["strategy"]["deepest_fall"]
-    return {"span": scorecard["span"], "strategy": {"deepest_fall": fall}}
 
 
 def _did_not_run(
@@ -390,8 +371,11 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
         require_past_days(strategy)
         span = strategy_trial.judged_span(workspace, now_us=now_us)
         entry = _entry(request, strategy, span, now_us, goal)
+        entry = replace(entry, model=operations.goals.session_model(provenance))
         made = enter(log, held, entry, actor=actor)
-        return _went_on(operations, strategy, made.trial_id, file_result(log, made.trial_id))
+        standing = file_result(log, made.trial_id)
+        answer = _went_on(operations, strategy, made.trial_id, standing)
+        return answer if standing is not None else answer | _not_given(entry)
     except StrategyRefused as error:
         words = refusal_words(error, shown)
         return refused(error.code) | {"detail": f"{words['what']}; {words['change']}"}
@@ -458,7 +442,22 @@ def _entry(
         product_version=version,
         parent=request.changed_from,
         goal=goal,
+        change=request.strategy_change,
+        considered=None
+        if request.strategy_considered is None
+        else tuple(Considered(one.idea, one.why) for one in request.strategy_considered),
     )
+
+
+def _not_given(entry: FileEntry) -> dict[str, list[str]]:
+    """What the request left unsaid that only its agent knows, by the option that says it. The
+    file is judged all the same."""
+    unsaid = {
+        "--change": entry.parent is not None and entry.change is None,
+        "--considered": entry.considered is None,
+    }
+    named = [option for option, missing in unsaid.items() if missing]
+    return {"not_given": named} if named else {}
 
 
 def read_research(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
@@ -573,6 +572,7 @@ def _one_research(
         "question": question,
         "began_at": None if found.began_us is None else _moment(found.began_us),
         "tried": len(tries),
+        "measured": measured(tries),
         "passed": sum(one.get("word") == Word.BETTER.value for one in tries),
         "passed_today": sum(one.get("word_today") == Word.BETTER.value for one in tries),
         "files_tried_in_all": found.files_now,
@@ -636,7 +636,7 @@ def _judged(workspace: Path, trials: Sequence[str]) -> list[dict[str, Any] | Non
     for trial in trials:
         result = None if files_of(log, held, trial)[0] is None else file_result(log, trial)
         measured = result is not None and result.lead is not None
-        found.append(_kept_scorecard(workspace, result.scorecard) if result and measured else None)
+        found.append(kept_scorecard(workspace, result.scorecard) if result and measured else None)
     return found
 
 
@@ -675,6 +675,9 @@ def _lesson(saved: Iterable[Mapping[str, Any]], reviewed: set[str | None]) -> di
 
 
 def _research_try(workspace: Path, one: ResearchTry, files_now: int) -> dict[str, Any]:
+    """A try as a line of its research. The history may know one whose scorecard this workspace does
+    not hold, as one judged after this copy of it was made: its line says so, without a word or a
+    figure. Any other fault of a scorecard is raised: missing and wrong are two things."""
     said: dict[str, Any] = {
         "trial": one.trial_id,
         "file": one.file,
@@ -689,7 +692,12 @@ def _research_try(workspace: Path, one: ResearchTry, files_now: int) -> dict[str
     if one.result is None:
         return said
     assert one.files_then is not None  # an ended try with a scorecard had started
-    scorecard = _kept_line(workspace, one.result.scorecard)
+    try:
+        scorecard = kept_line(workspace, one.result.scorecard)
+    except ContentAddressedStoreError as error:
+        if not str(error).startswith("content_store.artifact_missing"):
+            raise
+        return said | {"state": "unreadable", "why": worded("strategy_judge.scorecard_elsewhere")}
     return said | read_try(scorecard, one.result, files_then=one.files_then, files_now=files_now)
 
 

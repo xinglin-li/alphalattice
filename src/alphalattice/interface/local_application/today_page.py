@@ -11,15 +11,19 @@ from __future__ import annotations
 import math
 from collections import defaultdict
 from collections.abc import Mapping
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from itertools import pairwise
 from typing import Any, Final
 
 from alphalattice.interface.local_application.person_report import Language
-from alphalattice.interface.local_application.strategy_page import score_word, worded
+from alphalattice.interface.local_application.record_report import why_said
+from alphalattice.interface.local_application.strategy_page import (
+    score_word,
+    strategy_name,
+    worded,
+)
 
-_LEADING: Final = 3
 _WAYS: Final = {"opened": "in", "increased": "in", "reduced": "out", "exited": "out"}
 """Whether a day's change took more of a company in or let some of it go."""
 
@@ -29,6 +33,8 @@ def today_page(
     facts: Mapping[str, Any],
     review: Mapping[str, Any] | None,
     language: Language,
+    *,
+    now: datetime,
 ) -> dict[str, Any]:
     """Compose what the page shows of one day beside its own answer.
 
@@ -38,28 +44,32 @@ def today_page(
         review: The value the review's own page reads (`workbench_review`); None until it is
             delivered.
         language: The language of the words; an author's stay as written.
+        now: The Host's moment, which says whether the close a first result waits for has passed.
 
     Returns:
         `result`, the last settled day with both figures and the line, and `waits`, what stands in
-        its place; `top` with how far it moved; `moved`, how much the day turned over, how much
-        each kind of change moved and what went `across` from one industry to another, None on a
-        day compared with none, and `rule`, what takes a company in and what lets it go, where the
-        book is chosen by scores; `picked`, the session its stocks were chosen on; the `holdings`
-        with the `reason` of each change, their `ranks` by the scores that hold them, their
-        industry and the `level` each stands at in the review; `sectors`, what each industry holds
-        and held and its part of the list, and `leading`, what the largest few hold together; and
+        its place: the close that brings the first one or, once that has passed, how far the
+        prices go and that an update brings it (`owed`); `top` with how far it moved; `moved`, how
+        much the day turned over, how much each kind of change moved and what went `across` from
+        one industry to another, None on a day compared with none, and `rule`, what takes a company
+        in and what lets it go, where the book is chosen by scores; `picked`, the session its
+        stocks were chosen on; the `holdings` with the `reason` of each change, their `ranks` by
+        the scores that hold them, their industry, the `level` each stands at in the review and
+        how `heavy` its risk; `sectors`, what each industry holds and held and how far it stands
+        from its part of the list, and `apart`, how far they stand from it in all; and
         `reviewed_as`, the companies to watch and how many holdings stand at each level, or None
         before it is delivered.
     """
     result, first, sectors = facts["result"], facts["first"], facts["sectors"]
     chosen, by_sector = facts["chosen"], _sectors(day, sectors, facts["listed"])
     ranks, holds = chosen.get("ranks", {}), chosen.get("holds", {})
-    levels = {} if review is None else {r["ticker"]: r["level"] for r in review["holdings"]}
+    stands = {} if review is None else {r["ticker"]: r for r in review["holdings"]}
+    owed = not result and facts["due"] <= now
+    word, at = ("owed", facts["picked"]) if owed else ("first", first)
     return {
         "result": _result(result, language),
-        "waits": _word("first", language, day=_day(first, language))
-        if first and not result
-        else "",
+        "waits": "" if result else _word(word, language, day=_day(at, language)),
+        "owed": owed,
         "top": {**day["top"], "points": _points(day["top"]["now"], day["top"]["before"])},
         "moved": _moved(day) | {"across": _across(by_sector)} if day["compared"] else None,
         "picked": facts["picked"],
@@ -73,12 +83,13 @@ def today_page(
                     for score, rank in holds.get(row["ticker"], ())
                 ),
                 "sector": sectors.get(row["ticker"], ""),
-                "level": levels.get(row["ticker"], ""),
+                "level": stands.get(row["ticker"], {}).get("level", ""),
+                "heavy": stands.get(row["ticker"], {}).get("heavy", 0),
             }
             for row in day["holdings"]
         ],
         "sectors": by_sector,
-        "leading": _leading(day, by_sector),
+        "apart": _apart(by_sector),
         "reviewed_as": None
         if review is None
         else {
@@ -87,6 +98,32 @@ def today_page(
             "partly": review["partly"],
             "said": review["said"],
         },
+    }
+
+
+def day_without(day: str, facts: Mapping[str, Any], language: Language) -> dict[str, str]:
+    """What a page says of a day that has no positions.
+
+    Args:
+        day: The day asked for.
+        facts: Why it has none (`why_no_positions`).
+        language: The language of the words.
+
+    Returns:
+        `said`, why in one sentence; `why`, the reason of an update that stopped, as the research
+        log gives it; and `ask`, what to say to an agent of a day that only waits for one.
+    """
+    why, slots = facts["why"], {"day": _day(day, language)}
+    if "at" in facts:
+        slots["at"] = _day(facts["at"], language)
+    stopped = {"state": why, "reason_code": facts.get("code"), "reason": None}
+    waits = strategy_name(facts["package"], language) if why == "waits" else ""
+    return {
+        "said": worded("workbench.page.today_no_day", language)
+        if why == "none"
+        else _word(f"without.{why}", language, **slots),
+        "why": (why_said(stopped, "day", language) or "") if why == "stopped" else "",
+        "ask": _word("without.ask", language, name=waits) if waits else "",
     }
 
 
@@ -171,49 +208,57 @@ def _signed(percent: Decimal) -> str:
 
 def _points(now: str, before: str) -> str:
     """How far a share moved, in points, as the two print; nothing where there was none before."""
-    if not before:
-        return ""
-    held, was = (Decimal(share.removesuffix("%")) for share in (now, before))
-    return _signed(held - was).removesuffix("%")
+    return _signed(_gap(now, before)).removesuffix("%") if before else ""
+
+
+def _gap(one: str, other: str) -> Decimal:
+    """How far one share stands from another, as the two print."""
+    here, there = (Decimal(share.removesuffix("%")) for share in (one, other))
+    return here - there
 
 
 def _sectors(
     day: Mapping[str, Any], sectors: Mapping[str, str], listed: Mapping[str, float]
 ) -> list[dict[str, Any]]:
-    """What each industry holds of the book and held before the day, the largest first; the
-    holdings with none on record stand after the others, one the day left stands last, and a book
-    with no industry on record at all has no list."""
+    """What each industry holds of the book and held before the day, and how far it stands from
+    its part of the list the book chooses from, the largest first; the holdings with none on record
+    stand after the others, those the day left or never held stand last, and a book with no
+    industry on record at all has no list."""
     if not any(sectors.values()):
         return []
-    found: defaultdict[str, list[Mapping[str, Any]]] = defaultdict(list)
+    found: defaultdict[str, list[Mapping[str, Any]]]
+    found = defaultdict(list, {sector: [] for sector in listed if sector})
     for row in day["holdings"]:
         found[sectors.get(row["ticker"], "")].append(row)
     now = {sector: math.fsum(row["held"] for row in rows) for sector, rows in found.items()}
     was = {sector: math.fsum(row["was"] for row in rows) for sector, rows in found.items()}
-    order = sorted(now, key=lambda sector: (not now[sector], not sector, -now[sector], sector))
-    said = {sector: (f"{now[sector]:.1f}%", f"{was[sector]:.1f}%") for sector in order}
-    return [
-        {
-            "sector": sector,
-            "share": said[sector][0],
-            "held": round(now[sector], 2),
-            "before": said[sector][1],
-            "was": round(was[sector], 2),
-            "change": _points(*said[sector]) if day["compared"] else "",
-            "listed": f"{listed[sector]:.1f}%" if sector in listed else "",
-            "of_list": round(listed.get(sector, 0.0), 2),
-        }
-        for sector in order
-    ]
+    rows = []
+    for sector in sorted(now, key=lambda one: (not now[one], not one, -now[one], one)):
+        parts = now[sector], was[sector], listed.get(sector, 0.0)
+        share, before, own = (f"{part:.1f}%" for part in parts)
+        rows.append(
+            {
+                "sector": sector,
+                "share": share,
+                "held": round(parts[0], 2),
+                "before": before,
+                "was": round(parts[1], 2),
+                "change": _points(share, before) if day["compared"] else "",
+                "listed": own,
+                "of_list": round(parts[2], 2),
+                "over": _points(share, own),
+                "gap": float(_gap(share, own)),
+            }
+        )
+    return rows
 
 
-def _leading(day: Mapping[str, Any], sectors: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """What the few largest industries hold together, and what the largest held before the day."""
-    if not sectors:
+def _apart(sectors: list[dict[str, Any]]) -> dict[str, str] | None:
+    """How far the book stands from its list: what its industries hold over their parts of it in
+    all, as each prints, with the one furthest over and the one furthest under; None where none is
+    over or none is under."""
+    known = sorted((row for row in sectors if row["sector"]), key=lambda row: row["gap"])
+    if not known or known[0]["gap"] >= 0 or known[-1]["gap"] <= 0:
         return None
-    now, was = (
-        math.fsum(sorted((row[side] for row in sectors), reverse=True)[:_LEADING])
-        for side in ("held", "was")
-    )
-    before = f"{was:.1f}%" if day["compared"] else ""
-    return {"count": _LEADING, "now": f"{now:.1f}%", "before": before}
+    over = math.fsum(row["gap"] for row in sectors if row["gap"] > 0)
+    return {"over": f"{over:.1f}%", "most": known[-1]["sector"], "least": known[0]["sector"]}

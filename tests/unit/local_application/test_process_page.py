@@ -1,0 +1,344 @@
+"""How a work was done, from its calls and what its owners kept: its steps in their order, what
+stands under each, what was refused before it was taken, and what the next work should know."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+import pytest
+
+from alphalattice.interface.local_application.process_page import (
+    FEWEST,
+    STEPS,
+    TEXT,
+    ProcessPage,
+    Told,
+    Work,
+    lost_steps,
+)
+
+TEST_SOURCE = "src/alphalattice/interface/local_application/process_page.py"
+
+S = 1_000_000
+NOTHING: dict[str, list[Any]] = {
+    name: [] for name in ("tasks", "tries", "answers", "handed", "asked", "notes", "refused")
+}
+READS = dict.fromkeys(
+    ("companies", "days", "first", "last", "ahead", "model", "held", "factors"), None
+)
+
+
+def call(name: str, began: int, ended: int | None, code: int = 0, **more: Any) -> dict[str, Any]:
+    """One call of the program, from one second of the work to another."""
+    at = f"{name} {began}"
+    own = {"trace_id": at, "span_id": at, "conversation": "c1", "name": name, "steps": []}
+    times = {"started_us": began * S, "ended_us": None if ended is None else ended * S}
+    return own | times | {"exit_code": None if ended is None else code} | more
+
+
+def task(
+    began: int, ended: int, kind: str = "workspace_preparation", **more: Any
+) -> dict[str, Any]:
+    own = {"id": f"task {began}", "kind": kind, "study": None, "lifecycle": "SUCCEEDED"}
+    times = {"asked_us": began * S, "began_us": began * S, "ended_us": ended * S}
+    return own | times | {"failure": None, "reads": READS} | more
+
+
+def tried(name: str, began: int, ended: int, lead: float | None = 0.05) -> list[dict[str, Any]]:
+    """A try as the log times it, and as its entry names it."""
+    times = {"asked_us": began * S, "began_us": began * S, "ended_us": ended * S}
+    word = "passed" if lead else "stopped"
+    named = {"name": name, "change": "Fewer names", "left": "Too little", "lead": lead}
+    return [
+        {"trial": name, "state": "completed", "chance": 0.4} | times,
+        {"trial": name, "word": word} | named,
+    ]
+
+
+def page(
+    calls: list[dict[str, Any]],
+    told: Told | None = None,
+    tries: list[list[dict[str, Any]]] | None = None,
+    *,
+    ended: int | None = 1000,
+    **kept: list[Any],
+) -> ProcessPage:
+    """A work asked at its first second."""
+    asked = tries or []
+    work = Work(
+        id="work",
+        title="Calm",
+        asked="Is it so?",
+        conclusion="It is.",
+        opened_us=0,
+        ended_us=None if ended is None else ended * S,
+        tries=[one[1] for one in asked],
+    )
+    held = NOTHING | {"tries": [one[0] for one in asked]} | kept
+    return ProcessPage(work, {"calls": calls}, held, told or Told(), "en")
+
+
+def tree(answer: Mapping[str, Any]) -> list[tuple[int, str, float | None, str]]:
+    """Each step by how deep it stands, its name, its seconds and its one count."""
+    deep: dict[str | None, int] = {None: -1}
+    rows = []
+    for step in answer["steps"]:
+        deep[step["key"]] = deep[step["parent"]] + 1
+        rows.append((deep[step["key"]], step["name"], step["seconds"], step["more"]))
+    return rows
+
+
+@pytest.mark.proves("local_application.a_works_steps_are_told_as_they_ran")
+def test_calls_that_do_one_thing_are_one_step_with_what_ran_under_them() -> None:
+    """A look is no step; a Task and a try stand under the call they began in, by its times."""
+    calls = [
+        call("strategy list", 1, 2),
+        call("first-use prepare", 3, 60),
+        call("task show", 61, 62),
+        call("preparation confirm", 70, 90),
+        call("strategy judge", 100, 110, 3),
+        call("strategy judge", 111, 200),
+        call("goal submit", 300, 310),
+        call("a new command", 320, 321),
+        call("a new command", 330, 331),
+    ]
+    tries = [tried("20 names", 101, 140), tried("50 names", 112, 190, None)]
+
+    shown = page(calls, tries=tries, tasks=[task(4, 80)], ended=331).answer()
+
+    assert tree(shown) == [
+        (0, "Full process", 331.0, ""),
+        (1, "Request", 0.0, ""),
+        (1, "Data and strategy preparation", 87.0, ""),
+        (2, "First data download", 76.0, ""),
+        (1, "Backtests", 100.0, ""),
+        (2, "20 names", 39.0, "annual excess +5.0%"),
+        (2, "50 names", 78.0, ""),
+        (1, "Conclusion submitted", 10.0, ""),
+        (1, "Other operations (2)", 11.0, ""),
+    ]
+    assert (shown["total"], shown["more"], shown["busy"], shown["lost"]) == (9, 0, 208.0, [])
+    assert [line["said"] for line in shown["next"]] == [
+        "First data download: 1 min. The result is retained and can be reused.",
+        "Variants tested: 2, passed: 1. Refer to these results before adding a variant.",
+    ]
+
+
+AGAIN = [call("goal submit", 10, 12, 2), call("goal submit", 13, 15, 1)]
+
+
+@pytest.mark.proves("local_application.only_a_refused_step_taken_later_is_lost")
+@pytest.mark.parametrize(
+    ("calls", "found"),
+    [
+        pytest.param([*AGAIN, call("goal submit", 20, 25)], [(2, 10.0)], id="taken-at-last"),
+        pytest.param([*AGAIN, call("goal submit", 20, 25, 3)], [(2, 10.0)], id="taken-to-work-on"),
+        pytest.param(AGAIN, [], id="never-taken"),
+        pytest.param([*AGAIN, call("goal note", 20, 25)], [], id="another-operation"),
+        pytest.param(
+            [*AGAIN, call("goal submit", 20, 25, conversation="c2")], [], id="another-conversation"
+        ),
+        pytest.param(
+            [call("goal submit", 10, 20, 2), call("goal submit", 11, 21)], [], id="side-by-side"
+        ),
+        pytest.param(
+            [one | {"conversation": None} for one in (*AGAIN, call("goal submit", 20, 25))],
+            [],
+            id="nobodys-conversation",
+        ),
+        pytest.param([*AGAIN, call("goal submit", 20, None)], [], id="not-answered"),
+        pytest.param([call("goal submit", 1, 2), call("goal submit", 3, 4)], [], id="taken-twice"),
+    ],
+)
+def test_a_step_is_lost_only_where_the_same_was_refused_and_then_taken(
+    calls: list[dict[str, Any]], found: list[tuple[int, float]]
+) -> None:
+    assert [(len(one.refused), one.seconds) for one in lost_steps(calls)] == found
+
+
+@pytest.mark.proves("local_application.only_a_refused_step_taken_later_is_lost")
+@pytest.mark.parametrize(
+    ("code", "category", "said"),
+    [
+        pytest.param(1, None, "format error, accepted on submission 3", id="its-form"),
+        pytest.param(2, "INVALID_ARGUMENT", "format error, accepted on", id="its-words"),
+        pytest.param(2, "FAILED_PRECONDITION", "conditions not met", id="too-soon"),
+        pytest.param(2, "ABORTED", "rejected, accepted on submission 3", id="else"),
+    ],
+)
+def test_a_lost_step_says_what_refused_it_and_each_attempt(
+    code: int, category: str | None, said: str
+) -> None:
+    calls = [
+        call("experience record", 10, 12, code),
+        call("experience record", 13, 15, code),
+        call("experience record", 20, 25),
+    ]
+    refused = [{"trace": one["trace_id"], "category": category} for one in calls[:2]]
+
+    shown = page(calls, refused=refused).answer()
+
+    (lost,), step = shown["lost"], shown["steps"][-1]
+    assert (lost["step"], lost["seconds"], step["more"]) == (step["key"], 10.0, "submissions: 3")
+    assert said in lost["said"]
+    assert [one["ok"] for one in step["gives"][0]["attempts"]] == [False, False, True]
+
+
+def answered(bundle: str, at: int, by: str, **said: Any) -> dict[str, list[dict[str, Any]]]:
+    """What one reader was handed, gave back in the call at this second, and wrote."""
+    row = {"by": by, "to": None, "bundle": bundle, "trace": f"bundle submit {at}", "at_us": at * S}
+    issue = row | {"kind": "issue", "trace": "road run 1", "at_us": 2 * S}
+    return {
+        "handed": [issue, row | {"kind": "answer"}],
+        "answers": [{"at_us": at * S + 1, "bundle": bundle, "said": said or None}],
+    }
+
+
+@pytest.mark.proves("local_application.a_works_steps_are_told_as_they_ran")
+def test_each_reader_is_a_step_from_when_its_reading_reached_it() -> None:
+    """The readers' answers stand under one step, each with what it wrote, whoever's Task took it
+    in, and the risks are a step apart; one whose words are gone never says that none was found."""
+    found = {"issuer": "OXY", "direction": "ADVERSE", "topic": "LIQUIDITY_GOING_CONCERN"}
+    risk = {"line": "It owes much", "why": "Much is due.", "recommendation": "Watch it."}
+    analyst, all_of = "alphalattice_evidence_analyst", {"handed": [], "answers": []}
+    for one in (
+        answered("a", 40, analyst, findings=[found | {"summary": "It owes."}], notes="Read."),
+        answered("b", 50, analyst, notes="All read."),
+        answered("d", 60, analyst),
+        answered("c", 80, "alphalattice_cro", risks=[risk], summary="One to watch."),
+    ):
+        all_of = {name: [*rows, *one[name]] for name, rows in all_of.items()}
+    calls = [
+        call("road run", 1, 30),
+        *(call("bundle submit", at, at + 2) for at in (40, 50, 60, 80)),
+    ]
+    named = Told(companies={"OXY": "Occidental"})
+
+    shown = page(calls, named, tasks=[task(41, 60)], **all_of).answer()
+
+    assert tree(shown)[2:] == [
+        (1, "Filing analysis (3 analysts)", 32.0, "findings: 1"),
+        (2, "Analyst 1", 12.0, "findings: 1"),
+        (2, "Analyst 2", 22.0, "no finding"),
+        (2, "Analyst 3", 32.0, ""),
+        (1, "Risk summary", 52.0, "risks: 1"),
+    ]
+    reader, risks = shown["steps"][3], shown["steps"][6]
+    assert reader["takes"][0]["facts"][0]["value"] == "Occidental"
+    (finding,) = reader["gives"][0]["findings"]
+    said = {name: finding[name] for name in ("name", "ticker", "way", "says", "text")}
+    assert said == {
+        "name": "Occidental",
+        "ticker": "OXY",
+        "way": "bad",
+        "says": "Adverse",
+        "text": "It owes.",
+    }
+    assert risks["gives"][0]["findings"][0]["next"] == "Watch it."
+
+
+@pytest.mark.proves("local_application.a_works_steps_are_told_as_they_ran")
+def test_two_readers_that_answer_at_once_keep_their_own_words() -> None:
+    """Two calls that overlap each hold both answers; the bundle says whose each one is."""
+    analyst, found = "alphalattice_evidence_analyst", {"issuer": "OXY", "summary": "It owes."}
+    first = answered("a", 40, analyst, findings=[found])
+    second = answered("b", 41, analyst, notes="Nothing.")
+    calls = [call("bundle submit", 40, 50), call("bundle submit", 41, 49)]
+    second["answers"][0]["at_us"] = 42 * S
+    first["answers"][0]["at_us"] = 43 * S
+
+    held = {name: [*second[name], *first[name]] for name in ("handed", "answers")}
+    shown = page(calls, **held).answer()
+
+    assert [row[3] for row in tree(shown)[3:]] == ["findings: 1", "no finding"]
+
+
+@pytest.mark.proves("local_application.a_works_steps_are_told_as_they_ran")
+def test_a_ruling_stands_under_the_challenge_it_answers() -> None:
+    """A message begins where the one before it ended, and what it answers stands before it."""
+
+    def line(ident: str, member: str, kind: str, at: int, of: str | None = None) -> dict[str, Any]:
+        moment = f"1970-01-01T00:00:{at}+00:00"
+        words = [f"{member} says, see ", 1, "."]
+        own = {"id": ident, "member": member, "kind": kind, "of": of, "at": moment}
+        return own | {"words": words, "facts": ["A fact."]}
+
+    said = [
+        line("M1", "RISK", "STANCE", 20),
+        line("M2", "CRO", "CHALLENGE", 25, "M1"),
+        line("M3", "PM", "ADOPT", 31, "M2"),
+    ]
+
+    shown = page(
+        [call("committee open", 8, 10), call("committee wait", 11, 32)], Told(said=said)
+    ).answer()
+
+    assert tree(shown)[2:] == [
+        (1, "Review committee", 24.0, "messages: 3"),
+        (2, "Risk analyst · opinion", 10.0, ""),
+        (2, "Reviewer · challenge", 5.0, ""),
+        (3, "Portfolio manager · adopted", 6.0, ""),
+    ]
+    challenge = shown["steps"][4]
+    assert challenge["takes"][0]["text"] == "RISK says, see [1]."
+    assert challenge["gives"][0]["rests_on"] == ["A fact."]
+    assert shown["next"][-1]["step"] == shown["steps"][5]["key"]
+
+
+@pytest.mark.proves("local_application.a_works_steps_are_told_as_they_ran")
+def test_a_question_runs_from_when_it_was_put_to_the_answer() -> None:
+    """What the agent asked is given, and what the person said is what it came to."""
+    put = {"code": "daily", "words": "Each day?", "answer": "Yes."}
+    at = {"code": "daily", "trace": "road run 5"}
+    asked = [at | {"state": "ASKED", "at_us": 9 * S}]
+    asked.append(
+        {"code": "daily", "trace": "automation set 60", "state": "ANSWERED", "at_us": 61 * S}
+    )
+    calls = [call("road run", 5, 10), call("automation set", 60, 62)]
+
+    shown = page(calls, Told(questions=[put]), asked=asked).answer()
+
+    assert tree(shown)[2:] == [(1, "User confirmations: 1", 53.0, "")]
+    step = shown["steps"][2]
+    assert [step[side][0]["text"] for side in ("takes", "gives")] == ["Each day?", "Yes."]
+    assert (step["takes"][0]["person"], step["gives"][0]["person"]) == (False, True)
+
+
+@pytest.mark.proves("local_application.a_long_work_is_shown_in_part_and_says_so")
+def test_a_long_text_is_cut_and_read_whole_by_its_step() -> None:
+    long = "word " * TEXT
+    note = {"trace": "experience record 5", "at_us": 6 * S, "said": {"lessons": [long]}}
+
+    shown = page([call("experience record", 5, 7)], notes=[note])
+
+    step = shown.answer()["steps"][-1]
+    (cut,), whole = step["gives"], shown.whole(step["key"])
+    assert (cut["cut"], len(cut["text"]) <= TEXT + 1, cut["text"][-1]) == (True, True, "…")
+    assert whole is not None and whole["gives"][0]["text"] == long
+    assert shown.whole("no such step") is None
+
+
+@pytest.mark.proves("local_application.a_long_work_is_shown_in_part_and_says_so")
+def test_a_short_work_shows_no_steps_and_a_long_one_counts_the_rest() -> None:
+    assert page([call("goal show", 1, 2)]).count() is None
+    assert page([call("goal submit", 1, 2)]).count() == FEWEST
+    names = ("goal submit", "experience record")
+    calls = [call(names[at % 2], 2 * at, 2 * at + 1) for at in range(STEPS)]
+
+    shown = page(calls).answer()
+
+    assert (len(shown["steps"]), shown["total"], shown["more"]) == (STEPS, STEPS + 2, 2)
+
+
+@pytest.mark.proves("local_application.a_works_steps_are_told_as_they_ran")
+@pytest.mark.parametrize("ended", [pytest.param(None, id="open"), pytest.param(90, id="closed")])
+def test_a_call_that_never_answered_runs_only_while_its_work_does(ended: int | None) -> None:
+    """A program stopped in the middle of a call never says that it ended."""
+    calls = [call("study run", 5, 9), call("study run", 10, None)]
+
+    root, _, step = page(calls, ended=ended).answer()["steps"]
+
+    state = ("running", None) if ended is None else ("done", 4.0)
+    assert (step["state"], step["seconds"]) == state
+    assert root["state"] == ("running" if ended is None else "done")

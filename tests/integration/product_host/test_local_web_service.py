@@ -2814,6 +2814,7 @@ def test_unreadable_task_authority_refuses_recovery_and_writes(unreadable_task_r
     stored_before, projections_before = (data.stored_before, data.projections_before)
     assert registry.projection_collection((damaged.task_id,)) == projection_before
     assert "acknowledge" not in answers["UPGRADE_OVERVIEW"]["next_requests"]
+    assert answers["UPGRADE_OVERVIEW"]["installed"]["notes"].endswith("/release-notes.md")
     assert live.review is not None
     assert REVIEW_TASK_KIND in live.review.recovery_commands(owed_only=False)
     assert REVIEW_TASK_KIND in live.recoverable_task_kinds()

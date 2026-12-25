@@ -73,7 +73,7 @@ run('workbench_routes', async () => {
     release();await pending;assert.ok(String(A.panel(subject)).includes('data-value="activate"'));
   });
   const base=makeContext();
-  const aliases={advanced:'settings',welcome:'overview','team-members':'team',issues:'data'};
+  const aliases={advanced:'settings',welcome:'overview','team-members':'team'};
   for(const route of Object.keys(base.probe.ROUTES)) await check('route '+route,()=>{
     const c=makeContext({hash:'#page='+route});c.probe.readRoute();
     assert.equal(c.probe.app.page,aliases[route]||route);assert.ok(c.probe.ROUTES[c.probe.app.page]);
@@ -173,19 +173,20 @@ run('workbench_routes', async () => {
     const item={schema_kind:'ExternalActivityObserved',observation_id:H,ordinal:1,occurred_at:new Date().toISOString(),availability:'AVAILABLE',authority:'ACTOR_DECLARED',source_id:'fixture',source_sequence:1,payload:{event_kind:'NATIVE_COORDINATION_MESSAGE',producer_id:'fixture',producer_session:H,summary:'Routing fixture assignment',subject:{native_session_id:ID,native_agent_id:'fixture-pm',role:'research_lead',input_channel:'ACTOR_DECLARED',message_kind:'assignment'}}};
     const c=makeContext({hash:'#page=team-sessions',body:{items:[item],epoch:'fixture',more:false}});c.probe.readRoute();c.probe.LiveViews.page();await settle();resetHistory(c);followAnchor(c,c.probe.LiveViews.page(),p=>p.get('page')==='team'&&p.get('team')===ID);await settle();assert.equal(c.records.pushes.length,1);assert.equal(q(c).get('team'),ID);nonempty(c.probe.LiveViews.page(),'offered Team');counts.offered_rows++;
   });
-  await check('the old list of books opens the review, and the day picker of its sources offers each book',async()=>{
-    const selector={result_hash:H},entry={id:'result:'+H,kind:'INSTALLED_RESULT',name:'Fixture book',words:'Fixture book',raw:{entry_id:'result:'+H,book:selector}};
-    const none={status:'NOT_REVIEWED',selector:null},answer=endpoint=>endpoint.startsWith('/api/workbench/review?')?{...none,selector:endpoint.includes('result_hash')?selector:null}:reviewBody();
-    const c=makeContext({hash:'#page=books',body:answer,historyRows:[entry]}),asked=path=>c.records.requests.filter(p=>p.startsWith(path));
+  await check('the old list of books opens the review, and the day picker of its sources offers each update, never a saved result',async()=>{
+    const selector={update_task_id:ID,update_publication_hash:H},saved={id:'result:'+H,kind:'INSTALLED_RESULT',name:'Fixture book',words:'Fixture book',raw:{entry_id:'result:'+H,book:{result_hash:H}}};
+    const entry={id:'update:'+ID,kind:'CONTINUOUS_UPDATE',name:'Fixture update',words:'Fixture update',raw:{entry_id:'update:'+ID,kind:'CONTINUOUS_UPDATE',final_delivery:true,positions_session:'2026-08-03',book:selector}};
+    const none={status:'NOT_REVIEWED',selector:null},answer=endpoint=>endpoint.startsWith('/api/workbench/review?')?{...none,selector:endpoint.includes('update_task_id')?selector:null}:reviewBody();
+    const c=makeContext({hash:'#page=books',body:answer,historyRows:[saved,entry]}),asked=path=>c.records.requests.filter(p=>p.startsWith(path));
     c.queueMicrotask=fn=>Promise.resolve().then(fn); // let any collection hydration actually start
     c.probe.readRoute();c.probe.LiveViews.page();await settle();
     assert.equal(c.probe.app.page,'evidence');assert.equal(q(c).get('page'),'evidence');
     c.probe.navigate('evidence-stream');c.probe.LiveViews.page();await settle();const markup=String(c.probe.LiveViews.page());
     const options=[...markup.matchAll(/data-action="picker-choose" data-value="([^"]*)"/g)].map(m=>decode(m[1]));
-    assert.deepEqual(options.map(o=>JSON.parse(o).review_selector),[JSON.stringify(selector)],'the picker offers the book by its exact selector');
+    assert.deepEqual(options.map(o=>JSON.parse(o).review_selector),[JSON.stringify(selector)],'the picker offers the update by its exact selector');
     c.probe.LiveVerdict.choose(options[0]);await settle();c.probe.LiveViews.page();await settle();
     assert.equal(q(c).get('review_selector'),JSON.stringify(selector));
-    assert.equal(asked('/api/workbench/review?').filter(p=>p.includes('result_hash='+H)).length,1,'choosing one book reads that exact book once');
+    assert.equal(asked('/api/workbench/review?').filter(p=>p.includes('update_task_id='+ID)).length,1,'choosing one day reads that exact update once');
     assert.equal(asked('/api/evidence-cro?').length,0,'a review page reads no working projection');
     offered(c.probe.LiveViews.page(),'verdict-desk','again');c.probe.LiveVerdict.desk('again');c.probe.LiveReview.ensure();await settle();
     assert.equal(q(c).get('desk'),'1');assert.equal(q(c).get('review_selector'),JSON.stringify(selector));
@@ -335,7 +336,7 @@ run('workbench_routes', async () => {
   for(let documentNumber=0;documentNumber<2;documentNumber++)await check('recovery VM '+documentNumber,()=>{
     const c=makeContext({hash:failedHash});c.probe.readRoute();c.probe.renderFailure(new Error('fixture persistent failure'),'route class');
     const card=String(c.main.innerHTML);assert.ok(card.includes('data-action="page-reload"'));assert.ok(card.includes('page=overview'),'explicit Home recovery');
-    assert.ok(/Reload retries this page/.test(card));assert.ok(!/second failure|drawn twice/.test(card),'no promise based on lost memory');
+    assert.ok(/Reload the page/.test(card));assert.ok(!/second failure|drawn twice/.test(card),'no promise based on lost memory');
     c.probe.ACTIONS['page-reload']();assert.equal(c.records.reloads,1);assert.equal(c.location.hash,failedHash);
     c.probe.ACTIONS.go('overview');assert.equal(c.probe.app.page,'overview');assert.equal(q(c).get('page'),'overview');counts.recovery_documents++;
   });
@@ -674,16 +675,16 @@ run('workbench_routes', async () => {
   });
   for(const departure of ['abort','page'])await check('Storage backup collection retries after '+departure,async()=>{
     const old=lifetimeGate(),exact='/api/workspace/backup';let backups=0,shared=0;
-    const fresh={backup_root:'fixture-backup-fresh',generations:[],refusals:[]};
+    const kept=place=>({backup_root:place,generations:[{generation_hash:H,created_at:'2026-08-03T12:00:00Z',reason:'REQUEST'}],refusals:[]}),fresh=kept('fixture-fresh');
     const c=lifecycleContext({hash:'#page=storage',body:url=>{if(url===exact)return ++backups===1?old.promise:fresh;if(url.startsWith('/api/workspace/storage'))throw Error('local_web.service_unreachable');return {};}}),p=c.probe,read=p.Data.read;
     p.Data.readShared=(url,...args)=>{if(url===exact)shared++;return read(url,...args);};
     await p.LiveWorkspace.refresh('storage');p.LiveWorkspace.page();await settle();assert.equal(backups,1);
     if(departure==='page'){
-      p.navigate('overview');old.resolve({backup_root:'fixture-backup-stale',generations:[],refusals:[]});await settle();p.navigate('storage');
+      p.navigate('overview');old.resolve(kept('fixture-stale'));await settle();p.navigate('storage');
     }else {old.reject(readCancelled());await settle();}
     p.LiveWorkspace.page();await settle();const markup=String(p.LiveWorkspace.page());
     assert.equal(backups,2,'an unfinished backup read never poisons the next read');assert.equal(shared,0,'the backup collection is a scoped page read');
-    assert.ok(markup.includes('fixture-backup-fresh')&&!markup.includes('fixture-backup-stale')&&!markup.includes('Read cancelled'),'the retried owner collection replaces no facts with a cancellation');
+    assert.ok(markup.includes('fixture-fresh')&&!markup.includes('fixture-stale')&&!markup.includes('Read cancelled'),'the retried owner collection replaces no facts with a cancellation');
     assert.deepEqual(c.records.requests.filter(url=>url===exact),[exact,exact]);assert.equal(p.app.page,'storage');
     counts.read_lifetimes=(counts.read_lifetimes||0)+1;
   });

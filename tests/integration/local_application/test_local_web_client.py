@@ -260,7 +260,9 @@ def test_workspace_context_is_opt_in_and_one_unreadable_section_stays_explicit(l
         return fresh(path, read_only=read_only)
 
     monkeypatch.setattr(database, "_fresh_connection", counted)
-    assert context == _json(live, "/api/session?context=1")["research_context"]
+    # A page opens on the same sections but the data's own state: the pages that show it ask.
+    opening = {name: part for name, part in context.items() if name != "data_update"}
+    assert opening == _json(live, "/api/session?context=1")["research_context"]
     assert opens == [("research-task-control.duckdb", True)] * len(opens)
     assert len(opens) <= 2
     assert len(live.session.task_control_registry.tasks()) == before
@@ -1142,7 +1144,7 @@ def test_cli_attaches_to_the_existing_host_and_reopens_exact_results(
     workspace = _reply1[1]["data"]
     assert workspace["workspace_id"] == live.workspace_id
     context = workspace["research_context"]
-    assert context == browser_context
+    assert {k: v for k, v in context.items() if k != "data_update"} == browser_context
     assert {item["action"] for item in context["actions"]} == {
         "update_data",
         "capture_input",

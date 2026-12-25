@@ -449,7 +449,20 @@ def execute(
 
 
 def route(call: WorkspaceOperationCall[PortfolioResearchOperations]) -> dict[str, object]:
-    """Serve an installed Portfolio operation."""
-    if not call.operations.installed():
-        return refused("research_workspace.strategy_not_installed")
-    return execute(call.operations, call.request, caller=call.caller)
+    """Serve an installed Portfolio operation. A workspace with no strategy yet still says how its
+    daily update stands: off, with nothing to turn on, and nothing that failed."""
+    if call.operations.installed():
+        return execute(call.operations, call.request, caller=call.caller)
+    if call.request.operation == "RESEARCH_UPDATE_AUTOMATION_READBACK":
+        return {
+            "status": "DISABLED",
+            "settings": None,
+            "next_due_at": None,
+            "failure_code": None,
+            "last_attempt_in_service": None,
+            "source_or_fit_authority_granted": False,
+            "detail": "No strategy is installed yet, so nothing runs each day.",
+            "runs_forward": [],
+            "next_requests": {},
+        }
+    return refused("research_workspace.strategy_not_installed")

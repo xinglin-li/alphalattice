@@ -26,18 +26,22 @@ ROW: dict[str, Any] = {
     "ended_us": None,
     "outcome": None,
     "came": None,
+    "word": None,
     "moved_us": 9,
     "moved_seq": 9,
     "noted_us": None,
     "note": None,
     "task": None,
+    "day": None,
+    "first_use": 0,
     "tries": None,
 }
 
 
 def answering(**page: Any) -> tuple[Any, list[tuple[Any, ...]]]:
     """A log whose page is this one, and what it was asked."""
-    document = json.dumps({"counts": {}, "total": 0, "files_now": 0, "entries": []} | page)
+    empty: dict[str, Any] = {"counts": {}, "total": 0, "files_now": 0, "reviews": {}, "opens": {}}
+    document = json.dumps(empty | {"entries": []} | page)
     asked: list[tuple[Any, ...]] = []
 
     def execute(_sql: str, values: tuple[Any, ...]) -> Any:
@@ -81,12 +85,12 @@ def test_a_kind_never_done_counts_none() -> None:
 @pytest.mark.proves("data_layer.a_page_stands_in_its_own_order")
 def test_a_page_stands_the_last_moved_first() -> None:
     """Whatever order the log gives its rows in, and a file with no result yet has no sessions."""
-    tried = {"trial": "t", "state": "running", "label": "calm", "asked_us": 2, "sessions": 0.0}
-    tried |= {"lead": None, "error": None}
+    tried = {"trial": "t", "state": "running", "label": "calm", "asked_us": 2}
+    tried |= {"sessions": None, "scorecard": None, "lead": None, "error": None}
     held = [ROW, ROW | {"opened_seq": 2, "moved_seq": 12, "tries": [tried]}]
     log, _ = answering(entries=held, total=2)
 
     found = entries(log).entries
 
     assert [one.opened_seq for one in found] == [2, 1]
-    assert (found[0].tries[0].sessions, found[1].tries, found[1].task) == (0, (), None)
+    assert (found[0].tries[0].sessions, found[1].tries, found[1].task) == (None, (), None)

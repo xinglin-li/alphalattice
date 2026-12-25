@@ -4473,6 +4473,82 @@
       },
       "source_commit": "0aa95337f5c5c30427664dd33f9e2f4cc0075325",
       "description": "Keeps the input status the process last read whole for a workspace; a later request, Task or thread rechecks it instead of reading it whole again."
+    },
+    "src/alphalattice/control/product_host/composition/strategy_scorecards.py::kept_line": {
+      "owner": "alphalattice.control.product_host.composition",
+      "defined_by": [
+        "src/alphalattice/control/product_host/composition/strategy_scorecards.py::kept_line"
+      ],
+      "definition_line": 34,
+      "key": "workspace folder and the content identity of a scorecard",
+      "dependency_coverage": "Yes: a scorecard is named by its content and is written once; no other input is read",
+      "invalidation_rule": "none is owed: another scorecard has another name; process end",
+      "size_bound": "1024 entries",
+      "bound_scope": "process",
+      "eviction": "LRU at the bound",
+      "safe_to_drop": "Yes: the scorecard is opened again",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory lru_cache of kept_line"
+      },
+      "description": "Keeps, of each scorecard, the few figures a list of tries shows, since a list reads every try of the workspace at each visit."
+    },
+    "src/alphalattice/control/product_host/composition/company_days.py::<module>._HELD::opened-company-days": {
+      "owner": "alphalattice.control.product_host.composition",
+      "defined_by": [
+        "src/alphalattice/control/product_host/composition/company_days.py::_HELD"
+      ],
+      "definition_line": 259,
+      "key": "workspace folder, when its prices were last written, and the day opened: the publication of its update, or the saved book's id and the day, or the day alone",
+      "dependency_coverage": "Yes: the days read are those of the publication named, up to the last price held",
+      "invalidation_rule": "another publication or a newer price has another key; process end",
+      "size_bound": "3 entries",
+      "bound_scope": "process",
+      "eviction": "LRU at the bound",
+      "safe_to_drop": "Yes: the days are read again",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory _HELD in its module, instance, or call namespace"
+      },
+      "description": "Keeps the days, ranks and prices read for the books whose companies a person last opened, so the next company opens from memory."
+    },
+    "src/alphalattice/control/product_host/composition/company_days.py::<module>._ANSWERS::book-page-answers": {
+      "owner": "alphalattice.control.product_host.composition",
+      "defined_by": [
+        "src/alphalattice/control/product_host/composition/company_days.py::_ANSWERS"
+      ],
+      "definition_line": 287,
+      "key": "workspace folder, when its prices were last written, the manifest's hash, History's lines of the updates and the reviews with its blocked entries, and the page's own selectors",
+      "dependency_coverage": "Yes: an update is sealed, so what the key holds names every state of it; how the committee stands on the update shown moves with the clock and is checked on each hit",
+      "invalidation_rule": "a changed key, or a committee that stands otherwise; no answer is kept while an update is under way or where it shows none; process end",
+      "size_bound": "4 entries",
+      "bound_scope": "process",
+      "eviction": "LRU at the bound",
+      "safe_to_drop": "Yes: the answer is read and verified again",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory _ANSWERS in its module, instance, or call namespace"
+      },
+      "description": "Keeps the last answers of a book's own page, so a page opened again is not read and verified again."
+    },
+    "src/alphalattice/control/product_host/data_preparation/left_out.py::<module>._HELD::set-aside-companies": {
+      "owner": "alphalattice.control.product_host.data_preparation",
+      "defined_by": [
+        "src/alphalattice/control/product_host/data_preparation/left_out.py::_HELD"
+      ],
+      "definition_line": 39,
+      "key": "market store's path, when it was last written, the session, and the companies asked of",
+      "dependency_coverage": "Yes: what is read comes from the store as last written and the session named",
+      "invalidation_rule": "a newer price, another session or other companies have another key; process end",
+      "size_bound": "4 entries",
+      "bound_scope": "process",
+      "eviction": "LRU at the bound",
+      "safe_to_drop": "Yes: the store is read again",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory _HELD in its module, instance, or call namespace"
+      },
+      "description": "Keeps which companies the last sessions asked of could not judge, so the data page reads them from memory."
     }
   }
 }

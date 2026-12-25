@@ -839,6 +839,13 @@
       "layer": "integration",
       "seconds": 20
     },
+    "composition.a_days_word_and_a_first_opening_are_kept": {
+      "description": "If the word a day came to and whether a work was opened were not written as they happened, or a page waited for the writing, the record would be silent or the pages slow.",
+      "lower_layer": "One worker writes them on the log's own connection while other threads hold it; only a real log and real threads show that a busy one is not waited for.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 10
+    },
     "composition.a_decision_record_is_hashed_once_in_its_stage": {
       "description": "If a decision record were hashed again where it was just made or read, each Daily stage would hash its plan, steps and own moves twice.",
       "owner": "alphalattice.control.product_host.composition",
@@ -896,6 +903,13 @@
       "seconds": 3,
       "lower_layer": "The route joins the request, the workspace's catalog and the owner's refusal."
     },
+    "composition.a_research_can_be_finished_with_its_own_work": {
+      "description": "If a goal could not cite what its own research tried, or could cite another's, a research of judged files would stay open for ever, or end on work that was not its own.",
+      "lower_layer": "The composition's own rule over a goal, its Tasks and each owner's read; no unit test may import the composition.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 1
+    },
     "composition.a_research_is_read_back_whole": {
       "description": "If a judged file did not stand under the goal it was asked for, or the page and an agent read a research differently, nobody could say what a research tried and what passed.",
       "lower_layer": "The goal reaches the entry from the request's own headers through a running Host, and its line rests on the scorecard kept in the workspace.",
@@ -923,6 +937,20 @@
       "layer": "integration",
       "seconds": 1,
       "lower_layer": "The Goal composition owner imports Host facilities that the unit layer cannot load."
+    },
+    "composition.a_work_opens_with_how_it_was_done": {
+      "description": "If a work's page could not read its steps from the log and its owners' records, a person could not see why it took as long as it did.",
+      "lower_layer": "The steps join the log, the goal's record and its committee; no unit test may import the composition.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 5
+    },
+    "composition.a_works_facts_are_kept_as_they_happen": {
+      "description": "If the person's sentence, what was considered and not run, or who did a work were not written down as it happened, nobody could ever tell it again.",
+      "lower_layer": "Each fact passes from a goal's own request to the log's event; only a real log and a real goal store show that one holds it and the other does not.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 10
     },
     "composition.achieved_goal_has_a_deliverable": {
       "description": "An achieved Goal must deliver a verified reference even when the original declaration named no deliverable slot.",
@@ -1625,6 +1653,19 @@
       "owner": "alphalattice.foundation.data_layer",
       "layer": "unit",
       "seconds": 1
+    },
+    "data_layer.a_work_says_only_what_was_recorded": {
+      "description": "If a fact nobody recorded were given a value, or one program's work another's name, a reader could not tell what is known of a work from what is guessed.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "data_layer.a_works_steps_are_read_with_what_they_took": {
+      "description": "If a Task, a try, an answer or a refusal of another work were read with this one's, its steps would tell what somebody else did.",
+      "lower_layer": "What was done for a goal rests on the projected tables of Tasks and tries beside the events; only a real log holds them together.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 5
     },
     "data_layer.a_workspace_attaches_the_catalog_once": {
       "description": "A workspace connection attaches the catalog read-only only when its instance lacks it, and makes each served view its own.",
@@ -3719,6 +3760,12 @@
       "seconds": 3,
       "lower_layer": "The export writes real Parquet files and marks the machine's log."
     },
+    "feature_engine.a_failure_as_wide_as_the_source_is_the_sources": {
+      "description": "If a day its source has not answered for counted as its listings' own failures, each listing asked again that day would be sent out for it and come back a session late, for no fault of its own.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "unit",
+      "seconds": 1
+    },
     "feature_engine.a_first_use_loads_its_base_part_once": {
       "description": "A first use's Feature build loads its empty base part once: its head moves once from genesis, to the digest of the rows it stored.",
       "owner": "alphalattice.foundation.feature_engine",
@@ -4139,7 +4186,7 @@
       "seconds": 1
     },
     "local_application.a_company_to_watch_carries_its_reason_and_its_filing": {
-      "description": "Each company to watch carries its reason, the filing it rests on with the filing's own words, what to look for next and how many reviewers object; a filing's risk comes first.",
+      "description": "Each company to watch carries its reason, the filing it rests on with the filing's own words, what to look for next and how many reviewers object; those a reviewer objects to come first, then the largest.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
@@ -4176,7 +4223,13 @@
       "seconds": 1
     },
     "local_application.a_day_opens_on_its_result_against_the_index": {
-      "description": "The Portfolio page opens on our last settled day beside the S&P 500 and the excess, and from the second day on what both came to since the first, or on the day the first result comes.",
+      "description": "The first page opens on our last settled day beside the S&P 500 and what both came to since the first, or says when the first result comes and, once overdue, what brings it.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.a_day_without_positions_is_told_why": {
+      "description": "A day with no positions is told why in one sentence: closed, before the strategy began, its update stopped with the reason, under way or cancelled, or not updated yet with what to say.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
@@ -4188,7 +4241,7 @@
       "seconds": 1
     },
     "local_application.a_days_holdings_name_their_industry": {
-      "description": "Every holding of a day names its industry, the industries add up what is held and what was held before, and the largest ten say how far their share moved.",
+      "description": "Every holding of a day names its industry, each industry says what it holds, what it held before and how far it stands from the list, and the largest ten say how far their share moved.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
@@ -4316,6 +4369,12 @@
       "seconds": 2,
       "lower_layer": "The printed line joins the shell's own arguments and input with the client's refusal; no unit owns both."
     },
+    "local_application.a_long_work_is_shown_in_part_and_says_so": {
+      "description": "If a long text or a work of many steps were cut and did not say so, a person would take the part for the whole.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.a_pass_says_its_limits": {
       "description": "A review reads as a bare pass only when its route passes and no filing that exists went unread, the same word in the report and on every page.",
       "owner": "alphalattice.interface.local_application",
@@ -4415,6 +4474,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.a_strategy_is_named_where_an_author_wrote_its_code": {
+      "description": "If an author's words kept the code of an installed strategy, a reader of the review would meet a name no page has said.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.a_strategy_is_said_in_words": {
       "description": "A strategy says in one sentence what it holds, by what measure it picks and how often it changes, in both languages, and leaves out a rule its record does not hold or has no word for.",
       "owner": "alphalattice.interface.local_application",
@@ -4462,6 +4527,12 @@
     },
     "local_application.a_usage_reading_is_named_by_its_bundles_key": {
       "description": "If a reading were named by its agent's type, a specialist started as a plain agent would be recorded as no one, and what each seat cost would be lost.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.a_works_steps_are_told_as_they_ran": {
+      "description": "If a step stood under the wrong one, or its time were not its own calls', a person would look for what went wrong in a place where it did not.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
@@ -4537,6 +4608,18 @@
     },
     "local_application.an_open_workbench_asks_the_opening": {
       "description": "If a first use asked its questions in the conversation while the open Workbench shows them on Home, the person would be asked twice; and if it dropped their relays, an answer given there would have no way in.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.an_opened_company_says_what_each_time_it_was_held_came_to": {
+      "description": "An opened company says what each time the book held it came to, from the open it was entered at, and leaves out one whose beginning is not known.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.an_opened_company_says_why_the_book_changed_it": {
+      "description": "An opened company says why the book bought, sold or kept it, by the score that decided and the line it crossed, and leaves out what the records do not hold.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
@@ -4825,6 +4908,12 @@
     },
     "local_application.only_a_goals_delegated_network_opening_is_sent": {
       "description": "A first-use flow sends a network request only where its plan delegates the opening to that same goal, never another goal's or a closing.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.only_a_refused_step_taken_later_is_lost": {
+      "description": "If a step that was refused and never taken, or another agent's call beside it, counted as wasted, the work would be graded down for what it did not do.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
@@ -6088,6 +6177,12 @@
       "seconds": 5,
       "lower_layer": "The book is advanced through the real component engine over the file's numerical fixture."
     },
+    "portfolio_strategy_lab.a_company_ranks_as_the_engine_ranked_it": {
+      "description": "A company's rank on a past day is the engine's own over the scores kept of that day: the best first, a tie in the order of the listings, and none for a company the day could not choose.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "unit",
+      "seconds": 1
+    },
     "portfolio_strategy_lab.a_file_is_judged_beside_its_list": {
       "description": "If a file were judged alone, or on other days or costs than its list, a rising market would pass for a good strategy.",
       "owner": "alphalattice.investment.portfolio_strategy_lab",
@@ -6420,6 +6515,13 @@
       "layer": "contract",
       "seconds": 1
     },
+    "product_host.a_books_page_is_read_again_only_when_it_can_change": {
+      "description": "A book's page opens at once after its first read, and says something new as soon as an update, a review, its committee, a price or the workspace changed.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "What can change the answer is read from the Host's own records, and the unit layer may not import product_host.composition."
+    },
     "product_host.a_briefed_answer_is_held_until_its_carry_holds": {
       "description": "If a briefed preparation's brief were not a held part, a member's keyed answer would admit an analysis before the carry it counts on holds.",
       "owner": "alphalattice.control.product_host",
@@ -6490,6 +6592,13 @@
       "seconds": 10,
       "lower_layer": "The request, the kept search, the SEC client and the text file the agent reads meet only in the Host."
     },
+    "product_host.a_company_opens_on_its_own_days_in_a_book": {
+      "description": "A company opened from a day of a book shows the shares its sealed updates and its replay held, beside its own prices, and another company of that day reads nothing again.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 15,
+      "lower_layer": "The days are the sealed records of a saved book run forward by a real Host, and the unit layer may not import product_host.composition."
+    },
     "product_host.a_copied_workspace_starts_no_host": {
       "description": "If a copied folder opened as its original does, a Daily there would publish into the original's data with nothing said to the person.",
       "owner": "alphalattice.control.product_host",
@@ -6533,11 +6642,18 @@
       "lower_layer": "The refusal is the road owner's walk over the evidence road's steps and its ledger of open roads together, which no unit holds."
     },
     "product_host.a_day_says_its_result_against_the_index": {
-      "description": "A day's result is the book's own settled days at its own cost beside the index over the same days; before the first settles, the day it comes is told.",
+      "description": "A day's result is the book's own settled days at its own cost beside the index over the same days; before the first settles, the day it comes and the moment its prices are in are told.",
       "owner": "alphalattice.control.product_host",
       "layer": "integration",
       "lower_layer": "The index's return is read from a workspace's own market store, which the unit layer may not open.",
       "seconds": 10
+    },
+    "product_host.a_day_without_positions_says_why": {
+      "description": "A day with no positions answers with the sentence and the reason a person reads, and names the work that holds the update that stopped.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "lower_layer": "The updates and the calendar are read by the Host's own operations, and the unit layer may not import product_host.composition.",
+      "seconds": 1
     },
     "product_host.a_days_change_names_the_score_that_made_it": {
       "description": "Who a day takes into its holdings and who it lets go is the engine's own choice over that day's sealed scores, each named with the score that made it and the company's rank by it.",
@@ -6658,7 +6774,7 @@
       "lower_layer": "The holder composes the real experiments owner, with its preview stores on disk, inside a Task's resource scope."
     },
     "product_host.a_host_start_queues_no_forward_portfolio_read": {
-      "description": "If the forward Portfolio prewarm queued a read at the Host's start, that read would compete with the agent's first answer; its first read follows a completed eligible update, of the latest authoritative active book only.",
+      "description": "A read ahead queued at the Host's start would compete with its first answer, so the first follows a completed update or a day first shown, and reads the latest active book only.",
       "owner": "alphalattice.control.product_host",
       "layer": "integration",
       "seconds": 2,
@@ -6845,6 +6961,13 @@
       "layer": "integration",
       "seconds": 1,
       "lower_layer": "The plan and its refusal are product-host composition contracts over a real workspace manifest; a unit test may not import product-host composition."
+    },
+    "product_host.a_restarted_host_reads_a_factor_study_from_its_kept_check": {
+      "description": "A restarted Host answers a factor study it once checked in full from the check kept on disk, the same bytes, and builds no estimator to read it.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "The check is kept by one Host and read by the next, over a published study."
     },
     "product_host.a_restore_stands_whole_or_not_at_all": {
       "description": "A restore stopped at any step leaves its target absent or empty, never half filled, and the next try removes only what it can prove a restore left and is whole.",
@@ -7097,6 +7220,13 @@
       "seconds": 1,
       "lower_layer": "It reads the scrub cycle's own thread priority in the trust table holder, whose cases run the real file facts."
     },
+    "product_host.an_opened_try_or_factor_names_its_companies": {
+      "description": "An opened factor counts no company it has no value for, and an opened try says each company it held by its name.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The unit layer may not import product_host.composition."
+    },
     "product_host.an_undated_daily_answers_the_latest_settled_session": {
       "description": "An undated Daily reads the latest settled session and offers its plan when an older update holds the book.",
       "owner": "alphalattice.control.product_host",
@@ -7235,6 +7365,13 @@
       "owner": "alphalattice.control.product_host",
       "layer": "integration",
       "lower_layer": "The days are read by the Host's own operations, and the unit layer may not import product_host.composition.",
+      "seconds": 1
+    },
+    "product_host.history_names_the_sessions_an_unfinished_update_decides": {
+      "description": "The Host's own reading of its history names the sessions an update that has not finished was to decide, and a public reader's never does.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "lower_layer": "The sessions come from plans the Host sealed and lists, and the unit layer may not import product_host.composition.",
       "seconds": 1
     },
     "product_host.history_opens_only_the_page_it_shows": {
@@ -7520,11 +7657,25 @@
       "seconds": 5,
       "lower_layer": "Only a fresh interpreter shows what the Host's start imports, since a unit test's process has already loaded every adapter."
     },
+    "product_host.the_models_page_is_worked_out_once": {
+      "description": "What sealed records say of the trained models is worked out once a Host, and again when a model is trained or put to work or a strategy's update adds a day.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "lower_layer": "The read composes the studies, the installed strategies and their sealed arrays, which a unit test may not import.",
+      "seconds": 1
+    },
     "product_host.the_models_page_reads_a_model_where_it_is_used": {
       "description": "A trained model a running strategy uses is read from the strategy's own record and the days its updates added, and stands first; any other has what its study measured.",
       "owner": "alphalattice.control.product_host",
       "layer": "integration",
       "lower_layer": "The read composes the studies, the installed strategies and their sealed arrays, which a unit test may not import.",
+      "seconds": 1
+    },
+    "product_host.the_models_page_says_what_a_model_learned_from": {
+      "description": "A model's page tells what each training learned from and how the months after it came out, what the newest leans on, and whom a model in use rates highest.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "lower_layer": "The read composes the studies' own stores with the workspace's, which a unit test may not import.",
       "seconds": 1
     },
     "product_host.the_person_is_written_to_in_their_own_language": {
@@ -7604,6 +7755,13 @@
       "layer": "integration",
       "seconds": 5,
       "lower_layer": "The wait is between two threads on the Host's one log, which only the running operations hold."
+    },
+    "product_host.why_a_day_has_no_positions_follows_the_calendar": {
+      "description": "Whether a day was closed, came before the strategy's first, lies ahead, or waits on an update is read off the exchange's calendar and the sessions each update was to decide.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "lower_layer": "The updates and the calendar are read by the Host's own operations, and the unit layer may not import product_host.composition.",
+      "seconds": 1
     },
     "product_host.workspace_backup_restores_held_state": {
       "description": "A workspace backup restores the held Tasks, every exported market table's rows and every held file's bytes.",

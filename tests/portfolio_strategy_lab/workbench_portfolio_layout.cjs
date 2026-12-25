@@ -26,7 +26,8 @@ const VALUES={
 // The report's one fixed sentence, as its projection writes it.
 const projected=fs.readFileSync(path.resolve(__dirname,'../../src/alphalattice/interface/local_application/workbench_projection.py'),'utf8').match(/"notice":\s*\(\s*"(Published historical research[^"\n]*)"\s*"([^"\n]*)"\s*\)/);
 const NOTICE=projected[1]+projected[2];
-const RISK={risk_status:'EVALUATED',risk_as_of:'2026-12-18',sessions_before_the_positions:1,covered_weight:0.8,volatility_per_session:0.0139,volatility_annualized:0.2207,systematic_share:0.9542,specific_share:0.0458,top_contributors:[{alias:'H1',name:'TXN',weight:0.0247,share:0.048},{alias:'H2',name:'MPC',weight:0.0243,share:0.034}]};
+// The risk of the days it ran, as the read of the day's companies gives it: one day's model could not be worked out.
+const RISKS={'2026-12-21':{day:'1.39%',year:'22.1%',market:'95%',as_of:'2026-12-18'},'2026-12-18':{why:'risk_research.installed_risk_surface_absent'}};
 const outcome=(entry,end,value)=>({formation_session:'2026-12-01',entry_session:entry,holding_end_session:end,net_simple_return:value});
 function transport(state) {
  return url=>{
@@ -39,6 +40,7 @@ function transport(state) {
   }
   if(u.pathname==='/api/controls')return {activation:{status:'ACTIVE',book_task_id:BOOK,next_requests:{}}};
   const nothing={strategies:{status:'STRATEGIES',names:['Strategy','S&P 500'],strategies:[]},record:{status:'RECORD',total:0,counts:{},next:null,entries:[]},researches:{researches:[]}}[u.pathname.split('/').at(-1)];
+  if(u.pathname==='/api/workbench/companies')return {status:'COMPANIES',date:q.get('date'),days:[],moves:[],risk:RISKS[q.get('date')],rows:VALUES[q.get('date')].holdings.map(one=>({id:one.ticker,ticker:one.ticker,name:one.name,sector:one.sector,close:[],before:one.was,now:one.held,risk:q.get('date')==='2026-12-21'?one.held:null,ranks:[],said:''}))};
   if(u.pathname!=='/api/workbench/portfolio')return nothing||{};
   const task=q.get('task_id'),day=q.get('update_task_id')==='update-18'?'2026-12-18':'2026-12-21',session=q.get('portfolio_session')||SESSIONS[1];
   const row=(ticker,sector,before,now,move)=>({ticker,name:state.labels?.[ticker]??null,listing_id:'L-'+ticker,sector,mapped:null,target:null,executed:null,preceding_weight:before,current_weight:now,weight_change:now-before,disposition:null,move});
@@ -48,7 +50,7 @@ function transport(state) {
    holdings:[row('MU','Technology',0.0097,0.0152,'increased'),row('EQIX','Real Estate',0.0144,0.0149,'kept'),{...row('MU','Energy',0.02,0.0101,'reduced'),listing_id:'L-MU-2'},row('COF','Financial Services',0.0051,0,'exited')],
    review_standing:{status:'NOT_REVIEWED'},rolling_performance:{formation_range:{start:SESSIONS[0],end:'2026-12-16'},outcomes_observed_through:'2026-12-18',observation_count:3,metrics:{cumulative_return:0.796},head_hash:H('h'),open_positions:[{status:'ENTRY_SETTLED_OUTCOME_PENDING',entry_session:'2026-12-18',holding_end_session:'2026-12-21'},{status:'PROPOSAL_NOT_YET_SETTLED',entry_session:'2026-12-21',holding_end_session:'2026-12-22'}]}};
   if(q.get('performance')==='latest'){
-   body.forward_holdings={available:true,basis:'CONDITIONAL_ESTIMATE',formation_session:'2026-12-17',entry_session:day,holding_end_session:'2026-12-22',holding_count:VALUES[day].counts.held,counts:VALUES[day].counts,sectors:{weights:[{sector:'Technology',weight:0.0341},{sector:'Energy',weight:0.0243}]},date_risk:state.risk||RISK,
+   body.forward_holdings={available:true,basis:'CONDITIONAL_ESTIMATE',formation_session:'2026-12-17',entry_session:day,holding_end_session:'2026-12-22',holding_count:VALUES[day].counts.held,counts:VALUES[day].counts,sectors:{weights:[{sector:'Technology',weight:0.0341},{sector:'Energy',weight:0.0243}]},
     holdings:VALUES[day].holdings.slice(0,q.get('update_task_id')==='update-21-first'?2:9).map(one=>row(one.ticker,SECTORS[one.ticker],one.was/100,one.held/100,one.move))};
    body.forward_performance={status:'RECORDED_REALIZED_FORWARD_WINDOW',available:true,cost_bps_per_side:'5',selected_window_metrics:state.outcomes.length?{cumulative_return:0.0178}:{},selected_window_metric_provenance:{selected_start:'2026-12-17',selected_end:'2026-12-18',observation_count:state.outcomes.length,claim:'POST_OBSERVED_QA_NOT_TIMELY_ADVICE'},series:state.outcomes};
   }
@@ -56,7 +58,7 @@ function transport(state) {
  };
 }
 async function groupPages(lang) {
- const state={outcomes:[outcome('2026-12-17','2026-12-18',0.0178)],risk:null,noBook:false,gate:null,second:false,waiting:false};
+ const state={outcomes:[outcome('2026-12-17','2026-12-18',0.0178)],noBook:false,gate:null,second:false,waiting:false};
  const answer=transport(state),history=[[NEWER,'c'],['2026-12-21','a'],['2026-12-18','b']].map(([positions_session,id])=>({entry_id:'update:'+id,task_id:'update-'+positions_session.slice(-2),kind:'CONTINUOUS_UPDATE',status:'SUCCEEDED',final_delivery:true,positions_session,recorded_at:positions_session+'T16:00:00Z',strategy_package_id:'PACKAGE'}));
  const saved=[BOOK,OTHER].map((task_id,i)=>({entry_id:'result:'+H(String(i+1)),task_id,kind:'INSTALLED_RESULT',status:'SUCCEEDED',recorded_at:'2026-12-16T12:00:00Z',strategy_package_id:'PACKAGE-'+i,book:{result_hash:H(String(i+1))}}));
  const c=makeContext({hash:'#page=portfolio',realData:true,rawHistory:[...history,...saved],body:async url=>{const value=answer(url);if(state.gate&&state.gate.test(url))await state.gate.promise;return value;}});
@@ -78,8 +80,11 @@ async function groupPages(lang) {
 }
 async function holdingsAnswerTheDay(lang) {
  const {c,D,state,word,q,go,page,press,arrow,turn,text,rows}=await groupPages(lang);await connect(c);
+ // The day's companies are what the page shows: the whole book, which is slow to read, is asked for once they have come.
+ const read=()=>c.records.requests.filter(r=>r.startsWith('/api/workbench/portfolio')).length;let come;state.gate={test:url=>url.includes('/companies?'),promise:new Promise(done=>{come=done;})};
+ await go('#page=portfolio');assert.equal(read(),0);state.gate=null;come();
  // The group with no book named opens the running strategy's, on its latest day.
- let markup=await go('#page=portfolio');
+ let markup=await go('#page=portfolio');assert.equal(read(),1);
  assert.deepEqual([q().get('book'),q().get('performance'),q().get('date')],[BOOK,'forward',null]);
  const listed=rows(markup),energy=word('workbench.sector.energy');
  assert.deepEqual(listed.map(([key])=>key),['TXN','MPC','ACN'],'by weight, every holding in one list');
@@ -90,18 +95,15 @@ async function holdingsAnswerTheDay(lang) {
  const said=text(markup),facts=()=>c.group.facts().map(one=>text(one.title)+' '+text(one.body)).join(' ');
  assert.ok(said.includes('Passed review')&&!said.includes('Entry time has passed')&&!said.includes('Review evidence expired'));
  for(const fact of ['Entry time has passed','Review evidence expired','after the holding day: 1 of 3 findings uses a later filing','2026-12-22','2026-12-17'])assert.ok(facts().includes(fact),fact);
- // What the day is exposed to: the likely move and how much of it is shared, and each company's part of the risk beside its weight.
- for(const value of ['1.39%','4.8% 2.5%','3.4% 2.4%',word('workbench.page.holdings_risk_split',{share:'95%'})])assert.ok(said.includes(value),value+' in '+said.slice(0,900));
- state.risk={risk_status:'NOT_EVALUATED',reason:'risk_research.installed_risk_surface_absent'};await D.reload();markup=await page();
- assert.ok(text(markup).includes(c.codes('risk_research.installed_risk_surface_absent'))&&!text(markup).includes('1.39%'),'a day with no risk read says why and draws no figure');
- state.risk=null;await D.reload();await page();
+ // What the day is exposed to: the likely move and how much of it is shared.
+ for(const value of ['1.39% '+word('workbench.page.holdings_risk_year',{value:'22.1%'}),'95% '+word('workbench.page.holdings_risk_rest')])assert.ok(said.includes(value),value+' in '+said.slice(0,900));
  // What the day changed stands on its own list: what left the book is there, each with its weight before and now.
  const changes=await go('#page=portfolio&list=changes');
  assert.deepEqual(rows(changes,'moved').map(([key])=>key),['ACN','KEY','TXN'],'the furthest gone first, either way');assert.deepEqual(rows(changes),[]);
  assert.ok(rows(changes,'moved')[1][1].includes('0.51 \u2192 \u2013'),rows(changes,'moved')[1][1]);
  // A holding opens the day's words on it over what the book's own read records.
  let opened;const open=c.probe.Window.openInspector;c.probe.Window.openInspector=value=>{opened=value;};await go('#page=portfolio&card=held:ACN');
- assert.ok(text(opened.title).includes('Accenture')&&text(opened.body).includes(WHY)&&text(opened.body).endsWith('2026-12-18 '+word('workbench.page.holdings_entered')+' 2026-12-21')&&opened.by[1]==='held:ACN',text(opened.body));c.probe.Window.openInspector=open;markup=await go('#page=portfolio');
+ assert.ok(text(opened.title).includes('Accenture')&&text(opened.body).includes(WHY)&&text(opened.body).endsWith('2026-12-18 '+word('workbench.page.holdings_entered')+' 2026-12-21 '+word('workbench.page.today_rank')+' 3 / 3')&&opened.by[1]==='held:ACN',text(opened.body));c.probe.Window.openInspector=open;markup=await go('#page=portfolio');
  // Another day: the one shown stays whole and says it is being read until that day answers; then all of it moves.
  let release;state.gate={test:url=>url.includes('/today?date=2026-12-18'),promise:new Promise(done=>{release=done;})};
  markup=await turn('before');
@@ -111,8 +113,9 @@ async function holdingsAnswerTheDay(lang) {
  assert.deepEqual([q().get('date'),q().get('forward_update'),D.portfolioUpdate()],['2026-12-18','update-18','update-18']);
  assert.deepEqual(rows(markup).map(([key,words])=>key+words.match(/[\d.]+%/g).join()),['MPC2.44%','KEY0.51%']);
  assert.ok(text(markup).includes(word('workbench.page.today_review_unfinished')),'a day not reviewed yet says so');
+ assert.ok(text(markup).includes(c.codes('risk_research.installed_risk_surface_absent'))&&!text(markup).includes('1.39%'),'a day with no risk read says why and draws no figure');
  // A link that names the newest day's own update reads that day once and stays at it.
- vm.runInContext("replaceHash({date:'2026-12-21'})",c);const read=()=>c.records.requests.filter(r=>r.startsWith('/api/workbench/portfolio')).length,before=read();void D.openPortfolio(BOOK,null,'portfolio',null,null,'forward',null,'update-21');
+ vm.runInContext("replaceHash({date:'2026-12-21'})",c);const before=read();void D.openPortfolio(BOOK,null,'portfolio',null,null,'forward',null,'update-21');
  for(let i=0;i<8;i++)markup=await page();assert.deepEqual([read()-before,q().get('forward_update'),rows(markup).length],[1,'update-21',3]);
  // One that names an update a later one took the place of keeps it, with no word of the later one's review, until another day is chosen.
  const once=read();void D.openPortfolio(BOOK,null,'portfolio',null,null,'forward',null,'update-21-first');for(let i=0;i<8;i++)markup=await page();

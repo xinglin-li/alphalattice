@@ -46,9 +46,14 @@ from alphalattice.control.product_host.composition.first_use_road import (
     record_open_first_use,
 )
 from alphalattice.control.product_host.composition.goal_check import (
+    ITS_TRIES,
+    NOTHING_TRIED,
     READING_GOAL_REFERENCE,
     GoalJourney,
     JourneyFacts,
+    end_asks,
+    end_owes,
+    evidence_words,
     goal_schema,
     journey_for,
     missing_items,
@@ -177,6 +182,8 @@ REFERENCE_OPERATIONS = {
     # A formula factor's trial and its review packet, each read exactly.
     "FEATURE_TRIAL_READBACK": ("DATA_FEATURES",),
     "FEATURE_REVIEW": ("DATA_FEATURES",),
+    # What the goal's own research tried: its judged files and its studies.
+    "EXPERIENCE_RESEARCH": ("ALPHA", "PORTFOLIO"),
 }
 COMPARISON_REFUSALS = frozenset(
     {
@@ -376,6 +383,21 @@ def narrative_mark(saved: Mapping[str, Any], tasks: int) -> str:
     rows = record["request_count"] + record["event_count"]
     revision = saved["head"]["revision"]
     return f"{rows & 0xFFFFF:05x}{revision & 0xFFF:03x}{tasks & 0xFFFFFFFF:08x}"
+
+
+def lead_model(entries: Sequence[Mapping[str, object]], session: GoalSession) -> str | None:
+    """The model a Session's own latest reading names, its subagents' apart; None when it reported
+    none. What an agent says of itself is never read for it."""
+    lead = {"agent_vendor": session.vendor, "agent_session": session.session_id}
+    lead["agent_id"] = session.session_id
+    own = [
+        str(entry["model"])
+        for entry in entries
+        if entry.get("event_kind") == USAGE_EVENT
+        and entry.get("model")
+        and all(entry.get(key) == value for key, value in lead.items())
+    ]
+    return own[-1] if own else None
 
 
 def session_usage(entries: Sequence[Mapping[str, object]]) -> list[dict[str, Any]]:
@@ -2061,6 +2083,35 @@ class GoalApplication:
         )
         return session
 
+    def _require_step(self, name: str | None) -> None:
+        """Refuse a next step that no finished work of this workspace left: the record would never
+        show who took it up, and nobody could say so later."""
+        if name is None:
+            return
+        ending, _, letter = name.partition("-")
+        for goal_id in goal_history.ending_in(ending):
+            head = self.store.head(UUID(goal_id))
+            came = None if head is None else head.submission
+            if came is not None and ord(letter) - ord("a") < len(came.follow_ups):
+                return
+        raise ValueError("goal.step_unknown")
+
+    def _ending(self, goal: Goal, provenance: RequestProvenance | None) -> goal_history.Ending:
+        """Who ended the goal: the program, and the model its own latest reading names."""
+        session = self._session(provenance)
+        if session is None:
+            return goal_history.Ending()
+        return goal_history.Ending(
+            session.vendor, lead_model(self.store.attributed(goal.goal_id), session)
+        )
+
+    def session_model(self, provenance: RequestProvenance | None) -> str | None:
+        """The model of a Session at work, by the latest reading filed under the goal it holds."""
+        session, goal = self._session(provenance), self.attributed_goal(provenance)
+        if session is None or goal is None:
+            return None
+        return lead_model(self.store.attributed(goal.goal_id), session)
+
     def record(
         self,
         goal: Goal,
@@ -2194,12 +2245,13 @@ class GoalApplication:
         if request.operation == "GOAL_TAKE":
             return self._take(request, provenance)
         if request.operation == "GOAL_SUBMIT":
-            return self._submit(request, caller)
+            return self._submit(request, caller, provenance)
         if request.operation == "GOAL_ABANDON":
             goal = self._head(request)
             if goal.state != "OPEN":
                 raise ValueError("goal.closed_open_a_follow_up")
-            return self._save(request, caller, goal, state="ABANDONED")
+            ending = self._ending(goal, provenance)
+            return self._save(request, caller, goal, state="ABANDONED", beside=ending)
         goal = self._selected(request)
         readers: dict[str, Callable[[Goal], dict[str, Any]]] = {
             "GOAL_NARRATIVE": partial(self._narrative_moved, request),
@@ -2336,7 +2388,7 @@ class GoalApplication:
                 if prior.revision == 1 and prior.declaration == declaration:
                     self._opened(request, caller, prior.goal_id, ended, journey)
                     answer = {"status": "REUSED_EXACT", **self._identity_of(prior)}
-                    bound = {**answer, **self._bind(prior, session)}
+                    bound = {**answer, **self._bind(prior, session), **end_asks(prior)}
                     return journey.questions(bound, request.goal_declaration)
                 raise ValueError("goal.already_open_revise_it")
             if (refused := journey.admit(declaration, first)) is not None:
@@ -2346,14 +2398,24 @@ class GoalApplication:
                 and self.store.head(declaration.parent_goal_id) is None
             ):
                 raise ValueError("goal.parent_absent")
+            self._require_step(request.from_step)
             goal_id = self.store.declare(key, opener, goal_id)  # first: a crash's retry opens it
-            answer = self._save(request, caller, None, declaration=declaration, goal_id=goal_id)
+            opening = goal_history.Opening(
+                sentence=request.person_sentence,
+                host=None if session is None else session.vendor,
+                step=request.from_step,
+                asks=end_owes(declaration, caller),
+            )
+            answer = self._save(
+                request, caller, None, declaration=declaration, goal_id=goal_id, beside=opening
+            )
             self._opened(request, caller, goal_id, ended, journey)
         saved = self.store.load(str(answer["goal_hash"]))
         bound = self._bind(saved, session)
         result = {
             **answer,
             **bound,
+            **end_asks(saved),
             **journey.opened(saved, caller),
             "goal_prompt": goal_prompt(saved, self.workspace, prefix),
             # The goal's commands take it from the session: no id, no hash.
@@ -2494,7 +2556,12 @@ class GoalApplication:
             body["verification_counts"] = scope.counts()
             return body
 
-    def _submit(self, request: PortfolioResearchOperationRequest, caller: str) -> dict[str, Any]:
+    def _submit(
+        self,
+        request: PortfolioResearchOperationRequest,
+        caller: str,
+        provenance: RequestProvenance | None,
+    ) -> dict[str, Any]:
         """Seal once; a failed render still discloses the completed record."""
         assert request.goal_submission is not None
         goal = self._head(request)
@@ -2514,7 +2581,13 @@ class GoalApplication:
         }
         record = self.record(goal)
         tasks = tuple(GoalTaskFact.model_validate(t) for t in record["tasks"])
-        missing, cited = missing_items(goal, submission, tasks=tasks, cited_known=known | declared)
+        missing, cited = missing_items(
+            goal,
+            submission,
+            tasks=tasks,
+            cited_known=known | declared,
+            owed=goal_history.owed(goal),
+        )
         with GoalReferenceReadScope() as scope:
             added: list[GoalReference] = []
             checked: dict[str, tuple[GoalReference, dict[str, Any]]] = {}
@@ -2553,17 +2626,18 @@ class GoalApplication:
                 )
             if missing:
                 named = self.update_names
-                offered = offered_attach(
-                    goal,
-                    missing,
-                    tasks,
-                    (lambda r: self._resolve(r, caller, scope=scope))
-                    if named is None  # the attach offered proves the update when it is sent
-                    else lambda r: named(UUID(str(r.request["task_id"]))),
-                )
+
+                def offer(ref: GoalReferenceRequest) -> dict[str, Any]:
+                    if named is None or ref.request["operation"] != "RESEARCH_UPDATE_READBACK":
+                        return self._resolve(ref, caller, scope=scope)
+                    # the attach offered proves the update when it is sent
+                    return named(UUID(str(ref.request["task_id"])))
+
+                offered = offered_attach(goal, missing, tasks, offer)
                 return {
                     "status": "INCOMPLETE",
                     **self._identity_of(goal),
+                    **evidence_words(goal, missing, offered),
                     "missing": missing,
                     "record": record,
                     "next_requests": {
@@ -2591,6 +2665,7 @@ class GoalApplication:
                 goal,
                 reason="Submitted; the Host found the record complete.",
                 state="COMPLETE",
+                beside=self._ending(goal, provenance),
                 submission=submission,
                 completion=completion,
                 references=(*goal.references, *added),
@@ -2632,6 +2707,9 @@ class GoalApplication:
         scope: GoalReferenceReadScope,
     ) -> tuple[GoalReference, dict[str, Any]]:
         """Seal an owner read and pass that verified body to this request's report."""
+        read = draft_ref.request
+        if read.get("operation") == ITS_TRIES and str(read.get("goal_id")) != str(goal.goal_id):
+            raise ValueError("goal.research_of_another_goal")
         body = self._resolve(draft_ref, caller, scope=scope)
         relation = "POST_HOC"
         research = goal.declaration.research
@@ -2695,6 +2773,7 @@ class GoalApplication:
         *,
         goal_id: UUID | None = None,
         reason: str | None = None,
+        beside: goal_history.Opening | goal_history.Ending | None = None,
         **changes: Any,
     ) -> dict[str, Any]:
         now = self.clock()
@@ -2730,7 +2809,7 @@ class GoalApplication:
         )
         value = Goal.seal(**fields)
         saved = self.store.publish(value, prior.goal_hash if prior else None)
-        hypothesis_id = goal_history.saved(prior, saved, caller)
+        hypothesis_id = goal_history.saved(prior, saved, caller, beside)
         answer: dict[str, Any] = {
             "status": "GOAL_SAVED",
             **self._identity_of(saved),
@@ -2834,6 +2913,8 @@ class GoalApplication:
             }
             if kind and stage.get(kind.split(".")[0]) != ref.stage:
                 raise ValueError("goal.experiment_stage_mismatch")
+        if operation == ITS_TRIES and not body["measured"]:
+            raise ValueError(NOTHING_TRIED)
         if operation == "COMMITTEE_READ" and (
             request.committee_role is not None
             or request.committee_seen is not None
@@ -2859,9 +2940,13 @@ class GoalApplication:
             if isinstance(body.get(key), dict) and field in body[key]:
                 identity[field] = body[key][field]
         if not any(k.endswith("hash") for k in identity):
-            identity["readback_hash"] = canonical_hash(
-                {k: v for k, v in body.items() if k not in {"next_requests", "html"}}
-            )
+            read = {k: v for k, v in body.items() if k not in {"next_requests", "html"}}
+            if "files_tried_in_all" in body:  # a research: its bar moves on, what it tried stands
+                read = {
+                    "goal_id": body["goal_id"],
+                    "tries": sorted({t["trial"] for t in body["tries"]}),
+                }
+            identity["readback_hash"] = canonical_hash(read)
         return identity
 
     def _verified(
@@ -3419,7 +3504,7 @@ class GoalApplication:
             "delivery_gaps": delivery_gaps,
             "verification_counts": scope.counts(),
         }
-        snapshot["entry"] = goal_entry(goal) if entry is None else entry
+        snapshot["entry"] = goal_entry(goal, self.workspace) if entry is None else entry
         rendered = render_goal(snapshot, workspace=self.workspace)
         return {
             **snapshot,

@@ -44,13 +44,19 @@ const LiveHistory = (() => {
   function week(researches) {
     const {done, days, error} = held();
     if (!done || !days || !researches) return error && !days ? null : undefined;
-    const since = Date.now() - WEEK, inside = (x) => Date.parse(x.finished_at || x.moved_at) >= since, [last] = days, risky = last?.watched && done.entries.some((x) => x.update === last.update && inside(x));
+    const since = Date.now() - WEEK, inside = (x) => Date.parse(x.finished_at || x.moved_at) >= since, [last] = days, risky = last?.watched && done.entries.find((x) => x.update === last.update && inside(x));
     const passed = researches.filter((x) => x.passed_today && Date.parse(x.asked_at) >= since).sort((a, b) => b.passed_today - a.passed_today)
-      .map((x) => ({key: x.goal_id, name: LiveTries.titleOf(x), said: Board.state('passed', say('passed', {n: count(x.passed_today), all: count(x.tried)})), day: dayOf(x.asked_at).slice(5), way: {page: 'portfolio-studies', extra: {goal: Researches.keyOf(x)}}}));
-    const watched = risky ? [{key: last.update, name: t('workbench.page.settings_daily'), said: Board.state('watch', t('workbench.page.overview_risks', {n: count(last.watched)})), day: last.day.slice(5), way: report(last)}] : [];
+      .map((x) => ({key: x.goal_id, name: LiveTries.titleOf(x), said: Board.state('passed', say('passed', {n: count(x.passed_today), all: count(x.tried)})), at: x.asked_at, way: {page: 'portfolio-studies', extra: {goal: Researches.keyOf(x)}}}));
+    const watched = risky ? [{key: last.update, name: LiveRecord.titleOf(risky), said: Board.state('watch', t('workbench.page.overview_risks', {n: count(last.watched)})), at: risky.finished_at || risky.moved_at, way: report(last)}] : [];
     return {any: done.total > 0, done: done.entries.filter((x) => x.state === 'finished' && inside(x)).length, more: Boolean(done.next) && done.entries.every(inside), worth: [...passed, ...watched]};
+  }
+  /* The last update of each strategy where it stopped, the newest first: one that a later update may be of its strategy has been
+   * gone on from. */
+  function stops() {
+    const days = (held().done?.entries || []).filter((x) => x.kind === 'day');
+    return days.filter((x, at) => x.state === 'stopped' && !days.slice(0, at).some((one) => !x.strategy || !one.strategy || one.strategy === x.strategy));
   }
   const failed = () => { const {days, error} = held(); return error && !days ? notRead(t('workbench.page.record_not_read'), error, '', btn(t('Try again'), 'researches-again')) : ''; };
 
-  return {ran, noted, week, failed, observe: () => { if (LiveStrategies.shows()) held(); }};
+  return {ran, noted, week, stops, failed, observe: () => { if (LiveStrategies.shows()) held(); }};
 })();

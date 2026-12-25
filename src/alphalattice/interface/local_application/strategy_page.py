@@ -225,8 +225,8 @@ def _monthly(months: Sequence[Mapping[str, Any]], language: Language) -> dict[st
 
 
 def _rolling(line: Sequence[Mapping[str, Any]], language: Language) -> dict[str, Any] | None:
-    """What the year up to each day came to above the index: the latest, how many of them were
-    ahead and the worst. None before there is a year of such days."""
+    """What the year up to each day came to above the index, how many of them were ahead and the
+    worst. None before there is a year of such days."""
     a_year = int(TRADING_SESSIONS_PER_YEAR)
     above = [
         (end["date"], _above(*((1.0 + end[s]) / (1.0 + start[s]) - 1.0 for s in ("ours", "index"))))
@@ -235,10 +235,9 @@ def _rolling(line: Sequence[Mapping[str, Any]], language: Language) -> dict[str,
     if len(above) < a_year:
         return None
     days, values = zip(*above, strict=True)
-    share = f"{100 * sum(value > 0 for value in values) / len(values):.0f}%"
     return {
-        "value": _moved(100 * values[-1]),
-        "note": _word("rolling", language, share=share, worst=_moved(100 * min(values))),
+        "value": f"{100 * sum(value > 0 for value in values) / len(values):.0f}%",
+        "note": _word("rolling", language, worst=_moved(100 * min(values))),
         "days": days,
         "values": values,
     }
@@ -339,22 +338,27 @@ def _joined(parts: Sequence[str], between: str, last: str, language: Language) -
 
 
 def _built(one: Strategy, language: Language) -> list[dict[str, Any]]:
-    """How it is built, each part under its own name: what picks its stocks, how many it holds, how
-    it weighs them and how much of it trades a day (`parts`, one of them each day)."""
+    """How it is built, each part under its own name: what picks its stocks, how many it takes and
+    when one leaves, how it weighs them, how much of it trades a day, and what trading takes."""
+    traded, paid = one.figures.get("turnover"), one.cost
     said = {
         "signals": " + ".join(_known("score", one.scores, language)),
-        "holds": _word("held", language, n=one.held),
+        "picks": "" if one.picks is None else _word("picked", language, n=one.picks),
+        "leaves": "" if one.leaves is None else _word("left", language, n=one.leaves),
         "weighs": "".join(_known("weights", [one.weights], language)),
         "trades": ""
         if not one.parts
         else _word("daily", language)
         if one.parts == 1
         else _word("parts", language, n=one.parts),
+        "turnover": "" if traded is None else _figure("turnover", traded),
+        "costs": ""
+        if paid is None or one.sessions < TRADING_SESSIONS_PER_YEAR
+        else f"{100 * paid:.1f}%",
+        "holds": _word("held", language, n=one.held),
     }
     return [
-        {"name": _word(f"built.{part}", language), "value": value, "parts": one.parts}
-        if part == "trades"
-        else {"name": _word(f"built.{part}", language), "value": value}
+        {"name": _word(f"built.{part}", language), "value": value}
         for part, value in said.items()
         if value
     ]

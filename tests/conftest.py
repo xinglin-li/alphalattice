@@ -808,7 +808,8 @@ def pytest_configure(config: pytest.Config) -> None:
         "github: GitHub's public Verify runs this test, so the nightly never does; declared at "
         "collection (release.public_manifest.declare_github)",
     )
-    if not lock_order.installed():
+    # The work census loads the owners it watches first of all, so its child names no lock.
+    if not (lock_order.installed() or os.environ.get("ALPHALATTICE_WORK_CENSUS")):
         raise pytest.UsageError("lock_order.installed_late: a product lock was made first")
     # The test process's DuckDB driver, as each product process's entry installs it.
     from alphalattice.control.workspace_runtime import reader_threads

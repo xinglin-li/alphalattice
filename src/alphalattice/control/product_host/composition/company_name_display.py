@@ -131,6 +131,25 @@ def page_companies(
     return {**english, **{ticker: name for ticker, name in shown.items() if name != ticker}}
 
 
+def listed_companies(
+    market: MarketDataRepository,
+    market_profile_id: str,
+    review: EvidenceReviewApplication | None,
+    english: Mapping[str, str],
+    language: str,
+) -> dict[str, tuple[str, str]]:
+    """Each company of the workspace's list by its listing: its ticker, and its name on a page in
+    this language."""
+    source = market.source_admission_manifest(market_profile_id=market_profile_id)
+    rows = [
+        {"listing_id": one.listing_id, "name": one.symbol}
+        for one in (() if source is None else source.listings)
+        if one.symbol in english
+    ]
+    shown = page_companies(rows, review, english, language)
+    return {row["listing_id"]: (row["name"], shown.get(row["name"], row["name"])) for row in rows}
+
+
 def _listing_ciks(
     rows: Sequence[Mapping[str, Any]], review: EvidenceReviewApplication | None
 ) -> dict[str, str]:

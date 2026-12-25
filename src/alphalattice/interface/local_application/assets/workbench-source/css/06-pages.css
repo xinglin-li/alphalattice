@@ -94,12 +94,13 @@
 .section-empty:not(.page-empty) { padding:var(--empty-pad-tight) 0; } /* a section's or a box's empty is one quiet line (its way under it); the mark and the air are a page's own */
 .section-empty p { margin:0; font:var(--style-text-size)/var(--style-text-leading) var(--font-ui); }
 .page-empty > p { color:var(--text); font-weight:var(--weight-strong); }
-.empty-ask { display:inline-grid; gap:var(--space-1); max-width:100%; margin-top:var(--empty-way-gap); padding:var(--space-3) var(--space-4); border:1px solid var(--line); border-radius:var(--radius-block); text-align:left; }
-/* The button goes under the words where they would be squeezed */
-.empty-words { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-2) var(--space-4); }
-.empty-words > q { flex:1 1 var(--width-xs); color:var(--text); font-size:var(--style-text-size); line-height:var(--style-text-leading); quotes:none; }
+.empty-ask { display:grid; gap:var(--space-1); width:fit-content; max-width:100%; margin-top:var(--empty-way-gap); padding:var(--space-3) var(--space-4); border:1px solid var(--line); border-radius:var(--radius-block); text-align:left; }
+.empty-words { display:grid; grid-template-columns:minmax(0, 1fr) max-content; align-items:center; gap:var(--space-4); }
+.empty-words > q { color:var(--text); font-size:var(--style-text-size); line-height:var(--style-text-leading); quotes:none; }
 .section-empty.page-empty { padding-top:calc(var(--empty-pad) + var(--empty-shift, 0px)); } /* a page's empty state at one height on every page (placeEmpty); padding, which no rhythm rule sets */
+.section-empty > .empty-ask { margin-inline:auto; }
 .section-empty > :is(.button, .text-btn) { margin-top:var(--empty-way-gap); }
+.section-empty > .button + .button { margin-left:var(--space-2); }
 .tiny {
   line-height: var(--style-aside-leading);
   font-size: var(--style-aside-size);
@@ -1973,9 +1974,6 @@ body[data-page] .holding-name strong {
    right -- plus the attention state and what is kept. Reuses the Full View surface, rail and
    log materials and the task presentation's glyph, meter and callout; adds only the scene's
    own layout and its truth-bound motion. ---- */
-.prep-notice {
-  margin-bottom: var(--space-4);
-}
 .prep-area {
   margin-bottom: var(--space-5);
 }
@@ -2735,20 +2733,19 @@ figure.page-quote { display: grid; grid-template-columns: max-content minmax(0, 
 @container reading-lane (width < 640px) {
 }
 
-/* A page's quiet rows after MLflow's settings: one card, a hairline between two, a name over its grey line at the left and what it
+/* A page's quiet rows after Phoenix's settings: one card under its head, a hairline between two, a name over its grey line at the left and what it
  * comes to, or its control, at the right; Data and Settings are made of them. */
 .plain-rows { min-width: 0; }
-.plain-rows > h2 { margin: 0 0 var(--space-2); font-size: var(--style-text-size); line-height: var(--style-text-leading); font-weight: var(--weight-strong); }
-.plain-box { border: 1px solid var(--line); border-radius: var(--radius-block); overflow: hidden; }
+.plain-box { overflow: hidden; }
 .plain-box > * + * { border-top: 1px solid var(--line); }
 .plain-box > .plain-fold { margin: 0; padding: 0; }
-.plain-box > :not(.plain-row, .plain-fold, .form-row), .plain-fold > :not(summary) { margin-inline: var(--space-4); }
+.plain-box > :not(.plain-row, .plain-fold, .form-row, .sheet-note, .sheet-body, .card-list, .data-ask), .plain-fold > :not(summary) { margin-inline: var(--space-4); }
 body[data-page][data-reading] .plain-rows .plain-row { display: grid; grid-template-columns: minmax(0, 1fr) auto var(--space-4); align-items: center; gap: var(--space-4); min-height: var(--plain-row); padding: var(--space-3) var(--space-4); color: var(--text); font-size: var(--style-text-size); line-height: var(--style-text-leading); font-weight: var(--weight-body); text-decoration: none; }
 body[data-page][data-reading] .plain-rows .plain-fold > .plain-row:not(.run-log-fold)::before { display: none; }
 body[data-page][data-reading] .plain-rows :is(a, summary).plain-row:hover { background: var(--over); text-decoration: none; }
 .plain-name { min-width: 0; font-weight: var(--weight-strong); }
 .plain-name > small { display: block; color: var(--muted); font-size: var(--style-text-size); line-height: var(--style-text-leading); font-weight: var(--weight-body); }
-.plain-end { grid-column: 2; color: var(--muted); font-size: var(--style-text-size); line-height: var(--style-text-leading); text-align: right; }
+.plain-end { grid-column: 2; font-size: var(--style-text-size); line-height: var(--style-text-leading); text-align: right; }
 .plain-row > .icon { grid-column: 3; width: var(--space-4); height: var(--space-4); color: var(--muted); transform: rotate(-90deg); }
 .plain-fold[open] > .plain-row > .icon { transform: none; }
 .plain-box > .plain-fold[open] { padding-bottom: var(--space-4); }
@@ -2769,7 +2766,6 @@ body[data-page] .data-ask .button[data-control] { min-height: var(--plain-press)
 /* What an upgrade moved reads whole: a study's name, then why, each on its own lines. */
 .settings-moved .card-list.lines .list-row-main { display: grid; gap: var(--space-1); white-space: normal; }
 .settings-moved .card-list.lines .list-row-main > :is(strong, .list-row-why) { overflow: visible; margin: 0; white-space: normal; text-overflow: clip; }
-.settings-read { margin-top: var(--space-4); }
 .perf-state { color: var(--muted); font-size: var(--style-text-size); line-height: var(--style-text-leading); font-weight: var(--weight-body); }
 .risk-facts { display: grid; grid-template-columns: repeat(2, minmax(0, var(--risk-fact-col))) minmax(0, 1fr); align-items: end; }
 .risk-facts > div { display: grid; gap: var(--risk-fact-gap); min-width: 0; }

@@ -107,9 +107,13 @@ CLASSIFIED: dict[str, str] = {
         WORKSPACE + "; the unchanged score/package equality is in the shared "
         "verified score reader used by verify_step and verify_score_step"
     ),
-    "control/product_host/composition/workbench_models.py::_latest_input": (
-        WORKSPACE + "; it picks a model's newest prepared input for a page to show and admits "
+    "control/product_host/composition/workbench_models.py::_latest_inputs": (
+        WORKSPACE + "; it picks a model's last prepared inputs for a page to show and admits "
         "none: without one the page shows the installed record, which ends where the study did"
+    ),
+    "control/product_host/composition/workbench_models.py::_trainings": (
+        "tells one model's trainings from the others' of a store that keeps several, for a page "
+        "to show, and admits none: where none is its own the page shows no training"
     ),
     "investment/alpha_research/scores/frozen_inference.py::"
     "FrozenComponentInferenceAuthority.check_identity": SELF,

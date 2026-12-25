@@ -1,4 +1,4 @@
-/* Settings: what runs by itself, the workspace with its storage and backup, how the pages look, and the version. The frame uses
+/* Settings: what runs by itself, the workspace, how the pages look; and beside them, in one list, storage and the version. The frame uses
  * the same preference owners, so a control has one implementation. Every other setting opens by its own address (`row`). */
 const Settings = (() => {
   const THEME_WORDS = {follow: 'workbench.page.settings_theme_system', light: 'Light', dark: 'Dark'}, THEME_GLYPHS = {follow: 'gear', light: 'sun', dark: 'moon'};
@@ -40,13 +40,8 @@ const Settings = (() => {
     finally { storageCapBusy = false; repaint(); }
   }
   const observeStorageCap = () => asks('storageCap') ? readStorageCap(true) : undefined;
-  /* The space the workspace takes and the most it may, or null while neither is known: Settings and Data say it. */
-  const size = (bytes) => bytes < 1e9 ? `${count(Math.round(bytes / 1e6))} MB` : `${fmt(bytes / 1e9, bytes < 1e10 ? 1 : 0)} GB`;
-  function space() {
-    if (!storageCapRead && typeof queueMicrotask === 'function') queueMicrotask(() => void readStorageCap());
-    const c = storageCap.value?.capacity;
-    return c ? {taken: size(c.measured_data_bytes), most: size(c.cap_bytes)} : null;
-  }
+  /* A size in the unit an owner reads. */
+  const size = (bytes) => bytes < 1e6 ? `${count(Math.ceil(bytes / 1e3))} KB` : bytes < 1e9 ? `${count(Math.round(bytes / 1e6))} MB` : `${fmt(bytes / 1e9, bytes < 1e10 ? 1 : 0)} GB`;
   function storageCapRow() {
     if (!storageCapRead && typeof queueMicrotask === 'function') queueMicrotask(() => void readStorageCap());
     const v = storageCap.value, c = v?.capacity;
@@ -185,25 +180,11 @@ const Settings = (() => {
   }
   /* The workspace by its folder's name, and the two ways to another. */
   const workspaceRow = () => html`<div class="form-row" id="settingsWorkspace" tabindex="-1"><span class="form-words"><span class="form-title">${app.empty ? t('No workspace') : Data.workspaceName()}</span><small class="form-line">${Window.listsNow().name}</small></span><span class="form-control">${btn(say('workspace_open'), 'workspace-how', 'open', 'button')}${btn(say('workspace_new'), 'workspace-how', 'create', 'button')}</span></div>`;
-  let backups = {value: null, read: false};
-  async function readBackups() {
-    if (backups.read) return; backups.read = true;
-    try { backups = {...backups, value: await Data.readShared('/api/workspace/backup', true)}; } catch { /* the storage page says why */ }
-    finally { repaint(); }
-  }
-  /* The space taken and the last backup; the row opens what is kept where. */
-  function storageRow() {
-    if (!backups.read && typeof queueMicrotask === 'function') queueMicrotask(() => void readBackups());
-    const taken = space(), v = backups.value, last = v?.generations?.[0]?.created_at || v?.last_automatic_attempt?.at;
-    const words = [taken && say('space', taken), v && (last ? say('backed_up', {date: when(last)}) : say('never_backed_up'))].filter(Boolean).join(' · ');
-    return formRow({title: t('workbench.page.storage'), line: words, action: 'go', value: 'storage'});
-  }
-  /* The version, and whether an upgrade waits for an answer; the row opens what it changed. */
   const version = () => upgrade.value?.installed?.version || '';
-  function versionRow() {
+  /* Settings' three pages, their names at the left; the version waits for the person while an upgrade is not confirmed. */
+  function rooms(body) {
     if (!upgrade.read && typeof queueMicrotask === 'function') queueMicrotask(() => void readUpgrade());
-    const v = upgrade.value;
-    return formRow({title: `AlphaLattice ${version()}`.trim(), line: v ? say(v.show ? 'upgrade_waits' : 'upgrade_none') : '', action: 'go', value: 'upgrade'});
+    return Board.rooms(t(dockWord('settings')), [{page: 'settings', ic: 'gear', name: t('General')}, {page: 'storage', ic: 'archive', name: t('workbench.page.storage')}, {page: 'upgrade', ic: 'info', name: say('version'), waits: upgrade.value?.show ? 1 : 0, note: version()}], app.page, body);
   }
   /* A setting that is not on the page opens by its own address, from what asks for it. */
   const ASKED = {storageCap: storageCapRow, usageReading: usageRow};
@@ -236,26 +217,22 @@ const Settings = (() => {
     } catch (e) { upgrade = {...upgrade, refused: String(e?.message || e)}; }
     finally { upgrade.sending = false; repaint(); followFirstStart(null); }
   }
-  const UPGRADE_MARKS = {CHANGED: ['historical', 'Changed'], INTEGRITY_FAILED: ['failed', 'Did not verify'], UNREADABLE: ['failed', 'Does not read'], CHANGED_SINCE_ADMISSION: ['blocked', 'Cannot resume'], RESUMABLE: ['ready', 'Resumes']};
+  const UPGRADE_MARKS = {INTEGRITY_FAILED: ['failed', 'Did not verify'], UNREADABLE: ['failed', 'Does not read'], CHANGED_SINCE_ADMISSION: ['blocked', 'Cannot resume'], RESUMABLE: ['ready', 'Resumes']};
   const upgradeMark = (state) => UPGRADE_MARKS[state] ? badge(UPGRADE_MARKS[state][0], t(UPGRADE_MARKS[state][1])) : badge('metadata', codeWords(state));
-  function studyWhy(x) {
-    if (x.state === 'INTEGRITY_FAILED') return html`${t('Its sealed evidence did not verify when the studies were last checked; it refuses when read.')} · ${coded(x.failure_code)}`;
-    const calls = x.refresh_numerical_calls; // ST7: a count the plan did not declare is not said
-    return html`${t('Its kind\'s implementation changed since it ran: it reads back as recorded, a replay refuses, and a continuation runs its declared work again.')}${calls == null ? '' : html` · ${countText(calls, '{n} numerical call declared', '{n} numerical calls declared')}`}`;
-  }
-  const REVIEW_WHY = {CHANGED: 'Sealed under an earlier Evidence binding or review policy; it reads back as recorded, and its book can be reviewed again.', UNREADABLE: 'Its analyses do not verify under any Evidence binding this build reads, so it does not read back here.'};
-  const upgradeGroup = (title, rows) => rows.length ? html`${groupHead(title, rows.length)}<div class="card-list lines slotted">${rows}</div>` : '';
+  const studyWhy = (x) => html`${t('Its sealed evidence did not verify when the studies were last checked; it refuses when read.')} · ${coded(x.failure_code)}`;
+  const REVIEW_WHY = {UNREADABLE: 'Its analyses do not verify under any Evidence binding this build reads, so it does not read back here.'};
+  const upgradeGroup = (title, rows) => rows.length ? plainRows(title, html`<div class="card-list lines slotted settings-moved">${rows}</div>`, {n: rows.length}) : '';
   /* The first 0.2.8 start's plan, read before it is acknowledged: each old workspace, each declared family
    * with its progress, and each backup the Host keeps (an existing verified generation) or writes (its
    * repository, about how much, and the space left after). Its refusal says why nothing moves. */
   const FAMILY_MARKS = {done: ['verified', 'Done'], failed: ['failed', 'Stopped'], waiting: ['metadata', 'Waiting']};
   const FAMILY_WORDS = {'market-data': 'upgrade.first_start.family.market_data', 'execution-outcomes': 'upgrade.first_start.family.execution_outcomes', 'strategy-lab-lanes': 'upgrade.first_start.family.strategy_lab_lanes', 'alpha-arrays': 'upgrade.first_start.family.alpha_arrays', 'protected-validation': 'upgrade.first_start.family.protected_validation', 'risk-covariance': 'upgrade.first_start.family.risk_covariance', 'sector-results': 'upgrade.first_start.family.sector_results', 'portfolio-benchmark': 'upgrade.first_start.family.portfolio_benchmark', 'portfolio-results': 'upgrade.first_start.family.portfolio_results', 'panel-closure': 'upgrade.first_start.family.panel_closure', 'research-inputs': 'upgrade.first_start.family.research_inputs', 'research-input-copies': 'upgrade.first_start.family.research_input_copies'}; // every family first_start_families declares; an undeclared one says its name
-  const folder = (path) => String(path || '').split(/[/\\]/).filter(Boolean).pop() || String(path || ''); // the row names the folder; its why holds the whole path
+  const folder = (path) => String(path || '').split(/[/\\]/).filter(Boolean).pop() || String(path || '');
   function firstStartBody(f) {
     const done = new Set(f.families_done || []);
     const family = (name) => { const [tone, word] = FAMILY_MARKS[done.has(name) ? 'done' : f.family_failed === name ? 'failed' : 'waiting']; return objectRow({lead: tile('task', 'neutral'), name: FAMILY_WORDS[name] ? t(FAMILY_WORDS[name]) : name, why: ''}, {key: 'family:' + name, props: [badge(tone, t(word))]}); };
-    const backup = (b) => objectRow({lead: tile('file', 'neutral'), name: b.kind === 'machine' ? t('upgrade.first_start.machine_backup') : folder(b.workspace), why: b.generation ? t('upgrade.first_start.backup_kept', {generation: b.generation}) : t('upgrade.first_start.backup_written', {repository: b.repository, size: bytesWords(b.bytes), free: bytesWords(b.free_after)})}, {key: 'backup:' + (b.workspace || 'machine')});
-    const workspaces = (f.workspaces || []).map((w) => objectRow({lead: tile('file', 'neutral'), name: folder(w), why: w}, {key: 'workspace:' + w}));
+    const backup = (b) => objectRow({lead: tile('file', 'neutral'), name: b.kind === 'machine' ? t('upgrade.first_start.machine_backup') : folder(b.workspace), why: b.generation ? t('upgrade.first_start.backup_kept') : t('upgrade.first_start.backup_written', {size: size(b.bytes), free: size(b.free_after)})}, {key: 'backup:' + (b.workspace || 'machine')});
+    const workspaces = (f.workspaces || []).map((w) => objectRow({lead: tile('file', 'neutral'), name: folder(w), why: ''}, {key: 'workspace:' + w}));
     const stopped = f.refusal ? noteLine(t('upgrade.first_start.not_moving'), f.refusal, 'warning') : '';
     return html`${stopped}${upgradeGroup(t('upgrade.first_start.workspaces'), workspaces)}${upgradeGroup(t('upgrade.first_start.families'), (f.families || []).map(family))}${upgradeGroup(t('Backups'), (f.backups || []).map(backup))}`;
   }
@@ -263,26 +240,28 @@ const Settings = (() => {
   function upgradePage() {
     if (!upgrade.read && typeof queueMicrotask === 'function') queueMicrotask(() => void readUpgrade());
     const v = upgrade.value, first = v?.first_start;
-    const lede = first ? t('upgrade.first_start.lede') : t('Each saved study, published review and waiting Task as it stands under the installed code. Reading this runs nothing.');
     const refused = upgrade.refused ? notRead(t('Upgrade overview needs attention'), upgrade.refused, '', btn(t('Read again'), 'upgrade-read', '', 'button compact')) : '';
-    if (!v) return html`${objectHead(t('Upgrade'), html`<p class="lede">${lede}</p>`)}${refused || skeleton('rows')}`;
+    const drawn = (body) => html`${objectHead(say('version'))}${rooms(body)}`, notes = !v?.installed?.notes ? '' : html`<a class="text-btn compact" href="${v.installed.notes}" target="_blank" rel="noopener noreferrer"${controlAttrs('text-btn compact')}>${say('version_notes')}${icon('outside')}</a>`;
+    const stands = (rows, state, tools, foot = '') => plainRows(`AlphaLattice ${version()}`.trim(), rows, {key: 'version', ic: 'info', note: state, tools, foot});
+    if (!v) return drawn(refused || skeleton('rows'));
     const ack = v.acknowledged, current = ack && ack.set_hash === v.installed?.set_hash;
     const moving = first && FIRST_START_STATES[first.state];
-    const state = moving ? stateLine(moving[0], {word: t(moving[1])}) : current ? stateLine('verified', {word: html`${t('Acknowledged')} ${when(ack.acknowledged_at)}`}) : v.show ? stateLine('review_pending', {word: t('Not acknowledged')}) : '';
+    const state = moving ? stateLine(moving[0], {word: t(moving[1])}) : current ? stateLine('verified', {word: html`${t('Acknowledged')} ${when(ack.acknowledged_at)}`}) : v.show ? stateLine('review_pending', {word: t('Not acknowledged'), next: ''}) : '';
     const primary = v.show && v.next_requests?.acknowledge ? btn(t(upgrade.sending ? 'Acknowledging' : 'Acknowledge'), 'upgrade-acknowledge', '', 'button primary') : '';
-    const studies = (v.studies || []).filter((x) => x.state !== 'CURRENT').map((x) => objectRow({lead: tile('lab', 'warning'), name: LiveViews.nameOf({task_id: x.task_id, task_kind: 'research_experiment'}).name, why: studyWhy(x), to: {action: 'task-result', value: x.task_id}}, {key: 'study:' + x.task_id, props: [upgradeMark(x.state)]}));
-    const reviews = (v.reviews || []).filter((x) => x.state !== 'CURRENT').map((x) => objectRow({lead: tile('review', 'warning'), name: html`${t('Review')}${x.published_at ? html` · ${when(x.published_at)}` : ''}`, why: t(REVIEW_WHY[x.state] || ''), to: LiveViews.reviewWay(x.review_publication_hash, null)}, {key: 'review:' + x.review_publication_hash, props: [upgradeMark(x.state)]}));
+    // what only has to run again is the sentence above, never a list
+    const listed = (all) => (all || []).filter((x) => !['CURRENT', 'CHANGED'].includes(x.state));
+    const studies = listed(v.studies).map((x) => objectRow({lead: tile('lab', 'warning'), name: LiveViews.nameOf({task_id: x.task_id, task_kind: 'research_experiment'}).name, why: studyWhy(x), to: {action: 'task-result', value: x.task_id}}, {key: 'study:' + x.task_id, props: [upgradeMark(x.state)]}));
+    const reviews = listed(v.reviews).map((x) => objectRow({lead: tile('review', 'warning'), name: html`${t('Review')}${x.published_at ? html` · ${when(x.published_at)}` : ''}`, why: t(REVIEW_WHY[x.state] || ''), to: LiveViews.reviewWay(x.review_publication_hash, null)}, {key: 'review:' + x.review_publication_hash, props: [upgradeMark(x.state)]}));
     const tasks = (v.tasks || []).map((x) => { const task = Data.tasks().find((y) => y.task_id === x.task_id) || {task_id: x.task_id, task_kind: x.task_kind}, next = x.state === 'RESUMABLE' ? '' : factsRef(t('Next step'), html`<p>${t('The code installed now cannot resume this Task; cancel it and plan the same work again.')}</p>`); return objectRow({lead: tile('task', 'warning'), name: LiveViews.nameOf(task).name, why: x.state === 'RESUMABLE' ? t('It resumes under the installed code; its recovery view offers the way.') : x.resume_refusal ? coded(x.resume_refusal) : '', to: {action: 'task', value: x.task_id}}, {key: 'task:' + x.task_id, columns: ['state', 'next'], props: [upgradeMark(x.state), next]}); });
     const unread = v.acknowledgement_unreadable ? noteLine(t('The last acknowledgement does not read'), coded(v.acknowledgement_unreadable), 'warning') : '';
     const taskRefusals = (v.refusals || []).map(r=>refusal(r,'warning',{catalog:true,more:html`<p>${t('Task')} ${hashCell(r.task_id)}</p>`,next:prerequisiteWays(r.next_requests)}));
     const none = !studies.length && !reviews.length && !tasks.length;
     const body = none ? '' : html`${upgradeGroup(t('Studies'), studies)}${upgradeGroup(t('Reviews'), reviews)}${upgradeGroup(t('Waiting Tasks'), tasks)}`;
-    if (first) return html`${objectHead(t('Upgrade'), html`<p class="lede">${lede}</p>`, primary, state)}${refused}<section class="home-groups" aria-label="${t('Upgrade')}">${firstStartBody(first)}</section>`;
+    if (first) return drawn(html`${refused}${stands(html`<p class="sheet-body">${t('upgrade.first_start.lede')}</p>`, state, primary)}${firstStartBody(first)}`);
     // what the new version asks of the person, before the records: what runs again, what only reads back
     const again = (v.studies || []).filter((x) => x.state === 'CHANGED').length + (v.reviews || []).filter((x) => x.state === 'CHANGED').length, broken = [...(v.studies || []), ...(v.reviews || [])].filter((x) => ['INTEGRITY_FAILED', 'UNREADABLE'].includes(x.state)).length, held = (v.tasks || []).filter((x) => x.state !== 'RESUMABLE').length;
     const impact = broken ? countText(broken, 'workbench.page.settings_impact_broken_one', 'workbench.page.settings_impact_broken') : held ? countText(held, 'workbench.page.settings_impact_held_one', 'workbench.page.settings_impact_held') : again ? countText(again, 'workbench.page.settings_impact_again_one', 'workbench.page.settings_impact_again') : say('impact_none');
-    const answer = html`<div>${Board.title(impact, current ? state : '')}${again ? html`<p class="page-note">${say('impact_reads')}</p>` : ''}</div>`;
-    return html`${objectHead(t('Upgrade'), html`<p class="lede">${lede}</p>`)}${refused}${unread}${taskRefusals}${answer}<section class="home-groups settings-moved" aria-label="${t('Upgrade')}">${body}</section>${primary ? html`<div class="flow settings-read">${primary}</div>` : ''}`;
+    return drawn(html`${refused}${unread}${taskRefusals}${stands(plainRow({name: impact, line: say(primary ? 'version_confirm' : 'version_kept')}), state, html`${notes}${primary}`)}${body}`);
   }
   function page() {
     const tools = typeof ACTIONS['design-tools'] === 'function' ? formRow({title: t('Open Design tools'), action: 'design-tools'}) : '';
@@ -291,8 +270,8 @@ const Settings = (() => {
     if (!row) landed = '';
     if (landing && typeof requestAnimationFrame === 'function') requestAnimationFrame(land);
     // each group is a section of the page, so an answer that arrives redraws its own and an open menu in another stays open
-    const groups = [asked && ['', asked()], [say('runs'), html`${updateRow()}${noticeRow()}${networkRow()}`], [say('workspace'), html`${workspaceRow()}${storageRow()}`], [say('look'), html`${look()}${tools}`], [say('version'), versionRow()]].filter(Boolean);
-    return html`${objectHead(t('Settings'), '', '', '', [], {plain: true})}${groups.map(([title, rows]) => html`<div class="page-column">${plainRows(title, rows)}</div>`)}`;
+    const groups = [asked && ['', asked()], [say('runs'), html`${updateRow()}${noticeRow()}${networkRow()}`, 'clock'], [say('workspace'), workspaceRow(), 'cube'], [say('look'), html`${look()}${tools}`, 'sun']].filter(Boolean);
+    return html`${objectHead(t('Settings'), '', '', '', [], {plain: true})}${rooms(groups.map(([title, rows, ic]) => plainRows(title, rows, {ic})))}`;
   }
-  return {page, space, version, setStorageCap, editStorageCap, observeStorageCap, setNetwork, setUsage, rereadUsage, observeUsage, setUpdate, upgrade: upgradePage, readUpgrade, acknowledge, dailyUpdate, rereadUpdate, observeUpdate, updateState};
+  return {page, rooms, size, version, setStorageCap, editStorageCap, observeStorageCap, setNetwork, setUsage, rereadUsage, observeUsage, setUpdate, upgrade: upgradePage, readUpgrade, acknowledge, dailyUpdate, rereadUpdate, observeUpdate, updateState};
 })();

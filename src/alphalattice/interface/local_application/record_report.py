@@ -24,12 +24,16 @@ from alphalattice.interface.local_application.person_report import STYLE, Langua
 
 SHORT: Final = 8
 """How many of an id's last characters a person sees, and may find the work by."""
+STAYS: Final = frozenset({"sentence", "opened_in_workbench_at"})
+"""What of an entry stays with the person: their own sentence, and when they first looked. No
+report, bundle, shared page, example or telemetry carries it."""
 _FORM: Final = """
-main>section{margin-top:26px;max-width:74ch}
-main>section h2{font-size:14px;color:var(--muted);margin-bottom:6px}
-main>section p,main>section li{white-space:pre-line;overflow-wrap:anywhere}
-main>section li+li{margin-top:6px}
-main>section li b+span{margin-left:.6em}
+main>section{max-width:74ch}
+main>section h2{margin-bottom:4px}
+main>section ul{margin:0}
+main>section p,main>section li{white-space:pre-line}
+main>section li+li{margin-top:4px}
+main>section li b+span{margin-left:8px}
 main>section .unsaid{color:var(--muted)}
 """
 
@@ -65,11 +69,37 @@ _REFUSED: Final = {
     "ALREADY_EXISTS": "unready",
 }
 """What a refusal of each registered category is to a person; any other is the program's fault."""
+_STOPS: Final = {
+    "data.truth_review_required": "doubt",
+    "data.listing_updates_incomplete": "unfetched",
+    "research_update.session_observations_missing": "unfetched",
+    "portfolio_update.observations_unavailable": "unfetched",
+    "portfolio_update.holding_observation_pending": "unfetched",
+    "workspace_maintenance.candidate_data_recheck_incomplete": "unfetched",
+    "portfolio_update.close_mark_unavailable": "unpriced",
+    "portfolio_update.entry_price_missing": "unpriced",
+    "portfolio_update.previous_raw_basis_missing": "unpriced",
+    "data.unrepaired_split_adjustment": "split",
+    "portfolio_update.split_conversion_unavailable": "split",
+    "portfolio_update.split_conversion_unverified": "split",
+    "portfolio_update.revised_split_basis_requires_review": "split",
+    "data.full_history_audit_approval_required": "restated",
+    "workspace_maintenance.feature_source_reconciliation_failed": "restated",
+    "feature_input.sector_evidence_missing": "sector",
+    "workspace_data_update.membership_changed_review_required": "relisted",
+    "workspace_maintenance.candidate_recheck_source_changed": "relisted",
+    "workspace_maintenance.derived_manifest_evidence_incomplete": "relisted",
+    "workspace_maintenance.membership_revision_mismatch": "relisted",
+    "workspace_maintenance.cancelled_at_safe_checkpoint": "halted",
+    "workspace_maintenance.worker_lost": "halted",
+}
+"""What each stop of a day's update is to a person: of its prices, its list or its companies."""
 
 
 def why_said(row: Mapping[str, Any], source: str, language: Language) -> str | None:
-    """Why a work stopped, for a person: the words it was dropped with, else the kind of its
-    refusal. What an agent does about it stands under the code itself (`reason_code`, `reason`).
+    """Why a work stopped, for a person: the words it was dropped with, else what its code names,
+    else the kind of its refusal. What an agent does about it stands under the code itself
+    (`reason_code`, `reason`).
 
     Args:
         row: The entry's state, and the code and the words of why.
@@ -77,10 +107,10 @@ def why_said(row: Mapping[str, Any], source: str, language: Language) -> str | N
         language: The reader's.
 
     Returns:
-        One sentence; None for a work under way, still being read or finished.
+        One sentence; None for a work under way, left open, still being read or finished.
     """
     state, code = row["state"], (row["reason_code"] or "").partition(":")[0]
-    if state in {"running", "reading", "finished"}:
+    if state in {"running", "open", "reading", "finished"}:
         return None
     if state == "dropped":
         return cast("str | None", row["reason"])
@@ -90,8 +120,19 @@ def why_said(row: Mapping[str, Any], source: str, language: Language) -> str | N
         return entry_word("why.network", language)
     if not code:
         return entry_word("why.file" if source == "file" else "why.halted", language)
+    if code in _STOPS:
+        return entry_word(f"why.{_STOPS[code]}", language)
     error = error_projection({"failure_code": code}).get("error_info", {})
     return entry_word(f"why.{_REFUSED.get(error.get('category'), 'fault')}", language)
+
+
+def go_on_said(code: str | None, name: str, work: str, language: Language) -> str:
+    """What a person does to have a stopped work go on: what its stop asks of them, else the
+    sentence to their agent that takes up the work `name` by its id."""
+    stop = _STOPS.get((code or "").partition(":")[0])
+    own = f"go_on.{stop}"
+    key = own if f"report.entry.{own}" in catalog_words() else "go_on"
+    return entry_word(key, language, name=name, id=short(work))
 
 
 def entry_language(row: Mapping[str, Any]) -> Language:
@@ -112,9 +153,9 @@ def entry_page(entry: Mapping[str, Any], record: str = "") -> str:
     def word(key: str, **slots: object) -> str:
         return html.escape(entry_word(key, language, **slots))
 
-    def part(key: str, lines: Iterable[str]) -> str:
+    def part(key: str, lines: Iterable[str], unsaid: str = "unsaid") -> str:
         said = "".join(f"<li>{line}</li>" for line in lines)
-        body = f"<ul>{said}</ul>" if said else f'<p class="unsaid">{word("unsaid")}</p>'
+        body = f"<ul>{said}</ul>" if said else f'<p class="unsaid">{word(unsaid)}</p>'
         return f"<section><h2>{word(key)}</h2>{body}</section>"
 
     def text(key: str, value: str | None, unsaid: str = "unsaid") -> str:
@@ -125,7 +166,8 @@ def entry_page(entry: Mapping[str, Any], record: str = "") -> str:
     outcome = [] if entry["outcome"] is None else [word(f"outcome.{entry['outcome'].lower()}")]
     stands = [word(f"kind.{entry['kind']}"), word(f"state.{entry['state']}"), *outcome]
     title = html.escape(str(entry["title"] or entry_word(f"kind.{entry['kind']}", language)))
-    unsaid = "unfinished" if entry["state"] == "running" else "unsaid"
+    left = entry["state"] == "open"
+    unsaid = {"running": "unfinished", "open": "left"}.get(entry["state"], "unsaid")
     if entry["conclusion_in_report"]:
         unsaid = "in_report"
     dated = [
@@ -133,15 +175,31 @@ def entry_page(entry: Mapping[str, Any], record: str = "") -> str:
         for key in ("opened_at", "finished_at")
         if entry[key]
     ]
-    by = [] if entry["by"] is None else [word("by", host=entry["by"]["host"])]
+    by = [word("by_host")] if entry["opened_by"] == "host" else []
+    if entry["took_up"] is not None:
+        by.append(word("took_up", step=entry["took_up"]))
+    if entry["by"] is not None:
+        by.append(word("by", host=entry["by"]["host"]))
+        by.append(html.escape(entry["by"]["model"] or entry_word("by_no_model", language)))
     closed = (
         f'<details class="record"><summary>{word("record")}</summary>'
         f'<div lang="en">{whole_record(record)}</div></details>'
         if record
         else ""
     )
+    weighed = [
+        f"<b>{html.escape(one['idea'])}</b><span>{html.escape(one['why'])}</span>"
+        for one in entry["considered"] or ()
+    ]
+    onward = [
+        html.escape(one["text"])
+        + (f" · {word('taken_up', id=short(one['taken_up_by']))}" if one["taken_up_by"] else "")
+        for one in entry["steps"]
+    ]
     stopped = entry["stopped"]
-    halted = [] if stopped is None else [stopped[key] for key in ("where", "why", "go_on")]
+    halted = [] if left or stopped is None else [stopped[key] for key in ("where", "why", "go_on")]
+    if left:
+        onward = [html.escape(stopped["go_on"]), *onward]
     return (
         f"{document_open_slot('zh-CN' if language == 'zh' else 'en')}<head>"
         '<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -150,12 +208,13 @@ def entry_page(entry: Mapping[str, Any], record: str = "") -> str:
         "</header>"
         + text(_asked(entry), entry["asked"])
         + text("conclusion", entry["conclusion"], unsaid)
-        + ("" if stopped is None else part("stopped", map(html.escape, filter(None, halted))))
+        + (part("stopped", map(html.escape, filter(None, halted))) if halted else "")
         + part("rests_on", (_basis(one, language) for one in entry["rests_on"]))
         + (part("found", map(html.escape, entry["found"])) if entry["found"] else "")
         + part("not_done", map(html.escape, entry["not_done"]))
+        + ("" if entry["considered"] is None else part("considered", weighed, "considered_none"))
         + part("taught", (html.escape(one["line"]) for one in entry["taught"]))
-        + part("next", map(html.escape, entry["next"]))
+        + part("next", onward)
         + f"<footer><p>{' · '.join([*dated, *by, 'ID ' + html.escape(entry['id'])])}</p>"
         f"<p>{word('claim')}</p></footer></main>{closed}</body></html>"
     )
@@ -173,6 +232,7 @@ def _basis(one: Mapping[str, Any], language: Language) -> str:
     """A thing an entry rests on: what it is, its name and what it said."""
     judged = one["kind"] == "try"
     said = [one["value"], entry_word(f"word.{one['word']}", language) if judged else None]
+    said.append(one.get("change"))
     told = " · ".join(html.escape(str(words)) for words in (one["name"], *said) if words)
     if one.get("address"):
         way = f'href="{html.escape(one["address"], quote=True)}" target="_blank" rel="noreferrer"'

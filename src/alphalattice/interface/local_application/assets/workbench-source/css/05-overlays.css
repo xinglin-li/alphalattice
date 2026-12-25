@@ -67,7 +67,7 @@ dialog.key-sheet { width: var(--width-md); }
 .menu.menu-fixed { position: fixed; inset: auto; left: var(--picker-left); top: var(--picker-top); width: var(--picker-width); min-width: 0; max-height: var(--picker-max); margin: 0; overflow: hidden; padding: var(--space-1); scrollbar-gutter: auto; transform-origin: top left; }
 .menu.menu-fixed[data-side=top] { transform-origin: bottom left; }
 .menu[data-picker-kind=theme] { padding-inline: var(--space-05); }
-.menu-list { display: grid; gap: var(--space-05); min-height: 0; max-height: var(--picker-max); overflow: auto; overscroll-behavior: contain; }
+.menu-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-05); min-height: 0; max-height: var(--picker-max); overflow: hidden auto; overscroll-behavior: contain; }
 .menu:has(.menu-search) .menu-list { max-height: calc(var(--picker-max) - var(--control-md) - 2 * var(--space-2)); }
 .menu-search { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2) var(--space-2); border-bottom: 1px solid var(--line); }
 .menu-search > .icon { width: var(--icon-size); height: var(--icon-size); color: var(--muted); }
@@ -102,7 +102,6 @@ body[data-page] .menu-row .menu-segments [data-control="segment"] { min-height: 
    The option under the pointer or the keys wears the accent tint, the chosen one its ✓;
    an action menu keeps the neutral fill. */
 :is(.picker-pop, .choice-list) .menu-row { white-space: nowrap; overflow-wrap: normal; min-width: 0; max-width: 100%; } /* a grid item shrinks only when told to */
-.picker-pop .menu-row { min-width: max-content; max-width: none; }
 .choice-list .picker-option { content-visibility: auto; contain-intrinsic-block-size: auto var(--row-dense); }
 .picker-pop .picker-option { content-visibility: visible; } /* an open list's rows draw whole: a skipped row sizes as empty, so the list it widens cuts its widest title; PICKER_WINDOW bounds the rows drawn */
 :is(.picker-pop, .choice-list) .menu-words { display: flex; align-items: center; gap: 0; min-width: 0; flex: 1 1 auto; } /* The words keep their content basis so a squeeze reaches the checkmark and metadata before the title. */
@@ -112,8 +111,9 @@ body[data-page] .menu-row .menu-segments [data-control="segment"] { min-height: 
 :is(.picker-pop, .choice-list) .menu-words > small { flex: 0 999999 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .picker-trigger.picker-chip > .picker-trigger-label { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; } /* the chip's label, its divider, its value */
 :is(.picker-pop, .choice-list) .picker-option:is(:hover, :focus-visible) { background: var(--over); }
-.picker-pop.measuring .menu-list { width: max-content; max-width: none; }
-.picker-pop.measuring .menu-words > small { display: none; }
+.picker-pop.measuring .menu-list { width: max-content; max-width: none; grid-template-columns: max-content; }
+.picker-pop.measuring .menu-row { min-width: max-content; max-width: none; }
+.picker-pop:not(.measuring) .menu-words > strong { white-space: normal; overflow: visible; overflow-wrap: anywhere; } /* a title past the widest list goes on under itself */
 :is(.picker-pop, .choice-list) .menu-check { width: auto; flex: 0 999999 var(--icon-size); min-width: var(--icon-size); overflow: visible; }
 /* Below 640 the list is a sheet from the foot (Apple's), never a squeezed list. */
 .menu.menu-fixed[data-sheet=true] { left: var(--space-4); right: var(--space-4); top: auto; bottom: var(--space-4); width: auto; max-height: var(--picker-max); transform-origin: bottom center; }
@@ -216,8 +216,7 @@ dialog.quick-dialog {
 .quick-search > .icon { height: var(--icon-size); width: var(--icon-size); color: var(--muted); flex: none; }
 .quick-search > input { flex: 1 1 auto; min-width: 0; border: 0; background: transparent; padding: 0; font-size: var(--style-text-size); line-height: var(--style-text-leading); }
 .quick-context { display: inline-flex; align-items: center; gap: var(--space-1); flex: none; max-width: var(--share-chip); min-height: var(--space-6); padding: 0 var(--space-2); border-radius: var(--radius-control); background: var(--sheet); color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.quick-context > code { font: var(--style-aside-size)/var(--style-aside-leading) var(--font-mono); }
-#quickResults { display: grid; gap: var(--space-1); padding: var(--space-2) 0 0; overflow: auto; }
+#quickResults { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; flex: 0 1 auto; min-height: 0; gap: 0; padding: var(--space-2) 0 0; overflow: auto; }
 .menu-section { margin: var(--space-3) var(--space-3) var(--space-1); color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); font-weight: var(--weight-strong); }
 .menu-section:first-child { margin-top: 0; }
 .display-options { position: relative; display: inline-flex; }
@@ -244,12 +243,15 @@ dialog.quick-dialog {
 }
 .quick-result > .keycap { margin-left: auto; flex: none; }
 .quick-result > .icon { width: var(--icon-size); height: var(--icon-size); color: var(--muted); flex: none; }
-.quick-words { min-width: 0; flex: 1 1 auto; display: flex; align-items: baseline; gap: 0; white-space: nowrap; overflow: hidden; }
-:is(.quick-words, .picker-pop .menu-words, .choice-list .menu-words) > small::before { content: '·'; margin: 0 var(--space-1); color: var(--muted); }
+.quick-words { min-width: 0; flex: 1 1 auto; display: flex; align-items: baseline; gap: var(--space-2); white-space: nowrap; overflow: hidden; }
+:is(.picker-pop .menu-words, .choice-list .menu-words) > small::before { content: '·'; margin: 0 var(--space-1); color: var(--muted); }
 .quick-words > strong { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--style-text-size); line-height: var(--style-text-leading); font-weight: var(--weight-body); }
 .quick-words > small { flex: 0 4 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--style-aside-size); line-height: var(--style-aside-leading); color: var(--muted); }
 @container (width < 420px) { .quick-words > small { display: none; } }
-.quick-result.active, .quick-result:hover { background: var(--chosen); }
+.quick-result.active { background: var(--chosen); }
+/* The keys that move in it, at its foot. */
+.quick-keys { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin: var(--space-2) 0 0; padding: var(--space-2) var(--space-3) 0; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
+.quick-keys > span { display: inline-flex; align-items: center; gap: var(--space-1); }
 .quick-empty {
   padding: var(--space-8) var(--space-5);
   text-align: center;

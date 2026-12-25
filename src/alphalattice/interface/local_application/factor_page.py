@@ -28,20 +28,21 @@ def factor_test(body: Mapping[str, Any], horizon: int) -> dict[str, Any]:
         horizon: How many sessions ahead it looks.
 
     Returns:
-        Its horizon, the days it was measured on (`from`, `to`), how many factors it tested at once
-        (`tested`) and how many `passed`, the t value one `needed`, and each factor it was asked
-        about, the highest t value first.
+        Its horizon, the days it was measured on (`from`, `to`), the first of the days sealed for
+        one last test (`sealed_from`), how many factors it tested at once (`tested`) and how many
+        `passed`, the t value one `needed`, and each of them, the highest t value first, with
+        whether the study was `asked` about it.
     """
     result = body["result"]
     report = result["evidence_report"]
     asked = frozenset(body["document"]["factor"]["factor_ids"])
-    windows = result["walk_forward_plan"]["formal_split"]["windows"]
-    spans = {one["fold_index"]: one["validation_sessions"] for one in windows}
+    split = result["walk_forward_plan"]["formal_split"]
+    spans = {one["fold_index"]: one["validation_sessions"] for one in split["windows"]}
     together = [set(one["member_factor_ids"]) for one in result["redundancy_structure"]["clusters"]]
     factors = [
         _factor(item, spans, next((one for one in together if item["factor_id"] in one), set()))
+        | {"asked": item["factor_id"] in asked}
         for item in report["items"]
-        if item["factor_id"] in asked
     ]
     factors.sort(key=lambda one: float("-inf") if one["t"] is None else one["t"], reverse=True)
     days = [day for fold in sorted(spans) for day in spans[fold]]
@@ -50,6 +51,7 @@ def factor_test(body: Mapping[str, Any], horizon: int) -> dict[str, Any]:
         "horizon": horizon,
         "from": days[0],
         "to": days[-1],
+        "sealed_from": split["sealed_holdout"]["first_session"],
         "todays_members": members.get("survivorship_bias", True),
         "tested": report["hypothesis_count"],
         "passed": sum(one["state"] == "passed" for one in factors),

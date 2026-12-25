@@ -1791,7 +1791,7 @@ const LiveReview = (() => {
       if(S.question.trim())payload.delivery_question=S.question.trim();
       const doc=await Data.postDocument('/api/research/delivery',payload);
       if(current() && risk===S.risk && comparison===S.comparison && question===S.question){
-        S.delivery={...doc,review:review || ''};const exported=doc.value?.sections?.evidence_cro?.value;
+        S.delivery={...doc,review:review || '',zh:I18N.zh};const exported=doc.value?.sections?.evidence_cro?.value;
         if(update && exported)S.exportDoc={value:exported,text:JSON.stringify(exported),hash:review};
         if(!quiet){closeDialog();notify(t('Delivery composed · export {hash}',{hash:short(doc.value?.export_hash || '', SHORT.hash)}));}
       }
@@ -2670,8 +2670,8 @@ const LiveReview = (() => {
     if(!doc)return;
     const isHtml=format==='html';
     const body=isHtml ? doc.value.html : doc.text;
-    const presentation=isHtml && I18N.zh ? doc.value.presentation?.html : undefined;
-    download(presentation ?? body,name+'.'+format,isHtml ? 'text/html' : 'application/json');
+    // the page as its reader reads it stands beside the record, in the language it was asked in
+    download((isHtml && doc.zh===I18N.zh && doc.value.presentation?.html) || body,name+'.'+format,isHtml ? 'text/html' : 'application/json');
   }
   return {pages,ensure,page,open,refresh,leaveReads,routeContext,collectionQuery,collectionPage,inspectSources,getBundle,confirm,commit,readExport,setItem,setFilter,clearFilter,addClause,next,evidenceReading,file,reply,formatDraft,observe,watch,dismissWork,openTask,spanOf,fold:(id)=>{if(S.folded.has(id))S.folded.delete(id);else S.folded.add(id);patchMain();},
     choose,working:()=>reread(''),selectPublication:v=>reread(v),

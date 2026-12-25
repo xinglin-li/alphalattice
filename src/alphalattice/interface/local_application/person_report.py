@@ -23,7 +23,7 @@ from alphalattice.capabilities.domain_contracts.page_frame import (
     document_open_slot,
     page_content,
 )
-from alphalattice.interface.local_application.cli_contract import ANSWER_LANGUAGE, worded
+from alphalattice.interface.local_application.labels import by_name
 from alphalattice.interface.local_application.message_catalog import catalog_words, language_of
 
 Language = Literal["en", "zh"]
@@ -116,6 +116,21 @@ def moved(*, held: bool, carried: bool | None, change: float) -> Move:
     if abs(change) < CHANGED:
         return "kept"
     return "increased" if change > 0 else "reduced"
+
+
+def left_out_words(
+    rows: Iterable[Mapping[str, Any]], names: Mapping[str, str], language: Language
+) -> Iterator[tuple[str, tuple[str, ...]]]:
+    """The owner's sentences on the companies a data fault kept from being judged on a day, in a
+    page's words and names, each with its tickers."""
+    catalog, tongue = catalog_words(), "zh-CN" if language == "zh" else "en"
+    for row in rows:
+        companies = [names.get(ticker) or ticker for ticker in row["symbols"]]
+        words = catalog[row["message"]][tongue].format(
+            reason=catalog[row["why"]][tongue],
+            companies=("、" if language == "zh" else ", ").join(companies),
+        )
+        yield words, tuple(row["symbols"])
 
 
 def day_counts(moves: Iterable[Move], *, compared: bool) -> dict[str, int]:
@@ -214,14 +229,14 @@ def companies_to_watch(
         shares: Each share now held, as it prints: a filing's risk is on what is held.
 
     Returns:
-        Those with a high risk, with another serious one, then those only a reviewer objects to,
-        each the largest first.
+        Those a reviewer objects to, then those with a serious risk alone, each the largest first.
     """
     issuers = () if review is None else review["dossier"].get("issuers", ())
     company = {ticker: i["entity_id"] for i in issuers for ticker in i.get("tickers") or ()}
     at_issue: dict[str, set[str]] = {}
     for ticker in disputed:
         at_issue.setdefault(company.get(ticker, ticker), set()).add(ticker)
+    objected = set(at_issue)
     risks: dict[str, list[Mapping[str, Any]]] = {}
     if review is not None:
         issues = filter(is_serious, review["receipt"]["submission"]["material_issues"])
@@ -236,18 +251,19 @@ def companies_to_watch(
     def weight(ticker: str) -> float:
         return float(shares.get(ticker, NO_SHARE).rstrip("%"))
 
-    def place(one: Watched) -> tuple[int, float, str]:
-        part = _below_high(one.risks[0]) if one.risks else 2
-        return part, -sum(map(weight, one.tickers)), one.ticker
-
-    found = (
-        Watched(
+    found = {
+        one: Watched(
             tuple(sorted(tickers, key=lambda t: (-weight(t), t))),
             tuple(risks.get(one, ())),
         )
         for one, tickers in at_issue.items()
-    )
-    return tuple(sorted(found, key=place))
+    }
+
+    def place(one: str) -> tuple[bool, float, str]:
+        held = found[one]
+        return one not in objected, -sum(map(weight, held.tickers)), held.ticker
+
+    return tuple(found[one] for one in sorted(found, key=place))
 
 
 @dataclass(frozen=True)
@@ -275,6 +291,8 @@ class FirstScreen:
         names: Each holding's name, by its ticker.
         unpriced: What one with no price on the date is held at, or left the book at.
         covered: The book's weight by what the review could do with it, in percent.
+        left_out: What was done with the companies a data fault kept from being judged on the day,
+            a sentence for each thing done and why, with their tickers.
     """
 
     date: str
@@ -294,6 +312,7 @@ class FirstScreen:
     names: Mapping[str, str]
     unpriced: Mapping[str, str]
     covered: tuple[tuple[str, float], ...]
+    left_out: tuple[tuple[str, tuple[str, ...]], ...]
 
     @property
     def marked(self) -> Set[str]:
@@ -340,6 +359,9 @@ class FirstScreen:
             "watch": [tickers[0] for tickers, _ in self.watch if tickers[0] in known],
             "disputes": [tickers[0] for tickers, _ in self.disputes if tickers[0] in known],
             "covered": [{"part": key, "share": share} for key, share in self.covered],
+            "left_out": [
+                {"words": words, "tickers": list(tickers)} for words, tickers in self.left_out
+            ],
         }
 
 
@@ -610,7 +632,7 @@ class _Page:
         return html.escape(self._plain(text))
 
     def _plain(self, text: str) -> str:
-        chinese = language_of(text) == "zh"
+        chinese, text = language_of(text) == "zh", by_name(text)
         text = _HOLDING.sub(lambda m: self._called(m[2]), _CODES.sub("", _without_facts(text)))
         text = self._named("H", text, lambda m: self._called(self.aliases.get(m[0], m[0])))
         text = self._named("T", text, lambda m: self._question(m[0], chinese))
@@ -786,6 +808,7 @@ class _Page:
             names={ticker: self._called(ticker) for ticker in self.by_ticker},
             unpriced={row.ticker: said for row in rows if (said := self._unpriced(row))},
             covered=tuple(self._covered()),
+            left_out=tuple(self._left_out()),
         )
 
     @staticmethod
@@ -862,13 +885,18 @@ class _Page:
         return str((self.positions.get("schedule") or {}).get("entry_session", ""))
 
     def _book(self) -> str:
-        """How many it holds, what its largest weigh together, and what the amber mark means."""
-        shown = self.shown
-        key = f'<span><i class="key pin"></i>{self.word("marked")}</span>' if shown.marked else ""
-        return (
-            f'<section class="book"><p><b>{self.word("count", count=len(shown.held))}</b>'
-            f"<span>{self.word('top')} <b>{shown.top[0]}</b></span>{key}</p></section>"
-        )
+        """The book's figures: how many it holds, what its largest weigh together and how much
+        of it the review could check."""
+        figures = [
+            (self.word("all"), str(len(self.shown.held))),
+            (self.word("top"), self.shown.top[0]),
+            *(
+                (self.word(key), "&lt;0.01%" if share < 0.01 else f"{share:g}%")
+                for key, share in self.shown.covered
+            ),
+        ]
+        cells = "".join(f"<span>{label} <b>{value}</b></span>" for label, value in figures)
+        return f'<section class="book">{cells}</section>'
 
     def _share(self, ticker: str) -> str:
         row = self.by_ticker.get(ticker)
@@ -1148,9 +1176,9 @@ class _Page:
         dates = (before, self.word("day", date=self.shown.date[5:]))
         heads = "".join(f"<th scope=col>{date}</th>" for date in dates if date)
         return (
-            f"<table><caption>{label}</caption><thead><tr><th scope=col>{self.word('company')}</th>"
-            f"{heads}</tr></thead>"
-            f"<tbody>{''.join(self._line(row) for row in rows)}</tbody></table>"
+            f'<section class="card"><table><caption>{label}</caption><thead><tr>'
+            f"<th scope=col>{self.word('company')}</th>{heads}</tr></thead>"
+            f"<tbody>{''.join(self._line(row) for row in rows)}</tbody></table></section>"
         )
 
     def _compared(self) -> tuple[str, str] | None:
@@ -1219,20 +1247,6 @@ class _Page:
             ),
         ]
         return [part for part in parts if part[1] > 0]
-
-    def _coverage(self) -> str:
-        parts = self.shown.covered
-        if not parts:
-            return ""
-        return (
-            f'<section class="cover"><b>{self.word("review")}</b><p>'
-            + "".join(
-                f"<span>{self.word(key)} "
-                f"<b>{'&lt;0.01' if share < 0.01 else f'{share:g}'}%</b></span>"
-                for key, share in parts
-            )
-            + "</p></section>"
-        )
 
     def _everything(self) -> str:
         exits = self._table(self.exits, self.word("exits")) if self.exits else ""
@@ -1388,21 +1402,12 @@ class _Page:
     def _data(self) -> str:
         """The companies a data fault kept from being chosen, in the owner's one sentence; what a
         rule settled stands in the page's record alone."""
-        said = (
-            self._said(row["message"]).format(
-                reason=self._said(row["why"]), companies=self._names(row["companies"])
-            )
-            for row in self.snapshot.get("left_out") or ()
-        )
-        return "".join(f"<p>{html.escape(words)}</p>" for words in said)
+        return "".join(f"<p>{html.escape(words)}</p>" for words, _ in self.shown.left_out)
 
-    def _said(self, sentence: str) -> str:
-        """The product's own sentence in the page's language."""
-        token = ANSWER_LANGUAGE.set(self.reading.language)
-        try:
-            return str(worded(sentence))
-        finally:
-            ANSWER_LANGUAGE.reset(token)
+    def _left_out(self) -> Iterator[tuple[str, tuple[str, ...]]]:
+        """Each of the owner's sentences on them in the page's words and names, with its tickers."""
+        rows = self.snapshot.get("left_out") or ()
+        return left_out_words(rows, self.reading.companies, self.reading.language)
 
     def document(self, record: str) -> str:
         language = "zh-CN" if self.reading.language == "zh" else "en"
@@ -1414,7 +1419,6 @@ class _Page:
             + self._head()
             + self._answers()
             + self._book()
-            + self._coverage()
             + self._largest()
             + self._everything()
             + self._findings()
@@ -1490,44 +1494,39 @@ def _without_facts(text: str) -> str:
 
 
 _DARK: Final = """
- --ground:#161715;--ground-light:#1a1b19;--paper:#232422;
- --ink:#f1f1ed;--body:#cecec6;--muted:#b0b0a8;--soft:#979b94;--line:#fffff020;--hair:#fffff010;
- --amber:#f2b762;--up:#79c6aa;--down:#e99b82;--wash:#ffffee09;
- --edge:inset 0 1px 0 #ffffff12,inset 0 0 0 1px #ffffff05,0 0 0 1px #0004,0 2px 4px #0003,0 12px
-  36px #0003;
- --light:radial-gradient(ellipse 86% 74% at 8% -6%,#353632 0,transparent 75%),
-  linear-gradient(140deg,#262724,#232422 75%)
+ --sheet:#11171c;--ground:#1f272d;--text:#e8ecf0;--muted:#92a4b3;--accent:#4299e0;
+ --line:#28333b;--line-strong:#37444f;--chosen:rgba(138,202,255,.16);
+ --rise:#41b88a;--fall:#ec6a6a;--warning:#dd9a42
 """
 STYLE: Final = """
+/* The Workbench's own values, by its own names (its `design/parameters.json`): a page saved from
+   it stands alone, so it carries them. */
 :root{
  color-scheme:light dark;
- --ground:#f0efec;--ground-light:#f6f5f3;--paper:#fdfcfb;
- --ink:#252725;--body:#494b46;--muted:#696b66;--soft:#7b7e77;--line:#34372d1f;--hair:#34372d12;
- --amber:#a4570c;--up:#227560;--down:#a44f38;--wash:#36342609;
- --edge:inset 0 1px 0 #fffffff0,0 0 0 1px #27291912,0 1px 3px #362e1c0b,0 8px 28px #32281c0b;
- --light:linear-gradient(170deg,#fff,#fdfcfb 70%);
- --gap:clamp(28px,5vw,70px);--pad:clamp(24px,4.15vw,58px)
+ --sheet:#ffffff;--ground:#f7f7f7;--text:#161616;--muted:#6f6f6f;--accent:#2272b4;
+ --line:#ebebeb;--line-strong:#cbcbcb;--chosen:rgba(34,114,180,.16);
+ --rise:#117a58;--fall:#c43636;--warning:#975a0c;
+ --font-ui:"Inter","Noto Sans SC",-apple-system,BlinkMacSystemFont,"Segoe UI Variable","Segoe UI",
+  "Noto Sans CJK SC","PingFang SC","Hiragino Sans GB","Microsoft YaHei UI","Microsoft YaHei",Arial,
+  sans-serif;
+ --over:color-mix(in srgb,var(--chosen) 50%,transparent);--pad:32px;--card:24px
 }
 /* The reader's system chooses, unless the page around a framed report says (`data-theme`). */
 :root[data-theme=light]{color-scheme:light}
 @media screen and (prefers-color-scheme:dark){:root:not([data-theme=light]){DARK}}
 @media screen{:root[data-theme=dark]{color-scheme:dark;DARK}}
 *{box-sizing:border-box}
-body{margin:0;padding:clamp(12px,1.65vw,26px);font:400 15px/1.55 -apple-system,BlinkMacSystemFont,
- "Segoe UI Variable Text","Segoe UI","PingFang SC","Microsoft YaHei UI","Microsoft YaHei",Arial,
- sans-serif;color:var(--ink);background:linear-gradient(150deg,var(--ground-light),var(--ground))
- fixed;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
-main{max-width:1176px;margin:auto;padding:35px var(--pad) 42px;background-color:var(--paper);
- background-image:var(--light);background-repeat:no-repeat;background-size:100% 1040px;
- box-shadow:var(--edge);border-radius:20px;display:grid;grid-template-columns:minmax(0,1fr) auto;
- column-gap:18px}
-/* On the Workbench's sheet the page is that sheet: its paper shows through, its side padding holds
-   the text and its thin bar scrolls it. */
+body{margin:0;padding:24px 16px;font:400 13px/20px var(--font-ui);color:var(--text);
+ background:var(--ground);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+main,.record{max-width:1240px;margin:auto}
+main{padding:24px var(--pad) 32px;background:var(--sheet);border:1px solid var(--line);
+ border-radius:8px;display:grid;grid-template-columns:minmax(0,1fr);gap:24px}
+/* In the Workbench the page stands on its sheet: at its side padding, under its bar. */
 @media screen{
- [data-framed]{--paper:#f9f8f5}
- :root[data-framed]{--pad:var(--sheet-pad)}
+ [data-framed]{--pad:var(--sheet-pad)!important}
  [data-framed] body{padding:0;background:none}
- [data-framed] main{margin:0;padding-top:20px;background:none;box-shadow:none;border-radius:0}
+ [data-framed] :is(main,.record){max-width:none;margin:0}
+ [data-framed] main{padding-top:8px;background:none;border:0}
  [data-framed]::-webkit-scrollbar{width:10px}
  [data-framed]::-webkit-scrollbar-button{display:none}
  [data-framed]::-webkit-scrollbar-track{margin-block:14px;background:transparent}
@@ -1536,435 +1535,149 @@ main{max-width:1176px;margin:auto;padding:35px var(--pad) 42px;background-color:
  [data-framed]::-webkit-scrollbar-thumb:hover{
   background-color:color-mix(in srgb,var(--muted) 65%,transparent)}
 }
-main>*{grid-column:1/-1;min-width:0}
-/* The review's groups do not stand in every report. */
-main>.two:not(.answers){grid-row:7}
-main>.all{grid-row:8}
-main>.companies{grid-row:9}
-main>footer{grid-row:10}
-.two:not(.answers)>table:only-child{grid-column:1/-1}
-.co,.who,th[scope=row],.rest>div,footer{min-width:0;max-width:100%;overflow-wrap:anywhere}
-th br+small{white-space:normal}
+main>*{min-width:0}
 p,h1,h2,h3,ul,blockquote{margin:0;padding:0}
 ul{list-style:none}
-b,h1,h2,h3,strong,th{font-weight:600}
-small{font-size:12px;font-weight:450;color:var(--muted);letter-spacing:.015em;white-space:nowrap}
-a{color:var(--body);text-decoration-color:var(--line);text-underline-offset:4px}
-a:hover{color:var(--ink);text-decoration-color:currentColor}
-:focus-visible{outline:2px solid var(--amber);outline-offset:4px;border-radius:5px}
-header{grid-row:1;display:flex;align-items:center;gap:6px 17px;flex-wrap:wrap}
-h1{letter-spacing:-.036em;font-size:clamp(26px,2.7vw,34px);font-weight:600;display:flex;
- align-items:center;gap:14px;line-height:1.32;text-wrap:balance}
-:lang(zh) h1{font-weight:500;letter-spacing:-.02em}
-.mark{display:inline-grid;place-content:center;flex:none;width:.83em;height:.83em;
- position:relative;border:1.7px solid currentColor;border-radius:50%;color:var(--up)}
-.mark::after{content:"";width:.335em;height:.165em;border:solid currentColor;border-width:0 0 2px
- 2px;transform:translateY(-.045em) rotate(-45deg)}
-.mark.warn{color:var(--amber)}.mark.bad{color:var(--down)}
-.mark.warn::after{width:2px;height:.44em;box-sizing:border-box;border:solid currentColor;
- border-width:.28em 0 .08em;transform:none}
-.mark.bad::before,.mark.bad::after{content:"";position:absolute;inset:0;margin:auto;width:.48em;
- height:0;border:0;border-top:2px solid currentColor;transform:rotate(45deg)}
-.mark.bad::after{transform:rotate(-45deg)}
-.tag,time{font-size:14px;color:var(--muted);font-weight:440}
-header .tag+.tag{border-left:1px solid var(--line);padding-left:16px;line-height:1.15}
-header .tag,header time{white-space:nowrap}
-header .review-notice{flex:0 0 100%;min-width:0;margin:5px 0 0;color:var(--body);font-size:14px;
- line-height:1.55;overflow-wrap:anywhere;text-wrap:pretty}
-header .review-notice+.review-notice{margin-top:-3px}
-.tag.late{font-style:normal;font-weight:520;color:var(--amber);white-space:nowrap}
-.filing+.tag.late{display:inline-block;vertical-align:baseline;font-size:13px;margin-inline:6px 0}
-time{margin-left:auto;letter-spacing:.012em}
-.two,.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--gap);
- align-items:start}
-.answers{grid-row:3;margin-top:24px;border-top:1px solid var(--line);padding-top:24px}
-h2,caption,.cover>b{font-size:18px;letter-spacing:-.018em;line-height:1.45}
-.answers h2{margin-bottom:12px;font-weight:550;display:flex;align-items:center;gap:10px}
-.key.pin,.answers h2::before{content:"";display:inline-block;flex:none;width:10px;height:10px;
- border-radius:50%;background:radial-gradient(circle at 32% 20%,#fff2bb 0,#ffbd48 34%,#c47112 77%,
- #99500b);box-shadow:0 0 0 2px #d589201c,0 0 10px #d78e2321,inset 0 0 0 1px #fff2}
-.key.pin{width:8px;height:8px;margin:0 7px 1px 0}
+h1,h2,h3,b,strong,th,caption{font-size:13px;line-height:20px;font-weight:600}
+small,time,.tag,.ruled,.filing,footer{font-size:12px;line-height:20px;font-weight:400;
+ color:var(--muted)}
+small,time,.tag,.share{white-space:nowrap}
+.co,.who,th[scope=row],.why,p,li,blockquote{min-width:0;overflow-wrap:anywhere}
+a,a.filing{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline;text-underline-offset:4px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
 summary{list-style:none;cursor:pointer}
 summary::-webkit-details-marker{display:none}
-.answers summary{display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 9px;position:relative;
- padding:8px 22px 8px 0}
-.answers summary::after,article summary::after,.record>summary::after{content:"";
- display:inline-block;width:6px;height:6px;color:var(--soft);border:solid currentColor;
- border-width:1.4px 1.4px 0 0;
+
+/* The answer. */
+header{display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap}
+h1{font-size:18px;line-height:24px;display:flex;align-items:center;gap:8px}
+time{margin-left:auto}
+.tag.late,.mixed{color:var(--warning)}
+.helps{color:var(--rise)}
+.hurts{color:var(--fall)}
+header .review-notice{flex:0 0 100%;color:var(--muted)}
+.mark{flex:none;width:16px;height:16px;display:grid;place-content:center;border:1.5px solid;
+ border-radius:50%;color:var(--accent)}
+.mark::after{content:"";width:6px;height:3px;border:solid;border-width:0 0 1.5px 1.5px;
+ transform:translateY(-1px) rotate(-45deg)}
+.mark.warn{color:var(--warning)}
+.mark.warn::after{width:1.5px;height:7px;border-width:4px 0 1.5px;transform:none}
+.mark.bad{color:var(--fall)}
+.mark.bad::after{width:7px;height:0;border-width:1.5px 0 0;transform:none}
+
+/* Cards, two to a row. */
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;align-items:start}
+.two>:only-child{grid-column:1/-1}
+.card,.answers>section,.companies{border:1px solid var(--line);border-radius:8px;
+ padding:16px var(--card)}
+.answers li{margin-inline:calc(-1*var(--card));padding:8px var(--card);
+ border-top:1px solid var(--line)}
+h2+ul,input+ul{margin-top:12px}
+.answers li:last-child{padding-bottom:0}
+.answers .none{color:var(--muted)}
+.answers summary{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px;position:relative;
+ padding-right:24px}
+.answers summary::after,article summary::after,.record>summary::after{content:"";flex:none;
+ display:inline-block;width:6px;height:6px;border:solid var(--muted);border-width:1.5px 1.5px 0 0;
  transform:rotate(45deg)}
-.answers summary::after{position:absolute;right:4px;top:17px}
-details[open]>summary::after{transform:rotate(135deg);color:var(--ink)}
-.answers li{position:relative;isolation:isolate}
-@media screen{.answers li:has(details[open])+li{margin-top:9px}}
-.answers li::before{content:"";position:absolute;inset:3px 0;z-index:-1;border-radius:5px;
- pointer-events:none}
-.answers li:has(summary:hover)::before,.answers li:has(details[open])::before{
- background:var(--wash);box-shadow:0 0 0 5px var(--wash)}
-.who,.co{min-width:0}
-.who b{font-weight:510;font-size:16px;letter-spacing:-.017em}
-.co+small{margin-left:3px}
-.share{white-space:nowrap;margin-left:auto;color:var(--muted)}
-.share b{color:var(--ink);font-weight:525}
-.why{flex:1 0 100%;font-size:14px;color:var(--body);line-height:1.55}
-.answers p{margin-top:7px;font-size:14px;color:var(--body);line-height:1.6;overflow-wrap:anywhere}
-.answers p:last-child{padding-bottom:12px}
-.answers p b{font-weight:550;color:var(--ink);margin-right:5px}
-.answers section.watch li{padding-bottom:9px}
-.answers section.watch li+li{margin-top:8px}
-.answers section.watch summary{padding-bottom:0}
-@media screen{
- .answers section.watch summary:has(>.who+.share){display:grid;grid-template-columns:minmax(0,
-  1fr) auto}
- .answers section.watch .why{grid-column:1/-1}
-}
-.filing{display:inline-flex;align-items:center;gap:8px;min-height:26px;font-size:13px;
- color:var(--muted);text-decoration:none}
-a.filing::after{content:"↗";font:14px/1 "Segoe UI Symbol",sans-serif}
-a.filing:hover{color:var(--amber)}
-.ruled{font-size:13px;color:var(--muted)}
-:lang(zh) .answers summary .why{font-size:15px}
-:lang(zh) .answers h2{font-weight:500}
-main .answers section:where(.disputes) summary{min-height:46px;padding-block:10px}
+.answers summary::after{position:absolute;right:4px;top:7px}
+details[open]>summary::after{transform:rotate(135deg)}
+.share{margin-left:auto;color:var(--muted)}
+.share b{color:var(--text)}
+.why{flex:1 0 100%}
+.why em,.why i,.same{font-style:normal}
+.why em,.why i,.on{color:var(--muted)}
+.answers p{margin-top:8px}
+.answers p b{margin-right:4px}
 .answers details[open] .again{display:none}
-@media screen and (min-width:1100px){
- main .answers section:where(.disputes) .who{flex:1}
- main .answers section:where(.disputes) .share{min-width:76px;text-align:right}
-}
-@media screen and (min-width:961px){
- html:lang(en) main .answers section:where(.disputes) li{padding-bottom:12px}
- html:lang(en) .answers section.watch li{padding-bottom:4px}
-}
-main .answers section:where(.disputes) summary::after{top:19px}
-@media screen and (min-width:741px){article h3{position:sticky;top:24px}}
-main .answers section:where(.disputes) details:not([open]) .why{display:none}
-.why em,.why i{font-style:normal;color:var(--amber);font-weight:500}
-.on{color:var(--muted)}
 .answers input,.answers label{display:none}
-.answers .none{padding:9px 0;line-height:1.55;color:var(--muted)}
-.answers h2:has(~ul>.none:only-child)::before{background:transparent;box-shadow:inset 0 0 0 1.5px
- var(--soft)}
-/* A single checkbox and the count labels already belong to each list. */
 @media screen{
- main:not(:has(.cover)) .book{grid-column:1/-1;margin-bottom:16px}
- .answers>section{position:relative;min-width:0}
- .answers>section:only-child{grid-column:1/-1}
- .answers>section:only-child li{max-width:78ch}
- .answers>section:has(>ul>li.none:only-child){display:flex;align-items:baseline;gap:15px}
- .answers>section:has(>ul>li.none:only-child) h2{margin:0}
- .answers>section>ul>li.none:only-child{padding:0}
+ .answers li:has(summary:hover){background:var(--over)}
+ main .answers .disputes details:not([open]) .why{display:none}
+ .answers section{position:relative}
  .answers input{position:absolute;bottom:0;left:0;width:1px;height:1px;opacity:0;margin:0}
- .answers label{cursor:pointer;align-items:center;gap:10px;width:max-content;min-height:40px;
-   margin-top:4px;padding-inline:8px;margin-left:-8px;border-radius:7px;font-size:14px;
-    font-weight:500;color:var(--body)}
- .answers label::after{content:"";width:7px;height:7px;border:solid currentColor;border-width:0
-  1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
- .answers label:hover,.answers input:focus-visible~label{color:var(--ink);background:var(--wash)}
- .answers input:focus-visible~label{outline:2px solid var(--amber);outline-offset:2px}
+ .answers label{cursor:pointer;margin-top:8px;color:var(--accent)}
+ .answers input:focus-visible~label{outline:2px solid var(--accent);outline-offset:2px}
  .answers input.over:not(:checked){display:block}
  .answers input.over:not(:checked)~ul>li.over{display:none}
- .answers input.over:not(:checked)~label.over{display:inline-flex}
-}
-@media screen{
- /* One empty side is a quiet note beside the populated list's heading. */
- .answers:has(.none):has(details)>section{grid-column:1/-1;grid-row:1}
- .answers:has(.none):has(details)>section:has(.none){justify-self:end;z-index:1;gap:10px}
- .answers:has(.none):has(details)>section:has(.none) h2{font-size:14px;font-weight:400;
-  line-height:1.85;letter-spacing:0;color:var(--muted)}
- .answers:has(.none)>section:has(details)>h2{padding-right:46%}
- .answers:has(.none) .why{max-width:82ch}
-}
-@media screen and (min-width:961px){
- /* No lone seventh row behind a count on a wide sheet. */
- .answers section:has(>ul>li:nth-child(7):last-child)>input.over:not(:checked),
- .answers section:has(>ul>li:nth-child(7):last-child)>input.over:not(:checked)~label.over{
-  display:none}
- .answers section:has(>ul>li:nth-child(7):last-child)>input.over:not(:checked)~ul>li.over{
-  display:list-item}
+ .answers input.over:not(:checked)~label.over{display:block}
 }
 @media screen and (max-width:960px){
  /* Three rows of each list, then its narrow count. */
  .answers input:not(:checked){display:block}
  .answers input:not(:checked)~ul>li.fold{display:none}
- .answers input:not(:checked)~label:not(.over){display:inline-flex}
+ .answers input:not(:checked)~label:not(.over){display:block}
  .answers input.over:not(:checked)~label:not(.over)~label.over{display:none}
- .answers label{min-height:44px}
 }
-.book{grid-row:5;grid-column:1;align-self:center}
-.cover{grid-row:5;grid-column:2;align-self:center;display:flex;align-items:baseline;gap:15px}
-.book,.cover{margin-top:20px;margin-bottom:16px}
-.book p,.cover p{display:flex;gap:5px 18px;flex-wrap:wrap;align-items:baseline;color:var(--muted);
- font-size:13px}
-.book b,.cover p b{color:var(--ink);font-size:15px;font-weight:520}
-.book p>b{font-size:19px;font-weight:580}
-.cover>b{font-size:15px}
+
+/* The figures, a cell each. */
+.book{display:flex;flex-wrap:wrap;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.book span{flex:1 1 0;min-width:112px;padding:8px 16px;font-size:12px;line-height:20px;
+ color:var(--muted);box-shadow:-1px 0 var(--line);white-space:nowrap}
+.book b{display:block;font-size:18px;line-height:24px;color:var(--text)}
+
+/* Holdings. */
 table{border-spacing:0;border-collapse:collapse;width:100%;text-align:right}
-caption{text-align:left;font-weight:600;padding-bottom:12px}
-th,td{padding:8px 0;font-weight:400;vertical-align:baseline}
-thead th{font-size:13px;color:var(--muted);padding:0 0 9px;vertical-align:bottom;
- word-break:keep-all}
+caption{text-align:left;padding-bottom:8px}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:baseline}
 th:first-child{text-align:left}
-td,th:not(:first-child){white-space:nowrap;padding-left:16px;width:1%}
-td{color:var(--muted)}td b{font-weight:550;color:var(--ink)}
-th .co{font-weight:480;letter-spacing:-.012em}
-tbody tr:hover{background:var(--wash)}
-.same{font-style:normal}
-.all,.companies,footer{border-top:1px solid var(--line);padding-top:28px;margin-top:35px}
-.all table+table{margin-top:36px}
-.all tr:nth-child(5n):not(:last-child){border-bottom:1px solid var(--hair)}
-.companies h2,.all caption{font-size:22px}
-.companies h2{margin-bottom:20px}
-article{padding:18px 0;border-top:1px solid var(--line);min-width:0}
-h3{font-size:16px;display:flex;align-items:baseline;gap:5px;flex-wrap:wrap}
-article li{margin-top:11px;color:var(--body);line-height:1.62;overflow-wrap:anywhere}
-article .tag{margin-right:5px;font-weight:520}
-.mixed{color:var(--amber)}.helps{color:var(--up)}.hurts{color:var(--down)}
-article summary{color:var(--muted);font-size:14px;padding:5px 0}
-article summary::after{margin:0 0 2px 8px}
-blockquote{padding:14px 17px;background:var(--wash);border-left:2px solid var(--line);
- font:16px/1.6 Georgia,serif;white-space:pre-line;overflow-wrap:anywhere}
-.rest p,footer,.none{font-size:14px;color:var(--muted)}
-.rest p{margin-top:15px}.rest p b{color:var(--body)}
-.record{max-width:1176px;margin:14px auto 30px;padding:0 var(--pad);overflow-wrap:anywhere}
-.record>summary{display:flex;align-items:center;gap:9px;width:max-content;min-height:40px;
- font-size:14px;color:var(--muted)}
-.record>summary:hover{color:var(--ink)}
-.record table{display:block;overflow:auto}.record pre{white-space:pre-wrap}
-/* Long-form reading */
-.cards{display:block}
-article{display:grid;grid-template-columns:minmax(210px,29%) minmax(0,1fr);gap:var(--gap);
- padding-block:27px}
-article h3{align-self:start;font-size:17px;line-height:1.45}
-article h3 .share{flex-basis:100%;font-size:15px;margin-left:0;font-weight:425}
-article li{margin-top:20px}
-article li:first-child{margin:0}
-article summary{display:flex;align-items:center;width:max-content;gap:1px;margin-top:5px;
- padding-block:4px}
-article summary:hover{color:var(--ink)}
-article .filing{margin:2px 0 10px}
-article blockquote+blockquote{margin-top:12px}
-.rest{border-top:1px solid var(--line);padding-top:12px;line-height:1.8;display:grid;
- grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--gap)}
-.rest>p{grid-column:1/-1}
-.rest>p>b:first-child{display:block;font-size:15px;margin-bottom:5px}
-.rest>p+div,.rest>p+div+div{margin-top:15px}
-.rest>div{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px;padding:5px 0;
- border-top:1px solid var(--hair)}
-.rest .co{font-size:14px;font-weight:500;color:var(--body)}
-.rest>div>p{margin:0 0 0 auto;font-size:13px}
+td,th:not(:first-child){width:1%;white-space:nowrap;padding-left:24px}
+tbody th,td b,tbody .co{font-weight:400}
+td{color:var(--muted)}
+td b{color:var(--text)}
+tbody tr:last-child>*{border-bottom:0}
 @media screen{
- .all thead th{position:sticky;top:0;z-index:1;background:var(--paper);padding-block:10px;
-  box-shadow:0 1px var(--line)}
- .all th:not(:first-child),.all td{min-width:154px}
- .all td{padding-block:10px}
- .all .same{font-size:13px}
- .two:not(.answers){border-top:1px solid var(--line);padding-top:20px}
- .two:not(.answers) td{font-size:15px}
- .two:not(.answers) th{overflow-wrap:anywhere}
- .two:not(.answers) tbody .co{font-size:15px}
- .two:not(.answers) thead th:not(:first-child){min-width:98px}
- .two:not(.answers) tbody tr:nth-child(5)>*{border-bottom:1px solid var(--line);
-  padding-bottom:15px}
- .two:not(.answers) tbody tr:nth-child(6)>*{padding-top:15px}
- .answers p+p{margin-top:4px}
- .answers p{margin-right:15px}
- main .answers section:where(.disputes) details[open] .why{padding-top:5px}
- main .answers section:where(.disputes) details[open] summary{padding-bottom:0}
- main .answers section:where(.disputes) li:has(details[open]){padding-bottom:0}
- .answers section.watch li:has(details[open]){margin-bottom:10px}
- .answers p b,article .tag{white-space:nowrap}
+ tbody tr:hover{background:var(--over)}
+ .all th:not(:first-child),.all td{min-width:152px}
 }
-@media screen and (min-width:961px){
- main:lang(en) .two:not(.answers) th:not(:first-child){min-width:84px;white-space:normal;
-  line-height:1.36;vertical-align:bottom;text-wrap:balance}
- main:lang(en) .two:not(.answers) td{min-width:84px}
-}
-@media screen and (max-width:1099px){
- :root{--gap:38px;--pad:32px}
- main .answers section:where(.disputes) .ruled{order:1;flex-basis:100%}
- main .answers section:where(.disputes) .why{order:2}
- main .answers section:where(.disputes) summary{gap:0 6px;padding:5px 16px 5px 0}
- main .answers section:where(.disputes) summary::after{top:14px}
- main .answers section:where(.disputes) .who b{font-size:15px}
- html:lang(en) main .answers section:where(.disputes) li{padding-bottom:2px}
- .two:not(.answers) thead th:not(:first-child){min-width:86px;white-space:normal;line-height:1.35;
-  vertical-align:bottom}
- .two:not(.answers) th:not(:first-child),.two:not(.answers) td{padding-left:12px}
- .book p,.cover p{column-gap:12px}
-}
-@media screen and (max-width:960px){
- :root{--gap:29px;--pad:26px}
- main{padding-block:28px}
- header{gap:6px 12px}
- header .tag+.tag{padding-left:11px}
- .book,.cover{grid-column:1/-1;justify-self:start;margin:0}.cover{grid-row:6}
- .book{margin-top:20px}
- .cover{margin:7px 0 16px}
- .two:not(.answers){grid-template-columns:1fr;row-gap:36px}
- .two:not(.answers) th:not(:first-child),.two:not(.answers) td,.all th:not(:first-child),.all td{
-  min-width:135px}
- .answers h2{margin-bottom:9px}
- .answers .who b{font-size:15px}
- .answers summary{column-gap:4px;padding-right:17px}
- .answers .share{font-size:14px}
- .answers .why{font-size:14px}
- main .answers section:where(.disputes) .ruled{font-size:12px}
- article{grid-template-columns:minmax(175px,28%) minmax(0,1fr)}
-}
-@media screen and (max-width:800px){
- body{padding:9px}
- :root{--pad:23px;--gap:22px}
- .tag,time{font-size:13px}
- main .answers section:where(.disputes) summary{padding-block:8px}
- main .answers section:where(.disputes) summary::after{top:16px}
- .answers section.watch .why{font-size:14px}
- .answers section.watch li{padding-bottom:7px}
- .answers .who{max-width:100%}
-}
+.all{display:grid;gap:24px}
+
+/* What the filings say, a company to a row. */
+article{display:grid;grid-template-columns:minmax(200px,28%) minmax(0,1fr);gap:8px 24px;
+ margin-inline:calc(-1*var(--card));padding:12px var(--card);border-top:1px solid var(--line)}
+.companies h2{margin-bottom:12px}
+article h3 .share{display:block;margin:0;font-weight:400}
+article li+li{margin-top:12px}
+article .tag{margin-right:4px}
+article summary{color:var(--accent);width:max-content;display:flex;align-items:center;gap:8px}
+blockquote{margin:4px 0;padding-left:12px;border-left:2px solid var(--line-strong);
+ white-space:pre-line}
+.rest{margin-inline:calc(-1*var(--card));padding:12px var(--card) 0;
+ border-top:1px solid var(--line)}
+.rest>*+*{margin-top:8px}
+.rest .co{font-weight:400}
+.rest>div>p{color:var(--muted)}
+.record{padding:8px var(--pad) 32px;overflow-wrap:anywhere}
+.record>summary{display:flex;align-items:center;gap:8px;width:max-content;color:var(--muted)}
+.record table{display:block;overflow:auto;text-align:left}
+.record pre{white-space:pre-wrap}
 @media screen and (max-width:740px){
- :root{--pad:21px}
- main{padding-block:24px;border-radius:16px;grid-template-columns:minmax(0,1fr)}
- header h1{flex-basis:100%;margin-bottom:4px;gap:10px}
- header:not(:has(.tag)) h1{flex-basis:auto;margin-bottom:0}
- .answers{grid-template-columns:1fr;row-gap:16px}
- .answers:not(:has(.none)) section+section{border-top:1px solid var(--line);padding-top:16px}
- main .answers section:where(.disputes) .ruled{flex-basis:auto;order:0}
- main .answers section:where(.disputes) summary{align-items:baseline;gap:2px 10px;min-height:43px}
- .answers .why,.answers section.watch .why{font-size:15px}
- .answers summary{column-gap:10px}
- .answers section.watch li+li{margin-top:5px}
- .answers section.watch li{padding-bottom:6px}
- .all th:not(:first-child),.all td,.two:not(.answers) th:not(:first-child),.two:not(.answers) td{
-  min-width:105px;padding-left:10px}
- thead th{white-space:normal!important;line-height:1.4;vertical-align:bottom;text-wrap:balance}
- .cover{flex-wrap:wrap;gap:4px 10px}
- .cover p{font-size:13px}
- article{grid-template-columns:minmax(0,1fr);gap:12px;padding-block:21px}
- .rest{grid-template-columns:minmax(0,1fr)}
- .rest>p+div+div{margin-top:0}
- article h3 .share{flex-basis:auto;margin-left:auto}
- .companies h2,.all caption{font-size:20px}
- .all,.companies,footer{margin-top:27px;padding-top:21px}
-}
-@media screen and (max-width:560px){
- body{padding:6px}
- :root{--pad:16px}
- main{padding-block:20px}
- h1{font-size:24px}
- header{gap:5px 9px}
- header .tag+.tag{padding-left:9px}
- header .tag,time{font-size:12px}
- header .review-notice{font-size:13px}
- /* A date that has no room beside the title or its tags starts its own line. */
- header:not(:has(.tag)) time,header:has(.tag.late+.tag.late) time,
- html:lang(en) header:has(.tag.late) time{flex-basis:100%;margin-left:0}
- .filing+.tag.late{margin-inline-start:3px;font-size:12px}
- .answers{margin-top:18px;padding-top:16px}
- .book{margin-top:16px}
- .answers h2{margin-bottom:6px;font-size:17px}
- main .answers section:where(.disputes) .ruled{order:1;flex-basis:100%}
- main .answers section:where(.disputes) summary{gap:0 5px}
- .answers summary,main .answers section:where(.disputes) summary{column-gap:5px;
-  padding-right:19px}
- .answers .share{font-size:14px}
- .answers section.watch .why,.answers p{font-size:14px}
- .answers section.watch .share{letter-spacing:-.018em}
- .answers .who b{font-size:15px}
- .answers .who small{font-size:11px}
- .answers p{margin-right:1px}
- .filing{min-height:35px}
- .book p,.cover p{gap:5px 12px}
- .all th:not(:first-child),.all td,.two:not(.answers) th:not(:first-child),.two:not(.answers) td{
-  min-width:72px;padding-left:7px}
- .two:not(.answers) th:not(:first-child),.all th:not(:first-child){max-width:83px}
- thead th{font-size:12px}
- .two:not(.answers) td,.two:not(.answers) tbody .co,.all tbody .co,.all td{font-size:14px}
- td .same{font-size:12px}
- tbody .co{overflow-wrap:anywhere}
- tbody small{font-size:11px}
- article h3 .share{flex-basis:100%;margin:0}
- article h3{font-size:16px;gap:3px}
- article li{font-size:14px}blockquote{padding:12px;font-size:15px}
- .rest p{overflow-wrap:anywhere}
-}
-@media screen and (max-width:440px){
- html:lang(en) .two:not(.answers) th:not(:first-child),html:lang(en) .all th:not(:first-child){
-  min-width:69px;max-width:72px}
- html:lang(en) .all td:not(:last-child),html:lang(en) .two:not(.answers) td:not(:last-child){
-  font-size:13px}
- .answers .co+small{margin-left:2px}
- article details summary{padding-block:7px}
+ :root{--pad:16px;--card:16px}
+ body{padding:8px}
+ .two,article{grid-template-columns:minmax(0,1fr)}
+ time{margin-left:0}
+ .book span{flex-basis:50%}
+ .all th:not(:first-child),.all td{min-width:0}
+ td,th:not(:first-child){padding-left:8px}
+ thead th{white-space:normal!important;vertical-align:bottom}
 }
 @page{size:auto;margin:15mm 14mm}
 @media print{
- :root{color-scheme:light;--ink:#171815;--body:#2c2d2a;--muted:#4a4d49;--paper:#fff;--gap:9mm}
- body{background:white;padding:0;font-size:10pt;line-height:1.42;orphans:3;widows:3}
- main{display:flex;flex-direction:column;margin:auto;max-width:none;background:white;
-  box-shadow:none;border-radius:0;padding:0}
- main>*{display:block}
- header{order:-4;display:flex;break-after:avoid;gap:4pt 9pt}
- .answers{display:contents}
- .answers>section.watch{order:-1;margin-top:12pt;border-top:1px solid var(--line);padding-top:8pt}
- .answers>section+section{order:1;break-before:page}
- .answers>section+section:has(.none){break-before:auto}
- main .answers section:where(.disputes) h2{margin-top:0}
- main>.two:not(.answers),.all,.companies,footer{order:2}
- .cover{order:0}
- .book{break-after:avoid}
- main .answers section:where(.disputes) li{padding-block:6pt}
- .answers summary+*{break-before:avoid}
- .book,.cover{margin:10pt 0;align-self:auto}
- .cover{display:flex}
- .cover b,.book b,.cover p b,.book p>b{font-size:11pt}
- .tag,time,.book p,.cover p,.filing,.ruled,small,.filing+.tag.late{font-size:9pt}
- header .review-notice{font-size:10pt;break-inside:avoid;break-after:avoid}
- h1{font-size:20pt}
- h2,.all caption,.companies h2{font-size:14pt}
- h2,h3,caption,thead,summary{break-after:avoid}
- .answers summary,main .answers section:where(.disputes) summary{min-height:0;padding:2pt 0}
- .answers h2{margin:9pt 0 4pt}
- .answers .who b,.answers .share,h3,.who b{font-size:11pt}
- .answers li,.answers section.watch li{padding:6pt 0;border-bottom:.5pt solid #ddd;
-  break-inside:avoid}
- .answers section.watch li+li{margin-top:0}
- .answers summary::after,article summary::after,.answers li::before{display:none}
- .answers .why,.answers p,.answers p:last-child{font-size:9.5pt!important;padding:0;
-  margin-top:2pt}
- main .answers section:where(.disputes) details:not([open]) .why{display:block}
+ :root{color-scheme:light;--card:0px}
+ body{padding:0;background:none}
+ main,.two,.all{display:block;padding:0;border:0;max-width:none}
+ main>*+*,.two>*+*,.all>*+*{margin-top:14pt}
+ .card,.answers>section,.companies{border:0;padding:0}
+ h1,h2,h3,caption,thead,summary{break-after:avoid}
+ li,tr,blockquote,.book{break-inside:avoid}
  .answers details::details-content,article details::details-content{content-visibility:visible;
   display:block}
  @supports selector(::details-content){.answers .again{display:none}}
- .answers details{break-inside:avoid}
- .two:not(.answers){display:block;break-before:page}
- main:not(:has(.answers details))>.two:not(.answers){break-before:auto}
- .two table{break-inside:avoid}
- table+table{margin-top:18pt}
- th,td{padding:3pt 0;font-size:10pt}
- thead th{padding-bottom:4pt;font-size:9pt;border-bottom:.5pt solid #adada7}
- tbody tr{break-inside:avoid;border-bottom:.45pt solid #e1e2de}
- caption{font-size:13pt;padding-bottom:6pt}
- .all,.companies{margin:0;padding:0;border:none;break-before:page}
- .all td,.all tbody th{padding-block:2pt}
- .all table+table{break-inside:avoid}
- .all table+table{margin-top:16pt}
- .companies h2{margin-bottom:8pt}
- .cards,article,article h3{display:block}
- article{padding:10pt 0}
- article h3 .share{font-size:10pt;margin-left:12pt}
- article li{font-size:10pt;line-height:1.43;margin-top:8pt;break-inside:avoid}
- article li:first-child{margin-top:4pt}
+ .answers summary::after,article summary::after{display:none}
+ .answers summary{padding-right:0}
  article details:not([open]) summary,article details:not([open]) blockquote{display:none}
- article details:has(+details),article details:not([open])::details-content{display:inline}
- article details[open]{display:block}
- article summary{font-size:10pt}
- article blockquote{font-size:10pt;padding:5pt 9pt}
- .filing,article .filing{margin:0 7pt 0 0;min-height:0;color:#454640;display:inline-block;
-  white-space:nowrap;text-decoration:none}
- a.filing::after{display:none}
- .rest p,.rest .co,footer,.rest>p>b:first-child{font-size:9pt}
- .rest p{line-height:1.5;break-inside:avoid}
- .rest>*{break-inside:avoid}
- .rest>div{padding:1pt 0}
  .record:not([open]){display:none}
- .mark,.answers h2::before,.key.pin{print-color-adjust:exact;-webkit-print-color-adjust:exact}
+ .mark{print-color-adjust:exact;-webkit-print-color-adjust:exact}
 }
 """.replace("DARK", _DARK)

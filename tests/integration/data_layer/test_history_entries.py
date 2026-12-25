@@ -10,7 +10,7 @@ import pytest
 
 from alphalattice.foundation.data_layer import experiences
 from alphalattice.foundation.data_layer import history_file_tries as tries
-from alphalattice.foundation.data_layer.history_entries import entries
+from alphalattice.foundation.data_layer.history_entries import done, entries
 from alphalattice.foundation.data_layer.log import HostLog, uuid7
 from tests.integration.data_layer.test_experiences import REQUESTED
 from tests.integration.data_layer.test_history_file_research import judged
@@ -38,9 +38,11 @@ def task(log: HostLog, kind: str, **parent: str) -> str:
     return task_id
 
 
-def saved(log: HostLog, task_id: str, record: dict[str, object]) -> None:
-    """The Task's record as Task Control saves it, now that it runs."""
-    moved = {"lifecycle": "RUNNING", "updated_at": REQUESTED["admitted_at"]}
+def saved(
+    log: HostLog, task_id: str, record: dict[str, object], lifecycle: str = "RUNNING"
+) -> None:
+    """The Task's record as Task Control saves it, now that it runs or has come so far."""
+    moved = {"lifecycle": lifecycle, "updated_at": REQUESTED["admitted_at"]}
     log.record("task.saved", ("task", task_id), moved, text=json.dumps(record), workspace="w1")
 
 
@@ -64,7 +66,8 @@ def worked(log: HostLog) -> Iterator[tuple[HostLog, dict[str, str]]]:
 @pytest.mark.proves("data_layer.a_finished_work_is_one_entry")
 def test_only_a_work_of_its_own_is_an_entry(worked: tuple[HostLog, dict[str, str]]) -> None:
     """A goal, a day under nothing and a file judged for no goal each stand once; a step of one, or
-    a file a research takes up later, makes no other. Each is found by its id or the id's end."""
+    a file a research takes up later, makes no other, found by its id or the id's end. Each result
+    names every work it stands in; what was dropped, runs or is of no such kind came to nothing."""
     log, held = worked
     known = {held[name] for name in ("first", "second", "day", "loose")}
     tries.join(log, "w1", held["loose"], SECOND, actor=AGENT)
@@ -76,6 +79,36 @@ def test_only_a_work_of_its_own_is_an_entry(worked: tuple[HostLog, dict[str, str
     for work in (book_day, book_day[-8:]):
         assert [one.subject for one in entries(log, work=work).entries] == [book_day]
     assert entries(log, work=held["tried"]).entries == ()  # a goal's own try
+
+    ends = {"calm": "done", "gone": "dropped", "open": None}
+    goals = {name: goal(log, uuid7(), name) for name in ends}
+    for name, state in ends.items():
+        if state is not None:
+            log.record("goal.closed", ("goal", goals[name]), {"state": state}, workspace="w1")
+    tries.join(log, "w1", held["loose"], goals["calm"], actor=AGENT)
+    studies = {}
+    for kind in ("factor.screening", "alpha.model", "portfolio.policy", "risk.surface"):
+        studies[kind] = task(log, "research_experiment", goal_id=goals["open"])
+        plan = {"input": {"payload": {"plan": {"program": {"kind": kind}}}}}
+        for lifecycle in ("RUNNING", "SUCCEEDED"):
+            saved(log, studies[kind], plan, lifecycle)
+    for lifecycle in ("RUNNING", "SUCCEEDED"):
+        saved(log, held["day"], {}, lifecycle)
+
+    found = {(one.kind, one.own, one.work) for one in done(log, "w1")}
+
+    assert found == {
+        ("research", goals["calm"], goals["calm"]),
+        ("backtest", held["tried"], FIRST),
+        ("backtest", held["loose"], held["loose"]),
+        ("backtest", held["loose"], SECOND),
+        ("backtest", held["loose"], goals["calm"]),
+        ("factor", studies["factor.screening"], goals["open"]),
+        ("model", studies["alpha.model"], goals["open"]),
+        ("backtest", studies["portfolio.policy"], goals["open"]),
+        ("day", held["day"], held["day"]),
+    }
+    assert done(log, "w2") == ()
 
 
 @pytest.mark.proves("data_layer.a_page_of_entries_is_one_read")

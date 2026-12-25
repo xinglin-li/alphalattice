@@ -10,26 +10,27 @@ const DAYS = [
 const DAY = [...DAYS, ['the way to the whole report', '.button[href*="page=report"]']];
 const TABLE = [
   ['a word to find a company by', '.table-look .search-input'],
-  ['the order and the columns to choose', '.table-menu', 2],
+  ['the order and the columns to choose, in one menu', '.table-menu'],
   ['a row that opens its company', '.is-sheet .table-open'],
 ];
 const HOLDS = {
   overview: [...DAY,
     ['when the next update runs', '.page-daily'],
-    ['the strategy beside the index', '[data-part="strategy"] .plot-said > .is-index'],
+    ['the strategy beside the index', '[data-part="strategy"] .plot-ended.is-index'],
     ['the span its line is drawn over', '[data-part="strategy"] [data-action="strategy-span"]'],
     ['how it was judged and over which days', '[data-part="strategy"] .page-judged'],
-    ['what the agent did', '[data-part="agent"] .page-row'],
+    ['what the agent did a day, by kind', '[data-part="agent"] .plot-bar', 2],
+    ['what of it is worth a look', '[data-part="agent"] .page-row'],
     ['what changed, before and after', '[data-part="changes"] .page-road'],
     ['the companies that need care, each with its reason', '[data-part="review"] .page-reason'],
-    ['where the money is', '[data-part="holdings"] .bar-row'],
+    ['where the money is', '[data-part="holdings"] .page-road'],
     ['the ten largest', '[data-part="top"] .bar-row'],
     ['each card\'s way to its page', '.page-card .card-head .text-btn', 5],
   ],
   holdings: [...DAY,
     ['the review\'s verdict', '.page-standing .page-verdict'],
-    ['each industry beside the whole list', '[data-part="sectors"] .bar-track > .is-beside'],
-    ['the ten largest beside the day before', '[data-part="top"] .bar-track > .is-beside'],
+    ['each industry beside the whole list', '[data-part="sectors"] .page-road > i'],
+    ['the ten largest together, the largest, and the risk of a day', '.page-strip .page-stat', 4],
     ['where the risk comes from', '[data-part="risk"]'],
     ['what the review came to, one state at a press', '[data-action="today-level"]', 2],
     ...TABLE,
@@ -41,22 +42,26 @@ const HOLDS = {
     ['what each industry held before and holds now', '[data-part="sectors"] .page-road'],
     ['one kind of change at a press', '[data-action="today-kind"]', 5],
     ...TABLE,
-    ['each company with why, its weight before and now, and how far', '.is-sheet th:not(.is-least-1)', 4],
-    ['its industry and the line from before to now', '.is-sheet th.is-least-1', 2, NARROW],
+    ['each company with what was done, its weight before and now, and how far', '.is-sheet th:not(.is-least-1)', 4],
+    ['why each was changed', '.is-sheet td.is-text.is-least-1, .is-sheet .table-under', 2],
+    ['its industry', '.is-sheet th.is-least-2', 1, NARROW],
+    ['the line from before to now', '.is-sheet th.is-least-1', 1, NARROW],
   ],
   requests: [
     ['one kind of work at a press', '[data-action="record-kind"]', 5],
     ['how it ended, to choose', '[data-table="record"] .picker-trigger'],
     ['a word or an id to find a work by', '.table-look .search-input'],
     ['a row that opens its report', '.is-sheet .table-open'],
-    ['what kind of work it was and what was asked', '.is-sheet .table-under'],
-    ['what it came to', '.is-sheet td.is-wide > .table-cell'],
-    ['how it ended', '.is-sheet td.is-ended .state-mark'],
-    ['when', '.is-sheet td.is-date'],
+    ['how much was done, in figures', '.page-strip .page-stat', 2],
+    ['what kind of work it was, before its name', '.is-sheet td.is-name .kind.is-tile'],
+    ['what it came to', '.is-sheet td.is-text > .table-cell'],
+    ['how many steps it took', '.is-sheet td.is-count'],
+    ['how long it took and when it was done', '.is-sheet td.is-date', 2],
   ],
   'portfolio-studies': [
-    ['what was asked', '.tries-question'],
+    ['what was asked', '.page-asked'],
     ['how many were tried and how many passed, with the strongest', '.page-strip .page-stat', 3],
+    ['the strongest one\'s t value and how it stands to the mark', '[data-part="t"] .card-led'],
     ['every try by its t value, under the mark that rises with them', '[data-part="t"] .plot-spot', 2],
     ['the way each came from another', '[data-part="t"] .plot-way'],
     ['which research, to choose', '[data-table="tries"] .picker-trigger'],
@@ -71,9 +76,12 @@ const HOLDS = {
     ['a row a year', '[data-part="years"] .is-sheet td.is-name', 2],
   ],
   factor: [
-    ['what was asked', '.tries-question'],
-    ['how many were tested and how many passed, with the strongest', '.page-strip .page-stat', 3],
-    ['every factor by its t value, a row a family, and the mark', '[data-part="t"] .plot-spot', 2],
+    ['what was asked', '.page-asked'],
+    ['how many were tested, with the strongest', '.page-strip .page-stat', 3],
+    ['how many passed, and how the highest stands to the mark', '[data-part="t"] .card-led'],
+    ['up to when it was measured and what is kept for a last test', '.page-strip .page-stat .hint'],
+    ['every factor by its t value and how much it separates', '[data-part="t"] .plot-spot', 2],
+    ['the line each has to pass', '[data-part="t"] .plot-since'],
     ['which test, to choose', '[data-table="factors"] .picker-trigger'],
     ['one state at a press', '[data-action="factors-show"]', 3],
     ['each factor with its IC, its spread and its t value', '.is-sheet th:not(.is-least-1):not(.is-least-2)', 4],
@@ -86,29 +94,37 @@ const HOLDS = {
     ['the span it is drawn over', '[data-part="line"] [data-action="strategy-span"]'],
     ['each year, each month and each day it ran', '[data-action="strategy-by"]', 3],
     ['the way to what it holds', '.page-title [href*="page=portfolio"]'],
+    ['its last rebalances', '[data-part="recent"] .table-open'],
+    ['the largest it holds now', '[data-part="holds"] .table-open'],
+    ['its rule and what trading takes, at the right', '.panel-about .panel-group', 2],
   ],
   evidence: [...DAYS,
     ['how much of the holdings the review read', '.page-title .page-standing'],
     ['the reviewer\'s own words', '.risk-said'],
-    ['each state with its count', '.page-strip .page-stat', 5],
-    ['what the risks are about, by weight', '[data-part="topics"] .bar-row'],
-    ['one state at a press', '[data-action="verdict-reach"]', 3],
-    ...TABLE,
-    ['each company with its risk and its weight', '.is-sheet th:not(.is-least-1):not(.is-least-2)', 3],
-    ['what the risk is about', '.is-sheet th.is-least-2', 1, NARROW],
-    ['the filing that says it', '.is-sheet th.is-least-1', 1, NARROW],
+    ['how the book stands, each state with its count at a press', '[data-action="verdict-reach"]', 3],
+    ['what the risks are about, each kind with its count at a press', '.risk-kinds [data-action="verdict-topic"]', 2],
+    ['how much of the book those shown are', '.risk-share'],
+    ['the companies to look at, each to read', '.reader-row', 2],
+    ['how heavy each risk is', '.reader-row .heavy-mark', 2],
+    ['what each is about', '.reader-row .reader-under > .kind', 2],
+    ['how much of the book each is', '.reader-row .reader-figure', 2],
+    ['the one that is read: the risk, the price since, and the filing that says it', '.reader-one .risk-part', 3],
+    ['its price with the day the filing came in', '.reader-one .plot-since'],
+    ['what it is, and how heavy with the reason', '.reader-one .panel-about .kv', 4],
   ],
   alpha: [
-    ['how it stands and when it was last trained', '.page-title .page-standing'],
-    ['what it does, in words', '.model-said'],
-    ['its rank IC, month by month', '[data-part="ic"] .plot-field'],
-    ['its last six months beside every name\'s', '[data-part="trend"] .plot-field'],
-    ['what the names it puts first earned above the rest', '[data-part="excess"] .plot-field'],
-    ['every model trained, each to open', '[data-part="models"] .table-open'],
+    ['every model trained, each to read', '.reader-row', 2],
+    ['the one that is read: how it stands, and which strategy it serves', '.reader-one .reader-state .state-mark'],
+    ['its figures', '.reader-one .page-strip .page-stat', 4],
+    ['its rank IC month by month, and what each tenth of its ranking earned', '.reader-one .plot-field', 2],
+    ['the factors it leans on, a bar each', '.reader-one .bar-part', 3],
+    ['the companies it rates highest', '.reader-one [data-table="model-first"] td.is-name', 3],
+    ['each time it was trained', '.reader-one [data-table="model-trainings"] td.is-name', 3],
+    ['what it is: its method, its features, what it learns from and foretells', '.reader-one .panel-about .kv', 6],
   ],
   data: [
     ['how far the prices go, how much is in use, the years, the issues and the filings', '.page-strip .page-stat', 5],
-    ['how much of the list each kind of data covers', '[data-part="kinds"] .bar-row', 6],
+    ['how much of the list each kind of data covers', '[data-part="kinds"] td.is-name', 6],
     ['what each gap changes', '[data-part="gaps"] .data-gaps'],
   ],
 };
@@ -118,7 +134,8 @@ const listOf = (page, list = '') => (page === 'portfolio' ? list === 'changes' ?
 /* What a page does not show: `shown(at)` counts one part of it. */
 const missing = (name, shown, narrow = false) => (HOLDS[name] || []).filter(([, at, n = 1, folds]) => !(narrow && folds) && shown(at) < n).map(([says]) => says);
 
-/* Counts a part in a page's own markup, for the cases that draw no page: a place is steps of tag, class and attribute. */
+/* Counts a part in a page's own markup, for the cases that draw no page: a place is steps of tag, class and attribute, or two
+ * places by a comma. */
 function countIn(nodes) {
   const step = (part) => {
     const not = [...part.matchAll(/:not\(\.([\w-]+)\)/g)].map((m) => m[1]), own = part.replace(/:not\([^)]*\)/g, '');
@@ -137,7 +154,7 @@ function countIn(nodes) {
     for (let up = node.parent; up; up = how === '>' ? null : up.parent) if (stands(up, above)) return true;
     return false;
   };
-  return (at) => nodes.filter((node) => stands(node, at.split(/\s+(?![^[]*\])/))).length;
+  return (at) => nodes.filter((node) => at.split(', ').some((one) => stands(node, one.split(/\s+(?![^[]*\])/)))).length;
 }
 
 module.exports = {HOLDS, listOf, missing, countIn};

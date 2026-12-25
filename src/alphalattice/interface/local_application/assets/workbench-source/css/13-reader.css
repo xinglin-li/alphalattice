@@ -1,0 +1,56 @@
+/* 13-reader — a list and, beside it, the one of it that is read (reader.js): each rolls by itself, and the page holds still. */
+.reading { min-width: 0; }
+.reading > .table-controls { margin-bottom: var(--space-2); }
+.reader { position: relative; border-top: 1px solid var(--line); }
+.reader-list { margin: 0; padding: 0; list-style: none; }
+body[data-page] .reader-row { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; align-items: center; gap: var(--space-1) var(--space-2); width: 100%; height: auto; min-height: 0; padding: var(--space-2) var(--space-4); border: 0; border-bottom: 1px solid var(--line); border-left: var(--rule-width) solid transparent; border-radius: 0; background: none; color: var(--text); font-size: var(--style-text-size); line-height: var(--style-text-leading); text-align: left; white-space: normal; }
+body[data-page] button.reader-row:hover { background: var(--over); }
+body[data-page] .reader-row:focus-visible { outline-offset: var(--focus-ring-inset); }
+body[data-page] .reader-row[aria-current] { border-left-color: var(--accent); background: var(--chosen); }
+.reader-row > b { overflow: hidden; font-weight: var(--weight-strong); text-overflow: ellipsis; white-space: nowrap; }
+.reader-mark { display: inline-flex; }
+.reader-mark:empty { display: none; }
+.reader-mark:empty + b { grid-column: 1 / 3; }
+.reader-aside { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); white-space: nowrap; }
+.reader-new { width: var(--dot); height: var(--dot); border-radius: 50%; background: var(--accent); }
+.reader-under { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
+.reader-mark:empty ~ .reader-under { grid-column: 1 / -1; }
+.reader-figure { margin-left: auto; color: var(--text); font-size: var(--style-text-size); line-height: var(--style-text-leading); white-space: nowrap; }
+.reader-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-4); }
+html body[data-page] #main .reader-title > h2 { min-width: 0; margin: 0; font-size: var(--style-name-size); line-height: var(--style-name-leading); }
+.reader-title > h2 > small { color: var(--muted); font-size: var(--style-text-size); line-height: var(--style-text-leading); font-weight: var(--weight-body); }
+.reader-state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); margin: var(--space-1) 0 0; color: var(--muted); font-size: var(--style-text-size); line-height: var(--style-text-leading); }
+/* What the one read is stands at its right, as in the drawer (`Panel.beside`), by the room the reader itself has. */
+.reader-body { container: reading-lane / inline-size; }
+.reader-body > * { max-width: var(--reading-text); }
+.reader-body > .reader-parts { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); max-width: calc(var(--reading-text) + var(--panel-about)); }
+.reader-body .panel-facts { top: 0; }
+.reader-body .panel-facts .facts-properties { grid-template-columns: fit-content(var(--panel-key)) minmax(0, 1fr); }
+/* A state's word stands out from what is said beside it. */
+.reader-word, .reader-state > .state-mark { color: var(--text); }
+.reader-parts .panel-main:has(> .panel-section) { gap: var(--space-4); }
+.reader-body .reader-parts > p { margin: 0; font-size: var(--style-text-size); line-height: var(--style-text-leading); }
+/* Two of its parts share a row where both have room. */
+.reader-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--reading-part)), 1fr)); gap: var(--space-4); }
+.reader-body > .ph + .ph { margin-top: var(--space-3); }
+.reader :is(.is-waiting, .reader-head) > .ph { grid-column: 1 / -1; width: var(--lane-names); height: var(--space-3); }
+.reader-head > .ph + .ph { margin-top: var(--space-2); }
+@media (width >= 900px) {
+/* The page takes the sheet's height and gives what is left of it to the two. */
+#main:has(> .page-column > .reading) { display: flex; flex-direction: column; height: 100%; padding-bottom: var(--space-4); }
+#main > .page-column:has(> .reading) { display: flex; flex: 1 0 auto; flex-direction: column; }
+.page-column > .reading { display: flex; flex: 1 0 auto; flex-direction: column; }
+.reader { --reader-from: clamp(var(--reading-list), var(--reader-part, 33.3%), calc(100% - var(--reading-one))); flex: 1 0 var(--reading-least); display: grid; grid-template-rows: minmax(0, 1fr); }
+.reader-list { width: var(--reader-from); height: 0; min-height: 100%; overflow: hidden auto; }
+.reader-one { position: absolute; inset: 0 0 0 var(--reader-from); display: flex; flex-direction: column; border-left: 1px solid var(--line); }
+.reader-head { flex: none; padding: var(--space-3) var(--space-6); border-bottom: 1px solid var(--line); }
+.reader-body { flex: 1 1 auto; min-height: 0; overflow: hidden auto; padding: var(--space-4) var(--space-6) var(--space-8); }
+.reader-rule { position: absolute; inset-block: 0; left: calc(var(--reader-from) - var(--space-1)); width: var(--space-2); cursor: col-resize; touch-action: none; }
+.reader-rule:is(:hover, :active, :focus-visible) { background: linear-gradient(var(--accent), var(--accent)) center / var(--rule-width) 100% no-repeat; outline: none; }
+}
+@media (width < 900px) {
+/* Its row stands right over it and says what its head would. */
+.reader-rule, .reader-list > li:not(.is-asked) > .reader-one, .reader-head { display: none; }
+.reader-one { padding: var(--space-3) 0 var(--space-6); border-bottom: 1px solid var(--line); }
+.reader-body { padding-top: var(--space-3); }
+}

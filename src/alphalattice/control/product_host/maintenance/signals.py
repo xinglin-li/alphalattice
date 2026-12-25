@@ -160,7 +160,8 @@ class MaintenanceBackgroundHost:
         """
         self._stop.set()
         self.wake.event.set()
-        self._thread.join(timeout=timeout)
+        if self._thread.ident is not None:  # one never started has nothing to wait for
+            self._thread.join(timeout=timeout)
         return not self._thread.is_alive()
 
     def wait_stopped(self) -> None:

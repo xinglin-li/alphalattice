@@ -232,7 +232,8 @@ def test_an_update_that_meets_a_restated_price_audits_it_and_asks_nobody(
     """An update whose data stage bound its own universe reads a restated listing's whole history
     in that stage. Long (about 2 min): a copy of the real research installation, activated."""
 
-    provider = working_membership_provider(book_under_review)
+    # The whole held history: a source that serves less is refused by name, and SAA stays out.
+    provider = working_membership_provider(book_under_review, window_days=4000)
     provider.unavailable = False
     provider.restate_held_price("SAA")
     with forward_copy(
@@ -503,12 +504,11 @@ def test_a_plan_answers_the_update_that_waits_and_a_cancelled_one_leaves_a_way_o
         resumed_plan = tmp_path / "data-again.json"
         code, again = cli("data-update", "plan", "--output", str(resumed_plan))
         assert again["data"]["plan_hash"] == planned_data["data"]["plan_hash"], again
-        # When the bars are final, one member's unexplained move still needs a data decision.
+        # Once the bars are final it ends: the shipped rule settles one member's unexplained move.
         provider.leave_unexplained_move("SAA", date(2026, 9, 14))
         provider.unavailable = False
         clock[0] = datetime.fromisoformat(data_retry) + timedelta(minutes=1)
         code, settled = cli("data-update", "run", "--from", str(resumed_plan), "--wait")
         seen = with_lifecycle(settled, registry, data_task)
         assert settled["data"]["task_id"] == data_task, seen
-        assert (code, settled["failure_code"]) == (2, "data.truth_review_required"), seen
-        assert settled["next_requests"]["issues"] == {"operation": "DATA_ISSUES"}, seen
+        assert (code, settled["data"]["lifecycle"]) == (0, "SUCCEEDED"), seen

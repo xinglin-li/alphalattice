@@ -1,34 +1,86 @@
-// The pictures every page draws with: lines, bars, dots and rows lying down. What stands where is read from the markup, and what
-// the pointer reads from the sheet it opens; how they look is the browser walk's.
+// The pictures every page draws with: lines, bars, a path of tries, dots on two axes, and pairs. What stands where
+// is read from the markup, and what the pointer reads from the sheet it opens; how they look is the browser walk's.
 const {run,assert,makeContext,check,markupNodes,hasClass} = require('./workbench_route_context.cjs');
 const {words} = require('./workbench_day.cjs');
 
 const {Chart}=makeContext().probe;
 const marked=(markup,cls)=>markupNodes(String(markup)).filter(n=>hasClass(n,cls));
 const scale=markup=>[...String(markup).matchAll(/<span class="plot-scale[^>]*>([^]*?)<\/span>/g)].map(([,marks])=>[...marks.matchAll(/>([^<]+)<\/i>/g)].map(([,word])=>word));
+const of=(node,name)=>new RegExp('(?:^|;)'+name+':([^;]*)').exec(node.attrs.style)?.[1];
+/* The names in a picture, each with the side it stands on in a wide one and in a narrow one. */
+const called=markup=>[...String(markup).matchAll(/<small class="plot-called at-([\w-]+)( is-\w+)?"[^>]*>([^<]*)</g)].map(([,side,width='',name])=>[name,side+width]);
+const ended=markup=>[...String(markup).matchAll(/<small class="plot-ended [^"]*" style="top:(-?[\d.]+)%[^>]*>([^<]*)</g)].map(([,top,name])=>[words(name),Number(top)]);
 const days=n=>Array.from({length:n},(_,i)=>new Date(Date.UTC(2026,0,1+i)).toISOString().slice(0,10));
 /* What the sheet says at each press of an arrow over a picture that holds the focus. */
 function sheet(id){
   const tip={innerHTML:''},plot={dataset:{plot:id},style:{setProperty(){}},toggleAttribute(){},querySelector:()=>tip,closest:selector=>selector==='[data-plot]'?plot:{querySelector:()=>({})}};
   return key=>{assert.ok(Chart.keys({key,target:plot}));return words(tip.innerHTML);};
 }
+/* What the sheet beside a dot says while the dot has the focus. */
+function beside({attrs}){
+  const tip={innerHTML:''},box={left:0,top:0,width:100,height:8},picture={dataset:{},style:{setProperty(){}},getBoundingClientRect:()=>box,querySelector:()=>tip,contains:()=>false};
+  Chart.focused({target:{closest:()=>({dataset:{action:attrs['data-action'],value:attrs['data-value']},closest:()=>picture,getBoundingClientRect:()=>box})}});return words(tip.innerHTML);
+}
+const level=(n,more={})=>Chart.lines('line-'+n,{label:'IC',draws:'level',days:days(n),lines:[{name:'IC',values:days(n).map((_,i)=>[0.1,0.4,0.2,0.2][i%4])}],tell:value=>value.toFixed(1),...more});
 
 run('workbench_chart',async()=>{
-  await check('a line of a few days bends through every one of them with a dot on each, and past none; one of more than forty runs straight and ends in one',async()=>{
-    const level=n=>String(Chart.lines('line-'+n,{label:'IC',draws:'level',days:days(n),lines:[{name:'IC',values:days(n).map((_,i)=>[0.1,0.4,0.2,0.2][i%4])}]}));
-    const road=markup=>/class="plot-line is-line" d="([^"]*)"/.exec(markup)[1],dots=markup=>/class="plot-ends is-line" d="([^"]*)"/.exec(markup)[1].match(/M/g).length;
-    const few=road(level(40)),parts=few.split('C').slice(1).map(part=>part.trim().split(/ /).map(Number));
-    assert.equal(parts.length,39);assert.equal(dots(level(40)),40);
-    let height=Number(few.slice(1).split('C')[0].split(' ')[1]);
-    for(const [,first,,second,,end] of parts){const low=Math.min(height,end)-0.11,high=Math.max(height,end)+0.11;assert.ok([first,second].every(y=>y>=low&&y<=high),'it stays between one day and the next');height=end;}
-    assert.ok(!road(level(41)).includes('C'));assert.equal(dots(level(41)),1);
+  await check('a line joins its days straight, for nothing was measured between two of them; up to twenty have a dot each; the picture a page is of stands higher',async()=>{
+    const road=markup=>/class="plot-line is-line[^"]*" d="([^"]*)"/.exec(String(markup))[1],dots=markup=>/class="plot-ends[^"]*" d="([^"]*)"/.exec(String(markup))?.[1].match(/M/g).length;
+    assert.equal(road(level(3)),'M0.0 225.0L500.0 0.0L1000.0 150.0');assert.deepEqual([dots(level(20)),dots(level(21))],[20,undefined]);
+    assert.deepEqual([{},{tall:true}].map(more=>hasClass(marked(level(41,more),'page-picture')[0],'is-tall')),[false,true]);
   });
-  await check('bars stand from nothing up or down on whole steps, a gain and a loss each its own, and the one dashed line has its name under them',async()=>{
-    const markup=Chart.bars('bars',{label:'Lead',parts:true,mark:{value:0.01,name:'mean +1.0%'},rows:[{name:'Jan',value:0.02,kind:'gain',said:[['Lead','+2.0%']]},{name:'Feb',value:-0.01,kind:'loss',said:[['Lead','\u22121.0%']]}]});
+  await check('one line or two are named where they end, with what they came to, a line of words apart; more stand in one legend, each with its own mark',async()=>{
+    const all=['A','B','C'].map((name,i)=>({name,values:[0,0.1+i/1000]})),drawn=n=>Chart.lines('few-'+n,{label:'Few',days:days(2),lines:all.slice(0,n)});
+    const names=ended(drawn(2));assert.deepEqual(names.map(([name])=>name),['B +10.1%','A +10.0%']);assert.ok(names[1][1]-names[0][1]>=10-1e-9,'they never cover one another');
+    const ends=(name)=>Number(/--plot-ends:(\d+)px/.exec(String(Chart.lines('end',{label:'End',days:days(2),lines:[{name,values:[0,0.095]}]})))[1]);assert.deepEqual([ends('AB'),ends('\u8d85\u989d')],[80,89],'the room beside them is as wide as they are reckoned, with 4 px to spare');
+    assert.ok(!String(drawn(2)).includes('plot-key'));assert.deepEqual([ended(drawn(3)),marked(drawn(3),'plot-key').map(n=>/is-nth-\d/.exec(n.attrs.class)[0]),words(String(drawn(3)).split('<figcaption>')[1])],[[],['is-nth-1','is-nth-2','is-nth-3'],'A B C']);
+  });
+  await check('a place of a line has its name clear of the dots, and a day from which something held has its own at its head',async()=>{
+    const markup=level(5,{calls:[{at:1,of:0,name:'0.4'}],since:{at:3,name:'01-04 below'},mark:{value:0.2,name:'mean 0.2'}});
+    assert.deepEqual(called(markup),[['mean 0.2','over'],['01-04 below','before'],['0.4','over is-full'],['0.4','left is-least']]);
+    assert.deepEqual(ended(markup).map(([name])=>name),['IC 0.1']);assert.equal(of(marked(markup,'plot-since')[0],'left'),'75.00%');
+  });
+  await check('a price stands between its own lowest and highest, and stops where a day has none',async()=>{
+    const markup=Chart.lines('price',{label:'Price',draws:'level',scaled:Chart.near,tell:value=>value.toFixed(1),days:days(5),lines:[{name:'Close',kind:'ours',values:[100,null,104,110,108]}]});
+    assert.deepEqual(scale(markup),[['100','102','104','106','108','110']]);assert.deepEqual(ended(markup).map(([name])=>name),['Close 108.0']);
+    assert.equal(/class="plot-line is-ours[^"]*" d="([^"]*)"/.exec(String(markup))[1],'M0.0 300.0h0M500.0 180.0L750.0 0.0L1000.0 60.0','a day without a price is no line');
+    const read=sheet('price');assert.equal(read('ArrowLeft'),'2026-01-04 Close 110.0');read('ArrowLeft');assert.equal(read('ArrowLeft'),'2026-01-02 Close \u2013');
+  });
+  await check('a bar of several sorts is a piece each from its foot up, named under the picture where any has it, and its sheet counts them',async()=>{
+    const sorts=[{key:'day',name:'Daily',ink:'blue'},{key:'try',name:'Tries',ink:'teal'},{key:'model',name:'Models',ink:'amber'}],markup=Chart.bars('sorts',{label:'Done',act:'see',opens:'See them',sorts,rows:[{key:'a',name:'12-22',value:4,of:{day:1,try:3}},{key:'b',name:'12-23',value:1,of:{day:1,try:0}},{key:'c',name:'12-24',value:0,of:{},said:[['None','']]}]});
+    assert.deepEqual(marked(markup,'plot-piece').map(n=>[of(n,'--dot-ink'),of(n,'--bar-from'),of(n,'--bar-high')]),[['blue','75.00%','25.00%'],['teal','0.00%','75.00%'],['blue','75.00%','25.00%']]);
+    assert.deepEqual(marked(markup,'plot-key').map(n=>of(n,'--dot-ink')),['blue','teal'],'one of which there is none is not named');
+    const steps=rows=>scale(Chart.bars('counted',{label:'Done',sorts,rows:rows.map((value,i)=>({key:'',name:String(i),value,of:{day:value},said:[]}))}))[0];assert.deepEqual([steps([1,3]),steps([12,3]),steps([1])],[['0','1','2','3'],['0','5','10','15'],['0','1']],'what is counted has whole steps');
+    const read=sheet('sorts');assert.equal(read('ArrowRight'),'12-24 None See them');read('ArrowLeft');assert.equal(read('ArrowLeft'),'12-22 Daily 1 Tries 3 See them');
+  });
+  await check('the name of a dashed line leaves its right end for the left one, or goes further in, where that is clear',()=>{
+    const drawn=values=>Chart.lines('named',{label:'IC',draws:'level',days:days(values.length),lines:[{name:'IC',values}],mark:{value:0.2,name:'mean'}}),inward=markup=>of(marked(markup,'plot-called')[0],'--inward')||'0%';
+    const held=(first,last)=>days(40).map((_,i)=>[first,...Array(38).fill(0.5),last][i]);assert.deepEqual([held(0.5,0.5),held(0.5,0),held(0,0)].map(values=>inward(drawn(values))),['0%','100%','20%']);
+  });
+  await check('bars stand from nothing up or down on whole steps, a gain and a loss each its own, and the dashed line has its name at its end, where the fewest bars are',async()=>{
+    const markup=Chart.bars('bars',{label:'Lead',parts:true,mark:{value:0.01,name:'mean +1.0%'},rows:[{name:'Jan',value:-0.01,kind:'loss',said:[['Lead','\u22121.0%']]},{name:'Feb',value:0.02,kind:'gain',said:[['Lead','+2.0%']]}]});
     assert.deepEqual(scale(markup),[['\u22121%','0%','+1%','+2%']]);
-    assert.deepEqual(marked(markup,'plot-bar').map(n=>[n.attrs.class,n.attrs.style]),[['plot-bar is-gain','left:0.00%;width:50.00%;--bar-from:0.00%;--bar-high:66.67%'],['plot-bar is-loss is-below','left:50.00%;width:50.00%;--bar-from:66.67%;--bar-high:33.33%']]);
-    assert.equal(marked(markup,'plot-mark')[0].attrs.style,'top:33.33%');assert.equal(words(String(markup).split('<figcaption>')[1]),'mean +1.0%');
-    const read=sheet('bars');assert.equal(read('ArrowLeft'),'Jan Lead +2.0%');assert.equal(read('ArrowRight'),'Feb Lead \u22121.0%');
+    assert.deepEqual(marked(markup,'plot-bar').map(n=>[n.attrs.class,n.attrs.style]),[['plot-bar is-loss is-below','left:0.00%;width:50.00%;--bar-from:66.67%;--bar-high:33.33%'],['plot-bar is-gain','left:50.00%;width:50.00%;--bar-from:0.00%;--bar-high:66.67%']]);
+    assert.equal(marked(markup,'plot-mark')[0].attrs.style,'top:33.33%');assert.deepEqual(called(markup),[['mean +1.0%','over']]);
+    const read=sheet('bars');assert.equal(read('ArrowLeft'),'Jan Lead \u22121.0%');assert.equal(read('ArrowRight'),'Feb Lead +2.0%');
+  });
+  await check('how often each amount came: a bar a step of their scale, those below nothing in the other colour, and what each step holds in its sheet',async()=>{
+    const markup=Chart.falls('falls-of',{values:[-0.03,-0.012,0.004,0.011,0.018,0.02,0.055],label:'Months',counted:'months'}),bars=marked(markup,'plot-bar');
+    assert.deepEqual(bars.map(n=>hasClass(n,'is-loss')),bars.map((_,i)=>i<bars.filter(n=>hasClass(n,'is-loss')).length),'the losses stand at the left');
+    assert.ok(bars.length>=7);assert.match(words(String(markup).split('class="page-axis')[1]),/\b0%/,'nothing has its word');assert.equal(sheet('falls-of')('ArrowRight'),'+5% to +6% months 1');
+  });
+  await check('a bar in a cell stands from nothing, its column\'s amounts all on one scale',()=>{
+    const cell=Chart.cells([-1,1,3]),place=(value,kind)=>{const [n]=marked(cell(value,String(value),kind),'cell-bar');return [n.attrs.class,...['zero','from','wide'].map(key=>of(n,'--bar-'+key))];};
+    assert.deepEqual([place(-1,'loss'),place(3)],[['cell-bar is-loss','25.00%','0.00%','25.00%'],['cell-bar','25.00%','25.00%','75.00%']]);assert.equal(words(cell(3,'3.0')),'3.0');assert.equal(marked(Chart.cells([0,0])(0,'0'),'cell-bar').length,1,'and nothing at all is no fault');
+  });
+  await check('a picture keeps the room its own widest scale takes, and under several years each stands at its first day',async()=>{
+    const over=(n,most)=>Chart.lines(`over-${n}-${most}`,{label:'x',names:['It','List'],line:Array.from({length:n},(_,i)=>({date:new Date(Date.UTC(2018,0,1+30*i)).toISOString().slice(0,10),ours:most*i/n,index:0}))}),room=markup=>parseFloat(/--plot-tick:([\d.]+)/.exec(String(markup))[1]);
+    assert.ok(room(over(12,9))>room(over(12,0.09)));const under=markup=>words(String(markup).split('class="page-axis')[1].replace(/^[^>]*>/,'').split('</div>')[0]);
+    assert.equal(under(over(60,1)),'2019 2020 2021 2022');assert.match(under(over(12,1)),/^2018-\d\d /);
+  });
+  await check('what stands under bars is the word of each that has one, or the names where none has',()=>{
+    const under=rows=>words(String(Chart.bars('under',{label:'Lead',rows:rows.map(([name,foot])=>({name,foot,value:1,said:[]}))})).split('class="page-axis')[1].replace(/^[^>]*>/,''));
+    assert.deepEqual([under([['Group 1','1 low'],['Group 2',''],['Group 3','3 high']]),under([['Jan'],['Feb']])],['1 low 3 high','Jan Feb']);
   });
   await check('a bar with a key is pressed to open what it stands for, and says it without the pointer',async()=>{
     const [bar]=marked(Chart.bars('pressed',{label:'t',act:'open-factor',rows:[{key:'f-1',name:'Quality',value:2.1,said:[['t','2.10']]}]}),'plot-bar');
@@ -36,39 +88,63 @@ run('workbench_chart',async()=>{
   });
   await check('the falls stand in a lower field under the same days, and the sheet says the day\'s in both',async()=>{
     const markup=Chart.lines('falls',{label:'Trend',names:['Trend','S&P 500'],under:'fall',line:[['2026-01-02',0,0],['2026-01-05',0.1,0.05],['2026-01-06',-0.01,0.04]].map(([date,ours,index])=>({date,ours,index}))});
-    assert.deepEqual(scale(markup).map(marks=>marks.at(-1)),['+10.0%','0%']);assert.equal(marked(markup,'plot-area').length,1);
+    assert.deepEqual(scale(markup).map(marks=>marks.at(-1)),['+10.0%','0%']);assert.equal(marked(markup,'plot-area').length,1);assert.deepEqual(ended(markup).map(([name])=>name),['S&P 500 +4.0%','Trend \u22121.0%','Drawdown \u221210.0%']);
     assert.equal(sheet('falls')('ArrowRight'),'2026-01-06 Trend \u22121.0% S&P 500 +4.0% Excess \u22125.0% Drawdown \u221210.0%');
   });
-  await check('a dot is solid where it passed, stands at the foot without a value, and joins what it came from; the rising line is its own',async()=>{
-    const markup=Chart.dots('dots',{label:'t',line:{name:'must pass 2.9',values:[2,2.5,2.9]},ways:[[0,1,true]],legend:[['passed','Passed'],['failed','Failed']],rows:[['a',3,'passed'],['b',1,'failed'],['c',undefined,'running']].map(([key,value,kind],i)=>({key,name:'#'+(i+1),value,kind,said:[]}))});
-    assert.deepEqual(marked(markup,'plot-spot').map(n=>[n.attrs['data-value'],n.attrs.class,/top:([^;]*)/.exec(n.attrs.style)[1]]),[['a','plot-spot is-passed','0.00%'],['b','plot-spot is-failed','66.67%'],['c','plot-spot is-running','100.00%']]);
-    assert.equal(marked(markup,'plot-way').length,1);assert.equal(words(String(markup).split('<figcaption>')[1]),'Passed Failed must pass 2.9');
+  await check('a try stands where it was made and is joined straight to the one it came from; one without a value has no dot, the way to the one chosen is drawn last, and the last try and the mark are named at the end',async()=>{
+    const row=(key,value,kind)=>({key,name:'Try '+key,told:key.toUpperCase(),foot:key,value,kind,said:[['t',String(value)]]});
+    const markup=Chart.path('path',{label:'t',order:'Order',line:{name:'needs 2.9',values:[2,2.5,2.6],now:2.9},ways:[[0,2,true],[0,1]],rows:[row('a',1,'lead'),row('b',undefined,''),row('c',3,'lead')]});
+    const dots=Object.fromEntries(marked(markup,'plot-spot').map(n=>[n.attrs['data-value'],[n.attrs.class,of(n,'top')]]));
+    assert.deepEqual(dots,{a:['plot-spot is-lead','66.67%'],c:['plot-spot is-lead','0.00%']});
+    assert.deepEqual(marked(markup,'plot-way').map(n=>n.attrs.class),['plot-way','plot-way is-on']);
+    const roads=(rows,ways)=>marked(Chart.path('ways',{label:'t',ways,rows}),'plot-way').map(n=>n.attrs.d.slice(1).split('L').map(one=>one.split(' ').map(Number))),[first]=roads([row('a',1),row('b',3),row('c',2)],[[0,2]]),[other]=roads([row('a',1),row('b',1),row('c',2)],[[0,2]]);
+    assert.ok(first[0][1]===first[1][1]&&first[1][0]===first[2][0],'a way goes level to the place of the one that came of it, and there to its value');assert.ok(other[0][0]===other[1][0]&&other[1][1]===other[2][1],'where a try stands on that level the way goes to the value first, so that it passes over none');assert.deepEqual(new Set(called(markup).map(([name])=>name)),new Set(['A']));
+    const [last,mark]=ended(markup);assert.deepEqual([last,mark[0]],[['C',0],'needs 2.9']);assert.ok(mark[1]>last[1]+5,'the mark goes on to what one has to pass now, and neither name covers the other');
+    assert.equal(words(String(markup).split('class="page-axis')[1].replace(/^[^>]*>/,'')),'a b c Order');const read=sheet('path');assert.equal(read('ArrowRight'),'Try c t 3 Open','its last line opens the try, as a press on the dot does');const none=read('ArrowLeft');assert.ok(none.startsWith('Try b')&&!none.endsWith('Open'),'its place says why it has none, and leads nowhere: '+none);
   });
-  await check('dots lying down stand a row a group on one scale: one that would cover another on the next line of its row, and the first named where it passed',async()=>{
-    const one=(key,value,kind='failed')=>({key,name:key.toUpperCase(),value,kind,said:[['t',String(value)]]}),markup=Chart.spread({label:'t',mark:{value:3,name:'needs 3'},groups:[{name:'Momentum',all:[one('a',4,'passed'),one('b',1),one('c',1.01)]},{name:'Size',all:[one('d',2)]}]});
-    const lies=marked(markup,'plot-spot').map(n=>[n.attrs['data-value'],...['left','--dot-line'].map(key=>new RegExp(key+':([^;]*)').exec(n.attrs.style)[1])]);
-    assert.deepEqual(lies,[['a','100.00%','0'],['b','25.00%','0'],['c','25.25%','1'],['d','50.00%','0']]);assert.deepEqual(marked(markup,'spread-said').length,1);
-    assert.ok(words(markup).startsWith('Momentum A Size 0 1 2 3 4 needs 3'),words(markup));assert.equal(marked(markup,'plot-spot')[0].attrs['data-tip'],'A \u00b7 t 4');
+  await check('dots on two axes stand by both amounts, the line to pass has its name at its head, and a name that has no room is left to the pointer',async()=>{
+    const dot=(key,x,y,told='')=>({key,name:key,x,y,told,said:[['t',String(x)]]}),crowd=Array.from({length:60},(_,i)=>dot('n'+i,1+i%12/12,1+Math.floor(i/12)/10));
+    const drawn=rows=>Chart.points({label:'t',rows,x:{name:'t'},y:{name:'spread'},mark:{value:3,name:'needs 3'},opens:'Read it'}),markup=drawn([dot('a',2,1,'Alpha 2'),dot('b',0,2)]);
+    assert.deepEqual(marked(markup,'plot-spot').map(n=>[n.attrs['data-value'],of(n,'left'),of(n,'top'),beside(n)]),[['a','66.67%','50.00%','a t 2 Read it'],['b','0.00%','0.00%','b t 0 Read it']]);
+    assert.deepEqual(called(markup),[['needs 3','before'],['Alpha 2','right']]);assert.deepEqual(called(drawn([...crowd,dot('z',1.4,1.2,'A name with no room at all around it')])),[['needs 3','before']]);
+    assert.deepEqual(called(drawn([dot('a',3.4,1.9,'A long name past the line 3.4'),dot('b',0,2)])).map(([name,side])=>[name,side.split(' ')[0]]).filter(([name])=>name==='needs 3'),[['needs 3','before-foot']],'the line\'s own name leaves the head to a dot that passes it');
+    const twins=called(drawn([dot('a',2,1,'Alpha 2'),dot('b',2.004,1.01),dot('c',1.85,1),dot('d',2.15,1)]));assert.deepEqual(twins,[['needs 3','before'],['Alpha 2','over']],'a dot on the same spot takes no name its room');
+    assert.ok(marked(drawn([dot('a',-2.1,1),dot('b',1,-0.52)]),'plot-spot').every(n=>parseFloat(of(n,'left'))>=0&&parseFloat(of(n,'top'))<=100),'none stands past an end, where the words are');
   });
-  await check('what moved stands on one scale, a ring where each was and a dot where it is, a rise and a fall each its own, with its change where a page gives one',async()=>{
-    const row=(key,was,held,tone,change)=>({key,name:key,was,held,tone,said:was+' \u2192 '+held+'%',change});
-    const markup=Chart.moves({label:'Industries',act:'today-sector',names:['Before','After'],rows:[row('Tech',30,40,'gain','+10.0'),row('Banks',20,10,'loss','\u221210.0'),{name:'Other',was:5,held:5,tone:'',said:'5%'}]});
-    const roads=marked(markup,'page-road').map(n=>[n.attrs.class.trim(),...['from','span','was','now'].map(key=>new RegExp('--move-'+key+':([^;]*)').exec(n.attrs.style)[1])]);
+  await check('pairs stand on one scale, a ring where each was and a dot where it is, the first two named over their marks; one that did not move is a dot, and one read against nothing the one series',async()=>{
+    const row=(key,was,now,tone,said)=>({key,name:key,was,now,tone,said,tip:was+' \u2192 '+now});
+    const markup=Chart.pairs({label:'Industries',act:'today-sector',names:['Before','After'],rows:[row('Tech',30,40,'gain','+10.0'),row('Banks',20,10,'loss','\u221210.0'),{name:'Other',was:5,now:5,tone:'',said:'0.0'}]});
+    const roads=marked(markup,'page-road').map(n=>[n.attrs.class.trim(),...['from','span','was','now'].map(key=>of(n,'--move-'+key))]);
     assert.deepEqual(roads,[['page-road gain','75.00%','25.00%','75.00%','100.00%'],['page-road loss','25.00%','25.00%','50.00%','25.00%'],['page-road','12.50%','0.00%','12.50%','12.50%']]);
-    assert.equal(words(markup),'Tech 30 \u2192 40% +10.0 Banks 20 \u2192 10% \u221210.0 Other 5% Before After');
-    assert.deepEqual(marked(markup,'bar-row').map(n=>[n.tag,n.attrs['data-value']]),[['button','Tech'],['button','Banks'],['span',undefined]],'one with a key is pressed');
+    assert.equal(words(markup),'Before 30.0% After 40.0% Tech +10.0 Banks \u221210.0 Other 0.0 0% 10% 20% 30% 40%');
+    assert.deepEqual(marked(markup,'bar-row').map(n=>[n.tag,n.attrs['data-value'],n.attrs['data-tip']]),[['button','Tech','30 \u2192 40'],['button','Banks','20 \u2192 10'],['span',undefined,undefined]],'one with a key is pressed');
+    const far=(name,now)=>/<small class="is-far" style="left:([^"]*)"/.exec(String(Chart.pairs({label:'Far',names:['Was',name],rows:[{name:'A',was:0,now,said:'+4.0'},{name:'B',was:0,now:40,said:'0.0'}]})))[1];
+    assert.deepEqual([far('A',36),far('A name as long as this one',36)],['min(90.00%,calc(100% + 18px))','min(90.00%,calc(100% + -196px))'],'the name at the right never passes the end of its row, where the figures end');
+    const alone=Chart.pairs({label:'Top',act:'today-sector',rows:[{key:'x',name:'X',now:2,said:'2%',on:true},{key:'y',name:'Y',now:1,said:'1%'}]});
+    assert.deepEqual(marked(alone,'page-road').map(n=>n.attrs.class),['page-road one','page-road one']);assert.deepEqual(marked(alone,'bar-row').map(n=>[n.attrs['aria-pressed'],hasClass(n,'is-faded')]),[['true',false],['false',true]]);
+    assert.ok(!String(alone).includes('pair-heads'));
+    const keys=Chart.sides(['Before','After']);assert.deepEqual(marked(keys,'pair-key').map(n=>hasClass(n,'is-ring')),[true,false]);assert.equal(words(keys),'Before After','where the card names the two, the ring and the dot stand by their names');
   });
-  await check('rows lying down share one scale with what each is read against, and either may be missing; where some are chosen the rest are grey',async()=>{
-    const wide=markup=>marked(markup,'bar-track').length&&[...String(markup).matchAll(/<i class="([^"]*)" style="width:([^"]*)"/g)].map(([,cls,width])=>[cls,width]);
-    const two=Chart.rows({label:'Sectors',names:['Ours','The list'],rows:[{name:'Tech',part:0.4,said:'40%',beside:0.2,besides:'20%'},{name:'Energy',part:null,said:'',beside:0.1,besides:'10%'}]});
-    assert.deepEqual(wide(two),[['is-one','100.00%'],['is-beside','50.00%'],['is-one','0.00%'],['is-beside','25.00%']]);assert.equal(words(two),'Tech 40% 20% Energy 10% Ours The list');
-    const some=Chart.rows({label:'Top',act:'today-sector',rows:[{key:'x',name:'X',part:2,said:'2%',on:true},{key:'y',name:'Y',part:1,said:'1%'}]});
-    assert.deepEqual(wide(some),[['is-one','100.00%'],['is-rest','50.00%']]);assert.deepEqual(marked(some,'bar-row').map(n=>[n.attrs['data-action'],n.attrs['data-value'],n.attrs['aria-pressed']]),[['today-sector','x','true'],['today-sector','y','false']]);assert.ok(!String(some).includes('<figcaption>'));
+  await check('what is no amount stands on a line of its own, its marks where the line has them and the ground up to one of them',async()=>{
+    const left=place=>place*place/100,markup=Chart.pairs({label:'Places',on:{left,ground:70,marks:[[0,'1st'],[50,'50 in'],[70,'70 out'],[100,'last']]},rows:[{name:'Trend',was:20,now:80,tone:'one',said:'20 \u2192 80'},{name:'Still',was:40,now:40,tone:'one',said:'40'}]});
+    const roads=marked(markup,'page-road'),part=(n,name)=>of(n,name);assert.deepEqual(roads.map(n=>[hasClass(n,'is-ground'),part(n,'--road-ground'),part(n,'--move-was'),part(n,'--move-now')]),[[true,'49.00%','20.00%','80.00%'],[true,'49.00%','40.00%','40.00%']]);
+    const marks=[...String(markup).split('pair-scale')[1].matchAll(/left:([\d.]+)%">([^<]*)</g)].map(([,at,word])=>[Number(at),word]);assert.deepEqual(marks,[[0,'1st'],[25,'50 in'],[49,'70 out'],[100,'last']]);
+    const near=(out,said='1')=>[...String(Chart.pairs({label:'Near',on:{left:place=>place,ground:out,marks:[[0,'1'],[30,'35 in'],[out,'70 out'],[100,'469']]},rows:[{name:'Trend',was:20,now:80,tone:'one',said}]})).split('pair-scale')[1].matchAll(/<i( class="is-(\w+)")? style="left:[^>]*>([^<]*)</g)].map(([,,side='',word])=>[word,side]);
+    assert.deepEqual([near(60),near(38),near(38,'a figure as wide as nearly all of its row is')],[[['1',''],['35 in',''],['70 out',''],['469','']],[['1',''],['35 in',''],['70 out','after'],['469','']],[['1','']]],'two marks close to one another have their words apart, and one with no room is left out');
   });
-  await check('two parts of one stand end to end on the scale of their sums, a part of nothing not at all, and what a row holds is on its hover',async()=>{
-    const parts=on=>Chart.rows({label:'Kinds',names:['To watch','Minor'],stack:true,kind:'watch',act:'verdict-topic',rows:[{key:'a',name:'Legal',part:4,beside:3,said:'7%',besides:'2 names',tip:'Alpha 4%'},{key:'b',name:'Debt',part:0,beside:2,said:'2%',besides:'1 name',on}]});
-    const wide=markup=>[...String(markup).matchAll(/<i class="is-([^"]*)" style="width:([^"]*)"/g)].map(([,kind,width])=>kind+' '+width);
-    assert.deepEqual(wide(parts(false)),['watch 57.14%','beside 42.86%','beside 28.57%']);assert.deepEqual(wide(parts(true)),['rest 57.14%','beside 42.86%','beside 28.57%']);
-    assert.deepEqual(marked(parts(false),'bar-row').map(n=>n.attrs['data-tip']),['Alpha 4%',undefined]);assert.equal(words(parts(false)),'Legal 7% 2 names Debt 2% 1 name To watch Minor');
+  await check('the highest place of a line is named over it, and the picture keeps the room for that name where the line reaches its top',async()=>{
+    const drawn=(id,ours,index)=>Chart.lines(id,{label:'Trend',names:['Trend','S&P 500'],line:ours.map((ours,i)=>({date:'2026-01-0'+(i+1),ours,index:index[i]})),calls:[{at:2,of:1,name:'peak'}]});
+    const high=drawn('high',[0,0.98,1.01,0.99,0.97],[0,0,0.1,0.1,0.1]),low=drawn('low',[0,0.48,0.5,0.49,0.47],[0,1,1,1,1]);
+    const late=Array.from({length:60},(_,i)=>i<50?i/50:i<54?1:0.99),near=Chart.lines('late',{label:'Trend',names:['Trend','S&P 500'],line:late.map((ours,i)=>({date:new Date(Date.UTC(2026,0,1+i)).toISOString().slice(0,10),ours,index:0})),calls:[{at:50,of:1,name:'peak'}]});
+    assert.deepEqual(called(near),[['peak','over']],'nor beside it where the line ends a little way on: a wider picture draws it under the name');
+    assert.deepEqual([called(high),called(low)],[[['peak','over']],[['peak','over']]],'where the line itself passes at either side of it');assert.deepEqual([high,low].map(one=>marked(one,'is-headed').length),[1,0]);
+  });
+  await check('dots on two axes may stand beside the line on which both are the same, named at its end; the few that are told have the colour',async()=>{
+    const one=(key,x,y,told='')=>({key,name:key,x,y,told,kind:told?'lead':'',said:[['Weight',x+'%'],['Risk',y+'%']]});
+    const markup=Chart.points({label:'Risk',x:{name:'Weight'},y:{name:'Risk'},same:'risk = weight',rows:[one('P',1.4,3.6,'P'),one('APA',2.4,1.2),one('VLO',0.5,0.4)]});
+    assert.deepEqual(marked(markup,'plot-level').map(n=>n.attrs.d),['M0.0 300.0L1000.0 112.5'],'from nothing to the last step of the axis below, each on its own scale');
+    assert.deepEqual([called(markup).map(([name])=>name).filter((name,i,all)=>all.indexOf(name)===i),ended(markup).map(([name])=>name)],[['P'],['risk = weight']],'named past its end, where no dot stands');
+    const flat=Chart.points({label:'Risk',x:{name:'Weight'},y:{name:'Risk'},same:'risk = weight',rows:[one('P',2.4,0.6)]});assert.match(marked(flat,'plot-level')[0].attrs.d,/L1000\.0 0\.0$/,'and it reaches the right edge where every risk is small');
+    assert.deepEqual(marked(markup,'plot-spot').map(n=>[n.attrs['data-value'],hasClass(n,'is-lead')]),[['P',true],['APA',false],['VLO',false]]);
   });
 });

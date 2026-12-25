@@ -17,7 +17,7 @@ const LiveBeside = (() => {
     const {value, error} = saved() ? LiveStrategies.all() : Researches.one(asked('goal') || Researches.LOOSE);
     if (!value) return {error};
     if (saved()) return {title: t(dockWord('strategies')), all: value.strategies.map((x) => ({key: x.key, name: x.name, note: x.standing, state: Board.judged({kind: x.judged.kind, tries: x.judged.tries}), basis: x.basis, known: x.spans.length > 0, way: (face) => link(face, 'strategies', 'beside-head', {strategy: x.key, kind: '', chosen: ''})}))};
-    return {title: LiveTries.titleOf(value), one: value, all: value.tries.map((x) => ({key: x.trial, name: Researches.nameOf(x), note: LiveTries.numberOf(x), state: Researches.stateOf(x), basis: Researches.biased(x), known: x.deepest_fall !== undefined, way: (face) => btnAttrs(face, 'card', x.trial, 'beside-head')}))};
+    return {title: LiveTries.titleOf(value), one: value, all: value.tries.map((x) => ({key: x.trial, name: Researches.nameOf(x), note: Researches.wordOf(x), state: Researches.stateOf(x), basis: Researches.biased(x), known: x.deepest_fall !== undefined, way: (face) => btnAttrs(face, 'card', x.trial, 'beside-head')}))};
   }
   const dot = (i) => html`<i class="table-dot" aria-hidden="true" style="--dot-ink:${LiveTries.INKS[i]}"></i>`;
   function bar(members, others) {
@@ -76,7 +76,7 @@ const LiveBeside = (() => {
     if (!days.length) return html`${head}<div class="page-column">${top}${measures(members, [])}</div>`;
     const lines = members.map((x, i) => ({name: x.name, ink: LiveTries.INKS[i], dashed: i === MOST - 1, values: figures[i].came_to}));
     const draws = Board.choose(tried('picture_of'), 'beside-draws', S.draws, [['net', t('workbench.page.strategies_net')], ['excess', say('over')], ['fall', t('workbench.page.strategies_fall')]]);
-    return html`${head}<div class="page-column">${top}${Board.card('line', {ic: 'rise', name: t('workbench.page.strategies_returns'), tools: draws}, Chart.lines(`beside:${keys.join()}:${S.draws}`, {days, lines, draws: S.draws, label: members.map((x) => x.name).join(', ')}))}${Board.section('measures', say('measures'), measures(members, figures), {note: say('grey')})}${years(members, figures)}</div>`;
+    return html`${head}<div class="page-column">${top}${Board.card('line', {name: t('workbench.page.strategies_returns'), tools: draws}, Chart.lines(`beside:${keys.join()}:${S.draws}`, {days, lines, draws: S.draws, label: members.map((x) => x.name).join(', ')}))}${Board.section('measures', say('measures'), measures(members, figures), {note: say('grey')})}${years(members, figures)}</div>`;
   }
   const go = (keys) => { replaceHash({chosen: keys.join(), card: '', part: ''}); patchMain(); };
   return {shows, page, draws: (key) => { S.draws = key; patchMain(); },

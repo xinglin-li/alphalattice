@@ -91,7 +91,16 @@ const Data = (() => {
   const get = (key, fallback) => source?.[key] !== undefined ? source[key] : fallback;
   const forwardPerformance = () => source?.forward_performance || null;
   const rollingPerformance = () => source?.rolling_performance || null;
-  const workingInputs = () => {const v=workspace?.research_context?.data_update;return v?.after || v?.inputs || v || {};};
+  /* How far the working data reach: read when a fact or the research data first name it, since the opening waits for
+   * nothing it does not show. The data page hands on what it reads, and a new connection reads it again. */
+  let working = null;
+  function setWorking(body) { working = body?.after || body?.inputs || body || {}; }
+  function ensure() { // once
+    if (working || workspaceStatus !== 'ready') return;
+    const asked = working = {};
+    void read('/api/data-update').then((v) => { if (working === asked) { setWorking(v); refresh(); } }).catch(() => {}); // unread, the date is not said
+  }
+  const workingInputs = () => { ensure(); return working || {}; };
   // A repaint replaces only the sections that changed; a page not yet painted, or a page that
   // changed, is rendered whole (patchMain falls back to render for those).
   const refresh = () => { if (!document.body.dataset.page) return; (typeof patchMain === 'function' ? patchMain : render)(); };
@@ -532,7 +541,7 @@ const Data = (() => {
     // repaints once the owners have answered, so nothing blinks or restarts.
     const again = workspaceStatus === 'ready';
     if (!again) { workspaceStatus = 'loading'; refresh(); }
-    workspaceError = ''; workspaceReopen = false; decisionsEntry = null;
+    workspaceError = ''; workspaceReopen = false; decisionsEntry = null; working = null;
     try {
       // (the latency table): the history and experiments reads need nothing from the
       // session and start beside it; the object's own read waits for it (the page's admission).
@@ -553,8 +562,6 @@ const Data = (() => {
       setTasks(context.tasks?.tasks || [], context.tasks?.refusals || []);
       app.workspace = safe.workspace_id;
       preparation = context.preparation?.status ? context.preparation : null;
-      app.data = workingInputs().market_through || workingInputs().data_through || '';
-      app.feature = workingInputs().panel_through || '';
       app.tasks = activeTasks;
       workspaceStatus = 'ready';
       // the chrome names the workspace as soon as it is known: a page that patches its sections
@@ -872,7 +879,7 @@ const Data = (() => {
    * portfolio's group while another day is on its way: the day it names stays the day it shows. */
   const todayAsked = () => hashParams().get('date') || '';
   function observeToday() {
-    if (!['overview', 'strategies'].includes(app.page) && !DATA_PAGES.has(app.page)) return;
+    if (!['overview', 'strategies', 'factor', 'alpha'].includes(app.page) && !DATA_PAGES.has(app.page)) return; // a factor's page and a model's mark what is held
     const asked = todayAsked(), update = hashParams().get('forward_update') || '', language = I18N.zh ? 'zh' : 'en', navigation = !DATA_PAGES.has(app.page) ? navigationIntent() : navigationGeneration, of = dayOf(), keyOf = (...named) => JSON.stringify([...named, language, navigation, homeVersion]), key = keyOf(asked, update, of);
     if (home.key === key) return;
     const same = home.asked === asked && home.update === update && home.of === of, group = DATA_PAGES.has(app.page), kept = same || group && home.group, reading = home = {key, asked, update, of, group, other: kept && !same, value: kept ? home.value : null, goal: same ? home.goal : undefined, error: null, loading: true, navigation};
@@ -918,7 +925,7 @@ const Data = (() => {
     comparisonKey: () => comparisonKey, comparisonShown: () => !app.compareOther || sameComparison(selection()),
     subject: () => get('subject', null), schema: () => get('schema', ''),
     notice: () => t(get('notice', '')), now: () => get('now', ''),
-    clocks: () => ({data: workingInputs().market_through || workingInputs().data_through || '', feature: workingInputs().panel_through || '',
+    setWorking, clocks: () => ({data: workingInputs().market_through || workingInputs().data_through || '', feature: workingInputs().panel_through || '',
       input: inputVersions.find((v) => v.binding_hash === source?.subject?.input_hash)?.date || ''}),
     universe: () => get('universe', {eligible: null, total: null, quarantine: null, definition: ''}),
     series: () => get('series', []), metrics: () => get('metrics', {}), metricAbsences: () => get('metricAbsences', {}), benchmarkMetrics: () => get('benchmarkMetrics', {}),

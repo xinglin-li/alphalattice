@@ -1,9 +1,11 @@
 """One published review as the Workbench's two pages read it, from its sealed records in memory."""
 
 import re
+from datetime import UTC, datetime
 
 import pytest
 
+from alphalattice.interface.local_application import labels
 from alphalattice.interface.local_application.person_report import (
     Reading,
     first_screen,
@@ -13,6 +15,9 @@ from alphalattice.interface.local_application.review_page import (
     Filing,
     ReviewReading,
     Stance,
+    Turn,
+    company_review,
+    how_heavy,
     review_page,
     review_says,
     shared_words,
@@ -158,8 +163,8 @@ def test_every_holding_stands_once_at_one_level():
 
 @pytest.mark.proves("local_application.a_book_stands_by_level_and_by_what_its_risks_are_about")
 def test_the_book_stands_by_level_and_by_what_its_risks_are_about():
-    """A small thing found against a holding sets it apart from one with nothing found; a topic
-    weighs what is to watch in it before what is minor."""
+    """A small thing found against a holding sets it apart from one with nothing found. The topics
+    stand by their share, whatever of it is to watch, and last what only a reviewer raised."""
 
     def found(handle, entity, topic, direction="ADVERSE"):
         return {
@@ -179,11 +184,13 @@ def test_the_book_stands_by_level_and_by_what_its_risks_are_about():
         found("FIND-4", "HUM", "LEGAL"),
         found("FIND-5", "GOOG", "LEGAL", "MITIGATING"),
     ]
-    page = _shown(review)
+    stances = {"KO": [Stance("RISK", "OBJECT", "It trades thinly")]}
+    weights = WEIGHTS | {"HUM": 0.40}
+    page = review_page(review, ReviewReading(weights=weights, stances=stances))
     assert {row["ticker"]: (row["level"], row["topic"]) for row in page["holdings"]} == {
         "ADI": ("watch", "TAX"),
         "HUM": ("minor", "LEGAL"),
-        "KO": ("quiet", None),
+        "KO": ("watch", "OBJECTED"),
         "DE": ("missed", None),
         "GOOG": ("calm", None),
         "GOOGL": ("calm", None),
@@ -191,7 +198,22 @@ def test_the_book_stands_by_level_and_by_what_its_risks_are_about():
     }
     assert sum(part["count"] for part in page["levels"]) == len(WEIGHTS)
     topics = [(one["topic"], one["share"], one["watch"]["count"]) for one in page["topics"]]
-    assert topics == [("TAX", "30.00%", 1), ("LEGAL", "20.00%", 0)]
+    assert topics == [("LEGAL", "33.33%", 0), ("TAX", "25.00%", 1), ("OBJECTED", "12.50%", 1)]
+
+
+@pytest.mark.proves("local_application.a_book_stands_by_level_and_by_what_its_risks_are_about")
+def test_a_risk_weighs_more_the_larger_its_company_and_the_more_reviewers_object():
+    """One small in the book that no one objects to is the lightest, and three is the most."""
+    ranks = [how_heavy(share, against) for share in (0.009, 0.01) for against in (0, 1, 2, 3)]
+    assert ranks == [1, 2, 3, 3, 2, 3, 3, 3]
+    said = [Stance("CRO", "OBJECT", "One"), Stance("CRO", "CHALLENGE", "Two")]
+    small = WEIGHTS | {"GOOG": 0.004, "GOOGL": 0.005}
+    page = review_page(_review(), ReviewReading(weights=small, stances={"GOOG": said}))
+    rows = page["holdings"]
+    heavy = {row["ticker"]: row["heavy"] for row in rows}
+    assert heavy == {"ADI": 2, "HUM": 0, "KO": 0, "DE": 2, "NEW": 0, "GOOG": 2, "GOOGL": 2}
+    assert page["large"] == "1%"
+    assert {row["ticker"] for row in rows if row["large"]} == {"ADI", "DE"}
 
 
 @pytest.mark.proves("local_application.a_filings_words_a_reviewer_repeats_are_marked")
@@ -241,8 +263,46 @@ def test_a_holding_only_the_committee_objects_to_is_to_watch():
     assert (named["against"], named["reserved"]) == (0, 1)
     levels = {h["ticker"]: (h["level"], h["reached"]) for h in page["holdings"]}
     assert levels["KO"] == ("watch", "quiet"), "it is still a company that filed nothing"
+    topics = {h["ticker"]: h["topic"] for h in page["holdings"]}
+    assert (topics["KO"], topics["ADI"]) == ("OBJECTED", None), "a member raised it, no filing did"
     assert page["verdict"] == {"word": "passed_disputed", "slots": {"count": 1}, "tone": "good"}
     assert "1 只" in verdict_words(page["verdict"], "zh")["words"]
+
+
+@pytest.mark.proves("local_application.a_company_to_watch_carries_its_reason_and_its_filing")
+@pytest.mark.parametrize(
+    ("line", "wrote", "on", "said"),
+    [
+        ("It is dear", "Its price ran up. Sell.", "KEPT_BY_RULE", "It is dear"),
+        ("", "Its price ran up. Sell.", "KEPT_BY_RULE", "Its price ran up."),
+        ("", "", "KEPT_BY_RULE", "A top-five weight, kept by rule past the top ranks"),
+        ("", "", "RISK_GAP", "Disputed"),
+    ],
+    ids=["its own line", "its first sentence", "the question it is on", "no words for it"],
+)
+def test_a_disputed_company_says_the_most_its_member_said_of_it(line, wrote, on, said):
+    """What another member wrote of the company is no reason of the one that objects."""
+    stances = {
+        "KO": [Stance("PM", "RESERVE", "A fair price"), Stance("CRO", "OBJECT", line, on=on)]
+    }
+    turns = [Turn(m, m, "STANCE", "", words=w) for m, w in (("PM", "Keep it."), ("CRO", wrote))]
+    shown = _shown(_review([]), stances=stances, turns={"KO": turns})
+    (row,) = watched_companies(shown, "en")
+    assert (row["ticker"], row["line"], row["against"]) == ("KO", said, 1)
+
+
+@pytest.mark.proves("local_application.a_review_page_says_what_the_committee_holds")
+def test_an_author_s_words_name_a_strategy_and_never_its_code(monkeypatch):
+    names = {"id": "TREND_G2", "title": "Trend Book", "title_zh": "趋势组合"}
+    installed = labels.Label(kind="strategy", summary="A book.", summary_zh="组合", **names)
+    monkeypatch.setattr(labels, "label", {"TREND_G2": installed}.get)
+    review = _review([(_issue("ISSUE-1", ["ADI"], "TREND_G2 holds it."), "ACCEPT_WITH_LIMITS")])
+    review["receipt"]["submission"]["overall_rationale"] = "The Trend Book TREND_G2 passes."
+    page = _shown(review)
+    assert (page["said"], page["risks"][0]["why"]) == (
+        "The Trend Book passes.",
+        "Trend Book holds it.",
+    )
 
 
 @pytest.mark.proves("local_application.a_review_page_says_what_the_committee_holds")
@@ -266,7 +326,7 @@ def test_a_risk_on_several_companies_keeps_what_was_said_of_each():
 def test_a_review_with_no_risk_and_no_committee_claims_neither():
     page = _shown(_review([], "NO_MATERIAL_OBJECTION"))
     assert page["risks"] == [] and [p["count"] for p in page["levels"]] == [0, 1, 3, 1, 2]
-    assert verdict_words(page["verdict"], "en")["words"] == "Passed, with limits"
+    assert verdict_words(page["verdict"], "en")["words"] == "Passed, with reservations"
 
 
 @pytest.mark.proves("local_application.a_review_page_names_every_filing")
@@ -276,6 +336,42 @@ def test_a_filing_keeps_its_passages_or_why_it_went_unread():
     assert read["passages"] == [{"id": "SPAN-1", "text": "Tax."}] and read["unread"] is None
     assert (unread["form"], unread["filed"], unread["unread"]) == ("10-K", None, "size")
     assert unread["address"] == "https://sec/2"
+
+
+@pytest.mark.proves("local_application.a_review_page_says_what_the_committee_holds")
+def test_an_opened_company_has_its_filings_and_its_reviewers():
+    """The line a reviewer drew from each filing, a risk's first, and each reviewer's own stance,
+    the objection first; one the review found nothing of has no such part."""
+    turns = {
+        "ADI": [
+            Turn("m1", "PM", "STANCE", "t1", position="SUPPORT", words="Keep it."),
+            Turn("m2", "CRO", "STANCE", "t2", position="OBJECT", words="Tax first."),
+            Turn("m3", "ALPHA", "CHALLENGE", "t3", under="m2", position="OBJECT", words="Why?"),
+            Turn("m4", "RISK", "STANCE", "t4", words="See the note."),
+        ]
+    }
+    page = _shown(filings=FILINGS, lines={"ISSUE-3": "ADI: A tax dispute"}, turns=turns)
+    adi, unread = company_review(page, "ADI"), company_review(page, "DE")
+    assert adi["filings"] == [
+        {
+            "accession": "0001-26-1",
+            "form": "10-K",
+            "filed": "2026-11-24",
+            "address": "https://sec/1",
+            "said": "A tax dispute",
+        }
+    ]
+    assert adi["stances"] == [
+        {"id": "m2", "member": "CRO", "position": "OBJECT", "said": "Tax first."},
+        {"id": "m1", "member": "PM", "position": "SUPPORT", "said": "Keep it."},
+        {"id": "m4", "member": "RISK", "said": "See the note."},
+    ]
+    (row,) = unread.pop("filings")
+    assert (row["unread"], row.keys() & {"filed", "said"}, unread) == ("size", set(), {})
+    assert company_review(page, "KO") == company_review(page, "NOT-HELD") == {}
+    first = {**page, "risks": [], "holdings": [dict(page["holdings"][0])]}
+    first["holdings"][0]["found"] = [{"words": "It owes more tax.", "passages": ["SPAN-1"]}]
+    assert company_review(first, "ADI")["filings"][0]["said"] == "It owes more tax."
 
 
 @pytest.mark.proves("local_application.a_review_page_names_every_filing")
@@ -324,9 +420,9 @@ def test_a_company_read_in_part_says_what_is_missing():
             "ACCEPT_WITH_LIMITS",
             True,
             False,
-            ("Passed, with limits", "\u901a\u8fc7\uff0c\u6709\u4fdd\u7559"),
+            ("Passed, with reservations", "\u901a\u8fc7\uff0c\u6709\u4fdd\u7559\u610f\u89c1"),
         ),
-        ("ACCEPT_WITH_LIMITS", False, False, ("Not finished", None)),
+        ("ACCEPT_WITH_LIMITS", False, False, ("Incomplete", None)),
         ("ACCEPT_WITH_LIMITS", True, True, ("Review again", None)),
     ],
     ids=["passed", "the committee is still out", "its evidence ran out"],
@@ -338,11 +434,11 @@ def test_the_first_line_says_the_result_or_what_keeps_it_from_standing(route, de
     assert chinese in (None, review_says(shown, "zh", decided=decided, stale=stale))
     assert shown["levels"][0]["count"] == 4
     assert [(row["ticker"], row["share"], row["line"]) for row in shown["watch"]] == [
-        ("GOOG", "15.00%", "A suit."),  # both its share classes; the high risk's, the largest first
-        ("DE", "12.00%", "A suit."),
         ("ADI", "30.00%", "A tax dispute."),
+        ("GOOG", "15.00%", "A suit."),  # both its share classes
+        ("DE", "12.00%", "A suit."),
     ]
-    assert shown["watch"][0]["tickers"] == ["GOOG", "GOOGL"]
+    assert shown["watch"][1]["tickers"] == ["GOOG", "GOOGL"]
 
 
 def _objection(message, *tickers, words="It is dear."):
@@ -364,11 +460,13 @@ def _delivered(rows, exits, issues, commentary):
 
 
 def _listed(shown):
-    """The companies to watch as the day's own pages list them."""
+    """The companies on watch as the day's own pages list them."""
     page = shown | {"companies": watched_companies(shown, "en")}
     day = {"holdings": [], "compared": None, "top": {"now": "0.0%", "before": ""}}
-    facts = {"result": None, "first": "", "sectors": {}, "listed": {}, "chosen": {}, "picked": None}
-    return today_page(day, facts, page, "en")["reviewed_as"]["companies"]
+    now = datetime(2026, 12, 23, tzinfo=UTC)
+    waits = {"result": None, "first": "2026-12-24", "due": now, "picked": "2026-12-22"}
+    facts = waits | {"sectors": {}, "listed": {}, "chosen": {}}
+    return today_page(day, facts, page, "en", now=now)["reviewed_as"]["companies"]
 
 
 DEAR, RULED = "It is dear.", "A court ruled against it."
@@ -419,7 +517,7 @@ def test_a_company_of_two_share_classes_says_each_objection_of_its_own_holdings(
     codes = "GOOG, GOOGL" if issues or len(against) == 2 else "GOOGL"
     assert page.count(f'<b class="co">{codes}</b>') == 1
     told = re.findall(
-        r"<(?:em|b)>Risk officer</(?:em|b)> (?:<small>(.*?)</small> )?(.*?)</(?:span|p)>", page
+        r"<(?:em|b)>Reviewer</(?:em|b)> (?:<small>(.*?)</small> )?(.*?)</(?:span|p)>", page
     )
     assert [on for on, _ in told] == [on for on, _ in lines]
     assert all(words.endswith(own) for (_, words), (_, own) in zip(told, lines, strict=True))
@@ -432,12 +530,17 @@ def test_a_company_of_two_share_classes_says_each_objection_of_its_own_holdings(
 
 @pytest.mark.proves("local_application.today_review_and_the_report_watch_one_set")
 @pytest.mark.parametrize(
-    ("issues", "against", "risky", "disputed"),
+    ("issues", "against", "watched", "alone"),
     [
-        (ISSUES, ["KO"], ["GOOG", "DE", "ADI"], ["KO"]),
-        (ISSUES, ["ADI", "GOOGL", "HUM", "KO"], ["GOOG", "DE", "ADI"], ["HUM", "KO"]),
-        (ISSUES[:2], ["SOLD"], [], ["SOLD"]),
-        ([], ["GOOG", "GOOGL"], [], ["GOOG"]),
+        (ISSUES, ["KO"], ["KO", "ADI", "GOOG", "DE"], ["KO"]),
+        (
+            ISSUES,
+            ["ADI", "GOOGL", "HUM", "KO"],
+            ["ADI", "HUM", "GOOG", "KO", "DE"],
+            ["HUM", "KO"],
+        ),
+        (ISSUES[:2], ["SOLD"], ["SOLD"], ["SOLD"]),
+        ([], ["GOOG", "GOOGL"], ["GOOG"], ["GOOG"]),
         ([], [], [], []),
     ],
     ids=[
@@ -448,10 +551,10 @@ def test_a_company_of_two_share_classes_says_each_objection_of_its_own_holdings(
         "a day with none",
     ],
 )
-def test_three_pages_watch_the_same_companies(issues, against, risky, disputed):
-    """One review and one committee, on Today, on Review and in the report: each company once, in
-    one order. A low risk is not to watch, and a sold company is only while its sale is disputed.
-    Alphabet is one company, whichever of its share classes the risk or the objection is on."""
+def test_three_pages_watch_the_same_companies(issues, against, watched, alone):
+    """One review and one committee, on Today, on Risks and in the report: each company once, in
+    one order, those disputed first and then the largest; the report sets apart those disputed
+    `alone`."""
     said = {ticker: [Stance("CRO", "OBJECT", "Hold less: it is dear")] for ticker in against}
     shown = _shown(_review(issues), stances=said, outcome="PROCEED")
     rows = [{"name": t, "weight": f"{100 * w:.2f}%", "change": "+0.00"} for t, w in WEIGHTS.items()]
@@ -459,9 +562,10 @@ def test_three_pages_watch_the_same_companies(issues, against, risky, disputed):
     objection = _objection("M1", *against)
     snapshot = _delivered(rows, exits, issues, [objection] if against else [])
     report = first_screen(snapshot, Reading()).answer()
-    assert (report["watch"], report["disputes"]) == (risky, disputed)
-    assert [row["ticker"] for row in shown["watch"]] == [*risky, *disputed]
-    assert [row["ticker"] for row in _listed(shown)] == [*risky, *disputed]
+    assert report["watch"] == [ticker for ticker in watched if ticker not in alone]
+    assert report["disputes"] == alone
+    assert [row["ticker"] for row in shown["watch"]] == watched
+    assert [row["ticker"] for row in _listed(shown)] == watched
 
 
 @pytest.mark.proves("local_application.a_company_to_watch_carries_its_reason_and_its_filing")
@@ -476,11 +580,11 @@ def test_a_company_to_watch_says_its_reason_and_the_filing_it_rests_on():
     shown = _shown(stances=stances, filings={"ADI": [table, prose]}, lines={"ISSUE-3": "Tax"})
     rows = {row["ticker"]: row for row in watched_companies(shown, "en")}
     assert [(t, row["line"], row["form"], row["filed"]) for t, row in rows.items()] == [
-        ("GOOG", "A suit.", "10-K", "2026-11-24"),
-        ("DE", "A suit.", "10-K", "2026-11-24"),
-        ("ADI", "Tax", "8-K", "2026-12-04"),
         ("HUM", "It is dear", "", ""),
+        ("GOOG", "A suit.", "10-K", "2026-11-24"),
         ("KO", "Disputed", "", ""),
+        ("ADI", "Tax", "8-K", "2026-12-04"),
+        ("DE", "A suit.", "10-K", "2026-11-24"),
     ]
     (risk,) = rows["ADI"]["risks"]
     assert (risk["why"], risk["next"]) == ("A tax dispute.", "Read the next 10-Q.")

@@ -4,4 +4,4 @@
 .data-gaps > li + li { border-top: 1px solid var(--line); }
 .data-gaps b { font-weight: var(--weight-strong); }
 body[data-page] .data-gaps .text-btn[data-control] { min-height: 0; padding: 0; font-size: inherit; line-height: inherit; text-align: start; white-space: normal; }
-[data-table^="prices-"] col.is-name { width: auto; }
+:is([data-table="kinds"], [data-table^="prices-"]) col.is-name { width: auto; }

@@ -1,22 +1,30 @@
 """What a day's page says that its report does not: the book's result beside the S&P 500, the day
-of its first one, each holding's industry, and why the day took a company in or let it go."""
+of its first one, each holding's industry, and why the day took a company in or let it go; and why
+a day has no positions."""
 
 from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from contextlib import closing
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 from uuid import UUID
 
+from alphalattice.capabilities.data.calendar import next_us_session
+from alphalattice.control.data_platform.readiness import daily_source_ready_at
 from alphalattice.control.workspace_runtime.database import open_workspace_database
+from alphalattice.foundation.data_layer.history_file_research import goals_of
+from alphalattice.foundation.data_layer.history_runtime import opened_log
 from alphalattice.foundation.feature_engine.producers.reference_data import SPY_REFERENCE_ID
 from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
-from alphalattice.foundation.market_data_ops.publication.projection import project_research_columns
+from alphalattice.foundation.market_data_ops.publication.projection import (
+    ProjectedColumns,
+    project_research_columns,
+)
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.kernel import storage
 
@@ -30,6 +38,57 @@ if TYPE_CHECKING:
 
 _DIGITS: Final = 6
 _SETTLES_WITHIN: Final = 10  # calendar days, as the sealed benchmark reads past its last formation
+_WHOLE_SESSION: Final = timedelta(hours=6, minutes=30)
+"""From a session's open to its close; an early close comes sooner."""
+_ENDED: Final = {"BLOCKED": "stopped", "RECOVERY_REQUIRED": "stopped", "CANCELLED": "cancelled"}
+"""What became of an update that brought no positions; any other is still under way."""
+
+
+def why_no_positions(day: str, today: date, updates: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Why a day has no positions, by the exchange's calendar, the days these updates brought and
+    what became of the ones that brought none.
+
+    Args:
+        day: The day asked for.
+        today: The day it is at the exchange.
+        updates: A strategy's updates as History lists them whole, the newest first.
+
+    Returns:
+        `why`, as `day_without` words it, with what its sentence needs: another day (`at`), the
+        update that was to bring it (`task`) and the code it ended with (`code`), or the
+        strategy (`package`).
+    """
+    brought = sorted(u["positions_session"] for u in updates if u["final_delivery"])
+    if day in brought:  # an update was named, and it is not this day's
+        return {"why": "another"}
+    if brought and day < brought[0]:
+        return {"why": "before", "at": brought[0]}
+    for update in updates:
+        if update["positions_session"] == day:  # decided on the way to a later one
+            own = (u for u in updates if u["task_id"] == update["task_id"] and u["final_delivery"])
+            return {"why": "later", "at": next(own)["positions_session"]}
+    asked = date.fromisoformat(day)
+    for update in updates:
+        if asked in [
+            next_us_session(date.fromisoformat(one)) for one in update["decision_sessions"]
+        ]:
+            why = _ENDED.get(update["status"], "running")
+            return {"why": why, "task": update["task_id"], "code": update["failure_code"]}
+    if not brought:
+        return {"why": "none"}
+    near = asked < next_us_session(today)  # the calendar holds no day of a far year
+    if near and next_us_session(asked - timedelta(days=1)) != asked:
+        return {"why": "closed"}
+    if asked > today:
+        return {"why": "ahead"}
+    return {"why": "waits", "package": updates[0]["strategy_package_id"]}
+
+
+def work_of(update: str) -> str:
+    """The work that holds an update, by its id in the research log: the goal it ran for, else the
+    update itself."""
+    opened = opened_log()
+    return update if opened is None else goals_of(opened[0], (update,)).get(update, update)
 
 
 def day_facts(operations: _PortfolioOperationsCore, readback: Mapping[str, Any]) -> dict[str, Any]:
@@ -40,14 +99,16 @@ def day_facts(operations: _PortfolioOperationsCore, readback: Mapping[str, Any])
         readback: The update as a delivery's parts hold it, its position rows made.
 
     Returns:
-        `result` (`day_result`); `first`, the session that brings the first one; `picked`, the
-        session its stocks were chosen on; `sectors` and `listed` (`day_sectors`); and `chosen`
-        (`day_chosen`).
+        `result` (`day_result`); `first`, the session that brings the first one, and when it is
+        `due` (`first_result`); `picked`, the session its stocks were chosen on; `sectors` and
+        `listed` (`day_sectors`); and `chosen` (`day_chosen`).
     """
     sectors, listed = day_sectors(operations, readback)
+    first, due = first_result(readback)
     return {
         "result": day_result(operations, readback["realized_performance"]),
-        "first": first_result(readback),
+        "first": first,
+        "due": due,
         "picked": str(readback["schedule"]["formation_session"]),
         "sectors": sectors,
         "listed": listed,
@@ -68,8 +129,9 @@ def day_chosen(operations: _PortfolioOperationsCore, readback: Mapping[str, Any]
         `rule`, how many each score `picks`, the rank past which one `leaves` and in how many
         `parts` the book trades; `ranks`, for each ticker whose part changed, the score's id and
         the rank by it, None where that day gave it none, under `in` or `out`; and `holds`, the
-        same of every score that holds a ticker once the day is done. Empty for a book weighed as
-        a whole and for an update that proposes nothing.
+        same of every score that holds a ticker once the day is done; and `stands`, the parts each
+        ticker is in then, the first 1. Empty for a book weighed as a whole and for an update that
+        proposes nothing.
     """
     import numpy as np  # lazy: a day's first read alone
 
@@ -94,6 +156,7 @@ def day_chosen(operations: _PortfolioOperationsCore, readback: Mapping[str, Any]
     parts = proposal["input"].get("components") or (proposal["input"],)
     ranks: dict[str, dict[str, tuple[str, int | None]]] = {}
     holds: dict[str, list[tuple[str, int | None]]] = {}
+    stands: dict[str, set[int]] = {}
     for at, (component, part) in enumerate(zip(recipe.components, parts, strict=True)):
         scored = {
             listing: score
@@ -111,6 +174,8 @@ def day_chosen(operations: _PortfolioOperationsCore, readback: Mapping[str, Any]
             before = {axis[i] for i in np.flatnonzero(held)}
             if sleeve not in due:
                 kept |= before
+                for listing in before:
+                    stands.setdefault(readback["listing_labels"][listing], set()).add(sleeve + 1)
                 continue
             chosen = whole_book_hysteresis_selection(
                 scores=scores,
@@ -122,6 +187,8 @@ def day_chosen(operations: _PortfolioOperationsCore, readback: Mapping[str, Any]
             )
             now = {axis[i] for i in chosen}
             kept |= now
+            for listing in now:
+                stands.setdefault(readback["listing_labels"][listing], set()).add(sleeve + 1)
             for way, moved in (("in", now - before), ("out", before - now)):
                 for listing in moved:
                     own = ranks.setdefault(readback["listing_labels"][listing], {})
@@ -130,7 +197,8 @@ def day_chosen(operations: _PortfolioOperationsCore, readback: Mapping[str, Any]
             own = holds.setdefault(readback["listing_labels"][listing], [])
             own.append((component.component_id, rank.get(listing)))
     rule = {"picks": recipe.top_k, "leaves": recipe.exit_rank, "parts": recipe.tranches}
-    return {"rule": rule, "ranks": ranks, "holds": holds}
+    parts_of = {ticker: tuple(sorted(own)) for ticker, own in stands.items()}
+    return {"rule": rule, "ranks": ranks, "holds": holds, "stands": parts_of}
 
 
 def day_sectors(
@@ -138,7 +206,7 @@ def day_sectors(
 ) -> tuple[dict[str, str], dict[str, float]]:
     """Each position's industry by its ticker, as the book's own strategy classified it on the
     session its weights were formed, and the part of the whole list's companies each industry is
-    in percent; empty where the workspace keeps no such record."""
+    in percent, "" those of none on record; empty where the workspace keeps no such record."""
     from .company_name_display import position_names  # lazy: as on every read of a day
     from .portfolio_result_context import saved_portfolio_sectors  # lazy: as above
 
@@ -159,16 +227,18 @@ def day_sectors(
         for row in position_names(readback)
         if known.get(row["listing_id"])
     }
-    companies = Counter(filter(None, known.values()))
+    companies = Counter(sector or "" for sector in known.values())
     return held, {sector: 100 * n / len(known) for sector, n in companies.items()}
 
 
-def first_result(readback: Mapping[str, Any]) -> str:
-    """The session whose close brings the book's first result: the one that ends the holding
-    entered before this day's, or this day's own where it is the first."""
+def first_result(readback: Mapping[str, Any]) -> tuple[str, datetime]:
+    """The session whose close brings the book's first result, the one that ends the holding
+    entered before this day's or this day's own where it is the first; and the moment that
+    session's prices are in, from when an update brings it."""
     entered = readback["publication"]["active_entry"]
     schedule = readback["schedule"] if entered is None else entered["entry"]["schedule"]
-    return str(schedule["holding_end_session"])
+    opens = datetime.fromisoformat(str(schedule["holding_end_open_at"]))
+    return str(schedule["holding_end_session"]), daily_source_ready_at(opens + _WHOLE_SESSION)
 
 
 def day_result(
@@ -260,10 +330,55 @@ def _index(workspace: Path) -> tuple[MarketDataRepository, str] | None:
     return None if reference is None else (market, str(reference["listing_id"]))
 
 
+def index_listing(workspace: Path) -> str | None:
+    """The index fund's listing in the workspace's prices; None in a workspace without it."""
+    index = _index(workspace)
+    return None if index is None else index[1]
+
+
 def index_sessions(workspace: Path) -> tuple[date, ...]:
     """The sessions the index fund holds a price for; none in a workspace without it."""
     index = _index(workspace)
     return () if index is None else index[0].raw_bar_sessions(index[1])
+
+
+def _prices(
+    market: MarketDataRepository, listings: Sequence[str], first: date, through: date
+) -> dict[str, ProjectedColumns]:
+    """Each listing's prices over the span as research reads them; none for one without bars, or
+    in a workspace whose market profile is not there."""
+    with closing(open_workspace_database(market.path, read_only=True)) as store:
+        (basis,) = storage.first(  # as every manifest of the profile reads it
+            store.execute(
+                "SELECT daily_price_basis FROM market_profile"
+                " WHERE market_profile_id = 'us-current-index-research'"
+            )
+        ) or (None,)
+    if basis is None:
+        return {}
+    held, found = market.raw_market(listings, first=first, through=through), {}
+    for listing, bars in held.bars.items():
+        if not bars.num_rows:
+            continue
+        dates = bars.column("session_date")
+        begins, ends = dates[0].as_py(), dates[-1].as_py()
+        actions = [one for one in held.actions[listing] if begins <= one.effective_date <= ends]
+        prices = project_research_columns(bars, actions, daily_price_basis=basis)
+        assert prices is not None  # it has bars
+        found[listing] = prices
+    return found
+
+
+def listing_prices(
+    workspace: Path, listings: Sequence[str], first: date, through: date
+) -> dict[str, ProjectedColumns]:
+    """Each listing's prices over the span, as `_prices` reads them; none for one the workspace's
+    market store has never held, and in a workspace without one."""
+    market = MarketDataRepository(workspace)
+    if not market.path.is_file():
+        return {}
+    held = market.listing_raw_ranges(listings, through=through)
+    return _prices(market, list(held), first, through) if held else {}
 
 
 def index_returns(workspace: Path, days: Sequence[Mapping[str, Any]]) -> dict[str, float]:
@@ -278,30 +393,11 @@ def index_returns(workspace: Path, days: Sequence[Mapping[str, Any]]) -> dict[st
     if index is None:
         return {}
     market, listing = index
-    with closing(open_workspace_database(market.path, read_only=True)) as store:
-        (basis,) = storage.first(  # as every manifest of the profile reads it
-            store.execute(
-                "SELECT daily_price_basis FROM market_profile"
-                " WHERE market_profile_id = 'us-current-index-research'"
-            )
-        ) or (None,)
-    if basis is None:
-        return {}
     formed = [date.fromisoformat(day["formation_session"]) for day in days]
-    held = market.raw_market(
-        (listing,), first=min(formed), through=max(formed) + timedelta(days=_SETTLES_WITHIN)
-    )
-    bars = held.bars[listing]
-    if not bars.num_rows:
+    through = max(formed) + timedelta(days=_SETTLES_WITHIN)
+    prices = _prices(market, (listing,), min(formed), through).get(listing)
+    if prices is None:
         return {}
-    dates = bars.column("session_date")
-    first, last = dates[0].as_py(), dates[-1].as_py()
-    prices = project_research_columns(
-        bars,
-        [action for action in held.actions[listing] if first <= action.effective_date <= last],
-        daily_price_basis=basis,
-    )
-    assert prices is not None  # it has bars
     opens, dividends = prices.open_split_adjusted.tolist(), prices.dividends.tolist()
     sessions = [str(day) for day in prices.sessions]
     ended = {

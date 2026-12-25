@@ -1052,7 +1052,9 @@ def test_storage_readback_breaks_managed_bytes_down_by_root(
     package.parent.mkdir(parents=True)
     package.write_bytes(b"{}" * 512)
     with WorkspaceApplicationSession.acquire(tmp_path) as session:
-        view = ResearchInputStorage(session).readback()
+        storage = ResearchInputStorage(session)
+        view, cap = storage.readback(), storage.cap_readback()
+    assert view["shared_bytes"] == cap["shared_bytes"] > 0, "what lies beside the workspace"
     roots = view["by_root"]
     assert list(roots) == list(dict.fromkeys(role for _prefix, role in MANAGED_ROOTS))
     assert sum(v["physical_bytes"] for v in roots.values()) == view["managed_bytes"]

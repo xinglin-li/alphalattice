@@ -200,7 +200,11 @@ def test_a_file_that_keeps_something_between_days_is_refused(
     failed = _check(tmp_path, "mine")["failed"]
 
     assert failed["code"] == "strategy_check.remembers"
-    assert f"asked for {sample_days(FACTORS)[day].day.isoformat()}" in failed["what"]
+    # a chance draw may answer a day twice alike, so any later day may be the first that differs
+    named = (
+        sample_days(FACTORS)[day:] if "random" in kept_between else sample_days(FACTORS)[day:][:1]
+    )
+    assert any(f"asked for {one.day.isoformat()}" in failed["what"] for one in named)
     assert "keep nothing" in failed["change"]
     assert not (tmp_path / CHECKED).exists()
 

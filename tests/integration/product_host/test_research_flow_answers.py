@@ -1140,6 +1140,8 @@ def _check_book_support_refusal(live, monkeypatch):
     assert stop_detail("research_experiment", code, "TASK_CONTROL") == explain(code)["detail"]
     unworded = stop_detail("research_experiment", "an_owner.code_without_words", "TASK_CONTROL")
     assert unworded.startswith("The Task stopped at a governed boundary")
+    left_open = stop_detail("workspace_preparation", "host.resource_left_open", "TASK_CONTROL")
+    assert "never your data's" in left_open and "resume this Task" in left_open
     host = live.operations
     assert host is not None and live.application is not None
     asked: list[object] = []

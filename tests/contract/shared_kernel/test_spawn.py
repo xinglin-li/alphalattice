@@ -25,6 +25,7 @@ from uuid import uuid4
 import psutil
 import pytest
 
+from alphalattice.capabilities.domain_contracts.waits import wait_until
 from alphalattice.kernel.config import Change, override
 from alphalattice.kernel.execution import (
     CANCELLED,
@@ -414,6 +415,56 @@ def test_a_posix_group_is_killed_before_waiting_for_its_members(monkeypatch):
     with pytest.raises(subprocess.TimeoutExpired):
         spawn.run([sys.executable, "-c", "pass"], timeout=1)
     assert stops == [123]
+
+
+@pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
+@pytest.mark.parametrize("ends", [True, False], ids=["just-ending", "still-running"])
+def test_a_group_whose_signal_is_refused_has_ended_or_the_refusal_stands(monkeypatch, ends):
+    """macOS refuses the signal once every member has ended and waits to be reaped, a moment
+    before the last of them reads as ended. A member that goes on running keeps the refusal."""
+    read = iter(["idle", "idle"])
+
+    class Leader:
+        pid = 123
+
+        def children(self, *, recursive):
+            return []
+
+        def status(self):
+            return next(read, psutil.STATUS_ZOMBIE) if ends else "running"
+
+    def refused(pid, sig):
+        raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr(execution_spawn.os, "killpg", refused, raising=False)
+    monkeypatch.setattr(execution_spawn.signal, "SIGKILL", 9, raising=False)
+    monkeypatch.setattr(execution_spawn, "REAP_TIMEOUT", 5 if ends else 0.02)
+    observed = module_view(psutil, process_iter=lambda: [], Process=lambda pid: Leader())
+
+    if ends:
+        execution_spawn._stop_group(123, processes=observed)
+        assert next(read, None) is None
+    else:
+        with pytest.raises(PermissionError):
+            execution_spawn._stop_group(123, processes=observed)
+
+
+@pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
+@pytest.mark.skipif(sys.platform == "win32", reason="a process group is POSIX")
+def test_a_child_that_ended_by_itself_is_stopped_and_keeps_its_exit_code():
+    """Ended and not yet reaped, its group has nobody left to signal: no failure on any system,
+    and its owner still reads what it ended with."""
+    child = subprocess.Popen(
+        [sys.executable, "-c", "raise SystemExit(3)"],
+        stdin=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    read = psutil.Process(child.pid)
+    wait_until(lambda _: read.status() == psutil.STATUS_ZOMBIE, timeout=10, what="its end")
+
+    execution_spawn._stop_group(child.pid, processes=psutil)
+
+    assert child.wait(timeout=5) == 3
 
 
 def _assert_cancelled_tree_exits(*, parent_returns=False):

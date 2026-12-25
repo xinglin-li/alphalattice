@@ -7,6 +7,7 @@ judged and, beside it, the one its lead would get now.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime
 from typing import Any, Final
@@ -44,6 +45,8 @@ _HELD: Final = ("traded_a_year", "costs_a_year", "names_held", "largest_name", "
 """What only the whole span a book was judged on says."""
 _FIGURES: Final = ("yearly_return", "yearly_volatility", "deepest_fall", *_HELD)
 """What an opened try shows of each book; the yearly ones only of a span of a year or more."""
+_PRINTED: Final = 3
+"""The places of a part that a page prints in tenths of a percent."""
 
 
 def read_scorecard(
@@ -112,7 +115,7 @@ def read_try(
     and is never made a yearly one."""
     lead = None if result.lead is None else Lead(result.lead, result.error)
     span = scorecard["span"]
-    sessions = span.get("sessions", 0)
+    sessions = 0 if lead is None else span["sessions"]  # a file that did not run has none
     then = word(lead, files_then, sessions)
     said = {
         "from": span["first"],
@@ -142,8 +145,10 @@ def read_try(
 
 def read_books(scorecard: Mapping[str, Any]) -> dict[str, Any]:
     """What a judged file's book and its list's came to on the same days, for a person who opens
-    the try: the figures of each, both returns of every calendar year, and what each had come to
-    by every day of the span, after costs. No yearly figure is given of a span under a year."""
+    the try: the figures of each, both returns of every calendar year and month, what each had come
+    to by every day of the span, after costs, how far the book was `ahead` of its list at the end of
+    it, by the two as they are printed, and what it held then. No yearly figure is given of a span
+    under a year."""
     daily = scorecard["daily"]
     whole = scorecard["span"]["sessions"] >= TRADING_SESSIONS_PER_YEAR
     shown = _FIGURES if whole else tuple(name for name in _FIGURES if "year" not in name)
@@ -152,12 +157,44 @@ def read_books(scorecard: Mapping[str, Any]) -> dict[str, Any]:
         books[book] = {name: scorecard[kept][name] for name in shown}
         if whole:
             books[book]["sharpe"] = _measured(daily[book])["sharpe"]
+    came = {book: _came_to(daily[book]) for book in ("strategy", "list")}
+    ours, listed = (round(path[-1], _PRINTED) for path in came.values())
     return {
         **books,
         "years": scorecard["years"],
+        "months": _months(daily),
         "days": daily["sessions"],
-        "came_to": {book: _came_to(daily[book]) for book in ("strategy", "list")},
+        "came_to": came,
+        "ahead": round(ours - listed, _PRINTED),
         "basis_points_a_side": scorecard["costs"]["basis_points_a_side"],
+        "last_book": _held_last(scorecard["last_book"]),
+    }
+
+
+def _months(daily: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Each calendar month's two returns, the first and the last as far as the span reaches."""
+    months = np.asarray([day[:7] for day in daily["sessions"]])
+    both = {book: 1.0 + np.asarray(daily[book], dtype=np.float64) for book in ("strategy", "list")}
+    return [
+        {"month": str(month)}
+        | {book: float(np.prod(path[months == month]) - 1.0) for book, path in both.items()}
+        for month in np.unique(months)
+    ]
+
+
+def _held_last(book: Mapping[str, Any]) -> dict[str, Any]:
+    """What a book held once its last day was filled: every name's share of the whole, the largest
+    first, whatever parts it stood in, and the cash beside them."""
+    held: Counter[str] = Counter()
+    for part in book["parts"]:
+        held.update(part["names"])
+    return {
+        "session": book["session"],
+        "cash": sum(part["cash"] for part in book["parts"]),
+        "names": [
+            {"listing_id": listing, "ticker": book["symbols"][listing], "weight": weight}
+            for listing, weight in sorted(held.items(), key=lambda one: (-one[1], one[0]))
+        ],
     }
 
 

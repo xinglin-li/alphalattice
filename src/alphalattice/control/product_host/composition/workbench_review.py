@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Iterable, Mapping
 from datetime import datetime
+from functools import partial
 from typing import TYPE_CHECKING, Any, Final, cast
 from uuid import UUID
 
@@ -18,6 +19,7 @@ from alphalattice.control.product_host.composition.evidence_review_delivery impo
 )
 from alphalattice.control.product_host.composition.local_web_query import _optional, language_of
 from alphalattice.control.product_host.composition.research_delivery import filing_address
+from alphalattice.control.product_host.composition.work_notes import DayWord
 from alphalattice.evidence.alternative_evidence.documents.contracts import DocumentRejectionCode
 from alphalattice.interface.local_application.person_report import Language
 from alphalattice.interface.local_application.review_page import (
@@ -77,6 +79,11 @@ def read_workbench_review(
     return workbench_review(operations, selector, named, language_of(query))
 
 
+def frame_language(query: Mapping[str, list[str]]) -> Language | None:
+    """The reader's language as a frame's own address names it, since a frame sends no header."""
+    return language_of(query) if "language" in query else None
+
+
 def workbench_review(
     operations: _PortfolioOperationsCore,
     selector: BookSelector | None,
@@ -117,27 +124,9 @@ def workbench_review(
         key = ("review", named, said, decided is None)
         held = operations.todays.get(key)
         if held is None:
-
-            def compose() -> dict[str, object]:
-                day = operations._published_day(chosen)
-                positions = day.book.update_positions
-                closed = None if floor is None or decided is None else (floor, decided)
-                names = company_names(operations.workspace_session.workspace, application.registry)
-                review = {
-                    "publication": view.publication.model_dump(mode="json"),
-                    "dossier": view.dossier.model_dump(mode="json"),
-                    "recommendation": view.recommendation.model_dump(mode="json"),
-                    "receipt": view.receipt.model_dump(mode="json"),
-                }
-                return {
-                    "opens": None if positions is None else positions.schedule.entry_open_at,
-                    "shown": review_page(
-                        review, review_reading(application, view, day, closed, names)
-                    ),
-                }
-
-            held = operations.readbacks.read(key, compose)
-            operations.todays[key] = held
+            closed = None if floor is None or decided is None else (floor, decided)
+            compose = partial(_composed, operations, application, view, chosen, closed)
+            held = operations.todays[key] = operations.readbacks.read(key, compose)
         shown = cast(dict[str, Any], held["shown"])
         if language == "zh":
             shown = _named_in_chinese(shown, application)
@@ -166,6 +155,52 @@ def workbench_review(
                 stale=expired and not passed,
             ),
         }
+
+
+def reviewed_day(operations: _PortfolioOperationsCore, review: str) -> DayWord | None:
+    """The word a day came to, as its published `review` and the committee on it say; None for a
+    review of a book that is no day's."""
+    application = operations.review
+    if application is None:
+        return None
+    with operations.dispatcher.serving_request():
+        view = application.review_publications.read(review)
+        if view.dossier.update_subject is None:
+            return None
+        task = str(view.dossier.update_subject.update_task_id)
+        floor = _floor(operations, view)
+        decided = None
+        if floor is not None:
+            decided = committee.verdict(floor, operations.dispatcher.clock())
+            if decided is None:
+                return DayWord(task, None, datetime.fromisoformat(floor.opened["closes_at"]))
+        chosen = application._selector_for_dossier(view.dossier)
+        closed = None if floor is None or decided is None else (floor, decided)
+        shown = _composed(operations, application, view, chosen, closed)["shown"]
+        return DayWord(task, cast(dict[str, Any], shown)["verdict"])
+
+
+def _composed(
+    operations: _PortfolioOperationsCore,
+    application: EvidenceReviewApplication,
+    view: PortfolioReviewView,
+    chosen: BookSelector,
+    closed: tuple[Floor, Mapping[str, Any]] | None,
+) -> dict[str, object]:
+    """The pages' value of a review, its committee `closed` if one sat, and when its book opens."""
+    day = operations._published_day(chosen)
+    positions = day.book.update_positions
+    names = company_names(operations.workspace_session.workspace, application.registry)
+    review = {
+        "publication": view.publication.model_dump(mode="json"),
+        "dossier": view.dossier.model_dump(mode="json"),
+        "recommendation": view.recommendation.model_dump(mode="json"),
+        "receipt": view.receipt.model_dump(mode="json"),
+    }
+    return {
+        "opens": None if positions is None else positions.schedule.entry_open_at,
+        "shown": review_page(review, review_reading(application, view, day, closed, names)),
+    }
 
 
 def _named_in_chinese(

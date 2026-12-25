@@ -56,6 +56,7 @@ from alphalattice.control.product_host.composition.task_recovery import (
 from alphalattice.control.product_host.composition.task_supervision import (
     TaskSupervisor,
 )
+from alphalattice.control.product_host.composition.work_notes import WorkNotes
 from alphalattice.control.product_host.publication.goals import (
     GoalStore,
 )
@@ -502,6 +503,7 @@ class _PortfolioOperationsCore:
     _file_scrub: IdleFileTrustScrub | None = field(init=False, default=None, repr=False)
     _first_use_packs: FirstUsePacks | None = field(init=False, default=None, repr=False)
     goal_ends: GoalEnds = field(init=False, repr=False)
+    work_notes: WorkNotes = field(init=False, repr=False)
     _activation_task: StrategyActivationCommand | None = field(
         init=False, default=None, repr=False, metadata={"owner": "activation_task"}
     )
@@ -520,6 +522,9 @@ class _PortfolioOperationsCore:
     )
     """Each delivery's first screen in one language by its digests, `until` the moment its words
     change: its entry opens, or its review's evidence expires."""
+    day_shown: Callable[[], None] | None = field(default=None, init=False, repr=False)
+    """Told each time a day's first screen was made anew, so what a person opens from it is read
+    ahead of them; None in a Host that reads nothing ahead."""
 
     def __post_init__(self) -> None:
         """Compose the dispatcher and the workspace's shared readers.
@@ -550,6 +555,7 @@ class _PortfolioOperationsCore:
             schedule=lambda: self.automation,
         )
         self.goal_ends = GoalEnds(self.goals.store)
+        self.work_notes = WorkNotes(self, self.timers)
         self.dispatcher.on_idle, self.dispatcher.timers = self._worker_idle, self.timers
         self._packages = {}
         if self.portfolio_factory is not None:
@@ -1296,6 +1302,7 @@ class _PortfolioOperationsCore:
             *,
             session_token: str,
             include_context: bool = False,
+            opening: bool = False,
             caller: OperationCaller = "HUMAN",
         ) -> dict[str, object]: ...
 

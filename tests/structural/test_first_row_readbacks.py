@@ -20,6 +20,7 @@ SQLITE_MODULE_READERS = {
     "foundation/data_layer/history_file_results.py": {"con"},
     "foundation/data_layer/history_file_tries.py": {"con"},
     "foundation/data_layer/history_forward_record.py": {"con"},
+    "foundation/data_layer/history_work_facts.py": {"con"},
     "foundation/data_layer/history_knowledge.py": {"con"},
     "foundation/data_layer/history_runtime.py": {"con"},
     "foundation/data_layer/history_studies.py": {"con"},

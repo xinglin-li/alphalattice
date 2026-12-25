@@ -37,6 +37,7 @@ from alphalattice.interface.local_application.experiment_report import render_re
 from alphalattice.interface.local_application.failure_codes import located_failure
 from alphalattice.interface.local_application.message_catalog import catalog_words, language_of
 from alphalattice.interface.local_application.person_report import (
+    Language,
     Question,
     Reading,
     page_language,
@@ -583,19 +584,37 @@ def _formed(readback: Mapping[str, Any]) -> dict[str, Any]:
 
 def export_update_delivery(*, workspace: Path, **parts: Any) -> dict[str, object]:
     """A date's published positions as the delivery: what `update_delivery` composes, drawn whole
-    as its page, framed by the workspace's purpose, and bound by its hash. The page a person reads
-    in Chinese stands beside them (`presentation`), when it names a company in Chinese."""
+    as its page, framed by the workspace's purpose, and bound by its hash. The page as the
+    Workbench's viewer reads it stands beside them (`presentation`) where it is another: our own
+    words in the viewer's language with the companies as it names them, and every author's as they
+    were written."""
     snapshot, reading = update_delivery(**parts)
     body = {**snapshot, "html": render_research_delivery(snapshot, reading, workspace=workspace)}
     answer = {**body, "export_hash": str(canonical_hash(body))}
-    rows, language = position_names(parts["readback"]), BROWSER_LANGUAGE.get() or reading.language
-    shown = page_companies(rows, parts["review"], reading.companies, language)
-    if shown != reading.companies:
-        read = replace(reading, companies=shown)
-        page = render_research_delivery(snapshot, read, workspace=workspace)
-        companies = {row["listing_id"]: shown.get(row["name"], row["name"]) for row in rows}
+    shown = _shown(reading, parts)
+    if shown != reading:
+        page = render_research_delivery(snapshot, shown, workspace=workspace)
+        rows = position_names(parts["readback"])
+        companies = {
+            row["listing_id"]: shown.companies.get(row["name"], row["name"]) for row in rows
+        }
         answer["presentation"] = {"html": page, "companies": companies}
     return answer
+
+
+def delivery_page(*, workspace: Path, reader: Language | None = None, **parts: Any) -> str:
+    """The page an export of the same date gives its reader, alone."""
+    snapshot, reading = update_delivery(**parts)
+    return render_research_delivery(snapshot, _shown(reading, parts, reader), workspace=workspace)
+
+
+def _shown(reading: Reading, parts: Mapping[str, Any], reader: Language | None = None) -> Reading:
+    """A reading as its `reader` reads it, the Workbench's viewer where none is named, each company
+    by its name in that language."""
+    language = reader or BROWSER_LANGUAGE.get() or reading.language
+    rows = position_names(parts["readback"])
+    names = page_companies(rows, parts["review"], reading.companies, language)
+    return replace(reading, companies=names, language=language)
 
 
 def update_delivery(

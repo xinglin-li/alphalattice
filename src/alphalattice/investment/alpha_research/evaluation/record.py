@@ -3,16 +3,19 @@ and the last months beside those before them."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
 from itertools import pairwise
-from typing import Any, Final
+from typing import Any, Final, NamedTuple
 
 import numpy as np
 import numpy.typing as npt
 
-from alphalattice.capabilities.validation.screening_statistics import newey_west_mean_test
+from alphalattice.capabilities.validation.screening_statistics import (
+    average_ranks,
+    newey_west_mean_test,
+)
 
 from ..experiments.lifecycle_authoring import _UNRANKED
 from ..experiments.policies import load_alpha_metric_policy
@@ -22,6 +25,21 @@ _RECENT: Final = 6
 """How many of the last months say how a model does now."""
 _CHANCE: Final = 2.0
 """The t under which a mean, or a change of it, cannot be told from chance."""
+
+
+_TENTHS: Final = 10
+"""The equal groups a day's ranking is cut into."""
+_FIRST: Final = 10
+"""How many of the names a model rates highest are told."""
+
+
+class _Day(NamedTuple):
+    """One session's reading: its rank IC, what the first names earned above the rest, and what each
+    tenth of its ranking earned above all of it, the lowest scores first."""
+
+    ic: float
+    excess: float
+    tenths: npt.NDArray[np.float64]
 
 
 @dataclass(frozen=True)
@@ -46,17 +64,22 @@ def model_record(
     """How a model's scores ranked what followed: over every month, and the last beside the rest.
 
     A model that ranks only the candidates `chosen` for it is read over those, as its study reads
-    it first; what the choice adds stands apart in `offered`, over every name.
+    it first; what the choice adds stands apart in `offered`, over every name. `tenths` is what
+    each tenth of its ranking earned above all of it, on average, with its t.
     """
     ranked = np.where(scored.scores > _UNRANKED, scored.scores, np.nan)
     days = _days(replace(scored, scores=ranked), horizon)
-    offered = _days(scored, horizon) if chosen else {}
+    ics = {day: read.ic for day, read in days.items()}
+    offered = (
+        {day: read.rank_ics[0] for day, _, _, read in _settled(scored, horizon)} if chosen else {}
+    )
     months = sorted({day[:7] for day in days})
     now = set(months[-_RECENT:])
-    every = _mean([ic for ic, _ in days.values()], horizon)
-    ahead = _mean([excess for _, excess in days.values()], horizon)
-    recent = _mean([ic for day, (ic, _) in days.items() if day[:7] in now], horizon)
-    before = _mean([ic for day, (ic, _) in days.items() if day[:7] not in now], horizon)
+    every = _mean([*ics.values()], horizon)
+    ahead = _mean([read.excess for read in days.values()], horizon)
+    recent = _mean([ic for day, ic in ics.items() if day[:7] in now], horizon)
+    before = _mean([ic for day, ic in ics.items() if day[:7] not in now], horizon)
+    tenths = np.array([read.tenths for read in days.values()]).reshape(-1, _TENTHS).T
     last = max(days, default="")[:7]
     return {
         "horizon": horizon,
@@ -68,33 +91,69 @@ def model_record(
         "ic_t": every[1],
         "excess": ahead[0],
         "excess_t": ahead[1],
+        "tenths": [
+            dict(zip(("excess", "t"), _mean(one[np.isfinite(one)], horizon), strict=True))
+            for one in tenths
+        ],
         "recent": recent[0],
         "before": before[0],
         "standing": model_standing(every, recent, before),
-        "offered": dict(
-            zip(("ic", "ic_t"), _mean([ic for ic, _ in offered.values()], horizon), strict=True)
-        )
+        "offered": dict(zip(("ic", "ic_t"), _mean([*offered.values()], horizon), strict=True))
         if offered
         else None,
         "trained": max((v for v in vintages if v <= last), default=None),
         "next": min((v for v in vintages if v > last), default=None),
-        "months": [_month(months[: at + 1], days, offered) for at in range(len(months))],
+        "months": [_month(months[: at + 1], days, ics, offered) for at in range(len(months))],
     }
+
+
+def months_after(months: Sequence[Mapping[str, Any]], trained: Sequence[str]) -> list[float | None]:
+    """How each training's own months came out, from the month it was made to the next training:
+    the mean rank IC over their days, None where none of them has a record.
+
+    Args:
+        months: The months of a model's record (`model_record`), in order.
+        trained: The months it was trained in, in order.
+    """
+    found: list[float | None] = []
+    for at, since in enumerate(trained):
+        until = trained[at + 1] if at + 1 < len(trained) else None
+        own = [m for m in months if since <= m["month"] and (until is None or m["month"] < until)]
+        days = sum(m["days"] for m in own)
+        found.append(sum(m["ic"] * m["days"] for m in own) / days if days else None)
+    return found
+
+
+def first_names(now: Mapping[str, float], earlier: Mapping[str, float]) -> list[dict[str, Any]]:
+    """The names a model rates highest, the first of them first: each with its `rank` and with
+    `before`, its rank a session earlier, None where it had none.
+
+    Args:
+        now: The model's score of each name it ranks, on its last session.
+        earlier: The same on the session before; empty where there is none.
+    """
+    ranks = [
+        {name: place for place, name in enumerate(sorted(of, key=lambda n: (-of[n], n)), 1)}
+        for of in (now, earlier)
+    ]
+    first = list(ranks[0].items())[:_FIRST]
+    return [{"name": name, "rank": place, "before": ranks[1].get(name)} for name, place in first]
 
 
 def _month(
     months: Sequence[str],
-    days: Mapping[str, tuple[float, float]],
-    offered: Mapping[str, tuple[float, float]],
+    days: Mapping[str, _Day],
+    ranked: Mapping[str, float],
+    offered: Mapping[str, float],
 ) -> dict[str, Any]:
     """The last of `months` by itself, and the mean IC of the last few up to it, once as many
     stand: over what the model ranks, and over every name where it ranks fewer."""
 
-    def upto(of: Mapping[str, tuple[float, float]]) -> float | None:
-        ics = [ic for day, (ic, _) in of.items() if months[-_RECENT] <= day[:7] <= months[-1]]
+    def upto(of: Mapping[str, float]) -> float | None:
+        ics = [ic for day, ic in of.items() if months[-_RECENT] <= day[:7] <= months[-1]]
         return float(np.mean(ics)) if ics else None
 
-    read = [read for day, read in days.items() if day[:7] == months[-1]]
+    read = [(one.ic, one.excess) for day, one in days.items() if day[:7] == months[-1]]
     ic, excess = np.mean(read, axis=0).tolist()
     enough = len(months) >= _RECENT
     return {
@@ -102,17 +161,28 @@ def _month(
         "ic": ic,
         "excess": excess,
         "days": len(read),
-        "trend": upto(days) if enough else None,
+        "trend": upto(ranked) if enough else None,
         "trend_offered": upto(offered) if enough else None,
     }
 
 
-def _days(scored: ScoredSessions, horizon: int) -> dict[str, tuple[float, float]]:
-    """Each session's rank IC and what the first names earned above the rest, over the sessions
-    the model predicts; a session whose return is not settled, or with too few names, is out."""
+def _days(scored: ScoredSessions, horizon: int) -> dict[str, _Day]:
+    """Each session's whole reading (`_settled`)."""
+    found = {}
+    for day, scores, came, reading in _settled(scored, horizon):
+        reading.hold(scores, came)
+        found[day] = _Day(reading.rank_ics[0], reading.held[0], _tenths(scores, came))
+    return found
+
+
+def _settled(
+    scored: ScoredSessions, horizon: int
+) -> Iterator[tuple[str, npt.NDArray[np.float64], npt.NDArray[np.float64], RankReading]]:
+    """Each session, the scores it gave and what their names came to over the sessions the model
+    predicts, read for their order; a session whose return is not settled, or with too few names,
+    is out."""
     unbroken = [end is not None and day < end for (_, end), (day, _) in pairwise(scored.sessions)]
     policy = load_alpha_metric_policy()
-    found = {}
     for row in range(len(scored.sessions) - horizon + 1):
         if not all(unbroken[row : row + horizon - 1]):
             continue
@@ -121,12 +191,23 @@ def _days(scored: ScoredSessions, horizon: int) -> dict[str, tuple[float, float]
         live = np.isfinite(scores) & np.isfinite(came)
         reading = RankReading(policy)
         if reading.count(scores[live], came[live]) and reading.rank_ics:
-            reading.hold(scores[live], came[live])
-            found[scored.sessions[row][0].isoformat()] = (reading.rank_ics[0], reading.held[0])
-    return found
+            yield scored.sessions[row][0].isoformat(), scores[live], came[live], reading
 
 
-def _mean(values: Sequence[float], horizon: int) -> tuple[float | None, float | None]:
+def _tenths(
+    scores: npt.NDArray[np.float64], came: npt.NDArray[np.float64]
+) -> npt.NDArray[np.float64]:
+    """What each tenth of a ranking earned above all of it, the lowest scores first; one no name
+    falls in, where many share a score, is not a number."""
+    tenth = (_TENTHS * (average_ranks(scores) - 0.5) / scores.size).astype(np.int64)
+    held = np.bincount(tenth, minlength=_TENTHS).astype(np.float64)
+    ahead = np.bincount(tenth, weights=came - came.mean(), minlength=_TENTHS)
+    return np.divide(ahead, held, out=np.full(_TENTHS, np.nan), where=held > 0)
+
+
+def _mean(
+    values: Sequence[float] | npt.NDArray[np.float64], horizon: int
+) -> tuple[float | None, float | None]:
     """A mean and its t, allowing for returns that share sessions with their neighbours."""
     if len(values) < 2:
         return None, None

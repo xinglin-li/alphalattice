@@ -68,6 +68,12 @@ def read_studies(studies: Sequence[Study]) -> list[dict[str, Any]]:
     return lines
 
 
+def measured(tries: Iterable[Mapping[str, Any]]) -> int:
+    """How many lines of a research came to a result this folder can read. One still open, one
+    that did not run and one whose scorecard is in another folder have none."""
+    return sum(one.get("word") not in {None, Word.DID_NOT_RUN, NOT_MEASURED} for one in tries)
+
+
 def _question(study: Study) -> tuple[str | None, ...]:
     return (study.question,) if study.question else (study.method, study.universe)
 

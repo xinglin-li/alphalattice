@@ -2,16 +2,22 @@
 .page-column { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--page-gap); width: 100%; }
 .page-column + .page-column { margin-top: var(--page-gap); }
 .page-column.is-reading { min-height: var(--page-held); }
-:is(.page-column, .inspector[data-mode="thing"]) .gain { color: var(--rise); }
-:is(.page-column, .inspector[data-mode="thing"]) .loss { color: var(--fall); }
+:is(.page-column, .inspector[data-mode="thing"], .object-peek) .gain { color: var(--rise); }
+:is(.page-column, .inspector[data-mode="thing"], .object-peek) .loss { color: var(--fall); }
 .page-column .still, .page-note, .page-none { color: var(--muted); }
 .page-said, .page-note, .page-none { margin: 0; font-size: var(--style-text-size); line-height: var(--style-text-leading); }
 .page-none { padding-block: var(--space-3); }
 .page-way { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); margin: 0 0 0 calc(-1 * var(--space-2)); }
 /* What the page is of: its name, its state, and at the row's end a choice or its counts. */
-.page-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-height: var(--control-md); }
+.page-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-4); min-height: var(--control-md); }
 html body[data-page] #main .page-title > h2 { margin: 0; font-size: var(--style-name-size); line-height: var(--style-name-leading); }
-.page-title + * { margin-top: calc(-1 * var(--space-2)); }
+:is(.page-title + *, .page-title + .page-strip) { margin-top: calc(-1 * var(--space-2)); }
+/* What was asked stands on the line of its name, whole under the pointer where the line cuts it; on a narrow page under the name. */
+html body[data-page] #main .page-asked { flex: 1 1 0; min-width: 0; max-width: none; margin: 0; overflow: hidden; color: var(--muted); font-size: var(--style-text-size); line-height: var(--style-text-leading); text-overflow: ellipsis; white-space: nowrap; }
+/* A grey bar where words are on their way, in the height they will have. */
+:is(.page-title, .page-stat, .page-note) .ph { width: var(--lane-names); max-width: 100%; vertical-align: middle; }
+.day-switch .ph { width: var(--space-16); vertical-align: middle; }
+:is(.page-title, .page-stat > .num) .ph { height: var(--space-4); }
 #main .page-title + .page-said { margin-top: calc(-1 * var(--space-4)); color: var(--muted); }
 .page-standing { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
 .page-running, .page-verdict { display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
@@ -22,12 +28,14 @@ html body[data-page] #main .page-title > h2 { margin: 0; font-size: var(--style-
 #main .page-standing > a:hover { text-decoration: underline; }
 #main .page-standing > a.page-verdict { color: var(--text); }
 .page-verdict > small { color: var(--muted); }
-/* A strip of figures: each its name, its value and what it is of, a hairline between two. */
-.page-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(var(--page-stat), 1fr)); margin: 0; padding: 0 var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-block); }
-.page-stat { display: grid; align-content: start; gap: var(--space-1); min-width: 0; padding: var(--space-3) var(--space-4); border-left: 1px solid var(--line); }
+/* A strip of figures, two lines high: each its name, and under it its value with what it is held against beside it; a hairline between two. */
+.page-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(var(--page-stat), 1fr)); margin: 0; padding: 0 var(--space-6); border: 1px solid var(--line); border-radius: var(--radius-block); }
+.page-stat { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); align-content: start; align-items: baseline; gap: 0 var(--space-2); min-width: 0; padding: var(--space-2) var(--space-4); border-left: 1px solid var(--line); }
 .page-stat:first-child { padding-left: 0; border-left: 0; }
 .page-stat > dt, .page-stat-note { color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
+.page-stat > dt { grid-column: 1 / -1; }
 .page-stat > dd { margin: 0; }
+.page-stat-note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .page-stat > .num a { color: inherit; text-decoration: none; }
 .page-stat > .num a:hover { color: var(--accent); }
 .page-stat > .num { font-size: var(--style-figure-size); line-height: var(--style-figure-leading); font-weight: var(--weight-strong); white-space: nowrap; }
@@ -35,6 +43,10 @@ body[data-page] .page-stat > .num > .table-open { white-space: normal; overflow-
 /* A state is a shape and a word; beside a return stand how it was judged, among how many tries and over which days. */
 .state-mark { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; white-space: nowrap; }
 .state-mark > .icon { flex: none; color: var(--muted); }
+.heavy-mark { flex: none; width: var(--space-3); height: auto; margin-inline: calc((var(--icon-size) - var(--space-3)) / 2); fill: var(--line-strong); }
+.heavy-mark > .is-on { fill: var(--muted); }
+.heavy-mark.is-2 > .is-on { fill: var(--warning); }
+.heavy-mark.is-3 > .is-on { fill: var(--fall); }
 :is(.state-mark, .panel-node):is(.is-passed, .is-running) > .icon { color: var(--accent); }
 :is(.state-mark, .panel-node):is(.is-watch, .is-stopped) > .icon { color: var(--warning); }
 .state-mark.is-running > .icon { animation: turning var(--dur-pulse) linear infinite; }
@@ -43,42 +55,127 @@ body[data-page] .page-stat > .num > .table-open { white-space: normal; overflow-
 .page-judged > .state-mark { color: var(--text); }
 /* Beside the day, when the next update runs by itself. */
 body[data-page] .page-daily { margin-right: var(--space-3); display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-1); color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); text-decoration: none; }
-.page-daily > b { color: var(--text); font-weight: var(--weight-body); }
-.page-daily > .warn { color: var(--warning); }
+.page-daily b { color: var(--text); font-weight: var(--weight-body); }
+.page-daily .warn { color: var(--warning); }
 .page-daily:hover, .page-daily:hover > b { color: var(--accent); }
-/* A figure's card, after MLflow's: its name with the choices and the way beside it, what it came to with a grey line beside that, and its picture. Cards stand two in a row and share their edges; the last of an odd number takes the whole row; where one leads (`is-led`), the first does too. */
+/* A figure's card, after MLflow's: its name with the choices and the way beside it, what it came to with a grey line beside that, and its picture. Cards stand two in a row and share their edges; the last of an odd number takes the whole row. */
 .page-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--page-gap); }
-.page-cards:not(.is-led) > :last-child:nth-child(odd), .page-cards.is-led > :is(:first-child, :last-child:nth-child(even)) { grid-column: 1 / -1; }
-.page-card { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; min-width: 0; padding: var(--space-4) var(--space-6) var(--space-6); border: 1px solid var(--line); border-radius: var(--radius-block); }
+/* The large picture with the agent's work beside it, two parts to one. */
+@container reading-lane (width >= 900px) { .page-cards.is-beside:has(> :nth-child(2)) { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); } }
+.page-cards > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+.page-card { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; min-width: 0; padding: var(--space-3) var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-block); }
 .card-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-height: var(--control-md); }
-html body[data-page] :is(#main, #inspector) .card-head > h2 { display: flex; align-items: center; gap: var(--space-2); min-width: 0; margin: 0; font-size: var(--style-part-size); line-height: var(--style-part-leading); }
-.card-head > h2 > .icon { flex: none; color: var(--muted); }
+html body[data-page] :is(#main, #inspector) .card-head > h2 { display: flex; align-items: center; gap: var(--space-1); min-width: 0; margin: 0; font-size: var(--style-part-size); line-height: var(--style-part-leading); }
+.card-head > h2 > .icon { flex: none; width: var(--icon-size); height: var(--icon-size); color: var(--muted); }
+/* One that is folded stands on one line, and any place of it unfolds it. */
+.page-card.is-folded { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); padding-block: var(--space-2); }
+:is(.is-folded, .is-lined) > .card-head { display: contents; }
+.is-folded > .card-led { flex: 1 1 0; order: 1; margin: 0; }
+:is(.is-folded, .is-lined) > .card-head > .page-tools { order: 2; }
+/* One on a single line over a picture of rows. */
+.page-card.is-lined { display: flex; flex-wrap: wrap; align-content: flex-start; align-items: center; gap: 0 var(--space-3); }
+html body[data-page] #main .is-lined > .card-head > h2 { min-height: var(--control-md); }
+.page-card.is-lined > .card-led { flex: 1 1 auto; order: 1; margin: 0; }
+.is-lined > :not(.card-head, .card-led) { flex: 0 0 100%; order: 3; min-width: 0; }
+.is-folded .card-fold::after { content: ""; position: absolute; inset: 0; }
+.is-folded:hover { background: var(--over); }
+.card-fold[aria-expanded="true"] > .icon { transform: rotate(180deg); }
 /* A word to press at the head's end stands on the card's own edge, its room outside it. */
-:is(.card-head, .page-title) [data-control="quiet"]:last-child { margin-right: calc(-1 * var(--space-2) - 1px); }
+:is(.card-head, .page-title, .is-own > .part-head) [data-control="quiet"]:last-child { margin-right: calc(-1 * var(--space-2) - 1px); }
 /* The agent's work: its parts under one another, each a line on what it is of and its rows. */
+.work-both { display: grid; gap: var(--space-4) var(--space-8); }
+.work-both > div { min-width: 0; }
+.work-both :is(.card-held, .card-none) { min-height: calc(var(--plot-low) + var(--space-16)); }
+@container reading-lane (width >= 900px) { .page-card:only-child > .work-both:has(> div + div) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 .work-part { margin-bottom: var(--space-4); }
+.work-part:last-child { margin-bottom: 0; }
+.page-asks + .work-part { margin-top: var(--space-4); }
 html body[data-page] #main .work-part > h3 { margin: 0; font-size: var(--style-text-size); line-height: var(--style-text-leading); font-weight: var(--weight-body); }
-.page-row.is-work { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) max-content; }
+.page-row.is-work { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) max-content; }
 .work-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .work-said, .work-day { color: var(--muted); }
-.work-held { min-height: var(--page-row); }
-/* A work's report: its parts in words, and the end of its id with the way to copy the whole. */
-.record-id { display: inline-flex; align-items: center; gap: var(--space-1); }
-html body[data-page] #inspector .record-lines { margin: 0; padding-left: var(--space-4); }
+.work-said > .state-mark { white-space: normal; }
+.work-held { display: grid; align-content: center; min-height: var(--page-row); }
+/* A fold among a panel's words: no rule and no room of its own. */
+html body[data-page] #main .reveal-details.is-plain { padding: 0; border-top: 0; }
+/* A work's report: its parts in words. */
+html body[data-page] #main .record-lines { margin: 0; padding-left: var(--space-4); }
 .record-lines > li + li { margin-top: var(--space-1); }
-.record-report .page-picture { margin-block: var(--space-4); }
-html body[data-page] #inspector .record-unsaid { margin: var(--space-4) 0 0; color: var(--muted); }
-.record-report .empty-ask { margin-top: var(--space-3); }
+.record-lines + .page-note { margin-top: var(--space-3); }
+/* A thing that has a page of its own, by the rules of MLflow's page of a run: its mark and its name, larger than a page's, close
+   under the way back; on the same line how it ended, how long it took, when, and its id; and its tabs over a line. */
+.lane:has(> #main > .object-header.is-thing) { margin-top: calc(-1 * var(--space-4)); }
+html body[data-page] #main .object-header.is-thing { min-height: 0; margin: 0; }
+.object-header.is-thing > .object-heading { padding: 0; }
+.object-header.is-thing .title-line { gap: var(--space-1) var(--space-3); min-height: var(--control-md); }
+html body[data-page] #main .object-header.is-thing h1 { display: flex; align-items: center; gap: var(--space-2); font-size: var(--style-page-size); line-height: var(--style-page-leading); }
+.object-header.is-thing .kind.is-tile { width: var(--style-page-leading); height: var(--style-page-leading); border-radius: var(--radius-round); }
+.thing-fact { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
+.thing-id { padding-inline: var(--space-1); border-radius: var(--radius-control); background: var(--ground); }
+.object-header.is-thing:not(:has(+ .tabs)) { padding-bottom: var(--space-4); box-shadow: inset 0 -1px 0 var(--line-strong); }
+html body[data-page] #main .object-header.is-thing + .tabs { margin: var(--space-4) 0 0; box-shadow: inset 0 -1px 0 var(--line-strong); }
+html body[data-page] #main .object-header.is-thing + .tabs > .tabs-list { gap: var(--space-4); }
+html body[data-page] #main .object-header.is-thing + .tabs [data-control="tab"] { padding: var(--space-1) 0 var(--space-2); border: 0; font-weight: var(--weight-strong); }
+html body[data-page] #main .object-header.is-thing + .tabs [data-control="tab"][aria-selected="true"] { box-shadow: inset 0 calc(-1 * var(--space-1)) 0 var(--accent); }
+.page-column.is-thing { padding-top: var(--space-4); }
+html body[data-page] #main .is-thing .part-holds > p { max-width: none; }
+.is-thing .page-stat-note { grid-column: 1 / -1; }
+@container reading-lane (width >= 640px) { .is-thing .page-strip { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); } }
 .card-led { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); margin: 0; color: var(--muted); }
 .card-led:not(:last-child) { margin-bottom: var(--space-4); }
 .card-led + .page-rows { margin-top: calc(-1 * var(--space-2)); }
 .card-head + :not(.card-led) { margin-top: var(--space-4); }
 .card-led > .num { color: var(--text); font-size: var(--style-figure-size); line-height: var(--style-figure-leading); font-weight: var(--weight-strong); }
-.card-led > .gain { color: var(--rise); }
-.card-led > .loss { color: var(--fall); }
+/* While it is read, its figure's bar and four rows, in a card's own height; with nothing to show, one sentence in the middle. */
+.card-held { display: grid; grid-template-rows: var(--style-figure-leading) repeat(4, var(--space-3)); align-content: space-between; min-height: calc(var(--plot-high) + var(--space-16) + var(--space-1)); }
+.card-held.is-long { min-height: calc(var(--plot-tall) + var(--space-16) + var(--space-1)); }
+.card-held > .ph { height: 100%; }
+.card-held > .ph:first-child { width: var(--lane-names); }
+.card-none { display: grid; place-content: center; justify-items: center; gap: var(--space-2); min-height: calc(var(--plot-high) + var(--space-16) + var(--space-1)); color: var(--muted); text-align: center; }
+.card-none.is-failed { color: var(--warning); }
+.card-none > p { margin: 0; }
+/* As high as the industries beside it, while it is read and once it is drawn. */
+.is-lined > :is(.card-held, .card-none) { min-height: calc(var(--plot-rows) * var(--plot-row) + var(--style-aside-leading)); }
+/* Why a day has no positions, where its update stopped; and a card that is one sentence has the same room over it and under it. */
+.day-why { margin: 0; color: var(--muted); }
+.day-why > .state-mark { white-space: normal; }
+.card-head + .day-why { margin-top: var(--space-1); }
+.page-empty > .day-why { margin-top: var(--space-1); color: var(--muted); font-weight: var(--weight-body); }
+.page-card:has(> .card-head:last-child) { padding-bottom: var(--space-4); }
 .page-card .page-item:last-child { border-bottom: 0; }
 /* A row in a card reaches a little past its words, so they stand under the card's name. */
 .page-card .page-row { width: calc(100% + 2 * var(--space-2)); margin-inline: calc(-1 * var(--space-2)); padding-inline: var(--space-2); border-radius: var(--radius-control); }
+/* A card of rows: its head stands on its own line across the card, its rows reach both edges, and one grey line may stand under them. */
+.page-card.is-sheet { padding: 0; overflow: hidden; }
+.is-sheet > .card-head { min-height: var(--space-12); padding: var(--space-1) var(--space-4); border-bottom: 1px solid var(--line); }
+.is-sheet > .card-head > h2 + .page-count { margin-left: calc(-1 * var(--space-2)); }
+#main .is-sheet > .card-head + .plain-box { margin-top: 0; }
+.sheet-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); padding: var(--space-3) var(--space-4); }
+.sheet-body { margin: 0; padding: var(--space-4); }
+.sheet-foot, .card-foot { margin: 0; color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
+.sheet-foot { padding: var(--space-3) var(--space-4); border-top: 1px solid var(--line); }
+.card-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); margin-top: var(--space-4); }
+.sheet-warn { margin: 0 0 var(--space-3); }
+.sheet-list { display: grid; margin: 0 0 var(--space-3); padding: 0; list-style: none; }
+.sheet-list > li { display: flex; justify-content: space-between; gap: var(--space-4); padding-block: var(--space-1); }
+/* Each part by its name, its share of the whole as a bar, and its size. */
+.share-rows { display: grid; gap: var(--space-2); margin: 0; }
+.share-rows > div { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) var(--space-16); align-items: center; gap: var(--space-3); }
+.share-rows dd { margin: 0; }
+.share-rows .num { text-align: right; }
+.share-bar { height: var(--space-2); border-radius: var(--radius-control); background: var(--over); }
+.share-bar > i { display: block; height: 100%; min-width: 1px; border-radius: inherit; background: var(--accent); }
+/* The pages of one place: their names in a list at the left, over the cards where the page is narrow. */
+.page-rooms { display: grid; grid-template-columns: calc(2 * var(--space-16) + var(--space-10)) minmax(0, 1fr); align-items: start; gap: var(--page-gap); }
+.page-rooms > nav { position: sticky; top: 0; display: grid; gap: var(--space-05); }
+body[data-page] .page-rooms > nav > a { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-md); padding-inline: var(--space-2); border-radius: var(--radius-control); color: var(--text); font-size: var(--style-text-size); line-height: var(--style-text-leading); text-decoration: none; }
+.page-rooms > nav .icon { flex: none; width: var(--icon-size); height: var(--icon-size); color: var(--muted); }
+.page-rooms > nav > a > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page-rooms > nav > a > :last-child:not(span) { margin-left: auto; white-space: nowrap; }
+.page-rooms > nav small { color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
+.page-rooms > nav b { color: var(--warning); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); font-weight: var(--weight-strong); }
+.page-rooms > nav > a:hover { background: var(--over); }
+body[data-page] .page-rooms > nav > a[aria-current] { background: var(--chosen); color: var(--chosen-ink); font-weight: var(--weight-strong); }
 .page-section { min-width: 0; }
 .page-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-height: var(--control-md); padding-bottom: var(--space-1); border-bottom: 1px solid var(--line); }
 html body[data-page] #main .page-head h2 { margin: 0; }
@@ -90,6 +187,21 @@ html body[data-page] #main .page-head h2 { margin: 0; }
 .page-head .ui-segments { gap: var(--space-1); }
 body[data-page][data-reading] .page-head [data-control="segment"] { min-height: var(--control-xs); margin: 0; padding: 0 var(--space-2); border-color: transparent; border-radius: var(--radius-control); background: none; }
 body[data-page][data-reading] .page-head [data-control="segment"][aria-pressed=true] { background: var(--chosen); }
+/* ---- a kind ---- */
+/* What kind a thing is, in the form of MLflow's tag: its mark and its word on a pale ground that is no state's colour. */
+.kind { display: inline-flex; align-items: center; gap: var(--space-1); max-width: 100%; padding-inline: var(--space-1); border-radius: var(--radius-control); font-size: var(--style-text-size); line-height: var(--style-text-leading); font-weight: var(--weight-body); vertical-align: bottom; white-space: nowrap; }
+.kind > .icon { flex: none; }
+.kind.is-tile { justify-content: center; width: var(--control-md); height: var(--control-md); padding: 0; }
+.kind.is-blue { background: var(--chip-blue-ground); color: var(--chip-blue-ink); }
+.kind.is-teal { background: var(--chip-teal-ground); color: var(--chip-teal-ink); }
+.kind.is-violet { background: var(--chip-violet-ground); color: var(--chip-violet-ink); }
+.kind.is-pink { background: var(--chip-pink-ground); color: var(--chip-pink-ink); }
+.kind.is-amber { background: var(--chip-amber-ground); color: var(--chip-amber-ink); }
+.kind.is-grey { background: var(--chip-grey-ground); color: var(--chip-grey-ink); }
+
+/* ---- a company opened ---- */
+body[data-page] .company-said { margin: 0 0 var(--space-4); }
+.part-way { margin: 0; padding: var(--space-2) var(--space-2); }
 /* ---- rows ---- */
 .page-rows { margin: 0; padding: 0; list-style: none; }
 .page-item { border-bottom: 1px solid var(--line); }
@@ -99,8 +211,9 @@ body[data-page][data-reading] .page-head [data-control="segment"][aria-pressed=t
 .page-name { display: grid; min-width: 0; }
 .page-name > :is(b, small) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .page-name > b { font-size: var(--style-text-size); line-height: var(--style-text-leading); font-weight: var(--weight-body); }
-body[data-page] #main .page-name > small { color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
+body[data-page] #main .page-name > small { color: var(--text); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
 .page-name > small > span:not(:last-child)::after { content: "·"; margin-inline: var(--space-1); }
+:where(.page-chip) { color: var(--text); }
 .page-chip { padding: 0 var(--space-1); border-radius: var(--radius-control); background: var(--ground); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); white-space: nowrap; }
 .page-chip:is(.gain, .loss, .warn) { background: color-mix(in srgb, currentColor var(--page-mark), transparent); }
 .page-chip.warn { color: var(--warning); }
@@ -115,7 +228,7 @@ body[data-page] #main .page-name > small { color: var(--muted); font-size: var(-
 .page-row.is-watch > .page-name > small { flex: none; }
 .page-share { color: var(--warning); }
 .page-source { color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); white-space: nowrap; }
-.page-reason { grid-column: 1 / -1; display: -webkit-box; margin-top: var(--space-1); padding-left: var(--space-3); border-left: var(--rule-width) solid var(--warning); color: var(--muted); overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: var(--clamp-short); }
+.page-reason { grid-column: 1 / -1; display: -webkit-box; margin-top: var(--space-1); color: var(--text); overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: var(--clamp-short); }
 .is-open > .page-row > .page-reason { display: block; }
 /* ---- a quote, the reviewers, the reach ---- */
 .page-quote { margin: 0; padding-left: var(--space-3); border-left: var(--rule-width) solid var(--line-strong); }
@@ -129,13 +242,19 @@ body[data-page] #main .page-name > small { color: var(--muted); font-size: var(-
 /* ---- what waits on the person ---- */
 .page-asks { margin: 0 0 0 calc(-1 * var(--space-2) - 1px); }
 .page-asks .icon:first-child { color: var(--warning); }
+@container reading-lane (width >= 900px) {
+  .page-strip { display: flex; }
+  .page-stat { flex: 1 1 auto; }
+}
 @container reading-lane (width < 900px) {
 .page-cards { grid-template-columns: minmax(0, 1fr); }
 }
 @container reading-lane (width < 640px) {
-.page-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .page-stat-note { grid-column: 1 / -1; white-space: normal; }
+  html body[data-page] #main .page-asked { flex: 1 0 100%; order: 1; white-space: normal; }
+.page-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); padding-inline: var(--space-4); }
 .page-strip > .page-stat:nth-child(n + 3) { border-top: 1px solid var(--line); }
-.page-card { padding: var(--space-3) var(--space-4) var(--space-4); }
+.page-card { padding: var(--space-3) var(--space-4); }
 .page-stat:nth-child(odd) { padding-left: 0; border-left: 0; }
 /* Of an odd number the first takes the whole row, and the others stand in twos under it. */
 .page-strip > :first-child:nth-last-child(odd) { grid-column: 1 / -1; }
@@ -146,3 +265,20 @@ body[data-page] #main .page-name > small { color: var(--muted); font-size: var(-
 .page-title > .page-tools { margin-left: 0; }
 .page-title > .page-tools:has(> [data-control="quiet"]:first-child) { margin-left: calc(-1 * var(--space-2) - 1px); }
 }
+@container reading-lane (width < 640px) {
+.page-rooms { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
+.page-rooms > nav { position: static; display: flex; flex-wrap: wrap; }
+.page-rooms .page-cards { grid-template-columns: minmax(0, 1fr); }
+}
+/* ---- the small card of a row, while the pointer rests on it: beside the row, never on it, and nothing in it is pressed ---- */
+.object-peek.is-row { max-width: none; padding: var(--space-3) var(--space-4); pointer-events: none; }
+.peek-head { display: flex; align-items: center; gap: var(--space-2); margin: 0; white-space: nowrap; }
+.peek-head > b { overflow: hidden; font-weight: var(--weight-strong); text-overflow: ellipsis; }
+.peek-head small { color: var(--muted); font-weight: var(--weight-body); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
+.peek-head > .kind { flex: none; }
+.peek-head > b + .kind { margin-left: auto; }
+.peek-said { margin: var(--space-2) 0 0; }
+.peek-facts { display: grid; grid-template-columns: repeat(2, max-content) minmax(0, 1fr); gap: var(--space-6); margin: var(--space-2) 0 0; font-variant-numeric: tabular-nums; }
+.peek-facts dt { color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
+.peek-facts dd { display: flex; align-items: center; gap: var(--space-2); margin: 0; white-space: nowrap; }
+.peek-facts .plot-spark { flex: 1 1 0; width: auto; height: var(--space-4); }

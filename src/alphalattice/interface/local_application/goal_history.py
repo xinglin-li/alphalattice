@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
+from dataclasses import dataclass
 from functools import partial
+from types import MappingProxyType
 from typing import Any, Final
 
 from alphalattice.capabilities.data.errors import DataError
@@ -20,6 +23,7 @@ _UNENDED: Final = (
     "SELECT g.goal_id FROM goal g WHERE g.workspace_id = ? AND NOT EXISTS"
     f" ({_ENDED.replace('?', 'g.goal_id')}) ORDER BY g.set_seq"
 )
+_NAMED: Final = "SELECT goal_id FROM goal WHERE workspace_id = ? AND substr(goal_id, -8) = ?"
 _SET: Final = (
     "SELECT e.attrs, x.text FROM event e LEFT JOIN event_text x ON x.seq = e.seq"
     " WHERE e.type = 'goal.set' AND e.subject_id = ? ORDER BY e.seq DESC LIMIT 1"
@@ -67,35 +71,103 @@ def replay_note(
     return prior, document
 
 
-def saved(prior: Goal | None, goal: Goal, caller: str) -> str | None:
+CONSIDERED: Final = "considered"
+"""The answer a goal's end owes: what was considered and not run."""
+_ASKED: Final = (
+    "SELECT json_extract(e.attrs, '$.asks') FROM goal g JOIN event e ON e.seq = g.set_seq"
+    " WHERE g.goal_id = ?"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class Opening:
+    """What is known of a goal only as it opens. The goal's own record holds none of it: that
+    record is handed to other agents and printed, and this stays on the computer.
+
+    `sentence` is the person's own, `host` the program whose agent opened it, `step` the open next
+    step it takes up (the end of the earlier work's id and the step's letter), and `asks` the
+    answers its end owes."""
+
+    sentence: str | None = None
+    host: str | None = None
+    step: str | None = None
+    asks: tuple[str, ...] = ()
+
+    def given(self) -> dict[str, Any]:
+        """What the opening says, a thing nobody gave left out."""
+        said: dict[str, Any] = {"sentence": self.sentence, "host": self.host, "step": self.step}
+        said["asks"] = list(self.asks) or None
+        return {name: value for name, value in said.items() if value is not None}
+
+
+@dataclass(frozen=True, slots=True)
+class Ending:
+    """Who ended a goal: the program, and the model its session reported, None for none."""
+
+    host: str | None = None
+    model: str | None = None
+
+    def given(self) -> dict[str, Any]:
+        """What is known of it, the rest left out."""
+        said = {"host": self.host, "model": self.model}
+        return {name: value for name, value in said.items() if value is not None}
+
+
+def saved(
+    prior: Goal | None, goal: Goal, caller: str, beside: Opening | Ending | None = None
+) -> str | None:
     """A new goal's title, with its objective as its text, and again when a revision words it
     otherwise; a statement a revision adds; its end."""
+    known = {} if beside is None else beside.given()
     if prior is None:
-        opened(goal, caller)
+        opened(goal, caller, known)
     elif len(goal.statements) > len(prior.statements):
         return noted(str(goal.goal_id), goal.statements[-1])
     elif goal.state != "OPEN":
-        closed(goal)
+        closed(goal, known)
     elif _said(goal) != _said(prior):
         _set(goal)
     return None
 
 
-def opened(goal: Goal, caller: str) -> None:
+def opened(goal: Goal, caller: str, known: Mapping[str, Any] = MappingProxyType({})) -> None:
     """A goal id is its declaration's and opener's digest, so a goal the history already holds
     (another workspace's same declaration, or a workspace made again) is not recorded twice."""
     goal_id, (said, text) = str(goal.goal_id), _said(goal)
-    exists = "SELECT 1 FROM goal WHERE goal_id = ?"
-    history.record_new(
-        exists, (goal_id,), "goal.set", ("goal", goal_id), said, text=text, actor=_actor(caller)
+    begin = partial(
+        history.record_new,
+        "SELECT 1 FROM goal WHERE goal_id = ?",
+        (goal_id,),
+        "goal.set",
+        ("goal", goal_id),
+        text=text,
+        actor=_actor(caller),
     )
+    try:
+        begin({**said, **known})
+    except DataError as error:
+        if error.failure.code != _SECRET or "sentence" not in known:
+            raise
+        kept = {name: value for name, value in known.items() if name != "sentence"}
+        begin({**said, **kept})  # a sentence that holds a credential is never written
 
 
-def closed(goal: Goal) -> None:
+def owed(goal: Goal) -> tuple[str, ...]:
+    """The answers this goal's end owes, as its own opening said; none for one opened before a
+    release asked, or that the history does not hold."""
+    held = history.opened_log()
+    if held is None:
+        return ()
+    found = held[0].read(_ASKED, (str(goal.goal_id),))
+    return tuple(json.loads(found[0][0])) if found and found[0][0] else ()
+
+
+def closed(goal: Goal, known: Mapping[str, Any] = MappingProxyType({})) -> None:
     """A goal's end at its own moment, once: how it ended, with the one sentence it came to as the
-    text, its submission's summary or why it was dropped."""
+    text, its submission's summary or why it was dropped; and what is known of who ended it."""
     goal_id, came, done = str(goal.goal_id), goal.submission, goal.completion
-    said = {"state": _ENDS[goal.state]} | ({} if came is None else {"outcome": came.outcome})
+    said = {"state": _ENDS[goal.state], **known}
+    said |= {} if came is None else {"outcome": came.outcome}
     ended = goal.recorded_at if done is None else done.checked_at
     end = partial(
         history.record_new,
@@ -115,6 +187,14 @@ def closed(goal: Goal) -> None:
         end()  # the ledger never keeps a credential: the goal's own record alone has the words
 
 
+def ending_in(characters: str) -> tuple[str, ...]:
+    """The workspace's goals whose id ends in these characters."""
+    held = history.opened_log()
+    if held is None:
+        return ()
+    return tuple(row[0] for row in held[0].read(_NAMED, (held[1], characters)))
+
+
 def unended() -> tuple[str, ...]:
     """The workspace's goals whose end the ledger does not hold, in the order they were opened."""
     held = history.opened_log()
@@ -128,7 +208,8 @@ def settle(goal: Goal) -> None:
     if held is None:
         return
     ((attrs, text),) = held[0].read(_SET, (str(goal.goal_id),))
-    if (json.loads(attrs), text) != _said(goal):
+    (said, words), before = _said(goal), json.loads(attrs)
+    if text != words or any(before.get(name) != value for name, value in said.items()):
         _set(goal)
     if goal.state != "OPEN":
         closed(goal)

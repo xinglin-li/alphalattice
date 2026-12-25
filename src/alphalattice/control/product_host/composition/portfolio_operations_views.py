@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, cast
@@ -35,20 +35,22 @@ from alphalattice.control.task_control.registry import (
 from alphalattice.interface.local_application.failure_codes import (
     located_failure,
 )
-from alphalattice.interface.local_application.person_report import Language, first_screen
+from alphalattice.interface.local_application.person_report import MARKET, Language, first_screen
 from alphalattice.interface.local_application.portfolio_research import (
     OperationCaller,
     PortfolioResearchOperationRequest,
 )
 from alphalattice.interface.local_application.strategy_page import strategy_name
-from alphalattice.interface.local_application.today_page import today_page
+from alphalattice.interface.local_application.today_page import day_without, today_page
 
 if TYPE_CHECKING:
     from alphalattice.control.product_host.composition.committee import Floor
+    from alphalattice.control.product_host.composition.work_notes import DayWord
 
 
 def _moments(snapshot: dict[str, Any]) -> list[datetime]:
-    """When a delivery's first screen changes its words: its entry opens, its evidence expires."""
+    """When a delivery's first screen changes its words: its entry opens, its evidence expires.
+    A day with no result yet changes them once more, when the first one is due."""
     sections = snapshot["sections"]
     moments = [sections["positions"]["value"]["schedule"]["entry_open_at"]]
     if review := (sections["evidence_cro"].get("value") or {}).get("review"):
@@ -61,6 +63,20 @@ def _named(selector: dict[str, str]) -> tuple[str, str]:
     return selector["update_task_id"], selector["update_publication_hash"]
 
 
+def _without(
+    day: str, updates: Sequence[Mapping[str, Any]], now: datetime, language: Language
+) -> dict[str, object]:
+    """What is said of a day that none of these updates brought positions for: why, the days that
+    have some, and the work that holds the update it names."""
+    from .day_facts import why_no_positions, work_of  # lazy: a day with none
+
+    facts = why_no_positions(day, now.astimezone(MARKET).date(), updates)
+    days = {str(e["positions_session"]) for e in updates if e["final_delivery"]}
+    said, task = day_without(day, facts, language), facts.get("task")
+    work = None if task is None else work_of(task)
+    return {"days": sorted(days, reverse=True), **said, "work": work}
+
+
 _Stands = tuple[dict[str, Any], str, dict[str, Any] | None]
 """A computed book as History lists it, how it stands and its review."""
 
@@ -70,8 +86,14 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
 
     __slots__ = ()
 
-    def workspace_context(self, *, caller: OperationCaller) -> dict[str, object]:
-        """Join existing read operations on demand; no cached readiness or new authority."""
+    def workspace_context(
+        self, *, caller: OperationCaller, opening: bool = False
+    ) -> dict[str, object]:
+        """Join existing read operations on demand; no cached readiness or new authority.
+
+        A page's `opening` leaves the data's own state out: it proves every Panel the working copy
+        serves, no page shows it first, and those that do ask for it by itself.
+        """
         sections: dict[str, object] = {}
         requests = (
             (
@@ -99,6 +121,8 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             timeout_seconds=0.05, task_log=False, proves_market_bytes=False
         ) as batched:
             for name, request in requests:
+                if opening and name == "data_update":
+                    continue
                 if not batched and name == "data_update":
                     sections[name] = {
                         "status": "BUSY",
@@ -159,6 +183,7 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
         *,
         session_token: str,
         include_context: bool = False,
+        opening: bool = False,
         caller: OperationCaller = "HUMAN",
     ) -> dict[str, object]:
         # Context's first reader refreshes the manifest inside its shared scope.
@@ -168,6 +193,8 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
         Args:
             session_token: Explicit connection session token to project.
             include_context: Whether to include the workspace context projection.
+            opening: Whether a page asks it to open, which leaves out the data's own state and each
+                strategy's dates: no page reads them here, and its activation states them.
             caller: Declared operation caller.
 
         Returns:
@@ -175,7 +202,7 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             views.
         """
         if include_context:
-            context = {"research_context": self.workspace_context(caller=caller)}
+            context = {"research_context": self.workspace_context(caller=caller, opening=opening)}
         else:
             self._refresh_prepared_inputs()
             context = {}
@@ -228,7 +255,7 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                     "score_source_modes": list(value.installed_modes),
                     "research_update_configured": self._update_configured(value.strategy_id),
                     "strategy_dates": None
-                    if self.activations is None
+                    if opening or self.activations is None
                     else self.activations.dates(value.strategy_id),
                 }
                 for value in sorted(self._packages.values(), key=lambda item: item.strategy_id)
@@ -342,6 +369,12 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
         shown: dict[str, object] = workbench_review(self, None, publication, language)
         return shown
 
+    def day_word(self, review: str) -> DayWord | None:
+        """The word the day of that published review came to; None for a review of no day."""
+        from .workbench_review import reviewed_day  # lazy: the review's own records
+
+        return reviewed_day(self, review)
+
     def today(
         self,
         day: str | None,
@@ -364,7 +397,7 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
         Returns:
             The date's first screen (`FirstScreen.answer`), the days its saved book has run
             (`days`) and whether an ask that names nothing answers this same update (`latest`),
-            or NO_BOOK when no positions answer.
+            or NO_BOOK when no positions answer, of a day named with why it has none (`_without`).
 
         Raises:
             ValueError: A record that could have been the date's cannot be read.
@@ -403,7 +436,15 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             ]
             if not books:
                 refuse_unread(listing, "update")
-                return {"status": "NO_BOOK", "date": day}
+                none: dict[str, object] = {"status": "NO_BOOK", "date": day}
+                if day is None:
+                    return none
+                own = [
+                    e
+                    for e in listed
+                    if e["kind"] == "CONTINUOUS_UPDATE" and (book is None or extends(e) == book)
+                ]
+                return none | _without(day, own, now, language)
             reviews: dict[str, dict[str, Any]] = {}
             for entry in listed:
                 if entry["kind"] == "CRO_REVIEW":
@@ -451,6 +492,8 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             answer["running"] = package in running
             if shown is not own[0] or shown["positions_session"] < days[0]:
                 answer["earlier_update"] = shown["book"]["update_task_id"]
+                if answer.get("owed"):  # an update came since, and its own page says what waits
+                    answer |= {"waits": "", "owed": False}
             try:  # a record the unnamed ask cannot read leaves the day standing under its own name
                 answer["latest"] = shown is newest_and_latest(dated)[1][0]
             except ValueError:
@@ -500,12 +543,14 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                 if not delivered:  # what an open committee's members say is not the day's answer
                     parts |= {"committee": None, "floor": None}
                 snapshot, reading = update_delivery(**parts)
-                ahead = [at for at in _moments(snapshot) if at > now]
                 facts = self._day_facts(parts["readback"])
+                moments = _moments(snapshot) + ([] if facts["result"] else [facts["due"]])
+                ahead = [at for at in moments if at > now]
                 rows = position_names(parts["readback"])
                 names = page_companies(rows, parts["review"], reading.companies, language)
                 said = replace(reading, language=language, companies=names)
                 shown = first_screen(snapshot, said).answer()
+                shown.pop("left_out", None)  # the read of the day's companies says it
                 read = None  # the review's own value, whose companies to watch Today lists
                 if delivered:
                     read = workbench_review(
@@ -513,7 +558,7 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                     )
                 else:
                     shown["verdict"] = None
-                shown |= today_page(shown, facts, read, language)
+                shown |= today_page(shown, facts, read, language, now=now)
                 shown["strategy"] = strategy_name(entry["strategy_package_id"], language)
                 # the saved book this day extends, as its own reading names it
                 shown["book_task_id"] = parts["readback"]["realized_performance"][
@@ -523,6 +568,8 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
 
             held = self.readbacks.read(("today", asked), compose)
             self.todays[asked] = held
+            if self.day_shown is not None:
+                self.day_shown()
         return {
             "status": "TODAY",
             "review": standing,
@@ -552,6 +599,15 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
         if (held := self.todays.get(key)) is None:
             held = self.todays[key] = day_facts(self, readback)
         return held
+
+    def _day_chosen(self, readback: dict[str, Any]) -> dict[str, Any]:
+        """Why an update's day chose as it did, from the facts its first screen kept, else made
+        again: a readback without its position rows makes no other fact."""
+        from .day_facts import day_chosen  # lazy: as above
+
+        held = self.todays.get(("facts", readback["realized_performance"]["publication_hash"]))
+        chosen: dict[str, Any] = day_chosen(self, readback) if held is None else held["chosen"]
+        return chosen
 
     def _strategy_task(
         self, request: PortfolioResearchOperationRequest

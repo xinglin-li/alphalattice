@@ -2376,6 +2376,7 @@ _LAWFUL_BYPASSES: Final[Mapping[str, Mapping[str, str]]] = {
 """Each kind's lawful sites outside its owner, by unit, with why each stays."""
 _BYPASS_OWNERS: Final[Mapping[str, frozenset[str]]] = {
     "transaction": _TRANSACTION_OWNERS,
+    "shared-lake": frozenset({"alphalattice.foundation.data_layer.*"}),  # the store's own package
     "memory-read": frozenset({"alphalattice.kernel.telemetry.meter"}),  # one quantity
     "memory-sampler": frozenset(  # one sampling meter; a tree's TreeMemory watches its tree
         {
@@ -2454,6 +2455,9 @@ _BYPASS_REPAIRS: Final[Mapping[str, str]] = {
     "result-buffer-copy": "pass the Arrow buffer view to the writer",
     "batched-owner-sql": "run the set through the existing owner's batched statement",
     "catalog-write": "write the catalog through StorePort's commit, publish or carry",
+    "shared-lake": "read the store on a cursor of its own, closed with its read (with "
+    "kernel.storage.cursor(port.lake) as own): one connection serves one call at a time, and a "
+    "Task that leaves a cursor open fails",
     "transaction": "run it inside kernel.storage.transaction, which begins, commits and rolls back",
     "memory-read": "read private bytes through kernel.telemetry's private_bytes",
     "memory-sampler": (
@@ -2954,13 +2958,16 @@ def _owner_sites(
     did not take here (a parameter or binding named for one, ``_DIGEST_HOLDER``, or a logical
     digest call, ``_LOGICAL_DIGESTS``) is read for its placements the same way.
     ``catalog-write``: an SQL text that
-    inserts, updates, deletes or merges into the catalog (``lake.``). ``transaction``: an
-    ``execute`` call, or a call of a name bound to one, whose statement is BEGIN, COMMIT or
-    ROLLBACK: a string, an f-string or concatenation with that literal head, either branch of a
-    conditional, or a module constant holding one; or a ``begin()``, ``commit()`` or
-    ``rollback()`` with no argument on a receiver the module runs SQL on (``execute``, ``sql`` or
-    ``query``), the engines' method forms. ``memory-read``: a call of a per-process memory
-    reading (psutil's ``memory_info`` or ``memory_full_info``, ``resource.getrusage``,
+    inserts, updates, deletes or merges into the catalog (``lake.``). ``shared-lake``: the store's
+    own connection (a ``.lake`` attribute) taken for anything but a cursor of it that a ``with``
+    closes.
+    ``transaction``: an ``execute`` call, or a call of a name bound to one, whose statement is
+    BEGIN, COMMIT or ROLLBACK: a string, an f-string or concatenation with that literal head,
+    either branch of a conditional, or a module constant holding one; or a ``begin()``,
+    ``commit()`` or ``rollback()`` with no argument on a receiver the module runs SQL on
+    (``execute``, ``sql`` or ``query``), the engines' method forms. ``memory-read``: a call of a
+    per-process memory reading (psutil's ``memory_info`` or ``memory_full_info``,
+    ``resource.getrusage``,
     ``GetProcessMemoryInfo`` or ``proc_pid_rusage``), by its name on any receiver.
     ``memory-sampler``: a loop that reads the meter (``_METER_READINGS``) on each pass, directly
     or through a function this module defines that does, so samples memory over time: in a
@@ -3362,6 +3369,15 @@ def _owner_sites(
                 sites.append([n.lineno, "memory-read", own])
             if attaches(n, values, own):
                 sites.append([n.lineno, "attach-file", own])
+        for n in _of(body, ast.Attribute):
+            if n.attr == "lake" and isinstance(n.ctx, ast.Load):
+                above = parents.get(n)
+                cursor = isinstance(above, ast.Call) and called(above) == "cursor"
+                closes = parents.get(above) if cursor and above is not None else None
+                if isinstance(closes, ast.Call) and called(closes) == "closing":
+                    closes = parents.get(closes)
+                if not isinstance(closes, ast.withitem):
+                    sites.append([_line(n), "shared-lake", own])
         for n in _of(body, ast.Name, ast.Attribute, ast.Call):
             if (kind := owned(n)) is not None:
                 sites.append([_line(n), kind, own])

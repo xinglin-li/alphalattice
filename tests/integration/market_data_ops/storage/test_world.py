@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import shutil
 import sqlite3
+import uuid
 from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
@@ -13,6 +14,7 @@ from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from importlib.metadata import version
 from pathlib import Path
+from threading import Barrier
 from typing import Any
 
 import duckdb
@@ -47,13 +49,25 @@ from alphalattice.foundation.market_data_ops.sources.manifest import (
     build_quality_filtered_research_manifest,
 )
 from alphalattice.foundation.market_data_ops.sources.sanitization import sanitize_payload
+from alphalattice.foundation.market_data_ops.storage import (
+    coverage,
+    market_snapshots,
+    world,
+    world_reads,
+)
 from alphalattice.foundation.market_data_ops.storage import duckdb as market_storage
-from alphalattice.foundation.market_data_ops.storage import market_snapshots, world, world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.foundation.market_data_ops.storage.world_upgrade import market_upgrade_family
 from alphalattice.kernel import storage
 from alphalattice.kernel.clock import task_observation
 from alphalattice.kernel.identity import blake3_filename, canonical_hash
+from alphalattice.kernel.resources import (
+    ResourceAmounts,
+    ResourceLease,
+    finish_task_resources,
+    task_resource_lifetime,
+    use_resource_lease,
+)
 from tests._support.identity_fixtures import fixture_digest
 from tests.workspace_maintenance.acquisition_manifest import NOW, acquisition_manifest
 from tests.workspace_maintenance.audit_workspace import audit_one
@@ -1680,6 +1694,36 @@ def test_a_workspace_open_admits_its_market_tables_once_and_a_correction_from_it
         ]
 
 
+def _pages_opened_at_once_each_read_the_store(store: MarketDataRepository) -> None:
+    """One connection serves one call at a time: each asker reads on a cursor of its own."""
+    asks = 8
+    together = Barrier(asks)
+
+    def ask(_: int) -> list[object]:
+        together.wait()
+        said = []
+        for _ in range(25):
+            with world._universe_surface() as surface:
+                said.append((coverage.written(store), surface.execute("SELECT 1").fetchone()))
+        return said
+
+    with ThreadPoolExecutor(asks) as pages:
+        said = {one for page in pages.map(ask, range(asks)) for one in page}
+    assert said == {(coverage.written(store), (1,))}
+
+
+def _a_task_that_reads_the_store_leaves_no_cursor_open(manifest: UniverseManifest) -> None:
+    """Its first preparation reads the universe and its sectors: a cursor left open there would
+    fail the Task at its end, with its work done."""
+    revision, latest = manifest.revision_sha256, world_reads.LATEST
+    lease = ResourceLease(uuid.uuid4(), ResourceAmounts(cpu=1))
+    with use_resource_lease(lease), task_resource_lifetime(strict=True):
+        read = world.load_universe_manifest_revision(revision, latest, workspace_id="w1")
+        world.sector_map(("listing-aapl",), session=DAYS[1], cutoff_us=latest)
+        finish_task_resources(succeeded=True)
+    assert read.revision_sha256 == revision
+
+
 @pytest.mark.proves("market_data_ops.world_serves_the_workspace_market_reads")
 def test_world_serves_every_read_outside_a_writing_stage_which_reads_its_buffer(
     workspace: tuple[MarketDataRepository, UniverseManifest, Path],
@@ -1755,6 +1799,8 @@ def test_world_serves_every_read_outside_a_writing_stage_which_reads_its_buffer(
     bars(store, manifest, (DAYS[-1], NEW), 103.0, 1)  # a write publishes at its update's end
     written = [read()]
     before = admissions()
+    _pages_opened_at_once_each_read_the_store(store)
+    _a_task_that_reads_the_store_leaves_no_cursor_open(manifest)
     # a stage writing and reading listing by listing, its commits in a retained instance's WAL:
     # it reads its buffer, and publishes once at its end, through the retained instance
     with store.database.retain(read_only=False):

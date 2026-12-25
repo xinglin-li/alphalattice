@@ -6,7 +6,12 @@ from datetime import date, timedelta
 import numpy as np
 import pytest
 
-from alphalattice.investment.alpha_research.evaluation.record import ScoredSessions, model_record
+from alphalattice.investment.alpha_research.evaluation.record import (
+    ScoredSessions,
+    first_names,
+    model_record,
+    months_after,
+)
 
 TEST_SOURCE = "src/alphalattice/investment/alpha_research/evaluation/record.py"
 NAMES, A_MONTH = 120, 10
@@ -48,6 +53,21 @@ def test_a_model_holds_until_its_last_months_fall_by_more_than_chance(follows, s
 
 
 @pytest.mark.proves("alpha_research.a_model_stands_by_the_months_it_was_scored_on")
+def test_each_tenth_of_a_ranking_says_what_it_earned_above_all_of_it():
+    """The lowest scores stand first; a tenth no name falls in, since most share one score, says
+    nothing."""
+    scored = _scored([1.0] * 3)
+    tenths = model_record(scored, 1, (), False)["tenths"]
+    earned = [one["excess"] for one in tenths]
+    assert len(tenths) == 10 and sum(earned) == pytest.approx(0, abs=1e-12)
+    assert earned[0] < -0.005 < 0.005 < earned[-1] and tenths[-1]["t"] > 2 > -2 > tenths[0]["t"]
+    alike = scored.scores + 1
+    alike[:, 12:] = 0.5
+    read = model_record(replace(scored, scores=alike), 1, (), False)["tenths"]
+    assert [n for n, one in enumerate(read) if one["excess"] is not None] == [4, 9]
+
+
+@pytest.mark.proves("alpha_research.a_model_stands_by_the_months_it_was_scored_on")
 def test_a_return_over_two_sessions_needs_both_settled_and_side_by_side():
     """A missing session in between, or a return not settled yet, leaves its session out."""
     scored = _scored([1.0])
@@ -66,3 +86,28 @@ def test_a_model_that_chooses_is_read_over_its_candidates_and_the_choice_apart()
     assert (own["names"], own["trained"], own["next"]) == (104, "2026-04", "2026-07")
     assert model_record(scored, 1, (), False)["offered"] is None
     assert own["offered"]["ic"] != own["ic"] and own["months"][-1]["trend_offered"] is not None
+
+
+@pytest.mark.proves("alpha_research.a_model_stands_by_the_months_it_was_scored_on")
+def test_each_training_is_read_by_the_months_until_the_next():
+    """A longer month counts for more; one whose months end before the record begins has none."""
+    months = [
+        {"month": f"2026-{n:02}", "ic": ic, "days": days}
+        for n, ic, days in ((4, 0.1, 10), (5, 0.4, 20), (6, 0.1, 10), (7, -0.2, 5))
+    ]
+    assert months_after(months, ("2026-01", "2026-04", "2026-07")) == [
+        None,
+        pytest.approx(0.25),
+        pytest.approx(-0.2),
+    ]
+    assert months_after([], ()) == []
+
+
+@pytest.mark.proves("alpha_research.a_model_stands_by_the_months_it_was_scored_on")
+def test_the_ten_names_rated_highest_stand_beside_where_they_stood_before():
+    """Of two with one score the first by name leads, and one that was not ranked before says so."""
+    now = {f"n{at:02}": float(min(at, 11)) for at in range(1, 14)}
+    first = first_names(now, {"n11": 1.0, "n12": 2.0})
+    assert [one["name"] for one in first[:4]] == ["n11", "n12", "n13", "n10"]
+    assert [(one["rank"], one["before"]) for one in first[:3]] == [(1, 2), (2, 1), (3, None)]
+    assert len(first) == 10 and first_names({}, now) == []

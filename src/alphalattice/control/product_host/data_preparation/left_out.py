@@ -14,10 +14,12 @@ from datetime import date
 from itertools import product
 from typing import Any, Final
 
+from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
 from alphalattice.foundation.feature_engine.inputs.contracts import (
     quarantine_qualification_domain,
 )
 from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
+from alphalattice.foundation.market_data_ops.storage import coverage
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.message_catalog import catalog_words
 
@@ -34,6 +36,10 @@ _DONE: Final = {
 }
 """The sentence for what was done with a company, in the order they are said: what changed a holding
 first."""
+_HELD: BoundedMemo[tuple[object, ...], dict[str, str]] = BoundedMemo(
+    capacity=4, cache_id="product_host.set_aside"
+)
+"""What the last sessions asked of could not judge, by their store as it was last written."""
 
 
 def left_out(
@@ -69,7 +75,8 @@ def set_aside(
     names: Mapping[str, str],
     session: date,
 ) -> dict[str, str]:
-    """The companies a session could not judge, by symbol, each with what its data must still prove.
+    """The companies a session could not judge, by symbol, each with what its data must still prove;
+    read once until the market store or the Host's catalogue is written.
 
     Args:
         market: The workspace's market store, whose source roster names each listing.
@@ -80,6 +87,18 @@ def set_aside(
     Returns:
         Each symbol with its domain: MARKET_DATA, BASE_FEATURES or SECTOR_REFERENCE.
     """
+    key = (str(market.path), *coverage.written(market), session, frozenset(names))
+    if (held := _HELD.get(key)) is None:
+        held = _HELD[key] = _read_aside(market, panel, names, session)
+    return dict(held)
+
+
+def _read_aside(
+    market: MarketDataRepository,
+    panel: PanelStateRepository,
+    names: Mapping[str, str],
+    session: date,
+) -> dict[str, str]:
     readiness = market.readiness.load("us-current-index-research")
     if readiness is None or readiness.active_manifest_revision is None:
         return {}

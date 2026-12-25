@@ -24,6 +24,7 @@ from alphalattice.control.product_host.composition.portfolio_operations_views im
     PortfolioOperationsViews,
 )
 from alphalattice.interface.local_application.person_report import Reading
+from alphalattice.interface.local_application.record_report import why_said
 from alphalattice.interface.local_application.web import (
     LocalWebApplication,
     LocalWebError,
@@ -52,9 +53,18 @@ TEST_SOURCE = "src/alphalattice/control/product_host/composition/portfolio_opera
 
 def _book(name: str, session: str, final: bool = True, of: str = "saved") -> dict[str, object]:
     book = {"update_task_id": name, "update_publication_hash": name}
-    said = {"positions_session": session, "final_delivery": final}
-    said["recorded_at"] = f"{session}T12:00:00+00:00"
+    said = {"positions_session": session, "final_delivery": final, "task_id": name}
+    said |= {"recorded_at": f"{session}T12:00:00+00:00", "decision_sessions": []}
     return {"book": book, "strategy_package_id": "STRATEGY", "checkpoint_hash": of, **said}
+
+
+def _stopped(name: str, decides: str, of: str = "saved") -> dict[str, object]:
+    """An update that never brought the positions its session was to decide."""
+    said = {"status": "BLOCKED", "failure_code": DOUBT, "decision_sessions": [decides]}
+    return _book(name, decides, of=of) | {"positions_session": None, "final_delivery": None} | said
+
+
+DOUBT = "data.truth_review_required"
 
 
 def _lost(kind, admitted=None, ended=None):
@@ -75,8 +85,8 @@ LOST_REVIEW, UPDATE = _lost("CRO_REVIEW"), "portfolio_public_watermark_advanceme
 
 def _asked(books, reviewed, still_open, day, monkeypatch, of=None, update=None):
     """Ask for a day over what History lists; the first screen is its book's."""
-    lost = [book for book in books if "failure_code" in book]
-    books = [book for book in books if "failure_code" not in book]
+    lost = [book for book in books if "kind" in book]
+    books = [book for book in books if "kind" not in book]
     listed = [
         *({**book, "kind": "CONTINUOUS_UPDATE"} for book in books),
         *({"kind": "CRO_REVIEW", "book": {"update_publication_hash": name}} for name in reviewed),
@@ -103,6 +113,8 @@ def _asked(books, reviewed, still_open, day, monkeypatch, of=None, update=None):
         _first_screen=lambda entry, standing, review, _language, _now, floor: {
             "floor": floor(*entry["book"].values()),
             "earlier_update": None,
+            "owed": True,
+            "waits": "an update brings it",
             "book": entry["book"]["update_task_id"],
             "date": entry["positions_session"],
             "review": standing,
@@ -214,11 +226,14 @@ def test_home_shows_the_latest_delivered_day_or_the_day_named(
         return
     answer = _asked(books, reviewed.split(), still_open.split(), day, monkeypatch)
     if shown is None:
-        assert answer == {"status": "NO_BOOK", "date": day}
+        assert (answer["status"], answer["date"]) == ("NO_BOOK", day)
+        assert day or set(answer) == {"status", "date"}, "no day at all says nothing of one"
         return
     assert (answer["book"], answer["review"]) == (shown, standing)
     assert answer["reviewed"] is (shown in reviewed.split())
     assert answer["earlier_update"] == (None if on_its_page else shown), "any other, by its update"
+    owed = (True, "an update brings it") if on_its_page else (False, "")
+    assert (answer["owed"], answer["waits"]) == owed, "of any other, a later one came"
     named = answer.get("newer")
     assert (named and (named["date"], named["review"])) == newer
 
@@ -240,7 +255,7 @@ TWO_BOOKS = [
         ("old", TUE, "old-tue", [TUE, MON], True),
         ("old", MON, "old-mon", [TUE, MON], False),
         ("new", TUE, "new-tue", [WED, TUE], False),
-        ("old", WED, None, None, None),
+        ("old", WED, None, [TUE, MON], None),
         ("never run", None, None, None, None),
     ],
     ids=[
@@ -259,7 +274,8 @@ def test_a_saved_books_day_is_its_own_whatever_else_ran_on_it(
     names = [str(book["book"]["update_task_id"]) for book in TWO_BOOKS]
     answer = _asked(TWO_BOOKS, names, [], day, monkeypatch, of)
     if shown is None:
-        assert answer == {"status": "NO_BOOK", "date": day}
+        assert (answer["status"], answer["date"]) == ("NO_BOOK", day)
+        assert answer.get("days") == days
         return
     assert (answer["book"], answer["days"]) == (shown, days)
     assert answer["earlier_update"] == (None if on_its_page else shown)
@@ -306,9 +322,38 @@ def test_a_day_says_whether_it_is_the_one_an_unnamed_ask_answers(
     day = asked.get("day")
     answer = _asked(books, reviews, [], day, monkeypatch, asked.get("of"), asked.get("update"))
     if shown is None:
-        assert answer == {"status": "NO_BOOK", "date": day}
+        assert answer["said"] == "The positions of Dec 14 are in another update"
         return
     assert (answer["book"], answer["latest"]) == (shown, latest)
+
+
+@pytest.mark.proves("product_host.a_day_without_positions_says_why")
+def test_a_day_whose_update_stopped_names_the_reason_and_the_work_that_holds_it(monkeypatch):
+    """The work is the goal the update ran for, else the update itself, and the reason the one the
+    research log gives."""
+    updates = [_stopped("stopped", TUE), *TWO_DAYS]
+    reason = why_said({"state": "stopped", "reason_code": DOUBT, "reason": None}, "day", "en")
+    told = {"status": "NO_BOOK", "date": WED, "days": [TUE, MON], "ask": ""}
+    told |= {"said": "The update for Dec 16 was interrupted", "why": reason}
+    monkeypatch.setattr(day_facts, "opened_log", lambda: None)
+    assert reason, "never without one"
+    assert _asked(updates, ["tue"], [], WED, monkeypatch) == told | {"work": "stopped"}
+    monkeypatch.setattr(day_facts, "opened_log", lambda: ("the log", "its workspace"))
+    monkeypatch.setattr(day_facts, "goals_of", lambda _log, tasks: dict.fromkeys(tasks, "its goal"))
+    assert _asked(updates, ["tue"], [], WED, monkeypatch) == told | {"work": "its goal"}
+
+
+@pytest.mark.proves("product_host.a_day_without_positions_says_why")
+def test_a_day_only_another_books_update_was_to_bring_waits_for_one_of_its_own(monkeypatch):
+    installed = {"strategy_package_id": "BALANCED_G2_G6_EQUAL_CAPITAL"}
+    updates = [book | installed for book in (_stopped("stopped", TUE, of="new"), *TWO_DAYS)]
+    said = _asked(updates, ["tue"], [], WED, monkeypatch, "saved")
+    assert (said["said"], said["why"], said["work"]) == (
+        "Dec 16 not updated yet",
+        "",
+        None,
+    )
+    assert said["ask"] == "Update Trend Rebound to the latest trading day"
 
 
 @pytest.mark.proves("product_host.today_is_the_latest_delivered_day")
@@ -316,6 +361,7 @@ def test_a_day_is_composed_once_until_its_words_change(monkeypatch):
     """Its digests hold it, a language at a time, until its entry opens; a day whose committee
     still talks is composed without what the members have said."""
     composed, opened = [], {**_book("tue", TUE)["book"], "session": ("vendor", "session")}
+    ahead = []
     realized = {"source_book_task_id": "book", "publication_hash": HASH}
     said = SimpleNamespace(messages=[{"id": "first"}], opened=opened)
     opens = {"schedule": {"entry_open_at": (NOW + timedelta(hours=1)).isoformat()}}
@@ -330,8 +376,8 @@ def test_a_day_is_composed_once_until_its_words_change(monkeypatch):
     line = [
         {"date": day, "ours": n / 100, "index": 0.0} for n, day in enumerate(["12-14", "12-15"])
     ]
-    known = {"result": {"line": line}, "first": None, "picked": "2026-12-22", "chosen": {}}
-    known |= {"sectors": {}, "listed": {}}
+    known = {"result": {"line": line}, "first": "2026-12-17", "picked": "2026-12-15"}
+    known |= {"due": NOW + timedelta(hours=3), "chosen": {}, "sectors": {}, "listed": {}}
     facts = iter([known])  # and no second read
     monkeypatch.setattr(workbench_review, "workbench_review", lambda *_: None)
     monkeypatch.setattr(day_facts, "day_facts", lambda _host, _readback: next(facts))
@@ -349,6 +395,7 @@ def test_a_day_is_composed_once_until_its_words_change(monkeypatch):
         ),
     )
     host = SimpleNamespace(
+        day_shown=lambda: ahead.append(len(composed)),
         todays={},
         readbacks=SimpleNamespace(read=lambda _key, compose: compose()),
         _published_day=lambda book, _floor: str(book.update_task_id),
@@ -382,11 +429,16 @@ def test_a_day_is_composed_once_until_its_words_change(monkeypatch):
     assert [ask("DELIVERED", tongue)["names"] for tongue in ("en", "zh")] == [ENGLISH, CHINESE]
     assert [parts["floor"] is said for parts in composed] == [True, True], "once a language"
     assert {parts["day"] for parts in composed} == {str(UUID(int=1))}, "read as published"
+    assert "read_left_out" not in composed[0], "whom a data fault kept out comes with the companies"
     assert ask("COMMITTEE_OPEN", "en")["verdict"] is None
     assert (composed[-1]["committee"], composed[-1]["floor"]) == (None, None)
     assert ask("DELIVERED", "en", NOW + timedelta(hours=2))["book_task_id"] == "book"
     assert len(composed) == 4, "its entry opened, so its words are composed again"
     assert ask("DELIVERED", "zh")["result"]["ours"] == "+1.0%", "one result, whatever the language"
+    known["result"], host.todays = None, {("facts", HASH): known}  # none has settled yet
+    waits = [ask("DELIVERED", "en", NOW + timedelta(hours=n))["owed"] for n in (2, 2, 3, 4)]
+    assert (waits, len(composed)) == ([False, False, True, True], 6), "composed again once due"
+    assert ahead == [1, 2, 3, 4, 5, 6], "each day made anew is told once, for what is read ahead"
 
 
 TODAYS_LISTS = r"""

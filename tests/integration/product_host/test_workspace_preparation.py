@@ -14,12 +14,14 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from alphalattice.control.data_platform.data_decision_rule import DataDecisionRule
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
 from alphalattice.control.product_host.composition.local_web_session import LocalPortfolioWebSession
 from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceManifest,
+    initialize_research_workspace,
     publish_research_workspace_manifest,
     read_research_workspace_manifest,
 )
@@ -584,6 +586,11 @@ def test_a_delegated_data_decision_carries_its_preparation_past_a_storage_stop(
 
         monkeypatch.setattr(provider, name, tracked)
     root = tmp_path / "delegated"
+    initialize_research_workspace(root)
+    # The shipped rule settles this move by itself: this person keeps every choice.
+    manifest = read_research_workspace_manifest(root)
+    asks = manifest.with_bindings(data_decision_rule=DataDecisionRule(max_cases=0))
+    publish_research_workspace_manifest(root, asks)
     live = LocalPortfolioWebSession.from_workspace(root, clock=lambda: OBSERVED_AT)
     live.data_provider = provider
     live.data_source_loader = _source_loader_for(symbols, FACTOR_SCALE)
@@ -2056,6 +2063,8 @@ def test_empty_start_and_actor_boundary_without_strategy_or_data_authority(
             _json(live, "/api/results")["failure_code"]
             == "research_workspace.strategy_not_installed"
         )
+        daily = _json(live, "/api/research-update/automation")
+        assert (daily["status"], daily["runs_forward"]) == ("DISABLED", []), "off, not refused"
         assert not live.session.task_control_registry.tasks()
         assert not (tmp_path / "market-data.duckdb").exists()
         manifest_bytes = (tmp_path / "research-workspace.json").read_bytes()

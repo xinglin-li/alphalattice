@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from alphalattice.foundation.data_layer.history_studies import Study, StudyMeasure
+from alphalattice.investment.portfolio_strategy_lab.reporting import study_tries
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import bar
 from alphalattice.investment.portfolio_strategy_lab.reporting.study_tries import read_studies
 
@@ -69,7 +70,8 @@ def test_a_study_has_the_word_its_measure_earned(one: Study, word: str | None) -
 @pytest.mark.proves("portfolio_strategy_lab.a_study_is_a_try_with_its_own_mark")
 def test_a_mark_rises_with_the_tries_of_its_own_question_alone() -> None:
     """The second try of an idea needs more than its first, whichever list it reads. An idea
-    nobody stated is its method on its list, and what is not ended raises nothing."""
+    nobody stated is its method on its list, and what is not ended raises nothing. A line with no
+    result measured nothing."""
     lines = read_studies(
         [
             study(measured(4.0), question="h1"),
@@ -86,6 +88,7 @@ def test_a_mark_rises_with_the_tries_of_its_own_question_alone() -> None:
     assert marks == [bar(n, 1000) for n in (1, 2, 1, 3, 1)]
     today = [line["measure"]["mark_today"] for line in lines if "measure" in line]
     assert today == [bar(n, 1000) for n in (2, 2, 3, 3, 1)]
+    assert study_tries.measured([*lines, {"state": "unreadable"}, {"word": "not measured"}]) == 5
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_study_is_a_try_with_its_own_mark")

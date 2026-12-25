@@ -94,6 +94,13 @@ rests on, what was not done, what it taught and the next steps. Work that
 stopped or was dropped has one too, which says where it stopped, why, and what
 to tell your agent to go on. A day's positions keep their own report.
 
+Some things are known only while the work happens, so they are kept as it
+happens: the sentence you typed, which program did the work and the model it
+reported, what was considered and not run, what was changed from an earlier
+strategy file, and which next step a later work took up. A day in the list says
+what its review came to, or that it was not reviewed. Your own sentence, and
+when you first opened a work in the Workbench, go into no report. What an earlier version did not keep reads as not known.
+
 Work done before this version is in the list too. For the first moments after an
 upgrade a goal may stand as still being read, until its own record has been
 opened.

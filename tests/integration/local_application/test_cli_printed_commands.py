@@ -88,6 +88,7 @@ def test_every_refusal_and_answer_template_command_parses(
                 "bytes": "21474836480",
                 "id": dummy_id,
                 "task-id": dummy_id,
+                "goal-id": dummy_id,
                 "task": dummy_id,
                 "component": "G2_R0_TREND",
                 "its readback": dummy_id,

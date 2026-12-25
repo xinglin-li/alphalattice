@@ -38,9 +38,7 @@ READING = Reading(
     filings={"0001193125-26-000001": FILING},
 )
 KEPT = "An unexplained one-day move is kept as reported; it may be a data error."
-LEFT_OUT = (
-    "Left out of the choice because the recorded prices could not be confirmed: Globe Life, GL Two."
-)
+LEFT_OUT = "Not evaluated because the recorded prices could not be confirmed: Everpure, GLT."
 RECORD = (
     "<!doctype html><html><head><style>main{color:red}</style></head><body><main>"
     "<h1>Sealed positions</h1><p>update_publication_hash blake3:0a1b</p></main></body></html>"
@@ -143,7 +141,8 @@ def _snapshot():
                 "words": LEFT_OUT,
                 "message": "data.left_out.not_chosen",
                 "why": "data.left_out.prices",
-                "companies": ["Globe Life", "GL Two"],
+                "companies": ["Everpure", "GLT"],
+                "symbols": ["P", "GLT"],
             }
         ],
     }
@@ -178,14 +177,14 @@ def test_the_first_screen_answers_in_the_persons_order():
     page = person_page(_snapshot(), RECORD, READING)
     assert _columns(page) == ["watch", "disputes"]
     text = _text(page)
-    parts = ["Passed, 2 disputed", "To watch", "Disputed\n", "3 holdings", "Checked"]
+    parts = ["Passed, 2 disputed", "Watch", "Disputed\n", "All holdings\n3", "Checked"]
     parts += ["Largest weight", "Largest change", "All holdings"]
     at = 0
-    for part in (*parts, "What the filings say"):
+    for part in (*parts, "Key points of the filings"):
         at = text.index(part, at) + len(part)
-    watched = text[text.index("To watch") : text.index("Disputed\n")]
+    watched = text[text.index("Watch") : text.index("Disputed\n")]
     assert "Oracle Corporation" in watched and "Everpure" not in watched  # LOW is not to watch
-    assert "60%" in text and "Not checked" not in text
+    assert "60%" in text and "Not read" not in text
 
 
 @pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")
@@ -193,11 +192,11 @@ def test_the_first_screen_answers_in_the_persons_order():
     ("outcome", "disputed", "headline"),
     [
         ("PROCEED", True, "Passed, 2 disputed"),
-        ("PROCEED_WITH_NOTES", False, "Passed, with limits"),
+        ("PROCEED_WITH_NOTES", False, "Passed, with reservations"),
         ("DECLINE", True, "Not passed, 2 disputed"),
         ("DECLINE", False, "Not passed"),
-        ("FOR_THE_PERSON", True, "Yours to decide, 2 disputed"),
-        ("FOR_THE_PERSON", False, "Yours to decide"),
+        ("FOR_THE_PERSON", True, "Pending your decision, 2 disputed"),
+        ("FOR_THE_PERSON", False, "Pending your decision"),
     ],
 )
 def test_the_headline_is_the_committees_outcome(outcome, disputed, headline):
@@ -217,9 +216,9 @@ def test_the_headline_is_the_committees_outcome(outcome, disputed, headline):
     ("route", "headline"),
     [
         ("NO_MATERIAL_OBJECTION", "Passed review"),
-        ("ACCEPT_WITH_LIMITS", "Passed, with limits"),
-        ("REQUEST_EVIDENCE_REFRESH", "Needs newer evidence"),
-        ("HUMAN_REVIEW_REQUIRED", "Yours to decide"),
+        ("ACCEPT_WITH_LIMITS", "Passed, with reservations"),
+        ("REQUEST_EVIDENCE_REFRESH", "Requires newer evidence"),
+        ("HUMAN_REVIEW_REQUIRED", "Pending your decision"),
         ("MATERIAL_OBJECTION", "Did not pass review"),
     ],
 )
@@ -322,7 +321,16 @@ LATE = replace(READING, expired=True, open_passed=True)
             "P",
             "Contracts ended",
         ),
-        (_without("committee"), READING, "Passed, with limits", "good", 0, "ORCL", "", SENTENCE),
+        (
+            _without("committee"),
+            READING,
+            "Passed, with reservations",
+            "good",
+            0,
+            "ORCL",
+            "",
+            SENTENCE,
+        ),
         (_without("committee and review"), READING, "Not reviewed", "warn", 0, "", "", ""),
         (_snapshot(), LATE, "Passed, 2 disputed", "good", 2, "P ORCL", "P", SENTENCE),
     ],
@@ -376,7 +384,7 @@ def test_a_line_in_another_language_gives_way_to_the_filing_it_rests_on():
 
 @pytest.mark.proves("local_application.a_dated_reports_first_screen_is_one_plain_value")
 def test_a_risk_on_a_company_not_in_the_book_names_the_holding_it_is_also_on():
-    """What to watch opens a holding, so it names only one the date holds or sold."""
+    """What on watch opens a holding, so it names only one the date holds or sold."""
     snapshot = _snapshot()
     issues = snapshot["sections"]["evidence_cro"]["value"]["review"]["receipt"]["submission"]
     issues["material_issues"] = [
@@ -419,27 +427,27 @@ def test_a_date_that_compares_with_none_counts_only_what_it_holds():
     ("case", "english", "chinese"),
     [
         ("objection", "The review raised a material objection.", "复核提出了重大异议。"),
-        ("person", "The review asked you to decide.", "复核请你作决定。"),
+        ("person", "The review requests your decision.", "复核提请你决定。"),
         ("refresh", "The review asked for fresh evidence.", "复核要求补充新证据。"),
-        ("unread", "Not checked", "没查成"),
+        ("unread", "Not read", "未查阅"),
         ("small-unread", "0.43%", "0.43%"),
-        ("subprecision-unread", "Not checked\n<0.01%", "没查成\n<0.01%"),
+        ("subprecision-unread", "Not read\n<0.01%", "未查阅\n<0.01%"),
         (
             "carried-finding",
             "Read as of 2026-12-11 (expired)",
             "截至 2026-12-11 的查阅\uff08已过期\uff09",
         ),
-        ("partial", "Partly read (40% of the filing text)", "部分查阅\uff08占文件正文的 40%\uff09"),
+        ("partial", "Partly read (40% of the filing text)", "部分查阅\uff08占公告正文的 40%\uff09"),
         ("unstated", "Reading not recorded", "未记录查阅情况"),
         ("passages", "Read, 2 passages missing.", "已查阅\uff0c缺 2 段。"),
         (
             "uncounted",
             "Missing passages not recorded for 1 more filing.",
-            "另有 1 份文件没有记录缺段。",
+            "另有 1 份公告未记录缺段。",
         ),
-        ("uncounted-one", "Missing passages not recorded", "缺段没有记录"),
-        ("before-the-count", "Missing passages not recorded", "缺段没有记录"),
-        ("omitted", "2 findings were left out by the limit.", "有 2 条发现因达到上限而未列出。"),
+        ("uncounted-one", "Missing passages not recorded", "缺段未记录"),
+        ("before-the-count", "Missing passages not recorded", "缺段未记录"),
+        ("omitted", "2 findings omitted by the limit.", "另有 2 条发现因达到上限未列出。"),
         ("carried", "Read as of 2026-12-11 (expired)", "截至 2026-12-11 的查阅\uff08已过期\uff09"),
         ("quote", "The quote could not be confirmed.", "无法确认该引文。"),
     ],
@@ -522,7 +530,7 @@ def test_a_dossier_only_claims_the_review_it_records(case, english, chinese):
             assert '<i class="mark warn"' in page
             assert ("Passed, 2 disputed" if language == "en" else "2 只持仓有异议") in words
         elif case in {"partial", "unstated"}:
-            assert "Checked, nothing found" not in words
+            assert "Read, no findings" not in words
             assert "Everpure" in words
         elif case == "unread":
             assert "40%" in words
@@ -578,7 +586,7 @@ def _reviewed(cutoff, findings, opened=OPENED, against=()):
             (
                 "Reviewed after the market opened on the holding day: "
                 "1 of 1 findings uses a later filing.",
-                "复核做于持仓日开盘之后\uff1a1 条发现中有 1 条用到更晚的文件。",
+                "复核做于持仓日开盘之后\uff1a1 条发现中有 1 条引用更晚的公告。",
             ),
             ("2026-12-19", "after the open", "开盘之后"),
         ),
@@ -586,7 +594,7 @@ def _reviewed(cutoff, findings, opened=OPENED, against=()):
             _reviewed("2026-12-23T03:00:00Z", [[EARLY, LATER], [LATER], [EARLY]]),
             (
                 "Reviewed on 2026-12-22, after the holding day: 2 of 3 findings use later filings.",
-                "复核做于 2026-12-22\uff0c晚于持仓日\uff1a3 条发现中有 2 条用到更晚的文件。",
+                "复核做于 2026-12-22\uff0c晚于持仓日\uff1a3 条发现中有 2 条引用更晚的公告。",
             ),
             ("2026-12-21", "after the holding day", "晚于持仓日"),
         ),
@@ -594,7 +602,7 @@ def _reviewed(cutoff, findings, opened=OPENED, against=()):
             _reviewed("2026-12-22T20:03:00Z", [[EARLY]]),
             (
                 "Reviewed on 2026-12-22, after the holding day: no finding uses a later filing.",
-                "复核做于 2026-12-22\uff0c晚于持仓日\uff1a所有发现都没有用到更晚的文件。",
+                "复核做于 2026-12-22\uff0c晚于持仓日\uff1a所有发现均未引用更晚的公告。",
             ),
             None,
         ),
@@ -603,7 +611,7 @@ def _reviewed(cutoff, findings, opened=OPENED, against=()):
             (
                 "Reviewed on 2026-12-22, after the holding day: "
                 "1 of 2 findings uses a later filing.",
-                "复核做于 2026-12-22\uff0c晚于持仓日\uff1a2 条发现中有 1 条用到更晚的文件。",
+                "复核做于 2026-12-22\uff0c晚于持仓日\uff1a2 条发现中有 1 条引用更晚的公告。",
             ),
             None,
         ),
@@ -656,9 +664,9 @@ def test_a_review_made_after_its_day_opened_says_so_and_marks_each_later_filing(
 def test_the_labels_speak_chinese_and_an_authors_words_stay_as_written():
     page = person_page(_snapshot(), RECORD, replace(READING, language="zh"))
     text = _text(page)
-    assert "{{html_open:zh-CN}}" in page and "2 只持仓有异议" in text and "方案未改" in text
-    assert "建议减" in text and "purchases outrun cash." in text.lower()
-    assert "To watch" not in text and "Plan unchanged" not in text
+    assert "{{html_open:zh-CN}}" in page and "2 只持仓有异议" in text and "方案不变" in text
+    assert "建议减持" in text and "purchases outrun cash." in text.lower()
+    assert "Watch" not in text and "Plan unchanged" not in text
 
 
 @pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")
@@ -686,7 +694,7 @@ def test_a_date_with_neither_says_it_was_not_reviewed():
     """No committee and no review: the holdings stand, with nothing claimed about either."""
     text = _text(person_page(_without("committee and review"), RECORD, READING))
     assert "Not reviewed" in text and "All holdings" in text
-    assert not any(part in text for part in ("To watch", "Disputed", "Checked", "filings say"))
+    assert not any(part in text for part in ("Watch", "Disputed", "Checked", "filings say"))
 
 
 @pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")
@@ -695,7 +703,7 @@ def test_nothing_disputed_and_no_exit_are_said_plainly():
     snapshot["commentary"] = []
     snapshot["sections"]["positions"]["value"]["exit_rows"] = []
     text = _text(person_page(snapshot, RECORD, READING))
-    assert "Passed, with limits" in text and "Disputed\nNothing here" in text
+    assert "Passed, with reservations" in text and "Disputed\nNone" in text
     assert "Exits" not in text
 
 
@@ -840,11 +848,11 @@ def test_a_reason_opens_its_members_words_on_its_own_holding():
         re.findall(r"<p><b>(.*?)</b> (.*?)</p>", row.partition("</summary>")[2]) for row in rows
     ]
     assert opened == [
-        [("Risk officer", NEGATIVE)],
-        [("Risk officer", NEGATIVE)],
+        [("Reviewer", NEGATIVE)],
+        [("Reviewer", NEGATIVE)],
     ]
     shown = [
-        re.findall(r"<i>says reduce</i> (.*?)</span>", row.partition("</summary>")[0])
+        re.findall(r"<i>suggests reducing</i> (.*?)</span>", row.partition("</summary>")[0])
         for row in rows
     ]
     assert shown == [
@@ -868,15 +876,15 @@ def _ruled(**reading):
     [
         ("REJECT", "Not adopted, still open"),
         ("ADOPT", "Adopted, plan unchanged"),
-        ("FOR_THE_PERSON", "Waits for you to decide"),
+        ("FOR_THE_PERSON", "Awaits your decision"),
         ("ANSWERED", "You have answered"),
     ],
 )
 def test_a_ruling_is_said_of_the_message_it_answers_alone(ruling, said):
     """Two members object to one holding; the one no ruling answers says so beside the other."""
     assert _ruled(rulings={"M-CRO": ruling}) == {
-        "Everpure": {"Risk officer": said},
-        "Oracle Corporation": {"Risk officer": said, "Stock analyst": "Not answered, still open"},
+        "Everpure": {"Reviewer": said},
+        "Oracle Corporation": {"Reviewer": said, "Signal analyst": "Not answered, still open"},
     }
 
 
@@ -884,7 +892,7 @@ def test_a_ruling_is_said_of_the_message_it_answers_alone(ruling, said):
 def test_a_ruling_is_said_in_the_pages_language():
     """A Chinese page names the member and the ruling in Chinese, as an English one in English."""
     assert _ruled(rulings={"M-CRO": "REJECT"}, language="zh")["Everpure"] == {
-        "风险官": catalog_words()["report.ruling.reject"]["zh-CN"]
+        "复核人": catalog_words()["report.ruling.reject"]["zh-CN"]
     }
 
 
@@ -893,7 +901,7 @@ def test_a_ruling_is_said_in_the_pages_language():
     ("ruling", "said"),
     [
         ("ADOPT", "Its point was adopted"),
-        ("FOR_THE_PERSON", "Its point waits for you"),
+        ("FOR_THE_PERSON", "Its point awaits your decision"),
         ("ANSWERED", "You answered its point"),
     ],
 )
@@ -914,9 +922,9 @@ def test_a_challenge_with_no_suggestion_is_a_dispute_that_asks_for_no_cut():
         rulings={"M-RISK": "FOR_THE_PERSON"},
     )
     page = person_page(_snapshot(), RECORD, reading)
-    assert disputes_shown(page)["Marathon Petroleum"] == {"Risk analyst": "Waits for you to decide"}
+    assert disputes_shown(page)["Marathon Petroleum"] == {"Risk analyst": "Awaits your decision"}
     lines = _text(page).split("\n")
-    assert lines[lines.index("Its Evidence is thin.") - 1] == "objects"  # never "says reduce"
+    assert lines[lines.index("Its Evidence is thin.") - 1] == "objects"  # never "suggests reducing"
     assert "The same point again." not in page.partition('<details class="record">')[0]
 
 
@@ -956,7 +964,7 @@ def test_the_largest_to_watch_stand_and_the_rest_wait_behind_a_count(severe, res
     issues = [_risk(f"ISSUE-{t}", t, "HIGH", f"{t} is sued.") for t in reversed(tickers)]
     review["receipt"]["submission"]["material_issues"] = issues
     page = person_page(snapshot, RECORD, READING)
-    column = page[page.index("<h2>To watch</h2>") :].partition("</section>")[0]
+    column = page[page.index("<h2>Watch</h2>") :].partition("</section>")[0]
     shown = re.findall(r'<li( class="over")?><details><summary>.*?<b class="co">(.*?)</b>', column)
     assert [ticker for _, ticker in shown] == tickers
     assert [bool(mark) for mark, _ in shown] == [False] * 8 + [True] * rest
@@ -981,7 +989,7 @@ def test_an_authors_short_line_stands_before_their_first_sentence():
     # A company with a risk stands once, and who objects to it opens under the risk.
     at = next(at for at, line in enumerate(lines) if "已过卖出线" in line)
     assert [part.strip() for part in lines[at - 3 : at]] == [
-        *("Stock analyst", "says reduce", "Not answered, still open")
+        *("Signal analyst", "suggests reducing", "Not answered, still open")
     ]
     assert lines[lines.index("合同被取消") - 3] == "Disputed"  # then its share before and now
     assert list(disputes_shown(page)) == ["Everpure"]
@@ -1089,7 +1097,7 @@ def test_an_objection_without_words_opens_what_its_member_asks():
     point = {"T7": ("KEPT_BY_RULE", BOTH)}
     assert _why("T7: OBJECT.", **point) == (LARGE, "")
     assert _why("T7 反对。", language="zh", **point) == (LARGE_IN_CHINESE, "")
-    assert _why("OBJECT.") == ("", "says reduce")
+    assert _why("OBJECT.") == ("", "suggests reducing")
 
 
 @pytest.mark.proves("local_application.a_disputed_holding_opens_its_members_words_on_it")
@@ -1107,7 +1115,7 @@ def test_an_objection_without_words_opens_what_its_member_asks():
 )
 def test_a_row_never_shows_or_opens_what_is_said_of_another_holding(text):
     """A member who spoke of another holding alone is shown with what they ask, or the point."""
-    assert _why(text) == ("", "says reduce")
+    assert _why(text) == ("", "suggests reducing")
     assert _why(text, T7=("KEPT_BY_RULE", BOTH)) == (LARGE, "")
 
 
@@ -1176,7 +1184,7 @@ def _told(text, *, language="en", scores=SCORES, **questions):
         pytest.param(
             "Challenge to M1 on T8. Its SUPPORT rests on a read dated before the positions. That "
             "read does not show their size is acceptable. T8 should stay RESERVE until then.",
-            "Among the five largest in predicted risk",
+            "Among the five largest in forecast risk",
             "Challenge to the Risk analyst. Its support rests on a read dated before the "
             "positions. That read does not show their size is acceptable.",
             id="a sentence that points back never stands alone, and opens behind the one it needs",
@@ -1269,7 +1277,7 @@ def test_a_chinese_sentence_ends_at_its_full_stop():
     """One of the committee's terms takes its own sentence off the row, never the ones beside it."""
     said = f"H2 (P, 1.48%)在{REBOUND}上排名靠后。T7应维持RESERVE。H2 (P, 1.48%)的承诺在增加。"
     assert _told(said, language="zh") == (
-        "Everpure在反弹打分上排名靠后。",
+        "Everpure在反弹得分上排名靠后。",
         "Everpure的承诺在增加。",
     )
 
@@ -1330,7 +1338,7 @@ def test_a_chinese_persons_first_screen_is_chinese_whole():
     whys = re.findall(r'<span class="why one">.*?</i> (.*?)</span>', page)
     point = LARGE_IN_CHINESE
     assert whys == [CHINESE, point, CHINESE, CHINESE, point, *[CHINESE] * 7]
-    assert "12 只持仓有异议</h1>" in page and ">还有 6 只</label>" in page
+    assert "12 只持仓有异议</h1>" in page and ">另有 6 只</label>" in page
 
 
 @pytest.mark.proves("local_application.a_dated_report_keeps_codes_to_its_full_record")
@@ -1383,27 +1391,32 @@ def test_only_a_company_a_data_fault_left_out_is_said():
     page = person_page(_snapshot(), RECORD, READING)
     assert f"<footer><p>{LEFT_OUT}</p>" in page
     assert KEPT not in page
-    chinese = _text(person_page(_snapshot(), RECORD, Reading(language="zh", companies=NAMES)))
-    assert "因为记录的价格无法确认，没有参与挑选：Globe Life、GL Two。" in chinese  # noqa: RUF001
+    told = first_screen(_snapshot(), READING).answer()["left_out"]
+    assert told == [{"words": LEFT_OUT, "tickers": ["P", "GLT"]}]
+    chinese = Reading(language="zh", companies=NAMES | {"P": "永纯"})
+    ((said, _),) = first_screen(_snapshot(), chinese).left_out
+    assert said == "因价格无法确认，未参与选股：永纯、GLT。"  # noqa: RUF001
+    assert said in _text(person_page(_snapshot(), RECORD, chinese))
     settled = _snapshot()
     del settled["left_out"]
     assert "<footer><p>" + KEPT not in person_page(settled, RECORD, READING)
+    assert first_screen(settled, READING).answer()["left_out"] == []
 
 
 @pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")
 def test_the_schedules_own_line_is_said_in_the_pages_language_and_only_when_owed():
     snapshot = _snapshot()
-    line = "Your automatic daily run had stopped when another strategy was added."
+    line = "The automatic daily run stopped when another strategy was added."
     assert line not in person_page(snapshot, RECORD, READING)
     snapshot["schedule_notices"] = {
         "schedule_goes_on_again": {"words": "the command's own"},
         "schedule_decides": {"words": "the command's own", "cases": 10, "share": "2%"},
     }
     footer = person_page(snapshot, RECORD, READING).partition("<footer>")[2]
-    assert footer.startswith(f"<p>{line} It goes on again from this day.</p>")
+    assert footer.startswith(f"<p>{line} It resumes from this day.</p>")
     chinese = _text(person_page(snapshot, RECORD, Reading(language="zh", companies=NAMES)))
     assert all(bound in page for page in (footer, chinese) for bound in ("10", "2%"))
-    assert "它已恢复运行" in chinese and line not in chinese
+    assert "已恢复" in chinese and line not in chinese
 
 
 @pytest.mark.proves("local_application.a_dated_report_keeps_codes_to_its_full_record")

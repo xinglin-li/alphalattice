@@ -33,7 +33,7 @@ from pathlib import Path
 from sys import _getframe
 from typing import TYPE_CHECKING, Any, Literal, Protocol, Self
 
-from alphalattice.kernel.files import replace_with_retry
+from alphalattice.kernel.files import pause, replace_with_retry
 from alphalattice.kernel.resources import (
     TaskResource,
     active_task_resources,
@@ -1009,6 +1009,30 @@ def _running(member: Any, processes: ProcessObservations) -> bool:
         return False
 
 
+def _signal_group(pid: int, members: Iterable[Any], processes: ProcessObservations) -> bool:
+    """Send a group its end; False when nobody in it is left to signal. macOS refuses to signal
+    a group whose members have all ended and wait to be reaped, as it refuses a stranger's; one
+    that is just ending still reads as running, for some two milliseconds more, so a refusal is
+    tried again until its members have ended, and stands for a group that goes on running."""
+    deadline = time.monotonic() + REAP_TIMEOUT
+    live, signalled = True, False
+    while live and not signalled:
+        try:
+            vars(os)["killpg"](pid, vars(signal)["SIGKILL"])
+            signalled = True
+        except ProcessLookupError:
+            live = False
+        except PermissionError:
+            group = list(members)
+            with suppress(processes.NoSuchProcess):
+                group.append(processes.Process(pid))
+            if live := any(_running(member, processes) for member in group):
+                if time.monotonic() >= deadline:
+                    raise
+                pause(0.001)
+    return signalled
+
+
 def _stop_group(
     pid: int,
     *,
@@ -1030,14 +1054,12 @@ def _stop_group(
         candidates = descendants
     # Capture before signalling: a dying member can leave the group before it exits.
     members = [member for member in candidates if member.pid != pid and _in_group(member, pid)]
-    if group_owned:
-        with suppress(ProcessLookupError):
-            vars(os)["killpg"](pid, vars(signal)["SIGKILL"])
-            members.extend(
-                member
-                for member in processes.process_iter()
-                if member.pid != pid and member not in members and _in_group(member, pid)
-            )
+    if group_owned and _signal_group(pid, members, processes):
+        members.extend(
+            member
+            for member in processes.process_iter()
+            if member.pid != pid and member not in members and _in_group(member, pid)
+        )
     if lineage is not None:
         _, late = lineage.members(processes.process_iter())
         members.extend(

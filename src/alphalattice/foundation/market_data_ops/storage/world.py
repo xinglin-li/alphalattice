@@ -37,7 +37,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager, nullcontext
 from dataclasses import asdict
 from datetime import UTC, date, datetime, timedelta
-from functools import partial
+from functools import partial, wraps
 from importlib import import_module
 from itertools import groupby
 from pathlib import Path
@@ -262,6 +262,34 @@ def _universe_journal(events: Sequence[Any], workspace_id: str) -> None:
         )
 
 
+@contextmanager
+def _universe_surface(connection: Any = None) -> Iterator[Any]:
+    """The admitted reader's snapshot, or a cursor of its own on the open Host's store, closed when
+    the read ends: a Task that leaves one open fails."""
+    if connection is not None:
+        yield connection
+        return
+    port = history.store()
+    if port is None:
+        raise DataError(
+            "the Host's universe store is not open", code="data_layer.history_unavailable"
+        )
+    port.log.flush()
+    with storage.cursor(port.lake) as own:
+        yield own
+
+
+def _on_a_surface(read: Callable[..., Any]) -> Callable[..., Any]:
+    """`read` on the `connection` it is given, or on a cursor of its own (`_universe_surface`)."""
+
+    @wraps(read)
+    def on_it(*args: Any, **kwargs: Any) -> Any:
+        with _universe_surface(kwargs.get("connection")) as surface:
+            return read(*args, **(kwargs | {"connection": surface}))
+
+    return on_it
+
+
 def membership_events(
     market_profile_id: str,
     cutoff_us: int | None = None,
@@ -272,9 +300,9 @@ def membership_events(
     through: int | None = None,
 ) -> tuple[Any, ...]:
     """Rebuild the 0.2.7 journal from the machine's registered events."""
-    _universe_surface(connection)
-    identity = universe_lineage(workspace_id, market_profile_id, log=log)
-    return _membership_events_for_lineage(market_profile_id, identity, cutoff_us, log, through)
+    with _universe_surface(connection):
+        identity = universe_lineage(workspace_id, market_profile_id, log=log)
+        return _membership_events_for_lineage(market_profile_id, identity, cutoff_us, log, through)
 
 
 def _membership_events_for_lineage(
@@ -488,19 +516,6 @@ def _lineage(family: str, name: str, *, log: sqlite3.Connection | None = None) -
         return None if con is None else lineage(con, family, name)
 
 
-def _universe_surface(connection: Any = None) -> Any:
-    """Use the admitted reader's snapshot, or the open Host's surface for direct reads."""
-    if connection is not None:
-        return connection
-    port = history.store()
-    if port is None:
-        raise DataError(
-            "the Host's universe store is not open", code="data_layer.history_unavailable"
-        )
-    port.log.flush()
-    return port.lake
-
-
 def _member_ids(
     connection: Any, set_id: str, cutoff_us: int, *, log: sqlite3.Connection | None = None
 ) -> tuple[str, ...]:
@@ -645,6 +660,7 @@ def admit_universe_bootstrap(record: Any, provider: str, workspace_id: str) -> N
     _after_commit(publish)
 
 
+@_on_a_surface
 def universe_bootstrap(
     market_profile_id: str,
     cutoff_us: int,
@@ -655,7 +671,6 @@ def universe_bootstrap(
     through: int | None = None,
 ) -> Any:
     """Rebuild the frozen bootstrap boundary and its cohort at the selection's cutoff."""
-    connection = _universe_surface(connection)
     identity = universe_lineage(workspace_id, market_profile_id, log=log)
     return _universe_bootstrap_for_lineage(connection, identity, cutoff_us, log, through)
 
@@ -710,9 +725,10 @@ def _settled_bootstraps(lineages: Mapping[str, str], profiles: Iterable[str]) ->
         found.setdefault(profile_of[subject], []).append(json.loads(raw))
     if any(len(rows) != 1 for rows in found.values()):
         raise ValueError("universe bootstrap is ambiguous")
-    members = _member_sets(
-        _universe_surface(), sorted({rows[0]["member_set"] for rows in found.values()}), LATEST
-    )
+    with _universe_surface() as surface:
+        members = _member_sets(
+            surface, sorted({rows[0]["member_set"] for rows in found.values()}), LATEST
+        )
     return {
         profile: _bootstrap_record(rows[0], members[rows[0]["member_set"]])
         for profile, rows in found.items()
@@ -786,11 +802,11 @@ def admit_universe_manifest(manifest: Any, workspace_id: str) -> str:
     return set_id
 
 
+@_on_a_surface
 def load_universe_manifest(
     manifest_id: str, cutoff_us: int, *, workspace_id: str, connection: Any = None
 ) -> Any:
     """Read one immutable manifest and its member set at the selection's cutoff."""
-    connection = _universe_surface(connection)
     found = _log_rows(
         "SELECT v.spec FROM definition_version v JOIN definition_lineage l"
         " USING (definition_id)"
@@ -823,6 +839,7 @@ def _frozen_manifest(raw: str) -> tuple[UniverseManifest, str]:
     return UniverseManifest(**spec), universe
 
 
+@_on_a_surface
 def membership_schedule(
     market_profile_id: str,
     sessions: Sequence[date],
@@ -833,7 +850,6 @@ def membership_schedule(
     connection: Any = None,
 ) -> Any:
     """Read each session's membership at its close or the selection's earlier cutoff."""
-    connection = _universe_surface(connection)
     bootstrap = universe_bootstrap(
         market_profile_id, cutoff_us, workspace_id=workspace_id, connection=connection
     )
@@ -955,11 +971,11 @@ def membership_schedule(
     )
 
 
+@_on_a_surface
 def load_universe_manifest_revision(
     manifest_revision: str, cutoff_us: int, *, workspace_id: str, connection: Any = None
 ) -> Any:
     """Resolve an immutable manifest revision from the machine's definitions."""
-    connection = _universe_surface(connection)
     rows = _log_rows(
         "SELECT json_extract(v.spec, '$.manifest_id') FROM definition_version v"
         " JOIN definition_lineage l USING (definition_id)"
@@ -1096,38 +1112,38 @@ def _admit_universe_contents(
     providers = dict(
         zip(source_providers["market_profile_id"], source_providers["provider"], strict=True)
     )
-    catalog = _universe_surface()
-    lineages = _universe_lineages(workspace_id, profiles)
     minted: list[Callable[[], None]] = []
     placed = {}
-    for profile in sorted(profiles):
-        staged = market._workspace_universe_bootstrap(profile)
-        identity = lineages.get(profile)
-        bootstrap = staged or _universe_bootstrap_for_lineage(catalog, identity, LATEST)
-        if bootstrap is None:
-            continue
-        pending = market._workspace_membership_events(profile)
-        settled = _membership_events_for_lineage(profile, identity, None)
-        events = merge_membership_events(settled, pending)
-        tail = events[len(settled) :]
-        provider = providers[profile]
-        if staged is not None:
-            admit_universe_bootstrap(staged, provider, workspace_id)
-        placed[profile] = (staged, pending)
+    with _universe_surface() as catalog:
+        lineages = _universe_lineages(workspace_id, profiles)
+        for profile in sorted(profiles):
+            staged = market._workspace_universe_bootstrap(profile)
+            identity = lineages.get(profile)
+            bootstrap = staged or _universe_bootstrap_for_lineage(catalog, identity, LATEST)
+            if bootstrap is None:
+                continue
+            pending = market._workspace_membership_events(profile)
+            settled = _membership_events_for_lineage(profile, identity, None)
+            events = merge_membership_events(settled, pending)
+            tail = events[len(settled) :]
+            provider = providers[profile]
+            if staged is not None:
+                admit_universe_bootstrap(staged, provider, workspace_id)
+            placed[profile] = (staged, pending)
 
-        def intervals(
-            bootstrap: Any = bootstrap,
-            events: Sequence[MembershipEvent] = events,
-            tail: Sequence[MembershipEvent] = tail,
-            provider: str = provider,
-        ) -> None:
-            _admit_universe_intervals(bootstrap, events, provider, workspace_id)
-            _after_commit(lambda: _universe_journal(tail, workspace_id))
+            def intervals(
+                bootstrap: Any = bootstrap,
+                events: Sequence[MembershipEvent] = events,
+                tail: Sequence[MembershipEvent] = tail,
+                provider: str = provider,
+            ) -> None:
+                _admit_universe_intervals(bootstrap, events, provider, workspace_id)
+                _after_commit(lambda: _universe_journal(tail, workspace_id))
 
-        if identity is None:
-            minted.append(intervals)
-        else:
-            intervals()
+            if identity is None:
+                minted.append(intervals)
+            else:
+                intervals()
     if minted:
         # the lineage these intervals name is minted by the manifest's version, published at
         # this block's commit: they take a snapshot of their own after it
@@ -1249,9 +1265,8 @@ def _retire_manifest_stage(
         if registered != manifest or member_id is None or member_id != set_id:
             raise ValueError("market_data_ops.universe_manifest_membership_changed")
         selected.append((key, sequence, set_id, expected[key]))
-    sets = _member_sets(
-        _universe_surface(), sorted({set_id for _, _, set_id, _ in selected}), LATEST
-    )
+    with _universe_surface() as surface:
+        sets = _member_sets(surface, sorted({set_id for _, _, set_id, _ in selected}), LATEST)
     if any(sets[set_id] != expected for _, _, set_id, expected in selected):
         raise ValueError("market_data_ops.universe_manifest_membership_changed")
     keys, sequences = zip(*((key, sequence) for key, sequence, _, _ in selected), strict=True)
@@ -1533,7 +1548,8 @@ def admit(database: Path, workspace_id: str) -> dict[str, Any] | None:
 
 
 def _selection_snapshot(port: StorePort) -> int:
-    return storage.first(port.lake.execute("SELECT max(snapshot_id) FROM lake.snapshots()"))[0]
+    with storage.cursor(port.lake) as lake:
+        return storage.first(lake.execute("SELECT max(snapshot_id) FROM lake.snapshots()"))[0]
 
 
 def _journal_head(connection: Any) -> int | None:
@@ -2057,9 +2073,11 @@ def sector_map(
         )
     if not listings:
         return {}
-    reader = cursor if cursor is not None else port.lake
+    if port is not None:
+        with storage.cursor(port.lake) as own:
+            return sector_map(listings, session=session, cutoff_us=cutoff_us, cursor=own)
     (found,) = storage.first(
-        reader.execute(
+        cursor.execute(
             "WITH choices AS (SELECT DISTINCT a.symbol, s.scheme_id, s.sector_code, s.valid_from"
             " FROM sector_asof(?) s JOIN provider_symbol_asof(?) a ON a.listing_id = s.listing_id"
             " WHERE a.provider_id = ? AND a.symbol IN (SELECT unnest(?))"

@@ -2,10 +2,21 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from datetime import date
+from typing import Protocol
+from uuid import UUID
 
 from alphalattice.interface.local_application.person_report import Language
 from alphalattice.interface.local_application.web import LocalWebError
+
+
+class _Days(Protocol):
+    """The Host's operations, by the one read of theirs that Home asks."""
+
+    def today(
+        self, day: str | None, language: Language, *, book: str | None, update: str | None
+    ) -> dict[str, object]: ...
 
 
 def _optional(query: Mapping[str, list[str]], key: str) -> str | None:
@@ -31,3 +42,44 @@ def language_of(query: Mapping[str, list[str]]) -> Language:
     if language not in {None, "en", "zh"}:
         raise LocalWebError("local_web.query_parameter_invalid:language")
     return "zh" if language == "zh" else "en"
+
+
+def dated(query: Mapping[str, list[str]], *own: str) -> dict[str, str | None]:
+    """The day a page's read is of: its holding `day`, the saved `book` and the `update` Task it
+    names, None for one it leaves out. `own` are the read's own fields beside these."""
+    if set(query) - {"book", "date", "language", "update", *own}:
+        raise LocalWebError("workbench.query_field_unknown")
+    asked: dict[str, str | None] = {"day": None, "book": None, "update": None}
+    fields = (("date", "day", _day), ("book", "book", _id), ("update", "update", _id))
+    for name, key, read in fields:
+        asked[key] = _read(query, name, read)
+    return asked
+
+
+def dated_field(query: Mapping[str, list[str]], name: str) -> str | None:
+    """One more day a read names, None for one it leaves out."""
+    return _read(query, name, _day)
+
+
+def _read(query: Mapping[str, list[str]], name: str, read: Callable[[str], str]) -> str | None:
+    if (value := _optional(query, name)) is None:
+        return None
+    try:
+        return read(value)
+    except ValueError as error:
+        raise LocalWebError(f"local_web.query_parameter_invalid:{name}") from error
+
+
+def _day(value: str) -> str:
+    return date.fromisoformat(value).isoformat()
+
+
+def _id(value: str) -> str:
+    return str(UUID(value))
+
+
+def read_workbench_today(operations: _Days, query: Mapping[str, list[str]]) -> dict[str, object]:
+    """Home's one read: the latest delivered date's first screen, or a named day's; of one update,
+    or of one saved book's own updates, when the query names it."""
+    asked, language = dated(query), language_of(query)
+    return operations.today(asked["day"], language, book=asked["book"], update=asked["update"])

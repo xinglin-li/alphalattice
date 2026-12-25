@@ -623,6 +623,10 @@ def test_goal_reference_cannot_execute_or_mislabel_and_a_note_rereads_it(goal_ap
                 ),
                 "HUMAN",
             )
+    another = _reference("tries", operation="EXPERIENCE_RESEARCH", goal_id=str(UUID(int=9)))
+    attach = {"goal_hash": opened["goal_hash"], "change_reason": "Another goal's research"}
+    with pytest.raises(ValueError, match=r"^goal\.research_of_another_goal$"):
+        app.operate(Request(operation="GOAL_ATTACH", goal_reference=another, **attach), "HUMAN")
     attached = _attach(app, opened)
     note = {
         "statement_id": "reviewed",
@@ -2450,7 +2454,9 @@ def test_a_goals_head_keeps_a_missing_or_corrupt_revisions_refusal(goal_app):
     ):
         app.operate(request, "HUMAN")
     revision.write_bytes(original)
+    assert not calls
     assert app.operate(request, "HUMAN")["goal_hash"] == identity
+    calls.clear()  # a whole open research is read with what it tried
     # A corrupt head pointer is still the head owner's distinct refusal.
     pointer = app.store.content.root / "heads" / f"{UUID(int=1)}.json"
     pointer.write_bytes(b"{}")

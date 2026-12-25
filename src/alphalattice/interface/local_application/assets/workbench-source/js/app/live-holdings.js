@@ -41,16 +41,18 @@ const LiveHoldings = (() => {
   }
   function none() {
     const v = Data.today().value, saved = LiveStrategies.first();
-    return html`${objectHead(t(dockWord('portfolio')), '', '', '', [], {plain: true})}${v?.date ? LiveToday.missed(v) : emptyState(say('none'), '', 'page-empty', '', {ask: saved ? say('none_ask', {name: saved.name}) : saved === null ? t('workbench.page.strategies_none_ask') : ''})}`;
+    return html`${objectHead(t(dockWord('portfolio')), '', '', v?.date ? LiveToday.days(v) : '', [], {plain: true})}${v?.date ? LiveToday.missed(v) : emptyState(say('none'), '', 'page-empty', '', {ask: saved ? say('none_ask', {name: saved.name}) : saved === null ? t('workbench.page.strategies_none_ask') : ''})}`;
   }
 
   /* ---- the day: a book the group opens, and the switcher ---- */
   /* No book in the address is the running strategy's; a day it ran stands at that day's update, which a link may name
-   * though no later one exists. */
+   * though no later one exists. What a day's page shows is its own read and its companies': the whole book comes after them. */
   function ensure() {
     if (!DATA_PAGES.has(app.page)) return;
     const v = running();
     if (!v || Data.today().loading || app.book && !asked() || app.book && ran() && (named() ? [named()] : [v.earlier_update || '', v.selector.update_task_id]).includes(Data.portfolioUpdate())) return;
+    const {value, error} = app.page === 'portfolio' ? companiesOf(v) : {value: v};
+    if (!value && !error) return;
     void Data.openPortfolio(v.book_task_id, null, app.page, app.compareOther || null, null, 'forward', Data.navigationIntent().generation, named() || v.earlier_update || ''); // the same visit: the day is not asked for again
   }
   const RAN = 'ran:';
@@ -103,48 +105,57 @@ const LiveHoldings = (() => {
   const more = (row) => { const record = recordOf(row); return record ? LiveViews.holdingDetail(record) : Data.portfolioReading() ? skeleton('rows') : ''; };
 
   /* ---- the holdings: where the money is ---- */
-  /* The risk a day's holdings are predicted to run, as the day's own read gives it. */
-  const riskOf = () => ran() ? dated()?.date_risk : null;
-  /* A replayed session says first what it came to. */
-  function came() {
-    const p = ran() ? null : book()?.position;
-    return p?.netReturn == null ? '' : Board.strip([{name: say('session_return'), value: signed(p.netReturn, 'percent'), tone: Board.toneOf(signed(p.netReturn, 'percent'))}, {name: say('session_turnover'), value: num(p.turnover, 'percent')}, {name: say('session_cost'), value: num(p.costFraction, 'percent')}], say('session'));
+  /* What the read of a day's companies says of them, and of the whole book's risk; a replayed session is asked for none. */
+  const companiesOf = (v) => v.book_task_id ? LiveCompany.cards(v) : {value: {}}, percents = (value) => value + '%';
+  const leftOut = (v) => LiveToday.leftOut(companiesOf(v).value?.left_out);
+  /* The day in figures: what a replayed session came to; the ten largest together, and the largest; and how far the holdings are
+   * expected to move, which comes with the day's companies, so that the places are held until then. */
+  function figures(v) {
+    const p = ran() ? null : book()?.position, came = p?.netReturn == null ? '' : signed(p.netReturn, 'percent'), {top} = v, first = v.holdings.reduce((one, row) => !one || row.held > one.held ? row : one, null);
+    const {value, error} = companiesOf(v), known = value?.risk?.day ? value.risk : null, risk = (key, name, said) => (known || !value && !error) && {name, ...(known ? {value: known[key], ...said()} : {})};
+    return Board.strip([...(came ? [{name: say('session_return'), value: came, tone: Board.toneOf(came)}, {name: say('session_turnover'), value: num(p.turnover, 'percent')}, {name: say('session_cost'), value: num(p.costFraction, 'percent')}] : []),
+      top && {name: LiveToday.say('top'), value: top.now, note: top.before ? t('workbench.page.overview_before', {value: top.before}) : ''}, first?.held > 0 && {name: say('largest'), value: first.now, note: first.ticker},
+      risk('day', say('risk_day'), () => ({tip: say('risk_note', {date: day(known.as_of)}), note: say('risk_year', {value: known.year})})), risk('market', say('risk_market'), () => ({note: say('risk_rest')}))], say('figures'));
   }
-  /* The companies the most of a day's risk comes from, each beside its weight. The book's own read brings it after the day, so
-   * its place is held until then; a day whose risk was not read says why. */
+  /* How much of the day's risk each company brings beside how much it weighs, as the read of the day's companies gives it: one over
+   * the line brings more than its weight, and the few that bring the most are named. A day whose risk was not read says why. */
+  const FEW = 5;
   function risk(v) {
-    const read = riskOf(), at = {ic: 'bars', name: say('risk_most')};
-    if (!read) return current() && !dated() ? Board.card('risk', at, html`<div class="plot-held" aria-busy="true"></div>`) : '';
-    if (read.risk_status !== 'EVALUATED') return Board.card('risk', at, html`<p class="page-none">${codeWords(read.reason)}</p>`);
-    const held = new Map(v.holdings.map((row) => [row.ticker, row])), share = (part) => fmt(100 * part, 1) + '%';
-    const note = html`<span class="hint" data-tip="${say('risk_note', {date: day(read.risk_as_of)})}" tabindex="0">${say('risk_day')}</span> \u00b7 ${say('risk_split', {share: fmt(100 * read.systematic_share, 0) + '%'})}`;
-    return Board.card('risk', {...at, value: pctFraction(read.volatility_per_session), note}, Chart.rows({label: say('risk_most'), names: [say('risk_share'), say('risk_weight')],
-      rows: read.top_contributors.map((row) => ({key: 'held:' + (held.get(row.name)?.id || row.name), name: LiveToday.company(held.get(row.name) || {ticker: row.name}), part: row.share, said: share(row.share), beside: row.weight, besides: share(row.weight)}))}));
+    const at = {name: say('risk_most'), lined: true}, {value, error} = companiesOf(v), why = value?.risk?.why;
+    if (!value) return Board.card('risk', at, error ? Board.unread(say('risk_unread'), 'researches-again') : Board.held());
+    const all = (value.rows || []).filter((row) => row.now > 0 && row.risk != null).sort((a, b) => b.risk - a.risk), few = all.slice(0, FEW), sum = (key) => percents(fmt(few.reduce((n, row) => n + row[key], 0), 1));
+    if (!all.length) return why ? Board.card('risk', at, Board.none(codeWords(why))) : '';
+    const dot = (row, i) => ({key: 'held:' + row.ticker, name: row.name || row.ticker, x: row.now, y: row.risk, ...(i < FEW ? {told: row.ticker, kind: 'lead'} : {}), said: [[LiveToday.say('weight'), percents(fmt(row.now))], [say('risk_share'), percents(fmt(row.risk, 1))]]});
+    return Board.card('risk', {...at, value: sum('risk'), note: say('risk_few', {n: count(few.length), weight: sum('now')})}, Chart.points({label: say('risk_most'), rows: all.map(dot), x: {name: LiveToday.say('weight'), words: percents}, y: {name: say('risk_share'), words: percents}, same: say('risk_even'), lined: true, opens: say('risk_opens')}));
   }
   function pictures(v) {
-    const {leading, top} = v, before = (value) => value ? t('workbench.page.overview_before', {value}) : '';
-    const sectors = v.sectors.length ? Board.card('sectors', {ic: 'pie', name: LiveToday.say('by_sector'), value: leading?.now, note: leading ? [say('leading', {n: leading.count}), before(leading.before)].filter(Boolean).join(' \u00b7 ') : ''}, LiveToday.besideList(v)) : '';
-    return html`<div class="page-cards">${sectors}${Board.card('top', {ic: 'bars', name: LiveToday.say('top'), value: top?.now, note: before(top?.before)}, LiveToday.largest(v, v.compared ? [day(v.date), v.compared.session] : null))}${risk(v)}</div>`;
+    const {apart} = v, sectors = v.sectors.length ? Board.card('sectors', {name: say('apart'), lined: true, tools: Chart.sides([say('listed'), LiveToday.say('holdings')]), value: apart?.over, note: apart ? html`<span class="hint" data-tip="${say('apart_note')}" tabindex="0">${say('apart_over')}</span> \u00b7 ${say('apart_most', {over: LiveToday.sectorWord(apart.most), under: LiveToday.sectorWord(apart.least)})}` : ''}, LiveToday.besideList(v)) : '';
+    const cards = [sectors, risk(v)].filter(String);
+    return cards.length ? html`<div class="page-cards">${cards}</div>` : '';
   }
   function holdings(v) {
     const day = current(), {held, net} = v.counts, n = held ?? v.holdings.filter((row) => row.move !== 'exited').length;
-    return html`${Board.title(say('stocks', {n: count(n)}), html`${day ? strategyOf(day) : html`<span>${LiveViews.bookTitle(Data.subject())}</span>`}${net ? html`<span>${say(net > 0 ? 'more' : 'fewer', {n: count(Math.abs(net))})}</span>` : ''}${standing()}`)}${came()}${pictures(v)}${LiveToday.positions(v)}`;
+    return html`${Board.title(say('stocks', {n: count(n)}), html`${day ? strategyOf(day) : html`<span>${LiveViews.bookTitle(Data.subject())}</span>`}${net ? html`<span>${say(net > 0 ? 'more' : 'fewer', {n: count(Math.abs(net))})}</span>` : ''}${standing()}${leftOut(v)}`)}${figures(v)}${pictures(v)}${LiveToday.positions(v)}`;
   }
 
   /* ---- the rebalance: how much the day turned over, what each kind of change moved, and why each company's did ---- */
   const WAYS = {opened: 'in', increased: 'in', reduced: 'out', exited: 'out'};
   function rebalance(v) {
-    const {counts, moved, rule} = v, n = LiveToday.movedOf(v), of = html`${strategyOf(v)}${v.compared ? html`<span class="num">${v.compared.session} \u2192 ${day(v.date)}</span>` : ''}`;
+    const {counts, moved, rule} = v, n = LiveToday.movedOf(v), of = html`${strategyOf(v)}${v.compared ? html`<span class="num">${v.compared.session} \u2192 ${day(v.date)}</span>` : ''}${leftOut(v)}`;
     if (!v.compared) return html`${Board.title(LiveToday.say('first_day'), of)}<p class="page-way">${link(t('workbench.page.strategies_holdings'), 'portfolio', 'text-btn', {list: ''})}</p>`;
     if (!n) return Board.title(LiveToday.say('unchanged'), of);
     const kind = (move) => ({name: LiveToday.say(move), value: count(counts[move] || 0), note: html`${moved[move] ? html`<b class="${Board.toneFor(move)}">${moved[move]}</b>` : ''}${moved[move] && rule ? ' \u00b7 ' : ''}${rule ? rule[WAYS[move]] : ''}`});
-    return html`${Board.title(say('changed', {n: count(n)}), of)}${Board.strip([{name: say('session_turnover'), value: moved.turnover, note: rule?.trades}, ...Object.keys(WAYS).map(kind)], LiveToday.say('changes'))}${v.sectors.length ? Board.card('sectors', {ic: 'pie', name: say('sectors_moved'), value: moved.across, note: say('across')}, LiveToday.sectorsMoved(v)) : ''}${LiveToday.changed(v)}`;
+    return html`${Board.title(say('changed', {n: count(n)}), of)}${Board.strip([{name: say('session_turnover'), value: moved.turnover, note: rule?.trades}, ...Object.keys(WAYS).map(kind)], LiveToday.say('changes'))}${v.sectors.length ? Board.card('sectors', {name: say('sectors_moved'), lined: true, tools: Chart.sides(LiveToday.SIDES()), value: moved.across, note: say('across')}, LiveToday.sectorsMoved(v)) : ''}${LiveToday.changed(v)}`;
   }
+  /* The page while its day is read: in its own form, grey where its words will stand. */
+  const waiting = (changes) => html`<div class="page-column" aria-busy="true"><p class="sr-only" role="status">${LiveToday.say('reading')}</p>${Board.title()}${changes
+    ? html`${Board.strip([say('session_turnover'), ...Object.keys(WAYS).map((move) => LiveToday.say(move))].map((name) => ({name})), LiveToday.say('changes'))}${Board.card('sectors', {name: say('sectors_moved'), lined: true}, Board.held())}${LiveToday.awaited('moved')}`
+    : html`${Board.strip([LiveToday.say('top'), say('largest'), say('risk_day'), say('risk_market')].map((name) => ({name})), say('figures'))}<div class="page-cards">${[['sectors', say('apart')], ['risk', say('risk_most')]].map(([key, name]) => Board.card(key, {name, lined: true}, Board.held()))}</div>${LiveToday.awaited('held')}`}</div>`;
   /* The holdings of the day in view, or what that day changed. */
   function page() {
     queueMicrotask(ensure);
     const {error} = Data.today(), v = shown(), day = current(), changes = hashParams().get('list') === 'changes' && day, named = head(dockWord('portfolio'));
-    if (!v) return html`${named}${error ? LiveToday.refused(error) : skeleton('rows')}`;
+    if (!v) return html`${named}${error ? LiveToday.refused() : waiting(hashParams().get('list') === 'changes')}`;
     LiveToday.follow(v, more);
     return html`${named}<div class="page-column"${reading() ? ' aria-busy="true"' : ''}>${day ? LiveToday.near(day) : ''}${changes ? rebalance(day) : holdings(v)}</div>`;
   }

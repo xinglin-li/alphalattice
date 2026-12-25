@@ -149,7 +149,7 @@ def composed(monkeypatch):
             {"ticker": ticker, "name": name, "kind": "quiet"} for ticker, name in ENGLISH.items()
         ],
         "watch": [
-            {"ticker": ticker, "tickers": [ticker], "name": name, "line": ""}
+            {"ticker": ticker, "tickers": [ticker], "name": name, "line": "", "on": ""}
             for ticker, name in ENGLISH.items()
         ],
         "risks": [
@@ -247,7 +247,7 @@ def test_an_open_committee_is_named_and_not_read(composed, monkeypatch, decided)
     monkeypatch.setattr(committee, "published_floor", lambda *_: floor)
     monkeypatch.setattr(committee, "verdict", lambda *_: decided)
     host = _host(LISTED, [])
-    for language, words in (("zh", "要重新复核"), ("en", "Review again"), ("zh", "要重新复核")):
+    for language, words in (("zh", "需重新复核"), ("en", "Review again"), ("zh", "需重新复核")):
         answer = read_workbench_review(host, {"language": [language]})
         assert answer["says"] == words  # its evidence ran out before the entry
         names = [*(CHINESE if language == "zh" else ENGLISH).values()]
@@ -259,6 +259,24 @@ def test_an_open_committee_is_named_and_not_read(composed, monkeypatch, decided)
         "native_session_id": "s-1",
         "open": decided is None,
     }
+
+
+@pytest.mark.proves("product_host.the_review_pages_open_the_review_asked_for")
+@pytest.mark.parametrize("sat", ["none", "open", "closed"])
+def test_a_reviewed_day_comes_to_its_pages_word_once_its_committee_closed(
+    composed, monkeypatch, sat
+):
+    closes = NOW + timedelta(minutes=20)
+    floor = SimpleNamespace(opened={"closes_at": closes.isoformat()}, messages=[])
+    decided = {"outcome": "PROCEED"} if sat == "closed" else None
+    monkeypatch.setattr(committee, "published_floor", lambda *_: None if sat == "none" else floor)
+    monkeypatch.setattr(committee, "verdict", lambda *_: decided)
+
+    task, verdict, closes_at = workbench_review.reviewed_day(_host(LISTED, []), "mon first")
+
+    word = {"word": "passed_limited", "slots": {}, "tone": "good"}
+    assert task == str(TASKS["mon"])
+    assert (verdict, closes_at) == ((None, closes) if sat == "open" else (word, None))
 
 
 @pytest.mark.proves("product_host.the_review_pages_open_the_review_asked_for")

@@ -83,6 +83,7 @@
  "experience.trial_unknown": {"detail": "That trial is not in the Host's history.", "next_action": "NAME_A_TRIAL_FROM_AN_EXPERIENCE_READ"},
  "experience.class_width_unknown": {"detail": "A class's width is recipe, method_version or method.", "next_action": "NAME_THE_CLASS_WIDTH"},
  "record.cursor_unknown": {"detail": "Read the list from its start: this cursor is not one it gave.", "next_action": "READ_THE_RECORD_FROM_ITS_START"},
+ "goal.step_unknown": {"detail": "No finished work here left that next step. `record show` lists each step of a work by its name in `steps`.", "next_action": "READ_THE_RECORD"},
  "record.id_unknown": {"detail": "Nothing on this computer has that ID. Read the list for what there is.", "next_action": "READ_THE_RECORD"},
  "record.id_ambiguous": {"detail": "Two pieces of work end in these characters. Give the whole ID of the one you mean.", "next_action": "GIVE_THE_WHOLE_ID"},
  "record.in_another_workspace": {"detail": "That ID is another workspace's on this computer. Open that workspace to read it.", "next_action": "OPEN_THE_WORKSPACE_THAT_DID_IT"},
@@ -1616,6 +1617,10 @@
   "detail": "task_control.child_stop_deadline",
   "next_action": "READ_THE_RECOVERY_VIEW"
  },
+ "host.resource_left_open": {
+  "detail": "This stage did its work but left something it had opened unclosed, so its result was not accepted. The fault is AlphaLattice's own, never your data's. Verified stages are kept; resume this Task as its recovery view offers, and it runs only this stage again. If it stops here twice, report it with this code.",
+  "next_action": "RESUME_THE_TASK_AS_ITS_RECOVERY_OFFERS"
+ },
  "task_control.child_start_failed": {
   "detail": "The operating system could not start the Task's child process. Free system resources (including commit memory on Windows), then inspect this Task's recovery view and resume it there; its verified stages are kept.",
   "next_action": "FREE_SYSTEM_RESOURCES_AND_READ_TASK_RECOVERY"
@@ -2113,6 +2118,14 @@
  "native_bridge.not_bound": {
   "detail": "This configured project has no native session binding. Start its workspace Host, then run the session command's bind action with the directory in --workspace inside the intended native agent session.",
   "next_action": "SERVE_THE_WORKSPACE_THEN_BIND_THE_NATIVE_SESSION"
+ },
+ "goal.research_without_a_judged_try": {
+  "detail": "No strategy file or study of this research has a result this folder can read, so there is nothing to cite. Judge one with `alphalattice strategy judge` in the session that holds this goal, or stop the research with `alphalattice goal abandon`.",
+  "next_action": "JUDGE_A_FILE_FOR_THIS_RESEARCH"
+ },
+ "goal.research_of_another_goal": {
+  "detail": "A goal cites its own research alone. Read it with `alphalattice experience research --goal <goal-id>`, and ask the same file again under this goal to have it count here.",
+  "next_action": "CITE_THIS_GOALS_OWN_RESEARCH"
  },
  "goal.reference_not_found": {
   "detail": "The saved Goal revision has no reference with this ID. Read its narrative (the goal command's narrative action with the goal hash in --revision) and choose a reference recorded there.",

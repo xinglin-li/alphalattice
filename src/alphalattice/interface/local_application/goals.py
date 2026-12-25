@@ -864,6 +864,13 @@ class GoalProblem(GoalContract):
     task_ids: tuple[UUID, ...] = Field(default=(), max_length=64)
 
 
+class GoalConsidered(GoalContract):
+    """An idea that was weighed for the goal and not run."""
+
+    idea: str = Field(min_length=1, max_length=110)
+    why: str = Field(min_length=1, max_length=110, description="Why it was not run.")
+
+
 class GoalSubmission(GoalContract):
     """The agent's completion: its judgment only (OP11); the Host adds the facts."""
 
@@ -876,6 +883,13 @@ class GoalSubmission(GoalContract):
     findings: tuple[GoalFinding, ...] = Field(default=(), max_length=32)
     problems: tuple[GoalProblem, ...] = Field(default=(), max_length=32)
     follow_ups: tuple[str, ...] = Field(default=(), max_length=16)
+    considered: tuple[GoalConsidered, ...] | None = Field(
+        default=None,
+        exclude_if=lambda given: given is None,  # so every goal sealed before it keeps its hash
+        max_length=5,
+        description="What was considered and not run, each with why; an empty list says that "
+        "nothing was. A research goal says one or the other.",
+    )
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def _distinct_ids(self) -> Self:

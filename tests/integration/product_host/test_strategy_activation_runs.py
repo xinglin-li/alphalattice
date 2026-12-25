@@ -1409,6 +1409,7 @@ def test_current_performance_follows_exact_books_daily_publications_and_keeps_hi
     from alphalattice.control.product_host.composition.portfolio_research_operations import (
         PortfolioResearchOperations,
     )
+    from alphalattice.control.product_host.composition.research_history import ResearchHistory
     from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
         PortfolioUpdatePublication,
         advance_decision_state,
@@ -1492,6 +1493,15 @@ def test_current_performance_follows_exact_books_daily_publications_and_keeps_hi
                 ),
             ),
         )
+        listing = ResearchHistory.listing
+
+        def listed(owner, *args, **kwargs):
+            """History with a line for the update in hand, as its own Task would leave there."""
+            found = listing(owner, *args, **kwargs)
+            line = {"kind": "CONTINUOUS_UPDATE", "status": "SUCCEEDED", "update": str(current)}
+            return {**found, "entries": [*found["entries"], line]}
+
+        monkeypatch.setattr(ResearchHistory, "listing", listed)
         path = (
             f"/api/workbench/portfolio?task_id={book.task_id}&portfolio_session={book.last_session}"
         )

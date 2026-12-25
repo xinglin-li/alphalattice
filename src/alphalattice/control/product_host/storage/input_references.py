@@ -118,6 +118,20 @@ def _display_bytes(value: int) -> str:
     return f"{value:,} bytes"
 
 
+def _shared_bytes() -> int | None:
+    """What the prices and records every workspace of this machine reads take on disk; None where
+    their folder cannot be read."""
+    from alphalattice.control.workspace_runtime.storage.footprint import (  # lazy: storage reads
+        allocated_bytes,
+    )
+
+    try:
+        taken: int = allocated_bytes(history.data_root())
+    except OSError:
+        return None
+    return taken
+
+
 class ResearchInputStorage:
     """An application projection; policy and deletion remain with retention.
 
@@ -406,11 +420,11 @@ class ResearchInputStorage:
         """Read exact input/evidence roots, physical/logical bytes and pending cleanup state.
 
         Returns:
-            Input availability, protected evidence indexes, budget/capacity/free disk and
-            recovery-required cleanup facts; no cleanup is applied.
+            Input availability, protected evidence indexes, what the shared data takes beside the
+            workspace, budget/capacity/free disk and recovery-required cleanup facts; no cleanup
+            is applied.
         """
 
-        evidence = self._references()
         files = managed_file_inventory(self.workspace)
         used = unique_managed_bytes(files)
         capacity = StorageCapStore(self.workspace).capacity(measured_data_bytes=used)
@@ -428,6 +442,7 @@ class ResearchInputStorage:
             if inventory is None
             else {**inventory.summary(), "unreferenced": inventory.unreferenced()},
             "managed_bytes": used,
+            "shared_bytes": _shared_bytes(),
             "logical_bytes": sum(v[1] for v in files),
             "by_root": bytes_by_root(files),
             "free_disk_bytes": free,
@@ -445,7 +460,7 @@ class ResearchInputStorage:
                 "cap": _display_bytes(capacity.cap_bytes),
             },
             "budget": {**self._input_scope(), **capacity.model_dump(mode="json")},
-            "references_hash": canonical_hash(evidence),
+            "references_hash": "",  # deprecated in 0.3.0: a cleanup plan reads and names its own
             "pending_cleanup": pending,
             "missing_workspaces": [
                 row for row in missing_workspaces() if not folder_present(row["last_folder"])
@@ -490,6 +505,7 @@ class ResearchInputStorage:
         return {
             "status": "AVAILABLE",
             "capacity": capacity.model_dump(mode="json"),
+            "shared_bytes": _shared_bytes(),
             "recovery_headroom_bytes": RECOVERY_HEADROOM_BYTES,
             "display": {
                 "cap": _display_bytes(capacity.cap_bytes),

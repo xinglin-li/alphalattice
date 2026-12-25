@@ -46,7 +46,8 @@ class AskedQuestion:
 
     The session is its `vendor` and id together; a question an earlier version issued kept no
     vendor. `request` is the question as it was asked. Once answered it also says which way was
-    chosen (`choice`), by which road (`page` or `conversation`) and when (`answered_at`).
+    chosen (`choice`), by which road (`page` or `conversation`) and when (`answered_at`), and
+    `said` is the answer as it was given: the person's relayed words, or the way they pressed.
     """
 
     id: str
@@ -57,6 +58,7 @@ class AskedQuestion:
     vendor: str | None
     request: dict[str, Any]
     open: bool
+    said: str | None = None
 
 
 class Decisions:
@@ -556,6 +558,10 @@ class Decisions:
             "id = ?" if question_id else "answer IS NULL AND consumed = 0", (question_id,)
         )
 
+    def answered_in(self, goal: str) -> list[AskedQuestion]:
+        """The questions asked under one goal that have their answer, in the order asked."""
+        return self._asked("answer IS NOT NULL AND json_extract(issued, '$[2]') = ?", (goal,))
+
     def standing(self, codes: Sequence[str]) -> list[AskedQuestion]:
         """The person's answers to these questions that still stand, latest first."""
         found = self._asked(
@@ -576,8 +582,9 @@ class Decisions:
             ) as connection:
                 (found,) = connection.execute(
                     "SELECT json_group_array(json_object('id', id, 'operation', operation, "
-                    "'key', json(issued), 'request', json(request), 'open', open)) FROM "
-                    "(SELECT id, operation, request, answer IS NULL AND consumed = 0 AS open, "
+                    "'key', json(issued), 'request', json(request), 'open', open, 'said', answer"
+                    ")) FROM (SELECT id, operation, request, answer, "
+                    "answer IS NULL AND consumed = 0 AS open, "
                     "COALESCE(external_key, json_extract(request, '$.issued_key')) AS issued "
                     "FROM decision WHERE kind = 'question' AND issued IS NOT NULL AND "
                     + where
@@ -596,6 +603,7 @@ class Decisions:
                 vendor=each["request"].get("vendor"),
                 request=each["request"],
                 open=bool(each["open"]),
+                said=each["said"],
             )
             for each in json.loads(found)
         ]

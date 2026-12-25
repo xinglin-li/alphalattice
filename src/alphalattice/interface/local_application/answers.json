@@ -3734,7 +3734,7 @@
     "name": "references_hash",
     "kind": "string",
     "required": true,
-    "meaning": "The references a clean-up plan would bind, by hash."
+    "meaning": "Deprecated in 0.3.0, always empty: a clean-up plan names the references it binds."
    },
    {
     "name": "pending_cleanup",

@@ -64,16 +64,19 @@ def test_a_card_names_its_figures_by_their_terms_in_both_languages():
     zh, en = _card("zh"), _card("en")
     assert (zh["name"], zh["standing"], en["name"]) == ("趋势反弹", "在用", "Trend Rebound")
     assert _said(en["opened"]) == (
-        "Annual 22.2% Excess +7.5% Sharpe 0.97 Max drawdown \u221225% "
+        "Annual return 22.2% Annual excess +7.5% Sharpe 0.97 Max drawdown \u221225% "
         "Volatility 24% Daily turnover 15%"
     )
     assert [(part["name"], part["value"]) for part in zh["built"]] == [
         ("因子构成", "动量 + 反转"),
-        ("回测期末持仓", "121 只"),
+        ("选股", "得分前 35 名"),
+        ("退出", "跌出前 70 名"),
         ("加权方式", "等权"),
-        ("调仓节奏", "每天换 1/3"),
+        ("调仓频率", "每日调整 1/3"),
+        ("日换手率", "15%"),
+        ("年成本", "3.9%"),
+        ("回测期末持仓", "121 只"),
     ]
-    assert zh["built"][-1]["parts"] == 3
     assert en["basis"] == ["Backtest", "after costs", "survivorship bias"]
 
 
@@ -95,9 +98,10 @@ def test_what_the_record_does_not_hold_is_left_out():
         todays_members=False,
     )
     assert _said(card["opened"]) == (
-        "Annual 22.2% Max drawdown \u221225% Volatility 24% Daily turnover 15%"
+        "Annual return 22.2% Max drawdown \u221225% Volatility 24% Daily turnover 15%"
     )
-    assert [part["value"] for part in card["built"]] == ["121 stocks"]
+    said = ["the top 35", "out of the top 70", "15%", "3.9%", "121 stocks"]
+    assert [part["value"] for part in card["built"]] == said
     assert card["basis"][1:] == ["after costs"]
     bare = _card(line=[])  # no index to draw beside: its figures are a backtest's all the same
     assert (bare["spans"], _said(bare["opened"])) == ([], _said(_card()["opened"]))
@@ -111,20 +115,20 @@ def test_a_strategy_says_in_a_sentence_what_it_holds_by_what_measure_and_how_oft
     """A rule its record does not hold is a clause left out, and a rule with no word of its own is
     never shown by its name."""
     assert _card("zh")["said"] == (
-        "按动量和反转各选得分最高的 35 只\uff0c等权持有\uff0c"
-        "每天调整其中 1/3\uff0c跌出前 70 名就退出。"
+        "按动量和反转各选取得分最高的 35 只\uff0c等权持有\uff0c"
+        "每日调整 1/3\uff0c跌出前 70 名时退出。"
     )
     assert _card()["said"] == (
-        "Picks the 35 highest by each of momentum and reversal, holds them in equal weight, "
-        "renews 1/3 of them each day, and lets go of any that falls out of the top 70."
+        "Selects the top 35 by each of momentum and reversal, held at equal weight, "
+        "1/3 rebalanced daily, and exits below the top 70."
     )
     one_score = {"scores": ("G6_R0_FAST_REBOUND",), "parts": 1, "leaves": None}
     assert _card("zh", **one_score)["said"] == (
-        "按反转选得分最高的 35 只\uff0c等权持有\uff0c每天调仓。"
+        "按反转选取得分最高的 35 只\uff0c等权持有\uff0c每日调仓。"
     )
     own = {"scores": ("MY_SCORE",), "weights": "own_rule", "picks": None, "leaves": None}
     assert _card(**own, parts=None)["said"] == "Held 121 stocks at the backtest's end."
-    assert _card("zh", **own)["said"] == "回测期末持有 121 只\uff0c每天调整其中 1/3。"
+    assert _card("zh", **own)["said"] == "回测期末持有 121 只\uff0c每日调整 1/3。"
 
 
 @pytest.mark.proves("local_application.a_strategys_figure_stands_beside_the_indexs_own")
@@ -133,14 +137,14 @@ def test_each_figure_says_the_indexs_own_and_how_steadily_ours_was_ahead():
     notes = lambda card: {figure["key"]: figure["note"] for figure in card["opened"]}
     assert notes(_card()) == {
         "annual": "S&P 14.7%",
-        "excess": "33 of 33 months ahead",
+        "excess": "33/33 mo. won",
         "sharpe": "S&P 1.02",
         "drawdown": "S&P \u221219%",
         "volatility": "S&P 16%",
-        "turnover": "Costs 3.9% a year",
+        "turnover": "Annual cost 3.9%",
     }
     zh = notes(_card("zh"))
-    assert (zh["excess"], zh["turnover"]) == ("33 个月里 33 个月跑赢", "一年成本 3.9%")
+    assert (zh["excess"], zh["turnover"]) == ("33/33 个月跑赢", "年成本 3.9%")
     short = notes(_card(line=_line(date(2026, 1, 2), 252), sessions=251))
     assert (short["total"], short["turnover"]) == ("S&P +12.6%", ""), "no year is made of less"
     assert set(notes(_card(line=[], beside={}, cost=None)).values()) == {""}
@@ -188,7 +192,7 @@ def test_how_steadily_it_was_ahead_is_said_by_the_month_and_by_the_year_up_to_ea
     card = _card(line=line)
     assert card["monthly"] == {
         "value": "+4.3%",
-        "note": "a month on average \u00b7 worst \u22125.0% in 2026-02",
+        "note": "monthly average \u00b7 worst \u22125.0% in 2026-02",
     }
     assert card["rolling"] is None
     assert _card(line=line[:3])["monthly"] is None
@@ -201,9 +205,9 @@ def test_how_steadily_it_was_ahead_is_said_by_the_month_and_by_the_year_up_to_ea
     ]
     rolling = _card("zh", line=line)["rolling"]
     assert (len(rolling["days"]), rolling["days"][-1]) == (252, line[-1]["date"])
-    assert rolling["value"] == f"+{100 * (ours[-1] / ours[251] - 1):.1f}%"
+    worst = f"+{100 * (ours[-1] / ours[251] - 1):.1f}%"
     assert rolling["values"][0] == pytest.approx(0.252)
-    assert rolling["note"] == f"100% 的日子跑赢 \u00b7 最差 {rolling['value']}"
+    assert (rolling["value"], rolling["note"]) == ("100%", f"的交易日跑赢 \u00b7 最差 {worst}")
     assert _card(line=line[:-1])["rolling"] is None, "a year of such days or none"
 
 
@@ -215,14 +219,15 @@ def test_beside_its_figures_stand_that_it_was_never_judged_and_the_days_they_are
 
 @pytest.mark.proves("local_application.no_return_of_a_strategy_stands_alone")
 def test_less_than_a_year_is_told_as_it_came_and_never_as_a_year():
-    """One session short of a year no figure is a year's; at a year they all stand."""
+    """One session short of annualized no figure is annualized's; at annualized they all stand."""
     short = {"line": _line(date(2026, 1, 2), 252), "sessions": 251}
     card = _card(**short)
     assert _said(card["opened"]) == (
-        "Return +25.1% Excess +12.5% Max drawdown \u221225% Daily turnover 15%"
+        "Cumulative return +25.1% Cumulative excess +12.5% "
+        "Max drawdown \u221225% Daily turnover 15%"
     )
     meant = {figure["name"]: figure["meaning"] for figure in card["opened"]}
-    assert "year" not in meant["Return"] + meant["Excess"]
+    assert "year" not in meant["Cumulative return"] + meant["Cumulative excess"]
     assert _said(_card("zh", **short)["opened"]).startswith("累计收益 +25.1% 累计超额 +12.5%")
     assert _said(_card(**short | {"sessions": 252})["opened"]) == _said(_card()["opened"])
     unmeasured = _card(**short | {"line": []})
@@ -257,4 +262,4 @@ def test_a_study_of_ones_own_is_named_by_its_day(language, name):
 def test_a_loss_and_a_negative_ratio_are_written_with_a_minus_sign():
     card = _card(figures=FIGURES | {"annual": -0.031, "sharpe": -0.4})
     said = _said(card["opened"])
-    assert said.startswith("Annual \u22123.1% Excess \u221217.8% Sharpe \u22120.40")
+    assert said.startswith("Annual return \u22123.1% Annual excess \u221217.8% Sharpe \u22120.40")

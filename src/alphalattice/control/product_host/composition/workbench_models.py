@@ -1,16 +1,25 @@
 """The models a workspace has trained, for the Workbench's Models page: whether each still ranks the
-returns that follow, month by month, and which running strategy it serves."""
+returns that follow, month by month, which running strategy it serves, what it learned from at each
+training and what its newest leans on, and the companies it rates highest."""
 
 from __future__ import annotations
 
+import math
 import os
-from collections.abc import Mapping, Sequence
+from collections import Counter
+from collections.abc import Iterable, Mapping, Sequence
+from datetime import date
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, cast
+from typing import TYPE_CHECKING, Any, Final, NamedTuple, cast
 from uuid import UUID
 
 import numpy as np
 
+from alphalattice.capabilities.alpha_modeling.contracts import AlphaEstimatorContent
+from alphalattice.control.product_host.composition.company_name_display import (
+    company_names,
+    listed_companies,
+)
 from alphalattice.control.product_host.composition.local_web_query import _optional
 from alphalattice.control.product_host.composition.portfolio_result_context import (
     installed_authority,
@@ -23,12 +32,19 @@ from alphalattice.interface.local_application.web import LocalWebError
 from alphalattice.investment.alpha_research.evaluation.metrics import HELD_NAMES
 from alphalattice.investment.alpha_research.evaluation.record import (
     ScoredSessions,
+    first_names,
     model_record,
     model_standing,
+    months_after,
 )
 from alphalattice.investment.alpha_research.experiments.authoring import ALPHA_EXPERIMENT_KIND
+from alphalattice.investment.alpha_research.experiments.development_artifacts import (
+    AlphaDevelopmentArtifactStore,
+)
 from alphalattice.investment.alpha_research.publication.artifacts import AlphaCurrentArtifactStore
 from alphalattice.investment.alpha_research.scores.model_renewal import (
+    AlphaPreparedRefit,
+    AlphaRenewedChild,
     AlphaTrainingObservations,
     read_lifecycle_admission,
 )
@@ -63,6 +79,19 @@ _MEASURED: Final = {
     "excess_t": "held_excess_t",
 }
 """A figure of the page, and the measure a study's own run recorded it as."""
+_PROFILE: Final = "us-current-index-research"
+_CHILDREN: Final = "lifecycle-model-children"
+"""Where a store keeps each fit of a model."""
+_LAST_UPDATES: Final = 3
+"""How many of a strategy's last updates are looked through for its newest day and the one before:
+a copied workspace may keep them out of order."""
+_DERIVED: Final = "ALPHA_DEVELOPMENT_CANDIDATE"
+"""The columns a model's own preparation makes: `group::name`, where another is
+`view::factor::when`."""
+_VIEWED: Final = 3
+type _Stores = Sequence[tuple[AlphaDevelopmentArtifactStore, str | None, Sequence[str]]]
+"""Where a model's trainings are kept, whose they are there (None for a store of its own) and the
+name of each."""
 
 
 def read_workbench_models(
@@ -78,7 +107,12 @@ def read_workbench_models(
         Each trained model: its study, what it is, the days it was scored on, the running
         strategies it serves, its figures and where it stands by them. One in use is read from the
         strategy's own record, month by month and to its last settled day; another has what its
-        study measured, each figure None where it recorded none.
+        study measured, each figure None where it recorded none. `trainings`, the newest first, are
+        its months with what each learned from and how the months after it came out; `leans` the
+        factors its newest training leaned on, each with its share, the largest first; and `first`
+        the ten companies one in use rates highest on its last day. A model's figures never change,
+        so they are worked out once, and again when one is trained or put to work, or a strategy's
+        update adds a day.
     """
     if set(query) - {"language"}:
         raise LocalWebError("workbench.query_field_unknown")
@@ -86,17 +120,18 @@ def read_workbench_models(
     if asked not in {None, "en", "zh"}:
         raise LocalWebError("local_web.query_parameter_invalid:language")
     language: Language = "zh" if asked == "zh" else "en"
-    measured = history.read_study_measures(tuple(_MEASURED.values()))
-    used = _used(operations)
     registry = operations.workspace_session.task_control_registry
-    rows = cast("list[dict[str, Any]]", operations.experiments.listing()["experiments"])
+    every = cast("list[dict[str, Any]]", operations.experiments.listing()["experiments"])
+    ended = (ALPHA_EXPERIMENT_KIND, TaskLifecycle.SUCCEEDED)
+    rows = {str(row["task_id"]): row for row in every if (row["kind"], row["lifecycle"]) == ended}
+    used = {task: use for task, use in _used(operations).items() if task in rows}
+    sealed = _sealed(operations, {task: used.get(task) for task in rows})
+    measured = _measured(operations, tuple(task for task in rows if task not in used))
+    companies = _companies(operations, language) if any(u.updates for u in used.values()) else {}
     models = []
-    for row in rows:
-        if (row["kind"], row["lifecycle"]) != (ALPHA_EXPERIMENT_KIND, TaskLifecycle.SUCCEEDED):
-            continue
-        task = str(row["task_id"])
-        figures = measured.get(task, {})
-        own = {name: figures.get(metric) for name, metric in _MEASURED.items()}
+    for task, row in rows.items():
+        use, own = used.get(task), sealed[task]
+        told = own["record"] or _told(measured.get(task, {}))
         models.append(
             {
                 "task_id": task,
@@ -106,27 +141,88 @@ def read_workbench_models(
                 "made": registry.task(UUID(task)).admitted_at.isoformat(),
                 "start": row["sessions"]["start"],
                 "end": row["sessions"]["end"],
-                "serves": [],
-                "record": None,
-                "standing": own["ic"] and model_standing((own["ic"], own["ic_t"])),
-                **own,
-                **used.get(task, {}),
+                "serves": [strategy_name(one, language) for one in use.serves] if use else [],
+                "record": own["record"],
+                "first": _first(use.updates, companies) if use and use.updates else None,
+                **{name: told[name] for name in ("standing", *_MEASURED)},
+                "leans": own["leans"],
+                "trainings": own["trainings"],
             }
         )
-    for model in models:
-        model["serves"] = [strategy_name(package, language) for package in model["serves"]]
     models.sort(key=lambda m: (bool(m["serves"]), m["made"]), reverse=True)
     return {"status": "MODELS", "names": HELD_NAMES, "models": models}
 
 
-def _used(operations: _PortfolioOperationsCore) -> dict[str, dict[str, Any]]:
+class _Use(NamedTuple):
+    """What a model does for the strategies that run on it: their packages, its component in the
+    last one's authority, with the store that holds it, and what that strategy's last updates
+    prepared of it."""
+
+    serves: tuple[str, ...]
+    component: Any
+    authority: LifecyclePortfolioAuthority
+    store: PortfolioResearchArtifactStore
+    updates: list[PreparedPortfolioComponentInput]
+
+
+def _sealed(
+    operations: _PortfolioOperationsCore, models: Mapping[str, _Use | None]
+) -> dict[str, dict[str, Any]]:
+    """What the sealed records say of each model, by its study: its `record` where a strategy uses
+    it, its `trainings` and what the newest of them `leans` on. Read once a Host: the key names
+    every record read, so a new one is another key."""
+    kept = {task: _stores(operations, task, use) for task, use in models.items()}
+
+    def named(task: str, use: _Use | None) -> tuple[object, ...]:
+        day = use.updates[0].content_hash if use and use.updates else None
+        own = use and (use.authority.authority_hash, use.component.receipt_hash)
+        return task, own, day, tuple(one[-1] for one in kept[task])
+
+    key = ("models", tuple(named(task, use) for task, use in models.items()))
+    if (held := operations.todays.get(key)) is None:
+        held = operations.todays[key] = operations.readbacks.read(
+            key,
+            lambda: {
+                task: _learned(kept[task], use and _record(operations, use))
+                for task, use in models.items()
+            },
+        )
+    return held
+
+
+def _measured(
+    operations: _PortfolioOperationsCore, studies: tuple[str, ...]
+) -> dict[str, dict[str, float | None]]:
+    """What each of these studies measured of itself, by its Task: kept once every one has said it,
+    since what a study recorded first stands."""
+    if not studies:
+        return {}
+    key = ("study_measures", studies)
+    found: dict[str, dict[str, float | None]] | None = operations.todays.get(key)
+    if found is None:
+        found = history.read_study_measures(tuple(_MEASURED.values()))
+        if found.keys() >= {*studies}:
+            operations.todays[key] = found
+    return found
+
+
+def _told(measured: Mapping[str, float | None]) -> dict[str, Any]:
+    """A model's figures as its study measured them, each None where it recorded none, and where it
+    stands by them."""
+    own = {name: measured.get(metric) for name, metric in _MEASURED.items()}
+    unknown = own["ic"] is None
+    return {**own, "standing": None if unknown else model_standing((own["ic"], own["ic_t"]))}
+
+
+def _used(operations: _PortfolioOperationsCore) -> dict[str, _Use]:
     """What each model a running strategy was built from does for it, by the model's study."""
     manifest = operations.workspace_manifest
     if operations.activations is None:
         return {}
     own = {v.strategy_id: v.artifact for v in manifest.research_strategies or ()}
     workspace = operations.workspace_session.workspace
-    found: dict[str, dict[str, Any]] = {}
+    kept = PortfolioResearchArtifactStore(workspace / "artifacts")  # where its updates write
+    found: dict[str, _Use] = {}
     for package in operations.activations.running():
         hashes = {
             v.strategy_package_hash
@@ -140,21 +236,129 @@ def _used(operations: _PortfolioOperationsCore) -> dict[str, dict[str, Any]]:
                 continue
             store, authority = PortfolioResearchArtifactStore(opened[0]), opened[1]
             for component in authority.components:
-                later = _latest_input(store, hashes, component.component_recipe_hash)
-                record = operations.readbacks.read(
-                    ("model_record", component.receipt_hash, later and later.content_hash),
-                    lambda c=component, a=authority, s=store, n=later: model_record(
-                        _joined(s, a, c, n), *_trained(workspace, manifest, c.component_id)
-                    ),
-                )
-                row = found.setdefault(str(component.task_id), {"serves": []})
-                row["serves"].append(package)
-                row.update({name: record[name] for name in ("standing", *_MEASURED)}, record=record)
+                task = str(component.task_id)
+                serves = (*(found[task].serves if task in found else ()), package)
+                updates = _latest_inputs(kept, hashes, component.component_recipe_hash)
+                found[task] = _Use(serves, component, authority, store, updates)
     return found
+
+
+def _record(operations: _PortfolioOperationsCore, use: _Use) -> dict[str, Any]:
+    """How the model ranked what followed, on its strategy's record and the days its updates
+    added."""
+    workspace = operations.workspace_session.workspace
+    joined = _joined(
+        use.store,
+        PortfolioResearchArtifactStore(workspace / "artifacts"),
+        use.authority,
+        use.component,
+        use.updates[0] if use.updates else None,
+    )
+    trained = _trained(workspace, operations.workspace_manifest, use.component.component_id)
+    return model_record(joined, *trained)
+
+
+def _first(
+    updates: Sequence[PreparedPortfolioComponentInput], companies: Mapping[str, tuple[str, str]]
+) -> dict[str, Any]:
+    """The companies the last update rated highest, each by its name, beside its rank in the
+    update before."""
+    before = _rated(updates[1]) if len(updates) > 1 else {}
+    rows = [
+        {**row, "ticker": companies[row["name"]][0], "name": companies[row["name"]][1]}
+        for row in first_names(_rated(updates[0]), before)
+        if row["name"] in companies
+    ]
+    return {"day": updates[0].formation_session.isoformat(), "rows": rows}
+
+
+def _stores(operations: _PortfolioOperationsCore, task: str, use: _Use | None) -> _Stores:
+    """Where a model's trainings are kept: its study's own store, and for one in use the
+    workspace's, where it is trained again beside others and told from them by its recipe."""
+    folder = operations.experiments.folder_of(UUID(task))
+    stores: list[tuple[AlphaDevelopmentArtifactStore, str | None]] = [
+        (AlphaDevelopmentArtifactStore(folder / "alpha-lifecycle"), None)
+    ]
+    if use is not None:
+        workspace = operations.workspace_session.workspace
+        recipe = use.component.component_recipe_hash
+        stores.append((AlphaCurrentArtifactStore(workspace / "artifacts"), recipe))
+    return [(*one, one[0].development_category_identities(_CHILDREN)) for one in stores]
+
+
+def _learned(stores: _Stores, record: dict[str, Any] | None) -> dict[str, Any]:
+    """A model's `record`, what it learned from at each training and how the months after it came
+    out, the newest first, and what the newest leans on."""
+    read = _trainings(stores)
+    own = read["trainings"]
+    after = months_after(record["months"], [one["month"] for one in own]) if record else []
+    trainings = [
+        one | {"ic": came} for one, came in zip(own, after or [None] * len(own), strict=True)
+    ]
+    return {"record": record, "leans": read["leans"], "trainings": trainings[::-1]}
+
+
+def _trainings(stores: _Stores) -> dict[str, Any]:
+    """The trainings the stores keep of one model, in order, and what the last leans on. One that
+    holds several models' keeps each under its component's recipe, which is named beside it."""
+    made: dict[str, dict[str, Any]] = {}
+    fits: dict[str, dict[int, tuple[AlphaDevelopmentArtifactStore, str]]] = {}
+    for store, recipe, identities in stores:
+        for identity in identities:
+            child = store._load(_CHILDREN, identity, "content_hash", AlphaRenewedChild)
+            prepared = store._load(
+                "lifecycle-prepared-refits", child.prepared_hash, "content_hash", AlphaPreparedRefit
+            )
+            if recipe is not None and prepared.plan.component_recipe_hash != recipe:
+                continue
+            days = prepared.plan.training_sessions
+            made[child.vintage] = {
+                "month": child.vintage,
+                "start": days[0].isoformat(),
+                "end": days[-1].isoformat(),
+                "rows": prepared.row_count,
+            }
+            fits.setdefault(child.vintage, {})[child.seed] = (store, child.estimator_hash)
+    newest = fits[max(fits)].values() if fits else ()
+    return {"trainings": [made[month] for month in sorted(made)], "leans": _leans(newest)}
+
+
+def _leans(
+    fits: Iterable[tuple[AlphaDevelopmentArtifactStore, str]],
+) -> list[dict[str, Any]]:
+    """How much each factor brought to a training, as its share of all its trees gained by, the
+    largest first; none for a method that keeps no gain."""
+    gained: Counter[str] = Counter()
+    for store, identity in fits:
+        content = store._load(
+            "model-estimator-content", identity, "content_hash", AlphaEstimatorContent
+        )
+        gains = [float.fromhex(value) for value in content.payload.get("feature_gain_hex") or ()]
+        whole = math.fsum(gains)
+        for feature, gain in zip(content.ordered_feature_ids, gains, strict=bool(gains)):
+            gained[_factor(feature)] += gain / whole if whole else 0.0
+    every = math.fsum(gained.values()) or 1.0
+    return [{"factor": name, "share": gain / every} for name, gain in gained.most_common()]
+
+
+def _factor(feature: str) -> str:
+    """The factor a model's column is made from, without the view it is taken in."""
+    parts = feature.split("::")
+    return parts[-1] if len(parts) < _VIEWED or parts[0] == _DERIVED else parts[1]
+
+
+def _companies(operations: _PortfolioOperationsCore, language: Language) -> dict[str, Any]:
+    """Each company of the workspace's list by its listing: its ticker and its name."""
+    issues, review = operations.data_issues, operations.review
+    names = company_names(
+        operations.workspace_session.workspace, None if review is None else review.registry
+    )
+    return listed_companies(issues.market, _PROFILE, review, names, language)
 
 
 def _joined(
     store: PortfolioResearchArtifactStore,
+    updates: PortfolioResearchArtifactStore,
     authority: LifecyclePortfolioAuthority,
     component: Any,
     later: PreparedPortfolioComponentInput | None,
@@ -177,7 +381,7 @@ def _joined(
     )
     if later is None or later.observation_hash is None:
         return first
-    seen, latest, came, eligible = load_observations(store, later.observation_hash)
+    seen, latest, came, eligible = load_observations(updates, later.observation_hash)
     new = [i for i, day in enumerate(seen.formation_sessions) if day > scored[-1]]
     axis = {name: i for i, name in enumerate(dict.fromkeys((*names, *seen.ordered_listing_ids)))}
 
@@ -195,15 +399,17 @@ def _joined(
     )
 
 
-def _latest_input(
+def _latest_inputs(
     store: PortfolioResearchArtifactStore, packages: set[str], recipe_hash: str
-) -> PreparedPortfolioComponentInput | None:
-    """What the strategy's last update prepared of a model; None before its first."""
+) -> list[PreparedPortfolioComponentInput]:
+    """What the strategy's last updates prepared of a model, the last day first; none before its
+    first."""
     prepared = store.root / RESULT_CATEGORY
     if not prepared.is_dir():
-        return None
+        return []
     with os.scandir(prepared) as entries:
         files = [one for one in entries if one.name.endswith(".json")]
+    found: dict[date, PreparedPortfolioComponentInput] = {}
     for one in sorted(files, key=lambda one: -one.stat().st_mtime_ns):
         value = store.load(
             category=RESULT_CATEGORY,
@@ -212,8 +418,21 @@ def _latest_input(
             identity_field="content_hash",
         )
         if value.strategy_package_hash in packages and value.component_recipe_hash == recipe_hash:
-            return value
-    return None
+            found.setdefault(value.formation_session, value)
+        if len(found) == _LAST_UPDATES:
+            break
+    return [found[day] for day in sorted(found, reverse=True)]
+
+
+def _rated(update: PreparedPortfolioComponentInput) -> dict[str, float]:
+    """The score of each company the strategy could choose from, as its rule ranks them."""
+    return {
+        listing: score
+        for listing, score, eligible in zip(
+            update.ordered_listing_ids, update.scores, update.decision_eligible, strict=True
+        )
+        if eligible and score is not None
+    }
 
 
 def _trained(

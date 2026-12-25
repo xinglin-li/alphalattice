@@ -121,7 +121,7 @@ async function groupedPair(page, place) {
       }
   } else {
     await reading(page, 'overview');
-    await badgeCount(page, 1); // a new workspace waits to be prepared
+    await badgeCount(page, 0); // a new workspace waits on no decision of the person's
     assert.equal(await page.evaluate(() => window.AlphaLattice.data.actionableTasks().length), 0,
       'agent-owned stops do not count as a person decision');
     const tasks = await page.evaluate(() => window.AlphaLattice.data.read('/api/tasks'));
@@ -152,13 +152,7 @@ async function groupedPair(page, place) {
       const peerDecision = decisions.decisions.find(row => row.kind === 'STOPPED_TASK' && row.task_id === ids.peer);
       assert.equal(peerDecision?.waits_on, 'AGENT');
       assert.ok(!decisions.decisions.some(row => row.task_id === ids.rebuilt));
-      const needs = page.locator('#main [data-action="card"][data-value="needs"]');
-      assert.equal(await needs.locator('.num').innerText(), '1', 'no stop waits on the person');
-      await needs.click();
-      const waits = page.locator('#main .page-card[data-card="needs"]');
-      await waits.locator('.list-row').first().waitFor({state: 'visible'});
-      assert.equal(await waits.locator('.list-row').count(), 1);
-      assert.equal(await waits.locator(`[data-key="${ids.peer}"], [data-key="${ids.rebuilt}"]`).count(), 0);
+      assert.equal(await page.locator('#main [data-action="card"][data-value="needs"]').count(), 0, 'no stop waits on the person');
     }
     await screenshot(page, 'overview-900');
     await groupedPair(page, 'tasks');
@@ -189,7 +183,7 @@ async function groupedPair(page, place) {
       assert.equal(writes.at(-1).expected_task_hash, ids.rebuilt_hash);
       await page.waitForFunction(() => !document.querySelector('#main [data-action="task-close-unrecoverable"]'),
         null, {timeout: 15000});
-      await badgeCount(page, 1);
+      await badgeCount(page, 0);
       await screenshot(page, 'tasks-closed-900');
     }
   }

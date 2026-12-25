@@ -28,6 +28,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
     publish_research_workspace_manifest,
     read_research_workspace_manifest,
 )
+from alphalattice.control.product_host.composition.task_kinds import VERIFICATION_LEDGER_DIRECTORY
 from alphalattice.control.product_host.research_authoring.factor_inputs import (
     bind_factor_inputs,
     factor_input_paths,
@@ -1701,7 +1702,9 @@ def test_bound_input_runs_reopens_and_replays_the_real_factor_owner(
         )
         page = _json(reopened, "/api/workbench/factors")["test"]
         asked = report["document"]["factor"]["factor_ids"]
-        assert (page["study"], {one["factor"] for one in page["factors"]}) == (task_id, set(asked))
+        marked = {one["factor"] for one in page["factors"] if one["asked"]}
+        assert (page["study"], marked) == (task_id, set(asked))
+        assert len(page["factors"]) == report["declared_selection"]["screened_factor_count"]
 
 
 def test_controls_and_a_missing_prerequisite_name_the_flows_way_on(
@@ -2303,6 +2306,7 @@ def test_a_read_answers_from_the_full_check_and_the_scrub_finds_a_planted_change
     found by the scrub, and the study refuses until it checks again."""
 
     task_id = published[0]
+    shutil.rmtree(inputs / "runtime" / VERIFICATION_LEDGER_DIRECTORY, ignore_errors=True)
     with _session(inputs) as live:
         readback = f"/api/experiments/readback?task_id={task_id}"
         export = f"/api/experiments/export?task_id={task_id}"
@@ -2331,6 +2335,36 @@ def test_a_read_answers_from_the_full_check_and_the_scrub_finds_a_planted_change
         mark.write_text("{}")  # a refusal stopped before the kept check left
         assert _json(live, readback)["verification_basis"] == "FULL"
         assert _json(live, export)["status"] != "REFUSED"
+
+
+@pytest.mark.proves("product_host.a_restarted_host_reads_a_factor_study_from_its_kept_check")
+def test_a_factor_studys_full_verification_is_kept_across_a_restart_and_builds_no_estimator(
+    inputs: Path, published, monkeypatch
+) -> None:
+    """regression: every Host that started verified a factor study in full at its first read, and
+    built the Risk estimators to do it; a restarted one answers the same bytes."""
+
+    from alphalattice.control.product_host.composition import research_experiments as owner
+    from alphalattice.investment.risk_research.experiments.compiler import RiskExperimentCompiler
+
+    def built(*_args: object, **_options: object) -> None:
+        raise AssertionError("a read of a sealed study compiles nothing")
+
+    monkeypatch.setattr(RiskExperimentCompiler, "__init__", built)
+    monkeypatch.setattr(
+        owner.ResearchExperimentApplication,
+        "installed_implementation",
+        lambda _self, _kind, **_options: fixture_digest("another installed implementation"),
+    )
+    readback = f"/api/experiments/readback?task_id={published[0]}"
+    with _session(inputs) as live:
+        first = _json(live, readback)
+        assert first["verification_basis"] == "FULL", first
+        kept = _json(live, readback)["verification_basis"]
+    with _session(inputs) as restarted:
+        again = _json(restarted, readback)
+    assert kept.startswith("SEALED ") and again["verification_basis"] == kept
+    assert json.dumps(_facts(again)) == json.dumps(_facts(first))
 
 
 def test_an_alpha_studys_full_verification_is_kept_on_disk_across_a_restart(

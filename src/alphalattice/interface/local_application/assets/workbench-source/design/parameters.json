@@ -125,6 +125,7 @@
  "scripts": [
   "viewport-inset",
   "popover-gap",
+  "peek-width",
   "space-1",
   "space-2",
   "width-xs",
@@ -150,9 +151,22 @@
   "chart-square",
   "chart-diamond",
   "chart-marks",
-  "empty-top"
+  "empty-top",
+  "space-05",
+  "plot-high",
+  "plot-tick",
+  "plot-spot",
+  "plot-low",
+  "plot-row",
+  "plot-word",
+  "plot-away",
+  "lane-names",
+  "lane-step",
+  "reading-list",
+  "reading-one"
  ],
  "counts": [
+  "plot-rows",
   "lobby-rows",
   "table-rows"
  ],
@@ -205,7 +219,7 @@
    }
   },
   "scale.type": {
-   "about": "Shared typography scale (law 75), as font size / line height: 12.5 for captions, identifiers and chart ticks, the least a page writes; 13 for callouts, controls, field values and a section's label; 14 for text and a row's name; 18 for a page's name and a figure; 28 for the one figure a page leads with. The person chose it on 2026-12-24: text of 14, nothing under 12.5.",
+   "about": "Shared typography scale (law 75), as font size / line height: 12 / 20 for a label, a note, a unit and a chart's words; 13 / 20 for text, controls and the name of a card or a section (600); 18 / 24 for the name of a page, a drawer or a dialog, and for a figure; 22 / 28 for the name of a thing that opens as a page of its own. Nothing between them: sizes that stand next to one another read as untidy, not as an order. Weights are 400 and 600. After MLflow's own scale (12, 13, 18, 22, 32), read in its code on 2026-12-24.",
    "tokens": {
     "font-ui": {
      "base": "\"Inter\",\"Noto Sans SC\",-apple-system,BlinkMacSystemFont,\"Segoe UI Variable\",\"Segoe UI\",\"Noto Sans CJK SC\",\"PingFang SC\",\"Hiragino Sans GB\",\"Microsoft YaHei UI\",\"Microsoft YaHei\",Arial,sans-serif",
@@ -227,13 +241,13 @@
      "base": "20px"
     },
     "style-name-size": {
-     "base": "16px"
+     "base": "18px"
     },
     "style-name-leading": {
      "base": "24px"
     },
     "style-part-size": {
-     "base": "14px"
+     "base": "13px"
     },
     "style-part-leading": {
      "base": "20px"
@@ -243,6 +257,12 @@
     },
     "style-figure-leading": {
      "base": "24px"
+    },
+    "style-page-size": {
+     "base": "22px"
+    },
+    "style-page-leading": {
+     "base": "28px"
     },
     "weight-body": {
      "base": "400"
@@ -837,9 +857,6 @@
      "base": "660px",
      "about": "a table rolls sideways under this width (law 90)"
     },
-    "table-ended": {
-     "base": "148px"
-    },
     "table-name": {
      "base": "28%"
     },
@@ -865,10 +882,10 @@
      "base": "108px"
     },
     "table-date": {
-     "base": "104px"
+     "base": "112px"
     },
     "table-state": {
-     "base": "124px"
+     "base": "140px"
     },
     "table-look": {
      "base": "120px",
@@ -876,6 +893,10 @@
     },
     "table-count": {
      "base": "52px"
+    },
+    "bar-said": {
+     "base": "52px",
+     "about": "the figure beside a bar in a table's cell"
     },
     "table-judged": {
      "base": "288px"
@@ -1258,6 +1279,10 @@
      "base": "6px",
      "about": "a menu, a picker, a peek or a tip stands this far off its trigger"
     },
+    "peek-width": {
+     "base": "412px",
+     "about": "the small card of a row under the pointer: a name with its two chips, a sentence, and three facts in a line"
+    },
     "measure-code": {
      "base": "40ch",
      "about": "a code or a path in a line of the log before its ellipsis"
@@ -1307,13 +1332,24 @@
      "base": "min(var(--width-md), 100%)"
     },
     "panel-width": {
-     "base": "calc((var(--vw) - var(--side-width) - var(--sheet-gap)) * .72)"
+     "base": "calc(var(--vw) - var(--side-width) - var(--sheet-gap) - 136px)",
+     "about": "a thing opened, which leaves a strip of the page it was opened from in sight"
     },
     "panel-side": {
-     "base": "280px"
+     "base": "280px",
+     "about": "its steps, at the left"
+    },
+    "panel-about": {
+     "base": "clamp(300px, 32cqi, 464px)",
+     "about": "the column at the right that says what a thing is, in the drawer and on a page"
     },
     "panel-key": {
-     "base": "minmax(96px, 160px)"
+     "base": "150px",
+     "about": "a fact's name beside its value"
+    },
+    "part-head": {
+     "base": "44px",
+     "about": "the head of one of its parts"
     }
    }
   },
@@ -1411,15 +1447,15 @@
    "about": "A picture in the form of MLflow's own charts (its experiment overview, read on 2026-12-24): bars, a few lines, rows lying down and dots, in a figure's card. No line stands behind but one dashed.",
    "tokens": {
     "plot-high": {
-     "base": "200px",
-     "about": "a picture in a card"
+     "base": "164px",
+     "about": "a picture in a card, which it leaves at 300 px with the card's head and the days under it"
     },
-    "plot-long": {
-     "base": "clamp(200px, calc(var(--vh) * .32), 300px)",
-     "about": "one of many days"
+    "plot-tall": {
+     "base": "clamp(164px, calc(var(--vh) * .25), 260px)",
+     "about": "the one picture a page is of"
     },
     "plot-under": {
-     "base": "72px",
+     "base": "56px",
      "about": "the lower field, under the same days"
     },
     "plot-tick": {
@@ -1434,13 +1470,28 @@
      "base": "96px",
      "about": "the widest a bar stands, where there are few"
     },
-    "plot-row": {
-     "base": "32px",
-     "about": "a row lying down: its name, its bar and its figure"
+    "spark-wide": {
+     "base": "72px",
+     "about": "the line of a few days in a row, with no word"
     },
-    "plot-row-bar": {
-     "base": "16px",
-     "about": "its bar; two stand in it as halves"
+    "spark-high": {
+     "base": "20px"
+    },
+    "plot-row": {
+     "base": "20px",
+     "about": "a row lying down: its name, its marks and its figure, at the step MLflow's charts name their lines at"
+    },
+    "plot-row-few": {
+     "base": "32px",
+     "about": "the same where there are five or fewer"
+    },
+    "plot-rows": {
+     "base": "11",
+     "about": "the industries there are, a row each: how high the picture beside them stands"
+    },
+    "plot-low": {
+     "base": "96px",
+     "about": "a small picture over what it is of"
     },
     "plot-line": {
      "base": "2px",
@@ -1448,31 +1499,47 @@
     },
     "plot-end": {
      "base": "4px",
-     "about": "a dot on a line, its whole width"
+     "about": "a dot on a line of few days, its whole width (MLflow's)"
     },
     "plot-dash": {
      "base": "4px",
-     "about": "a dash of the one line behind, and the room after it"
+     "about": "a dash of a dashed line, and the room after it"
     },
     "plot-spot": {
      "base": "8px",
-     "about": "a dot that stands for one thing"
+     "about": "a dot that stands for one thing, the card's colour round it"
     },
     "plot-spot-on": {
-     "base": "12px",
-     "about": "the one that is open, or under the pointer"
+     "base": "10px",
+     "about": "the one that is open, or under the pointer (MLflow's)"
     },
     "plot-press": {
      "base": "24px",
      "about": "how wide a dot is pressed"
     },
-    "spread-press": {
-     "base": "12px",
-     "about": "a dot of a row lying down with the room around it, so that two never cover one another"
+    "plot-word": {
+     "base": "20px",
+     "about": "the line of a name in a picture"
     },
-    "spread-names": {
+    "plot-away": {
+     "base": "12px",
+     "about": "from the middle of a dot to its name"
+    },
+    "plot-dim": {
+     "base": ".2",
+     "about": "the other lines, while a name of the legend is pointed at (MLflow's)"
+    },
+    "plot-shade": {
+     "base": "14%",
+     "about": "what lies under a line or between two (MLflow's)"
+    },
+    "lane-names": {
      "base": "112px",
-     "about": "the names of those rows, at their left"
+     "about": "a name that is still read"
+    },
+    "lane-step": {
+     "base": "12px",
+     "about": "a dot with the room around it"
     },
     "plot-draw": {
      "base": "420ms",
@@ -1495,22 +1562,18 @@
      "about": "a loss's bar: MLflow's red"
     },
     "watch-ink": {
-     "base": "#f2be88",
+     "base": "#de7921",
      "about": "a company to watch: MLflow's amber"
     },
     "rest-ink": {
      "light": "#939393",
      "dark": "#8396a5",
-     "about": "what the one series is read against"
+     "about": "what the one series is read against, and a dot that comes near"
     },
     "rest-bar": {
-     "light": "#d8d8d8",
+     "light": "#d0d0d0",
      "dark": "#445461",
-     "about": "a bar beside it"
-    },
-    "plot-room": {
-     "base": "16px",
-     "about": "the room at its right end, where the last word under it reaches past its place"
+     "about": "a bar beside it, and a dot of the rest"
     }
    }
   },
@@ -1572,6 +1635,78 @@
     "try-5": {
      "base": "var(--muted)",
      "about": "the fifth, which is dashed too: no fifth hue is told apart by every eye"
+    }
+   }
+  },
+  "component.kinds": {
+   "about": "The ground and the ink of a chip that says what kind a thing is: six of MLflow's tags, measured in its demo on 2026-12-24 in both themes. None is a state's colour, and its green is left out, since green is what rose.",
+   "tokens": {
+    "chip-blue-ground": {
+     "light": "rgba(1,68,255,.06)",
+     "dark": "rgba(1,68,255,.12)"
+    },
+    "chip-blue-ink": {
+     "light": "#101d46",
+     "dark": "#dddffe"
+    },
+    "chip-teal-ground": {
+     "light": "rgba(2,192,213,.09)",
+     "dark": "rgba(2,192,213,.12)"
+    },
+    "chip-teal-ink": {
+     "light": "#0d3c48",
+     "dark": "#b6ecf7"
+    },
+    "chip-violet-ground": {
+     "light": "rgba(59,0,255,.05)",
+     "dark": "rgba(59,0,255,.12)"
+    },
+    "chip-violet-ink": {
+     "light": "#2f265f",
+     "dark": "#e2ddfe"
+    },
+    "chip-pink-ground": {
+     "light": "rgba(240,1,150,.06)",
+     "dark": "rgba(240,1,150,.12)"
+    },
+    "chip-pink-ink": {
+     "light": "#651249",
+     "dark": "#fdd1ea"
+    },
+    "chip-amber-ground": {
+     "light": "rgba(255,191,1,.18)",
+     "dark": "rgba(255,191,1,.18)"
+    },
+    "chip-amber-ink": {
+     "light": "#4f3422",
+     "dark": "#ffe7b3"
+    },
+    "chip-grey-ground": {
+     "light": "rgba(22,22,22,.05)",
+     "dark": "rgba(232,236,240,.08)"
+    },
+    "chip-grey-ink": {
+     "base": "var(--text)"
+    },
+    "work-day": {
+     "base": "var(--bar-ink)",
+     "about": "a piece of the agent's bars, by the kind of work: a day brought up to date, the one series' own blue"
+    },
+    "work-research": {
+     "light": "#2272b4",
+     "dark": "#2f7fc4"
+    },
+    "work-backtest": {
+     "light": "#12a594",
+     "dark": "#2ab59a"
+    },
+    "work-factor": {
+     "light": "#8b5fd3",
+     "dark": "#9d78e6"
+    },
+    "work-model": {
+     "light": "#c98a00",
+     "dark": "#d28e05"
     }
    }
   },
@@ -1639,6 +1774,52 @@
     "risk-said": {
      "base": "760px",
      "about": "the longest line of the reviewer's own conclusion"
+    }
+   }
+  },
+  "component.reader": {
+   "about": "A list and, beside it, the one of it that is read, in the measures of MLflow's Issues.",
+   "tokens": {
+    "reading-list": {
+     "base": "280px",
+     "about": "the least width of the list, where its names can still be read"
+    },
+    "reading-one": {
+     "base": "480px",
+     "about": "the least width of the reader"
+    },
+    "reading-text": {
+     "base": "960px",
+     "about": "the longest line of its text"
+    },
+    "reading-least": {
+     "base": "420px",
+     "about": "the least height of the two in a low window"
+    },
+    "reading-part": {
+     "base": "360px",
+     "about": "the least width of a part that shares its row with another"
+    }
+   }
+  },
+  "component.steps": {
+   "about": "How a work was done, in the measures of MLflow's trace explorer (its v2).",
+   "tokens": {
+    "step-tree": {
+     "base": "324px",
+     "about": "the tree of its steps, at the left"
+    },
+    "step-grades": {
+     "base": "292px",
+     "about": "its grades, at the right of the whole"
+    },
+    "step-row": {
+     "base": "48px",
+     "about": "a step in the tree: its name over its time"
+    },
+    "step-tile": {
+     "base": "22px",
+     "about": "the tile of its kind"
     }
    }
   },
@@ -1715,21 +1896,25 @@
   "fade-below": "its lower edge, transparent while rows stand below it",
   "plot-at": "the place under the pointer, as a share of the picture's width (chart.js)",
   "plot-slot": "how wide a bar's place is, as a share of the picture's width; nothing under a line (chart.js)",
-  "plot-of": "how many places have a word under them, where they are few (chart.js)",
+  "plot-ends": "the room at a picture's right end, for the names that stand there (chart.js)",
+  "inward": "how far a name on a dashed line stands in from its right end, as a share of the line (chart.js)",
   "dot-at": "how high a line stands at that place, as a share of its field's height from the top (chart.js)",
   "bar-from": "where a bar starts, as a share of its field's height from the top (chart.js)",
   "bar-high": "how high it stands, as a share of the same (chart.js)",
+  "bar-zero": "where nothing stands in the cell a bar lies in, as a share of its width (chart.js)",
+  "bar-wide": "how far that bar goes, as a share of the same (chart.js)",
   "dot-ink": "the one colour of a thing, in its table, its picture and its comparison (data-table.js)",
-  "dot-line": "the line of its row a dot lies on, from the top (chart.js)",
-  "dot-lines": "how many lines that row holds (chart.js)",
-  "dot-at": "how high one of a few lines stands on the day under the pointer, as a share of the picture's height from its top (board.js)",
   "deep": "how far in a step stands in its tree (panel.js)",
+  "step-from": "when a step began, along the whole of its work (live-steps.js)",
+  "step-part": "how much of the whole a step took (live-steps.js)",
+  "reader-part": "how much of the page a list beside its reader takes, as it was dragged (reader.js)",
+  "reader-from": "where the reader starts, from that and the least widths of the two (13-reader.css)",
   "road-one": "one point of weight on a row's scale (board.js)",
+  "road-ground": "how far along a row its ground reaches (chart.js)",
   "span-from": "where the chosen span starts, as a share of the picture's width (chart.js)",
   "span-to": "where the chosen span ends, as a share of the picture's width (chart.js)",
   "bar-at": "an industry's place in the bar, the largest first (live-today.js)",
   "column": "the page's column inside what stands over the lane (02-shell.css)",
-  "dot-line": "the line of its row a dot lies on, from the top (chart.js)",
   "dot-lines": "how many lines that row holds (chart.js)"
  },
  "overrides": {

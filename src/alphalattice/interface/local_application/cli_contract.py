@@ -2411,27 +2411,34 @@ def _chinese(detail: str) -> str:
     if detail in table:
         return table[detail]
     # A filled sentence reads through its template, as the page does.
-    for template, words in _zh_templates():
+    for template, slots, words in _zh_templates():
         found = template.fullmatch(detail)
         if found is not None:
             # Each slot in its turn, as the page fills them (a second slot read English).
-            for part in found.groups():
+            for slot, part in zip(slots, found.groups(), strict=True):
                 subject = "\uff1b".join(_chinese(need) for need in part.split("; "))
-                words = words.replace("{subject}", subject, 1)
+                words = words.replace(slot, subject, 1)
             return words
     return detail
 
 
+_FILLED_BY_NAME: Final = ("data.issues.decided_by_rule",)
+"""The registered sentences an answer carries filled whose slots have names of their own. Each is
+listed, as the page lists them (`i18n.js`): "{n} running" would match any sentence that ends so."""
+
+
 @functools.cache
-def _zh_templates() -> tuple[tuple[re.Pattern[str], str], ...]:
-    """Registered and legacy subject templates, one group per slot."""
-    return tuple(
-        (re.compile(re.escape(key).replace(re.escape("{subject}"), "(.+?)")), value)
-        for key, value in (
-            dict(_zh()) | {k: v["zh-CN"] for k, v in catalog_words().items()}
-        ).items()
-        if "{subject}" in key
-    )
+def _zh_templates() -> tuple[tuple[re.Pattern[str], tuple[str, ...], str], ...]:
+    """Registered and legacy subject templates, one group per slot, with the slots in order."""
+    registered = catalog_words()
+    named = {registered[code]["en"] for code in _FILLED_BY_NAME}
+    templates = []
+    for key, value in (dict(_zh()) | {k: v["zh-CN"] for k, v in registered.items()}).items():
+        slot = r"\{\w+\}" if key in named else r"\{subject\}"
+        if slots := tuple(re.findall(slot, key)):
+            fixed = map(re.escape, re.split(slot, key))
+            templates.append((re.compile("(.+?)".join(fixed)), slots, value))
+    return tuple(templates)
 
 
 def schema_request(operation: str | None = None) -> dict[str, str]:

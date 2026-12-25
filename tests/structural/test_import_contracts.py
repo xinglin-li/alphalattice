@@ -1009,6 +1009,9 @@ _REPAIRS = {  # each held owner's repair, as its refusal names it
     "attach-file": "read the database through the instance workspace_runtime.database keeps",
     "held-log": "read the Host log through one reader the log keeps per process, not per call",
     "loopback-contact": "reach the Host through the contact owner, local_application.thin_cli",
+    "shared-lake": "read the store on a cursor of its own, closed with its read (with "
+    "kernel.storage.cursor(port.lake) as own): one connection serves one call at a time, and a "
+    "Task that leaves a cursor open fails",
 }
 _HELD_REFUSED = (  # (kind, form, the site's line, a module's source whose `keep` holds the site)
     (
@@ -1049,6 +1052,15 @@ _HELD_REFUSED = (  # (kind, form, the site's line, a module's source whose `keep
         "from importlib import import_module\ndef keep():\n    import_module('pyarrow.ipc')\n",
     ),
     ("npz", "load", 3, "import numpy as np\ndef keep(p):\n    np.load(p)\n"),
+    ("shared-lake", "read", 2, "def keep(port):\n    port.lake.execute('SELECT 1')\n"),
+    ("shared-lake", "held", 2, "def keep(port):\n    lake = port.lake\n    lake.sql('SELECT 1')\n"),
+    (
+        "shared-lake",
+        "left-open",
+        3,
+        "from alphalattice.kernel import storage\ndef keep(port):\n"
+        "    return storage.cursor(port.lake)\n",
+    ),
     ("npz", "from-import", 3, "from numpy import savez\ndef keep(s, a):\n    savez(s, a=a)\n"),
     (
         "heartbeat-age",
@@ -1218,6 +1230,18 @@ _HELD_PASSING = (  # (kind, module, source): its owner, a lawful row, or a looka
         "    def _load(self, p):\n        np.load(p)\n",
     ),
     ("npz", _STORE, "import numpy as np\ndef keep(p):\n    np.loadtxt(p)\n"),
+    (
+        "shared-lake",
+        _STORE,
+        "from contextlib import closing\nfrom alphalattice.kernel import storage\ndef keep(port):\n"
+        "    with storage.cursor(port.lake) as own:\n        own.execute('SELECT 1')\n"
+        "    with closing(storage.cursor(port.lake)) as own:\n        own.execute('SELECT 1')\n",
+    ),
+    (
+        "shared-lake",
+        "alphalattice.foundation.data_layer.store",
+        "def keep(p):\n    p.lake.sql('')\n",
+    ),
     (
         "heartbeat-age",
         "alphalattice.control.task_control.contracts",

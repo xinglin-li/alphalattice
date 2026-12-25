@@ -103,6 +103,12 @@ class RequestFields(RequestFieldModel):
     """A note for the goal's record, written by the agent working for it."""
     goal_submission: dict[str, Any] | None = None
     """The completion document claiming the goal is met, naming its evidence."""
+    person_sentence: str | None = Field(default=None, min_length=1, max_length=700)
+    """The person's own sentence that asked for the goal, as they typed it; never your wording.
+    No report, bundle or shared page carries it."""
+    from_step: str | None = Field(default=None, pattern=r"^[0-9a-f]{8}-[a-p]$")
+    """The open next step this goal takes up, by the name `record show` gives it: the last eight
+    characters of that work's id and the step's letter, as in 3f9a21bc-a."""
     change_reason: str | None = None
     """Why the goal changes, kept in its record beside the change."""
     opening_asks: bool | None = Field(default=None, strict=True)

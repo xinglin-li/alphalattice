@@ -535,14 +535,22 @@ def test_updated_book_uses_exact_source_not_the_default_result(updated, monkeypa
     with monkeypatch.context() as reading:
         for writes in ("unfiled", "delivery_completed"):
             reading.setattr(committee, writes, _raise_interruption)
-        shown = application.dispatch(
-            AdmittedRequest(
-                route=route, asset=None, query=asked, content_length=0, issues_session=False
-            ),
-            b"",
+        shown, chinese = (
+            application.dispatch(
+                AdmittedRequest(
+                    route=route,
+                    asset=None,
+                    query=asked | named,
+                    content_length=0,
+                    issues_session=False,
+                ),
+                b"",
+            )
+            for named in ({}, {"language": ["zh"]})
         )
     assert (shown.status, shown.framed) == (200, True)
     assert shown.body.decode("utf-8") == delivery["html"]
+    assert '<html lang="zh' in chinese.body.decode("utf-8")  # as its reader chose in the page
     # Its review published, the date still waits for the committee opened on it.
     today = service.get("/api/workbench/today?language=zh")  # in the words of the first read
     assert (today["review"], today["verdict"]) == ("COMMITTEE_OPEN", None)

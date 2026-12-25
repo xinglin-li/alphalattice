@@ -368,7 +368,7 @@ def _index(
                 "recommendation": "Advice in words; never a weight or an order.",
             }
         ],
-        "summary": "Optional: one paragraph for the report.",
+        "summary": "Optional: your opinion in the owner's words.",
     }
     lines = [
         "# Portfolio evidence review: the CRO's bundle",
@@ -467,9 +467,10 @@ def _index(
         "most LIMITED; the Host caps what you state.",
         "- `recommendation`: one action in words a portfolio manager can take; at most 600 "
         "characters.",
-        "- `summary` (optional): three sentences at most -- the main risks, their holdings, "
-        f"what the evidence could not settle; at most {REVIEW_ANSWER_TEXT_FIELDS['summary']:,} "
-        "characters.",
+        "- `summary` (optional): your opinion for the book's owner, who reads it first: three "
+        "sentences at most -- the main risks, their holdings, what the evidence could not settle "
+        "-- in everyday words, the strategy by its name, and no code, limit, route or bundle "
+        f"named; at most {REVIEW_ANSWER_TEXT_FIELDS['summary']:,} characters.",
         *(
             (
                 '- `carries` (optional, on a risk): the open issue it states again, "O1".',

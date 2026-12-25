@@ -1,7 +1,9 @@
 """What a person is told of a data fault: one sentence where it changed their result, else none."""
 
 from datetime import date
+from pathlib import Path
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 
@@ -22,6 +24,7 @@ def _said(aside, *, names=NAMES, **books):
         profile=SimpleNamespace(market_profile_id="us-current-index-research"),
     )
     market = SimpleNamespace(
+        path=Path(f"{uuid4()}.duckdb"),  # each its own store, written by no one
         readiness=SimpleNamespace(load=lambda _: SimpleNamespace(active_manifest_revision="r")),
         load_universe_manifest_revision=lambda _: roster,
         source_admission_manifest=lambda **_: None,
@@ -54,19 +57,18 @@ def test_a_fault_that_empties_a_position_is_said_first_and_by_the_companys_name(
         (
             "SOLD",
             ["PCG"],
-            "Left the holdings because the recorded prices could not be confirmed: "
-            "PG&E Corporation.",
+            "Exited because the recorded prices could not be confirmed: PG&E Corporation.",
         ),
         (
             "KEPT",
             ["APA"],
-            "Still held, without a new judgement, because the recorded prices could not be "
+            "Held without reassessment because the recorded prices could not be "
             "confirmed: APA Corporation.",
         ),
         (
             "LEFT_OUT",
             ["GL"],
-            "Left out of the choice because the price history is incomplete: Globe Life.",
+            "Not evaluated because the price history is incomplete: Globe Life.",
         ),
     ]
 
@@ -84,3 +86,27 @@ def test_companies_of_one_fault_share_a_sentence_and_no_code_is_said():
 @pytest.mark.proves("product_host.a_data_fault_is_said_only_where_it_changed_the_result")
 def test_with_no_recorded_name_the_symbol_is_said():
     assert [row[:2] for row in _said({"GONE": PRICES}, names={})] == [("LEFT_OUT", ["GONE"])]
+
+
+@pytest.mark.proves("product_host.a_data_fault_is_said_only_where_it_changed_the_result")
+def test_a_session_is_asked_of_its_stores_once_until_one_is_written(tmp_path):
+    asked, store = [], tmp_path / "market-data.duckdb"
+    roster = SimpleNamespace(
+        listings=[SimpleNamespace(listing_id="pcg", symbol="PCG")],
+        profile=SimpleNamespace(market_profile_id="us-current-index-research"),
+    )
+    market = SimpleNamespace(
+        path=store,
+        readiness=SimpleNamespace(load=lambda _: SimpleNamespace(active_manifest_revision="r")),
+        load_universe_manifest_revision=lambda _: roster,
+        source_admission_manifest=lambda **_: None,
+    )
+    row = SimpleNamespace(listing_id="pcg", reason_codes=PRICES)
+    panel = SimpleNamespace(panel_source_exclusions=lambda **_: asked.append("panel") or [row])
+    store.write_bytes(b"one")
+    first = left_out(market, panel, NAMES, SESSION)
+    assert left_out(market, panel, NAMES, SESSION) == first and len(asked) == 1
+    Path(f"{store}.wal").write_bytes(b"a write not yet folded into the store")
+    left_out(market, panel, NAMES, SESSION)
+    left_out(market, panel, NAMES, date(2026, 12, 24))
+    assert len(asked) == 3

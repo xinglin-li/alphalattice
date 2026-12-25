@@ -122,7 +122,7 @@ async function check(name,fn){await fn();checks.push(name);}
     ctx.checkpoint('portfolio');ctx.feed('portfolio');
     await until(()=>ctx.p.app.page==='portfolio'&&ctx.p.app.book===fixture.portfolio,'the finished Portfolio opens its exact book');await settle();followed(ctx);
     ctx.checkpoint('decision');ctx.feed('decision');
-    await until(()=>ctx.p.app.page==='data'&&q(ctx).get('page')==='issues','the actual attributed data decision opens its offered Data maintenance section');
+    await until(()=>ctx.p.app.page==='issues'&&q(ctx).get('page')==='issues','the actual attributed data decision opens the page of the prices in doubt');
     assert.ok(ctx.p.Data.decisions().some(v=>v.case_token===fixture.case_token&&v.waits_on==='PERSON'&&v.goal_ids.includes(fixture.goal_id)));followed(ctx);
     ctx.checkpoint('review');ctx.feed('review');
     await until(()=>q(ctx).get('review_publication')===fixture.publication,'the published CRO review opens its exact publication');await settle();ctx.p.LiveViews.page();await settle();ctx.p.LiveViews.page();await settle();
@@ -199,7 +199,7 @@ async function check(name,fn){await fn();checks.push(name);}
     const reads=ctx.requests.filter(v=>v.startsWith('/api/goals/narrative')).length;
     const taskState=JSON.stringify(ctx.p.Data.tasks());
     ctx.setDecisions(checkpoint.decisions);ctx.feed('decision');
-    await until(()=>ctx.p.app.page==='data'&&q(ctx).get('page')==='issues','the late owner answer opens the same exact Goal decision');await settle();
+    await until(()=>ctx.p.app.page==='issues'&&q(ctx).get('page')==='issues','the late owner answer opens the same exact Goal decision');await settle();
     assert.equal(JSON.stringify(ctx.p.Data.tasks()),taskState,'the Task lifecycle and hashes did not change');
     assert.equal(ctx.requests.filter(v=>v.startsWith('/api/goals/narrative')).length,reads,'no narrative event was needed');
     assert.ok(ctx.p.Data.decisions().some(v=>v.case_token===person.case_token&&v.goal_ids.includes(fixture.goal_id)));followed(ctx);
@@ -257,7 +257,7 @@ async function check(name,fn){await fn();checks.push(name);}
     assert.equal(ctx.shown.opens,1);ctx.checkpoint('factor');ctx.feed('factor');await settle();
     assert.equal(ctx.p.app.page,'overview','the Task that moved the page once does not move it again');assert.equal(ctx.shown.opens,1);assert.equal(q(ctx).get('follow'),'latest');
     ctx.setDecisions(phase('decision').decisions);ctx.checkpoint('decision');ctx.feed('decision');
-    await until(()=>ctx.p.app.page==='data'&&q(ctx).get('page')==='issues','a first use it follows still brings the person its question');
+    await until(()=>ctx.p.app.page==='issues'&&q(ctx).get('page')==='issues','a first use it follows still brings the person its question');
   });
   for(const [act,does] of [['chose a page',ctx=>ctx.p.dispatchAction('go','history')],['scrolled or typed',ctx=>ctx.p.LiveActivity.acted()]])await check('the latest follow moves nobody who '+act,async()=>{
     // Labelled absence before the work starts; the Task that runs afterwards and its events are real.

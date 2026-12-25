@@ -1,13 +1,14 @@
-/* The navigation, on the right: the first page and the record of what was done, the pages of research and of the portfolio
- * under their two names, and Data and Settings at its foot. Every row always stands there, with no count and nothing that
+/* The navigation, on the right: the first page, then the pages of research, of the portfolio and of the agent's own work under
+ * their three names, and Data and Settings at its foot. Every row always stands there, with no count and nothing that
  * unfolds. Every other page keeps its address and lights the row it belongs to (`PAGE_GROUPS`, `place`); it is reached from
  * that row's page, as a report is from the record. One row is a part of a page: the day's changes of the holdings' page.
  * `DOCK_WORDS` says the whole name the navigation, the window's title and the page's own head share; the short word (`ROUTES[page][1]`) is a
  * tab's, read beside its object. */
 const SIDE = [
-  ['', [['overview', 'home'], ['requests', 'note']]],
+  ['', [['overview', 'home']]],
   ['Research', [['portfolio-studies', 'rise'], ['factor', 'bars'], ['alpha', 'nodes']]],
   ['workbench.nav.portfolio', [['strategies', 'layers'], ['portfolio', 'pie'], ['changes', 'swap'], ['evidence', 'approve']]],
+  ['Agent', [['requests', 'note']]],
 ];
 const SIDE_FOOT = [['data', 'data'], ['settings', 'gear']];
 const PAGE_GROUPS = [
@@ -23,8 +24,8 @@ const PAGE_GROUPS = [
 ];
 const DOCK_WORDS = {overview: 'workbench.nav.overview', 'portfolio-studies': 'workbench.nav.backtests', factor: 'workbench.nav.factors', alpha: 'workbench.nav.models', 'alpha-compare': 'workbench.nav.compare', requests: 'workbench.nav.record', strategies: 'workbench.nav.strategies', portfolio: 'workbench.nav.holdings', changes: 'workbench.nav.changes', evidence: 'workbench.nav.risks', report: 'workbench.nav.report',
   data: 'workbench.page.data', performance: 'workbench.page.holdings_performance', compare: 'workbench.page.compare', 'team-committee': 'workbench.page.team_committee', 'evidence-stream': 'workbench.page.evidence_stream', books: 'workbench.page.books', 'evidence-reading': 'workbench.page.evidence_reading', handoff: 'workbench.page.handoff',
-  kit: 'workbench.page.kit', models: 'workbench.page.models', upgrade: 'workbench.page.upgrade', lab: 'workbench.page.lab', foundation: 'workbench.page.foundation', risk: 'workbench.page.risk', 'feature-research': 'workbench.page.feature_research', advanced: 'workbench.page.advanced', history: 'workbench.page.history', goal: 'workbench.page.goal', 'goal-conversation': 'workbench.page.goal_conversation', 'goal-results': 'workbench.page.goal_results', team: 'workbench.page.team', 'team-outputs': 'workbench.page.team_outputs', storage: 'workbench.page.storage'};
-const DOCK_PARTS = {advanced: '#governance', issues: '#dataIssues'}; // two rows whose page is a section of another: the address opens there
+  kit: 'workbench.page.kit', models: 'workbench.page.models', lab: 'workbench.page.lab', foundation: 'workbench.page.foundation', risk: 'workbench.page.risk', 'feature-research': 'workbench.page.feature_research', advanced: 'workbench.page.advanced', history: 'workbench.page.history', goal: 'workbench.page.goal', 'goal-conversation': 'workbench.page.goal_conversation', 'goal-results': 'workbench.page.goal_results', team: 'workbench.page.team', 'team-outputs': 'workbench.page.team_outputs', storage: 'workbench.page.storage'};
+const DOCK_PARTS = {advanced: '#governance'}; // a row whose page is a section of another: the address opens there
 const GROUP_OF = {};
 for (const item of PAGE_GROUPS) for (const page of item.pages) GROUP_OF[page] = item;
 /* Param names the addressed object; keep retains a list view on an object, and also adds pages without their own tab.
@@ -34,7 +35,7 @@ const PAGE_TABS = {'team-sessions': {tabs: ['team', 'team-committee', 'team-part
   factor: {tabs: ['factor', 'feature-research'], words: {factor: 'Experiments'}},
   alpha: {tabs: ['alpha', 'risk', 'models', 'plugins'], words: {alpha: 'workbench.page.alpha', risk: 'workbench.page.risk', models: 'workbench.page.models'}, rows: true}, // the page's menu opens the others
   'alpha-compare': {tabs: ['alpha-compare', 'compare'], keep: ['alpha-compare', 'compare'], words: {'alpha-compare': 'workbench.page.alpha', compare: 'workbench.page.portfolio_studies'}},
-  data: {tabs: ['data', 'inputs', 'storage'], also: ['issues'], words: {storage: 'workbench.page.storage'}, keep: ['data'], rows: true}}; // Data's own rows open the others, so no strip repeats them; its update Task leaves it Data
+  data: {tabs: ['data', 'inputs'], also: ['issues'], keep: ['data'], rows: true}}; // the list at Data's left opens the others, so no strip repeats them; its update Task leaves it Data
 const FOLDER_OF = {};
 for (const [list, set] of Object.entries(PAGE_TABS)) for (const page of [...set.tabs, ...(set.also || [])]) if (page !== list) FOLDER_OF[page] = list;
 const OBJECT_FOLDERS = new Set(Object.keys(PAGE_TABS).filter((list) => PAGE_TABS[list].param)); // an object's folders, as against a list's views
@@ -88,7 +89,7 @@ const Window = (() => {
     const zoom = zoomLevel();
     const language = html`<div class="menu-row menu-static" role="presentation">${icon('globe')}<span class="menu-word">${t('Language')}</span><span class="ui-segments menu-segments" role="group" aria-label="${t('Language')}">${segBtn('EN', 'locale-set', 'en', I18N.locale !== 'zh-CN', html``)}${segBtn('中文', 'locale-set', 'zh-CN', I18N.locale === 'zh-CN', html``)}</span></div>`;
     const dark = effectiveTheme() === 'dark';
-    const rows = html`${menuRow({ic: 'search', action: 'quick-open', word: t('Search'), note: cmdK()})}${menuRow({ic: 'fork', action: 'research-map', word: t('Map'), title: t('Open research map')})}${menuRow({ic: 'keyboard', action: 'shortcuts', word: t('Keyboard shortcuts'), note: '?'})}${menuRow({ic: dark ? 'sun' : 'moon', action: 'appearance', word: t(dark ? 'Switch to Light' : 'Switch to Dark')})}${language}<div class="menu-row menu-static" role="presentation">${icon('edit')}<span class="menu-word">${t('Text size')}</span><span class="menu-note zoom-note">${zoom} %</span>${btnAttrs('−', 'zoom-step', '-1', 'icon-btn zoom-step', html`data-stay aria-label="${t('Smaller text')}" data-tip="${t('Smaller text')}" data-tip-key="Ctrl −"`)}${btnAttrs('+', 'zoom-step', '1', 'icon-btn zoom-step', html`data-stay aria-label="${t('Larger text')}" data-tip="${t('Larger text')}" data-tip-key="Ctrl ="`)}</div>${menuRow({ic: 'info', action: 'about', word: t('About')})}`;
+    const rows = html`${menuRow({ic: 'search', action: 'quick-open', word: t('Search'), note: cmdK()})}${menuRow({ic: 'keyboard', action: 'shortcuts', word: t('Keyboard shortcuts'), note: '?'})}${menuRow({ic: dark ? 'sun' : 'moon', action: 'appearance', word: t(dark ? 'Switch to Light' : 'Switch to Dark')})}${language}<div class="menu-row menu-static" role="presentation">${icon('edit')}<span class="menu-word">${t('Text size')}</span><span class="menu-note zoom-note">${zoom} %</span>${btnAttrs('−', 'zoom-step', '-1', 'icon-btn zoom-step', html`data-stay aria-label="${t('Smaller text')}" data-tip="${t('Smaller text')}" data-tip-key="Ctrl −"`)}${btnAttrs('+', 'zoom-step', '1', 'icon-btn zoom-step', html`data-stay aria-label="${t('Larger text')}" data-tip="${t('Larger text')}" data-tip-key="Ctrl ="`)}</div>${menuRow({ic: 'info', action: 'about', word: t('About')})}`;
     return html`<span class="side-anchor-wrap" data-anchor="product">${btnAttrs(html`<span class="side-mark">${mark()}</span><span class="side-anchor-name">AlphaLattice</span>`, 'product-menu', '', 'side-anchor', html`aria-haspopup="menu" aria-expanded="false" aria-label="AlphaLattice"`)}<div class="menu" role="menu" aria-label="AlphaLattice" hidden>${rows}</div></span>`;
   }
   function sideMenu(anchor) {
@@ -128,9 +129,11 @@ const Window = (() => {
   // the list an object was opened from, where it is not its home's (a version opened from Storage & retention)
   const viaPage = () => { const v = routeObjectId() ? hashParams().get('via') || '' : ''; return v && v !== app.page && (GROUP_OF[v] || FOLDER_OF[v]) ? v : ''; };
   /* Where the page stands: the list of companies, the row it belongs to, and its own name where it is not that row's page. An
-   * object says its name in the page itself, so its path ends at the list it is one of. */
+   * object says its name in the page itself, so its path ends at the list it is one of; a page that names itself so is under the
+   * list of companies, which leads back to the first page. */
   function pathNow() {
     const at = entryNow(), asked = part(), row = t(dockWord(at)), own = at === 'changes' ? row : t(asked ? dockWord(asked) : placeWord());
+    if ($('#main .object-header.is-place')) { const {name, all} = listsNow(); return html`<a class="top-title" href="${entryUrlOf('overview')}" data-tip="${all}">${name || t(dockWord('overview'))}</a>`; }
     const steps = [...(own === row ? [] : [[row, entryUrlOf(at)]]), [own, $('#main .object-header h1') ? listUrl(app.page) : '']], {name, all} = listsNow();
     return html`${name ? html`<span class="top-scope" data-tip="${all}" tabindex="0">${name}</span>${icon('chevron')}` : ''}${steps.map(([word, to], i) => { const cls = i === steps.length - 1 ? 'top-title' : ''; return html`${i ? icon('chevron') : ''}${to ? html`<a class="${cls}" href="${to}">${word}</a>` : html`<h1 class="${cls}">${word}</h1>`}`; })}`;
   }
@@ -170,7 +173,7 @@ const Window = (() => {
     const tabRow = x.tabs && x.tabs.length ? tabStrip(t('Panel'), x.tabs.map((y) => ({word: y.word, action: 'inspector-tab', value: y.key, on: y.on, cls: 'inspector-tab'})), 'inspector-tabs') : '';
     // the body between two marks: a repaint of the list beside it that changes nothing but the body
     // (painted in place, `setInspectorBody`) replaces nothing (the router compares without it)
-    return html`<header class="reading-pane-head detail-head"><div class="detail-head-row">${x.lead || ''}<div>${x.kind ? html`<p class="caption detail-kind">${x.kind}</p>` : ''}<h2 id="inspectorTitle">${x.title}</h2></div>${x.facts || ''}${x.tools || ''}${btnAttrs(icon('close'), 'inspector-close', '', x.mode === 'thing' ? 'icon-btn compact' : 'icon-btn', html`aria-label="${t('Close')}" data-tip="${t('Close')}"`)}</div>${tabRow}</header>`;
+    return html`<header class="reading-pane-head detail-head"><div class="detail-head-row">${x.lead || ''}<div>${x.kind ? html`<p class="caption detail-kind">${x.kind}</p>` : ''}<h2 id="inspectorTitle">${x.title}</h2></div>${x.facts || ''}${x.tools || ''}${btnAttrs(icon('close'), 'inspector-close', '', x.mode === 'thing' ? 'icon-btn compact' : 'icon-btn', html`aria-label="${t('Close')}" data-tip="${t('Close')}"`)}</div>${tabRow}${x.under || ''}</header>`;
   }
   function detailMarkup(x = S.inspector) {
     return x ? html`${backMarkup()}${detailHeadMarkup(x)}<div class="reading-pane-body"><!--detail-body-->${x.body}<!--/detail-body--></div>` : '';
@@ -198,12 +201,12 @@ const Window = (() => {
     shell.dataset.open = 'true';
     return shell;
   }
-  function openInspector({mode, title, kind = '', body, onClose = null, tabs = null, lead = '', facts = '', tools = '', by = null, readHeader = null}) { // `lead` stands before the name, `facts` after it
+  function openInspector({mode, title, kind = '', body, onClose = null, tabs = null, lead = '', facts = '', tools = '', under = '', by = null, readHeader = null}) { // `lead` stands before the name, `facts` after it, `under` below the row
     if (!$('#inspector')) return false;
     const from = document.activeElement, shown = detailEl();
     if (!S.inspector || (from && from !== document.body && !shown?.contains(from))) S.inspectorReturn = from; // the latest opener, not the first
     if (S.inspector?.onClose && S.inspector.mode !== mode) S.inspector.onClose({nextMode: mode});
-    S.inspector = {mode, title, kind, body, tabs, lead, facts, tools, onClose, readHeader, locale: I18N.locale, by: by ? [String(by[0]), String(by[1] ?? '')] : S.inspector?.by || null};
+    S.inspector = {mode, title, kind, body, tabs, lead, facts, tools, under, onClose, readHeader, locale: I18N.locale, by: by ? [String(by[0]), String(by[1] ?? '')] : S.inspector?.by || null};
     const el = paintDetail();
     syncFrame();
     renderTop();
@@ -233,8 +236,10 @@ const Window = (() => {
   /* The open detail said again: its head and its body, its place and its focus kept. */
   function redrawInspector(head, body) {
     if (!S.inspector) return;
+    const el = detailEl(), saved = el && preserveSurface(el);
     drawHeader(head);
     setInspectorBody(body);
+    if (saved) restoreSurface(saved, {scroll: false});
   }
   function setInspectorBody(body, {keepScroll = true} = {}) {
     if (!S.inspector) return;
@@ -412,8 +417,9 @@ const Window = (() => {
   function onNavigate(pageChanged) {
     if (pageChanged) closeInspector(false);
   }
-  function about() {
-    openDialog('AlphaLattice', t('About'), html`${kv([[t('Product'), 'AlphaLattice · Local Web'], [t('Version'), Settings.version()], [t('Service'), html`<span class="mono">${location.origin}</span>`], [t('Workspace'), Data.workspace()], [t('Text size'), zoomLevel() + ' %']])}<p class="caption">${t('A person and the agent both run this system; the decisions are the person\'s. Nothing here runs a model or reaches the network.')}</p>`, '');
+  async function about() {
+    if (!Settings.version()) await Settings.readUpgrade(); // the version is the settings' own reading
+    openDialog('AlphaLattice', t('About'), html`${kv([[t('Version'), Settings.version()], [t('Workspace'), Data.workspaceName()]])}<p class="caption">${t('workbench.page.about_line')}</p>`, '');
   }
   const OWN = {'product-menu': toggleProduct, 'inspector-toggle': toggleInspector, 'zoom-step': stepZoom, 'zoom-set': setZoom, about};
   function hotkeys(e) {

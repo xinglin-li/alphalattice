@@ -16,7 +16,6 @@
     "src/alphalattice/control/product_host/composition/evidence_authority_setup.py::swallowed-in-loop": 1,
     "src/alphalattice/control/product_host/composition/evidence_review_projection.py::swallowed-in-loop": 2,
     "src/alphalattice/control/product_host/composition/feature_trials.py::swallowed-in-loop": 1,
-    "src/alphalattice/control/product_host/composition/goal_check.py::swallowed-in-loop": 1,
     "src/alphalattice/control/product_host/composition/portfolio_result_context.py::swallowed-in-loop": 1,
     "src/alphalattice/control/product_host/composition/strategy_activation.py::swallowed-in-loop": 1,
     "src/alphalattice/control/product_host/composition/task_supervision.py::swallowed-in-loop": 1,

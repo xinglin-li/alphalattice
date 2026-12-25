@@ -79,10 +79,15 @@ def _us_day_start(day: date) -> datetime:
     return datetime.combine(day, time.min, _US_EXCHANGE_TZ).astimezone(UTC)
 
 
+def next_us_session(day: date) -> date:
+    """The first US exchange session after a day: the one that positions decided at its close are
+    for."""
+    return _us_session(day + timedelta(days=1), direction="next")
+
+
 def next_us_session_day_start(stamp: datetime) -> datetime:
     """Return the start of the first US exchange session day after the stamp's local date."""
-    local_day = stamp.astimezone(_US_EXCHANGE_TZ).date()
-    return _us_day_start(_us_session(local_day + timedelta(days=1), direction="next"))
+    return _us_day_start(next_us_session(stamp.astimezone(_US_EXCHANGE_TZ).date()))
 
 
 def us_session_day_window(observed_at: datetime) -> tuple[datetime, datetime]:

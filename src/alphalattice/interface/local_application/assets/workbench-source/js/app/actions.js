@@ -55,11 +55,25 @@ const PRODUCT_ACTIONS = {
     'card':value=>Board.press(value),
     'table-sort':value=>DataTable.sort(value),
     'table-menu':()=>DataTable.openMenu(app.pressed),
+    'table-part':value=>DataTable.openPart(value),
+    'table-untick':id=>DataTable.untick(id),
     'table-column':value=>DataTable.column(value),
     'table-page':value=>DataTable.turn(value),
     'table-eye':value=>DataTable.eye(value),
     'panel-step':by=>Panel.step(by),
     'panel-part':key=>Panel.choose(key),
+    'record-side':value=>LiveRecord.side(value),
+    'step-open':key=>LiveSteps.open(key),
+    'step-fold':key=>LiveSteps.fold(key),
+    'step-shut':word=>LiveSteps.shut(word),
+    'step-side':key=>LiveSteps.side(key),
+    'step-whole':key=>LiveSteps.wholly(key),
+    'step-timed':()=>LiveSteps.timeline(),
+    'record-day':value=>LiveRecord.day(value),
+    'reader-open':key=>Reader.open(key),
+    'panel-fold':key=>Panel.fold(key,app.pressed),
+    'company-span':key=>LiveCompany.span(key),
+    'company-every':()=>LiveCompany.every(),
     'quote-unfold':()=>Board.unfold(app.pressed),
     'plot-whole':()=>Chart.whole(app.pressed),
     'day-report-print':()=>DayReport.print(),
@@ -77,6 +91,7 @@ const PRODUCT_ACTIONS = {
     'research-choose':goal=>LiveTries.choose(goal),
     'tries-show':kind=>LiveTries.show(kind),
     'tries-draws':key=>LiveTries.draws(key),
+    'try-whole':trial=>LiveTries.whole(trial),
     'tries-open':value=>LiveTries.lead(value),
     'factors-show':kind=>LiveFactors.show(kind),
     'factors-open':value=>LiveFactors.lead(value),
@@ -95,6 +110,7 @@ const PRODUCT_ACTIONS = {
     'record-state':state=>LiveRecord.state(state),
     'verdict-reach':kind=>LiveVerdict.reach(kind),
     'verdict-topic':key=>LiveVerdict.topic(key),
+    'verdict-read':key=>LiveVerdict.read(key),
     'prices-again':()=>LivePrices.again(),
     'verdict-day':value=>LiveVerdict.choose(value),
     'verdict-desk':way=>LiveVerdict.desk(way),
@@ -125,7 +141,8 @@ const PRODUCT_ACTIONS = {
     'goal-reference-retry':id=>LiveGoals.openReference(id, {retry:true}),
     'goal-continue':i=>LiveGoals.continueFrom(i),
     'goal-more':cursor=>LiveGoals.more(cursor),
-    'ranking-choose':id=>LiveRanking.choose(id), // which model in use the Models page is of
+    'ranking-order':value=>LiveRanking.order(value),
+    'ranking-whole':key=>LiveRanking.whole(key), // all of a long part of a model
     'ranking-again':()=>LiveRanking.again(),
     'model-open':id=>LiveModels.open(id), // a model's review packet
     'models-list':()=>LiveModels.list(),
@@ -154,8 +171,6 @@ const PRODUCT_ACTIONS = {
     'workspace-continue':key=>LiveWorkspace.preview('continue',key),
     'workspace-resume-cleanup':key=>LiveWorkspace.preview('resume-cleanup',key),
     'workspace-delete-missing':key=>LiveWorkspace.preview('delete-missing',key),
-    'workspace-backups-page':way=>LiveWorkspace.turnBackups(way), // the kept generations' pages
-    'workspace-input':key=>LiveWorkspace.selectInput(key),
     'workspace-task':key=>LiveWorkspace.task(key),
     'workspace-more':key=>LiveWorkspace.more(key),
     'workspace-issue-open':token=>LiveWorkspace.openIssue(token), // F2: a data issue's own page
@@ -365,7 +380,7 @@ const PRODUCT_ACTIONS = {
 const NAVIGATION_ACTIONS = new Set([
   'go', 'detail-back', 'facts', 'facts-open', 'record', 'proof-open', 'peek-open', 'inspector-tab',
   'goal-list', 'goal-open', 'goal-evidence', 'goal-reference-retry', 'goal-continue', 'model-open', 'models-list', 'feature-research-open', 'feature-research-list',
-  'workspace-input', 'workspace-task', 'workspace-issue-open', 'workspace-version-open', 'workspace-current', 'workspace-stage',
+  'workspace-task', 'workspace-issue-open', 'workspace-version-open', 'workspace-current', 'workspace-stage',
   'study-catalog', 'study-open', 'alpha-compare-open', 'study-foundations', 'study-foundation-open', 'study-factor-detail', 'study-risk-links', 'study-alpha-draft', 'study-portfolio-draft', 'study-foundation-draft',
   'day-report-review', 'day-report-parts', 'review-current', 'review-pin', 'review-live-item', 'review-source', 'review-step', 'review-next', 'review-use-task', 'review-role', 'review-read-cell', 'review-read-part', 'review-read-excerpts', 'review-questions', 'review-runs-all', 'review-use-packet',
   'verdict-day', 'verdict-desk',
@@ -540,6 +555,10 @@ const Events = (() => {
     document.addEventListener('pointerdown', Chart.grab, {passive: true});
     document.addEventListener('pointermove', Chart.trace, {passive: true});
     document.addEventListener('pointerup', Chart.drop, {passive: true});
+    document.addEventListener('focusin', Chart.focused);
+    document.addEventListener('pointerdown', Reader.grab, {passive: true});
+    document.addEventListener('pointermove', Reader.drag, {passive: true});
+    document.addEventListener('pointerup', Reader.drop, {passive: true});
     document.addEventListener('change', onChange);
     // a code editor's numbers and painted copy keep its scroll (the scroll does not bubble: captured once here)
     document.addEventListener('scroll', (e) => { if (e.target instanceof Element && e.target.matches('.code-editor > textarea')) CodeEditor.scroll(e.target); }, true);

@@ -99,8 +99,8 @@ function panel(title, sub, content, action = '', attrs = '') {
 }
 /* A banner: attention that blocks the page's primary, in two tones; a refusal is
  * `refusal`, a note is `noteLine`, an unanswered owner is `notRead`. */
-function banner(title, text, tone = 'warning', action = '', ic = 'info', decision = tone !== 'neutral') { // law 148: a notice with a tone is a decision; a neutral one is a line unless it blocks (`decision`)
-  return html`<div class="banner ${tone}"${decision ? ' data-box="decision"' : ''} role="status">${icon(ic)}<div class="grow"><strong>${title}</strong>${text ? html`<p>${text}</p>` : ''}</div>${action}</div>`;
+function banner(title, text, tone = 'warning', action = '', ic = 'info', decision = tone !== 'neutral', more = '') { // law 148: a notice with a tone is a decision; a neutral one is a line unless it blocks (`decision`)
+  return html`<div class="banner ${tone}"${decision ? ' data-box="decision"' : ''} role="status">${icon(ic)}<div class="grow"><strong>${title}</strong>${text ? html`<p>${text}</p>` : ''}${more}</div>${action}</div>`;
 }
 /* One owner for "the owner did not answer": the error as the exact token, the words that say what stays unaffected, an optional way to read again. */
 // Legacy Error.message retains a machine prefix; translate only its owner's sentence.
@@ -111,9 +111,12 @@ function refusalParts(error) {
   return {code: body?.failure_code || body?.refusal_code || body?.refused || body?.disposition || text, detail: body?.message || body?.detail || body?.explanation || body?.refusal_detail || ''};
 }
 function notRead(title, error, words = '', action = '') {
-  // law 17, a refusal in words: what could not be read, in words, first; the owner's code small beneath it
-  const failure = refusalParts(error), detail = words || said(failure.detail) || explainCode(failure.code);
-  return banner(title, html`${detail ? html`${detail}<br>` : ''}<span class="mono refusal-code">${failure.code}</span>`, 'warning', action);
+  // law 17, a refusal in words: what could not be read, and why where its owner says it in the reader's language; a crash's name and
+  // a sentence no catalog holds say nothing to a reader, so they wait under the details with the code, to be copied for a report
+  const failure = refusalParts(error), own = said(failure.detail || (/\s/.test(failure.code) ? failure.code : '')), whole = [failure.code, failure.detail].filter(Boolean).join(': ');
+  const foreign = /:[0-9a-f]{8}$/.test(failure.code) || (I18N.locale === 'zh-CN' && !/[\u4e00-\u9fff]/.test(own));
+  const why = words || (own && !foreign ? own : '') || explainCode(failure.code) || t('workbench.page.read_failed_why');
+  return banner(title, why, 'warning', action, 'info', true, whole ? html`<details class="reveal-details refusal-more"><summary>${t('Details')}</summary><span class="mono refusal-code">${whole}</span>${btn(html`${icon('copy')}${t('Copy')}`, 'copy-text', whole, 'button compact')}</details>` : '');
 }
 /* The one instrument rail: facts side by side over a hairline, wrapping 4 → 2 → 1 by
  * the lane; each item is `stat()`'s label / value / note with an optional tile. `cls` names the page's rail for its own rules. */
@@ -346,9 +349,9 @@ function listFoot(hidden, clear) {
 function keycap(keys) {
   return html`<span class="keycap" aria-label="${keys}">${String(keys).split(' ').map((part) => part === 'then' || part === '/' ? html`<i>${part === 'then' ? t('then') : '/'}</i>` : html`<kbd>${part}</kbd>`)}</span>`;
 }
-function menuRow({ic = '', word = '', note = '', key = '', title = '', action = '', value = '', href = '', page = '', checked = null, box = false, disabled = false, pressed = null, cls = ''} = {}) { // `box`: one of several that may be on
-  const inner = html`${checked !== null ? html`<span class="menu-check" aria-hidden="true">${icon('check')}</span>` : ''}${ic ? icon(ic) : ''}<span class="menu-word">${word}</span>${note || key ? html`<span class="menu-note">${note || key}</span>` : ''}`;
-  const attrs = html`role="${checked === null ? 'menuitem' : box ? 'menuitemcheckbox' : 'menuitemradio'}"${checked !== null ? html` aria-checked="${checked}"` : ''}${pressed !== null ? html` aria-pressed="${pressed}"` : ''}${disabled ? html` aria-disabled="true"` : ''}${title ? html` data-tip="${title}"` : ''}`;
+function menuRow({ic = '', word = '', note = '', key = '', title = '', action = '', value = '', href = '', page = '', checked = null, box = false, disabled = false, pressed = null, opens = false, stay = false, cls = ''} = {}) { // `box`: one of several that may be on; `opens`: it leads to more lines; `stay`: the menu stays open
+  const inner = html`${checked !== null ? html`<span class="menu-check" aria-hidden="true">${icon('check')}</span>` : ''}${ic ? icon(ic) : ''}<span class="menu-word">${word}</span>${note || key ? html`<span class="menu-note">${note || key}</span>` : ''}${opens ? icon('chevron', 'is-after') : ''}`;
+  const attrs = html`role="${checked === null ? 'menuitem' : box ? 'menuitemcheckbox' : 'menuitemradio'}"${checked !== null ? html` aria-checked="${checked}"` : ''}${pressed !== null ? html` aria-pressed="${pressed}"` : ''}${disabled ? html` aria-disabled="true"` : ''}${opens ? ' aria-haspopup="menu"' : ''}${opens || stay ? ' data-stay' : ''}${title ? html` data-tip="${title}"` : ''}`;
   if (href) return html`<a class="menu-row ${cls}" href="${href}"${page ? html` data-page="${page}"` : ''} ${attrs}>${inner}</a>`;
   return btnAttrs(inner, action, value, 'menu-row ' + cls, attrs);
 }
@@ -356,7 +359,6 @@ function railTools(extra = []) {
   const focus = typeof Inspect !== 'undefined' && Inspect.focus;
   // Facts and Record are the panel's tabs, opened from the ⓘ chip and Ctrl ]; a panel is a part of the view, not a command
   const items = [...extra, {ic: 'link', action: 'copy-link', word: t('Copy link'), why: t('The address of exactly this view'), key: 'L'},
-    {ic: 'fork', action: 'research-map', word: t('Map'), why: t('Open research map')},
     {ic: 'eye', action: 'focus-toggle', word: focus ? t('Exit Focus') : t('Focus'), why: focus ? t('Exit Focus mode') : t('Enter Focus mode'), pressed: Boolean(focus)},
     {ic: 'keyboard', action: 'shortcuts', word: t('Keyboard shortcuts'), why: t('Every key the page answers'), key: '?'}];
   const item = (i) => menuRow({ic: i.ic, word: i.word, key: i.key || '', title: i.why || '', action: i.action, value: i.value || '', pressed: i.pressed === undefined ? null : Boolean(i.pressed)});
@@ -593,11 +595,11 @@ const Picker = (() => {
   }
   /* The list's width (the user's rule: "the entry button and the menu must align"):
    * the trigger is the measure -- the list starts at the trigger's left edge and is the
-   * trigger's width; only when the titles need more does it grow to its widest title (at most
-   * 400 px), and a title within 6 px of the trigger snaps to it (the ✓'s box gives the pixels).
+   * trigger's width; only when its lines need more does it grow to the longest of them, its
+   * grey words included (at most the md width), and a line within 6 px of the trigger snaps to it.
    * Measured on open and on each search from the rows themselves (`measuring`: the list at its
-   * max-content with every row drawn and no metas); the metas then take what is left of the
-   * row and give way whole before a title loses a letter; a classic scrollbar's width is added
+   * max-content with every row drawn). Past that width the grey words give way before a title
+   * loses a letter, and nothing rolls sideways; a classic scrollbar's width is added
    * once the list is placed. `position()` clamps the width to the viewport on every move. */
   const listBar = (pop) => { const list = pop.querySelector('.menu-list'); return list ? list.offsetWidth - list.clientWidth : 0; };
   function fit() {
@@ -726,11 +728,13 @@ const Picker = (() => {
  * product's own mark, one line of what would be here (what it means is the line's (i)), and the one way to make it -- the same on every page. */
 /* The one empty state. A page's own (`page-empty`) has a pale icon, one line and, in grey, what to say in the
  * conversation (`ask`); a section's or a box's is its line alone; a search or a filter that found nothing (`nomatch`)
- * its line and a quiet way to clear it. */
-function emptyState(line, way = '', cls = '', kind = '', {ask = ''} = {}) {
+ * its line and a quiet way to clear it. `why` is what stands under the line, where it needs a reason. */
+/* `whole`: what is copied, where the agent needs more than the words that stand on the page. */
+const toAsk = (words, whole = words) => html`<div class="empty-ask"><small>${t('workbench.page.empty_ask')}</small><div class="empty-words"><q>${words}</q>${btn(html`${icon('copy')}${t('Copy')}`, 'copy-text', whole, 'button compact')}</div></div>`;
+function emptyState(line, way = '', cls = '', kind = '', {ask = '', why = ''} = {}) {
   const scenario = kind || (way ? 'create' : 'elsewhere');
   const said = typeof line === 'string' ? line.replace(/[.。]\s*$/, '') : line;
-  return html`<div class="section-empty${cls ? ' ' + cls : ''}" data-empty="${scenario}" role="status"><p>${said}</p>${ask ? html`<div class="empty-ask"><small>${t('workbench.page.empty_ask')}</small><div class="empty-words"><q>${ask}</q>${btn(html`${icon('copy')}${t('Copy')}`, 'copy-text', ask, 'button compact')}</div></div>` : ''}${way}</div>`;
+  return html`<div class="section-empty${cls ? ' ' + cls : ''}" data-empty="${scenario}" role="status"><p>${said}</p>${why}${ask ? toAsk(ask) : ''}${way}</div>`;
 }
 /* A refusal or a failure, named once: the state's dot and word, the cause in the
  * owner's words (a code the table knows reads as words, the raw code stays on hover; an unknown
@@ -1397,12 +1401,16 @@ const measureStrip = (figures, label, cls = '') => html`<div class="es-measures-
 const workCount = (n, total, unit) => ({count: html`<span class="tp-number">${Number(n).toLocaleString('en-US')}</span><span class="tp-denom"> / ${Number(total).toLocaleString('en-US')} ${unit}</span>`, bar: [Number(n), Number(total)]});
 /* A page's quiet rows: a name, a line under it, what it comes to at the end. A row opens a page (`to`) or its
  * own content in place (`body`), folded until asked; without either it says what it says. Its rows stand in one card. */
-function plainRow({name, line = '', end = '', to = null, id = '', open = false, body = null}) {
+function plainRow({name, line = '', end = '', to = null, extra = {}, id = '', open = false, body = null}) {
   const face = html`<span class="plain-name">${name}${line ? html`<small>${line}</small>` : ''}</span>${end === '' ? '' : html`<span class="plain-end">${end}</span>`}`;
   if (!to && body === null) return html`<div class="plain-row"${id ? html` id="${id}"` : ''}>${face}</div>`;
-  return to ? link(html`${face}${icon('chevron')}`, to, 'plain-row') : html`<details class="reveal-details plain-fold"${id ? html` id="${id}"` : ''}${open ? ' open' : ''}><summary class="plain-row">${face}${icon('chevron')}</summary>${body}</details>`;
+  return to ? link(html`${face}${icon('chevron')}`, to, 'plain-row', extra) : html`<details class="reveal-details plain-fold"${id ? html` id="${id}"` : ''}${open ? ' open' : ''}><summary class="plain-row">${face}${icon('chevron')}</summary>${body}</details>`;
 }
-const plainRows = (title, rows) => html`<section class="plain-rows"${title ? html` aria-label="${title}"` : ''}>${title ? html`<h2>${title}</h2>` : ''}<div class="plain-box">${rows}</div></section>`;
+/* They stand in a card with its head, after Phoenix's settings: its icon and name, how many it holds, a grey word, what can be done
+ * with it at the right (`tools`), and one line under its rows (`foot`). */
+const plainRows = (title, rows, {key = '', ic = '', n = null, note = '', tools = '', foot = ''} = {}) => html`<section class="page-card is-sheet plain-rows"${key ? html` data-part="${key}"` : ''}${title ? html` aria-label="${title}"` : ''}>${title ? html`<header class="card-head"><h2>${ic ? icon(ic) : ''}${title}</h2>${n === null ? '' : html`<span class="page-count num">${count(n)}</span>`}${note ? html`<span class="page-note">${note}</span>` : ''}${tools ? html`<span class="page-tools">${tools}</span>` : ''}</header>` : ''}<div class="plain-box">${rows}</div>${foot ? html`<p class="sheet-foot">${foot}</p>` : ''}</section>`;
+/* An id by its end, or by `word` where it is a place, with the whole of it on hover and the way to copy it. */
+const copyId = (id, word = html`<span class="num">${String(id).slice(-8)}</span>`) => html`<span class="run-ref record-id"><span data-tip="${id}">${word}</span>${btnAttrs(icon('copy'), 'copy-text', String(id), 'icon-btn compact', html`aria-label="${t('Copy')}" data-tip="${t('Copy')}"`)}</span>`;
 /* ---- end of the Evidence library ---- */
 /* A record's properties: icon + label + value pairs in a two-column grid, the value a
  * link where the row names a route (`to`) or an action (`action`); `note` a second line under the
@@ -1972,7 +1980,7 @@ const CODE_WORDS = {
   EVIDENCE_QUOTE: "evidence_search.label.quote",
   EVIDENCE_SEARCH: "evidence_search.label.search",
   EVIDENCE_LEDGER: "Reading ledger",
-  EXPERIMENTS: "Saved experiments",
+  EXPERIMENTS: 'workbench.page.storage_results',
   EXPERIMENT_ALPHA_COMPARE: "Compare Alpha candidates",
   EXPERIMENT_COMPARE: "Compare Portfolio studies",
   EXPERIMENT_CONTINUE: "Continue saved study",
@@ -2325,7 +2333,10 @@ Object.assign(CODE_WORDS, {
   ROLLING: 'rolling', EXPANDING: 'expanding', DAILY: 'daily',
   // law 80: the data owner's stops and a unit's refusals, said in words on every data state
   'data.truth_review_required': 'A data decision is needed', 'data.remediation_wait': 'Waiting, as decided', 'workspace_data_update.retry_not_due': 'The retry time has not come', 'data.fetch_failed': 'The fetch failed',
-  UNEXPLAINED_RAW_MOVE: 'An unexplained price move', 'data.unexplained_raw_move': 'Unexplained move', // F2: a data issue's kind, its name's second part
+  UNEXPLAINED_RAW_MOVE: 'An unexplained price move', 'data.unexplained_raw_move': 'workbench.page.price_move',
+  // what may be done about it: the maintenance owner's own actions
+  retain_raw_value_with_caveat: 'workbench.page.price_keep', quarantine_listing: 'workbench.page.price_hold', exclude_from_next_manifest: 'workbench.page.price_exclude', wait_then_retry: 'workbench.page.price_wait', retry_primary: 'workbench.page.price_refetch', escalate_for_human: 'workbench.page.price_person', refresh_adjustment_diagnostic: 'workbench.page.price_readjust', requalify_listing: 'workbench.page.price_back', use_last_known_good: 'workbench.page.price_last_sound', use_verified_alias: 'workbench.page.price_other_ticker',
+  'data.price_action_sentinel_quarantine': 'workbench.page.price_unfit', 'data.sentinel.bar_session_not_trading': 'workbench.page.price_no_session', 'data.identity_unverified': 'workbench.page.price_unknown_company', 'data.action_audit_incomplete': 'workbench.page.price_actions_unchecked', 'data.adjusted_close_mismatch': 'workbench.page.price_adjusted_off', 'data.adjusted_diagnostic_unavailable': 'workbench.page.price_adjusted_unread', 'data.current_universe_quality_failed': 'workbench.page.price_below_bar', 'data.provider_fetch_failed': 'workbench.page.price_unanswered', 'data.empty_payload': 'workbench.page.price_nothing', 'data.maintenance_stale_payload': 'workbench.page.price_behind', // F2: a data issue's kind, its name's second part
 });
 /* The owners' refusal codes, each said in a sentence beside the code (the review desk's since
  * shared): `explainCode` finds the code inside an owner's message. */
@@ -2550,7 +2561,7 @@ const Tip = (() => {
     document.addEventListener('pointerdown', () => hide(), true);
     addEventListener('scroll', (e) => { const on = host || due; if (on && (!on.isConnected || e.target.contains(on))) hide(); }, true);
   }
-  return {hide, show};
+  return {hide, show, settle: () => { if (host && !host.isConnected) hide(); }}; // `settle`: a repaint took the element away, and its words with it
 })();
 /* One number grammar. Figures stay in the surrounding weight; units are always the lighter
  * companion. A delta alone owns a sign, and its minus is the mathematical U+2212. */
@@ -2638,6 +2649,21 @@ function when(iso) {
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   return `${months[p.month - 1]} ${p.day}${p.year === current ? '' : ', ' + p.year}${at}`;
 }
+/* How long ago, where a reader asks whether a thing is fresh: an instant by the minute, the hour and then the day, a date by the
+ * day alone, and what is over a month old by its date. `aged` says it with the exact one (`exactly`) under the pointer. */
+const MINUTE = 60e3, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
+function ago(iso) {
+  const p = instantParts(iso), now = new Date();
+  if (!p) return '';
+  const say = (key, n) => pluralText(n, `workbench.page.ago_${key}_one`, `workbench.page.ago_${key}`, {n: count(n)}), passed = now - new Date(p.year, p.month - 1, p.day, p.hh, p.mm, p.ss);
+  const days = Math.round((Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - Date.UTC(p.year, p.month - 1, p.day)) / DAY);
+  if (p.timed && passed < MINUTE) return t('workbench.page.ago_now');
+  if (p.timed && passed < HOUR) return say('minute', Math.floor(passed / MINUTE));
+  if (p.timed && passed < DAY) return say('hour', Math.floor(passed / HOUR));
+  return days > 30 ? dayOf(iso) : days < 1 ? t('workbench.page.ago_today') : say('day', days);
+}
+const exactly = (iso) => { const p = instantParts(iso); return p ? dayOf(iso) + (p.timed ? ` ${p.hh}:${p.mm}` : '') : ''; };
+const aged = (iso, face = ago(iso)) => exactly(iso) ? html`<time datetime="${iso}" data-tip="${exactly(iso)}">${face}</time>` : '';
 /* Absence is contextual: list cells stay blank, facts and reports carry a dash, stats say why. */
 const blank = (container = 'list', word = 'none') => container === 'list' ? '' : container === 'stat' ? t(word) : '';
 /* ---- end of reading helpers ---- */

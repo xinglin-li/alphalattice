@@ -18,6 +18,7 @@ from alphalattice.foundation.data_layer.history_file_results import (
     StandingResult,
     TryResult,
 )
+from alphalattice.investment.portfolio_strategy_lab.reporting import strategy_scorecard
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import bar, lead
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_scorecard import (
     ONE_LIST,
@@ -228,6 +229,14 @@ def test_an_opened_try_shows_what_both_books_came_to_by_each_day() -> None:
         },
         "years": [{"year": 2025, "sessions": 2, "strategy": -0.01, "list": 0.02}],
         "costs": {"basis_points_a_side": 5},
+        "last_book": {
+            "session": "2025-01-03",
+            "symbols": {"a": "AAA", "b": "BBB", "c": "CCC"},
+            "parts": [
+                {"names": {"b": 0.25, "a": 0.125}, "cash": 0.125},
+                {"names": {"b": 0.125, "c": 0.25}, "cash": 0.125},
+            ],
+        },
     }
     kept |= {"held_list": kept["strategy"]}
     brief = kept | {"span": KEPT["span"] | {"sessions": 251}}
@@ -242,6 +251,31 @@ def test_an_opened_try_shows_what_both_books_came_to_by_each_day() -> None:
         assert opened[book].pop("sharpe") == pytest.approx(sharpe, abs=1e-3)
         assert opened[book] == kept["strategy"]
     assert set(short["list"]) == {"deepest_fall", "names_held", "largest_name", "cash"}
+    assert opened["ahead"] == -0.03  # the two as they are printed, one from the other
+    assert opened["last_book"] == {
+        "session": "2025-01-03",
+        "cash": 0.25,
+        "names": [
+            {"listing_id": "b", "ticker": "BBB", "weight": 0.375},
+            {"listing_id": "c", "ticker": "CCC", "weight": 0.25},
+            {"listing_id": "a", "ticker": "AAA", "weight": 0.125},
+        ],
+    }
+
+
+@pytest.mark.proves("portfolio_strategy_lab.an_opened_try_shows_its_book_beside_its_list")
+def test_an_opened_try_puts_each_calendar_month_together_from_its_own_days() -> None:
+    daily = {
+        "sessions": ["2025-01-30", "2025-01-31", "2025-02-03"],
+        "strategy": [0.10, -0.10, 0.05],
+        "list": [0.0, 0.02, -0.01],
+    }
+
+    months = strategy_scorecard._months(daily)
+
+    assert [one["month"] for one in months] == ["2025-01", "2025-02"]
+    assert [one["strategy"] for one in months] == pytest.approx([-0.01, 0.05])
+    assert [one["list"] for one in months] == pytest.approx([0.02, -0.01])
 
 
 def judged(first: int, days: int, seed: int) -> dict[str, Any]:

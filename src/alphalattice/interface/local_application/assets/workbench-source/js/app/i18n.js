@@ -274,7 +274,8 @@ const I18N = (() => {
       'research_workspace.manifest_refused', 'storage.input_binding_missing',
       'task_control.wake_task_stopped', 'research_history.saved_result_unreadable',
       'strategy_activation.another_runs', 'strategy_activation.update_unfinished',
-      'strategy_activation.still_settling', 'portfolio_results.saved_risk_link_missing', 'portfolio_results.saved_risk_link_unverified']) {
+      'strategy_activation.still_settling', 'portfolio_results.saved_risk_link_missing', 'portfolio_results.saved_risk_link_unverified',
+      'data.issues.decided_by_rule']) {
       const words = MESSAGE_WORDS[id];
       if (!words) continue;
       // Every slot the sentence names is captured, and each Chinese slot takes its own value.
@@ -288,7 +289,7 @@ const I18N = (() => {
       const match = s.match(new RegExp(pattern));
       if (match) {
         return words['zh-CN'].replace(/\{\w+\}/g,
-          (slot) => slots.includes(slot) ? match[slots.indexOf(slot) + 1] : slot);
+          (slot) => slots.includes(slot) ? lookup(match[slots.indexOf(slot) + 1]) : slot);
       }
     }
     // The unit's recorded cause and way on follow this registered sentence.

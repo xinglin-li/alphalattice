@@ -1,6 +1,8 @@
 """Update warming uses the ordinary verified Forward read owner; a Host's start queues none."""
 
+from contextlib import nullcontext
 from pathlib import Path
+from queue import Queue
 from threading import Event
 from time import monotonic
 from types import SimpleNamespace
@@ -8,6 +10,7 @@ from uuid import uuid4
 
 import pytest
 
+from alphalattice.control.product_host.composition import company_days
 from alphalattice.control.product_host.composition.local_web_session import (
     LocalPortfolioWebSession,
     LocalWebSessionError,
@@ -28,15 +31,32 @@ from alphalattice.investment.portfolio_strategy_lab.application.advancement_task
 )
 
 
-def _operations(states):
+@pytest.fixture(autouse=True)
+def readied(monkeypatch):
+    """The books whose companies were read ahead, in order."""
+    books = Queue()
+    monkeypatch.setattr(company_days, "ready_companies", lambda _owner, book: books.put(book))
+    return books
+
+
+def _operations(states, **owners):
+    """A Host's operations whose History is empty and whose workspace holds no price."""
     return SimpleNamespace(
-        dispatcher=SimpleNamespace(observe_while_awake=lambda action: action()),
+        **owners,
+        dispatcher=SimpleNamespace(
+            observe_while_awake=lambda action: action(), serving_request=nullcontext
+        ),
         activations=SimpleNamespace(summary=lambda package: states[package]),
+        _research_history=lambda: SimpleNamespace(
+            listing=lambda limit: {"entries": [], "blocked_entries": []}
+        ),
+        workspace_session=SimpleNamespace(workspace=Path("no-workspace")),
         manifests=SimpleNamespace(
             current=SimpleNamespace(
+                manifest_hash="manifest",
                 decision_updates=tuple(
                     SimpleNamespace(strategy_package_id=package) for package in states
-                )
+                ),
             )
         ),
     )
@@ -47,9 +67,10 @@ def _active(task_id, when="2026-10-05T10:00:00+00:00"):
 
 
 @pytest.mark.proves("product_host.a_host_start_queues_no_forward_portfolio_read")
-def test_start_queues_no_read_and_a_wake_reads_only_the_latest_active_book(monkeypatch):
+def test_start_queues_no_read_and_a_wake_reads_only_the_latest_active_book(monkeypatch, readied):
     """requirement: the forward prewarm queues no read at the Host's start, so none competes with
-    its first answer; a later wake reads only the latest authoritative active book."""
+    its first answer; a later wake reads only the companies of the latest authoritative active book
+    and then the book, so a person's first press of either waits for nothing."""
     earlier, latest = uuid4(), uuid4()
     operations = _operations(
         {
@@ -91,6 +112,8 @@ def test_start_queues_no_read_and_a_wake_reads_only_the_latest_active_book(monke
                 "SERVICE_AUTOMATION",
             )
         ]
+        assert readied.get(timeout=5) == str(latest)  # its companies came before
+        release.set()
     finally:
         release.set()
         assert prewarm.close()
@@ -269,7 +292,7 @@ def test_shared_forward_read_preserves_exact_refusal_and_service_caller():
         calls.append((request, kwargs))
         return refusal
 
-    operations = SimpleNamespace(application=None, execute=execute)
+    operations = _operations({}, application=None, execute=execute)
     query = {"task_id": [str(task_id)], "performance": ["latest"]}
     assert read_workbench_portfolio(operations, query) is refusal
     with pytest.raises(LocalWebError, match="artifact_tampered"):

@@ -2,7 +2,7 @@
 
 import os
 import sys
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID
@@ -16,6 +16,7 @@ from alphalattice.control.product_host.composition.day_facts import (
     index_returns,
     replayed_days,
     result_beside_index,
+    why_no_positions,
 )
 from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
 from alphalattice.foundation.market_data_ops.storage import duckdb as market_store
@@ -145,16 +146,21 @@ def test_a_days_result_is_read_at_its_own_books_cost(monkeypatch, tmp_path, cost
     assert answer == (None if said is None else (said, "the index"))
 
 
+def _ends(session):
+    """The end of a holding: the session it ends on, and that session's open."""
+    return {"holding_end_session": session, "holding_end_open_at": f"{session}T14:30:00+00:00"}
+
+
 @pytest.mark.proves("product_host.a_day_says_its_result_against_the_index")
 def test_the_first_result_comes_when_the_holding_entered_before_this_day_ends():
-    """The day's own holding brings it only where none was entered before."""
-    schedule = {"holding_end_session": "2026-12-24"}
-    entered = {"entry": {"schedule": {"holding_end_session": "2026-12-23"}}}
+    """The day's own holding brings it only where none was entered before. It is due once the
+    prices of that session are in, two hours after a whole session's close."""
+    schedule = _ends("2026-12-24")
     first = {"schedule": schedule, "publication": {"active_entry": None}}
-    assert day_facts.first_result(first) == "2026-12-24"
-    assert day_facts.first_result(first | {"publication": {"active_entry": entered}}) == (
-        "2026-12-23"
-    )
+    assert day_facts.first_result(first) == ("2026-12-24", datetime(2026, 12, 24, 23, tzinfo=UTC))
+    entered = {"active_entry": {"entry": {"schedule": _ends("2026-12-23")}}}
+    before = day_facts.first_result(first | {"publication": entered})
+    assert before == ("2026-12-23", datetime(2026, 12, 23, 23, tzinfo=UTC))
 
 
 @pytest.mark.proves("product_host.a_day_says_its_result_against_the_index")
@@ -171,12 +177,13 @@ def test_an_update_of_no_saved_book_has_no_result(tmp_path):
     settled = {"5": {"series": [{"net_simple_return": 0.01}]}}
     readback = {
         "realized_performance": {"source_book_task_id": None, "cost_lanes": settled},
-        "schedule": {"formation_session": "2026-12-22", "holding_end_session": "2026-12-24"},
+        "schedule": {"formation_session": "2026-12-22", **_ends("2026-12-24")},
         "publication": {"active_entry": None, "pending_proposal": None},
     }
     said = day_facts.day_facts(_operations("5", tmp_path), readback)
     none = {"sectors": {}, "listed": {}, "chosen": {}}
-    assert said == {"result": None, "first": "2026-12-24", "picked": "2026-12-22"} | none
+    due = {"first": "2026-12-24", "due": datetime(2026, 12, 24, 23, tzinfo=UTC)}
+    assert said == {"result": None, "picked": "2026-12-22"} | due | none
 
 
 @pytest.mark.proves("product_host.a_day_says_its_result_against_the_index")
@@ -194,7 +201,8 @@ def test_a_workspace_without_a_price_store_has_no_index(tmp_path):
 
 @pytest.mark.proves("product_host.a_days_holdings_stand_beside_the_whole_list")
 def test_each_industry_says_its_part_of_the_list_the_book_chooses_from(monkeypatch, tmp_path):
-    """The list is the book's own on the session its weights were formed, by its companies."""
+    """The list is the book's own on the session its weights were formed, by its companies, those
+    of no industry on record among them."""
     known = {"a": "Energy", "b": "Technology", "c": "Technology", "d": ""}
     asked = []
     monkeypatch.setattr(
@@ -212,7 +220,7 @@ def test_each_industry_says_its_part_of_the_list_the_book_chooses_from(monkeypat
     }
     held, listed = day_facts.day_sectors(operations, readback)
     assert (asked, held) == ([date(2026, 12, 18)], {"A": "Energy"})
-    assert listed == {"Energy": 25.0, "Technology": 50.0}
+    assert listed == {"Energy": 25.0, "Technology": 50.0, "": 25.0}
 
 
 AXIS = ("a", "b", "c", "d")
@@ -279,3 +287,93 @@ def test_a_book_weighed_whole_and_a_day_without_a_proposal_name_no_score():
     one = ("TREND", dict.fromkeys(AXIS, 1.0), "a", "c")
     assert _chosen(one, selected_book="a whole one") == {}
     assert day_facts.day_chosen(None, {"publication": {"pending_proposal": None}}) == {}
+
+
+def _update(task, *, brought=None, final=True, to=(), status="SUCCEEDED", code=None):
+    """An update as History lists it whole: a finished one by the day it brought, any other by the
+    sessions it was to decide on."""
+    return {
+        "task_id": task,
+        "status": status,
+        "failure_code": code,
+        "strategy_package_id": "TREND",
+        "positions_session": brought,
+        "final_delivery": None if brought is None else final,
+        "decision_sessions": list(to),
+    }
+
+
+DOUBT = "data.truth_review_required"
+FIRST = [
+    _update("first", brought="2026-12-23"),
+    _update("first", brought="2026-12-22", final=False),
+]
+HELD_UP = _update("held up", to=["2026-12-23"], status="BLOCKED", code=DOUBT)
+UNDER_WAY = _update("under way", to=["2026-12-23", "2026-12-24"], status="RUNNING")
+CAUGHT_UP = [
+    _update("caught up", brought="2026-12-28"),
+    _update("caught up", brought="2026-12-24", final=False),
+]
+
+
+@pytest.mark.proves("product_host.why_a_day_has_no_positions_follows_the_calendar")
+@pytest.mark.parametrize(
+    ("day", "updates", "why"),
+    [
+        ("2026-12-24", [HELD_UP, *FIRST], {"why": "stopped", "task": "held up", "code": DOUBT}),
+        (
+            "2026-12-24",
+            [HELD_UP | {"status": "RECOVERY_REQUIRED"}, *FIRST],
+            {"why": "stopped", "task": "held up", "code": DOUBT},
+        ),
+        ("2026-12-24", [HELD_UP], {"why": "stopped", "task": "held up", "code": DOUBT}),
+        (
+            "2026-12-24",
+            [HELD_UP | {"status": "CANCELLED"}, *FIRST],
+            {"why": "cancelled", "task": "held up", "code": DOUBT},
+        ),
+        (
+            "2026-12-24",
+            [UNDER_WAY, HELD_UP, *FIRST],
+            {"why": "running", "task": "under way", "code": None},
+        ),
+        ("2026-12-28", [UNDER_WAY], {"why": "running", "task": "under way", "code": None}),
+        ("2026-12-24", [*CAUGHT_UP, HELD_UP, *FIRST], {"why": "later", "at": "2026-12-28"}),
+        ("2026-12-21", [HELD_UP, *FIRST], {"why": "before", "at": "2026-12-23"}),
+        ("2026-12-22", FIRST, {"why": "before", "at": "2026-12-23"}),
+        ("2026-12-25", [HELD_UP, *FIRST], {"why": "closed"}),
+        ("2026-12-27", [HELD_UP, *FIRST], {"why": "closed"}),
+        ("2026-12-28", [HELD_UP, *FIRST], {"why": "waits", "package": "TREND"}),
+        ("2026-12-29", [HELD_UP, *FIRST], {"why": "ahead"}),
+        ("2026-12-23", FIRST, {"why": "another"}),
+        ("2026-12-24", [], {"why": "none"}),
+    ],
+    ids=[
+        "its update stopped",
+        "one that goes on only by a command",
+        "its update stopped and no day ever had any",
+        "its update was cancelled",
+        "a second one is under way",
+        "the second day of one under way",
+        "a later update made it up",
+        "before the first day",
+        "computed on the way to the first day",
+        "a holiday",
+        "a Sunday",
+        "today, not updated yet",
+        "a day to come",
+        "another update holds it",
+        "no day ever had any",
+    ],
+)
+def test_a_day_without_positions_says_why_by_the_calendar_and_the_updates(day, updates, why):
+    """Asked on Monday 28 December 2026, the first session after Christmas."""
+    assert why_no_positions(day, date(2026, 12, 28), updates) == why
+
+
+@pytest.mark.proves("product_host.why_a_day_has_no_positions_follows_the_calendar")
+def test_a_closed_day_before_the_next_session_is_closed_and_any_later_day_is_ahead():
+    """Asked on Thursday 24 December 2026: Christmas and the weekend stand before the next one."""
+    days = ("2026-12-25", "2026-12-27", "2026-12-28", "2030-12-25")
+    why = [why_no_positions(day, date(2026, 12, 24), FIRST)["why"] for day in days]
+    assert why == ["closed", "closed", "ahead", "ahead"]

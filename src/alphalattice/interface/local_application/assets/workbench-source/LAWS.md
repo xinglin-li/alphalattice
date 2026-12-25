@@ -39,17 +39,18 @@ A page is drawn with these values and no other, each from its token in `design/p
 | Ink; what stands beside it | `#161616`; `#6f6f6f` | `#e8ecf0`; `#92a4b3` |
 | The one blue; its ink on what is chosen | `#2272b4`; `#0e538b` | `#4299e0`; `#bae1fc` |
 | What is chosen | the blue at 16 percent | `#8acaff` at 16 percent |
-| A rise; a fall | `#117a58`; `#c43636` | `#41b88a`; `#ec6a6a` |
+| A rise; a fall, and the heaviest of the risks | `#117a58`; `#c43636` | `#41b88a`; `#ec6a6a` |
 | What needs the person | `#975a0c` | `#dd9a42` |
 
-- Type on its line: 13/20 the text, 12/20 what stands beside it, 14/20 a card's name, 16/24 a page's name, 18/24 a figure; weights 400 and 600.
+- Type on its line: 13/20 the text and, at 600, a card's or a section's name; 12/20 what stands beside it; 18/24 a page's name and a figure; 22/28 the name of a thing that opens as a page of its own; weights 400 and 600. Sizes that stand close together (13, 14, 16) read as untidy and not as an order: MLflow's own scale has none between 13 and 18.
 - A control is 32 px high and a small one 24. A corner is 4 px, and 8 on the sheet, a card and what floats; only a dot, a switch and a scrollbar's thumb are round.
 - Two shadows: the sheet's, and a floating layer's.
 - A distance is 4, 8, 12, 16, 24 or 32 px. The older sheets still hold 2 and 20.
 
 The wash of colour lies on the whole window, behind the sheet and the navigation alike, with no seam between them.
 The frame never scrolls: only the sheet's content does. A chart's own marks have inks of their own
-(`component.picture`). One more value enters this law first, with its reason.
+(`component.picture`), and a kind's chip one of six pale grounds that are no state's colour (`component.kinds`, `Board.kind`).
+One more value enters this law first, with its reason.
 
 *Held by:* `scripts/check_ui_parameters.py` (`GROUND`: a token with another value, and a rule that writes one or reads one
 from elsewhere, each by its file and line), `test_workbench_parameters.py::test_a_sheet_takes_its_look_from_the_settled_ground_alone`,
@@ -68,15 +69,33 @@ hairline second and containment last.
 **MA3. One card.**
 
 *Source:* borrowed: MLflow's overview charts\
-*Adapted:* `Board.card` draws every card: a line of 1 px, corner 8, 24 px inside and 24 between two, no shadow.\
+*Adapted:* `Board.card` draws every card of a page, and `Panel.section` a part of a thing opened: a line of 1 px, corner 8, 24 px at its sides, 16 over and under what it holds and 24 between two, no shadow; `Chart` draws every picture in one.\
 *Why:* A figure alone on a page has no place to say its name, its span and the way on (the person, 2026-12-24).
 
-A card's head is a grey 16 px icon and its name at 14/600; at its right stand its choices and the way to its page, a blue
-word. Under it stands one number at 18/600 with a grey line beside it, and then the picture or the rows. A number stands
-once on a page. Two cards share a row and its edges, an odd last one takes the whole row, and the page's one large
-picture leads alone. Elsewhere a section stands apart by --gap-block and its name, on the sheet itself.
+A card's head is its name at 13/600; at its right stand its choices and the way to its page, a blue word. Under it stands
+the one figure that is the answer, at 18/600 in ink, with one grey sentence beside it, and then the picture or the rows. A
+number stands once on a page. Two cards share a row and its edges, an odd last one takes the whole row, and the page's one
+large picture leads alone. A card with a picture is no higher than 300 px, its name, its figure and its days among them, so
+that the first screen holds the list as well; only the picture a page is of stands higher, 360 at most. A strip of figures is
+two lines high: a name, and under it the figure with what it is held against beside it. A card being read keeps its
+place: its name, a bar where its figure will stand and four grey rows. One with nothing, and one not read, says so in one
+sentence in its middle, with what to do next. Elsewhere a section stands apart by --gap-block and its name, on the sheet
+itself.
 
-*Held by:* `Board.card`, `box_material_census`, `workbench_today.cjs` (each number of the day stands once).
+A picture is chosen by its question, and no block of plain colour stands for an amount. What the owner should look at has a
+colour and its name beside it; the rest is light grey and says itself under the pointer. One line or two are named where they
+end, with what they came to, and three or more in one legend, where a name pointed at leaves the others faint. A line joins its
+points straight, for nothing was measured between two of them, and what is no sequence is bars, never a line. A dashed line
+has its name inside, at its right end or where the fewest marks cross it, and one that rises has it where it ends, as a line
+has. The scale at the left has the room its widest word takes, the same in two pictures over one another, and days of several
+years are said by the year. Nothing is drawn behind lines and bars; only where two scales are read together do the faintest lines stand at each step.
+A line is 2 px wide, one drawn over bars has the card's colour at its edges, a dot for one thing is 8 px with that colour round it, and no name
+covers a dot, another name or the edge: one without room is left to the pointer. What the pointer says stands on the sheet's own
+ground, so that nothing shows through it; where a mark leads somewhere, its last line is the way there in a blue word, a press on
+the mark goes there too, and it holds still while the pointer is on it.
+
+*Held by:* `Board.card`, `box_material_census`, `workbench_chart.cjs` (each form, where its names stand and what the pointer
+reads), `workbench_today.cjs` (each number of the day stands once).
 
 **MA4. Containment depth.**
 
@@ -560,7 +579,8 @@ substance. The row action stays in its fixed rightmost column.
 *Adapted:* `component.rows` owns geometry and header type.
 
 Headers align with columns and reveal their sort glyph on hover or when sorted. Cells hold
-words and figures, never bars, tiles or chips.
+words and figures, the chip of a kind, and beside a figure its bar, from one line that stands for nothing.
+A row that can be ticked shows its box in the place of its dot, and in its colour once it is.
 
 *Held by:* `component.rows`, `table_census`.
 
@@ -628,8 +648,8 @@ of the plot. Crosshair and hover give the readings; inline meters remain part of
 *Why:* The page is one raised sheet beside a conversation, and every department's page is one press away (the person, 2026-12-24).
 
 The page is one sheet: its top row, then the lane, which scrolls inside it while the window stays still.
-The navigation holds eleven entries: Overview and Research log; under Research, Backtests, Factor tests and Models; under
-Portfolio, Strategies, Holdings, Rebalance and Risks; Data and Settings at its foot. It shows no count and no badge, and
+The navigation holds eleven entries: Overview; under Research, Backtests, Factor tests and Models; under Portfolio,
+Strategies, Holdings, Rebalance and Risks; under Agent, the Research log; Data and Settings at its foot. It shows no count and no badge, and
 nothing in it unfolds. At 1000 px and under the same rows are icons. A comparison and a report have no entry: marked rows
 open the one, and a row of the research log the other. Every other page keeps its address, stands under one of
 the eleven, which it lights, and is reached from there or by the search; an object's own pages are its tabs.
@@ -777,22 +797,25 @@ standing; its Report owns the sealed deliverable.
 | Page | Its question | What leads |
 |---|---|---|
 | Overview | how is today, and what needs me | the strategy beside the index |
-| Strategies | how does it earn, and how steadily | its course beside the index, with its falls |
-| Holdings | where is the money | the weight by industry and the ten largest |
+| Strategies | how does it earn, and how steadily | its course beside the index, its highest day and the month it went ahead named, with its falls; then its last rebalances and what it holds |
+| Holdings | where is the money, and the risk | how far each industry stands from the list, and the part of the risk each holding brings beside its weight |
 | Rebalance | what moved, and why | what each industry held before and holds now |
-| Risks | which holdings need care | what the risks are about, by weight |
-| Models | does its ranking hold | its rank IC, month by month |
+| Risks | which holdings need care | how many companies stand at each level and what their risks are about, a press away each, then the companies to look at, the heaviest first, with the one that is read beside them |
+| Models | does its ranking hold, and what does it look at | its rank IC month by month under the mean of its last six, and what each tenth of its ranking earned, read beside the list of models |
 | Data | is it fresh and whole | how much of the list each kind of data covers |
 | Settings | what runs by itself | the switches |
-| Research log | what was done, and what it came to | a row a work |
+| Research log | what was done, and what it came to | how much was done and tested, then a row a work |
 | Backtests | did any version pass, and what led there | every try by its t value, under the mark that rises with them |
 | Compare | which of these, on the same days | their courses over the days they share |
-| Factor tests | which factors still tell what follows | every factor by its t value, a row a family |
+| Factor tests | which factors still tell what follows | every factor by its t value and how much it separates |
 
 A page answers its question in its first line of figures and its picture before its table, and no page repeats another's
 head. A figure stands under its own name with its benchmark, its span and whether costs are taken off; a term's meaning is
 on its hover. Beside any return stand how it was judged, among how many tries and over which days, and one measured on
-less than a year is never turned into a yearly one. What a list came to stands on the page, one part of it a press away;
+less than a year is never turned into a yearly one. A company's row the pointer has rested on for half a second shows a small card of 412 px,
+under the row or over it and never on it: its name with its kinds, why it is held or went in one sentence, and the three facts
+the list has no column for. Nothing in the card is pressed; a press on the row opens all of it. When a work was done is said
+by how long ago, with the minute on its hover. What a list came to stands on the page, one part of it a press away;
 code, logs and file names stand on none, and an id in the details of a work alone. Nothing is bought or sold on a page: a weight is new, added to, cut or
 exited. One thing is coloured and the rest is grey. A page with nothing yet says in one line what will stand there and
 gives the sentence to say to the agent.
@@ -800,17 +823,22 @@ Overview follows the strategy with the agent's own work, what needs a yes first,
 rebalance, the risks, the holdings and the ten largest, each with the way to its page. A day's whole report opens in the
 Workbench as the page its export gives, in a frame that runs no script and fills the sheet: from the top row of the day's
 pages and from its row in the research log.
-The research log lists everything done in the workspace, a row a work of whatever kind, the last moved first: its name over
-its kind and what was asked, what it came to in one sentence, how it ended and when. What is under way stands above the list
-and in no count of it. A finished day opens that day's own report; any other work opens its report beside the list, in one
-order of parts named by nouns, and the parts nobody wrote are named on one line; what it rests on opens on its picture. Why a
-work stopped is said by its kind in a person's words, never by a code, with the sentence that has it go on, by its name, its
-day and the end of its id. The details give that end with the way to copy the whole. Overview and a strategy read their days
-and their counts from the same list, so that a number is the same on every page.
+The research log lists everything done in the workspace, a row of one line a work of whatever kind, what is under way first and
+then the last moved: its name after the mark of its kind, what it came to, its steps and how many were wasted, how long it took
+and how long ago it was done. What it came to is a finding out of the record's own figures: how many of its tests passed and
+what the best earned above its benchmark, or what a day changed; one that is not finished says how it stands, and why; any
+other has the words its report closed with. Over the rows stand how much was done and tested, and the steps wasted where every
+goal is on screen. The page has the head of an opened thing, since the agent's other pages will stand beside it as its tabs.
+An address with a day lists that day's alone, by the reader's own zone, and a press lets the day go. A finished day opens that
+day's own report; any other work opens on a page of its own (LS5), in one order of parts named by nouns, and the parts nobody
+wrote are named on one line; what it rests on opens on its picture. Why a work stopped is said by its kind in a person's words,
+never by a code, with the sentence that has it go on, by its name, its day and the end of its id. Its head gives that end, and
+its facts the whole with the way to copy it. Overview and a strategy read their days and their counts from the same list, so
+that a number is the same on every page.
 
 *Held by:* `page_lists` (`tests/portfolio_strategy_lab/page_lists.cjs` says what each page must hold), `workbench_today.cjs`,
 `workbench_strategies.cjs`, `workbench_portfolio_layout.cjs`,
-`workbench_verdict.cjs`, `workbench_models.cjs`, `workbench_prices.cjs`, `workbench_record.cjs` (the log and its reports),
+`workbench_verdict.cjs`, `workbench_models.cjs`, `workbench_prices.cjs`, `workbench_record.cjs` (the log and its reports), `workbench_steps.cjs` (how a work was done),
 `test_message_catalog.py::test_no_word_of_the_product_buys_or_sells`,
 `workbench_handoffs.cjs` (the person's decisions), `workbench_goal_follow.cjs` (the ways to a report)
 and `test_a_days_report_shows_in_the_workbenchs_own_frame_alone`.
@@ -846,7 +874,7 @@ Search, Filter and Display persist; no row is marked with nothing open.
 *Adapted:* Shared row and column owners define density and wrapping.
 
 One-line rows keep ellipsized words whole on hover, sentences in the opened object and growth
-limited to the opened row. A resting row draws no edge; its radius and lift come with the pointer
+limited to the opened row. On a page under 640 px the words that say why stand under the name. A resting row draws no edge; its radius and lift come with the pointer
 or the focus. Named fact columns share a subgrid sized by values, then align
 under the title when narrower, with absent facts empty.
 
@@ -880,7 +908,8 @@ hash and line-by-line logs folded to a grey count.
 **LS5. Master-detail reading.**
 
 *Source:* classic: Nielsen's recognition rather than recall\
-*Adapted:* `detailSplit` and `component.detail` retain the list and a single level-up trail.
+*Adapted:* `detailSplit` and `component.detail` retain the list and a single level-up trail; `Panel` is the drawer of a thing
+opened from a table, after MLflow's trace and Phoenix's span.
 
 One detail opens whole beside its own list at `--detail-width`, overlays under 900 px,
 closes on repeat press/X/Esc and hosts Facts or Record beneath the head, while saved objects
@@ -889,8 +918,44 @@ hover/focus or without hover, naming its previous level in the tip and returning
 press without covering words or moving head/body edges, with no retained trail after page-open
 or close (`Window.trailAfter`).
 
+A thing opened from a table stands in one drawer on every page, at `--panel-width`, which leaves a strip of that page in
+sight. Its head holds ↑ and ↓, the chip of its kind, its name and its state, and at the right what can be done with it and X;
+under the head stand two to five measures, each its word over its figure. What it did is at the left, in parts one under
+another: each is a card whose head, `--part-head` high, names it, says how many it holds and folds it, a folded one says
+its answer there, and a part that holds nothing is its head and a 0. What it is stands in one column at the right (`--panel-about`, its names at `--panel-key`), and
+under the parts where these would have less than 480 px beside it; an ID stands whole, with its way to be copied. ↑ and ↓ on
+the keyboard go through the list, Esc closes, and the address holds what is open. A page with the same two columns draws them
+with `Panel.beside`. A company is one and the same drawer from every page: over a risk or a model that is being read it opens
+above that page (`part`), and closing it leaves the page as it was. The drawer reads from top to bottom and has no tabs; a thing whose parts each fill a screen opens as a
+page and takes PG7's. One that came to nothing opens nowhere.
+
+A work opens on a page of its own, after MLflow's page of a run. Under the way back to its list stand its mark and its name,
+and on the same line how it ended, how long it took, when, and the end of its id; then its tabs, none of which is empty. Its
+report is at the left, each part under its own name, the words on the sheet and a card only round a table, a picture or
+figures, and nothing in it folds (`Panel.own`); what it is stands at the right, three parts of the width to two. Its tries
+have the whole width. While it is read the page has the same two columns.
+
 *Held by:* `component.detail`, `detail_census`, `detail_switch_probe`,
-`detail_flicker_probe`, `chevron_census`.
+`detail_flicker_probe`, `chevron_census`, `workbench_table.cjs` (the drawer's head, columns, parts and keys),
+`workbench_record.cjs` (a work's own page).
+
+**LS7. A list and its reader.**
+
+*Source:* borrowed: MLflow's Issues (Apache-2.0)\
+*Adapted:* `Reader` draws it: the list a third of the page and 280 px at least, the reader the rest and 480 at least, with a line between them that is dragged and stays where it was put.\
+*Why:* A thing that is read through needs its text on the page, and the list beside it to go on from.
+
+Where what a list holds is read one after another, the one that is read stands beside the list on the page itself, and
+nothing slides over it. The first is read until another is chosen, so nothing stands blank; the up and down keys go through
+the list, and the address names the one that is read. A row is two lines: its mark, for how heavy it is or how it stands, with its
+name and how long ago, and under them its kind and one figure, never what the reader says. The reader's head stays while its text
+rolls, and a line of text is 960 px at most. On a page under 900 px the one that is pressed opens under its own row, and a second press closes it.
+
+How heavy a risk is, is one mark on every page: three bars, one of them filled in grey, two in amber or three in red, by the
+Host's own rank (`how_heavy`): one for the risk, one more where the company is a hundredth of the book or more, and one for
+each reviewer who objects.
+
+*Held by:* `Reader`, `workbench_verdict.cjs`, `test_review_page.py::test_a_risk_weighs_more_the_larger_its_company_and_the_more_reviewers_object`.
 
 **LS6. Citation navigation.**
 
@@ -1099,10 +1164,11 @@ first clause and disclose the rest.
 *Adapted:* Reader-zone instants and market-session dates stay distinct.
 
 Instants use reader-zone time within that day and date/time otherwise, labelled UTC only in
-Facts. A market session is a date; no `ago` except owner age words. Replay text uses explicit dates,
-never present-time claims.
+Facts. A market session is a date. What was done, or came in, says how long ago it was wherever it stands in
+a list, a head or a reader, with the exact day and minute under the pointer (`aged`); the facts of a thing opened
+give the day and the minute. Replay text uses explicit dates, never present-time claims.
 
-*Held by:* `n3_census`, `test_local_web_product.py`
+*Held by:* `n3_census`, `workbench_prices.cjs` and `workbench_record.cjs` (how long ago), `test_local_web_product.py`
 (`test_development_replay_copy_makes_no_forward_claim`).
 
 **WD6. Evidence vocabulary.**

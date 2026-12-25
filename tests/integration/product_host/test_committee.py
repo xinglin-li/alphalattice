@@ -58,6 +58,7 @@ from alphalattice.control.product_host.composition.portfolio_research_operations
 )
 from alphalattice.control.product_host.composition.portfolio_result_context import date_risk
 from alphalattice.control.product_host.composition.research_delivery import (
+    delivery_page,
     export_update_delivery,
 )
 from alphalattice.control.product_host.composition.research_workspace import (
@@ -85,6 +86,7 @@ from alphalattice.interface.local_application.activity import (
     ExternalActivityReadQuery,
 )
 from alphalattice.interface.local_application.cli_contract import (
+    BROWSER_LANGUAGE,
     REQUEST_LANGUAGE,
     REQUEST_PROVENANCE,
     RequestProvenance,
@@ -267,6 +269,7 @@ def risk_source(
         research_strategies=None,
     )
     state.risk = lambda body=readback, held=positions: date_risk(tmp_path, manifest, body, held)
+    state.parts = lambda: context.dated_risk(tmp_path, manifest, readback, positions)
     data_history.open_history("committee", "committee", tmp_path)
     try:
         _registered(listings)
@@ -472,7 +475,8 @@ def test_a_dates_risk_stands_at_its_formation_or_dated_at_the_surfaces_next_sess
 
 def test_a_name_without_later_returns_is_uncovered_and_left_out(risk_source: Any) -> None:
     """requirement: a held name the market data cannot carry forward lowers the covered weight
-    and leaves the contributors; with no covered weight the Risk is not evaluated."""
+    and leaves the contributors; with no covered weight the Risk is not evaluated. A page of the
+    day's companies reads the same answer with every holding's part."""
     s = risk_source
     weights = dict(zip(s.listings, s.positions.weights, strict=True))
     largest = max(weights, key=lambda v: abs(weights[v]))
@@ -481,12 +485,21 @@ def test_a_name_without_later_returns_is_uncovered_and_left_out(risk_source: Any
     total = sum(abs(w) for w in weights.values())
     assert risk["covered_weight"] == pytest.approx(1 - abs(weights[largest]) / total)
     assert largest not in [row["listing_id"] for row in risk["top_contributors"]]
+    told, named = s.parts(), {row["listing_id"]: row for row in risk["top_contributors"]}
+    figures = ("volatility_per_session", "volatility_annualized", "systematic_share")
+    assert [risk[key] for key in figures] == [told.volatility, told.annualized, told.systematic]
+    assert (told.as_of.isoformat(), largest in told.shares) == (risk["risk_as_of"], False)
+    assert {v: told.shares[v] for v in named} == {
+        v: (row["weight"], row["share"]) for v, row in named.items()
+    }
+    assert sum(share for _, share in told.shares.values()) == pytest.approx(1.0)
     s.bars = {v for v in weights if not weights[v]}
     assert s.risk() == {
         "risk_status": "NOT_EVALUATED",
         "reason": "risk_research.positions_outside_the_risk_axis",
         "covered_weight": 0.0,
     }
+    assert s.parts() == s.risk()["reason"]
 
 
 def _held(store: GoalStore, roads: Any, workspace: Path, goal: Any, task: str) -> Any:
@@ -2228,7 +2241,8 @@ def test_a_holdings_record_says_who_said_what_and_what_it_answers(
     fact = floor.opened["facts"][0]["alias"]
     first, second = (h["name"] for h in floor.opened["holdings"][:2])
     held = {"H1": "SUPPORT", "H2": "SUPPORT"}
-    stance = _say(store, now, "PM", "STANCE", positions=held, text=f"H1 stays ({fact}). H2 too.")
+    words = f"H1 stays in BALANCED_G2_G6_EQUAL_CAPITAL ({fact}). H2 too."
+    stance = _say(store, now, "PM", "STANCE", positions=held, text=words)
     other = [
         _say(store, now, role, "STANCE", positions={"H2": "SUPPORT"}, text="H2 stays.")
         for role in ("ALPHA", "RISK", "CRO")
@@ -2247,14 +2261,17 @@ def test_a_holdings_record_says_who_said_what_and_what_it_answers(
         (pressed, "RISK", stance, 40, None),
         (answer, "PM", pressed, 90, "RESERVE"),
     ]
-    assert [t.words for t in said[first]][:2] == [f"{first} stays.", "Its debt falls due"]
-    assert said[first][0].whole == f"{first} stays. {second} too."
+    stays = f"{first} stays in Trend Rebound Book."
+    assert [t.words for t in said[first]][:2] == [stays, "Its debt falls due"]
+    assert said[first][0].whole == f"{stays} {second} too."
     assert [t.id for t in said[second]] == [stance, *other]
 
 
 @pytest.mark.proves("product_host.a_floor_says_what_each_member_holds_of_a_holding")
 def test_a_stance_is_explained_by_the_message_that_took_it() -> None:
     """A member that objects on one point and supports on another is shown objecting, and why."""
+
+    kinds = {"T5": "KEPT_BY_RULE", "T6": "TOP_RISK_CONTRIBUTORS"}
 
     def said(name: str, point: str, position: str) -> dict[str, Any]:
         line = {"H1": f"why it would {position}"}
@@ -2264,12 +2281,18 @@ def test_a_stance_is_explained_by_the_message_that_took_it() -> None:
         }
 
     messages = [said("M1", "T5", "OBJECT"), said("M2", "T6", "SUPPORT")]
-    points = [{"alias": t, "targets": ["H1"], "kind": "TURNOVER"} for t in ("T5", "T6")]
+    points = [{"alias": t, "targets": ["H1"], "kind": kind} for t, kind in kinds.items()]
     held = [{"alias": "H1", "name": "ADI", "weight": 0.04}]
     opened = {"holdings": held, "tension_points": points}
     floor = committee.Floor(UUID(int=7), "seed", opened, messages, frozenset())
     (stance,) = committee.stances_on_holdings(floor)["ADI"]
     assert (stance.position, stance.line) == ("OBJECT", "why it would OBJECT")
+    assert stance.on == "KEPT_BY_RULE"
+    pressed = {**messages[1], "kind": "CHALLENGE", "positions": {}, "targets": ["M1", "T6"]}
+    floor = replace(floor, messages=[{**pressed, "lines": {}}])
+    ((challenge,),) = committee.stances_on_holdings(floor).values()
+    assert (challenge.position, challenge.line) == ("CHALLENGE", "")
+    assert challenge.on == "TOP_RISK_CONTRIBUTORS", "a challenge that wrote nothing of the company"
 
 
 @pytest.mark.proves("product_host.a_reviewer_says_why_it_would_hold_less")
@@ -2813,6 +2836,7 @@ def _assert_update_road_answer(
     app._read_review_update = lambda *_, **__: dict(readback)
     app._delivery_parts = partial(host._delivery_parts, app)
     app._update_export = partial(host._update_export, app)
+    app._export_parts = partial(host._export_parts, app)
     app._positions = lambda body, **_: body
     app.data_issues = SimpleNamespace(rule_decisions=lambda **_: {}, left_out=lambda *_, **__: [])
     exported = {"status": "EXPORTED"}
@@ -3795,6 +3819,13 @@ def test_a_chinese_viewer_reads_company_names_beside_the_same_records(
     assert shown["companies"] == BY_LISTING
     assert CHINESE["AAPL"] in shown["html"] and ENGLISH["AAPL"] not in shown["html"]
     assert ENGLISH["TWO"] in shown["html"], "a company with no Chinese name keeps its own"
+    # The page speaks its reader's language too, alone in the Workbench as in the file it saves.
+    assert 'lang="en"' in recorded["html"][:60] and 'lang="zh-CN"' in shown["html"][:60]
+    token = cli_contract.BROWSER_LANGUAGE.set("zh")
+    try:
+        assert delivery_page(**parts, review=reviewer()) == shown["html"]
+    finally:
+        cli_contract.BROWSER_LANGUAGE.reset(token)
     asked = {"operation": "EXPERIMENT_DELIVERY_EXPORT", "update_publication_hash": "named"}
     page = report_page(tmp_path, asked, {**chinese, "presentation": shown})
     assert Path(page["report_page"]["file"]).read_text("utf-8") == shown["html"]
@@ -3924,6 +3955,23 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
         workspace=report_workspace(tmp_path, "TRYOUT"),
     )
     assert '<html lang="zh' in lined["html"]
+    # In the Workbench its reader's language decides, beside the delivery as it is sealed: our own
+    # words change with it, and the author's line stays as it was written.
+    for reader, ours, theirs in (("zh", "zh", "Old"), ("en", "en", "旧仓位")):
+        token = BROWSER_LANGUAGE.set(reader)
+        try:
+            seen = export_update_delivery(
+                request=request,
+                readback={**readback, **facts, "committee_context": context},
+                review=None,
+                committee=[{**objection, "lines": {"H1": theirs}}, *said[1:]],
+                workspace=report_workspace(tmp_path),
+            )
+        finally:
+            BROWSER_LANGUAGE.reset(token)
+        page = seen["presentation"]["html"]
+        assert f'<html lang="{ours}' in page and theirs in page
+        assert f'<html lang="{ours}' not in seen["html"]
     assert decided["kept"] == (
         ("L1", "r", 5e-7, (("2026-07-27", "2026-07-29", 0.99),), (tuple(split),)),
     )
@@ -3967,6 +4015,7 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
         "_positions",
         "_delivery_parts",
         "_update_export",
+        "_export_parts",
     ):
         setattr(app, name, partial(getattr(host, name), app))
     names = (publication.get("publication_hash"), publication["content_hash"])

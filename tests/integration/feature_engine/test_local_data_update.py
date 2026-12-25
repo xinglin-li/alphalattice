@@ -1161,12 +1161,12 @@ def test_due_raw_and_feature_rechecks_are_both_planned_and_executed(
         live.dispatcher.drain_for_tests(timeout=300)
         result = _json(live, "/api/status?task_id=" + rerun["task_id"])
         if audit:  # the member's whole history was read in the same run, and nobody asked
-            (whole,) = [
-                item
+            (whole,) = {  # its bars and its adjusted closes, one window
+                item[1:]
                 for item in provider.calls[prices_before:]
                 if item[0] == (audited,) and (item[2] - item[1]).days > FULL_HISTORY
-            ]
-            assert whole[2] == tomorrow.date()
+            }
+            assert whole[1] == tomorrow.date()
         if interrupted:
             assert result["lifecycle"] == "RECOVERY_REQUIRED", result
             assert result["latest_failure_code"] == "TASK_EXECUTION_INTERRUPTED"

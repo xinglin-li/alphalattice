@@ -20,7 +20,8 @@ check fails when:
 - a breakpoint that is not a registered step, or one written as `min-`/`max-width`;
 - a type size, a weight, a control's height, a corner, a shadow or a colour that is not the settled
   ground's (`GROUND`): one a token holds, by the token, or one a sheet writes or reads from
-  anywhere else, by its file and line. A chart's own marks are outside it.
+  anywhere else, by its file and line. A chart's own marks are outside it, and so are the grounds
+  of a kind's chip, which the chip alone reads.
 
     uv run python scripts/check_ui_parameters.py                    # exit 1 on a problem
     uv run python scripts/check_ui_parameters.py --update-baseline  # shrink it after a cleanup
@@ -55,7 +56,7 @@ LINE_GRIDS = {"var(--editor-line)"}
 # The settled ground (LAWS.md, "The ground"): all a page is drawn with. One more value enters it
 # there first, with its reason.
 GROUND = {
-    "type": {"13px/20px", "12px/20px", "16px/24px", "14px/20px", "18px/24px"},
+    "type": {"13px/20px", "12px/20px", "18px/24px", "22px/28px"},
     "weight": {"400", "600"},
     "control": {"24px", "32px"},
     "corner": {"4px", "8px", "999px"},
@@ -79,11 +80,13 @@ COLOURS = ("role.ground", "role.ink", "role.line", "role.fill", "role.tone")
 WASH = "wash"
 CHARTS = ("component.chart", "component.picture", "component.tries")
 CHART_SHEET = "13-chart.css"
+CHIPS = "component.kinds"
+CHIP = re.compile(r"\.kind\b")
 # a page printed, or read in the system's own forced colours, takes the system's
 SYSTEM_SHEET = "11-accessibility.css"
-RISES = re.compile(r"\.(?:gain|loss|pos|neg)\b")
+RISES = re.compile(r"\.(?:gain|loss|pos|neg|heavy)\b")
 A_CONTROL = re.compile(r"\[data-control|\.(?:button|icon-btn|ui-field|text-btn|picker-trigger)\b")
-A_TICK = re.compile(r"checkbox|radio|\.is-box")
+A_TICK = re.compile(r"checkbox|radio|\.table-mark > input")
 DECLARED = re.compile(r"([A-Za-z-]+)\s*:\s*([^;{}]+)(?=[;}])")
 HEIGHTS = {"height", "min-height"}
 WORDS = {"font-size", "line-height", "font-weight", "font"}
@@ -201,7 +204,7 @@ def off_the_ground(groups: dict[str, dict], css: dict[str, str]) -> list[str]:
         kind = next((k for start, k in kinds.items() if name.startswith(start)), None)
         if kind and of[name].startswith(("scale.", "role.depth")):
             return value in GROUND[kind] or value.startswith("calc(")
-        if name == WASH or of[name] in CHARTS or not COLOUR.search(value):
+        if name == WASH or of[name] in (*CHARTS, CHIPS) or not COLOUR.search(value):
             return True
         themes = [mode] if mode in ("light", "dark") else ["light", "dark"]
         return of[name] in COLOURS and all(value in GROUND[theme] for theme in themes)
@@ -249,7 +252,7 @@ def off_the_ground(groups: dict[str, dict], css: dict[str, str]) -> list[str]:
             marks = any(
                 COLOUR.search(ink)
                 for n in names
-                if of.get(n) in CHARTS
+                if of.get(n) in CHARTS or (of.get(n) == CHIPS and not CHIP.search(selector))
                 for ink in values[n].values()
             )
             moves = {"rise", "fall"} & set(names) and not RISES.search(selector)

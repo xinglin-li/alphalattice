@@ -262,24 +262,19 @@ const Controls = (() => {
     {group: 'General', keys: 'Ctrl =', words: 'Larger text'},
     {group: 'General', keys: 'Ctrl −', words: 'Smaller text'},
     {group: 'General', keys: 'Ctrl 0', words: 'Reset text size'},
-    {group: 'General', keys: 'Ctrl Enter', words: 'Save the goal'}, // the composer's own (live-goals)
-    // one chord for each list a reader returns to, named by the dock's word (the sheet composes
-    // `Go to <word>`); the letters kept where the place kept its meaning. The dock's other rows are a
-    // press or Ctrl K away: thirty-six letters would be none
+    {group: 'General', keys: 'Ctrl Enter', on: 'goals', words: 'Save the goal'}, // the composer's own (live-goals)
+    // a chord for each row of the side, in its order and by its word; every other page is a press or Ctrl K away
     {group: 'Navigation', keys: 'G then O', chord: 'g o', page: 'overview'},
-    {group: 'Navigation', keys: 'G then K', chord: 'g k', page: 'tasks'},
-    {group: 'Navigation', keys: 'G then D', chord: 'g d', page: 'data'},
-    {group: 'Navigation', keys: 'G then G', chord: 'g g', page: 'goals'},
+    {group: 'Navigation', keys: 'G then B', chord: 'g b', page: 'portfolio-studies'},
     {group: 'Navigation', keys: 'G then F', chord: 'g f', page: 'factor'},
-    {group: 'Navigation', keys: 'G then N', chord: 'g n', page: 'foundation'},
     {group: 'Navigation', keys: 'G then A', chord: 'g a', page: 'alpha'},
-    {group: 'Navigation', keys: 'G then R', chord: 'g r', page: 'risk'},
+    {group: 'Navigation', keys: 'G then S', chord: 'g s', page: 'strategies'},
     {group: 'Navigation', keys: 'G then P', chord: 'g p', page: 'portfolio'},
+    {group: 'Navigation', keys: 'G then C', chord: 'g c', page: 'changes'},
     {group: 'Navigation', keys: 'G then E', chord: 'g e', page: 'evidence'},
-    {group: 'Navigation', keys: 'G then T', chord: 'g t', page: 'team-sessions'},
     {group: 'Navigation', keys: 'G then H', chord: 'g h', page: 'requests'},
+    {group: 'Navigation', keys: 'G then D', chord: 'g d', page: 'data'},
     {group: 'Navigation', keys: 'G then ,', chord: 'g ,', page: 'settings'},
-    {group: 'Navigation', keys: 'G then L', chord: 'g l', page: 'lab', words: 'New experiment'},
     {group: 'Lists', keys: 'J / ↓', words: 'Next row'},
     {group: 'Lists', keys: 'K / ↑', words: 'Previous row'},
     {group: 'Lists', keys: 'Home / End', words: 'First / last row'},
@@ -305,8 +300,8 @@ const Controls = (() => {
     {group: 'Menus', keys: 'Enter', words: 'Choose'},
     {group: 'Menus', keys: 'Esc', words: 'Close the menu'},
   ];
-  for (const row of KEYMAP) if (row.page) row.run = () => { if (typeof LiveActivity !== 'undefined') { if (row.page === 'overview') LiveActivity.comeBack(); else LiveActivity.pauseFollowing?.(); } navigate(row.page); };
-  const keymap = () => KEYMAP;
+  for (const row of KEYMAP) if (row.page) row.run = () => $(`#side [data-entry="${row.page}"]`)?.click(); // the side's own row, with the day it keeps
+  const keymap = () => KEYMAP.filter((r) => !r.on || r.on === app.page); // a page's own keys are said on it alone
   const chordFor = (page) => KEYMAP.find((r) => r.page === page)?.keys || '';
   const SEARCH = '#inspector input[type="search"], #main input.search-input, #main input[type="search"], #main .es-search input, #main .search-wrap input';
   const inField = () => { const a = document.activeElement, tag = a?.tagName || ''; return Boolean(a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(tag))); };
@@ -320,7 +315,7 @@ const Controls = (() => {
   let chord = '', chordTimer = 0;
   const clearChord = () => { chord = ''; clearTimeout(chordTimer); delete document.body.dataset.chord; };
   function keys(e) {
-    if (typeof LiveToday !== 'undefined' && (Chart.keys(e) || Panel.keys(e))) { e.preventDefault(); return; }
+    if (typeof LiveToday !== 'undefined' && (Chart.keys(e) || Panel.keys(e) || Reader.keys(e) || LiveSteps.keys(e))) { e.preventDefault(); return true; }
     if (e.altKey || e.ctrlKey || e.metaKey) return false;
     if (inField()) {
       // Esc leaves the page's search field (the walk and the chords never read inside a field)

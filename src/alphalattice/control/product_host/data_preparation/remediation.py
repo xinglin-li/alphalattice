@@ -6,7 +6,6 @@ or model-derived data-truth authority is granted by a confirmation.
 
 from __future__ import annotations
 
-import functools
 import json
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from datetime import UTC, date, datetime
@@ -188,11 +187,11 @@ def _choice_request(
 
 
 RULE_WORDS: Final = (
-    "Data issues decided by {subject}: {subject} decided within {subject} cases and {subject} of "
-    "names, {subject} held from an earlier decision; full-history audits: {subject}. "
-    "{subject} of {subject} names remain in the research population."
+    "Data issues decided by {decider}: {decided} decided within {cases} cases and {share} of "
+    "names, {held} held from an earlier decision; full-history audits: {audits}. "
+    "{left} of {names} names remain in the research population."
 )
-"""The rule's disclosure in one sentence, each slot filled in turn, so a reader's Chinese table
+"""The rule's disclosure in one sentence, each slot filled by its name, so a reader's Chinese table
 words it as the page does; held cases count toward no bound and are named apart."""
 _RULE_CAVEATS: Final = {
     RETAIN: "An unexplained one-day move is kept as reported; it may be a data error.",
@@ -631,11 +630,8 @@ class WorkspaceDataIssueApplication:
         source, left = len(names | aside), len(names - aside)
         whose, origins = self._rule_origins(rules, configured)
         bounds = self._rule_bounds(decided, configured, held)
-        parts = (whose, *bounds["parts"], left, source)
         return {
-            "words": functools.reduce(
-                lambda text, part: text.replace("{subject}", str(part), 1), parts, RULE_WORDS
-            ),
+            "words": RULE_WORDS.format(decider=whose, **bounds["parts"], left=left, names=source),
             "bounds": bounds["kinds"],
             "decided": sorted(decided, key=lambda d: (d["listing_id"], d["option_id"])),
             "source_population": source,
@@ -712,7 +708,13 @@ class WorkspaceDataIssueApplication:
         cases, share = len(folded) - held, f"{rule.max_population_share:.0%}"
         return {
             # A held case is the same decision again and counts toward no bound (OP19).
-            "parts": (cases, rule.max_cases, share, held, audits),
+            "parts": {
+                "decided": cases,
+                "cases": rule.max_cases,
+                "share": share,
+                "held": held,
+                "audits": audits,
+            },
             "kinds": {
                 "cases": {
                     "count": cases,

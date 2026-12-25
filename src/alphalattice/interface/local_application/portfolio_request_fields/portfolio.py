@@ -10,6 +10,14 @@ from alphalattice.kernel.identity import BLAKE3_PATTERN
 from .contracts import RequestFieldModel
 
 
+class ConsideredIdea(RequestFieldModel):
+    """An idea that was weighed and not run."""
+
+    idea: str = Field(min_length=1, max_length=110)
+    why: str = Field(min_length=1, max_length=110)
+    """Why it was not run."""
+
+
 class RequestFields(RequestFieldModel):
     """Portfolio study and update fields for their operations."""
 
@@ -68,6 +76,11 @@ class RequestFields(RequestFieldModel):
     """The chance, from 0 to 1, that the file beats holding its list after costs."""
     changed_from: str | None = None
     """The try this file was changed from, by the id its scorecard shows."""
+    strategy_change: str | None = Field(default=None, min_length=1, max_length=150)
+    """What was changed from that try, in one sentence."""
+    strategy_considered: tuple[ConsideredIdea, ...] | None = Field(default=None, max_length=5)
+    """What was considered and not run, up to five ideas, each with why; an empty list says that
+    nothing was."""
     automation_enabled: bool | None = Field(default=None, strict=True)
     """true lets the daily research update run by itself; false stops it."""
     automation_package_ids: tuple[str, ...] | None = None

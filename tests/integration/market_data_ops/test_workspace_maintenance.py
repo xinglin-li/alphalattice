@@ -1635,6 +1635,20 @@ def test_partial_sector_result_quarantines_missing_listing_and_activates_safe_su
     ]
     assert new.reason_codes == ("SECTOR_CLASSIFICATION_UNAVAILABLE",)
     assert new.recheck_after_at > day_after
+    # A failure as wide as the source's own is no member's: the day keeps its list and waits. Its
+    # members stand in two sectors of 25, where nine are that wide; candidates never count.
+    for width, stays in ((8, False), (9, True)):
+        for item in (*listings[:width], *listings[-2:]):
+            market_data.update_current_universe_maintenance_listing(
+                maintenance_id=maintenance_id,
+                listing_id=item.listing_id,
+                state="FAILED",
+                failure_code="data.maintenance_stale_payload",
+                observed_at=later,
+            )
+        coordinator.manifest = manifest
+        left = leave_out_waiting_candidates(coordinator, both, maintenance_id, day_after)
+        assert (left, coordinator.manifest is manifest) == (not stays, stays)
 
     # Once these names are U0 members, the same partial Sector evidence must
     # not derive a smaller active manifest that a later bind could journal.

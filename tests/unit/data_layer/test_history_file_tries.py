@@ -11,6 +11,7 @@ from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer import history_file_tries
 from alphalattice.foundation.data_layer.history_file_tries import (
     BriefAnswer,
+    Considered,
     Entered,
     FileFault,
     RunningTry,
@@ -18,6 +19,7 @@ from alphalattice.foundation.data_layer.history_file_tries import (
     moved_on_a_month,
     registration,
     require_room,
+    stated,
     still_stands,
 )
 from tests._support.history_fixtures import FILE_ENTRY as ENTRY
@@ -26,6 +28,7 @@ TEST_SOURCE = "src/alphalattice/foundation/data_layer/history_file_tries.py"
 
 ANSWER = BriefAnswer("0" * 36, False, "")
 """An answer to one try, by an id of a try's length."""
+IDEA = Considered("Hold ten names.", "The list has too few.")
 
 
 @pytest.mark.proves("data_layer.a_file_entry_out_of_form_is_refused")
@@ -48,6 +51,11 @@ ANSWER = BriefAnswer("0" * 36, False, "")
         ),
         pytest.param(
             {"window": {**ENTRY.window, "universe": None}}, "window", id="a-window-with-no-list"
+        ),
+        pytest.param({"change": "c" * 151}, "change", id="a-change-too-long"),
+        pytest.param({"considered": (IDEA,) * 6}, "considered", id="a-sixth-idea-not-run"),
+        pytest.param(
+            {"considered": (IDEA._replace(why=" "),)}, "considered", id="an-idea-with-no-reason"
         ),
     ],
 )
@@ -85,6 +93,41 @@ def test_the_longest_entry_fits_the_log_and_a_longer_one_is_refused(said, fits):
     with pytest.raises(DataError, match=r"^answers: ") as refused:
         require_room(longest)
     assert refused.value.failure.code == "data_layer.file_entry_invalid"
+
+
+@pytest.mark.proves("data_layer.a_file_entry_out_of_form_is_refused")
+@pytest.mark.parametrize(
+    ("changed", "said"),
+    [
+        pytest.param({}, {}, id="nobody-said"),
+        pytest.param({"considered": ()}, {"considered": []}, id="there-were-none"),
+        pytest.param({"change": "Fewer."}, {"change": "Fewer."}, id="a-change-alone"),
+        pytest.param({"considered": (IDEA,)}, {"considered": [IDEA._asdict()]}, id="one-idea"),
+    ],
+)
+def test_an_entry_says_beside_its_idea_only_what_was_said(changed, said):
+    """An empty list is an answer; silence is none."""
+    assert stated(replace(ENTRY, **changed)) == said
+
+
+@pytest.mark.proves("data_layer.a_file_entry_out_of_form_is_refused")
+@pytest.mark.parametrize(
+    ("letter", "fits"),
+    [
+        pytest.param("w", True, id="english"),
+        pytest.param("因", True, id="chinese"),
+        pytest.param(chr(0x20000), False, id="four-bytes-each"),
+    ],
+)
+def test_the_most_ideas_not_run_fit_the_log_or_are_refused_by_name(letter, fits):
+    """Five ideas and a change, each at its limit, in the words people write in."""
+    idea = Considered(letter * 110, letter * 110)
+    most = replace(ENTRY, change=letter * 150, considered=(idea,) * 5)
+    if fits:
+        require_room(most)
+        return
+    with pytest.raises(DataError, match=r"^considered: "):
+        require_room(most)
 
 
 @pytest.mark.proves("data_layer.a_file_is_judged_again_after_a_month")

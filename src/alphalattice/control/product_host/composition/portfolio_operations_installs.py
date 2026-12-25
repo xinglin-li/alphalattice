@@ -558,6 +558,7 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
                     )
             finally:
                 REQUEST_PROVENANCE.reset(token)
+            self.work_notes.owe()  # the floor may have closed: its day has come to its word
 
     @staticmethod
     def _stale_confirmation(

@@ -660,6 +660,8 @@ class ExperienceResearchAnswer(_Answer):
     """The known time read; null for now."""
     tried: int
     """How many tries this research made, files and studies together."""
+    measured: int
+    """How many of them came to a result this folder can read: a goal cites its research by them."""
     passed: int
     """How many of them came out better, each past its own mark when it ended."""
     passed_today: int
@@ -679,7 +681,8 @@ class ExperienceResearchAnswer(_Answer):
     returns that followed, that measure in errors as `t`, and the `mark` it had to pass, which
     counts the tries of its own idea alone. A file has its number here and among every file this
     machine tried; its trial, its label and its idea; the trial it was changed from; when it was
-    asked, and whether another research had tried it before; and its state. One that ended has the
+    asked, and whether another research had tried it before; and its state, `unreadable` with
+    its `why` where this workspace does not hold its scorecard. One that ended has the
     span it was measured on, its word, its lead with the error and the lead it needed to be better,
     and its deepest fall, or what stopped it. `t` is its lead in errors, `mark` what that had to
     pass when it was judged and `mark_today` what it would now. A span too short to tell has none
@@ -701,8 +704,8 @@ class RecordRow(_Answer):
     asked: str | None
     """What was asked, in the words it was asked in; null where nothing was written."""
     conclusion: str | None
-    """What it came to: its submission's summary, else its review's conclusion, else the word its
-    file's result gets today; null where none was written."""
+    """What it came to: its submission's summary, a day's verdict, else its review's conclusion,
+    else the word its file's result gets today; null where none was written."""
     conclusion_in_report: bool
     """Whether its conclusion stands only in its day's report, which this read does not open."""
     outcome: str | None
@@ -710,8 +713,9 @@ class RecordRow(_Answer):
     lesson: str | None
     """The first lesson of its current review; null where none was written."""
     state: str
-    """`running`, `reading` (its own record is still to be read after an upgrade), `finished`,
-    `stopped`, `dropped` or `unreadable`."""
+    """`running` (a Task of it runs, or it moved in the last 15 minutes), `open` (nobody closed it
+    and nothing works on it), `reading` (its own record is still to be read after an upgrade),
+    `finished`, `stopped`, `dropped` or `unreadable`."""
     reason: str | None
     """Why it stopped, was dropped or cannot be read, in words."""
     reason_code: str | None
@@ -759,21 +763,59 @@ class RecordEntryAnswer(RecordRow):
     at the SEC."""
     not_done: list[str]
     """Each condition it did not meet or did not judge, and each problem it left."""
+    considered: list[dict[str, str]] | None
+    """What was weighed and not run, each an `idea` and `why`; empty where nothing was, null where
+    nobody said."""
     found: list[str]
     """Its findings."""
     taught: list[dict[str, Any]]
     """Each lesson of its current review, and when that was written."""
     next: list[str]
     """What its submission says comes next."""
+    steps: list[dict[str, str | None]]
+    """The same steps, each with the `name` a later goal takes it up by
+    (`goal open --from-step <from_step>`) and the id of the goal that did (`taken_up_by`), null for
+    one still open."""
+    took_up: str | None
+    """The earlier work's step it was opened for, by its name; null for none."""
     stopped: dict[str, Any] | None
     """Where it stopped, was dropped or cannot be read (`where`, and its `step` as the records name
     it), why, what the person says to have it go on (`go_on`) and the request that does; null for
     one under way or finished."""
+    sentence: str | None = None
+    """The person's own sentence that asked for it, as they typed it; null where nobody gave it. No
+    report carries it."""
+    opened_by: str | None
+    """Who opened its goal: `person`, `agent`, or `host` for one opened by itself at a session's
+    first request; null for what is no goal."""
+    opened_in_workbench_at: str | None = None
+    """When it, its day or its review was first opened in the Workbench; null where that is not
+    known. No report carries it."""
     by: dict[str, Any] | None
-    """The host whose session finished it; null where the record names none."""
+    """The program whose session did it (`host`), and the `model` that session reported, null for
+    one that reported none; null where the record names no program."""
+    lists: list[str] = Field(default_factory=list)
+    """The lists of stocks its files and its studies read, by the names the workspace gave them."""
+    span: dict[str, str] | None = None
+    """The first and the last day (`from`, `to`) its files were judged on and its studies read; null
+    where there was neither, and for a day, whose `title` names its own."""
+    sessions: list[dict[str, str]] = Field(default_factory=list)
+    """The agents' conversations it was done in, each its `host` and its `session`, as the host
+    names it."""
+    conversation: dict[str, Any] | None = None
+    """How many `steps` of those conversations the product kept, and the `request` that reads them;
+    null where it kept none."""
+    to_test: list[dict[str, str]] = Field(default_factory=list)
+    """The ideas written on it that nothing was tried for yet, each with when it was stated."""
+    best: str | None = None
+    """The trial whose lead stands the most errors above its list, of those judged long enough to
+    tell; null where none was."""
     tries_list: list[dict[str, Any]]
-    """Each file it asked, in order: its trial, its name, its lead in words, its
-    word today and when it was asked."""
+    """Each file it asked, in order: its trial, its name, its lead in words, its word today and
+    when it was asked; the try it was changed from (`parent`), what was changed in one sentence
+    (`change`), and the lines that differ (`difference`), null where one of the two files is no
+    longer kept; and why it was `left` in one sentence, null for the best one and for one that has
+    no result."""
     next_requests: dict[str, dict[str, Any]] = Field(default_factory=dict)
     """The reads that open the entry's own record, and the one that writes its report."""
     html: str | None = None
@@ -880,6 +922,9 @@ class StrategyJudgeAnswer(_Answer):
     """`JUDGED` with the scorecard, else how the Task was admitted."""
     trial: str
     """The try, by its id: a file changed from this one names it."""
+    not_given: list[str] | None = None
+    """What the request left unsaid that only its agent knows, by the option that says it. The file
+    is judged all the same, and nobody can say it later."""
     attributed_goal_id: str | None = None
     """The open goal whose research the try is one of."""
     task_id: str | None = None

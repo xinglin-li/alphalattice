@@ -9664,6 +9664,11 @@
 "owner": "goal",
 "category": "NOT_FOUND"
 },
+"goal.step_unknown": {
+"owner": "goal",
+"category": "NOT_FOUND",
+"classification_note": "A goal named a next step to take up that no finished work of the workspace left; nothing was opened."
+},
 "goal.reference_absent": {
 "owner": "goal",
 "category": "NOT_FOUND"
@@ -9687,6 +9692,14 @@
 "goal.research_design_needs_research_kind": {
 "owner": "goal",
 "category": "INVALID_ARGUMENT"
+},
+"goal.research_of_another_goal": {
+"owner": "goal",
+"category": "INVALID_ARGUMENT"
+},
+"goal.research_without_a_judged_try": {
+"owner": "goal",
+"category": "NOT_FOUND"
 },
 "goal.response_target_absent": {
 "owner": "goal",
@@ -19096,6 +19109,11 @@
 "task_control.child_process_ended": {
 "owner": "task_control",
 "category": "UNAVAILABLE"
+},
+"host.resource_left_open": {
+"owner": "task_control",
+"category": "INTERNAL",
+"classification_note": "A Task ended with a resource it had opened still open; the defect is the product's."
 },
 "task_control.child_start_failed": {
 "owner": "task_control",

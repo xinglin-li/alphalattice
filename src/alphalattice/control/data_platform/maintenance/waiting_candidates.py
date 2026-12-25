@@ -5,7 +5,8 @@ its source still has no bar of says nothing new: it raises no question and stops
 update. On a day a member's own refresh failed, every candidate waits: the member can be set
 aside only over the active membership, whose Sector evidence is whole. The maintenance
 coordinator takes them out of the day's working membership before the quality governance judges
-the rest; they are asked again on the next session's update.
+the rest; they are asked again on the next session's update. A failure as wide as the source's own
+is nobody's failure: the day waits for its source with its list as it is.
 """
 
 from __future__ import annotations
@@ -47,11 +48,11 @@ def leave_out_waiting_candidates(
 
     Those that have no bar yet; all of them when an active member's refresh failed. Only a
     candidate of the request's own rechecks leaves, one its data retry admitted this day
-    included, never an active member. What is left
-    is the active membership itself, or that and the candidates whose bars came back. Each one
-    left out stays set aside under the decision that set it aside, over this session's failed
-    observation of it where there is one. Answers whether the membership changed, so the cycle
-    runs again over it.
+    included, never an active member, and none on a day the quality gateway waits for its source
+    (`_source_failed`). What is left is the active membership itself, or that
+    and the candidates whose bars came back. Each one left out stays set aside under the decision
+    that set it aside, over this session's failed observation of it where there is one. Answers
+    whether the membership changed, so the cycle runs again over it.
     """
     rechecks = (request.candidate_recheck, request.candidate_data_recheck)
     if not any(rechecks) or coordinator.feature_input is None:
@@ -62,11 +63,15 @@ def leave_out_waiting_candidates(
     rows = {
         row.listing_id: row for row in market.current_universe_maintenance_listings(maintenance_id)
     }
-    member_failed = any(rows[one].failure_code is not None for one in members & rows.keys())
+    failed = {
+        one: code for one in members & rows.keys() if (code := rows[one].failure_code) is not None
+    }
+    if _source_failed(coordinator, request, active, failed):
+        return False
     waiting = {
         one: rows[one]
         for one in {one for scope in rechecks if scope for one in scope.listing_ids} & rows.keys()
-        if one not in members and (member_failed or rows[one].failure_code in WITHOUT_BARS_CODES)
+        if one not in members and (failed or rows[one].failure_code in WITHOUT_BARS_CODES)
     }
     kept = tuple(
         sorted(item.listing_id for item in working.listings if item.listing_id not in waiting)
@@ -121,6 +126,46 @@ def leave_out_waiting_candidates(
     )
     _carry_progress(coordinator, reduced, request, maintenance_id, observed_at)
     return True
+
+
+def _source_failed(
+    coordinator: Any,
+    request: WorkspaceMaintenanceRequest,
+    active: UniverseManifest,
+    failed: Mapping[str, str],
+) -> bool:
+    """Whether the members' failures are the source's own, by the gateway's judgement of them over
+    the day's list as it stands: a list kept for it is one the governance then waits on.
+
+    Only members speak for the source, and none that is set aside already: a candidate with no bar
+    says nothing new, so many of them never hold the members' day.
+    """
+    market, working = coordinator.market_data, coordinator.manifest
+    aside = {
+        item.listing_id
+        for item in coordinator.panel_state.active_listing_quarantines(
+            working.revision_sha256, include_profile_history=True
+        )
+    }
+    judged = tuple(sorted(failed.keys() - aside))
+    if not judged:
+        return False
+    sessions = market.raw_bar_sessions_by_listing(judged, through=request.target_market_session)
+    state = coordinator.feature_state
+    sector = state.current_sector_state(working) or state.current_sector_state(active)
+    known = {} if sector is None else sector.sector_by_listing_id
+    listed = [item.listing_id for item in working.listings]
+    cohort = coordinator.feature_input.gateway.source_cohort(
+        tuple(
+            coordinator.failed_listing_evidence(
+                one, failed[one], request, since=next(iter(sessions[one]), None)
+            )
+            for one in judged
+        ),
+        active_count=len(listed),
+        sector_by_listing_id={one: known[one] for one in listed if one in known},
+    )
+    return cohort is not None
 
 
 def _carry_progress(

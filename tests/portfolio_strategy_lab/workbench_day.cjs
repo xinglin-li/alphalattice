@@ -13,13 +13,13 @@ const HOLDINGS=[
 const WATCHED={ticker:'ADI',tickers:['ADI'],name:'Analog Devices',share:'1.45%',form:'10-K',filed:'2026-11-24',against:0,said:[],line:'The 10-K says a tax case could materially affect earnings',
   risks:[{title:'The 10-K says a tax case could materially affect earnings',why:'It is one of the largest holdings.',next:'Read the next filing.',quote:{text:'Should the IRS ultimately prevail',address:'https://www.sec.gov/adi',form:'10-K',filed:'2026-11-24'}}]};
 const RAN={status:'TODAY',date:'2026-12-23',days:['2026-12-23','2026-12-22','2026-12-21'],latest:true,newer:null,running:true,strategy:'Trend Rebound',book_task_id:BOOK,earlier_update:null,
-  selector:{update_task_id:'update-23',update_publication_hash:'hash-23',position_basis:'CONDITIONAL_ESTIMATE'},reviewed:{publication:'review-23',at:'2026-12-23T03:13:35Z'},review:'DELIVERED',verdict:{words:'Passed, with limits',tone:'good'},late:[],notices:[],waits:'',
+  selector:{update_task_id:'update-23',update_publication_hash:'hash-23',position_basis:'CONDITIONAL_ESTIMATE'},reviewed:{publication:'review-23',at:'2026-12-23T03:13:35Z'},review:'DELIVERED',verdict:{words:'Passed, with reservations',tone:'good'},late:[],notices:[],waits:'',
   result:{day:'2026-12-22',ours:'+0.8%',index:'\u22120.6%',excess:'+1.4%',total:{ours:'+1.2%',index:'+0.2%'},names:['Portfolio','S&P 500'],line:line(['2026-12-20',0,0],['2026-12-21',0.004,0.008],['2026-12-22',0.012,0.002]),
     days:[{date:'2026-12-18',ours:'+0.2%',index:'0.0%',excess:'+0.2%'},{date:'2026-12-21',ours:'+0.4%',index:'+0.8%',excess:'\u22120.4%'},{date:'2026-12-22',ours:'+0.8%',index:'\u22120.6%',excess:'+1.4%'}]},
   compared:{session:'12-22',words:'Last close 12-22'},counts:{before:4,held:5,net:1,opened:2,increased:1,reduced:1,exited:1},top:{before:'5.9%',now:'6.4%',count:10,points:'+0.5'},
-  moved:{turnover:'1.3%',opened:'+1.0%',increased:'+0.5%',reduced:'\u22120.5%',exited:'\u22120.5%',across:'15.9%'},picked:'2026-12-22',rule:{in:'Into the top 35',out:'Out of the top 70',trades:'1/3 a day'},
-  holdings:HOLDINGS,sectors:[{sector:'Technology',held:62.1,share:'62.1%',was:76.2,before:'76.2%',change:'\u221214.1',listed:'17.7%',of_list:17.7},{sector:'Energy',held:22.0,share:'22.0%',was:23.8,before:'23.8%',change:'\u22121.8',listed:'4.3%',of_list:4.3},{sector:'',held:15.9,share:'15.9%',was:0,before:'0.0%',change:'+15.9',listed:'',of_list:0}],
-  leading:{count:3,now:'84.1%',before:'100.0%'},
+  moved:{turnover:'1.3%',opened:'+1.0%',increased:'+0.5%',reduced:'\u22120.5%',exited:'\u22120.5%',across:'15.9%'},picked:'2026-12-22',rule:{in:'Entered the top 35',out:'Left the top 70',trades:'1/3 a day'},
+  holdings:HOLDINGS,sectors:[{sector:'Technology',held:62.1,share:'62.1%',was:76.2,before:'76.2%',change:'\u221214.1',listed:'17.7%',of_list:17.7,over:'+44.4',gap:44.4},{sector:'Energy',held:22.0,share:'22.0%',was:23.8,before:'23.8%',change:'\u22121.8',listed:'4.3%',of_list:4.3,over:'+17.7',gap:17.7},{sector:'',held:15.9,share:'15.9%',was:0,before:'0.0%',change:'+15.9',listed:'1.6%',of_list:1.6,over:'+14.3',gap:14.3},{sector:'Financial Services',held:0,share:'0.0%',was:0,before:'0.0%',change:'0.0',listed:'14.3%',of_list:14.3,over:'\u221214.3',gap:-14.3}],
+  apart:{over:'76.4%',most:'Technology',least:'Financial Services'},
   reviewed_as:{companies:[WATCHED],levels:[{level:'watch',count:1,share:'1.45%'},{level:'minor',count:1,share:'2.50%'},{level:'calm',count:0,share:'0.00%'},{level:'quiet',count:2,share:'1.90%'},{level:'missed',count:1,share:'0.51%'}],partly:{count:1,share:'0.51%'},said:'The tax case is the main risk.'}};
 const PASSED={word:'passed_limited',slots:{},tone:'good'};
 const did=(update,counts,net,verdict=PASSED)=>({day:'2026-12-'+update.slice(-2),book:BOOK,update,counts,net,verdict,watched:1,waits:null,unreadable:null});
@@ -31,15 +31,32 @@ const DAYS={
 /* A work of the library, finished at `at`, and one that brought the positions up to a day. */
 const work=(id,at,more)=>({id,source:'goal',kind:'research',title:id,asked:null,conclusion:null,outcome:'ACHIEVED',state:'finished',why:null,word:'none',tries:0,passed:0,opened_at:at,moved_at:at,finished_at:at,strategy:null,session:null,update:null,session_work:null,first_use:false,...more});
 const RECORD={status:'RECORD',total:3,counts:{research:0,backtest:0,factor:0,day:3},next:null,entries:Object.values(DAYS).map(({day,update})=>work('goal-'+update,day+'T03:20:00Z',{kind:'day',update,session:day}))};
-/* What the Host says of them: the list, or the days a page names. */
-const recorded=(url,record=RECORD,days=DAYS)=>url.startsWith('/api/workbench/record')?record:url.startsWith('/api/workbench/history?')?{status:'DAYS',days:Object.fromEntries(new URLSearchParams(url.split('?')[1]).getAll('day').map(one=>[one,days[one]]))}:null;
+/* What was done a day over two weeks, by kind, the last of them today. */
+const DONE={status:'DONE',days:Array.from({length:14},(_,i)=>({date:`2026-12-${10+i}`,counts:{day:i%2,research:0,backtest:i===12?3:0,factor:0,model:i===13?1:0}}))};
+/* What the Host says of them: the list, how many a day, or the days a page names. */
+const recorded=(url,record=RECORD,days=DAYS,done=DONE)=>url.startsWith('/api/workbench/record?done=')?done:url.startsWith('/api/workbench/record')?record:url.startsWith('/api/workbench/history?')?{status:'DAYS',days:Object.fromEntries(new URLSearchParams(url.split('?')[1]).getAll('day').map(one=>[one,days[one]]))}:url.startsWith('/api/workbench/companies')?COMPANIES:null;
 /* A page's words, without its pictures and what a template holds for the frame. */
 const words=markup=>String(markup).replace(/<template[^]*?<\/template>|<svg[^]*?<\/svg>/g,' ').replace(/<[^>]*>/g,' ').replace(/&#39;/g,"'").replace(/&quot;/g,'"').replace(/&amp;/g,'&').replace(/\s+/g,' ').trim();
-/* The rows of one table (`DataTable`), each its cells' words. */
+/* The rows of one table (`DataTable`), each its cells' words as a wide page has them. */
 function rowsOf(markup,table) {
-  const one=String(markup).split(`data-table="${table}"`)[1]?.split('</section>')[0]||'';
+  const one=(String(markup).split(`data-table="${table}"`)[1]?.split('</section>')[0]||'').replace(/<span class="table-under is-narrow">[^]*?<\/span>/g,'');
   return one.split('<tr data-key=').slice(1).map(row=>row.split('</tr>')[0].split(/<td[^>]*>/).slice(1).map(words)).map(cells=>one.includes('class="is-box"')?cells.slice(1):cells);
 }
 /* The figures of a page's strip, each its name, its value and the note under it. */
 const figuresOf=markup=>String(markup).split('<dl class="page-strip"')[1].split('</dl>')[0].split('<dt').slice(1).map(one=>[one.split('</dt>')[0],...one.split(/<dd[^>]*>/).slice(1).map(part=>part.split('</dd>')[0])].map((part,i)=>words(i?part:part.replace(/^[^>]*>/,''))));
-module.exports={figuresOf,BOOK,RAN,DAYS,RECORD,work,recorded,HOLDINGS,WATCHED,line,words,rowsOf};
+/* One company of the day opened, in the shape its own read answers it (`/api/workbench/company`), and the day's review of it
+ * (`/api/workbench/review`). */
+const COMPANY={status:'COMPANY',id:'ADI',ticker:'ADI',date:'2026-12-23',days:['2026-12-17','2026-12-18','2026-12-21','2026-12-22','2026-12-23'],close:[100,102,104,103,101.5],index:{name:'S&P 500',close:[500,505,510,500,505]},lived_said:'Held for real from Dec 21',
+  figures:[{key:'risk',name:'Share of risk',value:'2.1%',note:'',tone:'',tip:'Its part of the day\'s risk'},{key:'year',name:'Past year',value:'+22.7%',note:'S&P 14.7%',tone:'gain',tip:''},{key:'held',name:'Held for',value:'3 days',note:'',tone:'',tip:''},{key:'since',name:'Since entry',value:'\u22122.4%',note:'from Dec 21',tone:'loss',tip:''}],
+  rounds:{mean:'+0.8%',note:'each on average; 1 of 2 rose',rows:[{from:'2026-12-21',to:'',days:3,most:'1.95%',came:-0.024,said:'\u22122.4%',in:'No. 28 by momentum',out:''},{from:'2026-09-01',to:'2026-09-10',days:7,most:'0.50%',came:0.04,said:'+4.0%',in:'No. 3 by reversal',out:'Past No. 100 by momentum'}]},
+  places:{rows:[{key:'momentum',name:'momentum',was:28,now:74,of:100},{key:'reversal',name:'reversal',was:9,now:null,of:517}],in:35,out:70,of:517},said:'momentum fell from No. 28 to No. 74, out of the top 70, so 1 of its 3 parts lets it go',
+  peers:{names:['Analog Devices','Technology','S&P 500'],rows:[{name:'Past month',values:['+3.2%','+1.1%','\u22120.9%']},{name:'Past year',values:['+22.7%','','+14.7%']}]},
+  facts:[{name:'Ticker',value:'ADI',note:''},{name:'Industry',value:'Technology',note:''},{name:'Entered on',value:'2026-12-21',note:''},{name:'Annual volatility',value:'31%',note:''}]};
+const REVIEW={status:'REVIEW',holdings:[{ticker:'ADI',entity:'ADI',level:'watch',found:[{words:'Net sales rose 12%',topic:'OPERATIONS_SUPPLY',eases:true,passages:['words-b']}]},{ticker:'VLO',entity:'VLO',level:'quiet',found:[]}],
+  risks:[{id:'risk-a',tickers:['ADI'],title:'A tax case could affect earnings',serious:true,passages:['words-a']}],
+  filings:{ADI:[{accession:'a-1',form:'10-K',filed:'2026-11-24',address:'https://www.sec.gov/adi-10k',passages:[{id:'words-a',text:''}],unread:null},{accession:'a-2',form:'8-K',filed:'2026-12-02',address:'https://www.sec.gov/adi-8k',passages:[{id:'words-b',text:''}],unread:null},{accession:'a-3',form:'8-K',filed:'2026-12-09',address:'https://www.sec.gov/adi-8k2',passages:[],unread:null}]},
+  turns:{ADI:[{id:'said-a',member:'CRO',kind:'STANCE',position:'OBJECT',outcome:null,under:null,words:'The tax case is not priced',whole:'',marks:{},at:'2026-12-23T03:00:00Z'},{id:'said-b',member:'ALPHA',kind:'REPLY',position:null,outcome:null,under:'said-a',words:'It is small',whole:'',marks:{},at:'2026-12-23T03:01:00Z'},{id:'said-c',member:'RISK',kind:'STANCE',position:'RESERVE',outcome:null,under:null,words:'',whole:'On the book',marks:{},at:'2026-12-23T03:02:00Z'}]}};
+/* Every company of the day at once, and the last days its book changed (`/api/workbench/companies`). */
+const COMPANIES={status:'COMPANIES',date:'2026-12-23',days:COMPANY.days,in:35,out:70,risk:{day:'1.39%',year:'22.1%',market:'95%',as_of:'2026-12-22'},moves:[{date:'2026-12-23',opened:2,increased:1,reduced:1,exited:1,turnover:'1.3%',lived:true},{date:'2026-12-18',opened:0,increased:3,reduced:0,exited:0,turnover:'0.9%',lived:false}],
+  rows:HOLDINGS.map(row=>({id:'listing-'+row.ticker.toLowerCase(),ticker:row.ticker,name:row.name,sector:row.sector,close:[100,102,null,104,103],before:row.was,now:row.held,ranks:[{key:'momentum',name:'momentum',rank:12}],said:row.held?'No. 12 by momentum, into the top 35':'It has no reversal score',risk:row.held?1.2:null}))};
+module.exports={COMPANY,COMPANIES,REVIEW,DONE,figuresOf,BOOK,RAN,DAYS,RECORD,work,recorded,HOLDINGS,WATCHED,line,words,rowsOf};

@@ -18,6 +18,7 @@ from collections.abc import Mapping
 from dataclasses import InitVar, dataclass
 from datetime import date
 from enum import StrEnum
+from types import MappingProxyType
 from typing import Any, Final, NamedTuple
 from uuid import UUID
 
@@ -39,8 +40,9 @@ costs."""
 _METHOD_TEXT: Final = "A strategy file judged day by day, holding what the file answers."
 _TARGET: Final = {"kind": METHOD, "true_when": "lead_above_zero"}
 """What an entry's chance is of: the file beats holding its own list, after costs."""
-_LONGEST: Final = {"idea": 300, "label": 60, "why": 120}
+_LONGEST: Final = {"idea": 300, "label": 60, "why": 120, "change": 150, "considered": 110}
 _MOST_ANSWERS: Final = 3
+_MOST_CONSIDERED: Final = 5
 _MOST_BYTES: Final = {"context": 2048, "event": ATTRS_CHARACTERS}
 """What the log lets a trial's context and one event hold, here in bytes as they are written: the
 longest idea, label and answers pass in any script."""
@@ -106,6 +108,13 @@ class BriefAnswer(NamedTuple):
 
     trial: str
     used: bool
+    why: str
+
+
+class Considered(NamedTuple):
+    """An idea that was weighed and not run, and why."""
+
+    idea: str
     why: str
 
 
@@ -188,11 +197,22 @@ class FileEntry:
     goal: str | None = None
     """The research it is entered for: a goal of the workspace. It is no part of what makes two
     tries the same; a try entered for none stands among the workspace's loose ones."""
+    change: str | None = None
+    """What was changed from `parent`, in one sentence."""
+    considered: tuple[Considered, ...] | None = None
+    """What was weighed and not run; () says that nothing was, and None that nobody said."""
 
     def __post_init__(self) -> None:
         """Refuse an entry the ledger could not read back as it was meant."""
         for name in ("idea", "label"):
             _sentence(name, getattr(self, name), _LONGEST[name])
+        if self.change is not None:
+            _sentence("change", self.change, _LONGEST["change"])
+        if len(self.considered or ()) > _MOST_CONSIDERED:
+            raise _invalid("considered", f"at most {_MOST_CONSIDERED}")
+        for one in self.considered or ():
+            for part in one:
+                _sentence("considered", part, _LONGEST["considered"])
         if len(self.answers) > _MOST_ANSWERS:
             raise _invalid("answers", f"at most {_MOST_ANSWERS}, one for each try shown")
         for answer in self.answers:
@@ -236,7 +256,8 @@ def enter(log: HostLog, workspace: str, entry: FileEntry, *, actor: tuple[str, s
             stands["state"], stands["valid_to"], entry.window["valid_to"]
         ):
             made = FileTry(str(stands["trial_id"]), str(stands["state"]))
-            _join(log, con, workspace, made.trial_id, entry.goal, entry.idea, actor=actor)
+            own = (made.trial_id, entry.goal, entry.idea)
+            _join(log, con, workspace, *own, beside=stated(entry), actor=actor)
         else:
             renews = None if stands is None else str(stands["trial_id"])
             made = _write(log, con, workspace, entry, recipe, renews, actor=actor)
@@ -263,6 +284,7 @@ def _join(
     goal: str | None,
     idea: str,
     *,
+    beside: Mapping[str, Any] = MappingProxyType({}),
     actor: tuple[str, str],
 ) -> None:
     """State `idea` on `goal` as one this try already answers, unless the try works for it."""
@@ -271,7 +293,7 @@ def _join(
     log.record(
         "hypothesis.stated",
         ("hypothesis", uuid7()),
-        {"goal_id": goal, "trial_id": trial},
+        {**beside, "goal_id": goal, "trial_id": trial},
         text=idea,
         workspace=workspace,
         actor=actor,
@@ -310,7 +332,7 @@ def _write(
     log.record(
         "hypothesis.stated",
         ("hypothesis", idea),
-        None if entry.goal is None else {"goal_id": entry.goal},
+        stated(entry) | ({} if entry.goal is None else {"goal_id": entry.goal}),
         text=entry.idea,
         workspace=workspace,
         actor=actor,
@@ -344,6 +366,15 @@ def _write(
     return FileTry(trial, "registered")
 
 
+def stated(entry: FileEntry) -> dict[str, Any]:
+    """What is said beside the entry's idea: its change from its parent, and what was weighed and
+    not run. What nobody said is left out."""
+    said: dict[str, Any] = {} if entry.change is None else {"change": entry.change}
+    if entry.considered is not None:
+        said["considered"] = [one._asdict() for one in entry.considered]
+    return said
+
+
 def require_room(entry: FileEntry) -> None:
     """Refuse an entry whose bytes, as they are written, pass what the log holds: a text within
     its characters can still take six bytes for one, a control character's escape."""
@@ -351,6 +382,11 @@ def require_room(entry: FileEntry) -> None:
     for part, value in (("context", written["context"]), ("event", written)):
         if len(canonical(value)) > _MOST_BYTES[part]:
             raise _invalid("answers", f"with the label at most {_MOST_BYTES[part]} bytes written")
+    ids = dict.fromkeys(("goal_id", "trial_id"), _UNMADE["hypothesis_id"])
+    if len(canonical(stated(entry) | ids)) > _MOST_BYTES["event"]:
+        raise _invalid(
+            "considered", f"with the change at most {_MOST_BYTES['event']} bytes written"
+        )
 
 
 def _require_named(con: sqlite3.Connection, entry: FileEntry) -> None:

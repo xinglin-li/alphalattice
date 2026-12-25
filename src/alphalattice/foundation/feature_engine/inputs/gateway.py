@@ -815,7 +815,7 @@ class FeatureInputGateway:
             for item in evidence
             if not item.admitted and item.listing_id not in held_quarantine_ids
         )
-        macro = self._macro_cohort(
+        macro = self.source_cohort(
             failures,
             active_count=len(known),
             sector_by_listing_id=sector_by_listing_id,
@@ -1260,13 +1260,21 @@ class FeatureInputGateway:
             policy_hash=self.policy.policy_hash,
         )
 
-    def _macro_cohort(
+    def source_cohort(
         self,
         failures: tuple[ListingQualityEvidence, ...],
         *,
         active_count: int,
         sector_by_listing_id: Mapping[str, str],
     ) -> tuple[str, str, tuple[str, ...]] | None:
+        """The failures so many share that they are the source's own, across the list or one
+        sector: its provider, its code and its listings. None where each is its listing's own.
+
+        Args:
+            failures: The failed listings' evidence.
+            active_count: How many listings the day's list holds.
+            sector_by_listing_id: The list's known sectors.
+        """
         grouped: dict[tuple[str, str, date, date], set[str]] = defaultdict(set)
         for item in failures:
             assert item.failure_code is not None

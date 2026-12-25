@@ -8,18 +8,25 @@ is. A page is one statement, a goal's end and the one sentence it came to includ
 from __future__ import annotations
 
 import json
-from collections.abc import Collection, Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, Final, Literal, NamedTuple
 
-from alphalattice.foundation.data_layer.history_file_results import LEAD, LEAD_ERROR, SESSIONS
+from alphalattice.foundation.data_layer.history_file_results import (
+    LEAD,
+    LEAD_ERROR,
+    SCORECARD,
+    SESSIONS,
+)
 from alphalattice.foundation.data_layer.history_file_tries import FIRST_STARTS, METHOD
+from alphalattice.foundation.data_layer.history_work_facts import CONCLUDED
 from alphalattice.foundation.data_layer.log import HostLog
 
 type EntrySource = Literal["goal", "day", "file"]
 type EntryKind = Literal["research", "backtest", "factor", "day"]
 KINDS: Final[tuple[EntryKind, ...]] = ("research", "backtest", "factor", "day")
 """What an entry was, for the person: a research unless its every study was a factor screen or a
-book's own, a day where it brought the positions up to a date."""
+book's own, a day where it brought the positions up to a date or was a first use, which is there
+for one."""
 
 _DAYS: Final = "('portfolio_public_watermark_advancement', 'portfolio_decision_update')"
 """The Tasks that bring positions up to a date."""
@@ -41,7 +48,8 @@ _ENTRIES: Final = (
     " AS goal_id, max(seq) AS moved_seq FROM event WHERE type = 'product.operation' GROUP BY 1),"
     " entries AS MATERIALIZED ("
     "SELECT 'goal' AS source, CASE WHEN json_extract(s.attrs, '$.kind') = 'FIRST_USE'"
-    " THEN 'research' ELSE entry_kind(w.days, w.first_study, w.last_study) END AS kind,"
+    " THEN 'day' ELSE entry_kind(w.days, w.first_study, w.last_study) END AS kind,"
+    " ifnull(json_extract(s.attrs, '$.kind') = 'FIRST_USE', 0) AS first_use,"
     " g.goal_id AS subject_id, g.workspace_id, json_extract(s.attrs, '$.title') AS title,"
     " json_extract(c.attrs, '$.state') AS state,"
     " g.set_seq AS opened_seq, c.seq AS ended_seq, s.seq AS asked_seq, g.experience_id,"
@@ -51,11 +59,11 @@ _ENTRIES: Final = (
     " LEFT JOIN event c ON c.seq = (SELECT max(e.seq) FROM event e"
     " WHERE e.type = 'goal.closed' AND e.subject_id = g.goal_id)"
     " LEFT JOIN work w ON w.goal_id = g.goal_id LEFT JOIN used u ON u.goal_id = g.goal_id"
-    " UNION ALL SELECT 'day', 'day', k.task_id, k.workspace_id, NULL, k.state,"
+    " UNION ALL SELECT 'day', 'day', 0, k.task_id, k.workspace_id, NULL, k.state,"
     " k.requested_seq, k.ended_seq, NULL, k.experience_id, max(k.state_seq, k.lifecycle_seq)"
     " FROM task k WHERE k.workspace_id IS NOT NULL AND k.type_id IN (SELECT definition_id"
     f" FROM definition_name WHERE family = 'event_type' AND name IN {_DAYS})"
-    " UNION ALL SELECT 'file', 'backtest', t.trial_id, s.workspace_id,"
+    " UNION ALL SELECT 'file', 'backtest', 0, t.trial_id, s.workspace_id,"
     " json_extract(t.context, '$.label'), t.state, t.registered_seq, t.ended_seq, h.stated_seq,"
     " t.experience_id, t.state_seq"
     f" FROM recipe r JOIN trial t ON r.method_id = {_METHOD} AND t.recipe_key = r.recipe_key"
@@ -93,7 +101,10 @@ _TRIED: Final = (
     "'trial', t.trial_id, 'state', t.state, 'label', json_extract(t.context, '$.label'),"
     " 'asked_us', a.recorded_us,"
     f" 'lead', {_MEASURED.format(name=LEAD)}, 'error', {_MEASURED.format(name=LEAD_ERROR)},"
-    f" 'sessions', ifnull({_MEASURED.format(name=SESSIONS)}, 0)) ORDER BY asked.seq) AS tries"
+    f" 'sessions', {_MEASURED.format(name=SESSIONS)}, 'scorecard', (SELECT a.content_digest"
+    " FROM artifact a WHERE a.trial_id = t.trial_id AND a.type_id = (SELECT definition_id"
+    f" FROM definition_name WHERE family = 'artifact_type' AND name = '{SCORECARD}')))"
+    " ORDER BY asked.seq) AS tries"
     " FROM asked CROSS JOIN trial t ON t.trial_id = asked.trial_id"
     " JOIN event a ON a.seq = asked.seq"
     f" JOIN recipe r ON r.recipe_key = t.recipe_key AND r.method_id = {_METHOD}"
@@ -112,8 +123,17 @@ _SAID: Final = (
 _TASK: Final = (
     f"({_SAID} WHERE k.task_id = CASE p.source WHEN 'day' THEN p.subject_id WHEN 'goal' THEN"
     " (SELECT o.task_id FROM task o WHERE o.goal_id = p.subject_id"
-    " ORDER BY o.lifecycle_seq DESC LIMIT 1) END)"
+    " ORDER BY o.lifecycle IN ('QUEUED', 'RUNNING', 'CANCEL_REQUESTED') DESC,"
+    " o.lifecycle_seq DESC LIMIT 1) END)"
 )
+_DAY: Final = (
+    f"({_SAID} WHERE k.task_id = CASE p.source WHEN 'day' THEN p.subject_id WHEN 'goal' THEN"
+    " (SELECT o.task_id FROM task o JOIN definition_lineage n ON n.definition_id = o.type_id"
+    f" WHERE o.goal_id = p.subject_id AND n.name IN {_DAYS}"
+    " ORDER BY o.lifecycle = 'SUCCEEDED' DESC, n.name DESC, o.lifecycle_seq DESC LIMIT 1) END)"
+)
+"""The update an entry's day is: its own Task, or the one of its goal that finished last, one of the
+strategies before a saved book's."""
 _PAGE: Final = (
     f"WITH begun AS MATERIALIZED ({FIRST_STARTS.replace('= ?', f'= {_METHOD}')}),"
     f" {_ENTRIES}, {_PAGED}, {_TRIED}"
@@ -121,14 +141,27 @@ _PAGE: Final = (
     "'counts', (SELECT json_group_object(kind, held) FROM"
     " (SELECT kind, count(*) AS held FROM held GROUP BY kind)),"
     " 'total', (SELECT count(*) FROM wanted), 'files_now', (SELECT count(*) FROM begun),"
+    " 'reviews', (SELECT json_group_object(session, concluded) FROM (SELECT"
+    " json_extract(b.target, '$.formation_session') AS session, max(json_extract(e.attrs,"
+    " '$.publication') IN (SELECT json_extract(d.attrs, '$.review') FROM event d"
+    f" WHERE d.type = '{CONCLUDED}')) AS concluded FROM event e JOIN prediction b"
+    " ON b.prediction_id = e.subject_id WHERE e.type = 'review.published'"
+    " AND (?2 IS NULL OR e.workspace_id = ?2) GROUP BY 1)),"
+    " 'opens', (SELECT json_group_object(session, opens_us) FROM (SELECT"
+    " json_extract(target, '$.formation_session') AS session,"
+    " min(json_extract(target, '$.entry_open_us')) AS opens_us FROM prediction GROUP BY 1)),"
     " 'entries', (SELECT json_group_array(json_object("
     "'source', p.source, 'kind', p.kind, 'subject', p.subject_id, 'opened_seq', p.opened_seq,"
     " 'workspace', p.workspace_id, 'title', p.title, 'asked', asks.text, 'state', p.state,"
     " 'opened_us', opened.occurred_us, 'ended_us', ended.occurred_us,"
     " 'outcome', CASE p.source WHEN 'goal' THEN json_extract(ended.attrs, '$.outcome') END,"
     " 'came', CASE p.source WHEN 'goal' THEN came.text END,"
+    " 'word', CASE p.source WHEN 'day' THEN (SELECT json(d.attrs) FROM event d"
+    f" WHERE d.type = '{CONCLUDED}' AND d.subject_id = p.subject_id"
+    " ORDER BY d.seq DESC LIMIT 1) END,"
     " 'moved_us', moved.occurred_us, 'moved_seq', p.last_seq, 'noted_us', noted.occurred_us,"
-    f" 'note', json(note.text), 'task', json({_TASK}), 'tries', json(tried.tries)))"
+    f" 'note', json(note.text), 'task', json({_TASK}), 'first_use', p.first_use,"
+    f" 'day', json({_DAY}), 'tries', json(tried.tries)))"
     " FROM page p JOIN event opened ON opened.seq = p.opened_seq"
     " JOIN event moved ON moved.seq = p.last_seq LEFT JOIN event ended ON ended.seq = p.ended_seq"
     " LEFT JOIN event_text asks ON asks.seq = p.asked_seq"
@@ -142,17 +175,47 @@ _STUDIES: Final = (
     "SELECT json_group_array(json_object('task_id', task_id, 'study', study)) FROM"
     f" (SELECT k.task_id, {_STUDY} AS study FROM task k"
     " JOIN definition_lineage l ON l.definition_id = k.type_id"
-    " WHERE k.goal_id = ? AND k.lifecycle = 'SUCCEEDED' ORDER BY k.requested_seq)"
+    " WHERE (k.goal_id = ?1 OR k.task_id IN (SELECT t.task_id FROM trial_scope w"
+    " JOIN trial t ON t.trial_id = w.trial_id WHERE w.goal_id = ?1))"
+    " AND k.lifecycle = 'SUCCEEDED' ORDER BY k.requested_seq)"
     " WHERE study IS NOT NULL AND study <> 'file'"
 )
-
-
-_CAME: Final = (
-    "SELECT g.value, (SELECT json_extract(e.attrs, '$.kind') FROM event e"
-    " WHERE e.type = 'goal.set' AND e.subject_id = g.value ORDER BY e.seq DESC LIMIT 1),"
-    f" ({_SAID} WHERE k.goal_id = g.value AND k.lifecycle = 'SUCCEEDED'"
-    " AND l.name = 'portfolio_public_watermark_advancement'"
-    " ORDER BY k.lifecycle_seq DESC LIMIT 1) FROM json_each(?) g"
+_DONE: Final = (
+    f"WITH {_ENTRIES},"
+    f" ended AS (SELECT DISTINCT CASE WHEN l.name IN {_DAYS} THEN 'day' ELSE {_STUDY} END AS study,"
+    " k.task_id, coalesce(k.goal_id, w.goal_id) AS goal_id, k.ended_seq FROM task k"
+    " JOIN definition_lineage l ON l.definition_id = k.type_id"
+    " LEFT JOIN goal g ON g.goal_id = k.goal_id LEFT JOIN trial t ON t.task_id = k.task_id"
+    " LEFT JOIN trial_scope w ON w.trial_id = t.trial_id"
+    " WHERE k.lifecycle = 'SUCCEEDED' AND ?2 IN (k.workspace_id, g.workspace_id)),"
+    " judged AS (SELECT coalesce(own.trial_id, json_extract(q.attrs, '$.trial_id')) AS trial_id,"
+    " h.goal_id FROM hypothesis h JOIN event q ON q.seq = h.stated_seq"
+    " LEFT JOIN trial own ON own.hypothesis_id = h.hypothesis_id"
+    " UNION SELECT trial_id, NULL FROM trial WHERE hypothesis_id IS NULL),"
+    " found AS (SELECT 'research' AS kind, ended_seq, subject_id AS own, subject_id AS work"
+    " FROM entries WHERE workspace_id = ?2 AND source = 'goal' AND kind = 'research'"
+    " AND state = 'done'"
+    " UNION ALL SELECT CASE substr(study, 1, instr(study || '.', '.') - 1) WHEN 'day' THEN 'day'"
+    " WHEN 'factor' THEN 'factor' WHEN 'alpha' THEN 'model' WHEN 'portfolio' THEN 'backtest' END,"
+    " ended_seq, task_id, coalesce(goal_id, task_id) FROM ended"
+    " UNION ALL SELECT 'backtest', t.ended_seq, t.trial_id, coalesce(j.goal_id, t.trial_id)"
+    " FROM judged j JOIN trial t ON t.trial_id = j.trial_id AND t.state = 'completed'"
+    f" JOIN recipe r ON r.recipe_key = t.recipe_key AND r.method_id = {_METHOD}"
+    " JOIN selection s ON s.selection_id = t.selection_id AND s.workspace_id = ?2)"
+    " SELECT json_group_array(json_array(f.kind, e.occurred_us, f.own, f.work)"
+    " ORDER BY f.ended_seq) FROM found f JOIN event e ON e.seq = f.ended_seq"
+    " WHERE f.kind IS NOT NULL"
+)
+"""Everything of a workspace that came to a result of its own, with the entry it stands in: a
+research its agent finished, a day's positions, a judged file or a book's own backtest, a factor
+study and a trained model."""
+_READ_ON: Final = (
+    "SELECT u.name, min(iif(t.task_id IN (SELECT value FROM json_each(?2)), s.valid_from, NULL)),"
+    " max(iif(t.task_id IN (SELECT value FROM json_each(?2)), s.valid_to, NULL))"
+    " FROM trial t JOIN selection s ON s.selection_id = t.selection_id"
+    " JOIN definition_lineage u ON u.definition_id = s.universe_id"
+    " WHERE t.trial_id IN (SELECT value FROM json_each(?1))"
+    " OR t.task_id IN (SELECT value FROM json_each(?2)) GROUP BY 1 ORDER BY 1"
 )
 
 
@@ -176,7 +239,11 @@ class EntryTry(NamedTuple):
     """When this entry asked it."""
     lead: float | None
     error: float | None
-    sessions: int
+    sessions: int | None
+    """How many it was judged on; None for one judged before the log kept them: `scorecard` has
+    them too."""
+    scorecard: str | None
+    """The digest of its scorecard; None until it has ended."""
 
 
 class EntryTask(NamedTuple):
@@ -220,6 +287,8 @@ class Entry(NamedTuple):
     """A goal's, as its submission gave it."""
     came: str | None
     """The one sentence a goal came to: its submission's summary, or why it was dropped."""
+    word: Mapping[str, Any] | None
+    """What a day came to, as its verdict's `word`, `slots` and `tone`; None until it is known."""
     moved_us: int
     """When something of it last happened."""
     moved_seq: int
@@ -227,8 +296,25 @@ class Entry(NamedTuple):
     note: Mapping[str, Any] | None
     """The review its current experience renders: its conclusion and lessons."""
     task: EntryTask | None
+    """A day's own; a goal's that runs, else the one it moved last."""
+    first_use: bool
+    day: EntryTask | None
+    """The update that says which strategy's day this is and which session; None for what brought
+    no positions up to a date."""
     tries: tuple[EntryTry, ...]
     """In the order they were asked."""
+
+
+class Done(NamedTuple):
+    """One thing that came to a result of its own."""
+
+    kind: str
+    """`day`, `research`, `backtest`, `factor` or `model`."""
+    at_us: int
+    own: str
+    """Its own id: a goal's, an update's or a study's Task's, or a trial's."""
+    work: str
+    """The entry it stands in; one asked for by two researches is given once for each."""
 
 
 class EntryPage(NamedTuple):
@@ -241,6 +327,10 @@ class EntryPage(NamedTuple):
     """How many of the kind asked for."""
     files_now: int
     """How many strategy files this store has tried: what the bar of a try rises with."""
+    reviews: Mapping[str, int]
+    """Each session a published review is of, by its day, and whether its word is recorded."""
+    opens: Mapping[str, int]
+    """When the positions decided at each session's close were bought: at the next one's open."""
 
 
 def entries(
@@ -264,13 +354,17 @@ def entries(
     """
     moved, last = (None, None) if after is None else after
     asked = (METHOD, workspace, kind, work, moved, last)
-    with log.reading() as con:
-        con.create_function("entry_kind", 3, kind_of, deterministic=True)
-        found = con.execute(_PAGE, (*asked, -1 if limit is None else limit)).fetchone()
-    page = json.loads(found[0])
+    page = _answered(log, _PAGE, (*asked, -1 if limit is None else limit))
     held = sorted((_entry(row) for row in page["entries"]), key=_moved, reverse=True)
     counts = {name: page["counts"].get(name, 0) for name in KINDS}
-    return EntryPage(tuple(held), counts, page["total"], page["files_now"])
+    return EntryPage(tuple(held), counts, *(page[name] for name in EntryPage._fields[2:]))
+
+
+def _answered(log: HostLog, asks: str, values: tuple[object, ...]) -> Any:
+    """The one document a statement over the entries answers."""
+    with log.reading() as con:
+        con.create_function("entry_kind", 3, kind_of, deterministic=True)
+        return json.loads(con.execute(asks, values).fetchone()[0])
 
 
 def studies(log: HostLog, goal: str) -> tuple[EntryStudy, ...]:
@@ -279,14 +373,18 @@ def studies(log: HostLog, goal: str) -> tuple[EntryStudy, ...]:
     return tuple(EntryStudy(**one) for one in json.loads(found[0][0]))
 
 
-def updates(log: HostLog, goals: Collection[str]) -> dict[str, tuple[bool, EntryTask | None]]:
-    """Whether each of `goals` is a first use, and the update of its own that finished last, whose
-    day is what the goal came to."""
-    found = log.read(_CAME, (json.dumps(sorted(goals)),))
-    return {
-        str(goal): (kind == "FIRST_USE", None if day is None else EntryTask(**json.loads(day)))
-        for goal, kind, day in found
-    }
+def done(log: HostLog, workspace: str) -> tuple[Done, ...]:
+    """What came to a result of its own in `workspace`, by when it ended."""
+    return tuple(Done(*one) for one in _answered(log, _DONE, (METHOD, workspace)))
+
+
+def read_on(
+    log: HostLog, trials: Sequence[str], tasks: Sequence[str]
+) -> list[tuple[str, str | None, str | None]]:
+    """Each list of stocks these files' tries and these studies' Tasks read, by name, with the
+    first and the last day the studies read on it; a file's days are its scorecard's to say."""
+    found = log.read(_READ_ON, (json.dumps(trials), json.dumps(tasks)))
+    return [(str(name), first, last) for name, first, last in found]
 
 
 def _moved(entry: Entry) -> tuple[int, int]:
@@ -294,12 +392,14 @@ def _moved(entry: Entry) -> tuple[int, int]:
 
 
 def _entry(row: Mapping[str, Any]) -> Entry:
-    task = None if row["task"] is None else EntryTask(**row["task"])
+    task, day = (row[name] and EntryTask(**row[name]) for name in ("task", "day"))
     tries = tuple(
-        EntryTry(**{**one, "sessions": int(one["sessions"])}) for one in row["tries"] or ()
+        EntryTry(**one | {"sessions": one["sessions"] and int(one["sessions"])})
+        for one in row["tries"] or ()
     )
-    return Entry(**{**row, "task": task, "tries": tries})
+    known = {"task": task, "day": day, "first_use": bool(row["first_use"]), "tries": tries}
+    return Entry(**{**row, **known})
 
 
 __all__ = ["KINDS", "Entry", "EntryKind", "EntryPage", "EntrySource", "EntryStudy", "EntryTask"]
-__all__ += ["EntryTry", "entries", "kind_of", "studies", "updates"]
+__all__ += ["Done", "EntryTry", "done", "entries", "kind_of", "read_on", "studies"]

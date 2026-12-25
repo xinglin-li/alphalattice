@@ -51,12 +51,13 @@ ITEMS = [
 
 def _study(**scope: bool) -> dict[str, Any]:
     windows = [{"fold_index": at, "validation_sessions": days} for at, days in enumerate(HALVES)]
+    split = {"windows": windows, "sealed_holdout": {"first_session": "2021-12-20"}}
     return {
         "document": {"factor": {"factor_ids": ["vol_21", "mom_252_21", "rev_5"]}},
         "timing": {"temporal_scope": scope},
         "result": {
             "program": {"evidence_policy": {"fdr_alpha": 0.05}},
-            "walk_forward_plan": {"formal_split": {"windows": windows}},
+            "walk_forward_plan": {"formal_split": split},
             "redundancy_structure": {
                 "clusters": [{"member_factor_ids": ["mom_126_21", "mom_252_21"]}]
             },
@@ -66,19 +67,21 @@ def _study(**scope: bool) -> dict[str, Any]:
 
 
 @pytest.mark.proves("local_application.a_factor_stands_by_its_studys_own_results")
-def test_a_study_says_each_factor_it_was_asked_about_the_strongest_first() -> None:
-    """One tested beside them and never asked about counts in the mark and in what ranks alike,
-    and has no row. A factor without a t value stands last."""
+def test_a_study_says_every_factor_it_tested_the_strongest_first() -> None:
+    """The count, the ones that passed and the mark speak of the same factors: every one tested,
+    each with whether the study was asked about it. One without a t value stands last."""
     found = factor_test(_study(), 21)
 
-    ended = [(one["factor"], one["state"], one["better"]) for one in found["factors"]]
+    ended = [(one["factor"], one["asked"], one["state"], one["better"]) for one in found["factors"]]
     assert ended == [
-        ("mom_252_21", "passed", "high"),
-        ("vol_21", "failed", "changes"),
-        ("rev_5", "short", "low"),
+        ("mom_252_21", True, "passed", "high"),
+        ("vol_21", True, "failed", "changes"),
+        ("mom_126_21", False, "failed", "high"),
+        ("rev_5", True, "short", "low"),
     ]
     assert (found["tested"], found["passed"], found["horizon"]) == (4, 1, 21)
     assert (found["from"], found["to"]) == ("2020-01-02", "2020-12-31")
+    assert found["sealed_from"] == "2021-12-20"
     first = found["factors"][0]
     assert (first["t"], first["ic"], first["alike"]) == (4.4, 0.02, ["mom_126_21"])
     later = {"from": "2020-07-01", "to": "2020-12-31", "ic": 0.02, "spread": 0.002}

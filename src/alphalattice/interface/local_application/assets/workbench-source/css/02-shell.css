@@ -71,14 +71,14 @@
   height: 100%;
   border: 0;
 }
-/* The scrollbar of the page and of the detail beside it stands inside its sheet: a thin thumb, no track and no arrows. */
+/* The scrollbar of the page, of the detail beside it and of a list and its reader stands inside its sheet: a thin thumb, no track and no arrows. */
 @supports selector(::-webkit-scrollbar) {
-  body[data-page] :is(.lane, [data-layer="detail"] > .reading-pane-body) { scrollbar-width: auto; scrollbar-color: auto; }
-  body[data-page] :is(.lane, [data-layer="detail"] > .reading-pane-body)::-webkit-scrollbar { width: var(--sheet-bar); }
-  body[data-page] :is(.lane, [data-layer="detail"] > .reading-pane-body)::-webkit-scrollbar-button { display: none; }
-  body[data-page] :is(.lane, [data-layer="detail"] > .reading-pane-body)::-webkit-scrollbar-track { margin-block: var(--sheet-bar-ends); background: transparent; }
-  body[data-page] :is(.lane, [data-layer="detail"] > .reading-pane-body)::-webkit-scrollbar-thumb { border: solid transparent; border-width: 0 var(--sheet-bar-inset) 0 0; border-radius: var(--radius-round); background: var(--line-strong) padding-box; }
-  body[data-page] :is(.lane, [data-layer="detail"] > .reading-pane-body)::-webkit-scrollbar-thumb:hover { background-color: var(--muted); }
+  body[data-page] :is(.lane, .reader-list, .reader-body, [data-layer="detail"] > .reading-pane-body) { scrollbar-width: auto; scrollbar-color: auto; }
+  body[data-page] :is(.lane, .reader-list, .reader-body, [data-layer="detail"] > .reading-pane-body)::-webkit-scrollbar { width: var(--sheet-bar); }
+  body[data-page] :is(.lane, .reader-list, .reader-body, [data-layer="detail"] > .reading-pane-body)::-webkit-scrollbar-button { display: none; }
+  body[data-page] :is(.lane, .reader-list, .reader-body, [data-layer="detail"] > .reading-pane-body)::-webkit-scrollbar-track { margin-block: var(--sheet-bar-ends); background: transparent; }
+  body[data-page] :is(.lane, .reader-list, .reader-body, [data-layer="detail"] > .reading-pane-body)::-webkit-scrollbar-thumb { border: solid transparent; border-width: 0 var(--sheet-bar-inset) 0 0; border-radius: var(--radius-round); background: var(--line-strong) padding-box; }
+  body[data-page] :is(.lane, .reader-list, .reader-body, [data-layer="detail"] > .reading-pane-body)::-webkit-scrollbar-thumb:hover { background-color: var(--muted); }
 }
 /* ---- the page's head: where it stands, and at the end its day and what a reader does with it ---- */
 .top {
@@ -315,31 +315,93 @@ main {
 .detail-head .inspector-tabs {
   margin: var(--space-2) 0 calc(-1 * var(--space-3));
 }
-/* Facts stand in groups, each under its title: a grey name at the left, its value at the right. */
-:is(.inspector-section + .inspector-section, .panel-section + .panel-section) { margin-top: var(--space-6); }
-body[data-page] .panel-section > h3 > small { color: var(--muted); font-weight: var(--weight-body); }
-body[data-page] :is(.inspector-section, .panel-section) > h3 { margin: 0 0 var(--space-1); font-size: var(--style-part-size); line-height: var(--style-part-leading); font-weight: var(--weight-strong); }
-[data-layer="detail"] .facts-properties { grid-template-columns: var(--panel-key) minmax(0, 1fr); }
-[data-layer="detail"] .kv { padding: var(--space-1) 0; border: 0; }
-/* A thing opened: its name, its state and its measures on one line, then its steps beside the one that is chosen. */
-.inspector[data-mode="thing"] > .detail-head { padding: var(--space-3) var(--space-4); }
-.inspector[data-mode="thing"] .detail-head-row { flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: var(--space-1) var(--space-3); }
+/* Facts stand in groups parted by a line, each under its title: a grey name at the left, its value beside it. */
+.inspector-section + .inspector-section { margin-top: var(--space-6); }
+body[data-page] .inspector-section > h3 { margin: 0 0 var(--space-1); font-size: var(--style-part-size); line-height: var(--style-part-leading); font-weight: var(--weight-strong); }
+:is([data-layer="detail"], .panel-facts) .facts-properties { grid-template-columns: var(--panel-key) minmax(0, 1fr); column-gap: 0; }
+:is([data-layer="detail"], .panel-facts, .is-own) .kv { padding: var(--space-1) 0; border: 0; }
+.panel-facts { max-width: var(--width-md); }
+.panel-facts .facts-properties { container-type: normal; }
+html body[data-page] :is(.panel-facts, .is-own) dd .text-btn { display: inline; padding-inline: 0; }
+.panel-group + .panel-group { margin-top: var(--space-4); padding-top: var(--space-4); border-top: 1px solid var(--line); }
+body[data-page] .panel-group > h3 { margin: 0 0 var(--space-1); font-size: var(--style-part-size); line-height: var(--style-part-leading); font-weight: var(--weight-strong); }
+/* An ID stands whole, over as many lines as it needs, with the way to copy it in sight. */
+.panel-facts .run-ref { align-items: flex-start; }
+.panel-facts .run-ref > .mono { min-width: 0; overflow-wrap: anywhere; }
+.panel-facts .run-ref > .icon-btn { opacity: 1; margin-block: calc(-1 * var(--space-05)); }
+/* A thing opened. Its head: the arrows, its kind, its name and its state on one line, and its measures under a line, each its word over its figure. */
+.inspector[data-mode="thing"] > .detail-head { padding: 0; gap: 0; }
+.inspector[data-mode="thing"] .detail-head-row { flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: var(--space-1) var(--space-3); padding: var(--space-2) var(--space-4); min-height: var(--space-12); }
 .inspector[data-mode="thing"] .detail-head-row > div { flex: 0 1 auto; }
 .inspector[data-mode="thing"] .detail-head-row > [data-action="inspector-close"] { margin-left: auto; }
+.inspector[data-mode="thing"] .detail-head-row > :nth-last-child(2):not(div, .panel-state) { margin-left: auto; }
+.inspector[data-mode="thing"] .detail-head-row > :nth-last-child(2):not(div, .panel-state) + [data-action="inspector-close"] { margin-left: 0; }
 body[data-page] .inspector[data-mode="thing"] h2 { font-size: var(--style-name-size); line-height: var(--style-name-leading); }
 body[data-page] .inspector[data-mode="thing"] h2 > small { color: var(--muted); font-size: var(--style-text-size); line-height: var(--style-text-leading); font-weight: var(--weight-body); }
 .panel-arrows { display: inline-flex; gap: var(--space-2); padding-right: var(--space-3); border-right: 1px solid var(--line); }
-.panel-arrows > .icon-btn:disabled { color: var(--line-strong); }
+body[data-page] .panel-arrows > .icon-btn:disabled { background: none; color: var(--line-strong); }
 .panel-state { display: inline-flex; align-items: center; gap: var(--space-2); }
-.panel-measures { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); margin: 0; }
-.panel-measures > div { display: flex; gap: var(--space-1); white-space: nowrap; }
-.panel-measures dt { color: var(--muted); }
-.panel-measures dd { margin: 0; }
-.panel-measures small { color: var(--muted); font-weight: var(--weight-body); }
-.reading-pane-body:has(> .panel-parts) { padding: 0; }
+.panel-measures { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-8); margin: 0; padding: var(--space-2) var(--space-4) var(--space-3); border-top: 1px solid var(--line); }
+.panel-measures > div:has(.ph) { width: var(--table-number); }
+.panel-measures dt, .panel-measures small { color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
+.panel-measures dd { display: flex; align-items: baseline; gap: var(--space-2); margin: 0; white-space: nowrap; }
+.panel-measures dd > .num { font-size: var(--style-figure-size); line-height: var(--style-figure-leading); font-weight: var(--weight-strong); }
+/* What it did, and at its right what it is; the facts stand under it where the two have no room side by side. */
+.inspector[data-mode="thing"] > .reading-pane-body { container: reading-lane / inline-size; padding: 0; }
+.panel-beside { display: grid; grid-template-columns: minmax(0, 1fr) var(--panel-about); min-height: 100%; }
+.panel-beside.is-alone { grid-template-columns: minmax(0, 1fr); }
+.panel-main { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--space-4); min-width: 0; padding: var(--space-4) var(--space-4) var(--space-6); }
+.panel-about { min-width: 0; padding: var(--space-4) var(--space-4) var(--space-6); border-left: 1px solid var(--line); }
+.page-column .panel-main { padding: 0 var(--space-6) 0 0; }
+.page-column .panel-about { padding: 0 0 0 var(--space-6); }
+.page-column .panel-facts { position: sticky; top: var(--space-6); }
+.page-column .panel-main { gap: var(--page-gap); }
+/* The page of a work: its report and what it is beside it, no line between them. */
+.is-thing > .panel-beside { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); column-gap: var(--space-6); }
+.is-thing > .panel-beside > :is(.panel-main, .panel-about) { padding: 0; border: 0; }
+@container reading-lane (width < 1080px) { .panel-main > .page-cards { grid-template-columns: minmax(0, 1fr); } }
+/* One of its parts, in a card: a head of one height, which folds it, and what it holds under a line; a table goes to its edges. */
+.panel-section { min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-block); }
+.part-head { display: flex; align-items: center; gap: var(--space-3); height: var(--part-head); }
+html body[data-page] :is(#main, #inspector) .part-head > h3 { display: flex; flex: 1 1 auto; align-items: center; gap: var(--space-2); min-width: 0; height: 100%; margin: 0; padding-left: calc(var(--space-3) + var(--icon-size) + var(--space-2)); font-size: var(--style-part-size); line-height: var(--style-part-leading); font-weight: var(--weight-strong); }
+html body[data-page] :is(#main, #inspector) .part-head > h3:has(> .part-fold) { padding-left: 0; }
+.part-fold { display: flex; flex: 1 1 auto; align-items: center; gap: var(--space-2); min-width: 0; height: 100%; padding: 0 var(--space-3); border-radius: var(--radius-block); color: var(--text); font: inherit; text-align: left; }
+.part-fold > .icon { flex: none; width: var(--icon-size); height: var(--icon-size); color: var(--muted); transition: transform var(--dur-1) var(--curve-move); }
+.part-fold[aria-expanded="false"] > .icon { transform: rotate(-90deg); }
+.part-fold:hover > .icon { color: var(--text); }
+.part-head > .page-tools { padding-right: var(--space-3); }
+.part-fold > span:not(.part-said) { flex: none; }
+.part-fold > .part-said { overflow: hidden; min-width: 0; margin-left: var(--space-2); color: var(--muted); font-weight: var(--weight-body); text-overflow: ellipsis; white-space: nowrap; }
+.part-fold > .part-said > b { color: var(--text); font-weight: var(--weight-strong); }
+.part-holds { padding: var(--space-3) var(--space-4) var(--space-4); border-top: 1px solid var(--line); }
+.part-holds:has(> .page-picture:last-child) { padding-bottom: var(--space-2); }
+.part-holds > p { margin: 0; }
+.part-holds > p + .table { margin-top: var(--space-3); }
+.part-holds > .empty-ask { margin: 0; padding: 0; border: 0; }
+.part-holds:has(> .table:only-child) { padding: 0; }
+.part-holds > .page-opened { padding: 0; }
+.part-holds > .table:only-child :is(th, td):first-child { padding-left: var(--space-4); }
+.part-holds > .table:only-child :is(th, td):last-child { padding-right: var(--space-4); }
+.part-holds > .table:only-child tbody > tr:last-child > td { border-bottom: 0; box-shadow: none; }
+/* On a page of its own a part stands under its name: words plain, and a card round a table, a picture or figures. */
+.panel-section.is-own { border: 0; border-radius: 0; }
+.is-own > .part-head { flex-wrap: wrap; gap: 0 var(--space-3); height: auto; margin-bottom: var(--space-2); }
+html body[data-page] #main .is-own > .part-head > h3 { flex: none; height: auto; padding: 0; }
+.is-own > .part-head > .page-tools { margin-left: auto; padding: 0; }
+.is-own .part-said { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); min-width: 0; }
+html body[data-page] #main .part-said > .text-btn { padding-inline: 0; }
+.is-own > .part-holds { padding: 0; border: 0; }
+.is-own > .part-holds > .facts-properties { margin-block: calc(-1 * var(--space-1)); }
+.is-own > .part-holds:has(> :is(.table, .page-picture, .page-strip, .card-held)) { padding: var(--space-3) var(--space-4) var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-block); }
+.is-own > .part-holds:has(> .table:only-child) { padding: var(--space-2); }
+.is-own > .part-holds > .table:only-child :is(th, td):first-child { padding-left: var(--space-2); }
+.is-own > .part-holds > .table:only-child :is(th, td):last-child { padding-right: var(--space-2); }
+.is-own > .part-holds > .page-strip { margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-4)) var(--space-4); padding-inline: var(--space-4); border-width: 0 0 1px; border-radius: 0; }
+.is-own > .part-holds > .page-strip:only-child { margin-bottom: calc(-1 * var(--space-4)); border: 0; }
+/* Its steps beside the one that is chosen. */
+.panel-main:has(> .panel-parts) { align-content: stretch; padding: 0; }
 .panel-parts { display: grid; grid-template-columns: var(--panel-side) minmax(0, 1fr); min-height: 100%; }
 .panel-side { padding: var(--space-3) var(--space-2); border-right: 1px solid var(--line); }
-.panel-main { min-width: 0; padding: var(--space-4) var(--space-6) var(--space-6); }
 .panel-tree { margin: 0; padding: 0; list-style: none; }
 .panel-tree > li { padding-left: calc(var(--deep) * var(--space-4)); }
 .panel-node { display: flex; align-items: flex-start; gap: var(--space-2); width: 100%; padding: var(--space-1) var(--space-2); border-radius: var(--radius-control); color: var(--text); font: inherit; text-align: left; }
@@ -349,10 +411,17 @@ body[data-page] .inspector[data-mode="thing"] h2 > small { color: var(--muted); 
 .panel-step { display: grid; min-width: 0; }
 .panel-step > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .panel-step > small { color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
-@media (width < 900px) {
+@container reading-lane (width < 1080px) {
+.panel-beside:has(> .panel-main > .panel-parts) { grid-template-columns: minmax(0, 1fr); }
+}
+@container reading-lane (width < 800px) {
+.panel-beside { grid-template-columns: minmax(0, 1fr); align-content: start; }
+.panel-about { border-top: 1px solid var(--line); border-left: 0; }
+.page-column .panel-main { padding: 0 0 var(--space-6); }
+.page-column .panel-about { padding: var(--space-6) 0 0; }
+.is-thing > .panel-beside { grid-template-columns: minmax(0, 1fr); row-gap: var(--page-gap); }
 .panel-parts { grid-template-columns: minmax(0, 1fr); min-height: 0; }
 .panel-side { border-right: 0; border-bottom: 1px solid var(--line); }
-.panel-measures { flex-basis: 100%; order: 1; }
 }
 [data-layer="detail"] .list-row-main > strong { white-space: normal; }
 @media (width < 900px) {

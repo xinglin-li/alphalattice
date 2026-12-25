@@ -762,6 +762,7 @@
   "first_day": "The first day of the span a strategy's days are exported for, as YYYY-MM-DD.",
   "formation_session": "The session the scores are formed on, as YYYY-MM-DD.",
   "foundation_admission_hash": "The Foundation, by its admission hash.",
+  "from_step": "The open next step this goal takes up, by the name `record show` gives it: the last eight characters of that work's id and the step's letter, as in 3f9a21bc-a.",
   "goal_declaration": "The goal as written: its statement, scope and completion rule (`goal schema`).",
   "goal_hash": "The goal's version as last read; a goal that moved since refuses the change.",
   "goal_id": "The goal, by the id its GOAL_OPEN answered with.",
@@ -797,6 +798,7 @@
   "params": "The capability's parameters as a JSON object, inline or `@` and a file; checked against its input schema before it runs.",
   "performance": "`latest` reads this exact book's latest retained Forward composite; omitted reads its saved report.",
   "person_confirmation": "The person's yes to this decision, asked in one line and relayed whole: `--person-said` their words and `--asked` your question, which the client binds to this request.",
+  "person_sentence": "The person's own sentence that asked for the goal, as they typed it; never your wording.",
   "portfolio_scope": "`holdings` reads only this saved date's positions, without its Forward report.",
   "portfolio_session": "The session a dated view reads, as YYYY-MM-DD; for a book, names the book with the other book fields, as a book's offered requests fill them.",
   "position_basis": "The positions a book's update published them on.",
@@ -808,7 +810,7 @@
   "record_export": "Whether the entry's report is composed too, and kept as one page in the workspace's `output` folder.",
   "record_id": "An entry's id, as `record list` gives it, or the id's last eight characters.",
   "record_kind": "Only the entries of this kind.",
-  "record_state": "Only the entries that stand so; `reading` is a goal of an earlier release whose end the Host has not read yet.",
+  "record_state": "Only the entries that stand so; `open` is a goal nobody closed and nothing works on, and `reading` one of an earlier release whose end the Host has not read yet.",
   "record_words": "Only the entries whose id, title, question, conclusion or lesson holds each of these words.",
   "recovery_task_hash": "The exact stopped Task version named by `recovery_task_id`.",
   "recovery_task_id": "The stopped Task whose owner replan this existing planner/admission continues.",
@@ -845,6 +847,8 @@
   "storage_cap_bytes": "`auto`, or a positive whole byte cap for managed writes; changes no result identity.",
   "storage_plan_hash": "The storage clean-up plan to confirm, by the hash its PLAN answered.",
   "strategy_chance": "The chance, from 0 to 1, that the file beats holding its list after costs.",
+  "strategy_change": "What was changed from that try, in one sentence.",
+  "strategy_considered": "What was considered and not run, up to five ideas, each with why; an empty list says that nothing was.",
   "strategy_file": "The strategy: its file's name in the workspace's strategies/, without .py.",
   "strategy_idea": "The idea a new strategy file tries, in one sentence; written down before its first day.",
   "strategy_label": "A few words that name the kind of idea, such as `momentum`.",
@@ -2015,9 +2019,11 @@
   "GOAL_OPEN": {
    "allowed": [
     "change_reason",
+    "from_step",
     "goal_declaration",
     "goal_id",
-    "opening_asks"
+    "opening_asks",
+    "person_sentence"
    ],
    "required": [
     "goal_declaration"
@@ -2597,6 +2603,8 @@
    "allowed": [
     "changed_from",
     "strategy_chance",
+    "strategy_change",
+    "strategy_considered",
     "strategy_file",
     "strategy_idea",
     "strategy_label"
@@ -2850,6 +2858,7 @@
   "first_day": "first-day",
   "formation_session": "session",
   "foundation_admission_hash": "admission",
+  "from_step": "from-step",
   "goal_declaration": "file",
   "goal_hash": "revision",
   "goal_id": "goal",
@@ -2885,6 +2894,7 @@
   "params": "params",
   "performance": "performance",
   "person_confirmation": "person-said",
+  "person_sentence": "sentence",
   "portfolio_scope": "portfolio-scope",
   "portfolio_session": "session",
   "position_basis": "basis",
@@ -2933,6 +2943,8 @@
   "storage_cap_bytes": "cap-bytes",
   "storage_plan_hash": "plan",
   "strategy_chance": "chance",
+  "strategy_change": "change",
+  "strategy_considered": "considered",
   "strategy_file": "strategy-file",
   "strategy_idea": "idea",
   "strategy_label": "label",
@@ -3322,7 +3334,7 @@
   "performance": "one of latest",
   "portfolio_scope": "one of holdings",
   "record_kind": "one of research, backtest, factor, day",
-  "record_state": "one of running, reading, finished, stopped, dropped, unreadable",
+  "record_state": "one of running, open, reading, finished, stopped, dropped, unreadable",
   "remedy": "one of CANCEL, RECOVER, REPLAN",
   "review_verdict": "one of success, failure, inconclusive",
   "risk_report_scope": "one of POST_OBSERVED_PORTFOLIO_WINDOW",
@@ -4057,6 +4069,9 @@
   "foundation_admission_hash": [
    "string"
   ],
+  "from_step": [
+   "string"
+  ],
   "goal_declaration": [
    "object"
   ],
@@ -4161,6 +4176,9 @@
   ],
   "person_confirmation": [
    "object"
+  ],
+  "person_sentence": [
+   "string"
   ],
   "portfolio_scope": [
    "string"
@@ -4305,6 +4323,12 @@
   ],
   "strategy_chance": [
    "number"
+  ],
+  "strategy_change": [
+   "string"
+  ],
+  "strategy_considered": [
+   "array"
   ],
   "strategy_file": [
    "string"

@@ -10,11 +10,14 @@ const vm = require('node:vm');
 library.context = function(c, appDir) {
   c.DATA_PAGES ??= new Set(['portfolio', 'performance', 'compare']); // the book's pages, for a harness that leaves the router out
   const context = vm.createContext(arguments.length === 1 ? c : library.into(c, appDir));
-  for (const [owner, file] of [['WorkspaceInputSummary','input-summary.js'],['CommitteeAgenda','live-committee.js'],['ReviewPositions','review-positions.js']])
+  for (const [owner, file] of [['CommitteeAgenda','live-committee.js'],['ReviewPositions','review-positions.js']])
     if (appDir && fs.existsSync(path.join(appDir,file)) && !vm.runInContext(`typeof ${owner} !== 'undefined'`, context))
       vm.runInContext(fs.readFileSync(path.join(appDir, file), 'utf8'), context);
   return context;
 };
+// The shared pieces of a page, for a harness that reads words and actions alone.
+library.board = {title:(name,state='',end='')=>`TITLE(${name}|${state}|${end})`,rooms:(label,all,now,body)=>`ROOMS(${all.map(x=>x.page+(x.page===now?'*':'')+(x.waits?'='+x.waits:'')).join(',')})${body}`,
+  card:(key,{name,value='',note='',tools=''},body='')=>`CARD(${key}|${name}|${value}|${note}|${tools})${body}`,held:()=>'HELD',none:words=>`NONE(${words})`,state:(key,word)=>word};
 // These pure renderers retain the formats their callers assert, including meaningful spaces.
 library.stubs = {
   empty: ()=>'',

@@ -594,6 +594,8 @@ button.status-row:focus-visible { outline-offset: var(--focus-ring-inset); }
   overflow-wrap: anywhere;
 }
 .banner .refusal-code { color: var(--muted); }
+.refusal-more { margin-top: var(--space-1); padding: 0; border: 0; }
+.refusal-more .refusal-code { display: block; margin: var(--space-2) 0; user-select: all; }
 .grid-2,
 .split {
   gap: var(--space-5);

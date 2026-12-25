@@ -30,6 +30,7 @@ import os
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
+from importlib.metadata import metadata
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import TYPE_CHECKING, Any
@@ -145,6 +146,7 @@ def upgrade_overview(
             "version": dict(package_versions(("alphalattice",)))["alphalattice"],
             "set_hash": set_hash,
             "identities": identities,
+            "notes": _release_notes(),
         },
         "acknowledged": acknowledged,
         **({"acknowledgement_unreadable": unreadable} if unreadable else {}),
@@ -176,6 +178,15 @@ def upgrade_overview(
             )
         },
     }
+
+
+def _release_notes() -> str | None:
+    """Where the installed package says its release notes are; None where it names no such page."""
+    named = metadata("alphalattice").get_all("Project-URL") or []
+    return next(
+        (url for name, _, url in (row.partition(", ") for row in named) if name == "Release notes"),
+        None,
+    )
 
 
 def acknowledge_upgrade(

@@ -19,6 +19,7 @@ from alphalattice.control.product_host.composition import (
     strategy_calibration,
     strategy_scoring,
 )
+from alphalattice.control.product_host.composition.research_history import ResearchHistory
 from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceCalibrationInput,
     ResearchWorkspaceManifest,
@@ -453,19 +454,44 @@ def _research_update_plan(
     return plan
 
 
-def test_a_stopped_research_update_retains_the_selected_package_and_target(tmp_path):
-    """regression (TE12): the durable update target survives a stop without any current
-    scoring, calibration, data or checkpoint admission being required for its next plan."""
-    plan = _research_update_plan(fixture_digest("research update authority"))
-    session = SimpleNamespace(workspace=tmp_path)
-    app = decision_advancement.DecisionAdvancementApplication(
+def _update_owner(tmp_path):
+    """The owner of research updates over a workspace that holds none, nothing of it admitted."""
+    return decision_advancement.DecisionAdvancementApplication(
         SimpleNamespace(
-            session=session,
+            session=SimpleNamespace(workspace=tmp_path),
             clock=lambda: datetime(2026, 10, 2, tzinfo=UTC),
             calibration=SimpleNamespace(scoring=SimpleNamespace()),
         ),
         SimpleNamespace(),
     )
+
+
+@pytest.mark.proves("product_host.history_names_the_sessions_an_unfinished_update_decides")
+def test_history_tells_the_host_alone_which_sessions_an_unfinished_update_was_to_decide(tmp_path):
+    plan = _research_update_plan(fixture_digest("research update authority"))
+    task = _stopped_task(decision_advancement.task_contract(plan))
+    batch = SimpleNamespace(records=(task,), refused_task_ids=())
+    registry = SimpleNamespace(record_collection=lambda: batch)
+    owner = _update_owner(tmp_path)
+    history = ResearchHistory(
+        SimpleNamespace(task_control_registry=registry),
+        Mock(),
+        None,
+        lambda: None,
+        lambda: owner,
+        None,
+    )
+    (whole,), (told,) = (history.listing(limit=limit)["entries"] for limit in (None, 25))
+    assert whole["decision_sessions"] == [plan.target.isoformat()]
+    assert whole["checkpoint_hash"] == plan.checkpoint_hash
+    assert set(whole) - set(told) == {"decision_sessions", "checkpoint_hash"}
+
+
+def test_a_stopped_research_update_retains_the_selected_package_and_target(tmp_path):
+    """regression (TE12): the durable update target survives a stop without any current
+    scoring, calibration, data or checkpoint admission being required for its next plan."""
+    plan = _research_update_plan(fixture_digest("research update authority"))
+    app = _update_owner(tmp_path)
     task = _stopped_task(decision_advancement.task_contract(plan))
     _assert_request(
         app.replan_request(task),

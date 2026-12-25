@@ -24,7 +24,16 @@ requirements = {
     ),
     "GOAL_OPEN": (
         frozenset({"goal_declaration"}),
-        frozenset({"goal_id", "goal_declaration", "change_reason", "opening_asks"}),
+        frozenset(
+            {
+                "goal_id",
+                "goal_declaration",
+                "person_sentence",
+                "from_step",
+                "change_reason",
+                "opening_asks",
+            }
+        ),
     ),
     # Bound sessions default to their Goal.
     "GOAL_REVISE": (
@@ -493,6 +502,8 @@ requirements = {
                 "strategy_label",
                 "strategy_chance",
                 "changed_from",
+                "strategy_change",
+                "strategy_considered",
             }
         ),
     ),

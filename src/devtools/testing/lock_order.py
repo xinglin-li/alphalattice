@@ -95,6 +95,8 @@ BEFORE: dict[str, tuple[str, ...]] = {
         "._trial_lock",
     ),
     "one reader or writer of what is derived from the log, which it reads under it": (
+        "control.product_host.composition.company_days._ANSWERING",
+        "control.product_host.composition.company_days._READING",
         "control.product_host.composition.native_usage_reader.NativeUsageReader._reading",
         "control.product_host.composition.strategy_day_operations._ONE_EXPORT",
         "evidence.alternative_evidence.storage.world._ADMITTING",
@@ -170,6 +172,7 @@ AFTER: dict[str, tuple[str, ...]] = {
         "capabilities.domain_contracts.spawn._own_process_pool.admission",
         "control.product_host.composition.application_session._TASK_READER_POLICY",
         "control.product_host.composition.plugin_operations._staging_lock",
+        "control.product_host.composition.work_notes.WorkNotes._starting",
         "control.task_control.child._ExclusiveStop._lock",
         "control.task_control.child._WORKER_LOCK",
         "control.task_control.plugin_staging.PluginStaging._lock",

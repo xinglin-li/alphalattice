@@ -75,6 +75,8 @@ alphalattice --workspace "<dir>" strategy judge my-idea --idea "Calm names fall 
 
 Before the first day you give the idea in a sentence, a short label, and the chance you think it has to beat its list. They are written down with the file, so nobody can change them once the result is known. When the run ends, the scorecard says whether the chance came true, which is when the file ends ahead of its list, whatever the word, and how far off you were: 0 is best and 1 is worst. A span too short to tell, or a file that did not run, scores nothing.
 
+Two more things are known only while you work, and nobody can say them later. `--change` says in one sentence what you changed from the try named in `--changed-from`. `--considered` lists up to five ideas you weighed and did not run, each with why, as `'[{"idea": "Weight by size.", "why": "It is the list again."}]'`, or `[]` for none. A file is judged without them too, and the answer names what was left out under `not_given`.
+
 The scorecard opens with one word for the difference between the two, after costs of 5 basis points a side:
 
 | Word | What it means |

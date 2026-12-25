@@ -4,16 +4,17 @@ of it goes to, how many of the list's companies it covers, and which of them are
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import TYPE_CHECKING, Any, Final, cast
 
+from alphalattice.capabilities.data.calendar import next_us_session_day_start
 from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
     TRADING_SESSIONS_PER_YEAR,
 )
 from alphalattice.control.data_platform.readiness import latest_settled_us_session
 from alphalattice.control.product_host.composition.company_name_display import (
     company_names,
-    page_companies,
+    listed_companies,
 )
 from alphalattice.control.product_host.composition.local_web_query import _optional
 from alphalattice.control.product_host.data_preparation.left_out import set_aside
@@ -40,7 +41,8 @@ _YOUNG: Final = "insufficient_research_history"
 def read_workbench_data(
     operations: _PortfolioOperationsCore, query: Mapping[str, list[str]]
 ) -> dict[str, Any]:
-    """The Data page's one read of what the workspace holds.
+    """The Data page's one read of what the workspace holds, worked out once until its market store
+    or the Host's catalogue is written, a session closes, or another list of companies names them.
 
     Args:
         operations: The Host's operations: its market store, its Panel and its clock.
@@ -48,18 +50,32 @@ def read_workbench_data(
 
     Returns:
         The first and the last day with prices, how many sessions they hold and how many have
-        closed since; each kind of data with how many of the list's companies it covers and the
-        day it goes to; how many filings are held; and every company of the list, with why it is
-        not used where it is not and the years of prices of one that has too few. Nothing but its
-        status before the first prices are in.
+        closed since, with the first of those and the first day whose holdings need them, the
+        session after it; each kind of data with how many of the list's companies it covers and
+        the day it goes to; how many filings are held; and every company of the list, with why
+        it is not used where it is not and the years of prices of one that has too few. Nothing
+        but its status before the first prices are in.
     """
     if set(query) - {"language"}:
         raise LocalWebError("workbench.query_field_unknown")
     asked = _optional(query, "language")
     if asked not in {None, "en", "zh"}:
         raise LocalWebError("local_web.query_parameter_invalid:language")
-    issues = operations.data_issues
-    market, now = issues.market, issues.clock()
+    issues, review = operations.data_issues, operations.review
+    now, language = issues.clock(), asked or "en"
+    registry = None if review is None else review.registry
+    key = (
+        *("data", language, now.date(), latest_settled_us_session(now)),
+        *(None if registry is None else registry.registry_hash, *coverage.written(issues.market)),
+    )
+    if (held := operations.todays.get(key)) is None:
+        held = operations.readbacks.read(key, lambda: _composed(operations, now, language))
+        operations.todays[key] = held
+    return held
+
+
+def _composed(operations: _PortfolioOperationsCore, now: datetime, language: str) -> dict[str, Any]:
+    market = operations.data_issues.market
     record = market.readiness.load(_PROFILE)
     if record is None or record.active_manifest_revision is None:
         return {"status": "NOT_PREPARED"}
@@ -70,7 +86,8 @@ def read_workbench_data(
     first, through = held
     known_us = (now - datetime(1970, 1, 1, tzinfo=UTC)) // timedelta(microseconds=1)
     closed = closed_sessions(first, latest_settled_us_session(now), known_us=known_us)
-    companies = _companies(operations, {one.symbol for one in used.listings}, asked or "en")
+    unpriced = [day for day in closed if day > through]
+    companies = _companies(operations, {one.symbol for one in used.listings}, language)
     checked = record.last_checked_at
     index = FeatureStateRepository(market.database, market_data=market).market_reference()
     port = filings.serving()
@@ -81,9 +98,12 @@ def read_workbench_data(
         "since": first,
         "through": through,
         "closed": closed[-1],
-        "sessions": sum(day <= through for day in closed),
-        "late": sum(day > through for day in closed),
-        "used": len(used.listings),
+        "sessions": len(closed) - len(unpriced),
+        "late": len(unpriced),
+        "missing": {"closes": unpriced[0], "holdings": _session_after(unpriced[0])}
+        if unpriced
+        else None,
+        "used": sum(one["why"] is None for one in companies),
         "filings": sum(count for count, _ in read.values()),
         "kinds": [
             _kind("list", len(companies), None if checked is None else checked.replace(tzinfo=UTC)),
@@ -93,6 +113,11 @@ def read_workbench_data(
         ],
         "companies": companies,
     }
+
+
+def _session_after(day: date) -> date:
+    """The next day with a session, whose holdings a day's close decides."""
+    return next_us_session_day_start(datetime.combine(day, time(12), UTC)).date()
 
 
 def _kind(kind: str, covered: int | None, through: date | datetime | None) -> dict[str, Any]:
@@ -126,29 +151,26 @@ def _market_kinds(
 def _companies(
     operations: _PortfolioOperationsCore, used: set[str], language: str
 ) -> list[dict[str, Any]]:
-    """Every company of the list by its symbol, with why one of them is not used."""
+    """Every company of the list by its symbol, with why one of them is not used: one the day set
+    aside is not, though it stands in the list in use."""
     issues, review = operations.data_issues, operations.review
     names = company_names(
         operations.workspace_session.workspace, None if review is None else review.registry
     )
     aside = set_aside(issues.market, issues.panel, names, issues.clock().date())
     unqualified = coverage.unqualified(issues.market, _PROFILE)
-    source = issues.market.source_admission_manifest(market_profile_id=_PROFILE)
-    rows = [
-        {"listing_id": one.listing_id, "name": one.symbol}
-        for one in (() if source is None else source.listings)
-        if one.symbol in names
-    ]
-    shown = page_companies(cast(Any, rows), review, names, language)
+    shown = dict(listed_companies(issues.market, _PROFILE, review, names, language).values())
 
     def why(symbol: str) -> dict[str, Any]:
-        if symbol in used:
-            return {"why": None}
         if symbol in aside:
             return {"why": _WHY[aside[symbol]]}
+        if symbol in used:
+            return {"why": None}
         code, observed = unqualified.get(symbol, ("", None))
         if code == _YOUNG and observed is not None:
             return {"why": "young", "years": round(observed / TRADING_SESSIONS_PER_YEAR, 1)}
         return {"why": "prices" if code else "history"}
 
-    return [{"ticker": one, "name": shown.get(one, one), **why(one)} for one in sorted(names)]
+    return [
+        {"ticker": one, "name": shown.get(one, names[one]), **why(one)} for one in sorted(names)
+    ]

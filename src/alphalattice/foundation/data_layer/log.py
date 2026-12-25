@@ -319,6 +319,19 @@ class HostLog:
             return seq
 
     @contextmanager
+    def unit_if_free(self) -> Iterator[sqlite3.Connection | None]:
+        """`unit`, or None at once while another thread holds the log: for a note that nobody may
+        be kept waiting for."""
+        if not self._guard.acquire(blocking=False):
+            yield None
+            return
+        try:
+            with self.unit() as con:
+                yield con
+        finally:
+            self._guard.release()
+
+    @contextmanager
     def unit(self, *, durable: bool = False) -> Iterator[sqlite3.Connection]:
         """Reads and the events they decide, as one unit: all of it or none of it. A `durable` one
         has them on the disk when it ends, and with them all that committed before it, an event

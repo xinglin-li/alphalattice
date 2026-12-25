@@ -257,6 +257,19 @@ os._exit(9)
 """
 
 
+@pytest.mark.proves("data_layer.the_same_file_is_one_try")
+def test_the_model_is_kept_and_makes_no_second_try(log):
+    """Which model wrote a file is known only as it is entered. The same file under another one is
+    the same try, and counts once."""
+    first = tries.enter(log, "w1", replace(ENTRY, model="opus"), actor=AGENT)
+    tries.start(log, "w1", first.trial_id, ENTRY.file, **JUDGED, actor=AGENT)
+    again = tries.enter(log, "w1", replace(ENTRY, model="sonnet"), actor=AGENT)
+
+    assert again.trial_id == first.trial_id
+    assert [tuple(row) for row in log.read("SELECT model FROM trial")] == [("opus",)]
+    assert tries.counted(log).files == 1
+
+
 @pytest.mark.proves("data_layer.a_stopped_try_goes_on")
 @pytest.mark.parametrize(
     "state", ["registered", "running"], ids=["killed-before-its-start", "killed-in-its-run"]

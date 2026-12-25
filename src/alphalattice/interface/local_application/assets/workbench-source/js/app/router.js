@@ -101,7 +101,6 @@ function readRoute() {
   }
   if (page === 'advanced') page = 'settings'; // an old address
   if (page === 'welcome') page = 'overview'; // first use is the Home with one run; old links land there
-  if (page === 'issues' && !q.get('issue')) page = 'data'; // Data issues is Data maintenance's section; an issue keeps its page
   if (page === 'team-members') page = 'team'; // C4 (2026-09-24): Participants folded into the conversation's filter
   if (page && ROUTES[page]) app.page = page;
   const inp = q.get('input');
@@ -138,6 +137,7 @@ const STUDY_OBJECT = {kind: 'study', ids: ['study'], clears: ['study'], chooser:
 const BOOK_OBJECT = {kind: 'book', ids: ['book'], clears: ['book', 'compare', 'performance', 'date', 'forward_update'], chooser: true};
 const GOAL_OBJECT = {kind: 'goal', ids: ['goal', 'case'], clears: ['goal', 'case'], chooser: true};
 const OBJECT_KEYS = {
+  requests: {kind: 'work', ids: ['card'], clears: ['card', 'part', 'step', 'day'], chooser: true}, // a work of the log, on a page of its own
   goals: GOAL_OBJECT, goal: GOAL_OBJECT, 'goal-conversation': GOAL_OBJECT, 'goal-results': GOAL_OBJECT, cases: GOAL_OBJECT,
   foundation: {kind: 'foundation', ids: ['foundation'], clears: ['foundation'], chooser: true},
   factor: STUDY_OBJECT, risk: STUDY_OBJECT, alpha: {kind: 'study', ids: ['study'], clears: ['study', 'alpha_left_task', 'alpha_left_candidate', 'alpha_right_task', 'alpha_right_candidate'], chooser: true},
@@ -269,7 +269,7 @@ function titleText() {
  * selection. Captured before markup is replaced and put back after, so a repaint that must
  * change a region does not lose where the reader was inside it. */
 /* law 113: the Team's conversation flows with the page -- no scroller of its own. */
-const SURFACE_SCROLLERS = '.table-scroll,details,.run-log-lines,.reading-pane-body'; // law 149: a detail beside its list keeps its place when the list repaints (its body scrolls)
+const SURFACE_SCROLLERS = '.table-scroll,details,.run-log-lines,.reading-pane-body,.reader-list,.reader-body,.steps-tree,.step-body'; // law 149: a detail beside its list keeps its place when the list repaints (its body scrolls), and so do a reader's list and its text, which is named by what it is of
 /* A scroller or disclosure with an id is named by it (unique in the document, so a row arriving
  * above it moves nothing). Each other one is named by its nearest anchored ancestor (an id, an
  * activity row's key, a holding row, a team actor) and its place within it, so that a region
@@ -371,7 +371,7 @@ function patchPage() {
   const next = document.createElement('template');
   next.innerHTML = html`${LiveViews.page()}`;
   if (lastRenderedPage !== app.page) return render(); // the page moved while it painted (the shown session left the window: Sessions): drawn as the page it opened, its marks and its dock with it
-  const fresh = [...next.content.children], current = [...main.children].filter((el) => !el.hasAttribute('data-render-failure'));
+  const fresh = sectionsOf(next.content), current = sectionsOf(main).filter((el) => !el.hasAttribute('data-render-failure'));
   if (fresh.length !== current.length) return render();
   // Compared against the markup that was rendered or last patched, never the live DOM: controls
   // annotate themselves, template styles are applied in place and a live status line is
@@ -397,6 +397,7 @@ function patchPage() {
   if (LiveFeatureResearch.pages.has(app.page)) queueMicrotask(LiveFeatureResearch.ensure);
   if (LiveReview.pages.has(app.page)) queueMicrotask(LiveReview.ensure);
   if (LiveStudy.pages.has(app.page)) queueMicrotask(LiveStudy.ensure);
+  Inspect.hoverAgain();
   if (!changed) return;
   Window.syncFrame(); // the frame follows what arrived: the Workroom's room comes by a patch after the first paint, and the console is decided by its columns (2026-09-22)
   markScrollEdges(main); // a replaced scroller says its hidden edges again (2026-09-22: a patch dropped them until the next render)
@@ -407,13 +408,17 @@ function patchPage() {
   Inspect.refreshFacts(); Inspect.refreshRecord(); LiveGoals.refreshReference(); Inspect.reopenFromAddress(); // the inspector follows the object
   restoreSurface(saved); restoreSurface(overlay, {scroll: false}); // restore after local detail bodies, as in a full render
   if (typeof LiveWorkspace !== 'undefined') LiveWorkspace.afterPaint();
+  if (typeof Tip !== 'undefined') Tip.settle(); // the words under the pointer go with the element a paint replaced
   Geometry.schedule();
 }
-/* The top-level sections of one page markup, as strings, before anything annotates them. */
+/* What a page is repainted by: its children, and of a page with rooms (`Board.rooms`) the list of names and each card, so an
+ * answer that arrives redraws its own card and a menu open in another stays open. */
+const sectionsOf = (page) => [...page.children].flatMap((el) => el.classList?.contains('page-rooms') ? [el.firstElementChild, ...el.lastElementChild.children] : [el]);
+/* The sections of one page markup, as strings, before anything annotates them. */
 function sectionMarkup(markup) {
   const parsed = document.createElement('template');
   parsed.innerHTML = String(markup);
-  return [...parsed.content.children].map((el) => el.outerHTML);
+  return sectionsOf(parsed.content).map((el) => el.outerHTML);
 }
 
 let lastRenderedPage = null, lastDesk = false;
@@ -520,6 +525,7 @@ function renderPage() {
   LiveTasks.refreshInspector(); // local receipt words follow the locale before restoring its reading state
   Inspect.refreshFacts(); Inspect.refreshRecord(); LiveGoals.refreshReference(); Inspect.reopenFromAddress(); // the inspector follows the object
   if (!pageChanged) { restoreSurface(saved); restoreSurface(overlay, {scroll: false}); }
+  if (typeof Tip !== 'undefined') Tip.settle(); // the words under the pointer go with the element a paint replaced
   Geometry.schedule();
   Places.restoreAfterRender(previousKey, pageChanged);
   if (app.page==='lab') queueMicrotask(LiveResearch.ready);

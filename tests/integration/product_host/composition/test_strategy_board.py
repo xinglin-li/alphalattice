@@ -155,8 +155,8 @@ def test_the_excess_is_our_yearly_return_less_the_indexs_over_the_same_days(host
     line = card["spans"][-1]["line"]
     index = 100 * ((1 + line[-1]["index"]) ** (252 / (len(line) - 1)) - 1)
     said = _figures(card)
-    assert said["Annual"] == "20.0%"
-    assert said["Excess"] == f"{20.0 - round(index, 1):+.1f}%".replace("-", "\u2212")
+    assert said["Annual return"] == "20.0%"
+    assert said["Annual excess"] == f"{20.0 - round(index, 1):+.1f}%".replace("-", "\u2212")
 
 
 @pytest.mark.proves("product_host.a_strategy_stands_beside_the_index")
@@ -167,7 +167,7 @@ def test_the_index_has_its_own_figures_over_the_same_days_and_trading_its_cost(h
     notes = {figure["key"]: figure["note"] for figure in card["opened"]}
     assert notes["sharpe"] == f"S&P {daily.mean() / daily.std(ddof=1) * 252**0.5:.2f}"
     assert notes["annual"] == f"S&P {100 * (levels[-1] ** (252 / len(daily)) - 1):.1f}%"
-    assert notes["turnover"] == "Costs 2.5% a year"
+    assert notes["turnover"] == "Annual cost 2.5%"
 
 
 @pytest.mark.proves("product_host.strategies_compared_stand_on_the_days_they_share")
@@ -207,7 +207,12 @@ def test_the_days_beside_a_strategys_figures_are_those_that_ended(host):
     assert card["judged"] == {"kind": "none", "from": "2026-01-01", "to": "2026-09-10"}
     [short] = _board(host(_book(9, ONE), sessions=SESSIONS[:-1]))
     assert short["judged"]["to"] == "2026-09-09"
-    assert list(_figures(short)) == ["Return", "Excess", "Max drawdown", "Daily turnover"]
+    assert list(_figures(short)) == [
+        "Cumulative return",
+        "Cumulative excess",
+        "Max drawdown",
+        "Daily turnover",
+    ]
     [begun] = _board(host(_book(9, ONE), sessions=SESSIONS[:2]))
     assert begun["judged"] == {"kind": "none", "from": "", "to": ""}
     assert list(_figures(begun)) == ["Max drawdown", "Daily turnover"]

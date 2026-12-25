@@ -37,6 +37,12 @@ REGISTER: dict[tuple[str, str, str], str] = {
     ): "stopped until a command goes on with it, so the record says where, why and that command; "
     "a cancelled Task was dropped and owes no way on, and a deferred one has its own time",
     (
+        "control/product_host/composition/record_operations.py",
+        "_TASK_ENDS",
+        "CANCELLED,SUCCEEDED",
+    ): "ended: nothing works on its goal any more, which the record leaves open unless it moved "
+    "lately; a stopped Task is said to have stopped before this is asked",
+    (
         "control/product_host/composition/research_experiment_projection.py",
         "_STOPPED",
         "BLOCKED,CANCELLED,RECOVERY_REQUIRED",

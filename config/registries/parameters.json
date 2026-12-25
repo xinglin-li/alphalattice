@@ -155,6 +155,11 @@
 "count": 1,
 "description": "Calendar days read for each session wanted, which holds that many sessions whatever the holidays."
 },
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_scorecard.py::_PRINTED::3": {
+"class": "METHOD",
+"count": 1,
+"description": "The digits a path's figure is printed with, which its lead is worked out from."
+},
 "src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_scorecard.py::_in_words::2": {
 "class": "METHOD",
 "count": 1,
@@ -5471,15 +5476,30 @@
 "count": 1,
 "description": "The t under which a model's mean rank IC, or a change of it, cannot be told from chance."
 },
+"src/alphalattice/investment/alpha_research/evaluation/record.py::_FIRST::10": {
+"class": "METHOD",
+"count": 1,
+"description": "How many of the names a model rates highest a page lists."
+},
 "src/alphalattice/investment/alpha_research/evaluation/record.py::_RECENT::6": {
 "class": "METHOD",
 "count": 1,
 "description": "How many of a model's last scored months say how it ranks now, beside those before them."
 },
+"src/alphalattice/investment/alpha_research/evaluation/record.py::_TENTHS::10": {
+"class": "METHOD",
+"count": 1,
+"description": "The equal groups a day's ranking is cut into, to see whether a higher score earned more."
+},
 "src/alphalattice/investment/alpha_research/evaluation/record.py::_mean::2": {
 "class": "METHOD",
 "count": 1,
 "description": "The fewest sessions a mean and its t are read from; one session has no spread."
+},
+"src/alphalattice/investment/alpha_research/evaluation/record.py::tenth::0.5": {
+"class": "METHOD",
+"count": 1,
+"description": "A name's rank is read at its middle, so the last of one group is not the first of the next."
 },
 "src/alphalattice/investment/alpha_research/evaluation/stability.py::DEGENERATE_ABS_TOL::1e-12": {
 "class": "METHOD",
@@ -13462,10 +13482,20 @@
 "count": 1,
 "description": "A stored file's name is a valid digest only at 64 lowercase hex characters, the length of a SHA-256 digest."
 },
+"src/alphalattice/foundation/data_layer/history_file_tries.py::_LONGEST::110": {
+"class": "LIMIT",
+"count": 1,
+"description": "The characters an idea that was not run may take, and those of why it was not."
+},
 "src/alphalattice/foundation/data_layer/history_file_tries.py::_LONGEST::120": {
 "class": "LIMIT",
 "count": 1,
 "description": "The characters an answer to one try of the brief may take."
+},
+"src/alphalattice/foundation/data_layer/history_file_tries.py::_LONGEST::150": {
+"class": "LIMIT",
+"count": 1,
+"description": "The characters that say what a file was changed in from its parent, one sentence."
 },
 "src/alphalattice/foundation/data_layer/history_file_tries.py::_LONGEST::300": {
 "class": "LIMIT",
@@ -13486,6 +13516,11 @@
 "class": "LIMIT",
 "count": 1,
 "description": "The bytes a trial's context may take as it is written, the log's own bound on it in characters."
+},
+"src/alphalattice/foundation/data_layer/history_file_tries.py::_MOST_CONSIDERED::5": {
+"class": "LIMIT",
+"count": 1,
+"description": "The ideas not run that one entry or submission names at most."
 },
 "src/alphalattice/foundation/data_layer/history_file_tries.py::moved_on_a_month::12": {
 "class": "METHOD",
@@ -14007,7 +14042,7 @@
 "count": 1,
 "description": "The admission commit info version from which its owed events are read as a list, one per admission."
 },
-"src/alphalattice/foundation/data_layer/history_entries.py::entries::3": {
+"src/alphalattice/foundation/data_layer/history_entries.py::_answered::3": {
 "class": "METHOD",
 "count": 1,
 "description": "The arguments of the SQL function that names a goal's kind."

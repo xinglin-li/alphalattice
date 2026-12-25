@@ -115,6 +115,8 @@ from alphalattice.interface.local_application.cli_contract import (
 )
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.interface.local_application.goals import is_first_use
+from alphalattice.interface.local_application.labels import by_name
+from alphalattice.interface.local_application.labels import label as installed_label
 from alphalattice.interface.local_application.native_bridge import SUBJECT_VALUE_CHARACTERS
 from alphalattice.interface.local_application.operations import tool_name
 from alphalattice.interface.local_application.portfolio_research import (
@@ -862,10 +864,6 @@ def open_floor(
     The floor is built before the store keeps its seed, so a floor that cannot be built leaves
     nothing behind.
     """
-    from alphalattice.interface.local_application.labels import (  # lazy: installed names
-        label as installed_label,
-    )
-
     task = str(readback["task_id"])
     opened = {
         "update_task_id": task,
@@ -2248,9 +2246,16 @@ def _held_positions(floor: Floor) -> dict[str, dict[str, tuple[str, str]]]:
 
 def stances_on_holdings(floor: Floor) -> dict[str, list[Stance]]:
     """What each member holds of each holding, by its ticker and in the members' order, with the
-    short line of the message that says so and how that message was ruled on."""
+    short line of the message that says so, how that message was ruled on, and the kind of the
+    point it was taken on, none where the message names the holding itself."""
     said, held = {m["id"]: m for m in floor.messages}, _held_positions(floor)
-    ruled = ruled_messages(floor)
+    ruled, points = ruled_messages(floor), {p["alias"]: p for p in floor.opened["tension_points"]}
+
+    def asked(message: Mapping[str, Any], position: str, alias: str) -> str:
+        on = [t for t, taken in message["positions"].items() if taken == position]
+        named = (points[t] for t in on or message["targets"] if t in points)
+        return next((str(p["kind"]) for p in named if alias in p["targets"]), "")
+
     order = (*ROLES[1:], ROLES[0])  # the specialists, then the manager who weighs them
     names = {h["alias"]: h["name"] for h in floor.opened["holdings"]}
     return {
@@ -2260,6 +2265,7 @@ def stances_on_holdings(floor: Floor) -> dict[str, list[Stance]]:
                 position,
                 " ".join(_line_on(floor, said[message], alias).split()),
                 ruled.get(message, ""),
+                asked(said[message], position, alias),
             )
             for role in order
             if role in by
@@ -2280,6 +2286,45 @@ def turns_on_holdings(floor: Floor) -> dict[str, list[Turn]]:
         for alias in _held_positions(floor)
         if alias in names and (turns := _turns_on(floor, alias))
     }
+
+
+def said_on(floor: Floor) -> list[dict[str, Any]]:
+    """Everything said on the floor in the order it was said: its `id`, who said it, what the
+    message was or ruled, the message it answers or presses (`of`), when, the whole of it in a
+    person's words with a number where it names a fact, and the facts so numbered."""
+    said = {m["id"] for m in floor.messages}
+
+    lines = []
+    for m in floor.messages:
+        words, facts = _with_its_facts(floor, m["text"])
+        kind = (m.get("outcome") if m["kind"] == "RULING" else None) or m["kind"]
+        pressed = (one for one in (m.get("reply_to"), *m["targets"]) if one in said)
+        line = {"id": m["id"], "member": m["role"], "kind": kind, "of": next(pressed, None)}
+        lines.append({**line, "at": m["at"], "words": words, "facts": facts})
+    return lines
+
+
+_FACTS_ALONE: Final = re.compile(r"\((S[0-9]{1,4}(?:(?:[ ,;]| and )+S[0-9]{1,4})*)\)", re.ASCII)
+"""A parenthesis that holds nothing but facts: what the words before it rest on."""
+_FACT_AT: Final = re.compile("\x01([0-9]+)\x01")
+
+
+def _with_its_facts(floor: Floor, text: str) -> tuple[list[str | int], list[str]]:
+    """A message in a person's words with a number in the place of each fact it names, and what
+    those facts say."""
+    facts: list[dict[str, Any]] = floor.opened.get("facts", [])
+    at = {f["alias"]: f"\x01{place}\x01" for place, f in enumerate(facts)}
+    marked = ALIAS.sub(lambda one: at.get(one[0], one[0]), _FACTS_ALONE.sub(r"\1", text))
+    parts = _FACT_AT.split(_for_a_person(floor, marked))
+    named = list(dict.fromkeys(parts[1::2]))
+    names = {h["alias"]: h["name"] for h in floor.opened["holdings"]}
+    return (
+        [named.index(part) + 1 if n % 2 else part for n, part in enumerate(parts) if part],
+        [
+            by_name(ALIAS.sub(lambda one: names.get(one[0], one[0]), facts[int(place)]["text"]))
+            for place in named
+        ],
+    )
 
 
 def _turns_on(floor: Floor, alias: str) -> list[Turn]:
@@ -2326,14 +2371,15 @@ def _about(floor: Floor, text: str, alias: str) -> str:
 
 
 def _for_a_person(floor: Floor, text: str) -> str:
-    """A message without the floor's own references: a holding by its name, a message by its
-    author, a point by the holdings it is about, and no fact's number."""
+    """A message without the floor's own references: a holding, a strategy and whatever else is
+    installed by its name, a message by its author, a point by the holdings it is about, and no
+    fact's number."""
     names = {h["alias"]: h["name"] for h in floor.opened["holdings"]}
     points = floor.opened["tension_points"]
     called = names | {p["alias"]: ", ".join(names.get(t, "") for t in p["targets"]) for p in points}
     called |= {m["id"]: m["role"] for m in floor.messages}
     plain = ALIAS.sub(lambda found: called.get(found.group(0), ""), _CITED.sub("", text))
-    return re.sub(r"[ \t]+([.,;:])", r"\1", re.sub(r"[ \t]{2,}", " ", plain)).strip()
+    return by_name(re.sub(r"[ \t]+([.,;:])", r"\1", re.sub(r"[ \t]{2,}", " ", plain)).strip())
 
 
 def standing_dissents(floor: Floor) -> list[dict[str, Any]]:

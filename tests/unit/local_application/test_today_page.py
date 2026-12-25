@@ -1,9 +1,11 @@
 """What the Portfolio page shows of a day in both languages, from its own answer, its result and its
 review's value."""
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 
-from alphalattice.interface.local_application.today_page import today_page
+from alphalattice.interface.local_application.today_page import day_without, today_page
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/today_page.py"
 
@@ -45,10 +47,14 @@ CHOSEN = {
 }
 
 
-def _page(language="zh", *, day=None, review=None, **facts):
+DUE = datetime(2026, 12, 24, 23, tzinfo=UTC)
+"""When the prices of the close that brings the first result are in."""
+
+
+def _page(language="zh", *, day=None, review=None, now=DUE - timedelta(hours=1), **facts):
     known = {"result": None, "first": "2026-12-24", "sectors": {}, "listed": {}, "chosen": {}}
-    facts = known | {"picked": "2026-12-22"} | facts
-    return today_page(DAY | (day or {}), facts, review, language)
+    facts = known | {"due": DUE, "picked": "2026-12-22"} | facts
+    return today_page(DAY | (day or {}), facts, review, language, now=now)
 
 
 @pytest.mark.proves("local_application.a_day_opens_on_its_result_against_the_index")
@@ -66,37 +72,70 @@ def test_a_day_opens_on_the_last_settled_days_result_beside_the_index():
         {"date": "2026-12-17", "ours": "+2.0%", "index": "+1.0%", "excess": "+1.0%"},
         {"date": "2026-12-18", "ours": "\u22121.0%", "index": "0.0%", "excess": "\u22121.0%"},
     ], "and each settled day its own"
-    assert more["waits"] == "", "a result needs no word of when it comes"
+    late = _page("en", result=ONE_DAY, now=DUE)
+    for told in (more, late):
+        assert (told["waits"], told["owed"]) == ("", False), "a result needs no word of its coming"
 
 
 @pytest.mark.proves("local_application.a_day_opens_on_its_result_against_the_index")
 @pytest.mark.parametrize(
     ("language", "said"),
-    [("zh", "12 月 24 日收盘后有第一个结果"), ("en", "First result after the Dec 24 close")],
+    [("zh", "12 月 24 日收盘后产生首个结果"), ("en", "First result after the Dec 24 close")],
 )
 def test_before_a_day_settles_it_says_when_the_first_result_comes(language, said):
     page = _page(language)
-    assert (page["result"], page["waits"]) == (None, said)
+    assert (page["result"], page["waits"], page["owed"]) == (None, said, False)
+
+
+@pytest.mark.proves("local_application.a_day_opens_on_its_result_against_the_index")
+@pytest.mark.parametrize(
+    ("language", "said"),
+    [
+        ("zh", "行情截至 12 月 22 日\uff0c更新后产生首个结果"),
+        ("en", "Prices through Dec 22; the first result follows an update"),
+    ],
+)
+def test_once_its_close_has_passed_an_update_brings_the_first_result(language, said):
+    """The page never names a day that is over: it says how far the prices it used go."""
+    page = _page(language, now=DUE)
+    assert (page["result"], page["waits"], page["owed"]) == (None, said, True)
 
 
 @pytest.mark.proves("local_application.a_days_holdings_name_their_industry")
 def test_every_holding_names_its_industry_and_the_industries_add_up_what_is_held():
-    """Each says what it held before the day too, one the day left among them, and its part of the
-    list the strategy chooses from; those of no industry on record stand after the others the day
-    holds."""
+    """Each says what it held before and how far it stands from its part of the list, as the two
+    print; one the day left and one it never held are among them, and those of none on record
+    stand after the others held."""
     listed = {"Technology": 17.7, "Energy": 4.26, "Utilities": 6.0}
     page = _page(sectors=SECTORS | {"APA": ""}, listed=listed)
     assert [row["sector"] for row in page["holdings"]] == ["", "Technology", "Technology", "Energy"]
-    fields = ("sector", "share", "held", "before", "was", "listed", "of_list")
+    fields = ("sector", "share", "held", "before", "was", "listed", "of_list", "over", "gap")
     assert [tuple(row[field] for field in fields) for row in page["sectors"]] == [
-        ("Technology", "2.6%", 2.59, "0.9%", 0.9, "17.7%", 17.7),
-        ("", "2.4%", 2.4, "2.4%", 2.4, "", 0.0),
-        ("Energy", "0.0%", 0.0, "2.1%", 2.14, "4.3%", 4.26),
+        ("Technology", "2.6%", 2.59, "0.9%", 0.9, "17.7%", 17.7, "\u221215.1", -15.1),
+        ("", "2.4%", 2.4, "2.4%", 2.4, "0.0%", 0.0, "+2.4", 2.4),
+        ("Energy", "0.0%", 0.0, "2.1%", 2.14, "4.3%", 4.26, "\u22124.3", -4.3),
+        ("Utilities", "0.0%", 0.0, "0.0%", 0.0, "6.0%", 6.0, "\u22126.0", -6.0),
     ]
-    assert page["leading"] == {"count": 3, "now": "5.0%", "before": "5.4%"}
-    assert _page(day={"compared": None}, sectors=SECTORS)["leading"]["before"] == ""
     none = _page()
-    assert (none["sectors"], none["leading"]) == ([], None), "none on record, none drawn"
+    assert (none["sectors"], none["apart"]) == ([], None), "none on record, none drawn"
+
+
+@pytest.mark.proves("local_application.a_days_holdings_name_their_industry")
+def test_a_book_stands_apart_from_its_list_by_what_its_industries_hold_over_it():
+    """In all, as each prints, with the industry furthest over and the one furthest under; those of
+    no industry on record are neither, and a book with the list's own mix does not stand apart."""
+    day = {
+        "holdings": [
+            _held("HAS", "kept", was=62.14, held=62.14),
+            _held("APA", "kept", was=22.04, held=22.04),
+            _held("DIS", "kept", was=15.82, held=15.82),
+        ]
+    }
+    listed = {"Technology": 40.0, "Energy": 20.0, "Utilities": 25.0, "Healthcare": 15.0}
+    page = _page(day=day, sectors=SECTORS, listed=listed)
+    assert page["apart"] == {"over": "39.9%", "most": "Technology", "least": "Utilities"}
+    own = _page(day=day, sectors=SECTORS, listed={"Technology": 62.1, "Energy": 22.0})
+    assert own["apart"] is None
 
 
 @pytest.mark.proves("local_application.a_days_change_says_how_much_moved_and_why")
@@ -117,7 +156,7 @@ def test_each_change_says_why_and_each_kind_how_much_it_moved():
         "exited": "\u22122.1%",
         "across": "",
     }
-    rule = {"in": "进前 35 名", "out": "跌出前 70 名", "trades": "每天换 1/3"}
+    rule = {"in": "进入前 35 名", "out": "跌出前 70 名", "trades": "每日调整 1/3"}
     assert said["zh"]["rule"] == rule
 
 
@@ -154,15 +193,55 @@ def test_the_largest_ten_say_how_far_their_share_moved():
 
 @pytest.mark.proves("local_application.a_days_holdings_name_their_industry")
 def test_each_holding_says_how_it_stands_in_the_review():
-    levels = {"APA": "quiet", "HAS": "watch"}
+    stands = {"APA": ("quiet", 0), "HAS": ("watch", 3)}
     review = {
-        "holdings": [{"ticker": ticker, "level": level} for ticker, level in levels.items()],
+        "holdings": [
+            {"ticker": ticker, "level": level, "heavy": heavy}
+            for ticker, (level, heavy) in stands.items()
+        ],
         "companies": [{"ticker": "HAS"}],
         "levels": [{"level": "watch", "count": 1, "share": "1.99%"}],
         "partly": {"count": 0, "share": "0.00%"},
         "said": "Most findings rest on one filing.",
     }
     page = _page(review=review)
-    assert [row["level"] for row in page["holdings"]] == ["quiet", "watch", "", ""]
+    assert [(row["level"], row["heavy"]) for row in page["holdings"]] == [
+        ("quiet", 0),
+        ("watch", 3),
+        ("", 0),
+        ("", 0),
+    ]
     assert page["reviewed_as"] == {key: review[key] for key in review if key != "holdings"}
     assert _page()["reviewed_as"] is None, "nothing is said of a review before it is delivered"
+
+
+@pytest.mark.proves("local_application.a_day_without_positions_is_told_why")
+@pytest.mark.parametrize(
+    ("facts", "zh", "en"),
+    [
+        ({"why": "closed"}, "12 月 24 日休市", "No trading on Dec 24"),
+        (
+            {"why": "before", "at": "2026-12-28"},
+            "12 月 24 日无持仓\uff0c策略自 12 月 28 日起运行",
+            "No positions for Dec 24; the strategy started on Dec 28",
+        ),
+        (
+            {"why": "later", "at": "2026-12-28"},
+            "12 月 24 日与 12 月 28 日合并更新",
+            "Dec 24 was updated together with Dec 28",
+        ),
+        ({"why": "running"}, "正在更新 12 月 24 日持仓", "Updating the positions of Dec 24"),
+        ({"why": "cancelled"}, "12 月 24 日更新已取消", "The update for Dec 24 was cancelled"),
+        ({"why": "ahead"}, "12 月 24 日尚未到来", "Dec 24 is in the future"),
+        (
+            {"why": "another"},
+            "12 月 24 日持仓见另一次更新",
+            "The positions of Dec 24 are in another update",
+        ),
+        ({"why": "none"}, "暂无持仓", "No positions"),
+    ],
+    ids=lambda one: one["why"] if isinstance(one, dict) else None,
+)
+def test_a_day_without_positions_is_told_why_in_one_sentence(facts, zh, en):
+    told = [day_without("2026-12-24", facts, language) for language in ("zh", "en")]
+    assert told == [{"said": zh, "why": "", "ask": ""}, {"said": en, "why": "", "ask": ""}]

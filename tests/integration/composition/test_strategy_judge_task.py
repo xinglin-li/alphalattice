@@ -10,19 +10,26 @@ That a run gone on answers as one nobody stopped, day by day, is `test_strategy_
 from __future__ import annotations
 
 import json
+import shutil
 import time
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import replace
 from datetime import date, timedelta
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.control.product_host.composition import strategy_judge_task
+from alphalattice.control.product_host.composition.goals import GoalApplication
 from alphalattice.control.product_host.composition.local_web_session import LocalPortfolioWebSession
+from alphalattice.control.product_host.composition.strategy_scorecards import (
+    CATEGORY,
+    scorecard_store,
+)
 from alphalattice.control.product_host.research_authoring.feature_activations import (
     workspace_feature_catalog,
 )
@@ -31,7 +38,11 @@ from alphalattice.control.task_control.strategy_child import NO_ROOM, UNHELD
 from alphalattice.control.task_control.strategy_day import DayTable
 from alphalattice.control.task_control.strategy_file import keep, kept, read_strategy
 from alphalattice.control.task_control.strategy_guard import StrategyRefused
-from alphalattice.control.workspace_runtime.content_store import ContentAddressedStore
+from alphalattice.control.workspace_runtime.content_store import (
+    ContentAddressedStore,
+    ContentAddressedStoreError,
+    full_content_proof,
+)
 from alphalattice.foundation.data_layer.history_file_results import file_result
 from alphalattice.foundation.data_layer.history_file_tries import ledger
 from alphalattice.foundation.feature_engine.runtime.strategy_days import LIST, sessions_held
@@ -39,6 +50,7 @@ from alphalattice.foundation.market_data_ops.sources.contracts import RawDailyBa
 from alphalattice.foundation.market_data_ops.sources.sanitization import SanitizedBatch
 from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.interface.local_application.cli_contract import worded
 from alphalattice.interface.local_application.client import LocalResearchClient
 from alphalattice.investment.portfolio_strategy_lab.application import strategy_trial
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_book import LastBook
@@ -203,6 +215,31 @@ class TestOnOneHost:
         assert again == bare == card
         assert not (live.session.workspace / "strategies/.judging" / card["trial"]).exists()
 
+    @pytest.mark.proves("composition.a_file_is_entered_judged_and_read_back_by_one_command")
+    def test_a_judged_file_keeps_its_model_and_names_what_was_not_said(
+        self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The model is its Session's own reading. An answer is never held back for what its agent
+        left out."""
+        answers_here(monkeypatch, equal)
+        monkeypatch.setattr(GoalApplication, "session_model", lambda *_: "opus")
+        written(live, "silent", EQUAL, above="# silent\n")
+        written(live, "told", EQUAL, above="# told\n")
+
+        silent = judge(live, "silent", **ENTRY)
+        parent = finished(live, silent)["scorecard"]["trial"]
+        dropped = [{"idea": "Hold ten names.", "why": "The list has too few."}]
+        unsaid = judge(live, "told", **ENTRY, changed_from=parent, strategy_considered=dropped)
+        finished(live, unsaid)
+
+        assert silent["not_given"] == ["--considered"] and unsaid["not_given"] == ["--change"]
+        [(model, said)] = ledger()[0].read(
+            "SELECT t.model, e.attrs FROM trial t JOIN hypothesis h USING (hypothesis_id)"
+            " JOIN event e ON e.seq = h.stated_seq WHERE t.trial_id = ?",
+            (unsaid["trial"],),
+        )
+        assert (model, json.loads(said)["considered"]) == ("opus", dropped)
+
     @pytest.mark.proves("composition.a_loose_file_is_a_work_of_its_own")
     def test_a_loose_file_is_found_again_by_its_id(
         self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
@@ -300,6 +337,95 @@ class TestOnOneHost:
         assert _json(live, beside + "none")["failure_code"] == "experience.trial_unknown"
         unknown = _json(live, "/api/workbench/try?trial=none")
         assert unknown["failure_code"] == "experience.trial_unknown"
+
+    @pytest.mark.proves("composition.a_research_is_read_back_whole")
+    def test_a_research_ends_by_citing_what_it_tried(
+        self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A research of judged files alone is offered its own tries as its evidence, one in which
+        nothing passed too; it cites no other's, and one that judged nothing is told to."""
+        answers_here(monkeypatch, equal)
+        written(live, "cited", EQUAL, above="# cited as evidence\n")
+        tried, empty = (open_goal(live, title) for title in ("Hold them all", "Not begun"))
+
+        def sent(goal: str) -> dict[str, Any]:
+            answer = {"criterion_id": "read", "answer": "NOT_MET", "evidence": []}
+            said = {"outcome": "NOT_ACHIEVED", "summary": "No lead.", "criteria": [answer]}
+            asked = {"operation": "GOAL_SUBMIT", "goal_id": goal, "goal_submission": said}
+            return asking(live, None).request(asked)
+
+        nothing = sent(empty)
+        assert (nothing["status"], nothing["next_action"]) == (
+            "INCOMPLETE",
+            "JUDGE_A_FILE_FOR_THIS_RESEARCH",
+        )
+        assert not any(name.startswith("attach:") for name in nothing["next_requests"])
+
+        file = {"operation": "STRATEGY_JUDGE", "strategy_file": "cited"} | ENTRY
+        card = finished(live, asking(live, tried).request(file))["scorecard"]
+        said = {"statement_id": "next", "kind": "HYPOTHESIS", "disposition": "OPEN"}
+        said |= {"attribution": "Agent", "text": "Hold half of them."}
+        noted = {"operation": "GOAL_NOTE", "goal_id": tried, "goal_statement": said}
+        asking(live, None).request(noted | {"change_reason": "What to try next"})
+        bare = sent(tried)
+        assert bare["detail"] == worded("goal.cite_its_tries")
+        offered = bare["next_requests"]["complete"]
+        (its_tries,) = offered["goal_submission"]["references"]
+        shown = asking(live, None).request({"operation": "GOAL_SHOW", "goal_id": tried})
+        assert shown["next_requests"]["complete"]["goal_submission"]["references"] == [its_tries]
+
+        done = asking(live, None).request(offered)
+
+        assert (done["status"], done["outcome"]) == ("COMPLETE", "NOT_ACHIEVED")
+        whole = asking(live, None).request({"operation": "RECORD_SHOW", "record_id": tried})
+        assert (whole["state"], whole["conclusion"]) == ("finished", "No lead.")
+        assert [one["kind"] for one in whole["rests_on"]] == ["try"]  # each on its own line once
+        span = card["span"]
+        assert whole["span"] == {"from": span["first"], "to": span["last"]}
+        assert len(whole["lists"]) == 1
+        assert whole["best"] is None  # a span this short tells nothing
+        assert [one["idea"] for one in whole["to_test"]] == ["Hold half of them."]
+        written(live, "after", EQUAL, above="# moves the bar of every try\n")
+        finished(live, judge(live, "after", **ENTRY))
+        held = asking(live, None).request({"operation": "GOAL_SHOW", "goal_id": tried})
+        assert [one["state"] for one in held["references"]] == ["VERIFIED_READBACK"]
+
+    @pytest.mark.proves("composition.a_research_is_read_back_whole")
+    def test_a_try_judged_in_another_folder_is_said_to_be_there(
+        self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """A copied folder shares its original's history and holds the scorecards of its own day:
+        the try judged since is one line that says so, and the rest of the list stands. A result
+        that is proved not to be what was written is refused, and never called missing."""
+        answers_here(monkeypatch, equal)
+        kept_in = "artifacts/strategy-judge"
+        tried = []
+        for name in ("before", "beside", "since"):
+            written(live, name, EQUAL, above=f"# {name} the copy\n")
+            tried.append(finished(live, judge(live, name, **ENTRY))["scorecard"]["trial"])
+            if name == "beside":
+                shutil.copytree(live.session.workspace / kept_in, tmp_path / kept_in)
+
+        listed = strategy_judge_task.read_researches(tmp_path, live.operations.goals.store)
+
+        rows = cast("list[dict[str, Any]]", listed["researches"])
+        states = {one["trial"]: one["state"] for row in rows for one in row["tries"]}
+        assert [states[trial] for trial in tried] == ["completed", "completed", "unreadable"]
+        loose = strategy_judge_task._one_research(tmp_path, None, None)["tries"]
+        (line,) = (one for one in loose if one["trial"] == tried[2])
+        assert line["why"] == worded("strategy_judge.scorecard_elsewhere") and "word" not in line
+        assert (line["label"], line["idea"]) == ("hold the list", ENTRY["strategy_idea"])
+        assert strategy_judge_task.read_compared(tried[:2], tmp_path)["status"] == "COMPARED"
+        with pytest.raises(ContentAddressedStoreError, match="artifact_missing"):
+            strategy_judge_task.read_compared(tried[1:], tmp_path)
+        since = file_result(ledger()[0], tried[2])
+        assert since is not None
+        lost = scorecard_store(tmp_path).artifact_path(
+            category=CATEGORY, content_hash=since.scorecard, extension="json"
+        )
+        lost.write_bytes(b"{}")
+        with full_content_proof(), pytest.raises(ContentAddressedStoreError, match="tampered"):
+            strategy_judge_task.read_researches(tmp_path, live.operations.goals.store)
 
     @pytest.mark.proves("composition.a_file_is_entered_judged_and_read_back_by_one_command")
     def test_a_file_that_answers_wrongly_ends_its_try_with_what_to_change(

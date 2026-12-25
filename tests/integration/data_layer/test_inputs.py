@@ -9,6 +9,7 @@ import json
 import os
 import shutil
 from datetime import date, timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,7 @@ import pytest
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer import governance, history, inputs, project
+from alphalattice.foundation.data_layer.log import HostLog
 from alphalattice.kernel.identity import blake3_filename, blake3_hex, integrity_blake3_path
 from tests._support.history_fixtures import open_store_fixture
 from tests._support.identity_fixtures import fixture_digest
@@ -129,6 +131,8 @@ def test_a_kept_input_is_read_while_its_commit_places_it(
     """A body just kept waits under a staged name for its commit, which another thread may run
     once a reader has looked that name up: the reader then uses the body in its place, and with
     neither there the binding is refused by name."""
+    # Only this test commits: on a busy machine the log's own timer places a body before the lookup.
+    monkeypatch.setattr(HostLog, "open", partial(HostLog.open, seconds=3600.0))
     log, root, binding = history.held(), history.data_root(), fixture_digest("a")
     name = blake3_filename(binding)
     files = {f"{name}/manifest.json": b"{}", f"{name}/market-data.duckdb": b"db"}

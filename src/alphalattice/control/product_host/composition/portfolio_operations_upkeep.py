@@ -50,6 +50,7 @@ class PortfolioOperationsUpkeep(_PortfolioOperationsCore):
 
         if self._automation is not None:
             self._automation.command_completed()
+        self.work_notes.owe()
         self._resume_feature_trials()
         self.sweep_if_due()
         self._take_backup()

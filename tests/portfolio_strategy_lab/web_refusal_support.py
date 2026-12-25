@@ -223,12 +223,16 @@ PUBLIC_SEAMS = frozenset(
         "listing",
         "token_urlsafe",
         "read_compared",
-        "read_opened_try",
+        "read_workbench_factor",
+        "read_workbench_try",
         "read_researches",
+        "read_workbench_companies",
+        "read_workbench_company",
         "read_workbench_data",
         "read_workbench_factors",
         "read_workbench_models",
         "read_workbench_strategies",
+        "read_workbench_process",
         "named_days",
         "workbench_review",
         "open_html",
@@ -367,15 +371,27 @@ def registered_route_probes(live: Any) -> tuple[RouteProbe, ...]:
                 "PORTFOLIO_READBACK",
             ),
             ("GET", "/api/workbench/today"): ({}, "today", None),
+            ("GET", "/api/workbench/companies"): ({}, "read_workbench_companies", None),
+            ("GET", "/api/workbench/company"): (
+                {"company": "NVDA"},
+                "read_workbench_company",
+                None,
+            ),
             ("GET", "/api/workbench/factors"): ({}, "read_workbench_factors", None),
             ("GET", "/api/workbench/models"): ({}, "read_workbench_models", None),
             ("GET", "/api/workbench/data"): ({}, "read_workbench_data", None),
             ("GET", "/api/workbench/researches"): ({}, "read_researches", None),
-            ("GET", "/api/workbench/try"): ({"trial": TASK}, "read_opened_try", None),
+            ("GET", "/api/workbench/try"): ({"trial": TASK}, "read_workbench_try", None),
+            ("GET", "/api/workbench/factor"): ({"factor": "mom"}, "read_workbench_factor", None),
             ("GET", "/api/workbench/compare"): ({}, "read_compared", None),
             ("GET", "/api/workbench/strategies"): ({}, "read_workbench_strategies", None),
             ("GET", "/api/workbench/history"): ({"day": TASK}, "named_days", None),
             ("GET", "/api/workbench/record"): ({}, "listing", None),
+            ("GET", "/api/workbench/process"): (
+                {"goal_id": TASK},
+                "read_workbench_process",
+                None,
+            ),
             ("GET", "/api/workbench/review"): ({}, "workbench_review", None),
             ("GET", "/api/session"): ({}, "session_projection", None),
             ("POST", WORKBENCH_LINK_PATH): ({}, "token_urlsafe", None),
@@ -459,10 +475,18 @@ def public_seam(live: Any, seam: str) -> tuple[Any, str, Any | None]:
         return native_setup, seam, None
     if seam == "record":  # a CLI call's end, recorded in the Host's history
         return call_span, seam, None
+    if seam in {"read_workbench_companies", "read_workbench_company"}:
+        from alphalattice.control.product_host.composition import company_days
+
+        return company_days, seam, None
     if seam == "read_workbench_factors":
         from alphalattice.control.product_host.composition import research_experiment_projection
 
         return research_experiment_projection, seam, None
+    if seam == "read_workbench_process":
+        from alphalattice.control.product_host.composition import record_operations
+
+        return record_operations, seam, None
     if seam == "read_workbench_models":
         from alphalattice.control.product_host.composition import workbench_models
 
@@ -471,7 +495,11 @@ def public_seam(live: Any, seam: str) -> tuple[Any, str, Any | None]:
         from alphalattice.control.product_host.composition import workbench_data
 
         return workbench_data, seam, None
-    if seam in {"read_compared", "read_opened_try", "read_researches"}:
+    if seam in {"read_workbench_factor", "read_workbench_try"}:
+        from alphalattice.control.product_host.composition import opened_things
+
+        return opened_things, seam, None
+    if seam in {"read_compared", "read_researches"}:
         from alphalattice.control.product_host.composition import strategy_judge_task
 
         return strategy_judge_task, seam, None

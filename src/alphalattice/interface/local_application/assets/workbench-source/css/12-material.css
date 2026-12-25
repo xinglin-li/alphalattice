@@ -138,4 +138,4 @@ div.separator > span { font-size: var(--style-text-size); line-height: var(--sty
 .refusal > .grow > p { margin: var(--space-1) 0 0; }
 .refusal .refusal-next { color: var(--text); }
 .refusal .refusal-next .text-btn { padding: 0; min-height: 0; }
-body[data-page] #main :is(p,.lede,.caption):not(.stat *,.section-empty *,.flex,.table-note,.team-conversation *) { max-width: var(--measure-line); }
+body[data-page] #main :is(p,.lede,.caption):not(.stat *,.section-empty *,.flex,.table-note,.page-asked,.team-conversation *,.reader-body *,.sheet-foot,.card-foot,.sheet-body *) { max-width: var(--measure-line); }

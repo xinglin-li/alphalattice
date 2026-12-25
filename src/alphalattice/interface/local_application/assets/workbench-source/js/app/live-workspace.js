@@ -109,6 +109,8 @@ const LiveWorkspace = (() => {
     const state={body:same ? get(page) : null,view:same ? previous?.view || null : null,viewError:'',readAt:same ? previous?.readAt || 0 : 0,stale:same ? previous?.stale || null : null,loading:!quiet,error:'',requested:wanted || '',lateReads:same ? previous?.lateReads || 0 : 0};states.set(page,state);
     state.decisionStamp=previous?.decisionStamp;
     if(!quiet) render();
+    const beside=page==='data' && (!quiet || !states.get('issues')); // the issues are asked for with the update they stand beside, never after it
+    if(beside) void refresh('issues','',true);
     try {
       const query=cursor ? {history_cursor:cursor} : wanted ? {task_id:wanted} : null;
       const body=await Data.readShared(reads[page]+(query ? '?'+new URLSearchParams(query) : ''),true);
@@ -127,7 +129,7 @@ const LiveWorkspace = (() => {
         }
         if(states.get(page)!==state) return;
       }
-      if(page==='data' && body.inputs) { app.data=body.inputs.data_through || app.data; app.feature=body.inputs.panel_through || app.feature; }
+      if(page==='data' && body.inputs) Data.setWorking(body);
       if(SCENE_ROUTE[page]) {
         // The recovery view of the readback's Task; if that read fails the previous view is
         // kept as the last observation and the scene says it is not current.
@@ -163,7 +165,7 @@ const LiveWorkspace = (() => {
       state.loading=false;
       // the Data overview's figures read the cases beside the update, quietly --
       // on an explicit read, and again when the update's lifecycle moved (a stop raises a case)
-      if(page==='data' && (!quiet || !states.get('issues') || state.view?.lifecycle!==previous?.view?.lifecycle)) void refresh('issues','',true);
+      if(page==='data' && !beside && state.view?.lifecycle!==previous?.view?.lifecycle) void refresh('issues','',true);
       // Data issues' next page joins the cases read before it (F2: the lobby holds every case read)
       if(page==='issues' && cursor && previous?.body?.issues) body.issues=[...previous.body.issues.filter(x=>!(body.issues || []).some(y=>y.case.case_token===x.case.case_token)),...(body.issues || [])];
       if(page==='issues')S.options=new Map([...S.options].filter(([key])=>body.issues?.some(v=>v.case.case_token===key)));
@@ -252,15 +254,22 @@ const LiveWorkspace = (() => {
     if(!settleWatched()) void refresh(name,'',true);
   }
   /* ---- confirmations: the owner's preview, said in its own terms, then one explicit confirm ---- */
+  /* What is asked, what it does, and the word that does it. */
+  const asksOf=(key,slots)=>({ask:t(`workbench.page.ask_${key}`,slots),said:t(`workbench.page.ask_${key}_said`,slots),go:t(`workbench.page.ask_${key}_go`)});
+  const QUESTIONS={backup:()=>asksOf('backup'),'resume-cleanup':()=>asksOf('resume'),capture:(p)=>asksOf('capture',{day:LiveToday.dayOnly(p.after?.panel_through)}),
+    cleanup:(p)=>asksOf('cleanup',{size:Settings.size(p.reclaimable_bytes || 0)}),
+    issue:(p)=>({ask:optionText(p.option || {}),said:t('workbench.page.ask_issue_said'),go:t('workbench.page.ask_issue_go')}),
+    'delete-missing':(v)=>({ask:t('storage.missing_confirm'),said:t('storage.missing_consequence'),rows:missingSummary(v).map(([k,value])=>[t(k),value]),go:t('storage.missing_delete')})};
   function offer(title, preview, steps, page=here(), kind='') {
     S.pending={title,preview,steps,page,revision:S.revision,kind};
-    const preparing=steps.some(([p])=>p==='/api/workspace/preparation/confirm');
-    const summary=preparing ? preparationSummary(preview) : kind==='update' ? updateSummary(preview) : kind==='capture' ? captureSummary(preview) : kind==='issue' || kind==='delegate' ? issueSummary(preview,kind==='delegate') : kind==='cleanup' ? cleanupSummary(preview) : kind==='delete-missing' ? missingSummary(preview) : kind==='backup' ? backupSummary(preview) : kind==='continue' || kind==='continue-update' || kind==='continue-preparation' ? continueSummary(preview) : [['Status',preview.status],['Task',preview.task_id]];
+    const preparing=steps.some(([p])=>p==='/api/workspace/preparation/confirm'), plain=QUESTIONS[kind]?.(preview);
+    if(plain) return void openDialog('',plain.ask,html`<p>${plain.said}</p>${plain.rows ? kv(plain.rows) : ''}`,html`${btn(t('Cancel'),'close','','button')}${steps.length ? typedBtn(plain.go,'workspace-commit','','button primary') : ''}`,'alert');
+    const summary=preparing ? preparationSummary(preview) : kind==='update' ? updateSummary(preview) : kind==='issue' || kind==='delegate' ? issueSummary(preview,kind==='delegate') : kind==='continue' || kind==='continue-update' || kind==='continue-preparation' ? continueSummary(preview) : [['Status',preview.status],['Task',preview.task_id]];
     if(kind==='delegate') summary.push(['Task',preview.preparation_task_id]);
     if(kind==='revoke-delegation') summary.splice(0,summary.length,
       ['Grant',short(preview.grant_hash,SHORT.hash)],['Task',preview.preparation_task_id],
       ['Permitted response',optionText({option_id:preview.option_id})],['Expires',when(preview.expires_at)]);
-    const CAPTIONS={'delete-missing':'storage.missing_consequence',cleanup:'Cleanup removes only the approved unrooted files. Metadata remains, but removed input files cannot be replayed.',update:'Confirming admits one update Task through the data owner. It may reach the configured source for the target session; saved research, published input versions and every selection stay unchanged. Nothing is downloaded before this confirmation, and an unchanged workspace is reused exactly rather than rebuilt.',capture:'Confirming admits one publication Task: the prepared data is sealed as a separate immutable version. Existing versions, configured defaults and saved research stay unchanged; selecting the new version is a further explicit step.',issue:'Confirming records your decision for this case. The data owner re-evaluates the source evidence when the update continues; a decision is not proof of qualified data.',delegate:'This Human authorization permits an external executor to confirm only the displayed case, evidence, option and target for the named blocked preparation Task. No effect is applied by issuing it; the executor remains EXTERNAL_AUTOMATION and the owner revalidates at confirmation.',pin:'Retention only decides what cleanup may release; nothing is deleted or downloaded by this change.',backup:'Backing up copies the held state outside the workspace as one new generation, sealed by its hash; nothing in the workspace changes. The owner keeps its newest generations and removes older ones.'};
+    const CAPTIONS={update:'Confirming admits one update Task through the data owner. It may reach the configured source for the target session; saved research, published input versions and every selection stay unchanged. Nothing is downloaded before this confirmation, and an unchanged workspace is reused exactly rather than rebuilt.',capture:'Confirming admits one publication Task: the prepared data is sealed as a separate immutable version. Existing versions, configured defaults and saved research stay unchanged; selecting the new version is a further explicit step.',issue:'Confirming records your decision for this case. The data owner re-evaluates the source evidence when the update continues; a decision is not proof of qualified data.',delegate:'This Human authorization permits an external executor to confirm only the displayed case, evidence, option and target for the named blocked preparation Task. No effect is applied by issuing it; the executor remains EXTERNAL_AUTOMATION and the owner revalidates at confirmation.',pin:'Retention only decides what cleanup may release; nothing is deleted or downloaded by this change.',backup:'Backing up copies the held state outside the workspace as one new generation, sealed by its hash; nothing in the workspace changes. The owner keeps its newest generations and removes older ones.'};
     const caption=kind==='revoke-delegation' ? 'Revoking stops future delegated confirmations and continuations; recorded decisions and admitted Tasks are not undone.' : preparing ? 'Confirming admits one Task through the preparation owner. It may access the declared sources; saved research, defaults and selections stay unchanged, and nothing else starts.' : CAPTIONS[kind] || 'Only the displayed operation is sent; nothing else is planned or run.';
     openDialog(t('Workspace · explicit confirmation'),t(title),html`${kv(summary.filter(([,v])=>v!=null).map(([k,v])=>[t(k),typeof v==='string'||typeof v==='number'?String(v):v]))}${detail(preview)}<p class="caption">${t(caption)}</p>`,
       html`${action('Confirm','commit','','','button primary')}`);
@@ -317,11 +326,9 @@ const LiveWorkspace = (() => {
     rows.push(['Unchanged',t('Published input versions, saved research and every selection. Foundation research is retained as it is.')]);
     return rows;
   }
-  const {sourceChanges, captureSummary} = WorkspaceInputSummary;
-  const OPTION_TEXT={retain_raw_value_with_caveat:'Keep the raw value, with a recorded caveat',quarantine_listing:'Quarantine the listing until it requalifies',exclude_from_next_manifest:'Exclude the listing from the next membership',wait_then_retry:'Wait, then let the owner retry',retry_primary:'Retry the primary source with a bounded full history',escalate_for_human:'Escalate the data-truth conflict for human review'};
-  const OPTION_IDS={recoverable_quarantine:'quarantine_listing',exclude_from_next_manifest:'exclude_from_next_manifest',wait_for_provider_recovery:'wait_then_retry',retain_isolated_raw_move_with_caveat:'retain_raw_value_with_caveat',bounded_full_history_retry:'retry_primary',escalate_data_truth_conflict:'escalate_for_human'};
-  const optionText=(o)=>t(OPTION_TEXT[String(o?.policy_args?.action || OPTION_IDS[o?.option_id] || '').toLowerCase()] || o?.option_id || '');
-  const optionNote=(o)=>{const a=o?.policy_args || {};const parts=[];if(a.recheck_after_at)parts.push(t('recheck after {t}',{t:when(a.recheck_after_at)}));if(a.retry_after_at)parts.push(t('retry after {t}',{t:when(a.retry_after_at)}));if(a.retry_after_seconds)parts.push(t('the owner retries after {n} min',{n:Math.round(Number(a.retry_after_seconds)/60)}));if(o?.disposition==='human_review')parts.push(t('recorded for human review'));return parts.join(' · ');}; // what tells the responses apart, in the reader's clock
+  const OPTION_IDS={recoverable_quarantine:'quarantine_listing',exclude_from_next_manifest:'exclude_from_next_manifest',wait_for_provider_recovery:'wait_then_retry',retain_isolated_raw_move_with_caveat:'retain_raw_value_with_caveat',bounded_full_history_retry:'retry_primary',escalate_data_truth_conflict:'escalate_for_human',use_unique_verified_alias_for_this_run:'use_verified_alias',retain_last_known_good_frozen_snapshot:'use_last_known_good'};
+  const optionText=(o)=>codeWords(String(o?.policy_args?.action || OPTION_IDS[o?.option_id] || o?.option_id || '').toLowerCase());
+  const optionNote=(o)=>{const a=o?.policy_args || {};const parts=[];if(a.recheck_after_at)parts.push(t('recheck after {t}',{t:when(a.recheck_after_at)}));if(a.retry_after_at)parts.push(t('retry after {t}',{t:when(a.retry_after_at)}));if(a.retry_after_seconds)parts.push(t('workbench.page.price_fetch_in',{n:Math.round(Number(a.retry_after_seconds)/60)}));if(o?.disposition==='human_review')parts.push(t('workbench.page.price_noted'));return parts.join(' · ');}; // what tells the responses apart, in the reader's clock
   function issueSummary(p, delegated=false) {
     const o=p.option || {};
     return [['Response',optionText(o)],[delegated ? 'Executor' : 'Applied by',delegated ? t('External automation under this exact grant') : t(o.disposition==='auto' ? 'the owner, once confirmed' : o.disposition==='human_review' ? 'a person, recorded for review' : 'the owner')],['Applied now',t(delegated ? 'No: this grant only authorizes an exact later confirmation.' : p.effect_applied ? 'Yes' : 'No: recorded as your decision; applied when the Task continues and the owner revalidates the source evidence.')],[delegated ? 'Authorized by' : 'Confirmed by',delegated ? t('You') : actorWords(p.confirmation || 'HUMAN')]];
@@ -329,17 +336,12 @@ const LiveWorkspace = (() => {
   function continueSummary(c) {
     return [['Recorded as',codeWords(c.lifecycle || c.status)],['Why it stopped',c.failure_reason?.explanation || explain(c.failure_code) || (c.failure_code ? said(c.failure_code) : '')],['Retry',c.retry_after_at ? t('Not before {time}',{time:when(c.retry_after_at)}) : t('Asks the owner to continue under the same plan; it refuses if the retry is not due.')]];
   }
-  function cleanupSummary(p) {
-    const targets=Object.keys(p.targets || {});
-    return [['Files selected for cleanup',targets.length],['Reclaimable',bytesText(p.reclaimable_bytes)],['Retained',bytesText(p.retained_bytes)],['Exact targets',targets.length ? html`${targets.slice(0,12).map(v=>html`<span class="mono">${v}</span><br>`)}${targets.length>12 ? t('… and {n} more, all listed in the exact plan below',{n:targets.length-12}) : ''}` : t('none: nothing is eligible')],['Kept by policy',html`${(p.limitations || []).map(v=>html`${t(LIMITATION_TEXT[v] || v)}<br>`)}`],
-      ...(relinks(p).length ? [['Linked to the model store',html`${t('The retrieval model\'s copy becomes links to this machine\'s model store; nothing is lost.')}<br>${relinks(p).map(([path,bytes])=>html`<span class="mono">${path}</span> · ${bytesText(bytes)}<br>`)}`]] : [])];
-  }
-  const missingBackups=(v)=>v.backup_bytes==null ? t('storage.missing_backups_unread') : bytesText(v.backup_bytes);
-  const missingSummary=(v)=>[['Workspace',v.name],['storage.missing_since',dayOf(v.missing_since)],['storage.missing_folder',v.last_folder ? locatorCell(v.last_folder) : ''],['storage.missing_results',bytesText(v.results_bytes)],['Backups',missingBackups(v)]];
+  const missingBackups=(v)=>v.backup_bytes==null ? t('storage.missing_backups_unread') : sizeOf(v.backup_bytes);
+  const missingSummary=(v)=>[['Workspace',v.name],['storage.missing_since',dayOf(v.missing_since)],['storage.missing_results',sizeOf(v.results_bytes)],['Backups',missingBackups(v)]];
   const relinks=(p)=>Object.entries(p?.relinks || {}); // {path: bytes} of a retained model copy the plan links to the store
   async function preview(kind, value='') {
     if(S.busy)return;
-    invalidate();const page=here(),ticket=S.revision;S.busy=true;render();
+    invalidate();const page=here(),ticket=S.revision;S.busy=true;S.kind=kind;render();
     try {
       let body,steps,title;
       if(kind==='prepare') {
@@ -438,7 +440,7 @@ const LiveWorkspace = (() => {
         steps=[['/api/workspace/storage/confirm',{storage_plan_hash:value}]];
       } else throw Error('Workspace action not available.');
       if(here()!==page||ticket!==S.revision)return;
-      setNotice(kind==='cleanup'&&!Object.keys(body.targets || {}).length&&!relinks(body).length?'No eligible files to clean. Nothing was removed.':'');
+      setNotice('');
       // A plan the owner refuses by name (a pending transition, a missing binding) is said
       // as attention, with the owner's code; nothing is offered.
       if(kind==='update' && !steps?.length) S.error=t('No update can be planned now ({code}): {why}',{code:body.failure_code || body.status || '',why:t(body.next_action==='RESOLVE_EXISTING_WORKSPACE_TRANSITION' ? 'the workspace has a pending membership transition that the data owner must resolve first; the preparation page shows it.' : 'the owner named no plan to confirm.')});
@@ -474,30 +476,21 @@ const LiveWorkspace = (() => {
         } else if(body.task_id && here()==='data') { if(body.task_id!==selectedTask('data') && typeof objectEntry==='function') objectEntry('update:'+body.task_id); pinTask('data',body.task_id); }
         else if(body.task_id) { S.watch={task:body.task_id,page:here()}; setNotice(t('The update continues as Task {id}; the Data page shows its work.',{id:short(body.task_id)})); }
       }
-      if(last==='/api/workspace/data-issues/confirm') setNotice(t(body.status==='CONFIRMED_PENDING_REVALIDATION' ? 'Your decision is recorded. It is applied when the data update continues; the owner revalidates the source evidence then.' : body.status==='ALREADY_APPLIED' ? 'This decision was already recorded; nothing changed.' : body.status || 'Completed'));
-      // Storage says what it did in bytes and files, never a promise about space: the deleted
-      // paths are the owner's count, and a pin is retention until the person lifts it.
-      if(last==='/api/workspace/storage/confirm') setNotice(body.deleted_workspace ? t('storage.missing_deleted') : body.status==='COMPLETED' ? t(body.relinked ? 'Cleanup completed: {n} released, and the retrieval model\'s copy linked to the model store ({size}). Every retained version and the working database are as they were.' : 'Cleanup completed: {n} released. Every retained version and the working database are as they were.',{n:countText(body.deleted_paths ?? 0,'{n} file path','{n} file paths'),size:textOf(bytesText(Object.values(body.relinked || {}).reduce((a,b)=>a+Number(b || 0),0)))}) : t(body.status || 'Completed'));
-      if(last==='/api/workspace/backup') setNotice(t('Backed up as generation {g}; nothing in the workspace changed.',{g:short(body.generation_hash,SHORT.hash)}));
-      if(last==='/api/workspace/storage/pin') setNotice(body.status==='PINNED' ? t('Version {v} is retained until you unpin it.',{v:short(body.binding_hash,SHORT.hash)}) : body.status==='UNPINNED' ? t('Version {v} is no longer pinned; the owner\'s retention roots decide again.',{v:short(body.binding_hash,SHORT.hash)}) : t(body.status || 'Completed'));
+      if(last==='/api/workspace/data-issues/confirm') setNotice(t(body.status==='CONFIRMED_PENDING_REVALIDATION' ? 'workbench.page.issue_recorded' : body.status==='ALREADY_APPLIED' ? 'This decision was already recorded; nothing changed.' : body.status || 'Completed'));
+      if(last==='/api/workspace/storage/confirm') { // how much it freed is what the plan it was agreed to named
+        const freed=get('cleanup')?.reclaimable_bytes;states.delete('cleanup');
+        setNotice(body.deleted_workspace ? t('storage.missing_deleted') : body.status==='COMPLETED' ? sayStorage(freed ? 'clean_done' : 'clean_over',{size:sizeOf(freed)}) : t(body.status || 'Completed'));
+      }
+      if(last==='/api/workspace/backup') setNotice(sayStorage('backup_done'));
+      if(last==='/api/research-inputs/confirm') setNotice('');
       await refresh(pending.page);
       // The preparation and update scenes are their pages; a publication is named on the inputs
       // page and settles there. Nothing opens the Task Center over the page the person is reading.
     } catch(e) {S.error=e.message;}
     finally {S.busy=false;render();}
   }
-  async function selectInput(value) {
-    const [id,binding]=JSON.parse(value);
-    if(!get('inputs'))await refresh('inputs','',true);
-    const input=get('inputs')?.inputs?.find(v=>v.input_id===id)?.versions?.find(v=>v.binding_hash===binding);
-    if(!input?.available)throw Error('The exact input files are unavailable.');
-    // This edits a Factor draft only. It never changes a workspace default or starts PLAN/RUN.
-    await LiveResearch.useInput(JSON.stringify([id,binding]));
-  }
 
   /* ---- the preparation scene ---- */
-  // S (law 88): a source's locator by its ends, whole on hover, its copy glyph beside it (WD3); its words follow
-  const sourceLine = (v) => { const [index, uri] = String(v).includes(': ') ? String(v).split(': ') : [null, String(v)]; return html`${index ? html`<span class="mono">${index}</span> · ` : ''}${locatorCell(uri)}<span class="prep-source-words">${t(index ? 'current members · network, only after confirmation' : 'daily bars and corporate actions · network, only after confirmation')}</span>`; };
   /* The workspace's network control (CLI-15, OP5) in words: what decides it, its code on hover (WD2); read
    * by the preparation's refusal and by Settings, which holds the control */
   const NETWORK = {WORKSPACE_CONTROL_ALLOWED:'Allowed by this workspace\'s network control.', WORKSPACE_CONTROL_OFF:'Off by this workspace\'s network control.', DEFAULT:'Off: the workspace sets no network control, so the network stays off.'};
@@ -514,30 +507,18 @@ const LiveWorkspace = (() => {
     if(['OPERATOR_OFFLINE_SWITCH','RUN_HELD_OFFLINE'].includes(by) && n.detail) return html`<span data-tip="${by}">${literalWords(t(n.detail))}</span>`;
     return NETWORK[key] ? html`<span data-tip="${by}">${t(NETWORK[key])}</span>` : (n?.detail ? literalWords(t(n.detail)) : '');
   }
-  const LIMITS = {CURRENT_UNIVERSE_RESEARCH_ONLY:'Current-universe research only: historical index membership is not supplied.', NO_DATA_API_KEY:'No data API key is requested or stored.', NO_FOUNDATION_OR_STRATEGY_ACTIVATION:'Preparation activates no Foundation or strategy.'};
-  function scope(b) {
-    const local=html`<li>${icon('lock')}<span>${t('Local: the DuckDB working copy, the Features and the immutable research inputs stay in this workspace.')}</span></li>`;
-    // WD4 (the walk's R4): the sources and their access are a press away, in Facts -- the first screen before preparation
-    // held some 230 words, and the preview names the network's use again when it asks for confirmation
-    return factsRef(t('Sources and access'),html`<p class="caption">${t('What may use the network, what stays local, and what is not asked for.')}</p><ul class="prep-sources">${(b.sources || []).map(v=>html`<li>${icon('cloud')}<span>${sourceLine(v)}</span></li>`)}${local}${(b.limits || []).map(v=>html`<li>${icon('info')}<span>${t(LIMITS[v] || v)}</span></li>`)}</ul>`);
-  }
   function planPreview(p) {
     const refused=p.confirmation_available===false;
     const access=p.source_access || {}, net=access.network_access || {};
     const next=refused && net.decided_by!=='OPERATOR_OFFLINE_SWITCH' ? html`${link(html`${t('Allow network access in Settings')}${icon('arrow')}`,'settings','text-btn',{row:'networkAccess'})} ${t('then preview again; the Host keeps running')}` : '';
     const why=refused ? html`${t('Its sources need the network.')} ${networkWords(net)} ${t(access.verified_source_checkpoint_retained ? 'The verified source checkpoint remains recorded.' : 'No source checkpoint was captured yet.')} ${t('Nothing was admitted.')}` : '';
-    return html`<section class="panel prep-preview" data-box="decision">${sectionHead(t('Preparation scope · preview'), t('Recorded by the owner as a plan; nothing has been admitted. Confirming is a separate step.'), refused ? badge('blocked', t('Confirmation unavailable')) : stateLine('planned', {word: t('Awaiting confirmation')}))}<div class="panel-body">${kv(preparationSummary(p).map(([k,v])=>[t(k),typeof v==='string'?v:v]))}${refused ? refusal({code:p.source_access_failure || '',reason:why},'warning',{word:t('Confirmation unavailable'),next}) : ''}<div class="flow">${refused ? '' : action('Confirm preparation','preview','reoffer')}${action('Preview again','preview','prepare')}</div>${detail(p)}</div></section>`;
+    return html`<section class="panel prep-preview" data-box="decision">${sectionHead(t('Preparation scope · preview'), t('Recorded by the owner as a plan; nothing has been admitted. Confirming is a separate step.'), refused ? badge('blocked', t('Confirmation unavailable')) : stateLine('planned', {word: t('Awaiting confirmation')}))}<div class="panel-body">${kv(preparationSummary(p).map(([k,v])=>[t(k),typeof v==='string'?v:v]))}${refused ? refusal({code:p.source_access_failure || '',reason:why},'warning',{word:t('Confirmation unavailable'),next}) : ''}<div class="flow">${refused ? '' : action('Confirm preparation','preview','reoffer')}${action('Preview again','preview','prepare')}</div></div></section>`;
   }
-  const readiness = (b) => b.status==='LOCAL_DATA_PRESENT' ? t('Local market data is present but no research input is published. The preview reuses qualified local data without downloading; its qualification is checked there.') : t('This workspace holds no research input. One explicit preparation captures the current index members, acquires their daily history, builds Features and publishes one verified input. Opening this page starts nothing.');
-  /* First use before a Task: the PLAN preview when one was offered, the workspace's
-   * facts from the manifest and the preparation owner, the five stages as the run's steps to
-   * come. The one action is the Home head's primary (Prepare workspace). */
-  function unprepared(b, state) {
-    const p=get('prepare');
-    const facts=kv([[t('Workspace'),html`<strong>${Data.workspaceName()}</strong>${infoMark(t('the folder this service was started on; its manifest names it'))}`],[t('Profile'),html`<span class="mono">${b.profile || ''}</span>`],[t('History and cutoff'),t(p ? '{n} years of daily bars before the target session {d}' : 'Named by the preview: the owner sets the target session and the initial history there.',{n:p?.initial_history_years || '',d:p?.target_session || ''})],[t('Universe'),p?.universe || t('Current S&P 500, NASDAQ-100 and DJIA members, merged; named exactly at preview')],[t('Readiness'),readiness(b)]]);
-    const steps=stepList(PREPARATION_STEPS.map(([id,name,desc])=>({id,name:t(name),mark:'PENDING',note:t(desc)})));
-    return html`${p ? planPreview(p) : ''}<section class="panel">${sectionHead(t('Before preparation'),(b.limits || []).includes('NO_DATA_API_KEY') ? '' : t('No data API key is requested or stored.'),stateLine('draft',{word:t(b.status==='LOCAL_DATA_PRESENT' ? 'Local data present · no research input' : 'New workspace · not prepared')}))}<div class="panel-body">${facts}${scope(b)}</div></section>
-      ${panel(t('Stages'),t('Data preparation, input publication and selecting a research input are separate actions.'),steps)}${detail(b)}`;
+  /* A new workspace: one line, and what to say to the agent while it has not been asked. On Data a plan the person asked for there
+   * stands in its place. */
+  function unprepared(brief=false) {
+    const p=brief ? null : get('prepare'), goal=Data.currentGoal?.();
+    return p ? planPreview(p) : emptyState(t('workbench.page.first_none'),'','page-empty','',{ask:goal?.question && goal.state!=='COMPLETE' ? '' : t('workbench.page.first_ask')});
   }
   /* The Feature owner's own step while it runs (bound to this Task and stage): its count, or a
    * finished step said to be finished, never shown full. Shared by both scenes. */
@@ -697,21 +678,6 @@ const LiveWorkspace = (() => {
   const PREPARATION={key:'preparation',page:'overview',title:'Preparation work',railLabel:'Preparation stages; select to inspect, not execute',factsLabel:'Preparation facts',steps:PREPARATION_STEPS,lines:stageLines(PREPARATION_STEPS.map(([id])=>id)),fallbackLine:'Continuing the reported preparation stage.',
     oneUnit:{freeze_sources:'The sources are captured as one unit: the exact candidate list and its evidence.',publish_inputs:'The input is published as one unit from the panel.',verify_inputs:'The published input is verified as one unit by the input owner.'},
     view:()=>states.get('welcome')?.view,work,aside:stageAside,absorb:absorbListings,completedNow:(b)=>Boolean(b.inputs?.length)};
-  /* What the person can already see while the preparation runs (PREPARATION_PREVIEW): the
-   * universe its sources froze, then a view over the listings loaded so far, said as
-   * preliminary and not research inputs. Never an input, a rate or a time. */
-  function previewPanel(p) {
-    if(p?.status==='PREVIEW_UNAVAILABLE') return html`<section class="panel panel-body prep-preview" data-box="preview"><h3>${t('workbench.preparation_preview.title')}</h3><p class="caption">${t('workbench.preparation_preview.reused')}</p></section>`;
-    if(!p || p.status!=='PREVIEW') return '';
-    const u=p.universe || {}, m=p.market, b=m?.breadth, n=(x)=>Number(x || 0).toLocaleString('en-US');
-    const pct=(x)=>x==null ? '' : (Number(x)*100).toFixed(1)+'%';
-    const said=p.preliminary ? t('workbench.preparation_preview.preliminary',{k:n(m?.loaded),n:n(m ? m.candidates : u.listings)}) : t('workbench.preparation_preview.ready');
-    const facts=kv([[t('Universe'),t('{n} listings',{n:n(u.listings)})],...Object.entries(u.by_index || {}).map(([k,c])=>[k,n(c)]),...(b?.listings_with_a_month ? [[t('workbench.preparation_preview.up_month'),pct(b.share_up_1m)],[t('workbench.preparation_preview.median_month'),pct(b.median_return_1m)]] : [])]);
-    const companies=I18N.zh ? p.presentation?.companies : null;
-    const rows=(m?.listings || []).filter(r=>r.return_12m!=null).sort((x,y)=>y.return_12m-x.return_12m).slice(0,10);
-    const moves=rows.length ? table([t('workbench.preparation_preview.symbol'),t('Name'),{label:t('workbench.preparation_preview.last_close'),type:'num'},{label:t('workbench.preparation_preview.one_month'),type:'num'},{label:t('workbench.preparation_preview.twelve_months'),type:'num'}],rows.map(r=>tr([html`<span class="mono">${r.symbol || ''}</span>`,companies?.[r.listing_id] || r.name || '',Number(r.last_close).toFixed(2),pct(r.return_1m),pct(r.return_12m)])),t('workbench.preparation_preview.note')) : '';
-    return html`<section class="panel panel-body prep-preview" data-box="preview"><h3>${t('workbench.preparation_preview.title')}</h3><p class="caption">${said}</p>${facts}${moves}</section>`;
-  }
   /* The preparation while it runs or waits: the attention block, the work area, the
    * liveness line with the cancel beside it; the Home's head and the pinned run say the state. */
   function scene(b, v, state) {
@@ -724,7 +690,7 @@ const LiveWorkspace = (() => {
     const live=v.liveness, observedNow=life==='RUNNING' && live.status==='OBSERVED' && !stale;
     const cancelControl=stateMoving(life) ? typedBtn(t('Request cancel'),'task-cancel',id,'button compact',S.busy || !cancel?.available ? (cancel?.reason || '') : '') : '';
     const liveness=html`<p class="prep-liveness"${stale ? ' data-retained="true"' : ''}>${icon(observedNow ? 'activity' : 'info')}<span>${stale ? html`${t('Last observation at {time}, not re-read since:',{time:readWhen(state)})} ` : ''}${LiveTasks.liveness(v) || t('The Task is not executing; its lifecycle, not a heartbeat, says where it stands.')}${v.operation_running ? html` · ${t('the operation has not returned')}` : ''}</span>${cancelControl}</p>`;
-    return html`${history}${disconnected(state)}${attention(b,v,state)}${W.workArea(PREPARATION,b,v,state)}${previewPanel(state.preview)}${liveness}<section class="panel prep-kept">${kept(v)}<p class="caption">${t('Closing or minimizing this page does not stop the preparation: it continues while the local service runs. Stopping the service or the computer interrupts it; the recorded stages stay, and a restarted service takes the Task up from its recorded evidence.')}</p><p class="caption">${t('Stage counts are not time estimates; no rate or remaining time is inferred. Missing telemetry is named, not invented.')}</p></section>${detail({readback:b,recovery:v})}`;
+    return html`${history}${disconnected(state)}${attention(b,v,state)}${W.workArea(PREPARATION,b,v,state)}${LivePrices.loaded(state.preview)}${liveness}<section class="panel prep-kept">${kept(v)}<p class="caption">${t('Closing or minimizing this page does not stop the preparation: it continues while the local service runs. Stopping the service or the computer interrupts it; the recorded stages stay, and a restarted service takes the Task up from its recorded evidence.')}</p><p class="caption">${t('Stage counts are not time estimates; no rate or remaining time is inferred. Missing telemetry is named, not invented.')}</p></section>`;
   }
   // The reader's own outage is the page's fact, kept apart from the Task's: what is shown is
   // the last owner observation, nothing is signalled as fresh, and a successful read recovers.
@@ -740,7 +706,8 @@ const LiveWorkspace = (() => {
   }
   /* First use on the Home: the preparation as the Home's one run. Before a Task: the
    * facts and the PLAN preview; while it runs or waits: the work area; once the input is
-   * verified: nothing -- the Home is the Home. No head of its own. */
+   * verified: nothing -- the Home is the Home. No head of its own. `brief` is Overview's: what it needs from the person alone, since
+   * the agent's card says which step runs and Data shows each; one of before, opened by its address, stands whole. */
   /* The owner cannot plan a preparation while the workspace itself is not readable (its manifest
    * absent or refused): the page says why, and offers no way the owner will refuse. */
   const CANNOT_PREPARE=/research_workspace\.(manifest_unreadable|manifest_refused|nonempty_manifest_absent|manifest_from_newer_build|manifest_before_blake3|prepared_before_renames)/;
@@ -766,7 +733,7 @@ const LiveWorkspace = (() => {
     }
     return state;
   }
-  function firstUse() {
+  function firstUse(brief=false) {
     const state=sceneState('welcome');
     if(!state)return skeleton('rows');
     const b=state.body, v=state.view;
@@ -774,29 +741,11 @@ const LiveWorkspace = (() => {
     const refused=prepareRefused() ? cannotPrepare() : '';
     const notices=html`${refused || (S.error||(state.error && !state.stale)?notRead(t('Workspace action needs attention'),S.error||state.error):'')}${noticeFor('welcome')?noteLine(t('Last operation'),t(noticeFor('welcome'))):''}${state.loading && !b ? skeleton('rows') : ''}`;
     if(!b) return notices;
-    if(!b.task_id) return html`${b.inputs?.length ? '' : unprepared(b,state)}${notices}`;
+    if(!b.task_id) return html`${b.inputs?.length ? '' : unprepared(brief)}${notices}`;
     if(!v) return html`${notices}${notRead(t('Task not read'),state.viewError,t('The preparation owner names a Task, but its recovery view was not read. Tasks and the activity feed are unaffected; refresh to ask again.'))}`;
     if(v.lifecycle==='SUCCEEDED' && b.inputs?.length) return notices;
-    return html`${scene(b,v,state)}${notices}`;
+    return html`${brief && !(b.selected && b.latest_task_id && v.task_id!==b.latest_task_id) ? attention(b,v,state) : scene(b,v,state)}${notices}`;
   }
-  /* The next step of an unprepared or preparing workspace, discoverable from any entry page
-   * (never on the scene itself, never forcing a route). Facts: the session context's
-   * preparation readback and the Task's projection as the activity feed keeps it fresh. */
-  function notice() {
-    const p=Data.preparation();
-    if(!p || p.inputs?.length || here()==='welcome') return ''; // the Home hosts the scene
-    const projection=p.task_id ? Data.tasks().find(v=>v.task_id===p.task_id) : null;
-    const life=projection?.lifecycle || (p.task_id ? p.status : null);
-    const moving=stateMoving(life);
-    const title=!p.task_id ? t('This workspace is not prepared for research yet') : moving ? t('Preparation is running · stage {i} of {n}',{i:(projection?.verified_stage_count ?? 0)+1,n:projection?.total_stage_count ?? 5}) : life==='SUCCEEDED' ? t('Preparation completed') : t('Preparation needs attention');
-    const text=!p.task_id ? t('One explicit preparation makes it usable; opening pages starts nothing.') : moving ? t('It continues while the local service runs; open the scene to see where it stands.') : life==='SUCCEEDED' ? t('Open the scene to select the verified input into a draft.') : html`${t('Recorded as')} ${codeWords(life)}${projection?.latest_failure_code || p.failure_code ? html` · <span class="mono">${projection?.latest_failure_code || p.failure_code}</span>` : ''}`;
-    // The projection is the activity feed's; while that feed cannot be read the notice says so
-    // instead of presenting the last projection as current.
-    const outage=typeof LiveActivity!=='undefined' && LiveActivity.state && LiveActivity.state().error;
-    const retained=outage && p.task_id ? html` <span class="muted">${t('Last observation; the owners are not reachable now.')}</span>` : '';
-    return html`<div class="banner ${p.task_id && !moving && life!=='SUCCEEDED' ? 'warning' : 'neutral'} prep-notice" role="status" data-preparation-notice="${life || 'unprepared'}"${outage ? ' data-retained="true"' : ''}>${icon(moving && !outage ? 'activity' : p.task_id ? 'task' : 'cube')}<div class="grow"><strong>${title}</strong><p>${text}${retained}</p></div>${link(t(p.task_id ? 'Open preparation' : 'Prepare workspace'),'overview','button compact',p.task_id ? {preparation:p.task_id} : {})}</div>`;
-  }
-
   /* ---- the data page: freshness, one explicit update, the update scene ---- */
   const UPDATE_STEPS=['validate_update_request','maintain_data_feature','publish_update_receipt'].map((id)=>[id,STAGES[id].word,STAGES[id].note]); // the stage words are the one table's (status.js)
   const UPDATE_LINES={validate_update_request:'Checking that the workspace still matches the plan this Task was admitted with: the same membership revision, data revision and Panel; a moved workspace stops here by name.',maintain_data_feature:'Fetching the sessions after the current cutoff for every admitted member, one bounded cycle at a time; then quality governance, the Features and the Panel for the new sessions.',publish_update_receipt:'Sealing one receipt: the cutoffs before and after, the maintenance cycle and its effects. Published input versions are not touched.'};
@@ -915,7 +864,7 @@ const LiveWorkspace = (() => {
   function issuesAsking() {
     const s=states.get('issues');
     if(!s) { void refresh('issues','',true); return {count:0,decided:0,names:[],read:false}; }
-    const list=s.body ? askedOnly(s.body).issues : [], asking=list.filter(x=>['AWAITING_CHOICE','OPTION_REFUSED'].includes(x.status));
+    const list=s.body ? askedOnly(s.body).issues : [], asking=list.filter(undecided);
     return {count:asking.length,reading:asking.some(issueReading),agent:asking.length>0 && asking.every(issueAgent),firstUse:(Data.decisions() || []).some(d=>d.kind==='FIRST_USE'),decided:list.filter(x=>x.status==='CONFIRMED_PENDING_REVALIDATION').length,names:asking.flatMap(x=>(x.case?.listing_ids || []).map(id=>listingName(x.subjects || {},id))),read:Boolean(s.body)};
   }
   /* A held data update as the Home and Tasks name it (law 58): the Data page's title and way
@@ -961,7 +910,7 @@ const LiveWorkspace = (() => {
     const cancelControl=stateMoving(life) ? typedBtn(t('Request cancel'),'task-cancel',id,'button compact',S.busy || !cancel?.available ? (cancel?.reason || '') : '') : '';
     const liveness=stateMoving(life) ? html`<p class="prep-liveness"${stale ? ' data-retained="true"' : ''}>${icon(observedNow ? 'activity' : 'info')}<span>${stale ? html`${t('Last observation at {time}, not re-read since:',{time:readWhen(state)})} ` : ''}${LiveTasks.liveness(v) || t('No heartbeat recorded yet · liveness unknown')}${v.operation_running ? html` · ${t('the operation has not returned')}` : ''}</span>${cancelControl}</p>` : '';
     const earlier=b.selected && b.latest_task_id && b.latest_task_id!==id ? noteLine(t('An earlier update'),t('the latest is {id}',{id:short(b.latest_task_id)}),'info',action('Open the latest update','current')) : '';
-    return html`<section class="prep-scene update-open" data-stack-box="box" data-scene="update" data-lifecycle="${life}">${earlier}${disconnected(state)}${updateStop(b,v,state)}${W.workArea(UPDATE,b,v,state)}${liveness}</section>`;
+    return html`<section class="prep-scene update-open" data-scene="update" data-lifecycle="${life}">${earlier}${disconnected(state)}${updateStop(b,v,state)}${W.workArea(UPDATE,b,v,state)}${liveness}</section>`;
   }
   const SCENES={welcome:PREPARATION,data:UPDATE};
   /* ST1/WD7: the selected update owner's retained tail account, also present when coverage
@@ -972,16 +921,17 @@ const LiveWorkspace = (() => {
   /* What Data says first (the approved picture of 2026-12-23): whether the prices can be used, how far they go, and
    * each price that waits for you with its answers. An answer opens the owner's preview; nothing is confirmed here. */
   const sayData=(key,slots)=>t('workbench.page.data_'+key,slots);
-  const askingYou=()=>(states.get('issues')?.body?.issues || []).filter(v=>['AWAITING_CHOICE','OPTION_REFUSED'].includes(v.status) && v.options_current && !issueAgent(v) && !issueReading(v));
+  const askingYou=()=>(states.get('issues')?.body?.issues || []).filter(v=>undecided(v) && v.options_current && !issueAgent(v) && !issueReading(v));
   /* With the Daily's schedule unread the headline says what the prices are and no more; each price keeps its own box below. */
   function dataAnswer(b, v, between) {
     const i=b.inputs || {}, through=i.data_through || i.panel_through, checks=b.daily_health?.checks || [], failed=checks.filter(x=>x.status!=='PASS').length, late=LivePrices.late();
     const asks=askingYou(), held=Data.dailyHeld(Settings.dailyUpdate()), life=v?.lifecycle || '', settled=!v || SETTLED.has(life);
-    const word=stateMoving(life) ? 'updating' : asks.length && held!==null ? held ? 'daily_held' : 'waits' : stateHeld(life) ? 'stopped' : asks.length || b.current_input_failure || between || !through ? 'not_ready' : failed ? 'checks_failed' : late===null ? 'ready' : late ? 'late' : 'fresh';
+    const word=stateMoving(life) ? 'updating' : asks.length && held!==null ? held ? 'daily_held' : 'waits' : stateHeld(life) ? 'stopped' : asks.length || b.current_input_failure || between || !through ? 'not_ready' : failed ? 'checks_failed' : late===undefined ? '' : late===null ? 'ready' : late ? 'late' : 'fresh';
     const names=asks.slice(0,3).flatMap(subjectsOf).join(I18N.zh ? '、' : ', ')+(asks.length>3 ? '…' : ''), several=(n,slots)=>pluralText(n,`workbench.page.data_${word}_one`,`workbench.page.data_${word}`,{n:count(n),...slots});
-    const said=word==='waits' || word==='daily_held' ? several(asks.length,{names}) : word==='late' ? several(late) : sayData(word,{n:count(failed),m:count(checks.length)});
+    const said=word==='waits' || word==='daily_held' ? several(asks.length,{names}) : word==='late' ? several(late) : word ? sayData(word,{n:count(failed),m:count(checks.length)}) : '';
     const again=settled && !between ? action(sayData('update'),'preview','update','','button') : '';
-    return html`${Board.title(said,[b.receipt?.completed_at ? sayData('updated',{date:when(b.receipt.completed_at)}) : '',checks.length && !failed ? sayData('checks_passed',{n:count(checks.length)}) : ''].filter(Boolean).join(' \u00b7 '),again)}${asks.slice(0,3).map(askBox)}${asks.length>3 ? html`<p class="page-note">${sayData('more_asks',{n:count(asks.length-3)})}</p>` : ''}`;
+    const done=b.receipt?.completed_at, passed=checks.length && !failed ? sayData('checks_passed',{n:count(checks.length)}) : '';
+    return html`${Board.title(said,html`${done ? aged(done,sayData('updated',{date:ago(done)})) : ''}${passed ? html`<span>${passed}</span>` : ''}`,again)}${asks.slice(0,3).map(askBox)}${asks.length>3 ? html`<p class="page-note">${sayData('more_asks',{n:count(asks.length-3)})}</p>` : ''}`;
   }
   /* What the page's figures say beside the data: the issues that wait and those settled. */
   function dataAround(b) {
@@ -990,46 +940,41 @@ const LiveWorkspace = (() => {
   }
   function askBox(issue) {
     const c=issue.case, m=firstMove(c), e=(c.evidence || [])[0] || {}, name=subjectsOf(issue).join(', '), change=m ? Number(m.close)/Number(m.previous_close)-1 : NaN;
-    const what=Number.isFinite(change) ? sayData(change<0 ? 'fell' : 'rose',{name,change:pctNumber(Math.abs(change)*100),day:LiveToday.dayOnly(m.session)}) : issueName(subjectsOf(issue),c.failure_code);
+    const what=Number.isFinite(change) ? sayData(change<0 ? 'fell' : 'rose',{name,change:pctNumber(Math.abs(change)*100),day:LiveToday.dayOnly(m.session)}) : html`${issueName(subjectsOf(issue),c.failure_code)}${I18N.zh ? '。' : '.'}`;
     const yours=(c.options || []).filter(o=>issue.confirmable_option_ids.includes(o.option_id));
     return html`<section class="data-ask" data-box="decision" aria-label="${name}"><p>${what}${e.action_explained===false ? html`${I18N.zh ? '' : ' '}${sayData('unexplained')}` : ''}</p>${btn(sayData('why'),'workspace-issue-open',c.case_token,'text-btn')}<div class="flow">${yours.map(o=>action(optionText(o),'answer',JSON.stringify([c.case_token,o.option_id]),'','button'))}</div></section>`;
   }
-  /* The records, a row each: a check that did not pass, the data the studies stand on, the price issues, the updates and
-   * where it all comes from. */
+  /* The updates, after each check that did not pass; where it all comes from stands under them. */
   const CHECKS={source_freshness:'data.health.source_freshness',not_null:'data.health.not_null',unique:'data.health.unique',accepted_values:'data.health.accepted_values',relationships:'data.health.relationships'};
   function dataRows(b, v, updates, settled) {
-    const cutoff=Data.inputs().map(x=>x.cutoff).filter(Boolean).sort().at(-1), through=b.inputs?.data_through, failed=(b.daily_health?.checks || []).filter(x=>x.status!=='PASS');
-    const st=states.get('issues'), known=st?.body, open=(known?.issues || []).length;
-    const waits=!known || (known.refused_cases || []).length || (known.task_refusals || []).length || (known.continuations || []).some(c=>c.operation!=='DATA_UPDATE_RUN');
+    const failed=(b.daily_health?.checks || []).filter(x=>x.status!=='PASS');
     const rows=[
       failed.length ? plainRow({id:'dataChecks',name:sayData('checks'),open:true,body:kv(failed.map(x=>[t(CHECKS[x.id] || x.id),x.count==null ? t('Unavailable') : count(x.count)]))}) : '',
-      plainRow({name:sayData('research'),line:!askingYou().length && cutoff && through && through>cutoff ? sayData('newer',{day:LiveToday.dayOnly(through)}) : '',end:cutoff ? sayData('published',{day:LiveToday.dayOnly(cutoff)}) : sayData('none_published'),to:'inputs'}),
-      known || st?.error ? plainRow({id:'dataIssues',name:sayData('issues'),end:open ? sayData('issues_open',{n:count(open)}) : '',open:Boolean(waits),body:known ? issues(known) : notRead(t('Data issues not read'),st.error)}) : '',
-      settled ? plainRow({id:'dataUpdates',name:sayData('updates'),body:updates}) : '',
-      plainRow({id:'dataSources',name:sayData('sources'),line:sayData('sources_said')}),
-    ];
-    return plainRows(sayData('records'),rows.filter(Boolean));
+      settled ? html`<div class="sheet-body">${updates}</div>` : '',
+    ].filter(Boolean);
+    return rows.length ? plainRows(sayData('updates'),rows,{key:'updates',ic:'history',foot:sayData('sources_said')}) : '';
   }
   /* The Data overview (N6; law 129: the top row's one verb, not while an update runs or waits --
    * its way on is under its row): the figures, then the updates -- the last one with its counts. */
   function data(state) {
     const b=state.body, v=state.view;
+    LivePrices.read(); // the page's own answer waits for no other
     if(refusalOf(state.error)) return refusedScene(state,'data');
     if(awaitingPreparation(state)) {
       // whether the workspace can be prepared is Home's owner's answer, read quietly here where it is not yet
       if(!states.get('welcome')) void refresh('welcome','',true);
       if(!states.get('issues')) void refresh('issues','',true);
-      const preparation=states.get('welcome');
-      return html`${objectHead(t(dockWord('data')))}${LiveTasks.currentGroup?.() || ''}${prepareRefused() ? cannotPrepare() : preparation?.body?.task_id ? firstUse() : !preparation?.body ? skeleton('rows') : emptyState(codeWords(b.status),link(t('Prepare workspace'),'overview','button primary'),'page-empty')}${issuesSection(true)}`;
+      // the menu offers to prepare it only where there is no preparation yet; one that is there says its own way on, whatever its state
+      const preparation=states.get('welcome')?.body, refused=prepareRefused(), none=!refused && preparation && !preparation.task_id;
+      return html`${objectHead(t(dockWord('data')),'','','',none ? [{ic:'cube',action:'workspace-preview',value:'prepare',word:t('Prepare workspace')}] : [])}${LiveTasks.currentGroup?.() || ''}${refused ? cannotPrepare() : none ? unprepared() : preparation ? firstUse() : skeleton('rows')}${issuesSection()}`;
     }
     const settled=!v || SETTLED.has(v.lifecycle), between=b?.next_action==='DATA_UPDATE_PLAN';
     const head=html`${objectHead(t(dockWord('data')))}${LiveTasks.currentGroup?.() || ''}`;
     const notices=html`${S.error||(state.error && !state.stale)?notRead(t('Workspace action needs attention'),S.error||state.error):''}${noticeFor('data')?noteLine(t('Last operation'),t(noticeFor('data'))):''}${state.loading && !b ? skeleton('head') : ''}`;
-    if(!b) return html`${head}${notices}`;
+    if(!b) return html`${head}${dataRooms(html`${notices}${LivePrices.report(dataAround({}))}`)}`;
     const blocker=between ? banner(t('The workspace is between states'),t('The data owner asks for a new update plan before anything else; previewing one names the pending transition.'),'warning',primary('Preview update','preview','update')) : b.current_input_failure ? notRead(t('Current inputs not readable'),b.current_input_failure,t('The working store\'s current inputs could not be read; the update owner names the cause. Nothing is inferred from it.')) : '';
     const updates=!b.task_id ? updateRecord(b) : v ? updateRows(b,v,state) : notRead(t('Task not read'),state.viewError,t('The update owner names a Task, but its recovery view was not read. Tasks and the activity feed are unaffected; refresh to ask again.'));
-    LivePrices.read();
-    return html`${head}${notices}<div class="page-column"><div>${dataAnswer(b,v,between)}</div>${blocker}${removedMemberTails(b)}${settled ? '' : updates}${LivePrices.report(dataAround(b))}${dataRows(b,v,updates,settled)}</div>`;
+    return html`${head}${dataRooms(html`${notices}<div>${dataAnswer(b,v,between)}</div>${blocker}${removedMemberTails(b)}${settled ? '' : updates}${LivePrices.report(dataAround(b))}${dataRows(b,v,updates,settled)}`)}`;
   }
   /* The data's last update when no update Task of its own names it (ST1): the update owner's receipt
    * (one a research update ran, say), else the first use's preparation that brought the data in; only
@@ -1050,26 +995,20 @@ const LiveWorkspace = (() => {
     const open=(rows)=>(rows || []).filter(x=>!x.settled_by_rule);
     return {...b,issues:open(b.issues),recorded_decisions:open(b.recorded_decisions),continued_dispositions:open(b.continued_dispositions)};
   }
-  function leftOut(b) { return (b.left_out || []).map(x=>noteLine(t(x.message,{reason:t(x.why),companies:x.companies.join(', ')}),'','neutral')); }
-  // `onEmpty`: a page whose own empty state already stands (no maintained data yet) shows the issues only when there are some (ST8)
-  function issuesSection(onEmpty=false) {
-    const st=states.get('issues'), record=st?.body, b=record && askedOnly(record);
-    if(!b) return st?.error && !onEmpty ? notRead(t('Data issues not read'),st.error) : '';
-    const empty=!(b.issues || []).length && !(b.refused_cases || []).length && !(b.task_refusals || []).length && !(b.continuations || []).length && !(b.recorded_decisions || []).length && !(b.continued_dispositions || []).length;
-    if(empty) return onEmpty ? '' : html`${leftOut(b)}${noteLine(t('No open data issue'),t('One appears when the data owner cannot resolve evidence alone.'),'neutral','','checkcircle')}`;
-    return html`${leftOut(b)}${panel(html`${t('Data issues')} <span class="num">${count(b.issues.length)}</span>`,t('Current cases read'),issues(b),'',html`id="dataIssues"`)}`;
-  }
+  // a workspace with no prices yet still says each price in doubt, whoever it waits for
+  const issuesSection=()=>{const b=states.get('issues')?.body;return b && ['issues','continuations','refused_cases','task_refusals'].some(k=>b[k]?.length) ? issues(b) : '';};
 
   /* ---- the issues page (N6): the data owner's cases, each read as an issue is read -- the move as a
    * figure, the owner's checks in words, your decision among the permitted responses (in words),
    * the owner's own actions apart; the recorded decision in the form's place; an earlier decision
    * on the same listing beside it. The rules are the page's (i). ---- */
   const ISSUE_STATUS={AWAITING_CHOICE:['review_pending','Your decision is asked'],CONFIRMED_PENDING_REVALIDATION:['planned','Decided · applied when the update continues'],WAITING_FOR_RETRY:['deferred','Waiting for the owner\'s retry time'],OPTION_REFUSED:['blocked','The chosen response was refused at execution']};
-  const issueAgent=issue=>['AWAITING_CHOICE','OPTION_REFUSED'].includes(issue.status) && (Data.decisions() || []).some(d=>d.kind==='DATA_ISSUE' && d.case_token===issue.case.case_token && d.waits_on==='AGENT');
-  const issueReading=issue=>Boolean(Data.decisionsPending) && ['AWAITING_CHOICE','OPTION_REFUSED'].includes(issue.status); // whose choice it is comes with the decisions
+  const undecided=issue=>['AWAITING_CHOICE','OPTION_REFUSED'].includes(issue.status); // whoever decides it: a Task waits for every one
+  const issueAgent=issue=>undecided(issue) && (Data.decisions() || []).some(d=>d.kind==='DATA_ISSUE' && d.case_token===issue.case.case_token && d.waits_on==='AGENT');
+  const issueReading=issue=>Boolean(Data.decisionsPending) && undecided(issue); // whose choice it is comes with the decisions
   const pct=(a,b)=>{ if(!(Number.isFinite(a)&&Number.isFinite(b)&&b)) return ''; const c=(a/b-1)*100; return (c>0 ? '+' : '')+pctNumber(c); }; // the shared percentage rule, a move with its sign
   /* The owner's checks of one listing's evidence, in words: what explains the move and what does not. */
-  const checksText=(e)=>{const parts=[];if(e.action_explained===false)parts.push(t('no corporate action explains it'));if(e.provider_correction_observed===false)parts.push(t('no provider correction observed'));if(e.identity_verified===true)parts.push(t('listing identity verified'));if(e.retry_exhausted)parts.push(t('retries exhausted'));if(e.range_start||e.range_end)parts.push(t('audited {a} – {b}',{a:e.range_start || '',b:e.range_end || ''}));const moves=Array.isArray(e.unexplained_moves) ? e.unexplained_moves.length : 0;if(moves>1)parts.push(countText(moves-1,'{n} more unexplained move','{n} more unexplained moves'));else if(!moves&&Array.isArray(e.unexplained_sessions)&&e.unexplained_sessions.length)parts.push(pluralText(e.unexplained_sessions.length,'{n} unexplained session: {s}','{n} unexplained sessions: {s}',{n:count(e.unexplained_sessions.length),s:e.unexplained_sessions.slice(0,4).join(', ')+(e.unexplained_sessions.length>4 ? ' …' : '')}));return parts.join(' · ') || t('evidence recorded');};
+  const checksText=(e)=>{const parts=[];if(e.action_explained===false)parts.push(t('workbench.page.price_no_action'));if(e.provider_correction_observed===false)parts.push(t('workbench.page.price_uncorrected'));if(e.identity_verified===true)parts.push(t('workbench.page.price_right_company'));if(e.retry_exhausted)parts.push(t('workbench.page.price_refetched'));if(e.range_start||e.range_end)parts.push(t('workbench.page.price_checked',{a:e.range_start || '',b:e.range_end || ''}));const moves=Array.isArray(e.unexplained_moves) ? e.unexplained_moves.length : 0;if(moves>1)parts.push(countText(moves-1,'{n} more unexplained move','{n} more unexplained moves'));else if(!moves&&Array.isArray(e.unexplained_sessions)&&e.unexplained_sessions.length)parts.push(pluralText(e.unexplained_sessions.length,'{n} unexplained session: {s}','{n} unexplained sessions: {s}',{n:count(e.unexplained_sessions.length),s:e.unexplained_sessions.slice(0,4).join(', ')+(e.unexplained_sessions.length>4 ? ' …' : '')}));return parts.join(' · ') || t('evidence recorded');};
   /* The move as a figure (N6): the close before, the close, the change -- the owner's own numbers. */
   function moveFigure(e) {
     const m=Array.isArray(e.unexplained_moves) ? e.unexplained_moves[0] : null;
@@ -1084,7 +1023,7 @@ const LiveWorkspace = (() => {
     const others=history.filter(h=>h.case_token!==issue.case.case_token && (h.listing_ids || []).some(id=>ids.has(id))).map(h=>({option:h.resolution?.receipt?.policy_decision?.option_id,retry:h.resolution?.effect?.retry_after_at}));
     const all=[...mine,...others].filter(d=>d.option);
     if(!all.length) return '';
-    return html`<ul class="issue-earlier" aria-label="${t('Earlier decisions on this listing')}">${all.map(d=>html`<li>${icon('history')}<span>${t('Earlier decision')}: <strong>${optionText({option_id:d.option})}</strong>${d.retry ? html` · ${t('retry after {t}',{t:when(d.retry)})}` : ''} · ${t(d.refused ? 'refused at execution' : 'ran its course')}</span></li>`)}</ul>`;
+    return html`<ul class="issue-earlier" aria-label="${t('Earlier decisions on this listing')}">${all.map(d=>html`<li>${icon('history')}<span>${t('Earlier decision')}: <strong>${optionText({option_id:d.option})}</strong>${d.retry ? html` · ${t('retry after {t}',{t:when(d.retry)})}` : ''} · ${t(d.refused ? 'refused at execution' : 'workbench.page.price_ran')}</span></li>`)}</ul>`;
   }
   function issueBody(issue, history) {
     const c=issue.case, selected=S.options.get(c.case_token)||'', [tone,word]=ISSUE_STATUS[issue.status] || ['review_pending',issue.status], agent=issueAgent(issue), reading=issueReading(issue);
@@ -1100,14 +1039,14 @@ const LiveWorkspace = (() => {
     // your decision: the permitted responses in words while it is asked; the recorded one in its place
     const optionRow=(o)=>html`<label class="issue-option${selected===o.option_id ? ' is-selected' : ''}"><input type="radio" name="issue-${c.case_token}" value="${o.option_id}" data-workspace-option="${c.case_token}"${selected===o.option_id ? ' checked' : ''}><span><strong>${optionText(o)}</strong>${optionNote(o) ? html`<small>${optionNote(o)}</small>` : ''}</span></label>`;
     const delegateActions=(get('issues')?.continuations || []).filter(v=>v.task_kind==='workspace_preparation' && v.lifecycle==='BLOCKED' && v.failure_code==='data.truth_review_required')
-      .map(v=>action(t('Authorize external executor for Task {id}',{id:short(v.task_id,SHORT.id)}),'delegate',JSON.stringify([c.case_token,v.task_id]),!selected ? t('Choose a permitted response') : ''));
+      .map(v=>action(t('Authorize external executor for Task {id}',{id:short(v.task_id,SHORT.id)}),'delegate',JSON.stringify([c.case_token,v.task_id]),!selected ? t('workbench.page.price_choose') : ''));
     // an agent's first use decides alone; outside it the agent goes first, and the person may choose
     const firstUse=agent && (Data.decisions() || []).some(d=>d.kind==='FIRST_USE');
-    const form=asking && reading ? noteLine(t('decisions.decider_reading')) : asking && !firstUse ? html`${agent ? noteLine(t('Agent is deciding data issues'),t('data.left_out.agent_first')) : ''}<fieldset class="issue-options"><legend>${t('Your decision')}</legend>${yours.map(optionRow)}</fieldset><div class="flow">${action('Preview decision','issue',c.case_token,!selected ? t('Choose a permitted response') : '','button primary')}${delegateActions}</div>` : agent ? noteLine(t('Agent is deciding data issues')) : '';
+    const form=asking && reading ? noteLine(t('decisions.decider_reading')) : asking && !firstUse ? html`${agent ? noteLine(t('Agent is deciding data issues'),t('data.left_out.agent_first')) : ''}<fieldset class="issue-options"><legend>${t('Your decision')}</legend>${yours.map(optionRow)}</fieldset><div class="flow">${action('workbench.page.price_preview','issue',c.case_token,!selected ? t('workbench.page.price_choose') : '','button primary')}${delegateActions}</div>` : agent ? noteLine(t('Agent is deciding data issues')) : '';
     const recorded=decided ? html`<p class="issue-decision">${icon('checkcircle')}<span>${t('Decision')}: <strong>${optionText((c.options || []).find(o=>o.option_id===receipt?.policy_decision?.option_id) || {option_id:receipt?.policy_decision?.option_id})}</strong>${effect?.retry_after_at ? html` · ${t('retry after {t}',{t:when(effect.retry_after_at)})}` : ''} · ${t(issue.status==='WAITING_FOR_RETRY' ? 'the owner retries then' : 'applied when the update continues')}</span></p>` : '';
     const expired=!decided && !issue.options_current ? noteLine(t('These options expired'),t('The owner must assess the case again (run the update again) before a decision can be confirmed.'),'warning') : '';
-    const theirs=owners.length && asking ? html`<div class="issue-owner-actions"><p class="issue-owner-label">${t('The data owner\'s own actions')}${infoMark(t('Responses only the data owner takes; they are not confirmable here.'))}</p><ul>${owners.map(o=>html`<li>${optionText(o)}${optionNote(o) ? html` <span class="muted">· ${optionNote(o)}</span>` : ''}</li>`)}</ul></div>` : '';
-    return html`<section class="panel issue-card" data-box="decision" data-issue-status="${issue.status}"><div class="panel-body">${evidenceMarkup}${earlierDecisions(issue,history)}${why}${recorded}${expired}${form}${theirs}${detail(issue,'Exact case, evidence and decision record')}</div></section>${delegationRows((get('issues')?.delegations || []).filter(g=>g.case_token===c.case_token))}`;
+    const theirs=owners.length && asking ? html`<div class="issue-owner-actions"><p class="issue-owner-label">${t('workbench.page.price_by_itself')}${infoMark(t('workbench.page.price_by_itself_about'))}</p><ul>${owners.map(o=>html`<li>${optionText(o)}${optionNote(o) ? html` <span class="muted">· ${optionNote(o)}</span>` : ''}</li>`)}</ul></div>` : '';
+    return html`<section class="panel issue-card" data-box="decision" data-issue-status="${issue.status}"><div class="panel-body">${evidenceMarkup}${earlierDecisions(issue,history)}${why}${recorded}${expired}${form}${theirs}<p class="card-foot">${sayIssue('id')} ${copyId(c.case_token)}</p></div></section>${delegationRows((get('issues')?.delegations || []).filter(g=>g.case_token===c.case_token))}`;
   }
   /* An issue is named by its listing and its kind in the owner's words (`QD000 · Unexplained move`). */
   /* Every listing the Data issues answer names, by its symbol: an open case's subjects, a rule's decided row, a
@@ -1116,53 +1055,8 @@ const LiveWorkspace = (() => {
   const issueName=(subjects,code)=>`${subjects.join(', ') || t('Unnamed listing')} · ${codeWords(code)}`;
   // a listing no answer names reads as unnamed: its id is no name; the id stays in the page's labelled Listing fact
   const listingName=(names,id)=>names[id] || t('Unnamed listing');
-  const listingFact=(ids)=>[t('Listing'),(ids || []).length ? html`<span class="mono" data-tip="${ids.join(', ')}">${ids.map(id=>short(id,SHORT.id)).join(', ')}</span>` : ''];
   const subjectsOf=(issue)=>(issue.case.listing_ids || []).map(id=>listingName(issue.subjects,id));
   const firstMove=(c)=>(c.evidence || [])[0]?.unexplained_moves?.[0] || null;
-  /* A data issue's own page: its listing and kind the title, its state under
-   * it; the move as figures, the owner's checks, the decisions before it and yours -- the form
-   * while it is asked, the record after -- then the exact record. The move's session and who decided
-   * are the head's line (law 126 amended); the listing, the kind and the case are its title and id. */
-  function issuePage(b, token) {
-    const history=b.recorded_decisions || [], standing=b.continued_dispositions || [];
-    const issue=(b.issues || []).find(v=>v.case.case_token===token);
-    if(issue) {
-      const [tone,word]=ISSUE_STATUS[issue.status] || ['review_pending',issue.status], m=firstMove(issue.case), receipt=issue.resolution?.receipt;
-      // the way on once decided (N6): the Task that waits for the reader, offered as on the lobby -- only when no case asks first
-      const asking=(b.issues || []).some(v=>['AWAITING_CHOICE','OPTION_REFUSED'].includes(v.status)), decided=(b.issues || []).some(v=>v.status==='CONFIRMED_PENDING_REVALIDATION');
-      return html`${objectHead(issueName(subjectsOf(issue),issue.case.failure_code),'','',stateLine(tone,{word:t(issueReading(issue) ? 'decisions.decider_reading' : issueAgent(issue) ? 'Agent is deciding data issues' : word),next:''}),[],{object:true,id:token,facts:[[t('Move session'),m?.session || ''],listingFact(issue.case.listing_ids),...dataDecisionWords(receipt).facts].filter(([,v])=>v)})}${issueBody(issue,history)}${asking ? '' : (b.continuations || []).map((c,i)=>continuationCard(c,i,decided))}`;
-    }
-    const names=listingNames(b);
-    const h=history.find(v=>v.case_token===token);
-    if(h) {
-      const decision=dataDecisionWords(h.resolution?.receipt), listings=(h.listing_ids || []).map(id=>listingName(names,id)), option=h.resolution?.receipt?.policy_decision?.option_id;
-      const main=html`<section class="panel issue-card" data-box="decision" data-issue-status="RECORDED"><div class="panel-body">${option ? html`<p class="issue-decision">${icon('checkcircle')}<span>${decision.word}: <strong>${optionText({option_id:option})}</strong></span></p>` : ''}${detail(h,'Exact case, evidence and decision record')}</div></section>`;
-      return html`${objectHead(issueName(listings,h.failure_code),'','',stateLine('recorded',{word:t('Recorded'),next:''}),[],{object:true,id:token,facts:[listingFact(h.listing_ids),...decision.facts].filter(([,v])=>v)})}${main}`;
-    }
-    const d=standing.find(v=>'q:'+v.listing_id===token);
-    if(d) return html`${objectHead(`${d.symbol || t('Unnamed listing')} · ${t('standing quarantine')}`,'','',stateLine('deferred',{word:t('Standing quarantine'),next:''}),[],{object:true,id:token,facts:[listingFact([d.listing_id])]})}${dispositionCard(d)}`;
-    return null;
-  }
-  /* Data issues as a lobby (F2, law 136; Decided 2): grouped by the case's lifecycle -- your
-   * decision asked, refused at execution, decided (applied when the update continues), waiting
-   * for the owner's retry, a standing quarantine open; the recorded folded. One line an issue: its
-   * state, its case reference, its listing and kind, the move as a figure, the move's session; the
-   * row opens the issue's page. Nothing the owner does not record (no severity, no found-at). */
-  const LIFECYCLE={AWAITING_CHOICE:0,OPTION_REFUSED:1,CONFIRMED_PENDING_REVALIDATION:2,WAITING_FOR_RETRY:3};
-  function issuesLobby(b) {
-    const cases=b.issues || [], history=b.recorded_decisions || [], standing=b.continued_dispositions || [];
-    const names=listingNames(b);
-    const items=[...cases.map(x=>({kind:'case',key:x.case.case_token,status:x.status,agent:issueAgent(x),reading:issueReading(x),subjects:subjectsOf(x),code:x.case.failure_code,move:firstMove(x.case),more:(x.case.evidence || []).length-1})),
-      ...standing.map(d=>({kind:'standing',key:'q:'+d.listing_id,subjects:[d.symbol || t('Unnamed listing')],d})),
-      ...history.map(h=>({kind:'recorded',key:h.case_token,subjects:(h.listing_ids || []).map(id=>listingName(names,id)),code:h.failure_code,option:h.resolution?.receipt?.policy_decision?.option_id}))];
-    const group=(x)=>x.kind==='standing' ? {key:'standing',label:t('Standing quarantine'),rank:4,open:true} : x.kind==='recorded' ? {key:'recorded',label:sayData('settled'),rank:5,open:false} : {key:x.status+(x.agent ? ':agent' : ''),label:t(x.reading ? 'decisions.decider_reading' : x.agent ? 'Agent is deciding data issues' : (ISSUE_STATUS[x.status] || ['',x.status])[1]),rank:LIFECYCLE[x.status] ?? 3.5,open:true};
-    const to=(x)=>({action:'workspace-issue-open',value:x.key});
-    const row=(x)=>x.kind==='case' ? objectRow({lead:statusDot((ISSUE_STATUS[x.status] || ['review_pending'])[0]),name:issueName(x.subjects,x.code),to:to(x),cls:'issue-row'},{key:x.key,columns:['price-change','session','disposition'],props:[x.move ? html`<span class="num">${pct(Number(x.move.close),Number(x.move.previous_close))}</span>` : '',x.move?.session || '',x.more>0 ? countText(x.more,'{n} more listing','{n} more listings') : '']})
-      : x.kind==='recorded' ? objectRow({name:issueName(x.subjects,x.code),to:to(x),cls:'issue-row'},{key:x.key,columns:['price-change','session','disposition'],props:['','',x.option ? optionText({option_id:x.option}) : '']})
-      : objectRow({name:`${x.subjects[0]} · ${t('standing quarantine')}`,to:to(x),cls:'issue-row'},{key:x.key,columns:['price-change','session','disposition'],props:['','',x.d.recheck_after_at ? html`${t('Next recheck')} ${when(x.d.recheck_after_at)}` : '']});
-    return Lobby.render('issues',{items,row,axes:[{key:'state',label:t('State'),group}],words:(x)=>[...x.subjects,codeWords(x.code)].join(' '),placeholder:t('workbench.page.review_find'),
-      foot:b.next_cursor ? Lobby.older(b.case_count!=null ? t('{n} of {total} current cases read',{n:count(cases.length),total:count(b.case_count)}) : t('More cases are not read yet'),'workspace-more',b.next_cursor,S.busy,t('Read more')) : ''});
-  }
   /* A Task that waits for the reader to continue it (N6): named once, in words -- a decision
    * recorded is said as recorded, never as still needed -- with its one way on. Offered only when no case asks first. */
   function continuationCard(c, i, decided) {
@@ -1173,105 +1067,95 @@ const LiveWorkspace = (() => {
     const why=c.failure_reason?.explanation && !String(c.failure_reason.explanation).includes(code || '\0') ? c.failure_reason.explanation : explain(code) || (code ? codeWords(code) : t('The Task stopped by name.'));
     return banner(t(Data.decisionsPending ? 'decisions.continuer_reading' : (Data.decisions() || []).some(d=>d.kind==='STOPPED_TASK' && d.task_id===c.task_id && d.waits_on==='AGENT') ? update ? 'Data update needs attention' : 'Preparation needs attention' : update ? 'The data update waits for you to continue it' : 'The preparation waits for you to continue it'),why,'neutral',verb,'clock',true); // law 148: a decision
   }
-  function dispositionCard(d) {
-    const original=d.original || {}, chain=d.continuations || [];
-    return panel(html`${d.symbol || t('Unnamed listing')} · ${t('standing quarantine')}`,t('A recheck re-examines the evidence at its due time; an unchanged anomaly continues under the original decision and is not asked again. Nothing here recovers the listing automatically.'),kv([...(d.recheck_after_at ? [[t('Next recheck'),when(d.recheck_after_at)]] : []),[t('Original decision'),html`${original.option_id ? optionText({option_id:original.option_id}) : t('recorded without a case')}${(original.reason_codes || []).length ? html` · ${original.reason_codes.map(x=>codeWords(x)).join(', ')}` : ''}`],[t('Continuations'),chain.length ? html`${chain.map(x=>html`${when(x.observed_at)} · ${t(x.rule || 'continued')} · ${countText((x.unexplained_sessions || []).length,'{n} unexplained session','{n} unexplained sessions')}<br>`)}` : t('none yet')]]));
-  }
-  function issues(b) {
-    const cases=b.issues || [], conts=b.continuations || [], history=b.recorded_decisions || [], standing=b.continued_dispositions || [];
-    const taskRefusals=(b.task_refusals || []).map(r=>refusal(r,'warning',{catalog:true,more:html`<p>${t('Task')} ${hashCell(r.task_id)}</p>`,next:prerequisiteWays(r.next_requests)}));
-    const refusedCases=(b.refused_cases || []).map(r=>refusal(r,'warning',{catalog:true,more:html`<p>${t('Case')} ${hashCell(r.case_token)}</p>`,next:prerequisiteWays(r.next_requests)}));
-    const asking=cases.filter(v=>['AWAITING_CHOICE','OPTION_REFUSED'].includes(v.status)).length, decided=cases.some(v=>v.status==='CONFIRMED_PENDING_REVALIDATION');
-    if(!cases.length && !refusedCases.length && !taskRefusals.length && !conts.length && !history.length && !standing.length && !b.delegations?.length) return emptyState(html`${t('No open cases')}${infoMark(t('No open cases; one appears when the data owner cannot resolve evidence alone.'))}`);
-    // a Task waiting for the reader is offered only when no case asks first (N6); the cases are the lobby
-    // the update's own stop notice above says its continuation with the same way (law 143, one fact once): the list offers only what the page does not already say
-    return html`${taskRefusals}${refusedCases}${asking ? '' : conts.map((c,i)=>c.operation==='DATA_UPDATE_RUN' ? '' : continuationCard(c,i,decided))}${cases.length || history.length || standing.length ? issuesLobby(b) : refusedCases.length || taskRefusals.length ? '' : emptyState(html`${t('No open cases')}${infoMark(t('No open cases; one appears when the data owner cannot resolve evidence alone.'))}`)}${delegationRows(b.delegations || [])}`;
-  }
-
   function delegationRows(grants) {
     if(!grants.length) return '';
     return panel(t('External decision grants'),'',html`${grants.map(g=>formRow({
       title:optionText({option_id:g.option_id}),
-      line:html`${t('Task')} ${mono(g.preparation_task_id,SHORT.id)} · ${t('Expires')} ${when(g.expires_at)} ${factsRef(t('Exact grant and CLI request'),detail(g,'Exact grant and CLI request'))}`,
+      line:html`${t('Expires')} ${when(g.expires_at)}`,
       control:action('Revoke grant','revoke-delegation',g.grant_hash),
     }))}`);
   }
 
-  /* ---- the inputs page: immutable versions, publication and explicit selection ---- */
-  // why a version cannot be used for a draft, as the English source a held control carries (CT7)
-  const heldInput=(v)=>v.unreadable ? 'This version cannot be read in this workspace' : !v.available ? 'Source files unavailable' : v.lifecycle!=='REGISTERED' && v.lifecycle!=='SUCCEEDED' ? 'Publication not complete' : '';
-  const inputLifecycle=(lifecycle)=>lifecycle==='REGISTERED' ? t('registered at preparation') : lifecycle==='SUCCEEDED' ? t('published') : lifecycle ? coded(lifecycle) : '';
-  function versionRow(group, v, chosen, latestEnd) {
-    const key=JSON.stringify([group.input_id,v.binding_hash]), isChosen=chosen===v.binding_hash;
-    const twins=(group.versions || []).filter(x=>x.start===v.start && x.end===v.end).length>1;
-    // the roles as phrases: a short line breaks between them, never inside one (a CJK line would split a word)
-    const role=[v.configured_default ? t('configured default') : '',inputLifecycle(v.lifecycle),v.end && latestEnd && v.end===latestEnd ? t('latest cutoff') : ''].filter(Boolean);
-    const roles=role.length ? html`${role.map((w,i)=>html`${i ? ' · ' : ''}<span class="nowrap">${w}</span>`)}` : ''; // a fragment: html keeps its spans
-    // a row: the recorded sessions as the title, the hash, the role and the files as
-    // props, the decision at the row's end, always shown
-    const decision=isChosen ? stateLine('planned',{word:t('Selected in the draft')}) : typedBtn(t('Use for a new Factor draft'),'workspace-input',key,'menu-row',heldInput(v));
-    if(v.unreadable) return objectRow({lead: 'file', name: html`${t('Input version')} ${mono(v.binding_hash,SHORT.hash)}`, to: {action: 'workspace-version-open', value: v.binding_hash}, cls: 'version-row'}, {key,columns:['binding','roles','availability'],props:['',html`${coded(v.unreadable)} · ${link(t('Storage & retention'),'storage','inline-link')}`,''],actions:decision});
-    return objectRow({lead: 'file', name: dateRange(v.start, v.end), to: {action: 'workspace-version-open', value: v.binding_hash}, cls: 'version-row'}, {key,selected:isChosen,columns:['binding','roles','availability'],props:[twins ? html`<span class="mono" data-tip="${v.binding_hash}">${short(v.binding_hash,SHORT.hash)}</span>` : '',roles,v.available ? '' : t('unavailable: source files missing')],actions:decision}); // present is the usual state, not a fact to repeat
-  }
-  /* An input version's own page (F3; law 135's four levels: Data / Research inputs / <family> /
-   * <version>): its dates the title, its family the directory above it (`page-directory`); what it
-   * is -- its roles, its interval, its publication and lifecycle, its files -- and why it is kept,
-   * the storage owner's roots, read where they are owned: Storage & retention, its other home. */
-  // opened from Storage & retention it keeps that list in its path (`via`; law 135: one home, and the path follows the list it was opened from)
-  function versionPage(b, hash) {
-    const group=(b.inputs || []).find(g=>(g.versions || []).some(v=>v.binding_hash===hash)), v=group?.versions.find(x=>x.binding_hash===hash);
-    if(!v) return null;
-    const latestEnd=group.versions.map(x=>x.end).filter(Boolean).sort().at(-1), key=JSON.stringify([group.input_id,v.binding_hash]);
-    const draft=typeof LiveResearch!=='undefined' && LiveResearch.context ? LiveResearch.context() : null, isChosen=draft?.input_binding_hash===v.binding_hash;
-    const roles=[v.configured_default ? t('configured default') : '',inputLifecycle(v.lifecycle),v.end && v.end===latestEnd ? t('latest cutoff') : ''].filter(Boolean);
-    const use=isChosen ? '' : typedBtn(t('Use for a new Factor draft'),'workspace-input',key,'button primary',heldInput(v));
-    // One section of the version's own facts in the lane's columns -- its interval is the
-    // title, its family the path, its binding the head's id and its publication in the exact record
-    const main=v.unreadable ? panel(t('This version'),'',html`${kv([[t('Source files'),coded(v.unreadable)],[t('Why'),html`<span class="owner-text">${v.detail || ''}</span>`]],'kv-columns')}${detail(v)}`)
-      : panel(t('This version'),'',html`${kv([[t('Roles'),html`${roles.map((w,i)=>html`${i ? ' · ' : ''}<span class="nowrap">${w}</span>`)}`],[t('Lifecycle'),inputLifecycle(v.lifecycle)],[t('Source files'),t(v.available ? 'present' : 'unavailable: source files missing')]],'kv-columns')}${detail(v)}`);
-    return html`${objectHead(v.unreadable ? html`${t('Input version')} ${mono(v.binding_hash,SHORT.hash)}` : dateRange(v.start,v.end),'',use,isChosen ? stateLine('planned',{word:t('Selected in the draft'),next:''}) : '',[],{object:true,id:v.binding_hash})}<template class="page-directory">${group.input_id}</template>${main}`;
-  }
-  function inputs(b) {
-    const groups=b.inputs || [],capture=get('capture');
-    const refused=(b.refusals || []).map(r=>refusal(r,'warning',{catalog:true,more:html`<p>${t('Recorded reference')} ${locatorCell(r.publication_hash || r.input_id || '')}</p>`,next:prerequisiteWays(r.next_requests)}));
-    const draft=typeof LiveResearch!=='undefined' && LiveResearch.context ? LiveResearch.context() : null, chosen=draft?.input_binding_hash || null;
-    // The versions are what this page is for; publishing another is one row after them, its
-    // family and its one action side by side.
-    const latestCutoff=groups.flatMap(g=>(g.versions || []).map(v=>v.end)).filter(Boolean).sort().at(-1) || Data.inputs().map(v=>v.cutoff).filter(Boolean).sort().at(-1) || '';
-    const working=(typeof Data.clocks==='function' ? Data.clocks().data : app.data) || '';
-    const chooser=groups.length>1 ? html`<span class="field inline-field"><span id="workspaceInputFamilyLabel" class="sr-only">${t('Input family')}</span>${picker('workspaceInputFamily',[['',t('Choose explicitly')],...groups.map(v=>[v.input_id,v.input_id])],{selected:S.family,labelId:'workspaceInputFamilyLabel'})}</span>` : '';
-    const publishable=groups.length && working && (!latestCutoff || working>latestCutoff) ? banner(t('New data to publish'),t('Working data through {d}; the latest published version ends {c}.',{d:working,c:latestCutoff || ''}),'neutral',html`${chooser}${action('Preview publication','preview','capture',S.family?'':t('Choose the input family first'),'button primary')}`,'file') : '';
-    const publish=html`
-      ${capture ? html`<div class="issue-decision" data-capture-status="${capture.status || ''}">${icon(['SUCCEEDED','REUSED_EXACT'].includes(capture.status) ? 'check' : capture.status==='CONFIRMATION_REQUIRED' ? 'file' : 'task')}<span>${capture.status==='REUSED_EXACT' ? t('Exact version already published: {v}. Nothing was re-sealed; select it below.',{v:short(capture.binding_hash,SHORT.hash)}) : capture.status==='CONFIRMATION_REQUIRED' ? t('Previewed, not admitted: {n} of the source changed. Confirm the preview or preview again.',{n:countText(sourceChanges(capture.before,capture.after).length,'{n} field','{n} fields')}) : capture.status==='SUCCEEDED' && capture.publication ? html`${t('Published')} <span class="mono">${short(capture.publication.binding_hash,SHORT.hash)}</span> · ${t('sessions through {d}',{d:capture.publication.source?.panel_through || ''})} · ${t('Task')} <span class="mono">${short(capture.task_id)}</span>` : html`${t('Publication Task')} <span class="mono">${short(capture.task_id)}</span> · ${capture.status ? codeWords(capture.status) : ''}${capture.failure_code ? html` · <span class="mono">${capture.failure_code}</span>` : ''}`}</span>${capture.task_id ? task(capture) : ''}</div>` : ''}
-`; // the publishable state is the first row; the publication's own record follows it
-    // F2 (law 136): the versions as a lobby grouped by their family, the latest publication first
-    const items=groups.flatMap((group,i)=>{const latestEnd=group.versions.map(v=>v.end).filter(Boolean).sort().at(-1);return [...group.versions].reverse().map(v=>({group,v,latestEnd,rank:i}));});
-    const groupsMarkup=items.length ? Lobby.render('inputs',{items,row:(x)=>versionRow(x.group,x.v,chosen,x.latestEnd),axes:[{key:'family',label:t('Input family'),group:(x)=>({key:x.group.input_id,label:x.group.input_id,rank:x.rank,open:true})}],cls:'version-rows',
-      words:(x)=>[x.group.input_id,x.v.start,x.v.end,x.v.binding_hash,x.v.lifecycle].join(' '),placeholder:t('Family, dates or hash')}) : '';
-    // the version contract is the page's (i) (`INPUTS_INFO`); the draft's selection is its row's mark
-    return html`${refused}${publishable}${publish}${groupsMarkup}${!groups.length && !refused.length?emptyState(t('No input family published'),link(t('Prepare workspace'),'welcome','button primary'),'page-empty'):''}`;
+  // the family every first use prepares is named by what it holds; one a person named keeps that name
+  const familyName=(id)=>id==='factor-development' ? t('workbench.page.inputs_daily') : id;
+  const inputLifecycle=(lifecycle)=>lifecycle==='REGISTERED' ? t('workbench.page.inputs_first') : lifecycle==='SUCCEEDED' ? sayInputs('later') : lifecycle ? coded(lifecycle) : '';
+  /* ---- Data's three pages, after Phoenix's settings: their names at the left, and at the right cards with a head ---- */
+  function dataRooms(body) {
+    const cutoff=Data.inputs().map(x=>x.cutoff).filter(Boolean).sort().at(-1), asks=askingYou().length;
+    return Board.rooms(t(dockWord('data')),[{page:'data',ic:'data',name:sayData('overview')},{page:'inputs',ic:'cube',name:sayData('research'),note:cutoff ? cutoff.slice(5) : ''},{page:'issues',ic:'warning',name:sayData('issues'),waits:asks}],here(),body);
   }
 
-  /* ---- the storage page: what is kept where, and what cleanup may release ---- */
-  const bytesRead=(text)=>{const m=String(text || '').match(/^(.+?)\s+(B|KiB|MiB|GiB|TiB)$/);return m ? html`${m[1]} ${unit(m[2])}` : text || '';};
-  const bytesText=(n)=>{ if(n==null || !Number.isFinite(Number(n))) return ''; const v=Number(n); const units=['B','KiB','MiB','GiB','TiB']; let i=0, x=v; while(x>=1024 && i<units.length-1){x/=1024;i++;} return html`${i ? x.toFixed(x>=100 ? 0 : 2) : String(v)} ${unit(units[i])}`; };
-  const ROOT_LABEL={WORKING_DATABASE:['Working database','the DuckDB store the update owner maintains in place; not research input'],IMMUTABLE_INPUTS:['Immutable input versions','sealed source files and Parquet objects; shared objects stored once'],ARTIFACTS:['Feature and outcome artifacts','Panel partitions and outcome snapshots; the current Panel is protected'],RESEARCH_EXPERIMENTS:['Saved experiments','research results and Feature trials; never released by cleanup'],PROVIDER_CACHE:['Provider cache','the raw source cache and the source probe cache'],STAGING:['Staging','files being prepared'],EVIDENCE_KNOWLEDGE:['Evidence knowledge','the evidence data layer: sources, texts, vectors and indexes, detailed under Evidence'],ALTERNATIVE_EVIDENCE:['Alternative evidence','the Alternative Evidence desk\'s sealed records'],PORTFOLIO_LEDGER:['Portfolio ledger','the Portfolio research ledger\'s records'],PREPARATION:['Preparation records','a preparation\'s stage records and evidence; never released by cleanup'],HOST_RECORDS:['Host records','data update plans, change executions, valuation receipts and the Host\'s records; never released by cleanup'],AUTHORITY:['Installed authority','the Evidence and CRO packages and the retained strategies\' authority; never released by cleanup'],RETRIEVAL_MODEL:['Retrieval model','the retained retrieval recipe\'s model copy; a cleanup may link it to the machine\'s model store']};
-  const LIMITATION_TEXT={CLASSIFIED_INPUT_AND_PANEL_OUTCOME_SNAPSHOTS_ONLY:'Only classified input files and Panel/outcome snapshots without a root are eligible.',RAW_HISTORY_BASE_FEATURES_AND_RECOVERY_PATCHES_RETAINED:'Raw history, base Features and recovery patches are always kept.',PANEL_GENERATIONS_PAST_THE_PREVIOUS_AND_UNPUBLISHED_CHUNKS_RELEASED:'A Panel generation no input captured is released once it is past the previous one, and the chunks no generation published with it.',A_RETAINED_RETRIEVAL_MODEL_COPY_LINKS_TO_THE_MODEL_STORE_IT_MATCHES:'A retained retrieval model\'s copy becomes links to the machine\'s model store it matches; nothing is lost.',REPORTS_AND_DECISIONS_RETAINED:'Reports and decisions are kept.',REPLAY_REQUIRES_RETAINED_INPUTS:'Replaying a result needs its input version retained.'};
-  const CAPACITY_TEXT={WITHIN_BUDGET:['neutral','Within the managed budget'],CLEANUP_RECOMMENDED:['warning','Near the managed budget: a cleanup preview shows what may be released'],CAP_EXCEEDED:[TONE.attention,'Over the workspace cap: raise it in Settings or plan a cleanup'],BUDGET_AFTER_INPUT_DISCOVERY:['neutral','Budget known after an input is published']};
-  /* The Evidence category (plan 4.6): what the evidence data layer keeps, physical bytes
-   * each object once, and the unreferenced source objects; nothing here adds a book's logical
-   * bytes into a disk figure, and none of it is a cleanup target. */
-  function evidencePanel(e) {
-    if(!e || typeof e!=='object') return ''; // law 81: a category the owner does not report is not shown
-    const sum=e.summary && typeof e.summary==='object' ? e.summary : e;
-    const rows=[[t('Originals'),sum.source_object_bytes],[t('Canonical texts'),sum.source_blob_bytes],[t('Vectors'),sum.vector_payload_bytes,sum.vector_object_count!=null ? countText(sum.vector_object_count,'{n} object','{n} objects') : ''],[t('Indexes'),sum.index_payload_bytes],[t('Sealed records'),sum.sealed_artifact_bytes],[t('Staging'),sum.staging_bytes],[t('Task state'),sum.task_state_bytes]].filter(([,v])=>v!=null);
-    const railMarkup=rail(html`${rows.map(([label,v,note])=>stat(label,bytesText(v),note || t('physical bytes · each object once')))}`);
-    const un=e.unreferenced && typeof e.unreferenced==='object' ? Object.entries(e.unreferenced).filter(([,v])=>typeof v==='number' && v>0).map(([k,v])=>`${codeWords(String(k).toUpperCase())} ${count(v)}`) : [];
-    return panel(t('Evidence'),t('storage.evidence_kept'),html`${railMarkup}${un.length ? html`<p class="caption">${t('Unreferenced')} · ${un.join(' · ')}</p>` : ''}`,'','data-storage="evidence" data-box="table"');
+  /* A record that was refused, with the end of its id and the way to copy the whole; a file reads as a place, never by its path. */
+  const refusedAt=(r,id,file='')=>refusal(r,'warning',{catalog:true,more:html`<p>${file ? copyId(file,t('workbench.page.storage_place')) : html`${t('workbench.page.issue_id')} ${copyId(id || '')}`}</p>`,next:prerequisiteWays(r.next_requests)});
+
+  /* ---- the prices in doubt: what waits for the person, what was settled and how, and what is not used for now ---- */
+  const sayIssue=(key,slots)=>t('workbench.page.issue_'+key,slots), MANY=10;
+  /* Companies by their own names, one the prices do not name by its symbol; and under them their symbols with what is wrong. */
+  const namedStock=(symbol)=>LivePrices.nameOf(symbol) || symbol, stocks=(symbols)=>symbols.map(namedStock).join(I18N.zh ? '、' : ', ');
+  const wrongWith=(symbols,code)=>[...symbols.filter(x=>namedStock(x)!==x),codeWords(code)].join(' · ');
+  /* The first ten stand, and the rest under one line. */
+  const rowsOf=(rows)=>rows.length>MANY+1 ? html`${rows.slice(0,MANY)}${plainRow({name:sayIssue('rest',{n:count(rows.length-MANY)}),body:html`<div class="plain-box">${rows.slice(MANY)}</div>`})}` : rows;
+  function issues(b) {
+    const own=askedOnly(b), names=listingNames(b), asked=askingYou(), waiting=(own.issues || []).filter(x=>!asked.includes(x)), history=b.recorded_decisions || [], standing=own.continued_dispositions || [], token=hashParams().get('issue') || '';
+    const refused=[...(b.task_refusals || []),...(b.refused_cases || [])].map(r=>refusedAt(r,r.task_id || r.case_token));
+    const decided=(own.issues || []).some(x=>x.status==='CONFIRMED_PENDING_REVALIDATION'), onward=(own.issues || []).some(undecided) ? '' : (b.continuations || []).map((c,i)=>c.operation==='DATA_UPDATE_RUN' ? '' : continuationCard(c,i,decided));
+    const state=(x)=>t(issueReading(x) ? 'decisions.decider_reading' : issueAgent(x) ? 'Agent is deciding data issues' : (ISSUE_STATUS[x.status] || ['',x.status])[1]);
+    const open=waiting.map(x=>plainRow({name:stocks(subjectsOf(x)),line:wrongWith(subjectsOf(x),x.case.failure_code),end:state(x),to:'issues',extra:{issue:x.case.case_token}}));
+    const done=history.map(h=>{const {facts}=dataDecisionWords(h.resolution?.receipt), symbols=(h.listing_ids || []).map(id=>listingName(names,id)), option=h.resolution?.receipt?.policy_decision?.option_id;
+      return plainRow({name:stocks(symbols),line:wrongWith(symbols,h.failure_code),end:option ? optionText({option_id:option}) : '',open:h.case_token===token,body:kv([...facts.map(([k,v])=>[k || sayIssue('by'),v]),...(h.resolution?.effect?.quarantines || []).slice(0,1).filter(q=>q.recheck_after_at).map(q=>[sayIssue('recheck'),when(q.recheck_after_at)]),[sayIssue('id'),copyId(h.case_token)]])});});
+    const left=[...(b.left_out || []).map(x=>plainRow({name:x.companies.join(I18N.zh ? '、' : ', '),line:t(x.why)})),
+      ...standing.map(d=>plainRow({name:namedStock(d.symbol || t('Unnamed listing')),line:[d.symbol,d.recheck_after_at ? sayIssue('again',{when:when(d.recheck_after_at)}) : ''].filter(Boolean).join(' · ')}))];
+    return html`${refused}${onward}
+      ${plainRows(sayIssue('waiting'),asked.length || open.length ? html`${asked.map(askBox)}${open}${b.next_cursor ? html`<div class="sheet-note"><span>${sayIssue('more',{n:count((b.issues || []).length)})}</span><span class="page-tools">${typedBtn(t('Read more'),'workspace-more',b.next_cursor,'button compact',S.busy ? t('Reading') : '')}</span></div>` : ''}` : plainRow({name:sayIssue('none')}),{key:'waiting',ic:'warning',n:asked.length+open.length})}
+      ${done.length ? plainRows(sayData('settled'),rowsOf(done),{key:'settled',ic:'check',n:done.length}) : ''}
+      ${left.length ? plainRows(sayIssue('left'),left,{key:'left',ic:'eye',n:(b.left_out || []).reduce((n,x)=>n+x.companies.length,0)+standing.length}) : ''}${delegationRows(b.delegations || [])}`;
   }
-  /* the held state's backups -- the root, each kept generation (newest first), the last
-   * automatic attempt after a data update; a person backs up now; a restore is the client's own
-   * command onto a new directory, with no Host, so the page names it and never runs it. */
+  /* A price in doubt on a page of its own: the move, what was checked, and what can be done. */
+  function issuePage(b, token) {
+    const issue=(b.issues || []).find(v=>v.case.case_token===token);
+    if(!issue) return null;
+    const history=b.recorded_decisions || [], asking=(b.issues || []).some(undecided), decided=(b.issues || []).some(v=>v.status==='CONFIRMED_PENDING_REVALIDATION'), facts=dataDecisionWords(issue.resolution?.receipt).facts.map(([k,v])=>[k || sayIssue('by'),v]);
+    return html`${plainRows(stocks(subjectsOf(issue)),html`<div class="sheet-body">${issueBody(issue,history)}${facts.length ? kv(facts) : ''}</div>`,{key:'issue',ic:'warning',note:wrongWith(subjectsOf(issue),issue.case.failure_code)})}${asking ? '' : (b.continuations || []).map((c,i)=>continuationCard(c,i,decided))}`;
+  }
+
+  /* ---- the inputs page: each copy of the data that research reads, the newest first ---- */
+  const sayInputs=(key,slots)=>t('workbench.page.inputs_'+key,slots);
+  const CAPTURED={REUSED_EXACT:'saved_before',SUCCEEDED:'saved'};
+  function inputs(b) {
+    const groups=b.inputs || [], capture=get('capture'), all=groups.flatMap(group=>[...(group.versions || [])].reverse().map(v=>({...v,group}))), token=hashParams().get('version') || '';
+    const cutoff=all.map(v=>v.end).filter(Boolean).sort().at(-1) || '', through=Data.clocks().data, newer=all.length>0 && through>cutoff, day=LiveToday.dayOnly;
+    const refused=(b.refusals || []).map(r=>refusedAt(r,r.publication_hash || r.input_id));
+    // more than one kind of data asks which; the one every workspace has is chosen already
+    const kind=groups.length>1 ? html`<span id="workspaceInputFamilyLabel" class="sr-only">${t('Input family')}</span>${picker('workspaceInputFamily',[['',t('Choose explicitly')],...groups.map(v=>[v.input_id,familyName(v.input_id)])],{selected:S.family,labelId:'workspaceInputFamilyLabel'})}` : '';
+    const save=newer ? html`<div class="sheet-note"><span>${sayInputs('newer',{day:day(through),cutoff:day(cutoff)})}</span><span class="page-tools">${kind}${typedBtn(sayInputs('update',{day:day(through)}),'workspace-preview','capture','button primary',S.busy ? t('Waiting for the product owner') : S.family ? '' : t('Choose the input family first'))}</span></div>` : '';
+    const under=capture && capture.status!=='CONFIRMATION_REQUIRED' ? html`<div class="sheet-note"><span>${CAPTURED[capture.status] ? sayInputs(CAPTURED[capture.status],{day:day(capture.publication?.source?.panel_through || through)}) : capture.failure_code ? explain(capture.failure_code) || codeWords(capture.failure_code) : sayInputs('saving')}</span>${capture.task_id ? html`<span class="page-tools">${task(capture)}</span>` : ''}</div>` : '';
+    const shown=all.some(v=>v.binding_hash===token) ? token : all[0]?.binding_hash, runs=Data.experiments();
+    const row=(v)=>{
+      const years=v.start && v.end ? Math.round((new Date(v.end)-new Date(v.start))/YEAR) : 0, used=runs ? runs.filter(x=>x.input_binding_hash===v.binding_hash).length : null, bad=v.unreadable || !v.available;
+      return plainRow({id:'version-'+v.binding_hash.slice(-8),name:v.end ? sayInputs('to',{day:v.end}) : sayInputs('unread'),line:v.start ? sayInputs('from',{day:v.start,years:count(years)}) : '',open:v.binding_hash===shown,
+        end:bad ? Board.state('watch',sayInputs('unread')) : v.configured_default ? Board.state('passed',sayInputs('in_use')) : v.end===cutoff ? sayInputs('newest') : '',
+        body:kv([groups.length>1 ? [sayInputs('kind'),familyName(v.group.input_id)] : null,[sayInputs('came'),inputLifecycle(v.lifecycle)],bad ? [sayInputs('files'),html`${sayInputs('files_missing')}${v.unreadable ? html` ${explain(v.unreadable) || codeWords(v.unreadable)}` : ''}`] : null,used===null ? null : [sayInputs('used'),countText(used,'workbench.page.inputs_used_one','workbench.page.inputs_used_n')],[sayIssue('id'),copyId(v.binding_hash)]].filter(Boolean))});
+    };
+    return html`${refused}${plainRows(sayData('research'),all.length ? html`${save}${under}${rowsOf(all.map(row))}` : plainRow({name:t('No input family published')}),{key:'inputs',ic:'cube',n:all.length>1 ? all.length : null,foot:sayInputs('kept')})}`;
+  }
+  const YEAR=365.25*24*3600*1000; // ms
+
+  /* ---- the storage page: what takes the space, the backups, and what a cleanup can remove ---- */
+  const sayStorage=(key,slots)=>t('workbench.page.storage_'+key,slots), sizeOf=(n)=>Settings.size(Number(n) || 0);
+  const PARTS={WORKING_DATABASE:'prices',IMMUTABLE_INPUTS:'versions',ARTIFACTS:'factors',RESEARCH_EXPERIMENTS:'results',PROVIDER_CACHE:'downloads',STAGING:'preparing',EVIDENCE_KNOWLEDGE:'search',ALTERNATIVE_EVIDENCE:'filings',PORTFOLIO_LEDGER:'holdings',PREPARATION:'first_use',HOST_RECORDS:'updates',AUTHORITY:'strategies',RETRIEVAL_MODEL:'model'};
+  const ABOUT=new Set(['prices','versions','factors','results','downloads','search','filings','holdings','first_use','updates','strategies','model']); // the parts with a sentence of their own
+  const CAPACITY={CLEANUP_RECOMMENDED:'near',CAP_EXCEEDED:'over'}, SMALL=0.005; // a part under half a percent stands with the rest
+  /* What takes the space, the largest first, each as long as its share; the small ones in one row, and what every workspace on this
+   * computer shares said under them. */
+  function spaceCard(b) {
+    if(!b) return Board.card('space',{name:sayStorage('space'),ic:'pie',note:''},html`<p class="sheet-warn still">${sayStorage('counting')}</p>${Board.held()}`);
+    const total=Number(b.managed_bytes) || 0, parts=Object.entries(b.by_root || {}).map(([root,v])=>({name:PARTS[root] ? sayStorage(PARTS[root]) : codeWords(root),tip:ABOUT.has(PARTS[root]) ? sayStorage(PARTS[root]+'_about') : '',bytes:Number(v.physical_bytes) || 0})).filter(x=>x.bytes).sort((x,y)=>y.bytes-x.bytes);
+    const large=parts.filter(x=>x.bytes>=total*SMALL), small=parts.filter(x=>x.bytes<total*SMALL), rest=small.reduce((n,x)=>n+x.bytes,0);
+    const rows=[...large,...(rest ? [{name:sayStorage('rest'),bytes:rest,tip:small.map(x=>x.name).join(I18N.zh ? '、' : ', ')}] : [])], cap=b.budget?.cap_bytes, free=sizeOf(b.free_disk_bytes);
+    const said=CAPACITY[b.capacity_status];
+    return Board.card('space',{name:sayStorage('space'),ic:'pie',tools:link(sayStorage('cap_change'),'settings','text-btn compact',{row:'storageCap'}),value:sizeOf(total),note:cap ? sayStorage('space_of',{cap:sizeOf(cap),free}) : sayStorage('space_free',{free})},
+      html`${said ? html`<p class="sheet-warn">${Board.state('watch',sayStorage(said))}</p>` : ''}<dl class="share-rows">${rows.map(x=>html`<div><dt${x.tip ? html` class="hint" tabindex="0" data-tip="${x.tip}"` : ''}>${x.name}</dt><dd class="share-bar"><i style="width:${(100*x.bytes/total).toFixed(1)}%"></i></dd><dd class="num">${sizeOf(x.bytes)}</dd></div>`)}</dl>${b.shared_bytes==null ? '' : html`<p class="card-foot">${sayStorage('space_shared',{size:sizeOf(b.shared_bytes)})}</p>`}`);
+  }
   async function readBackups() {
     const state={loading:true,body:get('backups') || null,retry:false};states.set('backups',state);
     const active=()=>states.get('backups')===state && here()==='storage';
@@ -1284,79 +1168,47 @@ const LiveWorkspace = (() => {
       state.loading=false;if(active())patchMain();
     }
   }
-  const BACKUP_REASON={DATA_UPDATE:'After a data update',REQUEST:'On request'};
-  function backupSummary(bk) {
-    const newest=(bk.generations || [])[0];
-    return [['Backup root',locatorCell(bk.backup_root)],['Kept generations',count((bk.generations || []).length)],['Newest',newest ? when(newest.created_at) : t('none yet')]];
-  }
-  function backupsPanel() {
+  /* How to go back to a backup: words for the person, and with them, once copied, the exact command, which needs no workspace that opens. */
+  const goBack=(bk,last)=>{const words=sayStorage('backup_ask',{when:when(last.created_at)});return toAsk(words,`${words}\nalphalattice backup restore --dir <new directory> --workspace-id ${app.workspace || '<workspace id>'} --root "${bk.backup_root}" --generation ${last.generation_hash}`);};
+  /* The backups: when the last one was made, those that are kept, how to go back to one, and the one made now. */
+  function backupCard() {
     const s=states.get('backups');
     if(!s || (!s.loading && s.retry)) void readBackups();
-    const bk=s?.body, caption=t('Copies of the held state outside the workspace: one generation after each data update and one when you ask; files are copied, tables exported, the research inputs and installed authority packages listed by digest, and everything else rebuilds from these.');
-    // a refused read is said above what an earlier read kept, and holds the request: the same owner refuses it
-    const make=action('Back up now','preview','backup',s?.error ? t('The backups could not be read') : bk ? '' : t('Reading the backups'));
-    const refused=s?.error ? notRead(t('Backups not read'),s.error,explain(String(s.error).split(':')[0])) : '';
-    if(!bk) return panel(t('Backups'),caption,refused || skeleton('rows'),make,'data-storage="backups"');
-    const a=bk.last_automatic_attempt, gens=bk.generations || [], refusedGenerations=(bk.refusals || []).map(r=>refusal(r,'warning',{catalog:true,more:html`<p>${t('Generation')} ${locatorCell(r.generation_file || r.generation_hash || '')}</p>`,next:prerequisiteWays(r.next_requests)}));
-    const last=!a ? t('None attempted yet; one follows each data update') : a.status==='FAILED' ? html`${t('Failed {when}',{when:when(a.at)})} · ${coded(a.failure_code)}` : a.status==='PENDING' ? t('Waiting since {when}; taken once the Host is idle',{when:when(a.at)}) : html`${t('Backed up {when}',{when:when(a.at)})}${a.pruning_failure_code ? html` · ${coded(a.pruning_failure_code)}` : ''}`;
-    const failed=a?.status==='FAILED' ? banner(t('The last automatic backup failed'),t('The data update it followed stays published; back up now once the failure is resolved.'),'warning') : '';
-    const {shown,start,page,pages}=pageOf(gens,S.backupPage);
-    const rows=shown.map((g,i)=>tr([count(start+i+1),when(g.created_at),t(BACKUP_REASON[g.reason] || g.reason),count(g.files),count(g.tables),count(g.listed),count((g.absent || []).length),hashCell(g.generation_hash,SHORT.hash)]));
-    const list=gens.length ? html`${table([{label:'#',type:'num',index:true},{label:t('Created'),type:'text'},{label:t('Reason'),type:'text',absorb:true},{label:t('Files'),type:'num'},{label:t('Tables'),type:'num'},{label:t('Listed'),type:'num'},{label:t('Not held'),type:'num'},{label:t('Generation'),type:'text',cls:'col-tight'}],rows,'',{report:true,countLine:false,classes:'compact backup-generations'})}${pager({page,pages,prev:['workspace-backups-page','prev'],next:['workspace-backups-page','next']})}` : refusedGenerations.length ? '' : emptyState(t('No backup is kept yet; ask your agent for one.'));
-    const absent=gens[0]?.absent || [];
-    const notHeld=absent.length ? html`<p class="caption">${t('Not held by this workspace in the newest generation')} · ${absent.map((v,i)=>html`${i ? ' · ' : ''}<span class="mono">${v}</span>`)}</p>` : '';
-    const command=`alphalattice backup restore --dir <new directory> --workspace-id ${app.workspace || '<workspace id>'} --root "${bk.backup_root}"${gens[0] ? ` --generation ${gens[0].generation_hash}` : ''}`;
-    // a restore is the client's own command onto a new directory, with no Host: named in its code dialog, never run here
-    const restore=[t('Restore'),html`${t('A command of the client, onto a new or empty directory, with no Host')}${codeRef(t('Restore command'),command,'text')}`];
-    // MA2, MA4: the generations are a table's box; a warning or a refusal stands on the ground above it
-    return html`${refused}${refusedGenerations}${failed}${panel(t('Backups'),caption,html`${kv([[t('Backup root'),locatorCell(bk.backup_root)],[t('storage.backup_bytes'),bytesText(bk.bytes)],[t('Last automatic backup'),last],restore],'kv-columns')}${list}${notHeld}${detail(bk,'Exact backup listing')}`,make,gens.length ? 'data-storage="backups" data-box="table"' : 'data-storage="backups"')}`;
+    const bk=s?.body, name=t('Backups'), ic='archive', failed=s?.error;
+    const make=typedBtn(t('Back up now'),'workspace-preview','backup','button compact',S.busy ? t('Waiting for the product owner') : failed ? t('The backups could not be read') : bk ? '' : t('Reading the backups'));
+    const unread=failed ? notRead(t('Backups not read'),failed,explain(String(failed).split(':')[0])) : '';
+    if(!bk) return Board.card('backups',{name,ic,tools:make},unread || Board.held());
+    const kept=bk.generations || [], last=kept[0], attempt=bk.last_automatic_attempt, refused=(bk.refusals || []).map(r=>refusedAt(r,r.generation_hash,r.generation_file));
+    const wrong=attempt?.status==='FAILED' ? html`<p class="sheet-warn">${Board.state('watch',sayStorage('backup_failed',{when:when(attempt.at)}))} ${explain(attempt.failure_code) || codeWords(attempt.failure_code || '')}</p>` : attempt?.status==='PENDING' ? html`<p class="sheet-warn">${Board.state('waiting',sayStorage('backup_waits'))}</p>` : '';
+    if(!last) return Board.card('backups',{name,ic,tools:make},html`${unread}${refused}${wrong}${refused.length ? '' : Board.none(html`<p>${sayStorage('backup_none')}</p><p>${sayStorage('backup_next')}</p>`)}`);
+    const rows=kept.map(g=>html`<li><span>${when(g.created_at)}</span><span class="still">${t(g.reason==='REQUEST' ? 'On request' : 'After a data update')}</span></li>`);
+    return Board.card('backups',{name,ic,tools:make,value:when(last.created_at),note:sayStorage('backup_kept',{n:count(kept.length),size:sizeOf(bk.bytes)})},
+      html`${unread}${refused}${wrong}${kept.length>1 ? html`<ul class="sheet-list">${rows}</ul>` : ''}${goBack(bk,last)}<p class="card-foot">${sayStorage('backup_where')} ${btn(html`${icon('copy')}${sayStorage('backup_copy')}`,'copy-text',bk.backup_root,'text-btn compact')}</p>`);
+  }
+  /* What can be removed: nothing until it is looked for, then how much, and the way to agree to it. */
+  function cleanupCard(b) {
+    const plan=get('cleanup'), pending=b?.pending_cleanup || [], look=typedBtn(sayStorage('clean_look'),'workspace-preview','cleanup','button compact',S.busy ? t('Waiting for the product owner') : !b ? t('Reading') : pending.length ? sayStorage('clean_stopped') : '');
+    const counting=S.busy && S.kind==='cleanup', found=counting ? sayStorage('clean_counting') : plan ? plan.reclaimable_bytes>0 ? sayStorage('clean_found',{size:sizeOf(plan.reclaimable_bytes)}) : sayStorage('clean_nothing') : '';
+    return plainRows(sayStorage('clean'),html`${pending.map(hash=>html`<div class="sheet-note"><span>${Board.state('stopped',sayStorage('clean_stopped'))}</span><span class="page-tools">${typedBtn(sayStorage('clean_go_on'),'workspace-resume-cleanup',hash,'button primary')}</span></div>`)}${plainRow({name:found || sayStorage('clean_about')})}`,{key:'cleanup',ic:'brush',tools:look,note:found ? sayStorage('clean_about') : ''});
   }
   /* The workspaces whose folder is gone: each kept whole until the person lets it go here, one at a time. */
-  function missingPanel(rows) {
-    if(!rows?.length) return '';
-    return panel(t('storage.missing_title'),t('storage.missing_kept'),table([{label:t('Workspace'),type:'text',absorb:true},{label:t('storage.missing_results'),type:'num',cls:'col-tight'},{label:t('Backups'),type:'num',cls:'col-tight'},{label:'',type:'text',cls:'col-tight'}],
-      rows.map(v=>tr([html`${v.name}<p class="caption">${t('storage.missing_since')} ${dayOf(v.missing_since)}${v.last_folder ? html` · <code class="literal">${v.last_folder}</code>` : ''}</p>`,bytesText(v.results_bytes),missingBackups(v),action('storage.missing_delete','delete-missing',v.workspace_id)])),'',{report:true,countLine:false}),'','data-storage="missing" data-box="table"');
+  function missingCard(rows) {
+    return rows?.length ? plainRows(t('storage.missing_title'),rows.map(v=>formRow({title:v.name,line:html`${t('storage.missing_since')} ${dayOf(v.missing_since)} · ${t('storage.missing_results')} ${sizeOf(v.results_bytes)} · ${t('Backups')} ${missingBackups(v)}`,control:html`${v.last_folder ? btn(sayStorage('backup_copy'),'copy-text',v.last_folder,'text-btn compact') : ''}${action('storage.missing_delete','delete-missing',v.workspace_id)}`})),{key:'missing',ic:'warning',n:rows.length,foot:t('storage.missing_kept')}) : '';
   }
-  const turnBackups=(way)=>{S.backupPage=Math.max(0,(S.backupPage || 0)+(way==='next' ? 1 : -1));patchMain();};
-  function storage(b) {
-    const [tone,word]=CAPACITY_TEXT[b.capacity_status] || ['neutral',b.capacity_status || 'Capacity not reported'], roots=b.by_root || {}, shared=Math.max(0,Number(b.logical_bytes || 0)-Number(b.managed_bytes || 0));
-    const capacity=tone==='neutral' && b.status!=='RECOVERY_REQUIRED' ? html`<p class="prep-liveness data-readiness-line">${icon('check')}<span>${t(word)} · ${t('Cleanup only ever removes the exact targets of an approved plan; retained versions, results and the current Panel are never released.')}</span></p>` : banner(t(word),t(b.status==='RECOVERY_REQUIRED' ? 'An approved cleanup was interrupted: resume it below before anything else changes here.' : 'Cleanup only ever removes the exact targets of an approved plan; retained versions, results and the current Panel are never released.'),tone);
-    const summaryRail=rail(html`${stat(t('Managed on disk'),b.display?.managed ? bytesRead(b.display.managed.split(' (')[0]) : bytesText(b.managed_bytes),t('physical bytes · each object once'))}${stat(t('Referenced'),b.display?.logical ? bytesRead(b.display.logical.split(' (')[0]) : bytesText(b.logical_bytes),html`${bytesText(shared)} ${t('shared between versions')}`)}${stat(t('Free disk'),b.display?.free ? bytesRead(b.display.free.split(' (')[0]) : bytesText(b.free_disk_bytes),t('on this workspace\'s disk'))}${b.display?.cap ? stat(t('Managed cap'),bytesRead(b.display.cap.split(' (')[0]),b.budget ? t(b.budget?.setting?.cap_bytes === 'auto' ? 'automatic from managed data and free disk' : 'set by the operator') : '') : ''}`, 'data-readiness-strip', t('Storage summary'));
-    const summary=html`${summaryRail}${capacity}`;
-    const rootKeys=[...Object.keys(ROOT_LABEL).filter(k=>k in roots),...Object.keys(roots).filter(k=>!(k in ROOT_LABEL))], fileTotal=rootKeys.reduce((sum,root)=>sum+(Number(roots[root]?.files)||0),0);
-    const breakdown=panel(t('What is kept where'),t('The managed roots of this workspace, from the storage owner\'s inventory; shared objects are counted once, under the first root that names them.'),table([{label:t('Root'),type:'text',absorb:true},{label:t('On disk'),type:'num',cls:'col-tight'},{label:t('Referenced'),type:'num',cls:'col-tight'},{label:t('Files'),type:'num',cls:'col-tight'}],rootKeys.map(root=>{const v=roots[root];return tr([html`${t(ROOT_LABEL[root]?.[0] || root)}${ROOT_LABEL[root]?.[1] ? infoMark(t(ROOT_LABEL[root][1])) : ''}`,bytesText(v.physical_bytes),bytesText(v.logical_bytes),count(v.files)]);}),'',{report:true,countLine:false,foot:[t('Total'),bytesText(b.managed_bytes),bytesText(b.logical_bytes),count(fileTotal)]}),'','data-box="table"'); // words first, figures last; what a root holds is its (i), so the first screen keeps few words (R4)
-    const plan=get('cleanup');
-    const planFacts=plan ? cleanupSummary(plan).filter(([k])=>!['Reclaimable','Retained','Kept by policy'].includes(k)) : [];
-    const planLedger=plan ? kv([[t('Reclaimable'),bytesText(plan.reclaimable_bytes)],[t('Retained'),bytesText(plan.retained_bytes)],[html`<strong>${t('Managed total')}</strong>`,html`<strong>${bytesText(Number(plan.reclaimable_bytes||0)+Number(plan.retained_bytes||0))}</strong>`]],'num') : '';
-    const resume=(b.pending_cleanup || []).map(hash=>banner(t('An approved cleanup did not finish'),t('Resume it before anything else changes here; it removes only the targets it was approved for.'),'warning',action('Resume approved cleanup','resume-cleanup',hash,'','button primary')));
-    const cleanup=plan ? panel(t('Cleanup preview'),t('The exact files an approved cleanup would remove and what stays; nothing is deleted without your confirmation.'),html`${planLedger}${kv(planFacts.map(([k,v])=>[t(k),v]))}`) : '';
-    // what cleanup never removes is the page's (i) (`storageInfo`)
-    return html`${resume}${summary}${missingPanel(b.missing_workspaces)}${cleanup}${breakdown}${evidencePanel(b.evidence)}${backupsPanel()}${detail(b,'Exact inventory and references')}`;
-  }
+  const storage=(b)=>html`<div class="page-cards">${spaceCard(b)}${backupCard()}</div>${missingCard(b?.missing_workspaces)}${cleanupCard(b)}`;
+  /* The pages behind Data and Settings: their own words above the cards, where an operation or a read was refused. */
   function page() {
-    const name=here(),state=sceneState(name);
-    if(!state)return skeleton('head');
-    if(SCENE_ROUTE[name])return name==='welcome' ? firstUse() : data(state);
-    const heads={issues:['Data issues','The data owner\'s decisions: what it asks, what it recorded, what it continues.'],inputs:['Input versions','Immutable research inputs: publish a version, select one explicitly.'],storage:['Storage','Bounded workspace storage: what is kept where, what cleanup may release.']};
-    const b=state.body;
-    // an issue named by the address is its own page (F2); one the owner no longer lists leaves the lobby with a line
-    const token=name==='issues' ? hashParams().get('issue') || '' : name==='inputs' ? hashParams().get('version') || '' : '', own=token && b ? (name==='issues' ? issuePage(b,token) : versionPage(b,token)) : null;
-    if(own) return html`${S.error||state.error?notRead(t('Workspace action needs attention'),S.error||state.error,explain(String(S.error||state.error).split(':')[0])):''}${noticeFor(name)?noteLine(t('Last operation'),t(noticeFor(name))):''}${own}`;
-    // the documentation a page carried in a box is its (i): the rules, the contract, the policy
-    const terms=(rows)=>rows.map(([k,v])=>`${t(k)}: ${t(v)}`).join(' ');
-    const info={issues:terms([['Who confirms','You, as the authorized Human; the product decides nothing on its own.'],['What is decided','One of the responses the data owner permits, for the exact evidence shown; nothing else is confirmable.'],['When it applies','When the Task continues: the owner revalidates the evidence first, then applies the decision.'],['What stays','Saved research and published input versions; a decision changes what the next Task does, never a saved object.']]),
-      inputs:terms([['Identity','The binding hash of the sealed source; a materializer or method change re-seals the same data'],['Contents','Source files and Parquet objects, stored once where versions share them'],['Older versions','Retained exactly as sealed; saved research keeps the version it used'],['Selection','Explicit, in a Research Lab draft; nothing is selected for you']]),
-      storage:`${t('What cleanup never removes')}: ${((get('cleanup')?.limitations) || Object.keys(LIMITATION_TEXT)).map(v=>t(LIMITATION_TEXT[v] || v)).join(' ')}`};
-    const working=(typeof Data.clocks==='function' ? Data.clocks().data : app.data) || '', cutoffs=Data.inputs().map(v=>v.cutoff).filter(Boolean).sort();
-    const newData=working && (!cutoffs.length || working>cutoffs.at(-1)); // the first row holds the publication then (N6)
-    const headActions=html`${name==='inputs' && b?.inputs?.length && !newData ? action('Preview publication','preview','capture',S.family?'':t('Choose the input family first')) : name==='storage' && b && !(b.pending_cleanup || []).length ? action('Preview cleanup','preview','cleanup',b.status==='RECOVERY_REQUIRED' ? t('Resume the approved cleanup first') : '') : ''}`;
-    return html`${objectHead(t(heads[name][0]),html`<p class="lede">${t(heads[name][1])} ${info[name]}</p>`,headActions)}
-      ${S.error||state.error?notRead(t('Workspace action needs attention'),S.error||state.error,explain(String(S.error||state.error).split(':')[0])):''}
-      ${noticeFor(name)?noteLine(t('Last operation'),t(noticeFor(name))):''}${token && b ? noteLine(t(name==='issues' ? 'This case is not in the owner\'s list now' : 'This version is not in the owner\'s list now'),html`<span class="mono">${short(token,SHORT.hash)}</span>`,'neutral') : ''}${state.loading?skeleton('head'):''}
-      ${state.body?({issues,inputs,storage}[name])(state.body):name==='storage'?backupsPanel():''}`;
+    const name=here(), state=sceneState(name);
+    if(!state) return skeleton('head');
+    if(SCENE_ROUTE[name]) return name==='welcome' ? firstUse() : data(state);
+    const b=state.body, token=name==='issues' ? hashParams().get('issue') || '' : '', wrong=S.error || state.error;
+    if(name!=='storage') LivePrices.read();
+    const said=html`${wrong ? notRead(t('Workspace action needs attention'),wrong,explain(String(wrong).split(':')[0])) : ''}${noticeFor(name) ? noteLine(t('Last operation'),t(noticeFor(name))) : ''}`;
+    const body=name==='storage' ? storage(b) : !b ? skeleton('rows') : name==='inputs' ? inputs(b) : token && issuePage(b,token) || issues(b);
+    return html`${objectHead(t(dockWord(name)))}${name==='storage' ? Settings.rooms(html`${said}${body}`) : dataRooms(html`${said}${body}`)}`;
   }
   const answer=(value)=>{ const [token,option]=JSON.parse(value); S.options.set(token,option); return preview('issue',token); };
-  return {pages,page,firstUse,answer,prepareRefused,refresh,preview,commit,turnBackups,selectInput,observe,notice,fold,inspect,follow,current,stopWords,networkWords,deferWords,afterPaint:(pageChanged=false)=>{W.afterPaint();if(pageChanged)entered();},bind:()=>W.bind(),selectedTask,
+  return {pages,page,firstUse,answer,prepareRefused,refresh,preview,commit,observe,loaded:()=>LivePrices.loaded(states.get('welcome')?.preview),fold,inspect,follow,current,stopWords,networkWords,deferWords,afterPaint:(pageChanged=false)=>{W.afterPaint();if(pageChanged)entered();},bind:()=>W.bind(),selectedTask,
     task:id=>LiveTasks.open(id),more:cursor=>refresh('issues',cursor),openIssue:(token)=>{objectEntry('issue:'+token);navigate('issues',{issue:token});},openVersion:(hash)=>{const via=app.page==='storage' ? 'storage' : '';objectEntry('version:'+hash);navigate('inputs',{version:hash,via});},dismissConfirmation:()=>{S.revision++;S.pending=null;},
     changed:(name,value)=>{invalidate();if(name==='family')S.family=value;else S.options.set(name,value);render();},
     scene:(page='welcome')=>{const s=states.get(page);return s ? {body:s.body,view:s.view,loading:s.loading,readAt:s.readAt} : null;},

@@ -3164,8 +3164,7 @@ class ResearchExperimentApplication:
                     "original": study.original.model_dump(mode="json"),
                     "currency": study.currency,
                     "view": study.view,
-                },
-                sort_keys=True,
+                }
             )
         except (TypeError, ValueError):
             return  # a view that is not plain data is not kept; the next read verifies it
@@ -3291,7 +3290,17 @@ class ResearchExperimentApplication:
         )
         if verified_factor is None:
             raise AuthoringError("factor_research.verified_readback_unavailable")
-        return verified_factor
+        receipt, child = verified_factor
+        return {
+            # The declaration's selection before the context it was screened in, which is
+            # its multiple-testing denominator, not the choice (SC3).
+            "declared_selection": {
+                "selected_factor_ids": list(receipt.selected_factor_ids),
+                "screened_factor_count": len(child.program.factor_ids),
+            },
+            "receipt": receipt.model_dump(mode="json"),
+            "result": child.model_dump(mode="json"),
+        }
 
     @staticmethod
     def _alpha_projection(
@@ -3391,6 +3400,11 @@ class ResearchExperimentApplication:
             for entry in self._previews.waiting()
             if entry.plan.plan_hash not in taken
         ]
+
+    def folder_of(self, task_id: UUID) -> Path:
+        """Where a study keeps what it made, inside the workspace."""
+        plan, _actor = self._of(self.session.task_control_registry.task(task_id))
+        return confined(self.session.workspace, plan.document["experiment"]["output_workspace"])
 
     def listing(self) -> dict[str, object]:
         """List retained experiment task metadata and exact declared study selections.
@@ -3689,15 +3703,6 @@ class ResearchExperimentApplication:
         include_alpha_projection: bool,
         graph_sink: list[AlphaDevelopmentVerifiedGraph] | None = None,
     ) -> dict[str, object]:
-        from ....investment.alpha_research.candidates.qualification_task import (  # lazy: first use
-            verify_qualification,
-        )
-        from ....investment.alpha_research.experiments.development_evidence import (  # lazy: on use
-            alpha_development_receipt_handle,
-        )
-        from ....investment.alpha_research.experiments.lifecycle_authoring import (  # lazy: on use
-            read_lifecycle_research_receipt,
-        )
         from ..research_authoring.risk_reports import RiskReportLinks  # lazy: not at start
         from .research_experiment_projection import (  # lazy: not at start
             published_result_header,
@@ -3861,6 +3866,10 @@ class ResearchExperimentApplication:
                 ],
             }
         if plan.qualification_family is not None:
+            from ....investment.alpha_research.candidates.qualification_task import (  # lazy: kind
+                verify_qualification,
+            )
+
             qualification = verify_qualification(
                 program=plan.program,
                 evidence=evidence,
@@ -3880,6 +3889,10 @@ class ResearchExperimentApplication:
                 ],
             }
         if plan.model_training_source is not None:
+            from ....investment.alpha_research.experiments.lifecycle_authoring import (  # lazy: use
+                read_lifecycle_research_receipt,
+            )
+
             receipt = read_lifecycle_research_receipt(
                 program=plan.program, evidence=evidence, output_workspace=output
             )
@@ -3899,11 +3912,16 @@ class ResearchExperimentApplication:
             if not include_alpha_projection:
                 # Verified as always -- the Desk verifier walked the graph -- and
                 # not rendered: the comparison consumes the graph itself.
+                from ....investment.alpha_research.experiments import (  # lazy: a comparison alone
+                    development_evidence,
+                )
+
+                named = development_evidence.alpha_development_receipt_handle(
+                    evidence.artifact_uris[0]
+                )
                 return {
                     **shared,
-                    "receipt": {
-                        "receipt_hash": alpha_development_receipt_handle(evidence.artifact_uris[0])
-                    },
+                    "receipt": {"receipt_hash": named},
                     "alpha_source": plan.alpha_source.model_dump(mode="json"),
                 }
             return {
@@ -3926,23 +3944,18 @@ class ResearchExperimentApplication:
                     "NO_INDEPENDENT_SCIENTIFIC_VALIDATION",
                 ],
             }
-        receipt, child = cast(tuple[Any, Any], study.view)
-        if not evidence.artifact_uris[0].endswith("/" + receipt.receipt_hash):
+        held = cast(dict[str, dict[str, Any]], study.view)
+        if not evidence.artifact_uris[0].endswith("/" + held["receipt"]["receipt_hash"]):
             raise AuthoringError("factor_research.verified_readback_receipt_mismatch")
         return {
             **shared,
-            # The declaration's selection before the context it was screened in, which is
-            # its multiple-testing denominator, not the choice (SC3).
-            "declared_selection": {
-                "selected_factor_ids": list(receipt.selected_factor_ids),
-                "screened_factor_count": len(child.program.factor_ids),
-            },
+            "declared_selection": held["declared_selection"],
             "next_requests": {
                 **next_requests,
                 "curation": {"operation": "EXPERIMENT_CURATION", "task_id": str(task_id)},
             },
-            "receipt": receipt.model_dump(mode="json"),
-            "result": child.model_dump(mode="json"),
+            "receipt": held["receipt"],
+            "result": held["result"],
             "limitations": [
                 "DEVELOPMENT_EVIDENCE_ONLY",
                 "Selected factors do not reduce the multiple-testing context.",

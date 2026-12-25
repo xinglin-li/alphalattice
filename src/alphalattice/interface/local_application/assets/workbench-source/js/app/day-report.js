@@ -1,6 +1,7 @@
 /* A day's report in the Workbench (2026-12-23): the page an export of that day gives, whole, in a frame that takes
  * the lane's place on the sheet. No script runs in the frame and no other origin may hold it (`/report/day`). The page
- * keeps its own style and words; from here it takes the appearance chosen and that it stands on a sheet already. */
+ * is written in the reader's language and in the Workbench's own type and colours, so that a saved one stands alone;
+ * from here it takes the faces, the appearance chosen and that it stands on a sheet already. */
 const DayReport = (() => {
   const FIELDS = ['update_task_id', 'update_publication_hash', 'position_basis'];
   const S = {src: '', state: '', refused: null, day: ''};
@@ -47,9 +48,19 @@ const DayReport = (() => {
     const page = inside();
     if (page?.querySelector('main > header')) {
       Object.assign(S, {state: 'shown', day: dayOf(page.title)});
+      faces(frame().contentWindow);
       dress();
     } else Object.assign(S, {state: 'refused', refused: Error('local_web.service_answer_unreadable')});
     patchMain();
+  }
+  /* The faces the Workbench draws with, which a file that stands alone cannot carry. */
+  function faces(view) {
+    const drawn = view.document.fonts;
+    for (const rule of [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules])) {
+      if (!(rule instanceof CSSFontFaceRule)) continue;
+      const said = (name) => rule.style.getPropertyValue(name);
+      drawn.add(new view.FontFace(said('font-family').replace(/"/g, ''), said('src'), {weight: said('font-weight'), display: said('font-display'), unicodeRange: said('unicode-range') || 'U+0-10FFFF'}));
+    }
   }
   /* The appearance chosen here, whatever the system's is, and that the page stands on the Workbench's sheet, at its
    * side padding of this width. */
@@ -63,7 +74,7 @@ const DayReport = (() => {
   function sync() {
     const host = $('#report'), lane = $('#lane');
     if (!host || !lane) return;
-    const v = subject(), src = v && known(v) ? '/report/day?' + new URLSearchParams(query(v)) : '';
+    const v = subject(), src = v && known(v) ? '/report/day?' + new URLSearchParams({...query(v), language: I18N.zh ? 'zh' : 'en'}) : '';
     if (src !== S.src || Boolean(v) !== Boolean(S.state)) load(host, src, Boolean(v));
     host.hidden = S.state !== 'shown';
     lane.hidden = !host.hidden;
@@ -72,6 +83,7 @@ const DayReport = (() => {
   /* ---- the page around it ---- */
   function page() {
     const v = subject(), shown = S.state === 'shown';
+    const work = shown && LiveRecord.ofUpdate(v.selector.update_task_id); // the work it is the report of, whose other sides are a tab each
     const verbs = shown ? html`${btn(say('print'), 'day-report-print')}${btn(say('save'), 'day-report-export', 'page', 'button primary')}` : '';
     const tools = [
       {ic: 'review', action: 'day-report-review', word: say('review'), why: say('review_why')},
@@ -79,16 +91,16 @@ const DayReport = (() => {
       {ic: 'file', action: 'day-report-export', value: 'delivery', word: t('Export delivery JSON')},
       ...(v?.publication ? [{ic: 'file', action: 'day-report-export', value: 'json', word: t('Export review JSON')}, {ic: 'file', action: 'day-report-export', value: 'html', word: t('Export review HTML')}] : [])];
     const body = S.state === 'refused' ? notRead(say('unread'), S.refused, '', btn(t('Read again'), 'day-report-again', '', 'button compact')) : shown ? '' : skeleton('body');
-    return html`${objectHead(title(), '', verbs, '', tools, {views: ''})}${body}`;
+    return html`${objectHead(title(), '', verbs, '', tools, {views: work ? LiveRecord.sides(work, '') : ''})}${body}`;
   }
   function again() { S.src = ''; S.state = ''; patchMain(); }
   const print = () => frame()?.contentWindow?.print();
-  /* A file leaves as the day's export, proved from its bytes; its page is the one shown here. It is named by the day it
-   * holds, whichever day the reader has gone on to meanwhile. */
+  /* A file leaves as the day's export, proved from its bytes; its page is the one shown here, which stands beside the
+   * export and never in its record. It is named by the day it holds, whichever day the reader has gone on to meanwhile. */
   async function exported(what) {
-    const doc = await Data.postDocument('/api/research/delivery', query(subject())), day = dayOf(doc.value.html.split(/<\/?title>/)[1]);
-    if (what === 'page') return download(doc.value.html, `AlphaLattice-report-${day}.html`, 'text/html');
-    if (what === 'delivery') return download(doc.text, `AlphaLattice-delivery-${day}.json`);
+    const doc = await Data.postDocument('/api/research/delivery', query(subject())), {presentation, ...sealed} = doc.value, page = presentation?.html ?? sealed.html, day = dayOf(page.split(/<\/?title>/)[1]);
+    if (what === 'page') return download(page, `AlphaLattice-report-${day}.html`, 'text/html');
+    if (what === 'delivery') return download(presentation ? JSON.stringify(sealed) : doc.text, `AlphaLattice-delivery-${day}.json`);
     const review = doc.value.sections.evidence_cro.value;
     return what === 'html' ? download(review.html, 'AlphaLattice-review.html', 'text/html') : download(JSON.stringify(review), 'AlphaLattice-review.json');
   }

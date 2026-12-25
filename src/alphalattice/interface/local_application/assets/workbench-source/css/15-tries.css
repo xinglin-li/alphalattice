@@ -1,5 +1,4 @@
 /* 15-tries — a research's tries, one of them opened, the few compared, and a factor opened. */
-.tries-question { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); margin-top: var(--space-1); }
 .page-row.is-idea { grid-template-columns: minmax(0, 1fr) max-content; }
 /* ---- one try, opened ---- */
 .try-one { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--page-gap); }
@@ -10,7 +9,7 @@
 .try-note > .icon { flex: none; }
 .try-after { margin-top: var(--space-3); }
 .try-tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(var(--width-sm), 1fr)); gap: var(--page-gap) var(--page-split); }
-.try-waiting { min-height: var(--plot-long); }
+.try-waiting { min-height: var(--plot-high); }
 /* ---- the few chosen beside one another ---- */
 .beside-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-4); border-radius: var(--radius-block); background: var(--ground); }
 .beside-bar > span:not(.beside-one) { color: var(--muted); }
@@ -27,8 +26,12 @@ body[data-page] .beside-head { display: inline-flex; align-items: center; gap: v
 .table-cell > .beside-apart { margin-left: var(--space-2); }
 @container table (width < 640px) { .table-cell > .beside-apart { display: block; margin-left: 0; } .beside-head > span { white-space: normal; text-align: left; } .beside-head > small { display: none; } }
 /* ---- factors ---- */
-.factor-paper { white-space: nowrap; }
-.factor-paper > .icon { vertical-align: middle; }
+.factor-paper > span { white-space: nowrap; }
+.factor-paper .icon { width: var(--icon-size); height: var(--icon-size); margin-left: var(--space-05); vertical-align: text-bottom; }
 .factor-known { display: block; }
 .factor-known + .factor-known { margin-top: var(--space-1); }
-.factor-alike { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; }
+/* The two ends of a factor, side by side where both have room. */
+.factor-ends { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--width-sm)), 1fr)); gap: var(--space-4) var(--space-6); }
+.factor-stands { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.factor-stands > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.factor-stands > .kind { flex: none; }

@@ -233,12 +233,14 @@ class HistoryEntry:
     positions_session: str | None = None
     checkpoint_hash: str | None = None
     """The checkpoint an update's plan sealed, which names the saved book it extends."""
+    decision_sessions: tuple[date, ...] = ()
+    """The sessions an update that has not brought its positions is to decide."""
 
     def body(self, *, whole: bool = False) -> dict[str, Any]:
         """Serialize history metadata with an explicit timestamp and non-null book selector.
 
         Args:
-            whole: Keep an update's checkpoint, which only the Host's own reads take.
+            whole: Keep an update's checkpoint and sessions, which only the Host's own reads take.
 
         Returns:
             JSON-compatible history row; no descendant verification is performed.
@@ -246,7 +248,7 @@ class HistoryEntry:
         value: dict[str, Any] = json.loads(json.dumps(asdict(self), default=str))
         value["recorded_at"] = self.recorded_at.isoformat()
         if not whole:
-            del value["checkpoint_hash"]
+            del value["checkpoint_hash"], value["decision_sessions"]
         if value["book"] is not None:
             # Only a history row with a book needs the review selector projection.
             from .evidence_review_projection import (  # lazy: on use
@@ -622,6 +624,8 @@ class ResearchHistory:
                                 task.lifecycle.value,
                                 strategy_package_id=advance_plan.package_id,
                                 failure_code=task.failure_code,
+                                checkpoint_hash=advance_plan.checkpoint_hash,
+                                decision_sessions=advance_plan.decision_sessions,
                             )
                         )
                 elif (
@@ -655,6 +659,8 @@ class ResearchHistory:
                                 task.lifecycle.value,
                                 strategy_package_id=update_plan.strategy_package_id,
                                 failure_code=task.failure_code,
+                                checkpoint_hash=update_plan.checkpoint_hash,
+                                decision_sessions=(update_plan.observed_through,),
                             )
                         )
                 if not produced:

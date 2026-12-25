@@ -77,6 +77,7 @@ if TYPE_CHECKING:
     )
 
     from .portfolio_request_fields.goals import CommitteeMessage as CommitteeMessage
+    from .portfolio_request_fields.portfolio import ConsideredIdea
     from .portfolio_request_fields.research import (
         FactorCurationChoice as FactorCurationChoice,
     )
@@ -250,6 +251,8 @@ class PortfolioResearchOperationRequest:
     goal_reference: dict[str, Any] | None = None
     goal_statement: dict[str, Any] | None = None
     goal_submission: dict[str, Any] | None = None
+    person_sentence: str | None = None
+    from_step: str | None = None
     change_reason: str | None = None
     opening_asks: bool | None = None
     history_limit: int | None = None
@@ -431,6 +434,8 @@ class PortfolioResearchOperationRequest:
     strategy_label: str | None = None
     strategy_chance: float | None = None
     changed_from: str | None = None
+    strategy_change: str | None = None
+    strategy_considered: tuple[ConsideredIdea, ...] | None = None
     automation_enabled: bool | None = None
     declared_capital_usd: float | None = None
     network_enabled: bool | None = None
@@ -539,6 +544,16 @@ class PortfolioResearchOperationRequest:
                     "committee_message",
                     goals.CommitteeMessage.model_validate(self.committee_message),
                 )
+        if self.strategy_considered:
+            from .portfolio_request_fields import portfolio  # lazy: a judged file's entry
+
+            object.__setattr__(
+                self,
+                "strategy_considered",
+                tuple(
+                    portfolio.ConsideredIdea.model_validate(one) for one in self.strategy_considered
+                ),
+            )
         if self.person_confirmation is not None and not isinstance(
             self.person_confirmation, PersonConfirmation
         ):

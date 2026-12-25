@@ -16,12 +16,19 @@ from pydantic import ValidationError
 
 from alphalattice.control.data_platform.data_decision_rule import AGENT_CHOICE
 from alphalattice.control.product_host.composition.plain_refusals import explain
-from alphalattice.control.product_host.publication.goals import GoalRefusal, GoalStore
+from alphalattice.control.product_host.composition.task_kinds import RESEARCH_EXPERIMENT_TASK_KIND
+from alphalattice.control.product_host.publication.goals import (
+    GoalRefusal,
+    GoalStore,
+    session_work_operation,
+)
+from alphalattice.interface.local_application import goal_history
 from alphalattice.interface.local_application.cli_contract import refusal_words, worded
 from alphalattice.interface.local_application.failure_codes import (
     bind_request_failure,
     located_failure,
 )
+from alphalattice.interface.local_application.goal_history import CONSIDERED
 from alphalattice.interface.local_application.goals import (
     FIRST_USE_HOURS,
     Goal,
@@ -36,10 +43,12 @@ from alphalattice.interface.local_application.goals import (
     goal_delegation,
     is_first_use,
 )
+from alphalattice.interface.local_application.message_catalog import catalog_words, language_of
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
     validate_request_document,
 )
+from alphalattice.interface.local_application.record_report import step_word
 from alphalattice.protocols.actor_execution.bundles import moment_text
 
 if TYPE_CHECKING:
@@ -230,10 +239,31 @@ def journey_for(kind: GoalKind) -> type[GoalJourney]:
 # unless a successor that succeeded continued it.
 MOVING = frozenset({"QUEUED", "RUNNING", "CANCEL_REQUESTED"})
 NO_EVIDENCE = "goal.criterion_evidence_required"
+NO_DELIVERY = "goal.deliverable_missing"
+ITS_TRIES = "EXPERIENCE_RESEARCH"
+"""The read a goal cites its own research by."""
+NOTHING_TRIED = "goal.research_without_a_judged_try"
 COMPLETION_GUIDANCE = "goal.closure.ready"
+CONSIDERED_UNANSWERED = "goal.considered_unanswered"
 READING_GOAL_REFERENCE: ContextVar[bool] = ContextVar("reading_goal_reference", default=False)
 """An owner read that supplies evidence to a Goal, without embedding its completion offer."""
 WAITING = frozenset({"DEFERRED", "REVIEW_PENDING", "BLOCKED", "RECOVERY_REQUIRED"})
+
+
+def end_owes(declaration: GoalDeclaration, caller: str) -> tuple[str, ...]:
+    """The answers a goal's end will be asked for beyond its declaration, fixed as it opens. A
+    research an agent opens says what it considered and did not run; one the Host opens for a
+    Session's first request, a guided first use and other work owe none."""
+    own = declaration.kind == "RESEARCH" and session_work_operation(declaration) is None
+    return (CONSIDERED,) if own and caller != "HUMAN" else ()
+
+
+def end_asks(goal: Goal) -> dict[str, dict[str, str]]:
+    """What an opening's answer says its end will ask, so an agent behind an earlier client reads
+    it there; nothing for a goal whose end owes no more than its declaration."""
+    if CONSIDERED not in goal_history.owed(goal):
+        return {}
+    return {"end_asks": {CONSIDERED: str(worded(CONSIDERED_UNANSWERED))}}
 
 
 def missing_items(
@@ -242,6 +272,7 @@ def missing_items(
     *,
     tasks: tuple[GoalTaskFact, ...],
     cited_known: set[str],
+    owed: tuple[str, ...] = (),
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """Check the submission as written before reading any of its reference owners.
 
@@ -250,6 +281,7 @@ def missing_items(
         submission: The agent's completion document.
         tasks: The Tasks the goal's sessions started, with their lifecycles.
         cited_known: Every reference id the goal and the submission hold.
+        owed: The answers the goal's own opening said its end owes.
 
     Returns:
         The missing items and the sorted reference IDs to verify.
@@ -270,6 +302,8 @@ def missing_items(
             need(NO_EVIDENCE, criterion_id=answer.criterion_id)
         if answer.answer == "NOT_ASSESSED" and not answer.note.strip():
             need("goal.criterion_reason_required", criterion_id=answer.criterion_id)
+    if CONSIDERED in owed and submission.considered is None:
+        need(CONSIDERED_UNANSWERED, detail=str(worded(CONSIDERED_UNANSWERED)))
     outcome = criteria_outcome(submission)
     if outcome is not None and submission.outcome != outcome:
         contradiction = "goal.outcome_contradicts_criteria"
@@ -300,11 +334,11 @@ def _deliverable_items(goal: Goal, submission: GoalSubmission) -> list[dict[str,
     slots = {d.deliverable_id for d in goal.declaration.deliverables}
     required = {d.deliverable_id for d in goal.declaration.deliverables if d.required}
     for slot_id in sorted(required - delivered):
-        items.append({"code": "goal.deliverable_missing", "deliverable_id": slot_id})
+        items.append({"code": NO_DELIVERY, "deliverable_id": slot_id})
     if submission.outcome == "ACHIEVED" and not delivered and not required:
         items.append(
             {
-                "code": "goal.deliverable_missing",
+                "code": NO_DELIVERY,
                 "deliverable_id": sorted(slots)[0] if slots else "result",
             }
         )
@@ -353,8 +387,8 @@ def corrected(
 ) -> dict[str, Any] | None:
     """The submission as the Host can correct it, the agent's words unchanged.
 
-    Its outcome is the one its criteria give, and a criterion citing no evidence, or only
-    references the goal lacks, cites each attach offered beside it.
+    Its outcome is the one its criteria give; a criterion citing no evidence, or only
+    references the goal lacks, and a deliverable it left out cite each attach offered beside it.
 
     Args:
         goal: The open goal whose references may support a delivery.
@@ -378,6 +412,10 @@ def corrected(
         if answer["criterion_id"] in bare or (evidence and set(evidence) <= absent):
             answer["evidence"] = cited
     _first_use_delivery(goal, document, cited)
+    if cited and not is_first_use(goal.declaration.kind):
+        left_out = [m["deliverable_id"] for m in missing if m["code"] == NO_DELIVERY]
+        delivered = [{"deliverable_id": slot, "references": cited} for slot in left_out]
+        document["deliverables"] = [*document.get("deliverables", ()), *delivered]
     return None if document == sent else document
 
 
@@ -414,8 +452,9 @@ def offered_attach(
 ) -> dict[str, dict[str, Any]]:
     """Each attach a submission citing an absent reference needs, ready to send as it stands.
 
-    Read from the goal's own Tasks: each succeeded research update's positions (PORTFOLIO) and,
-    once published, their review (EVIDENCE_CRO), by a slug of the update's Task.
+    Read from the goal's own work: what its research tried, and of its Tasks each succeeded
+    research update's positions (PORTFOLIO) and, once published, their review (EVIDENCE_CRO), by a
+    slug of the update's Task.
 
     Args:
         goal: The open goal.
@@ -424,20 +463,19 @@ def offered_attach(
         resolve: Reads one reference's request at its owner, as an attach would.
 
     Returns:
-        The attach requests by `attach:<reference_id>`; none when no reference is absent.
+        The attach requests by `attach:<reference_id>`; none when the submission lacks no evidence.
     """
+    offered = _own_work(goal, missing, tasks, resolve)
     if not any(m["code"] in {"goal.reference_absent", NO_EVIDENCE} for m in missing):
-        return {}
-    held, offered = {r.reference_id for r in goal.references}, {}
+        return offered
+    held = {r.reference_id for r in goal.references}
     for task in tasks:
         if task.kind != UPDATE_KIND or task.state != "SUCCEEDED":
             continue
         slug, read = str(task.task_id)[:8], {"operation": "RESEARCH_UPDATE_READBACK"}
         refs = [("positions", "PORTFOLIO", read | {"task_id": str(task.task_id)})]
-        try:
-            probe = {"reference_id": "probe", "label": "probe", "stage": "PORTFOLIO"}
-            body = resolve(GoalReferenceRequest(**probe, request=refs[0][2]))
-        except (ValueError, KeyError, OSError):
+        probe = {"reference_id": "probe", "label": "probe", "stage": "PORTFOLIO"}
+        if (body := _readable(resolve, probe | {"request": refs[0][2]})) is None:
             continue
         standing = body.get("review_standing") or {}
         if standing.get("status") == "REVIEWED" and body.get("review_selector"):
@@ -447,18 +485,96 @@ def offered_attach(
         for kind, stage, request in refs:
             reference_id = f"{kind}-{slug}"
             if reference_id not in held:
-                offered[f"attach:{reference_id}"] = {
-                    "operation": "GOAL_ATTACH",
-                    "goal_id": str(goal.goal_id),
-                    "change_reason": f"The submission cites the update's {kind}.",
-                    "goal_reference": {
-                        "reference_id": reference_id,
-                        "label": f"The update's {kind}",
-                        "stage": stage,
-                        "request": request,
-                    },
-                }
+                offered[f"attach:{reference_id}"] = _attach(
+                    goal,
+                    reference_id,
+                    f"The update's {kind}",
+                    stage,
+                    request,
+                    f"the update's {kind}",
+                )
     return offered
+
+
+def _attach(
+    goal: Goal, reference_id: str, label: str, stage: str, request: dict[str, Any], cited: str
+) -> dict[str, Any]:
+    named = {"reference_id": reference_id, "label": label, "stage": stage, "request": request}
+    return {
+        "operation": "GOAL_ATTACH",
+        "goal_id": str(goal.goal_id),
+        "change_reason": f"The submission cites {cited}.",
+        "goal_reference": named,
+    }
+
+
+def _own_work(
+    goal: Goal,
+    missing: list[dict[str, Any]],
+    tasks: tuple[GoalTaskFact, ...],
+    resolve: Callable[[GoalReferenceRequest], dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    """The attach of what a research tried, where its submission lacks evidence or a deliverable;
+    where nothing it tried was measured, of each factor study it finished."""
+    wanted = {NO_EVIDENCE, NO_DELIVERY} | (set() if goal.references else {"goal.reference_absent"})
+    if goal.declaration.kind != "RESEARCH" or not wanted & {m["code"] for m in missing}:
+        return {}
+    if any(ref.request.get("operation") == ITS_TRIES for ref in goal.references):
+        return {}
+    research = goal.declaration.research
+    stages = () if research is None else research.required_stages
+    stage = "PORTFOLIO" if "PORTFOLIO" in stages and "ALPHA" not in stages else "ALPHA"
+    read = {"operation": ITS_TRIES, "goal_id": str(goal.goal_id)}
+    language = language_of(goal.declaration.objective)
+    tried = catalog_words()["goal.cites.tries"]["zh-CN" if language == "zh" else "en"]
+    offers = [_attach(goal, "tries", tried, stage, read, "what this research tried")]
+    offers += [
+        _attach(
+            goal,
+            f"study-{str(task.task_id)[-8:]}",
+            step_word("factor.screening-development", language),
+            "FACTOR_FOUNDATION",
+            {"operation": "EXPERIMENT_READBACK", "task_id": str(task.task_id)},
+            "a finished factor study",
+        )
+        for task in tasks
+        if task.kind == RESEARCH_EXPERIMENT_TASK_KIND
+        and task.state == "SUCCEEDED"
+        and not goal.references
+    ]
+    its_tries, *its_studies = offers
+    if _readable(resolve, its_tries["goal_reference"]) is not None:
+        return {"attach:tries": its_tries}
+    return {
+        f"attach:{one['goal_reference']['reference_id']}": one
+        for one in its_studies
+        if _readable(resolve, one["goal_reference"]) is not None
+    }
+
+
+def _readable(
+    resolve: Callable[[GoalReferenceRequest], dict[str, Any]], reference: Mapping[str, Any]
+) -> dict[str, Any] | None:
+    """What a reference reads at its owner, as an attach would; None where the owner refuses it,
+    so no attach is offered that would be refused when it is sent."""
+    try:
+        return resolve(GoalReferenceRequest.model_validate(reference))
+    except (ValueError, KeyError, OSError):
+        return None
+
+
+def evidence_words(
+    goal: Goal, missing: list[dict[str, Any]], offered: Mapping[str, Any]
+) -> dict[str, str]:
+    """What a research without evidence is told: to cite its own tries, or that it judged nothing
+    yet, and the command that judges."""
+    if not {NO_EVIDENCE, NO_DELIVERY} & {m["code"] for m in missing}:
+        return {}
+    if "attach:tries" in offered:
+        return {"detail": str(worded("goal.cite_its_tries"))}
+    if goal.declaration.kind != "RESEARCH" or goal.references or offered:
+        return {}
+    return refusal_words(NOTHING_TRIED)
 
 
 def submission_grammar(reference_operations: Mapping[str, tuple[str, ...]]) -> dict[str, Any]:
@@ -684,6 +800,13 @@ def completion_template(goal: Goal, references: Sequence[dict[str, Any]] = ()) -
             '  - deliverable_id: "result"',
             f"    references: {json.dumps(selected or ['<reference id>'])}",
         ]
+    if CONSIDERED in goal_history.owed(goal):
+        lines += [
+            "  # Up to five ideas you weighed and did not run; [] says that there were none.",
+            "  considered:",
+            "  - idea: <the idea>",
+            "    why: <why it was not run>",
+        ]
     if references:
         lines += ["  references:", *(f"  - {json.dumps(ref)}" for ref in references)]
     return "\n".join(lines) + "\n"
@@ -715,7 +838,7 @@ def offer_completion(
     """Select exact reads once and leave only the author's judgments to fill."""
     refs = offered_attach(
         goal,
-        [{"code": NO_EVIDENCE}],
+        [{"code": "goal.reference_absent" if goal.references else NO_EVIDENCE}],
         tuple(GoalTaskFact.model_validate(t) for t in body["record"]["tasks"]),
         resolve,
     )

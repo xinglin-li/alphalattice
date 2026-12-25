@@ -1168,18 +1168,24 @@ def test_a_member_with_a_bad_payment_is_set_aside_on_a_day_with_a_candidate_and_
             market_profile_id="us-current-index-research"
         )
 
+    def decided(live):
+        """The rule's rows: the listings whose whole history was read, and the others."""
+        issues = _json(live, "/api/workspace/data-issues")
+        assert issues["issues"] == []
+        rows = issues["decided_by_rule"]["decided"]
+        audits = {row["symbol"] for row in rows if row["option_id"] == "full_history_audit"}
+        return audits, [row for row in rows if row["option_id"] != "full_history_audit"]
+
     with boot() as live:  # the person takes the entrant, whose Sector no source has yet
         live.operations.data_update._readiness(market).refresh_sources_if_due(observed_at=NOW)
-        while True:
-            plan = _json(live, "/api/data-update/plan", method="POST", payload={})
-            request = {"update_plan_hash": plan["plan_hash"]}
-            _json(live, "/api/data-update/confirm", method="POST", payload=request)
-            status = ended(
-                live, _json(live, "/api/data-update/run", method="POST", payload=request)
-            )
-            if status["latest_failure_code"] != "data.full_history_audit_approval_required":
-                break
+        plan = _json(live, "/api/data-update/plan", method="POST", payload={})
+        request = {"update_plan_hash": plan["plan_hash"]}
+        _json(live, "/api/data-update/confirm", method="POST", payload=request)
+        status = ended(live, _json(live, "/api/data-update/run", method="POST", payload=request))
         assert status["lifecycle"] == "SUCCEEDED", status
+        # This source's prices are not the seed's, so its first day restates every member.
+        restated, others = decided(live)
+        assert (restated, others) == (set(QUARANTINE_SYMBOLS), [])
     assert members().listing_for_symbol("NEWA") is None
 
     for day, aside, fetched_twice in ((1, True, 1), (2, False, 0)):
@@ -1190,11 +1196,10 @@ def test_a_member_with_a_bad_payment_is_set_aside_on_a_day_with_a_candidate_and_
             assert plan["status"] == "PLANNED" and plan["candidate_recheck"], plan
             status = ended(live, _run_by_schedule(live, monkeypatch, plan["plan_hash"]))
             assert status["lifecycle"] == "SUCCEEDED", status
-            issues = _json(live, "/api/workspace/data-issues")
-            assert issues["issues"] == []
+            audits, (row,) = decided(live)
+            assert audits == restated, "a later day read a whole history again"
             through = _json(live, "/api/data-update")["inputs"]["panel_through"]
         assert through == (NOW.date() + timedelta(days=day)).isoformat()
-        (row,) = issues["decided_by_rule"]["decided"]
         assert (row["symbol"], row["option_id"]) == (bad, "recoverable_quarantine")
         assert row["caveat"].startswith(
             "Its source's newest price or payment does not fit its history"
@@ -1658,8 +1663,7 @@ def test_plan_and_binding_refusals_preserve_portfolio(qualified, tmp_path):
         with pytest.raises(RuntimeError, match="writer_already_owned"):
             bind_existing_data_workspace(workspace)
         readback = _json(service, "/api/data-update")
-        context = _json(service, "/api/session?context=1")["research_context"]
-        assert context["data_update"] == readback
+        assert "data_update" not in _json(service, "/api/session?context=1")["research_context"]
         assert readback["status"] == "NO_UPDATE_PUBLICATION" and readback["inputs"] is not None
         plan = _json(service, "/api/data-update/plan", method="POST", payload={})
         market = MarketDataRepository(workspace)

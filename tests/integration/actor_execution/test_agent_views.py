@@ -654,6 +654,7 @@ def test_the_review_bundle_states_the_holdings_once_and_packs_the_findings() -> 
     bundle = render_review_bundle(dossier, task_procedure="Review.")
     assert len(_within_bounds(bundle)) == 1
     text = bundle.text("README.md")
+    assert "your opinion for the book's owner" in " ".join(text.split())
     assert text.count("| AAPL |") == 1
     expected_held = sum(issuer.ending_weight > 0 for issuer in dossier.issuers)
     count = re.search(r"## Holdings \((\d+) held", text)

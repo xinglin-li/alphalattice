@@ -142,6 +142,38 @@ def test_a_bad_price_can_be_set_aside_only_where_every_sector_is_known(sectors_w
     assert ("recoverable_quarantine" in offered) == sectors_whole
 
 
+_NO_BAR, _OTHER = "data.maintenance_stale_payload", "data.provider_fetch_failed"
+
+
+@pytest.mark.proves("feature_engine.a_failure_as_wide_as_the_source_is_the_sources")
+@pytest.mark.parametrize(
+    ("failed", "cohort"),
+    [
+        pytest.param(dict.fromkeys(range(50), _NO_BAR), 50, id="no-bars-for-anyone"),
+        pytest.param(dict.fromkeys(range(25), _NO_BAR), 25, id="the-threshold"),
+        pytest.param(dict.fromkeys(range(24), _NO_BAR), 0, id="one-below-it"),
+        pytest.param(
+            {one: _NO_BAR if one < 13 else _OTHER for one in range(25)}, 0, id="two-causes"
+        ),
+        pytest.param(dict.fromkeys(range(0, 50, 10), _NO_BAR), 5, id="one-whole-sector"),
+        pytest.param(dict.fromkeys(range(0, 40, 10), _NO_BAR), 0, id="all-of-it-but-one"),
+        pytest.param({3: _NO_BAR}, 0, id="one-listings-own"),
+        pytest.param({}, 0, id="nobody-failed"),
+    ],
+)
+def test_a_failure_is_the_sources_once_so_many_share_it(failed, cohort) -> None:
+    """Fifty listings in ten sectors of five."""
+    found = FeatureInputGateway().source_cohort(
+        tuple(
+            replace(_ended_evidence(code), listing_id=f"listing-{one:03d}")
+            for one, code in failed.items()
+        ),
+        active_count=50,
+        sector_by_listing_id={f"listing-{one:03d}": f"Sector {one % 10}" for one in range(50)},
+    )
+    assert (0 if found is None else len(found[2])) == cohort
+
+
 @pytest.mark.proves("feature_engine.a_retention_choice_continues_only_its_own_case")
 def test_a_retention_choice_continues_only_its_own_unchanged_case() -> None:
     """Changed evidence, scope, policy, membership or authority each ends a kept raw move."""

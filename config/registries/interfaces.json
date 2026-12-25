@@ -3602,9 +3602,11 @@
         "request": {
           "allowed": [
             "change_reason",
+            "from_step",
             "goal_declaration",
             "goal_id",
-            "opening_asks"
+            "opening_asks",
+            "person_sentence"
           ],
           "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
           "required": [
@@ -5358,6 +5360,8 @@
           "allowed": [
             "changed_from",
             "strategy_chance",
+            "strategy_change",
+            "strategy_considered",
             "strategy_file",
             "strategy_idea",
             "strategy_label"

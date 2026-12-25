@@ -96,7 +96,7 @@ Records a decision, conclusion or open hypothesis in the goal's record.
 Opens a goal from its declaration and binds this agent session to it; the Host mints a new goal's id, and a goal_id opens only an existing goal.
 
 - Required `--file`.
-- Optional `--reason`, `<goal>`, `--opening-asks`.
+- Optional `--reason`, `--from-step`, `<goal>`, `--opening-asks`, `--sentence`.
 
 ### goal profile
 
@@ -630,7 +630,7 @@ Installs a prepared strategy as non-default research in this workspace; the runn
 Runs a checked strategy file over the past beside holding its own list and shows its scorecard; the same bytes again show the result they had, and a stopped run goes on.
 
 - Required `<strategy-file>`.
-- Optional `--changed-from`, `--chance`, `--idea`, `--label`.
+- Optional `--changed-from`, `--chance`, `--change`, `--considered`, `--idea`, `--label`.
 
 ### strategy plan
 

@@ -24,17 +24,36 @@ const Researches = (() => {
       .finally(() => { if (kept.get(path) === next && next.on === app.page) LiveRecord.shows() ? LiveRecord.drawn() : patchMain(); });
     return next;
   }
+  /* An answer that never changes, read once. */
+  const held = (path) => ask(path, once());
   const all = () => ask('/api/workbench/researches');
   /* One research by its goal; the tries made for no goal are one too, asked for without an id. */
   const LOOSE = 'none', keyOf = (row) => row.goal_id || LOOSE;
   const one = (key) => ask('/api/experience-research' + (key === LOOSE ? '' : '?' + new URLSearchParams({goal_id: key})));
-  const tried = (trial) => ask('/api/workbench/try?' + new URLSearchParams({trial}), once());
-  const beside = (keys, kind = 'trial') => ask('/api/workbench/compare?' + new URLSearchParams(keys.map((key) => [kind, key])), once());
+  const tried = (trial) => held('/api/workbench/try?' + new URLSearchParams({trial}));
+  const beside = (keys, kind = 'trial') => held('/api/workbench/compare?' + new URLSearchParams(keys.map((key) => [kind, key])));
+  /* What the workspace's models are, by the days they scored and what each leans on. */
+  const models = () => ask('/api/workbench/models?' + new URLSearchParams({language: I18N.zh ? 'zh' : 'en'}));
+  /* Where a factor puts the companies on the newest day it holds a value. */
+  const factor = (id) => ask('/api/workbench/factor?' + new URLSearchParams({factor: id}));
   /* The factor studies, with the results of the one asked for, else of the newest. */
   const factors = (study = '') => ask('/api/workbench/factors' + (study ? '?' + new URLSearchParams({study}) : ''));
   /* A page of every work, by what is asked of it, the empty left out; one whole; and the days of the updates named. */
-  const record = (asked = {}) => { const said = new URLSearchParams(Object.entries(asked).filter(([, value]) => value)).toString(); return ask('/api/workbench/record' + (said && '?' + said)); };
+  const QUIET = 15 * 6e4; // after so long without a move a goal is under way no more, so the list is asked for again
+  const record = (asked = {}) => { const said = new URLSearchParams(Object.entries(asked).filter(([, value]) => value)).toString(); return ask('/api/workbench/record' + (said && '?' + said), `${moment()} ${Math.floor(Date.now() / QUIET)}`); };
   const entry = (id) => ask('/api/workbench/record?' + new URLSearchParams({id}));
+  const steps = (goal) => ask('/api/workbench/process?' + new URLSearchParams({goal_id: goal})); // how it was done
+  const step = (goal, key) => ask('/api/workbench/process?' + new URLSearchParams({goal_id: goal, step: key})); // one step, its texts whole
+  /* How many steps each of these goals took and how many were lost, by its id: a few goals at a time from the first. */
+  function walked(works) {
+    const goals = works.filter((x) => x.source === 'goal').map((x) => x.id), came = {};
+    for (let i = 0; i < goals.length; i += FEW) {
+      const {value} = ask('/api/workbench/process?' + new URLSearchParams(goals.slice(i, i + FEW).map((id) => ['of', id])));
+      if (!value) break;
+      Object.assign(came, value.works);
+    }
+    return came;
+  }
   const TRYING = new Set(['research_experiment', 'strategy_judge']); // no study and no try changes what a day came to
   const days = (updates) => ask('/api/workbench/history?' + new URLSearchParams(updates.map((update) => ['day', update])), moment((x) => !TRYING.has(x.task_kind)));
   /* What the days of these works came to, by the update each came from: each day once, a few at a time from the first. */
@@ -53,10 +72,12 @@ const Researches = (() => {
   /* ---- a try in words ---- */
   /* How it ended, by the count of tries of today: what passed the day it was judged may not pass now. */
   const ENDED = {better: 'passed', worse: 'failed', 'cannot be told from luck': 'failed', 'the span is too short to tell': 'short', 'did not run': 'stopped', 'not measured': 'none'};
-  const kindOf = (x) => ENDED[x.word_today] || (x.state === 'running' ? 'running' : x.state === 'registered' ? 'queued' : 'none');
+  const endedAs = (word) => ENDED[word] || 'none';
+  const kindOf = (x) => ENDED[x.word_today] || (x.state === 'unreadable' ? 'elsewhere' : x.state === 'running' ? 'running' : x.state === 'registered' ? 'queued' : 'none');
   const MOVING = {running: 'running', queued: 'waiting'}; // the shape of a try that has not ended
-  const wordOf = (x) => { const kind = kindOf(x); return MOVING[kind] ? say(kind) : t('workbench.page.judged_' + kind); };
-  const markOf = (x) => MOVING[kindOf(x)] || kindOf(x), stateOf = (x) => Board.state(markOf(x), wordOf(x));
+  /* One that ended and whose scorecard this workspace does not hold has no word: it says where that is not. */
+  const wordOf = (x) => t('workbench.page.judged_' + kindOf(x));
+  const markOf = (x) => MOVING[kindOf(x)] || kindOf(x), stateOf = (x) => Board.kind('result', kindOf(x));
   const METHODS = {'factor.screening-development': 'factor', 'alpha.model-development': 'model', 'portfolio.policy-development': 'portfolio', 'risk.covariance-development': 'risk'};
   const nameOf = (x) => x.label || [METHODS[x.method] ? say('of_' + METHODS[x.method]) : codeWords(x.method || x.file || ''), x.candidate].filter(Boolean).join(' ');
   /* Its excess in its own errors and the mark it has to pass today; a study's are its measure's own. */
@@ -74,12 +95,12 @@ const Researches = (() => {
   /* The months a try was measured over, and beside them what makes its figures look better than they were: a list of today's
    * members holds none of those that left it. */
   const span = (x, said = months) => x.from ? [said(x.from, x.to), ...biased(x)].join(' \u00b7 ') : '', biased = (x) => x.todays_members ? [t('report.strategy.survivorship')] : [];
-  /* What was asked, with the days it was measured on beside it, so that a question that names other days is seen to. */
-  function question(words, measured) {
-    const held = measured.filter((x) => x.from), over = held.length ? span({from: held.map((x) => x.from).sort()[0], to: held.map((x) => x.to).sort().at(-1), todays_members: held.some((x) => x.todays_members)}) : '';
-    return words || over ? html`<p class="page-note tries-question">${words ? html`<span>${words}</span>` : ''}${over ? html`<span class="num">${over}</span>` : ''}</p>` : '';
-  }
+  /* The line a research's page opens with: its name and what was asked, and at its end when it was worked on last and the way to its
+   * report. */
+  const heading = (name, {question = '', at = '', goal = ''}) => Board.title(name, '', html`${at ? html`<span class="page-note">${aged(at)}</span>` : ''}${goal ? link(t('workbench.page.today_whole'), 'requests', 'text-btn', {card: goal, part: ''}) : ''}`, question);
   /* A calendar year of a table; one that was measured on a part of it alone says on how many days. */
-  const WHOLE_YEAR = 245, yearOf = ({year, sessions}) => html`${year}${sessions < WHOLE_YEAR ? html`<small class="num">${say('days', {n: count(sessions)})}</small>` : ''}`;
-  return {all, one, tried, beside, factors, record, entry, days, told, moved, again, keyOf, LOOSE, kindOf, markOf, wordOf, yearOf, stateOf, nameOf, scoreOf, alike, markSaid, share, plain, excessOf, excess, month, months, years, span, biased, question, say};
+  const WHOLE_YEAR = 245, yearOf = ({year, sessions}) => html`${year}${sessions < WHOLE_YEAR ? html` <small class="num">${say('days', {n: count(sessions)})}</small>` : ''}`;
+  /* How many were tried and how many of them pass, on every page in the same words. */
+  const tally = (n, passed) => say(n === 1 ? 'row_one' : 'row', {n: count(n), passed: count(passed)});
+  return {QUIET, held, tally, all, one, tried, beside, models, factor, factors, record, entry, steps, step, walked, days, told, moved, again, keyOf, LOOSE, kindOf, endedAs, markOf, wordOf, yearOf, WHOLE_YEAR, stateOf, nameOf, scoreOf, alike, markSaid, share, plain, excessOf, excess, month, months, years, span, biased, heading, say};
 })();

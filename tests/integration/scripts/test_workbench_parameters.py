@@ -15,6 +15,8 @@ from copy import deepcopy
 import pytest
 from scripts import check_ui_parameters as gate
 
+from alphalattice.interface.local_application.person_report import STYLE
+
 
 def test_the_sheets_keep_every_value_in_the_parameter_source():
     assert gate.problems() == []
@@ -59,6 +61,7 @@ OFF_THE_GROUND = [
     (".new-press[data-control] { min-height: var(--space-10); }", "min-height: var(--space-10)"),
     (".new-word { color: rebeccapurple; }", "color: rebeccapurple"),
     (".new-word { color: var(--bar-ink); }", "color: var(--bar-ink)"),
+    (".new-box { background: var(--chip-blue-ground); }", "background: var(--chip-blue-ground)"),
     (".new-state { color: var(--rise); }", "color: var(--rise)"),
 ]
 
@@ -270,3 +273,22 @@ def test_every_edge_owner_declares_increased_contrast():
     # One theme alone cannot conceal the absent mode in the other theme.
     line["light-contrast"] = "var(--muted)"
     assert missing_edge_contrast_modes(broken) == [("line-strong", "dark")]
+
+
+@pytest.mark.proves("local_application.words_are_drawn_on_one_scale")
+def test_a_dated_report_wears_the_workbenchs_own_type_and_colours():
+    """A page saved from the Workbench stands alone, so it carries the values it is drawn with
+    there: each one it names is the Workbench's, by day and in the dark, and no other size."""
+    groups = json.loads(gate.PARAMETERS.read_text("utf-8"))["groups"].values()
+    known = {name: token for group in groups for name, token in group["tokens"].items()}
+    joined = "".join(line.strip() for line in STYLE.splitlines())
+    day, dark = joined.partition(":root{")[2], joined.partition(":root:not([data-theme=light]){")[2]
+    for mode, block in (("light", day), ("dark", dark)):
+        worn = dict(re.findall(r"--([\w-]+):([^;}]+)", block.partition("}")[0]))
+        named = {name: value for name, value in worn.items() if name in known}
+        assert {"sheet", "text", "muted", "accent", "line", "rise", "fall"} <= named.keys()
+        for name, value in named.items():
+            theirs = known[name].get(mode, known[name].get("base"))
+            assert theirs is None or value.replace(" ", "") == theirs.replace(" ", ""), name
+    sizes = {known[f"style-{style}-size"]["base"] for style in ("text", "aside", "name")}
+    assert set(re.findall(r"font(?:-size)?:(?:400 )?([\d.]+px)", STYLE)) == sizes

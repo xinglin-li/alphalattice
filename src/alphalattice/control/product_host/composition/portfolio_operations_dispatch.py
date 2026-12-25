@@ -141,6 +141,7 @@ if TYPE_CHECKING:
     from alphalattice.control.product_host.composition.committee import Floor
     from alphalattice.control.product_host.composition.published_day import PublishedDay
     from alphalattice.control.product_host.composition.research_history import ResearchHistory
+    from alphalattice.interface.local_application.person_report import Language
 
 
 _ASKED_BY_THEIR_OWNER = frozenset({"COMMITTEE_DAILY_ASK", "GOAL_OPEN"})
@@ -829,20 +830,31 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         """A date's published positions as their delivery, composed from what is sealed."""
         from .research_delivery import export_update_delivery  # lazy: numpy, for an export only
 
-        return export_update_delivery(
-            workspace=self.workspace_session.workspace,
-            **self._delivery_parts(request, now),
-            read_data_decisions=self.data_issues.rule_decisions,
-            read_left_out=self.data_issues.left_out,
-        )
+        return export_update_delivery(**self._export_parts(request, now))
 
-    def day_report(self, request: PortfolioResearchOperationRequest) -> str:
-        """The page an export of a date gives now, for the Workbench to show.
+    def _export_parts(
+        self, request: PortfolioResearchOperationRequest, now: datetime
+    ) -> dict[str, Any]:
+        return {
+            "workspace": self.workspace_session.workspace,
+            **self._delivery_parts(request, now),
+            "read_data_decisions": self.data_issues.rule_decisions,
+            "read_left_out": self.data_issues.left_out,
+        }
+
+    def day_report(
+        self, request: PortfolioResearchOperationRequest, reader: Language | None = None
+    ) -> str:
+        """The page an export of a date gives now, for the Workbench to show its `reader`.
 
         A read: it files no floor and completes no goal, as the export does beside its page.
         """
+        from .research_delivery import delivery_page  # lazy: numpy, for a page only
+
         with self.dispatcher.serving_request(), verified_evidence_records():
-            return str(self._update_export(request, self.dispatcher.clock())["html"])
+            return delivery_page(
+                reader=reader, **self._export_parts(request, self.dispatcher.clock())
+            )
 
     def _research_history(self) -> ResearchHistory:
         """The workspace's History over its present owners."""

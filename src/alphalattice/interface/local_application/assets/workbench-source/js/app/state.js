@@ -19,9 +19,9 @@ const THEME_ALIASES = {silver: 'light', titanium: 'light', emerald: 'light', rub
 const ROUTES = {
   overview: ['workbench.nav.overview', 'workbench.nav.overview', 'overview'],
   data: ['Data & Workspace', 'Data maintenance', 'data'],
-  issues: ['Data & Workspace', 'Data issues', 'data'],
-  inputs: ['Data & Workspace', 'Research inputs', 'data'],
-  storage: ['Data & Workspace', 'Storage & retention', 'data'],
+  issues: ['Data & Workspace', 'workbench.page.data_issues', 'data'],
+  inputs: ['Data & Workspace', 'workbench.page.inputs_title', 'data'],
+  storage: ['Data & Workspace', 'workbench.page.storage', 'settings'],
   strategies: ['Portfolio', 'workbench.nav.strategies', 'portfolio'], // a card a strategy
   lab: ['Research Lab', 'New experiment', 'lab'],
   factor: ['Research Lab', 'Factor screening', 'lab'],
@@ -59,7 +59,7 @@ const ROUTES = {
   tasks: ['Tasks', 'Tasks', 'history'],
   advanced: ['Advanced', 'Governance & validation', 'sliders'],
   settings: ['Settings', 'Settings', 'settings'],
-  upgrade: ['Settings', 'Upgrade', 'settings'], // R1: what the installed code changed; reached from Home's decision and the workspace popover
+  upgrade: ['Settings', 'workbench.page.settings_version', 'settings'], // R1: what the installed code changed; reached from Home's decision and the workspace popover
   kit: ['Settings', 'Component workshop', 'kit'],
 };
 /* Routes a reader never meets in the navigation or Quick Open. */
@@ -88,8 +88,6 @@ const app = {
   workspace: Data.workspace(),
   empty: false,
   input: '',
-  data: Data.clocks().data,
-  feature: Data.clocks().feature,
   session: '',
   book: '',
   analysis: '',

@@ -15,6 +15,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from typing import Any, Final, Literal
 
+from alphalattice.interface.local_application.labels import by_name
 from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.interface.local_application.person_report import (
     Language,
@@ -32,11 +33,21 @@ LEVELS: Final = ("watch", "minor", "calm", "quiet", "missed")
 """How a holding stands, the gravest first: one to watch (`companies_to_watch`), whatever was read
 of it; of the others read, one something was found against, however small, and one nothing was; one
 whose company filed nothing in the window; and one the review could not read."""
+_RISKY: Final = LEVELS[:2]
 
 READ_STATES: Final = frozenset({"EXECUTED_WITH_FINDINGS", "EXECUTED_NO_FINDINGS", "UNSTATED"})
 """The states of a company the review read; an older review states none and read what it lists."""
 AGAINST: Final = frozenset({"OBJECT", "CHALLENGE"})
 """What a committee member holds against a holding."""
+_STANCES: Final = ("OBJECT", "RESERVE", "SUPPORT", None)
+"""What a member's stance can hold of a holding, the objection first; None where it only names
+it."""
+_RAISED: Final = "OBJECTED"
+"""What the risk of a company is about where only a member's objection says so."""
+_LARGE: Final = 0.01
+"""The share of the book from which a company is large in it: were it to halve, the book would lose
+a two-hundredth."""
+_HEAVIEST: Final = 3
 _WORD: Final = re.compile(r"[$\u20ac\u00a3]?[^\W_]+(?:[.,'\u2019/&-][^\W_]+)*%?")
 """A word or a figure, as one reads it: `$2.14`, `10-K`, `company's`."""
 _SHARED: Final = 3
@@ -83,13 +94,15 @@ class Filing:
 
 @dataclass(frozen=True)
 class Stance:
-    """What one committee member holds of one holding, why in the member's own short line, and how
-    the chair ruled on the message that says so, where it was ruled on."""
+    """What one committee member holds of one holding, why in the member's own short line, how the
+    chair ruled on the message that says so, where it was ruled on, and the question it was taken
+    `on`, by its kind."""
 
     member: str
     position: str
     line: str = ""
     ruling: str = ""
+    on: str = ""
 
 
 @dataclass(frozen=True)
@@ -155,7 +168,8 @@ def review_page(review: Mapping[str, Any], reading: ReviewReading) -> dict[str, 
         The value the page reads: the verdict, the holdings by how they stand and by what their
         risks are about, how many of those read were read only in part, the companies to watch in
         their one order with a line on each, every holding, every risk, every filing and what the
-        committee said of a holding.
+        committee said of a holding. `large` is the share of the book from which a company weighs
+        more (`how_heavy`), and each holding says whether its own company has it.
     """
     return _Page(review, reading).value()
 
@@ -177,6 +191,18 @@ def review_watch(
     return companies_to_watch(
         review, disputed, {ticker: _share(weight) for ticker, weight in weights.items()}
     )
+
+
+def how_heavy(share: float, against: int) -> int:
+    """How heavy a risk to watch weighs, from one to three: one for the risk, one more where the
+    company is large in the book (`_LARGE`), and one for each reviewer who objects to it. A risk
+    that is not one to watch is one.
+
+    Args:
+        share: The company's part of the book, all its holdings at issue together.
+        against: How many reviewers object to it.
+    """
+    return min(_HEAVIEST, 1 + (share >= _LARGE) + against)
 
 
 def review_verdict(
@@ -222,18 +248,19 @@ def watched_companies(shown: Mapping[str, Any], language: Language) -> list[dict
         language: The language of the page's own words; an author's stay as written.
 
     Returns:
-        For each, its holdings at issue, its name and its share; `line`, its reason, with the
-        `form` and the day `filed` of what that rests on; its `risks`, each with why it matters,
-        what to look for next and the filing's own words; and what each reviewer holds of it, with
-        how many of them are `against`.
+        For each, its holdings at issue, its name and its share; `line`, its reason, else the
+        question a member objects on, with the `form` and the day `filed` of what that rests on;
+        its `risks`, each with why it matters, what to look for next and the filing's own words;
+        and what each reviewer holds of it, with how many of them are `against`.
     """
+    spoken: Final = "zh-CN" if language == "zh" else "en"
     sources = {
         passage["id"]: {**{key: filing[key] for key in ("form", "filed", "address")}, **passage}
         for filings in shown["filings"].values()
         for filing in filings
         for passage in filing["passages"]
     }
-    disputes = catalog_words()["report.disputes"]["zh-CN" if language == "zh" else "en"]
+    words = catalog_words()
     rows = []
     for one in shown["watch"]:
         held = set(one["tickers"])
@@ -242,10 +269,11 @@ def watched_companies(shown: Mapping[str, Any], language: Language) -> list[dict
         said = _voices(s for risk in own for s in risk["stances"] if s["ticker"] in held)
         named = next((risk for risk in risks if risk["title"]), None)
         quote = (named and named["quote"]) or {}
+        asked = words.get(f"report.point.{one['on'].lower()}", words["report.disputes"])
         rows.append(
             {
-                **one,
-                "line": one["line"] or disputes,
+                **{key: one[key] for key in one if key != "on"},
+                "line": one["line"] or asked[spoken],
                 "form": quote.get("form") or "",
                 "filed": quote.get("filed") or "",
                 "risks": risks,
@@ -254,6 +282,49 @@ def watched_companies(shown: Mapping[str, Any], language: Language) -> list[dict
             }
         )
     return rows
+
+
+def company_review(shown: Mapping[str, Any], ticker: str) -> dict[str, list[dict[str, Any]]]:
+    """What a review found of one holding, for the page that opens the company.
+
+    Args:
+        shown: The pages' value (`review_page`).
+        ticker: The holding's ticker.
+
+    Returns:
+        `filings`, each filing of the company the review took up, with what was `said` of it: the
+        one line a reviewer drew from it, a risk's before a finding's; and `stances`, each
+        reviewer's own, the objections first, with what was `said`. What the review does not hold
+        is left out: a field without a value, a list without a row, and all of it for a company
+        that is no holding of it.
+    """
+    holding = next((one for one in shown["holdings"] if one["ticker"] == ticker), None)
+    if holding is None:
+        return {}
+    lines = [(r["title"], r["passages"]) for r in shown["risks"] if ticker in r["tickers"]]
+    lines += [(found["words"], found["passages"]) for found in holding["found"]]
+
+    def drawn(filing: Mapping[str, Any]) -> str:
+        own = {passage["id"] for passage in filing["passages"]}
+        return next((line for line, cited in lines if line and not own.isdisjoint(cited)), "")
+
+    filings = [
+        {key: filing[key] for key in ("accession", "form", "filed", "address", "unread")}
+        | {"said": drawn(filing)}
+        for filing in shown["filings"].get(holding["entity"], ())
+    ]
+    stances = [
+        {**{key: turn[key] for key in ("id", "member", "position")}, "said": turn["words"]}
+        for turn in shown["turns"].get(ticker, ())
+        if turn["kind"] == "STANCE" and turn["under"] is None
+    ]
+    stances.sort(key=lambda one: _STANCES.index(one["position"]))
+    parts = {"filings": filings, "stances": stances}
+    return {
+        part: [{key: value for key, value in row.items() if value} for row in rows]
+        for part, rows in parts.items()
+        if rows
+    }
 
 
 def _voices(stances: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
@@ -351,6 +422,13 @@ class _Page:
             for handle, text in filing.passages
         }
         self.watched = review_watch(review, reading.stances, dict(self.held))
+        self.heavy = {ticker: self._heavy(one) for one in self.watched for ticker in one.tickers}
+        self.large = {
+            ticker
+            for one in self.watched
+            if self._share_of(one) >= _LARGE
+            for ticker in one.tickers
+        }
         self.risks = self._risks()
 
     def value(self) -> dict[str, Any]:
@@ -362,13 +440,14 @@ class _Page:
             "date": subject.get("entry_session"),
             "strategy": subject.get("strategy_package_id"),
             "verdict": review_verdict(self.review, self.reading.stances, self.reading.outcome),
-            "said": self.review["receipt"]["submission"]["overall_rationale"],
+            "said": by_name(self.review["receipt"]["submission"]["overall_rationale"]),
             "window": self.dossier["coverage"].get("nothing_filed_window_days"),
             "times": {
                 "published": self.review["publication"]["published_at"],
                 "as_of": recommendation["evidence_as_of"],
                 "expires": recommendation["evidence_expires_at"],
             },
+            "large": f"{100 * _LARGE:g}%",
             "levels": self._parts(holdings, "level", LEVELS),
             "topics": self._topics(holdings),
             "whole": self._part([r["reached"] == "read" and not r["partly"] for r in holdings]),
@@ -381,18 +460,20 @@ class _Page:
                 for entity, filings in self.reading.filings.items()
             },
             "turns": {
-                ticker: [asdict(turn) | {"marks": self._repeated(ticker, turn)} for turn in turns]
+                ticker: [asdict(turn) for turn in turns]
                 for ticker, turns in self.reading.turns.items()
             },
         }
 
-    def _repeated(self, ticker: str, turn: Turn) -> dict[str, list[list[int]]]:
-        """Where the passages its holding's risks rest on say what a message repeats of them."""
-        passages = [
-            one for risk in self.risks if ticker in risk["tickers"] for one in risk["passages"]
-        ]
-        found = {one: shared_words(turn.whole, self.texts.get(one, "")) for one in passages}
-        return {one: places for one, places in found.items() if places}
+    def _heavy(self, one: Watched) -> int:
+        """How heavy a company to watch weighs (`how_heavy`)."""
+        held = self.reading.stances
+        against = {v.member for t in one.tickers for v in held.get(t, ()) if _against([v])}
+        return how_heavy(self._share_of(one), len(against))
+
+    def _share_of(self, one: Watched) -> float:
+        """A company's part of the book, all its holdings at issue together."""
+        return math.fsum(self.reading.weights.get(t, 0.0) for t in one.tickers)
 
     def _parts(
         self, holdings: Sequence[Mapping[str, Any]], by: str, order: Sequence[str]
@@ -401,31 +482,33 @@ class _Page:
         return [{by: part, **self._part([row[by] == part for row in holdings])} for part in order]
 
     def _topics(self, holdings: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
-        """The holdings with a risk by what it is about, each once and the most to watch first:
-        how many and their share of the book, of all of them, to watch and minor."""
+        """The holdings with a risk by what it is about, each once: how many and their share of the
+        book, of all of them, to watch and minor. The kinds a filing names come first, the largest
+        share before the rest, then those no filing names, and last those a reviewer raised."""
 
         def those(topic: str | None, *levels: str) -> list[bool]:
             return [row["topic"] == topic and row["level"] in levels for row in holdings]
 
-        def weigh(topic: str | None) -> tuple[float, float]:
-            watch, every = those(topic, "watch"), those(topic, "watch", "minor")
-            weights = [weight for _, weight in self.held]
-            return -math.sumprod(weights, watch), -math.sumprod(weights, every)
+        def weigh(topic: str | None) -> float:
+            return -math.sumprod([weight for _, weight in self.held], those(topic, *_RISKY))
 
-        topics = {row["topic"] for row in holdings if row["level"] in {"watch", "minor"}}
+        topics = {row["topic"] for row in holdings if row["level"] in _RISKY}
         return [
             {
                 "topic": topic,
-                **self._part(those(topic, "watch", "minor")),
+                **self._part(those(topic, *_RISKY)),
                 "watch": self._part(those(topic, "watch")),
                 "minor": self._part(those(topic, "minor")),
             }
-            for topic in sorted(topics, key=lambda one: (*weigh(one), one or ""))
+            for topic in sorted(
+                topics, key=lambda one: (one == _RAISED, one is None, weigh(one), one or "")
+            )
         ]
 
     def _topic(self, ticker: str, found: Sequence[Mapping[str, Any]]) -> str | None:
-        """What a holding's risk is about: the topic most of what its serious risks cite is on,
-        or most of what was found against it; None where nothing was, or none says."""
+        """What a holding's risk is about: the topic most of what its serious risks cite is on, or
+        most of what was found against it; where none says, that a member raised it (`_RAISED`),
+        and None without that either."""
         cited = {
             handle
             for risk in self.risks
@@ -434,7 +517,8 @@ class _Page:
         }
         said = [f for f in found if f["finding_handle"] in cited] or [f for f in found if _bad(f)]
         topics = Counter(f["topic"] for f in said if f.get("topic"))
-        return topics.most_common(1)[0][0] if topics else None
+        raised = _RAISED if _against(self.reading.stances.get(ticker, ())) else None
+        return topics.most_common(1)[0][0] if topics else raised
 
     def _part(self, chosen: Sequence[bool]) -> dict[str, Any]:
         """The holdings chosen: how many, and their share of the book."""
@@ -464,6 +548,8 @@ class _Page:
             else "minor"
             if any(map(_bad, found))
             else "calm",
+            "heavy": self.heavy.get(ticker, int(reached == "read" and any(map(_bad, found)))),
+            "large": ticker in self.large,
             "topic": self._topic(ticker, found),
             "findings": len(found),
             "found": [
@@ -484,14 +570,16 @@ class _Page:
 
     def _watch(self, one: Watched) -> dict[str, Any]:
         """A company to watch: its holdings at issue, their share together, and the first line said
-        of why; none where a member only objects."""
+        of why; where no one wrote one, the question a member objects `on`."""
         said = (r["title"] for r in self.risks if r["serious"] and one.ticker in r["tickers"])
+        against = (v for t in one.tickers for v in self.reading.stances.get(t, ()) if _against([v]))
         return {
             "ticker": one.ticker,
             "tickers": list(one.tickers),
             "name": self.reading.companies.get(one.ticker, ""),
-            "share": _share(math.fsum(self.reading.weights.get(t, 0.0) for t in one.tickers)),
+            "share": _share(self._share_of(one)),
             "line": next(filter(None, said), ""),
+            "on": next((v.on for v in against if v.on), ""),
         }
 
     def _risks(self) -> list[dict[str, Any]]:
@@ -527,9 +615,9 @@ class _Page:
         return rank, {
             **self._subject(issue["issue_handle"], tickers),
             "entities": list(issue["affected_entities"]),
-            "title": _without_ticker(line, tickers) or first_sentence(why),
-            "why": why,
-            "next": issue.get("recommendation", ""),
+            "title": by_name(_without_ticker(line, tickers) or first_sentence(why)),
+            "why": by_name(why),
+            "next": by_name(issue.get("recommendation", "")),
             "serious": is_serious(issue),
             "basis": evaluated.get("effective_interpretation", issue["evidence_interpretation"]),
             "structure": evaluated.get("structure"),
@@ -539,12 +627,17 @@ class _Page:
         }
 
     def _objected(self, one: Watched) -> dict[str, Any]:
-        """A company a member objects to that has no serious risk."""
-        said = [v for ticker in one.tickers for v in self.reading.stances.get(ticker, ())]
+        """A company a member objects to that has no serious risk: its line is that member's own,
+        else the first sentence the member wrote of it."""
+        held, turns = self.reading.stances, self.reading.turns
+        said = [v for t in one.tickers for v in held.get(t, ()) if _against([v])]
+        members = {v.member for v in said}
+        wrote = (v.words for t in one.tickers for v in turns.get(t, ()) if v.member in members)
+        lines = [v.line for v in said if v.line] or [first_sentence(w) for w in wrote if w]
         return {
             **self._subject(f"COMMITTEE-{one.ticker}", one.tickers),
             "entities": [],
-            "title": next((v.line for v in said if v.position in AGAINST and v.line), ""),
+            "title": next(iter(lines), ""),
             "why": "",
             "next": "",
             "serious": True,
