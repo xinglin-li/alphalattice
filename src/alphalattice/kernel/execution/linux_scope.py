@@ -18,6 +18,10 @@ from typing import Any
 from uuid import uuid4
 
 _CGROUP = Path("/sys/fs/cgroup")
+_READ_AGAIN = 0.1
+"""Seconds a stop sleeps at most before it reads its cgroup again. The kernel tells of a change at
+most once in 10 ms, and a word still held back goes with a cgroup removed meanwhile; the removal
+itself wakes nobody."""
 _RUNTIME = "XDG_RUNTIME_DIR"
 """Where the scope launcher finds the user manager. A child whose environment lacks it (a
 plugin child keeps only a few names) has it lent to its launcher alone."""
@@ -72,6 +76,12 @@ def _text(path: Path) -> str | None:
         return path.read_text(encoding="ascii")
     except FileNotFoundError:
         return None
+
+
+def _populated(events: Any) -> bool:
+    """Whether a cgroup's open ``cgroup.events`` says a process is still in its tree."""
+    events.seek(0)
+    return b"populated 0" not in events.read().splitlines()
 
 
 def _groups(directory: Path) -> list[Path]:
@@ -193,16 +203,18 @@ class LinuxScope:
                 watcher = native["poll"]()
                 watcher.register(events, native["POLLPRI"])
                 deadline = time.monotonic() + 5 if deadline is None else deadline
-                while time.monotonic() < deadline:
-                    events.seek(0)
-                    if b"populated 0" in events.read().splitlines():
-                        return
-                    watcher.poll(max(1, int((deadline - time.monotonic()) * 1000)))
+                while populated := _populated(events):  # read again after the last sleep too
+                    if (left := deadline - time.monotonic()) <= 0:
+                        break
+                    watcher.poll(max(1, int(min(left, _READ_AGAIN) * 1000)))
+            if not populated:
+                return
+            held = ", ".join(f"{pid} {name or 'ended'}" for pid, name in self.processes())
         except OSError as error:
             if error.errno not in {errno.ENOENT, errno.ENODEV}:
                 raise
             return  # The emptied cgroup was removed by its manager: its tree has ended.
-        raise RuntimeError("spawn.tree_not_stopped: Linux cgroup still populated")
+        raise RuntimeError(f"spawn.tree_not_stopped: Linux cgroup still populated: {held}")
 
     def close(self) -> None:
         """Release the held accounting descriptors."""

@@ -84,6 +84,7 @@ from alphalattice.control.product_host.composition.portfolio_operations_views im
 )
 from alphalattice.control.product_host.storage.inventory import StorageInventoryError
 from alphalattice.control.product_host.storage.retention import StorageRetentionError
+from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE
 from alphalattice.interface.local_application.portfolio_request_fields.contracts import (
     REVIEW_OPERATIONS,
 )
@@ -149,6 +150,10 @@ class PortfolioResearchOperations(
                 direct_person
                 and request.operation in PERSON_DECISIONS
                 and request.operation != "DECISION_ANSWER"
+                and (
+                    request.operation != "STRATEGY_DEPLOY"
+                    or getattr(REQUEST_PROVENANCE.get(), "answers", None) is not None
+                )
             ):
                 return self._confirmed(request, dispatch)
             return dispatch()

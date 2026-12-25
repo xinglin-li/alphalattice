@@ -2553,9 +2553,9 @@ def _assert_first_use_continues_on_the_same_task(
         monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", str(uuid4()))
     long_continuation = view == "long-continuation"
     if oversized:
-        launcher = "C:/proof/" + "\u79d1" * 190 + "/alphalattice.exe"
+        launcher = "C:/proof/" + "\u79d1" * 232 + "/alphalattice.exe"
         monkeypatch.setattr(cli_contract, "command_prefix", lambda **_: (launcher,))
-    sentence = "\u95ee" * 900 if long_continuation else "Positions for Monday."
+    sentence = "\u95ee" * 1200 if long_continuation else "Positions for Monday."
     if powershell:
         sentence = (
             "Positions for \u201cMonday\u201d from the person\u2019s \u201eopening\u201c notes.\n"
@@ -2595,7 +2595,7 @@ def _assert_first_use_continues_on_the_same_task(
     saved_first_use = saved_body.get("first_use", {})
     if oversized:
         assert isinstance(asks, list), asks  # the questions stay, never a mark in their place
-        assert len(asks) == 3 and len({ask["kind"] for ask in asks}) == 3
+        assert len(asks) == 1
         prompt = "question" if view.startswith("oversize-claude-") else "title"
         assert all(ask["prompt"][prompt] and ask["prompt_zh"][prompt] for ask in asks)
         assert all("relay" not in ask for ask in asks)
@@ -2699,6 +2699,8 @@ def test_first_use_offers_delegated_network_before_daily_consent(tmp_path, setup
         return request(document, timeout=timeout)
 
     host.request = on_request
+    from alphalattice.interface.local_application.goals import FIRST_USE_ASK_NOW
+
     answer = _first_use(host)
     assert sent == [{"operation": "NETWORK_ACCESS_SET", "network_enabled": True}]
     assert answer["status"] == "ALREADY_PREPARED", answer
@@ -2707,9 +2709,7 @@ def test_first_use_offers_delegated_network_before_daily_consent(tmp_path, setup
     at = steps.index("network")
     assert steps[at - 1 : at + 2] == ["plan", "network", "plan"], steps
     assert answer["first_use"]["person_questions"][0]["code"] == "network.daily_updates"
-    notice = answer["first_use"]["before_first_use"][1]
-    assert "one question tool call" in notice.lower()
-    assert "dated update" in notice
+    assert answer["first_use"]["before_first_use"][1] == FIRST_USE_ASK_NOW[0]
 
 
 @pytest.mark.parametrize(
@@ -2880,12 +2880,13 @@ class _AskingHost(_RoadHost):
         self.admitted: list[str] = []
         self.ends_at = 0.0
         self.answered: set[str] = set()
+        self.said_no = False  # a no names no reader, so the review asks its own question
         self.replies_at: float | None = None  # the person answers while the command runs
         self.dies_at: str | None = None  # the step at which the command is lost
         self.workbench_open = False
 
     def answer_all(self) -> None:
-        self.answered = {"network.daily_updates", "review.analyst_reads", "committee.daily"}
+        self.answered = {"network.daily_updates"}
 
     def request(self, document: dict[str, Any], timeout: float | None = None) -> dict[str, Any]:
         operation, task = document["operation"], document.get("task_id")
@@ -2910,7 +2911,7 @@ class _AskingHost(_RoadHost):
                 self.answer_all()
             self.prepared = self.now >= self.ends_at
             return {"lifecycle": "SUCCEEDED" if self.prepared else "RUNNING", "task_id": task}
-        self.asks_analysts = "review.analyst_reads" not in self.answered
+        self.asks_analysts = "network.daily_updates" not in self.answered or self.said_no
         answer = super().request(document, timeout)
         if operation == "GOAL_OPEN" and (asked := answer.get("person_questions")):
             left = [
@@ -2954,7 +2955,7 @@ _FIRST_USE_WORDS = [
     *("--max-wait", "540"),
 ]
 _ASK = "ASK_THE_PERSON_THEN_RUN_THE_CONTINUATION"
-_CODES = ["network.daily_updates", "review.analyst_reads", "committee.daily"]
+_CODES = ["network.daily_updates"]
 
 
 def _onward(answer: dict[str, Any], verb: str = "first-use") -> list[str]:
@@ -3000,8 +3001,13 @@ def test_a_literal_follower_asks_then_goes_on_to_the_review(
         return
     # Repeated without a reply, it goes as far as the review, which waits for the one it needs.
     assert answer["next_action"] == "RELAY_FIRST_USE_ANSWERS"
+    onward = _onward(answer, "road")
     asking.answer_all()
-    assert _printed(asking, _onward(answer, "road"), capsys)["status"] == "JUDGEMENT"
+    asking.said_no = True  # then the review's own question on who reads is the one left
+    asked = _printed(asking, onward, capsys)
+    assert (asked["status"], asked["next_action"]) == ("PERSON_DECISION", "ASK_THE_PERSON_ONCE")
+    asking.said_no = False
+    assert _printed(asking, onward, capsys)["status"] == "JUDGEMENT"
 
 
 @pytest.mark.proves("local_application.first_use_ends_once_to_ask")
@@ -3060,7 +3066,7 @@ def test_the_questions_are_asked_once_whatever_came_of_the_first_call(
     assert (first["outcome"], first["data"]["next_action"], asking.now) == ("PENDING", _ASK, 0.0)
     ended = case == "prepared-at-once"
     assert first["data"]["lifecycle"] == ("SUCCEEDED" if ended else "RUNNING")
-    assert len(first["data"]["first_use"]["ask_now"]) == 3
+    assert len(first["data"]["first_use"]["ask_now"]) == 1
     assert not any(sent["operation"] == "RUN" for sent in asking.sent)  # no book ran unasked
     again = _printed(asking, _FIRST_USE_WORDS, capsys)
     assert again.get("next_action") != _ASK and asking.admitted == ["t-prepare-0"]
@@ -3136,7 +3142,7 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
     assert answer["published_binding_hash"] == "b"  # the prepared data's version stays read
     assert answer["first_use"]["road"] and answer["first_use"]["date"]
     codes = [q["code"] for q in answer["first_use"]["person_questions"]]
-    assert codes == ["network.daily_updates", "review.analyst_reads", "committee.daily"]
+    assert codes == _CODES
     book = {"operation": "RUN", "spec": {"strategy_package_id": "pkg-2"}}
     assert answer["first_use"]["other_packages"] == [{"strategy_package_id": "pkg-2", "book": book}]
     said = [*before_wait, *map(json.loads, capsys.readouterr().err.splitlines())]
@@ -3271,22 +3277,14 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
         asked["checkpoint_seq"],
     )
     items = asked["first_use"]["ask_now"]
-    assert "512" in items[1]["relay"][0][0]
-    assert "--question-id" not in items[1]["relay"][0][0]
-    assert [item["kind"] for item in items] == [
-        "network.daily_updates",
-        "review.analyst_reads",
-        "committee.daily",
-    ]
+    assert "512" in items[0]["relay"][0][1]
+    assert "--question-id" not in items[0]["relay"][0][1]
+    assert [item["kind"] for item in items] == _CODES
     assert "workbench link" in asked["first_use"]["before_first_use"][0]
     # An unconfirmed data issue stops the call there, with the coded question in both languages.
     stopped = _first_use(_FirstUseHost(tmp_path / "workspace-4"))
     questions = stopped["first_use"].get("person_questions", [])
-    assert [q["code"] for q in questions] == [
-        "network.daily_updates",
-        "review.analyst_reads",
-        "committee.daily",
-    ]
+    assert [q["code"] for q in questions] == _CODES
     assert questions[0]["words"] == stopped["first_use"]["ask_now"][0]["prompt"]["title"]
     assert questions[0]["words_zh"] and questions[0]["words_zh"] != questions[0]["words"]
     assert stopped["first_use"]["stopped_at"] == "issues"
@@ -3353,8 +3351,8 @@ _NO_BOOK = {"flow": "RUN_FORWARD", "status": "NO_BOOK_YET"}
 _JUDGED = ("status", "JUDGEMENT")
 _ROAD_CASES: dict[str, tuple[Any, ...]] = {
     # (installed intents, prepared before the goal or its bound goal, standing reading answer,
-    # where the call ends, the opening's questions beside the network one)
-    "goes-on-in-its-own-folder": ([], False, None, _JUDGED, ["review.analyst_reads"]),
+    # where the call ends, the opening's question)
+    "goes-on-in-its-own-folder": ([], False, None, _JUDGED, _CODES),
     "after-preparation": ([], True, None, ("next_action", "BUILD_THE_STRATEGY"), []),
     "after-preparation-in-a-bound-goal": ([], "g", None, ("next_action", "BUILD_THE_STRATEGY"), []),
     "several-intents": (
@@ -3362,7 +3360,7 @@ _ROAD_CASES: dict[str, tuple[Any, ...]] = {
         False,
         None,
         ("next_action", "RUN_THE_BOOK"),
-        ["review.analyst_reads"],
+        _CODES,
     ),
     "past-its-book": (
         [_PAST_ITS_BOOK],
@@ -3391,16 +3389,15 @@ _ROAD_CASES: dict[str, tuple[Any, ...]] = {
         False,
         ("SUBAGENTS", 512),
         _JUDGED,
-        ["review.analyst_reads"],
+        _CODES,
     ),
-    "answered-for-fewer": ([], False, ("SUBAGENTS", 511), _JUDGED, ["review.analyst_reads"]),
-    "answered-in-session": ([], False, ("IN_SESSION", 512), _JUDGED, []),
+    "answered-for-fewer": ([], False, ("SUBAGENTS", 511), _JUDGED, _CODES),
+    "answered-in-session": ([], False, ("IN_SESSION", 512), _JUDGED, _CODES),
 }
 """With data prepared under the first use's own goal and one intent forward, the call goes on
 through the review in its own folder, from a finished book never activated too; the
 after-preparation note, several intents and a book once activated keep their answers. The
-opening asks who reads the review's Analyst bundles beside its network question. A legacy
-subagent choice with only a bundle count needs a bounded ask."""
+opening asks its one question whatever standing choice names who reads."""
 
 
 def _take_the_road(
@@ -3443,13 +3440,10 @@ def _take_the_road(
             assert answer["first_use"]["strategy_package_ids"] == ["pkg"], case
     codes = [q["code"] for q in answer["first_use"].get("person_questions", [])]
     if asked is not None:  # a first use after preparation opens no goal: nothing is asked
-        assert codes == (
-            ["network.daily_updates", *asked, "committee.daily"] if codes else asked
-        ), (case, codes)
+        assert codes == asked, (case, codes)
     said = answer["first_use"]["ask_now"]
-    analyst = [item for item in said if item["kind"] == "review.analyst_reads"]
-    assert bool(analyst) is ("review.analyst_reads" in codes), case
-    assert all("512" in option[0] for item in analyst for option in item["relay"])
+    assert [item["kind"] for item in said] == codes, case
+    assert all("512" in item["relay"][0][1] for item in said)
 
 
 @pytest.mark.proves("local_application.delegated_preparation_takes_offered_evidence_steps")

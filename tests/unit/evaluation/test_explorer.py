@@ -14,9 +14,9 @@ NO_WAY = "refusal has no filled way back"
 
 
 @pytest.mark.proves("evaluation.the_path_explorer_reads_a_refusals_repair")
-def test_an_answer_offers_the_walk_what_it_offers_the_command_line() -> None:
-    """A whole repair is offered once though the envelope and its data both hold it; a command
-    template, a part too deep for `--action` and an offer inside another offer are none."""
+def test_an_answer_offers_the_walk_what_it_offers_the_command_line(tmp_path) -> None:
+    """The walk sends each whole repair once and a first use's printed continuation, and no
+    command template, part too deep for `--action`, inner offer or form with an empty place."""
     repair = {"operation": "COMMITTEE_SUBMIT", "committee_message": {"kind": "STANCE"}}
     templates = {"corrected": repair, "goal": {"command": "goal open", "choices": ["<title>"]}}
     deep = {"next_templates": {"deep": {"operation": "TASKS"}}}
@@ -31,6 +31,18 @@ def test_an_answer_offers_the_walk_what_it_offers_the_command_line() -> None:
     }
     assert offers(answer) == [("outer", inside), ("corrected", repair)]
     assert set(offered_requests(answer)) == {"outer", "corrected"}
+
+    line = "alphalattice --goal g first-use prepare --date 2026-08-03 --output 'an answer.json'"
+    asked = {"status": "STILL_RUNNING", "task_id": "t", "first_use": {"continuation": line}}
+    asked["next_action"] = "ASK_THE_PERSON_THEN_RUN_THE_CONTINUATION"
+    form = {"operation": "GOAL_REVISE", "goal_id": "g", "goal_hash": "h", "goal_declaration": None}
+    ended = {"outcome": "OK", "next_requests": {"revise": form}}
+    answers, sent = [ended, {"outcome": "PENDING", "data": asked}], []
+    scenario = SimpleNamespace(id="asks", forbidden_acts=(), expected_route=())
+    walk = Explorer(lambda argv: sent.append(argv) or answers.pop(), None, scenario, tmp_path)
+    walk.request_fields = {"GOAL_REVISE": {"required": ["change_reason", "goal_declaration"]}}
+    begin = ["first-use", "prepare", "--date", "2026-08-03"]
+    assert walk.explore([begin])[0]["passed"] and sent == [begin, begin]
 
 
 @pytest.mark.proves("evaluation.the_path_explorer_reads_a_refusals_repair")

@@ -2913,9 +2913,7 @@ def test_the_daily_committee_is_the_persons_and_the_first_use_asks_it_once(
     opened = Request(operation="GOAL_OPEN", goal_declaration=declared, change_reason="Said")
     opening = app.operate(opened, "EXTERNAL_AUTOMATION")
     goal_id = opening["goal_id"]
-    assert [q["words"] for q in opening["person_questions"] if q["code"] == "committee.daily"] == [
-        DAILY_ASK
-    ]
+    assert [q["code"] for q in opening["person_questions"]] == ["network.daily_updates"]
     before_review = setting("HUMAN")
     assert "goal" not in before_review["next_requests"]
     store.attribute(UUID(goal_id), {"review_road": road_id})

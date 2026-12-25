@@ -6473,7 +6473,7 @@
     "name": "set_by",
     "kind": "object",
     "required": false,
-    "meaning": "Who set the control for the person: their first-use goal's delegation with when its setting ends, after which it reads closed, or the agent session that relayed their yes (`relayed_by`)."
+    "meaning": "Who set the control for the person: their first-use goal's delegation with when its setting ends, after which it reads closed, or the agent session that relayed their yes (`relayed_by`). `asked` is the question a yes answered, on the page or relayed."
    },
    {
     "name": "daily_question",
@@ -6531,7 +6531,7 @@
     "name": "set_by",
     "kind": "object",
     "required": false,
-    "meaning": "Who set the control for the person: their first-use goal's delegation with when its setting ends, after which it reads closed, or the agent session that relayed their yes (`relayed_by`)."
+    "meaning": "Who set the control for the person: their first-use goal's delegation with when its setting ends, after which it reads closed, or the agent session that relayed their yes (`relayed_by`). `asked` is the question a yes answered, on the page or relayed."
    },
    {
     "name": "daily_question",
@@ -11896,6 +11896,58 @@
    }
   ]
  },
+ "STRATEGY_DEPLOY": {
+  "fields": [
+   {
+    "name": "status",
+    "kind": "string",
+    "required": true,
+    "meaning": "PERSON_DECISION_REQUIRED while the person has not answered; on their yes, how the start's Task was admitted; REFUSED when nothing was started."
+   },
+   {
+    "name": "strategy_name",
+    "kind": "string",
+    "required": false,
+    "meaning": "The strategy the question is about."
+   },
+   {
+    "name": "terms",
+    "kind": "object",
+    "required": false,
+    "meaning": "What a yes would do: the strategy and its version, the run whose book opens it, the list, the session it first decides after and the one it enters on, what it replaces, the schedule's setting it moves and its past's one line."
+   },
+   {
+    "name": "person_questions",
+    "kind": "array",
+    "required": false,
+    "meaning": "The one question to put to the person, as worded, with the `question_id` a yes names."
+   },
+   {
+    "name": "task_id",
+    "kind": "string",
+    "required": false,
+    "meaning": "The Task that starts it, on a yes."
+   },
+   {
+    "name": "lifecycle",
+    "kind": "string",
+    "required": false,
+    "meaning": "The Task's state when it was admitted."
+   },
+   {
+    "name": "next_requests",
+    "kind": "object",
+    "required": false,
+    "meaning": "`status`: the read that follows the Task."
+   },
+   {
+    "name": "attributed_goal_id",
+    "kind": "string",
+    "required": false,
+    "meaning": "The goal the Host counted this request toward, by its id; only when the request named a goal or its agent session holds one."
+   }
+  ]
+ },
  "STRATEGY_DEACTIVATE": {
   "fields": [
    {
@@ -11908,7 +11960,19 @@
     "name": "strategy_package_id",
     "kind": "string",
     "required": true,
-    "meaning": "The package stopped."
+    "meaning": "The package stopped; the first, when the request named none and more ran."
+   },
+   {
+    "name": "stopped",
+    "kind": "array",
+    "required": true,
+    "meaning": "Every package this request stopped."
+   },
+   {
+    "name": "detail",
+    "kind": "string",
+    "required": false,
+    "meaning": "What follows once nothing runs: no daily update, until a strategy is put to work."
    },
    {
     "name": "workspace_manifest_hash",

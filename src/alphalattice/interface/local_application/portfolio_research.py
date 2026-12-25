@@ -20,6 +20,7 @@ them.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass, fields
@@ -56,7 +57,11 @@ from alphalattice.kernel.identity import is_blake3
 from alphalattice.protocols.actor_execution.bundles import AgentRole
 
 from .portfolio_request_fields import FIELD_OWNER, request_fields
-from .portfolio_request_fields.contracts import PortfolioResearchOperation, RequestFieldModel
+from .portfolio_request_fields.contracts import (
+    DECISION_CHOICE,
+    PortfolioResearchOperation,
+    RequestFieldModel,
+)
 
 if TYPE_CHECKING:
     import numpy as np
@@ -194,10 +199,11 @@ TRYOUT_STEPS: Final[frozenset[str]] = frozenset(
 """The person's steps a five-minute trial's goal delegates to the agent that runs it: what it
 downloads. A trial decides no data issue and activates nothing."""
 
-PERSON_DECISIONS: Final[frozenset[str]] = PERSON_ONLY | FIRST_USE_STEPS
+PERSON_DECISIONS: Final[frozenset[str]] = PERSON_ONLY | FIRST_USE_STEPS | {"STRATEGY_DEPLOY"}
 """The person's decisions an agent sends with the person's yes, asked in one line
-(`person_confirmation`): each person-only operation, and each first-use step outside its goal's
-delegation. A paid action or a real order never joins it."""
+(`person_confirmation`): each person-only operation, each first-use step outside its goal's
+delegation, and a strategy's deployment, which anyone may ask about and only the person's yes to
+its terms starts. A paid action or a real order never joins it."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -273,6 +279,8 @@ class PortfolioResearchOperationRequest:
     portfolio_scope: Literal["holdings"] | None = None
     spec: dict[str, object] | None = None
     strategy_package_id: str | None = None
+    strategy_name: str | None = None
+    strategy_replaced: str | None = None
     component_id: str | None = None
     model_lifecycle: Literal["LIGHT", "FULL"] | None = None
     """A component's lifecycle: the light default, or the component's FULL lifecycle by name."""
@@ -386,7 +394,7 @@ class PortfolioResearchOperationRequest:
     declared_capital_usd: float | None = None
     network_enabled: bool | None = None
     decision_id: UUID | None = None
-    decision_answer: Literal["approve", "decline", "SUBAGENTS", "IN_SESSION"] | None = None
+    decision_answer: str | None = None
     evidence_documents_per_issuer: int | None = None
     evidence_total_documents: int | None = None
     evidence_total_bytes: int | None = None
@@ -449,11 +457,8 @@ class PortfolioResearchOperationRequest:
         if self.operation == "DECISION_ANSWER":
             if self.decision_id is not None and not isinstance(self.decision_id, UUID):
                 raise LocalApplicationError("door.decision_id_invalid")
-            if self.decision_answer is not None and self.decision_answer not in (
-                "approve",
-                "decline",
-                "SUBAGENTS",
-                "IN_SESSION",
+            if self.decision_answer is not None and not re.fullmatch(
+                DECISION_CHOICE, self.decision_answer
             ):
                 raise LocalApplicationError("door.decision_answer_invalid")
         if (self.recovery_task_id is None) != (self.recovery_task_hash is None):

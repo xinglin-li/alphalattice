@@ -195,6 +195,8 @@
         "zh-CN": "无法读取策略启用的结果记录。请打开该策略的账本控制面板，查看它是否正在向前运行。"
       }
     },
+    "workbench.strategy.closing": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Replaced; its last days settle", "zh-CN": "已被取代；最后几天的结果仍在结算"}},
+    "workbench.strategy.deploy_by_agent": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["strategy"], "words": {"en": "Another strategy runs. Tell your agent: deploy {strategy}", "zh-CN": "另一个策略正在运行。请告诉你的代理：部署 {strategy}"}},
     "workbench.strategy.activation": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
@@ -232,9 +234,9 @@
       "words": { "en": "Positive in direction · not confirmed under Holm", "zh-CN": "方向为正 · 未经 Holm 确认" }
     },
     "first_use.watch_in_workbench": {"owner":"alphalattice.interface.local_application","kind":"MESSAGE","arguments":["command"],"words":{"en":"Run `{command}` to get a fresh Workbench link.","zh-CN":"运行 `{command}` 获取新的工作台链接。"}},
-    "first_use.analyst_reads_ask": {"owner":"alphalattice.interface.local_application","kind":"MESSAGE","arguments":[],"words":{"en":"May up to three Analyst subagents read the SEC filings side by side, for this review and later ones in this workspace? A later review that is far larger asks again, and you can change this answer at any time. You can also choose in-session reading when offered.","zh-CN":"这次审核和此工作区以后的审核，可以让最多三个分析师子代理同时阅读 SEC 文件吗？以后的审核如果大得多，会再次询问；你也可以随时更改这个答复。如果提供本会话阅读，你也可以选择在本会话中逐份阅读。"}},
-    "first_use.ask_now_delegated": {"owner":"alphalattice.interface.local_application","kind":"MESSAGE","arguments":[],"words":{"en":"Unless this workspace's Evidence is set up already, the review of the date's positions acquires recent SEC filings within the default budget under the first use's delegation, and downloads the retrieval model at the size its setup states; the agent also installs the locked retrieval packages under this consent without another question. Once the book is activated, the Host starts the review and prepares the book's Evidence while the dated update runs. Tell the person this in one line. Make one question tool call with a questions list built from each ask_now entry's prompt or prompt_zh for the person's language. Keep each question's kind and relay with you. Use that relay for the person's exact answer, including no.","zh-CN":"除非此工作区的证据已经设置好，否则对该日期持仓的复核会在首次使用的委托下按默认额度获取近期的 SEC 文件，并按设置所述的大小下载检索模型；智能体还会在此次同意范围内安装已锁定的检索依赖包，无需再次询问。组合激活后，Host 会启动复核，并在该日期的更新运行期间准备组合证据。请现在用一句话告知用户。按用户的语言，从 ask_now 的每一项取出 prompt 或 prompt_zh，组成 questions 列表，一次提交给提问工具。保留每道问题的 kind 和 relay。用对应的 relay 逐字转达用户的每项答复，包括否定答复。"}},
-    "first_use.on_home": {"owner":"alphalattice.interface.local_application","kind":"MESSAGE","arguments":[],"words":{"en":"Unless this workspace's Evidence is set up already, the review of the date's positions acquires recent SEC filings within the default budget under the first use's delegation, and downloads the retrieval model at the size its setup states; the agent also installs the locked retrieval packages under this consent without another question. Once the book is activated, the Host starts the review and prepares the book's Evidence while the dated update runs. Tell the person this in one line. The Workbench is open and shows this first use's questions on Home, under Needs a decision. Say one sentence that points the person there. Do not ask them here and do not wait for the answers: go on with the next step. Only if the person answers here, use that question's relay in if_answered_here for their exact answer, including no.","zh-CN":"除非此工作区的证据已经设置好，否则对该日期持仓的复核会在首次使用的委托下按默认额度获取近期的 SEC 文件，并按设置所述的大小下载检索模型；智能体还会在此次同意范围内安装已锁定的检索依赖包，无需再次询问。组合激活后，Host 会启动复核，并在该日期的更新运行期间准备组合证据。请现在用一句话告知用户。工作台已打开，首页的“需要决定”里已显示首次使用的问题。用一句话请本人到那里回答。不要在这里再问，也不要等待回答，直接继续下一步。只有本人在这里回答时，才用 if_answered_here 中该问题的 relay 逐字转达，包括否定答复。"}},
+    "first_use.ask_now_delegated": {"owner":"alphalattice.interface.local_application","kind":"MESSAGE","arguments":[],"words":{"en":"Unless this workspace's Evidence is set up already, the review of the date's positions acquires recent SEC filings within the default budget under the first use's delegation, and downloads the retrieval model at the size its setup states; the agent also installs the locked retrieval packages under this consent without another question. Once the book is activated, the Host starts the review and prepares the book's Evidence while the dated update runs. Tell the person this in one line. Then ask ask_now's one question with the question tool, from its prompt or prompt_zh for the person's language, and use its relay for the person's exact answer, including no. When they say yes and change a part, relay the yes first and then that part: yes_but holds the relay for reading the filings yourself, and `evidence-consent set --per-issuer` the number of filings. A daily committee is not asked here; the person can ask for one at any time.","zh-CN":"除非此工作区的证据已经设置好，否则对该日期持仓的复核会在首次使用的委托下按默认额度获取近期的 SEC 文件，并按设置所述的大小下载检索模型；智能体还会在此次同意范围内安装已锁定的检索依赖包，无需再次询问。组合激活后，Host 会启动复核，并在该日期的更新运行期间准备组合证据。请现在用一句话告知用户。然后按用户的语言，用提问工具提出 ask_now 里唯一的问题（取 prompt 或 prompt_zh），并用它的 relay 逐字转达用户的答复，包括否定答复。用户说是但要改其中一部分时，先转达“是”，再转达那一部分：由你自己阅读文件的 relay 在 yes_but 里，文件份数用 `evidence-consent set --per-issuer`。这里不问每日委员会；用户随时可以提出。"}},
+    "first_use.on_home": {"owner":"alphalattice.interface.local_application","kind":"MESSAGE","arguments":[],"words":{"en":"Unless this workspace's Evidence is set up already, the review of the date's positions acquires recent SEC filings within the default budget under the first use's delegation, and downloads the retrieval model at the size its setup states; the agent also installs the locked retrieval packages under this consent without another question. Once the book is activated, the Host starts the review and prepares the book's Evidence while the dated update runs. Tell the person this in one line. The Workbench is open and shows this first use's one question on Home, under Needs a decision. Say one sentence that points the person there. Do not ask it here and do not wait for the answer: go on with the next step. Only if the person answers here, use its relay in if_answered_here for their exact answer, including no. A daily committee is not asked here; the person can ask for one at any time.","zh-CN":"除非此工作区的证据已经设置好，否则对该日期持仓的复核会在首次使用的委托下按默认额度获取近期的 SEC 文件，并按设置所述的大小下载检索模型；智能体还会在此次同意范围内安装已锁定的检索依赖包，无需再次询问。组合激活后，Host 会启动复核，并在该日期的更新运行期间准备组合证据。请现在用一句话告知用户。工作台已打开，首页的“需要决定”里已显示首次使用的唯一问题。用一句话请本人到那里回答。不要在这里再问，也不要等待回答，直接继续下一步。只有本人在这里回答时，才用 if_answered_here 中的 relay 逐字转达，包括否定答复。这里不问每日委员会；本人随时可以提出。"}},
+    "first_use.yes_waits_for_the_network": {"owner":"alphalattice.interface.local_application","kind":"MESSAGE","arguments":["reason"],"words":{"en":"The network is held offline, so a yes to the daily question is kept but takes effect only once that ends. {reason}","zh-CN":"网络目前被保持离线，因此对每日更新问题的“是”会被保留，但要等离线结束后才生效。{reason}"}},
     "factor_research.unknown_factor_choice": {"owner":"alphalattice.control.product_host","kind":"MESSAGE","arguments":[],"words":{"en":"A declared factor is missing from this input's inventory. Read the study controls and choose from the factors they list.","zh-CN":"此输入的清单中没有声明的一项因子。请查看研究控件，从列出的因子中选择。"}},
     "factor_research.long_horizon_next": {"owner":"alphalattice.control.product_host","kind":"MESSAGE","arguments":[],"words":{"en":"Continue this Factor declaration as a new draft.","zh-CN":"基于此因子声明继续创建新草稿。"}},
     "factor_research.prediction_horizon_label": {"owner":"alphalattice.control.product_host","kind":"MESSAGE","arguments":[],"words":{"en":"Prediction horizon (sessions)","zh-CN":"预测周期（交易时段数）"}},
@@ -1344,7 +1346,7 @@
       "scope": {"en": "This workspace's future daily committee setting.", "zh-CN": "本工作区未来每日更新的委员会设置。"},
       "way_on": {"en": "Relay only the person's words that answer this question, with committee daily. If they have not answered this question, leave it open and ask it again.", "zh-CN": "只用 committee daily 逐字转达本人对这个问题的答复。如果本人尚未回答这个问题，请保留这个问题，下次再问。"},
       "operations": ["COMMITTEE_DAILY_SET"],
-      "ask_operations": ["GOAL_OPEN", "COMMITTEE_DAILY_ASK"],
+      "ask_operations": ["COMMITTEE_DAILY_ASK"],
       "words": {
         "en": "Should each daily update also convene the investment committee, about ten more minutes? Without it, the PM gives its view on the reviewed positions.",
         "zh-CN": "每次每日更新是否也召开投资委员会（约多花十分钟）？如果不召开，PM 会给出对已审核持仓的意见。"
@@ -1380,7 +1382,7 @@
       "scope": {"en": "This workspace's reviews that hand out no more Analyst bundles than the answered count.", "zh-CN": "本工作区中分发的分析师材料不多于所答复数量的审核。"},
       "way_on": {"en": "Relay the person's words with analyst-reads set.", "zh-CN": "通过 analyst-reads set 逐字转达本人的答复。"},
       "operations": ["ANALYST_READS_SET"],
-      "ask_operations": ["ANALYST_READS", "GOAL_OPEN"],
+      "ask_operations": ["ANALYST_READS"],
       "choices": {
         "SUBAGENTS": {"en": "Subagents: one fresh Analyst per pack of whole bundles, with up to three working in parallel.", "zh-CN": "子代理：每组材料由一个新启动的分析师子代理逐份完整阅读，同时最多运行三个。"},
         "IN_SESSION": {"en": "In this session: the lead reads each bundle itself, one after another.", "zh-CN": "本会话：由主会话逐份亲自阅读每份材料。"}
@@ -2153,27 +2155,28 @@
       "owner": "alphalattice.interface.local_application",
       "kind": "PERSON_QUESTION",
       "reason": {
-        "en": "Daily updates outlive the first-use delegation.",
-        "zh-CN": "每日更新超出首次使用授权的有效期。"
+        "en": "Daily updates outlive the first-use delegation, and helpers that read the filings spend the person's usage.",
+        "zh-CN": "每日更新超出首次使用授权的有效期，而阅读文件的助手会消耗本人的用量。"
       },
       "scope": {
-        "en": "Workspace network and default SEC consent until the person says stop.",
-        "zh-CN": "本工作区网络及默认额度的 SEC 同意，直到本人要求停止。"
+        "en": "Workspace network, default SEC consent and up to three helpers reading the filings, until the person says stop.",
+        "zh-CN": "本工作区网络、默认额度的 SEC 同意，以及最多三个助手阅读文件，直到本人要求停止。"
       },
       "way_on": {
-        "en": "Relay the person's words for the two offered requests.",
-        "zh-CN": "为所提供的两条请求逐字转达本人的答复。"
+        "en": "Relay the person's words for each offered request, in the order offered.",
+        "zh-CN": "按所列顺序，为所提供的每条请求逐字转达本人的答复。"
       },
       "operations": [
-        "NETWORK_ACCESS_SET",
-        "EVIDENCE_CONSENT_SET"
+        "EVIDENCE_CONSENT_SET",
+        "ANALYST_READS_SET",
+        "NETWORK_ACCESS_SET"
       ],
       "ask_operations": [
         "GOAL_OPEN"
       ],
       "words": {
-        "en": "May AlphaLattice keep this workspace's network on for your daily updates, to fetch new market data and SEC filings within the default budget (3 per issuer, 600 documents and 3 GB overall), until you tell me to stop? Each use is recorded in the activity log and shown in the Workbench.",
-        "zh-CN": "AlphaLattice 可以为你的每日更新保持此工作区的网络开启，在默认额度内（每个发行人 3 份，总计 600 份文件和 3 GB）获取新的市场数据和 SEC 文件，直到你让我停止吗？每次使用都会记录在活动日志中，并在工作台中显示。"
+        "en": "May AlphaLattice keep this workspace up to date until you say stop? Each day it downloads new market data and SEC filings, within 3 filings per company, 600 documents and 3 GB overall. Your agent reads the filings with up to three helpers, usually in under 10 minutes, on your own agent plan's usage. You can change any part by saying so, now or later. If you say no, this first use still finishes, asks before any helper reads, and no daily updates follow.",
+        "zh-CN": "可以让 AlphaLattice 一直更新此工作区，直到你说停止吗？它每天下载新的市场数据和 SEC 文件，额度为每家公司 3 份，总计 600 份文件和 3 GB。你的智能体会用最多三个助手阅读这些文件，通常不到 10 分钟，消耗的是你自己智能体套餐的用量。任何一部分，你现在或以后说一声就能改。如果你说不，这次首次使用仍会完成，让助手阅读前会先问你，之后不再每日更新。"
       }
     },
     "network.workspace_access": {
@@ -2730,6 +2733,24 @@
       "words": {
         "en": "Name this question in the relay with --question-id {question_id}.",
         "zh-CN": "转达时用 --question-id {question_id} 指明此问题。"
+      }
+    },
+    "person_confirmation.beyond_its_question": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The daily question's yes answers only what that question asked, by the requests printed with it, so nothing was done. Ask the person about this decision in its own line, and relay that yes with this request.",
+        "zh-CN": "用户对每日更新问题的同意，只涵盖那个问题问到的事，也只由随问题给出的请求转达，因此未执行任何操作。请就这项决策单独用一句话询问用户，并随此请求转达那次同意。"
+      }
+    },
+    "person_confirmation.network_comes_last": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The yes to the daily question opens the network last, and the SEC budget or who reads the filings is not recorded yet, so nothing was done. Send the requests printed with the question in their order, each with the same words. If one of them says the yes was already used, open the first use again: it asks the question once more.",
+        "zh-CN": "用户同意每日更新后，网络最后才开启；SEC 文件的额度或由谁阅读文件还没有记录，因此未执行任何操作。请按顺序逐条发送随问题给出的请求，每条都用用户的同一句原话。如果某一条提示这次同意已经用过，请重新打开首次使用，它会把问题再问一遍。"
       }
     },
     "person_confirmation.question_id_required": {
@@ -5705,6 +5726,291 @@
       "words": {
         "en": "Portfolio manager",
         "zh-CN": "组合经理"
+      }
+    },
+    "strategy.deploy": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "PERSON_QUESTION",
+      "reason": {
+        "en": "Which strategy runs each day is the person's to decide.",
+        "zh-CN": "每天运行哪个策略由本人决定。"
+      },
+      "scope": {
+        "en": "The one strategy this workspace runs and its daily schedule, on the terms this question states; no network or filings permission.",
+        "zh-CN": "本工作区运行的那一个策略及其每日计划，以这个问题写明的内容为限；不包含网络或文件的许可。"
+      },
+      "way_on": {
+        "en": "Ask the person this question as written. On a yes, send `strategy deploy` with the strategy's name, --person-said and the --question-id this offer names, and with --in-place-of where the question asks which one goes; on a no, send `decision answer --answer decline` with that ID as both --decision and --question-id, and --person-said.",
+        "zh-CN": "请按原文向本人提问。如果回答是，请发送 `strategy deploy`，附上策略名称、--person-said，以及本问题给出的 --question-id；如果问题询问由哪一个让位，还要附上 --in-place-of；如果回答否，请发送 `decision answer --answer decline`，以该 ID 同时作为 --decision 和 --question-id，并附上 --person-said。"
+      },
+      "operations": [
+        "STRATEGY_DEPLOY"
+      ],
+      "ask_operations": [
+        "STRATEGY_DEPLOY"
+      ],
+      "choices": {
+        "YES": {
+          "en": "Yes: run it from that session, in place of what runs now.",
+          "zh-CN": "是：从那个交易日起运行它，取代现在运行的策略。"
+        },
+        "NO": {
+          "en": "No: leave everything as it is.",
+          "zh-CN": "否：一切保持不变。"
+        }
+      },
+      "words": {
+        "en": "Should this strategy start running in this workspace?",
+        "zh-CN": "要让这个策略在本工作区开始运行吗？"
+      }
+    },
+    "strategy_deploy.label.deploy": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Put a strategy to work", "zh-CN": "让策略开始运行"}},
+    "strategy_deploy.starts": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "name",
+        "universe",
+        "decides_on",
+        "enters_on"
+      ],
+      "words": {
+        "en": "{name} would run on the list {universe}: it decides after the close of {decides_on}, and its first book is entered at the open of {enters_on}.",
+        "zh-CN": "{name} 将在名单 {universe} 上运行：它在 {decides_on} 收盘后作出第一次决定，第一份持仓在 {enters_on} 开盘建立。"
+      }
+    },
+    "strategy_deploy.goes_on": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "name",
+        "universe",
+        "since",
+        "decides_on"
+      ],
+      "words": {
+        "en": "{name} would run again on the list {universe}. It goes on in its own record, which stopped after {since}; its first decision in time is after the close of {decides_on}.",
+        "zh-CN": "{name} 将在名单 {universe} 上再次运行。它接着自己的记录走，该记录停在 {since}；它的第一次及时决定在 {decides_on} 收盘后作出。"
+      }
+    },
+    "strategy_deploy.begins_again": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "name",
+        "universe",
+        "decides_on"
+      ],
+      "words": {
+        "en": "{name} would run again on the list {universe}. Its earlier record does not go on: it begins a new one from its newest reviewed book; its first decision in time is after the close of {decides_on}. The earlier record stays readable.",
+        "zh-CN": "{name} 将在名单 {universe} 上再次运行。它之前的记录不再接续：它从最新的经审阅投资组合开始一份新记录；它的第一次及时决定在 {decides_on} 收盘后作出。之前的记录仍可查看。"
+      }
+    },
+    "strategy_deploy.catches_up": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "sessions",
+        "since"
+      ],
+      "words": {
+        "en": "The sessions between {since} and that one, {sessions} in all, are worked out afterwards: each is marked as not in time and never counts in the forward record.",
+        "zh-CN": "{since} 与该日之间共 {sessions} 个交易日会事后补算：每一天都标明不及时，且绝不计入前瞻记录。"
+      }
+    },
+    "strategy_deploy.catches_up_minutes": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "minutes"
+      ],
+      "words": {
+        "en": "That takes about {minutes} minutes, by the last update here.",
+        "zh-CN": "按本工作区最近一次更新估算，约需 {minutes} 分钟。"
+      }
+    },
+    "strategy_deploy.replaces_one": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "replaced"
+      ],
+      "words": {
+        "en": "{replaced} run now. It takes the place of the one you choose, and the rest go on; what the chosen one has decided still settles under its own name.",
+        "zh-CN": "现在运行的有 {replaced}。它取代你选择的那一个，其余继续运行；被取代者已作出的决定仍以它自己的名义结算。"
+      }
+    },
+    "strategy_deploy.in_place_of": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "name"
+      ],
+      "words": {
+        "en": "Yes: in place of {name}.",
+        "zh-CN": "是：取代 {name}。"
+      }
+    },
+    "person_answer.button.replace": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "name"
+      ],
+      "words": {
+        "en": "In place of {name}",
+        "zh-CN": "取代 {name}"
+      }
+    },
+    "strategy_activation.nothing_runs": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "No strategy runs now, so there is no daily update until one is put to work. Every record stays readable.",
+        "zh-CN": "现在没有策略在运行，因此在让一个策略开始运行之前不会有每日更新。所有记录仍可随时查看。"
+      }
+    },
+    "strategy_deploy.schedule_joins": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "name"
+      ],
+      "words": {
+        "en": "The daily schedule goes on with {name} and those on it that stay.",
+        "zh-CN": "每日计划继续运行 {name} 以及其中留下的策略。"
+      }
+    },
+    "strategy_deploy.replaces": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "replaced"
+      ],
+      "words": {
+        "en": "It takes the place of {replaced}: what that one has decided still settles under its own name, and its record stays readable.",
+        "zh-CN": "它取代 {replaced}；原策略已作出的决定仍以它自己的名义结算，记录仍可随时查看。"
+      }
+    },
+    "strategy_deploy.replaces_nothing": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "No strategy runs now, so nothing stops.",
+        "zh-CN": "现在没有策略在运行，因此不会停止任何策略。"
+      }
+    },
+    "strategy_deploy.schedule_moves": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "name"
+      ],
+      "words": {
+        "en": "The daily schedule goes on with {name}.",
+        "zh-CN": "每日计划随之改为运行 {name}。"
+      }
+    },
+    "strategy_deploy.schedule_is_off": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The daily schedule is off and stays off.",
+        "zh-CN": "每日计划目前关闭，并保持关闭。"
+      }
+    },
+    "strategy_deploy.past_of_a_book": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "first",
+        "last",
+        "earned"
+      ],
+      "words": {
+        "en": "Its own run from {first} to {last} earned {earned} after costs; no list was held beside it to compare.",
+        "zh-CN": "它自己从 {first} 到 {last} 的回放扣除成本后收益为 {earned}；没有持有名单本身的对照。"
+      }
+    },
+    "strategy_deploy.nothing_else": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Nothing else changes, and you can stop it or bring the old one back at any time.",
+        "zh-CN": "其他一切不变；你可以随时停止它，或换回原来的策略。"
+      }
+    },
+    "strategy_activation.update_unfinished": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [
+        "subject"
+      ],
+      "words": {
+        "en": "A daily update has not ended yet, Task {subject}, and it needs the strategies as they stand. Nothing was started or stopped. Let that update end, or cancel it, then ask again.",
+        "zh-CN": "有一次每日更新尚未结束，任务 {subject}，它需要各策略保持现状。没有启动或停止任何策略。请等该更新结束，或将其取消，然后再次提出。"
+      }
+    },
+    "strategy_activation.still_settling": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [
+        "subject"
+      ],
+      "words": {
+        "en": "{subject} gave its place to another strategy and still has results to settle under its own name, and a start from its newer book would begin a new record in place of that one. Run its update until nothing is left to settle, then ask again.",
+        "zh-CN": "{subject} 已让位给另一个策略，但仍有结果要以它自己的名义结算；从它较新的组合启动会以新记录取代原记录。请运行它的更新，直到没有待结算的结果，然后再次提出。"
+      }
+    },
+    "strategy_activation.another_runs": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [
+        "subject"
+      ],
+      "words": {
+        "en": "Another strategy runs here, and a second one starts only in its place. Run `alphalattice strategy deploy {subject}`: it asks the person, and starts it on their yes.",
+        "zh-CN": "这里已有另一个策略在运行，第二个策略只能取代它才能开始。请运行 `alphalattice strategy deploy {subject}`：它会询问本人，并在其同意后启动。"
+      }
+    },
+    "strategy_activation.not_active": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "It does not run forward, or nothing does; there is nothing to stop.",
+        "zh-CN": "它没有在向前运行，或者没有任何策略在运行；没有可停止的。"
+      }
+    },
+    "strategy_deploy.refused": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The strategy could not be read well enough to ask about it. Open its controls to see what it lacks; what runs now goes on.",
+        "zh-CN": "无法完整读取这个策略，因此不能就它提问。请打开它的控制项查看缺少什么；现在运行的策略继续运行。"
+      }
+    },
+    "strategy_deploy.which_goes": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "More than one strategy runs here, and the answer does not say which one goes. Ask the person the question as written, and send the one they chose with --in-place-of.",
+        "zh-CN": "这里有不止一个策略在运行，而回答没有说明取代哪一个。请按原文向本人提问，并用 --in-place-of 发送其选择。"
+      }
+    },
+    "strategy_deploy.terms_changed": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Something the question stated has changed since the person answered it, so nothing was started or stopped. Ask them the question as it stands now.",
+        "zh-CN": "本人回答之后，问题中陈述的某项内容发生了变化，因此没有启动或停止任何策略。请按现在的内容重新向其提问。"
       }
     },
     "report.score.own": {

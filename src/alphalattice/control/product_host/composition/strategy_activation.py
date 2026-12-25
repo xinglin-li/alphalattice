@@ -26,12 +26,12 @@ is the re-bind. A deactivation removes the three bindings; the history stays rea
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Final
+from typing import Final, Literal, cast
 from uuid import UUID
 
 import numpy as np
@@ -52,19 +52,24 @@ from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceDecisionUpdate,
     ResearchWorkspaceManifest,
     ResearchWorkspaceScoreInput,
+    ResearchWorkspaceTakeover,
     component_training_selection,
     update_research_workspace_manifest,
 )
 from alphalattice.control.product_host.composition.result_standing import Activation, ResultStanding
 from alphalattice.control.product_host.research_authoring.factor_inputs import confined
 from alphalattice.control.product_host.storage.retention import require_no_pending_cleanup
-from alphalattice.control.task_control.contracts import TaskLifecycle
+from alphalattice.control.task_control.contracts import TaskLifecycle, TaskRecord
 from alphalattice.control.task_control.registry import TaskNotFoundError
 from alphalattice.control.task_control.runner import MEMORY_ALLOCATION_REFUSED
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.foundation.causal_outcomes.execution.contracts import CausalExecutionSchedulePoint
 from alphalattice.foundation.causal_outcomes.execution.readers import planned_local_qa_schedule
+from alphalattice.foundation.market_data_ops.runtime.refresh import (
+    MAXIMUM_AUTOMATIC_CATCH_UP_GAP_DAYS,
+)
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.interface.local_application.cli_contract import worded
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.investment.alpha_research.experiments.development_artifacts import (
     AlphaDevelopmentArtifactStore,
@@ -148,6 +153,34 @@ class _Book:
     source: LifecycleResearchScoreSource
     execution: PortfolioExecutionLedger
     boundary: SealedPortfolioBoundaryState
+    report_hash: str
+
+
+type Record = Literal["FIRST", "GOES_ON", "BEGINS_AGAIN"]
+"""A start's record: its first; its own from before it was replaced; or a new one, where that one
+stopped too long ago for a daily update to catch it up, or a newer book was reviewed since."""
+
+
+@dataclass(frozen=True, slots=True)
+class Opening:
+    """A strategy's newest finished book as a question about starting it states it."""
+
+    book_task_id: UUID
+    package_hash: str
+    universe: str
+    decides_on: date
+    enters_on: date
+    closes_after: date
+    """The last session before it, which what runs now still decides."""
+    record: Record
+    since: date
+    """The last session its record, or for a new record its book, has decided."""
+    behind: int
+    """The sessions between that one and its first in time, worked out afterwards."""
+    first: date
+    last: date
+    earned: float
+    """What that run earned over its span after costs, compounded."""
 
 
 def _bound(manifest: ResearchWorkspaceManifest, package_id: str) -> bool:
@@ -163,14 +196,53 @@ def _bound(manifest: ResearchWorkspaceManifest, package_id: str) -> bool:
 
 
 def _without(
-    manifest: ResearchWorkspaceManifest, package_id: str
+    manifest: ResearchWorkspaceManifest, *package_ids: str
 ) -> dict[str, tuple[object, ...] | None]:
-    """The manifest's live bindings with one package's left out (None where none remain)."""
+    """The manifest's live bindings with these packages' left out (None where none remain)."""
     return {
-        name: tuple(v for v in getattr(manifest, name) or () if v.strategy_package_id != package_id)
+        name: tuple(
+            v for v in getattr(manifest, name) or () if v.strategy_package_id not in package_ids
+        )
         or None
         for name in ("score_inputs", "calibration_inputs", "decision_updates")
     }
+
+
+def _started_requests(package_id: str) -> dict[str, object]:
+    """What follows a start: its update, and the person's one click back, which the agent names
+    when it tells them."""
+    return {
+        "update": {"operation": "RESEARCH_UPDATE_PLAN", "strategy_package_id": package_id},
+        "deactivate": {"operation": "STRATEGY_DEACTIVATE", "strategy_package_id": package_id},
+    }
+
+
+def _started(
+    package_id: str,
+    taken: ResearchWorkspaceTakeover | None,
+    manifest: ResearchWorkspaceManifest,
+) -> dict[str, object]:
+    """A start's answer, where it binds what already stood rather than a new opening state."""
+    return {
+        "status": "ACTIVATED",
+        "strategy_package_id": package_id,
+        "replaced": [] if taken is None else list(taken.replaced),
+        "workspace_manifest_hash": manifest.manifest_hash,
+        "claim": "FORWARD_RESEARCH_NOT_TRADING_ADVICE",
+        "next_requests": _started_requests(package_id),
+    }
+
+
+def _closing(
+    rows: Iterable[ResearchWorkspaceDecisionUpdate] | None, taken: ResearchWorkspaceTakeover | None
+) -> tuple[ResearchWorkspaceDecisionUpdate, ...]:
+    """The other strategies' rows, those a takeover replaces closed after its last session."""
+    return tuple(
+        row.model_copy(update={"closes_after": taken.closes_after})
+        if taken is not None and row.strategy_package_id in taken.replaced
+        else row
+        for row in rows or ()
+    )
 
 
 def admit_decision_checkpoint(
@@ -319,6 +391,8 @@ class StrategyActivation:
         hold: Callable[[ResearchWorkspaceManifest], None],
         read_information: Callable[[UUID], dict[str, object]] | None = None,
         read_review: Callable[[UUID], dict[str, object]] | None = None,
+        owes: Callable[[str], bool] = lambda _: False,
+        updating: Callable[[], UUID | None] = lambda: None,
     ) -> None:
         """Wire the workspace session, the installed packages, the Portfolio ledger and the Host.
 
@@ -333,12 +407,15 @@ class StrategyActivation:
             hold: The Host's refresh of the one manifest every application reads.
             read_information: Metadata-only summary locating the sealed study's date sources.
             read_review: The review owner's standing for the exact book Task's published result.
+            owes: Whether a replaced strategy still has a session to decide, enter or settle.
+            updating: The Task of a daily update that has not ended, of any strategy here.
         """
         self.session, self.manifest = session, manifest
         self.packages, self.ledger, self.read_experiment = packages, ledger, read_experiment
         self.clock, self.hold = clock, hold
         self.read_information = read_information or read_experiment
         self.read_review = read_review
+        self.owes, self.updating = owes, updating
         self._in_flight: dict[str, tuple[str, float]] = {}
         """Each activation running now: its package's phase and when that phase began."""
 
@@ -429,6 +506,7 @@ class StrategyActivation:
         if any(
             value.strategy_package_id == package.strategy_id
             and value.strategy_package_hash == package.package_hash
+            and value.closes_after is None
             for value in manifest.decision_updates or ()
         ):
             raise ValueError("strategy_activation.already_active")
@@ -437,7 +515,44 @@ class StrategyActivation:
     def check_admission(self, task_id: UUID) -> None:
         """Check request-thread refusals without taking the writer gate or opening the book."""
         require_no_pending_cleanup(self.workspace)
-        self._activation_inputs(task_id, self.manifest())
+        package, _ = self._activation_inputs(task_id, self.manifest())
+        self._alone(package.strategy_id)
+        self._between_updates(None if self.continues(task_id) else package.strategy_id)
+
+    def _alone(self, package_id: str) -> None:
+        """Another strategy starts only in the place of one that runs, by `strategy deploy`'s yes;
+        one that is bound already takes its own newer book, whatever runs beside it.
+
+        Raises:
+            ValueError: `strategy_activation.another_runs:<name>`.
+        """
+        if self._instead_of(package_id) is not None:
+            raise ValueError(f"strategy_activation.another_runs:{package_id}")
+
+    def _between_updates(self, renewed: str | None) -> None:
+        """A start writes the rows every daily update's plan is bound to, and a new record takes
+        the place of its strategy's old one: neither while there is work that needs them.
+
+        Args:
+            renewed: The strategy that would begin a new record; None where it goes on in its own.
+
+        Raises:
+            ValueError: `strategy_activation.update_unfinished:<task>` or, for a strategy that
+                was replaced and still settles, `strategy_activation.still_settling:<name>`.
+        """
+        if (task_id := self.updating()) is not None:
+            raise ValueError(f"strategy_activation.update_unfinished:{task_id}")
+        if renewed is not None and self.owes(renewed):
+            raise ValueError(f"strategy_activation.still_settling:{renewed}")
+
+    def _instead_of(self, package_id: str) -> str | None:
+        """The running strategy whose place this one would take; None where it needs no one's."""
+        if any(
+            v.strategy_package_id == package_id and v.closes_after is None
+            for v in self.manifest().decision_updates or ()
+        ):
+            return None
+        return next(iter(self.running()), None)
 
     def _activation_book(self, task_id: UUID, manifest: ResearchWorkspaceManifest) -> _Book:
         """Verify the sealed book after the same admission rule, under its caller's scope."""
@@ -466,7 +581,80 @@ class StrategyActivation:
         ):
             held = f"{len(sessions)}:{recipe.sizing_activation_formation + 1}"  # has:needs
             raise ValueError(f"strategy_activation.book_shorter_than_its_activation:{held}")
-        return _Book(task_id, package, recipe, source, execution, boundary)
+        return _Book(task_id, package, recipe, source, execution, boundary, result.report_hash)
+
+    def _newest_book(self, package_id: str) -> TaskRecord | None:
+        """The package's newest completed book run, or None before its first."""
+        return max(
+            (
+                task
+                for task in self.session.task_control_registry.tasks()
+                if task.task_kind == PORTFOLIO_PUBLIC_TASK_KIND
+                and task.lifecycle is TaskLifecycle.SUCCEEDED
+                and portfolio_research_task_input(task).selected_strategy_package_id == package_id
+            ),
+            key=lambda task: task.admitted_at,
+            default=None,
+        )
+
+    def opening(
+        self, package_id: str, opened: _Book | None = None, *, asked: bool = False
+    ) -> Opening:
+        """What starting a strategy now would open with, by the start's own admission.
+
+        Args:
+            package_id: An installed research strategy.
+            opened: The book the start has already verified under the gate it holds, which is
+                read again only where a newer one has finished since.
+            asked: Whether the start has asked under that gate that no daily update needs what it
+                changes; anyone else asks here.
+
+        Raises:
+            ValueError: The start's own refusals: no such strategy, no finished book, one that
+                cannot open it, or work of a daily update that needs what the start would change.
+        """
+        manifest = self.manifest()
+        if package_id not in self.packages():
+            raise ValueError("strategy_activation.research_strategy_required")
+        newest = self._newest_book(package_id)
+        if newest is None:
+            raise ValueError("strategy_activation.completed_book_required")
+        book = (
+            opened
+            if opened is not None and opened.task_id == newest.task_id
+            else self._activation_book(newest.task_id, manifest)
+        )
+        report = self.ledger.load_report(book.report_hash)
+        _completed, point = self._first_actionable(self.clock())
+        decides_on = point.formation_session
+        before = planned_local_qa_schedule(decides_on - timedelta(days=14), decides_on)
+        back = self.continues(newest.task_id)
+        if not asked:
+            self._between_updates(None if back else package_id)
+        since = book.source.formation_sessions[-1] if back is None else back[1]
+        stopped = any(
+            v.strategy_package_id == package_id and v.closes_after is not None
+            for v in manifest.decision_updates or ()
+        )
+        return Opening(
+            book_task_id=newest.task_id,
+            package_hash=book.package.package_hash,
+            universe="us-current-index-research",
+            decides_on=decides_on,
+            enters_on=point.entry_session,
+            closes_after=max(
+                p.formation_session for p in before if p.formation_session < decides_on
+            ),
+            record="GOES_ON" if back else "BEGINS_AGAIN" if stopped else "FIRST",
+            since=since,
+            behind=sum(
+                since < p.formation_session < decides_on
+                for p in planned_local_qa_schedule(since, decides_on)
+            ),
+            first=report.window_guard.selected_start,
+            last=report.window_guard.selected_end,
+            earned=report.window_cumulative_net_wealth - 1.0,
+        )
 
     def standing(self, task_id: UUID | None, *, result_hash: str | None = None) -> ResultStanding:
         """A verified installed result's marks, with activation from its existing owner rule."""
@@ -525,6 +713,63 @@ class StrategyActivation:
             activation=activation,
             reasons=reasons,
         )
+
+    def resume(
+        self,
+        package_id: str,
+        takeover: Callable[[_Book | None], ResearchWorkspaceTakeover] | None = None,
+    ) -> dict[str, object]:
+        """Let a strategy that is still closing go on with its own book, where it left off.
+
+        Args:
+            package_id: A strategy another one took the place of, whose row still stands.
+            takeover: What it takes over, asked under the writer's gate as `activate` asks it;
+                None when nothing runs in its place.
+
+        Raises:
+            ValueError: `strategy_activation.not_active` when no row of it is closing, or the
+                takeover's own refusal.
+        """
+        with self.gate.hold():
+            if takeover is None:
+                self._alone(package_id)
+            self._between_updates(None)
+            current, taken = self.manifest(), None if takeover is None else takeover(None)
+
+            def bind(now_manifest: ResearchWorkspaceManifest) -> ResearchWorkspaceManifest:
+                if now_manifest != current:
+                    raise ValueError("strategy_activation.configuration_changed")
+                rows = _closing(now_manifest.decision_updates, taken)
+                if not any(
+                    v.strategy_package_id == package_id and v.closes_after is not None for v in rows
+                ):
+                    raise ValueError("strategy_activation.not_active")
+                return now_manifest.with_bindings(
+                    decision_updates=tuple(
+                        v.model_copy(update={"closes_after": None, "takeover": taken})
+                        if v.strategy_package_id == package_id
+                        else v
+                        for v in rows
+                    )
+                )
+
+            _, updated = update_research_workspace_manifest(self.workspace, bind, gate=self.gate)
+            self.hold(updated)
+        return _started(package_id, taken, updated)
+
+    def started(self, package_id: str, approved_at: datetime) -> dict[str, object] | None:
+        """The answer of a start whose write stands, for its Task run again after a stop between
+        that write and its receipt; None where the yes of that moment has started nothing yet."""
+        manifest = self.manifest()
+        for row in manifest.decision_updates or ():
+            taken = row.takeover
+            if row.strategy_package_id == package_id and row.closes_after is None and taken:
+                return (
+                    _started(package_id, taken, manifest)
+                    if taken.approved_at == approved_at
+                    else None
+                )
+        return None
 
     def _schedule(
         self, book: _Book, now: datetime
@@ -1354,11 +1599,20 @@ class StrategyActivation:
             ),
         )
 
-    def activate(self, task_id: UUID) -> dict[str, object]:
+    def activate(
+        self,
+        task_id: UUID,
+        takeover: Callable[[_Book | None], ResearchWorkspaceTakeover] | None = None,
+    ) -> dict[str, object]:
         """Run a reviewed book's strategy forward: bind its models, seed and opening state.
+
+        With a `takeover` the same write that binds it closes what it replaces: until then
+        the old strategy runs, and a refusal before then leaves everything as it was.
 
         Args:
             task_id: The completed book run of an installed research strategy, as reviewed.
+            takeover: What it takes over, asked once under the writer's gate before any work,
+                of the book opened there; it refuses where what the person agreed to changed.
 
         Returns:
             What was bound: the models (each grant and the fitted children it reuses), the seed,
@@ -1366,8 +1620,8 @@ class StrategyActivation:
 
         Raises:
             ValueError: The book is not a whole completed run of an installed research package,
-                its package moved since it ran, the package is already active, or its models,
-                schedule or listings refuse.
+                its package moved since it ran, the package is already active, another strategy
+                runs and no takeover names it, or its models, schedule or listings refuse.
         """
         seconds: dict[str, float] = {}
         with self.gate.hold():
@@ -1379,6 +1633,10 @@ class StrategyActivation:
                 review = None if self.read_review is None else self.read_review(task_id)
                 now = self.clock()
                 last, future = self._schedule(book, now)
+                if takeover is None:
+                    self._alone(package_id)
+                self._between_updates(package_id)
+                taken = None if takeover is None else takeover(book)
             try:
                 with self._stage(seconds, package_id, "models"):
                     made = tuple(
@@ -1445,11 +1703,18 @@ class StrategyActivation:
                         )
                         or None,
                         decision_updates=(
-                            *(kept["decision_updates"] or ()),
+                            *_closing(
+                                cast(
+                                    "tuple[ResearchWorkspaceDecisionUpdate, ...]",
+                                    kept["decision_updates"] or (),
+                                ),
+                                taken,
+                            ),
                             ResearchWorkspaceDecisionUpdate(
                                 strategy_package_id=package_id,
                                 strategy_package_hash=book.package.package_hash,
                                 checkpoint_hash=checkpoint.content_hash,
+                                takeover=taken,
                             ),
                         ),
                     )
@@ -1459,6 +1724,7 @@ class StrategyActivation:
                     "review_standing": review,
                     "strategy_dates": None,
                     "strategy_package_id": package_id,
+                    **({} if taken is None else {"replaced": list(taken.replaced)}),
                     "book_task_id": str(task_id),
                     "next_decision_session": future[0].formation_session.isoformat(),
                     "horizon": future[-1].formation_session.isoformat(),
@@ -1479,17 +1745,7 @@ class StrategyActivation:
                     "fit_calls": 0,
                     "stage_seconds": seconds,
                     "claim": "FORWARD_RESEARCH_NOT_TRADING_ADVICE",
-                    "next_requests": {
-                        "update": {
-                            "operation": "RESEARCH_UPDATE_PLAN",
-                            "strategy_package_id": package_id,
-                        },
-                        # The person's one click back, which the agent names when it tells them.
-                        "deactivate": {
-                            "operation": "STRATEGY_DEACTIVATE",
-                            "strategy_package_id": package_id,
-                        },
-                    },
+                    "next_requests": _started_requests(package_id),
                 }
 
                 with self._stage(seconds, package_id, "bind"):
@@ -1530,34 +1786,47 @@ class StrategyActivation:
         finally:
             seconds[name] = round(time.monotonic() - started, 3)
 
-    def deactivate(self, package_id: str) -> dict[str, object]:
+    def deactivate(self, package_id: str | None = None) -> dict[str, object]:
         """Stop a strategy running forward: remove its three bindings; its history stays.
 
         Args:
-            package_id: The active installed package.
+            package_id: The active installed package, or None for whatever runs. One another
+                strategy replaced no longer runs, and still settles what it decided.
 
         Returns:
-            The package and the new manifest's identity.
+            What stopped and the new manifest's identity, with `detail` once nothing runs.
 
         Raises:
-            ValueError: `strategy_activation.not_active` when nothing binds the package.
+            ValueError: `strategy_activation.not_active` when nothing binds the package, or
+                nothing runs.
         """
         with self.gate.hold():
             current = self.manifest()
-            if not _bound(current, package_id):
+            stopped = (
+                tuple(
+                    v.strategy_package_id
+                    for v in current.decision_updates or ()
+                    if v.closes_after is None
+                )
+                if package_id is None
+                else (package_id,)
+            )
+            if not stopped or not all(_bound(current, name) for name in stopped):
                 raise ValueError("strategy_activation.not_active")
 
             def unbind(now_manifest: ResearchWorkspaceManifest) -> ResearchWorkspaceManifest:
                 if now_manifest != current:
                     raise ValueError("strategy_activation.configuration_changed")
-                return now_manifest.with_bindings(**_without(now_manifest, package_id))
+                return now_manifest.with_bindings(**_without(now_manifest, *stopped))
 
             _, updated = update_research_workspace_manifest(self.workspace, unbind, gate=self.gate)
             self.hold(updated)
         return {
             "status": "DEACTIVATED",
-            "strategy_package_id": package_id,
+            "strategy_package_id": stopped[0],
+            "stopped": list(stopped),
             "workspace_manifest_hash": updated.manifest_hash,
+            **({} if self.running() else {"detail": worded("strategy_activation.nothing_runs")}),
         }
 
     def _state(self, package_id: str) -> dict[str, object]:
@@ -1567,7 +1836,8 @@ class StrategyActivation:
             package_id: An installed package.
 
         Returns:
-            `ACTIVE` with its book, first forward formation and horizon; `MOVED` when its
+            `ACTIVE` with its book, first forward formation and horizon; `CLOSING` with the last
+            session it decides, while what it decided settles; `MOVED` when its
             bindings name a package that has since changed (activate a new run of its book);
             `INACTIVE` otherwise.
         """
@@ -1586,7 +1856,11 @@ class StrategyActivation:
             return {"status": "MOVED"}
         checkpoint = self.ledger.load_decision_checkpoint(binding.checkpoint_hash)
         return {
-            "status": "ACTIVE",
+            **(
+                {"status": "ACTIVE"}
+                if binding.closes_after is None
+                else {"status": "CLOSING", "closes_after": binding.closes_after.isoformat()}
+            ),
             "book_task_id": None
             if checkpoint.book_task_id is None
             else str(checkpoint.book_task_id),
@@ -1607,8 +1881,27 @@ class StrategyActivation:
                 for v in self.manifest().decision_updates or ()
                 if (p := packages.get(v.strategy_package_id)) is not None
                 and p.package_hash == v.strategy_package_hash
+                and v.closes_after is None
             )
         )
+
+    def continues(self, book_task_id: UUID) -> tuple[str, date] | None:
+        """The closing strategy that still stands on this very book, and the last session of its
+        record, which it goes on from; None for a book that opens a new record.
+
+        The sessions it missed are a daily update's own catch-up, so its limits hold: the
+        longest gap an update closes by itself, and the last session its models reach.
+        """
+        for row in self.manifest().decision_updates or ():
+            if row.closes_after is None:
+                continue
+            checkpoint = self.ledger.load_decision_checkpoint(row.checkpoint_hash)
+            if checkpoint.book_task_id == book_task_id:
+                due = self._first_actionable(self.clock())[1].formation_session
+                gap = (due - row.closes_after).days
+                if gap <= MAXIMUM_AUTOMATIC_CATCH_UP_GAP_DAYS and due <= checkpoint.epoch_end:
+                    return row.strategy_package_id, row.closes_after
+        return None
 
     def summary(self, package_id: str) -> dict[str, object]:
         """Read activation metadata and dates without opening its book's full review.
@@ -1674,29 +1967,19 @@ class StrategyActivation:
             package_id: An installed package.
 
         Returns:
-            `state`'s answer, with `next_requests` (`activate`, `deactivate`) and `held`.
+            `state`'s answer, with `next_requests` (`activate`, or `deploy` while another
+            strategy runs; `deactivate`) and `held`.
         """
         state = self.state(package_id)
         requests: dict[str, object] = {}
-        if state["status"] != "INACTIVE":
+        if state["status"] not in {"INACTIVE", "CLOSING"}:
             requests["deactivate"] = {
                 "operation": "STRATEGY_DEACTIVATE",
                 "strategy_package_id": package_id,
             }
         manifest = self.manifest()
         if state["status"] != "ACTIVE" and manifest.strategy_installation == "NON_DEFAULT_RESEARCH":
-            newest = max(
-                (
-                    task
-                    for task in self.session.task_control_registry.tasks()
-                    if task.task_kind == PORTFOLIO_PUBLIC_TASK_KIND
-                    and task.lifecycle is TaskLifecycle.SUCCEEDED
-                    and portfolio_research_task_input(task).selected_strategy_package_id
-                    == package_id
-                ),
-                key=lambda task: task.admitted_at,
-                default=None,
-            )
+            newest = self._newest_book(package_id)
             if newest is not None:
                 try:
                     book = self._activation_book(newest.task_id, manifest)
@@ -1709,10 +1992,17 @@ class StrategyActivation:
                     if self.read_review is not None:
                         state["review_standing"] = self.read_review(newest.task_id)
                     state["review_holdings"] = self._review_holdings(book)
-                    requests["activate"] = {
-                        "operation": "STRATEGY_ACTIVATE",
-                        "task_id": str(newest.task_id),
-                    }
+                    if self._instead_of(package_id) is not None:
+                        # Another one runs: it takes that one's place by the person's one yes.
+                        requests["deploy"] = {
+                            "operation": "STRATEGY_DEPLOY",
+                            "strategy_name": package_id,
+                        }
+                    else:
+                        requests["activate"] = {
+                            "operation": "STRATEGY_ACTIVATE",
+                            "task_id": str(newest.task_id),
+                        }
         if requests:
             state["next_requests"] = requests
         return state
@@ -1754,4 +2044,4 @@ class StrategyActivation:
         }
 
 
-__all__ = ["FORWARD_HORIZON", "StrategyActivation", "admit_decision_checkpoint"]
+__all__ = ["FORWARD_HORIZON", "Opening", "StrategyActivation", "admit_decision_checkpoint"]

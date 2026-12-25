@@ -112,7 +112,11 @@ from alphalattice.interface.local_application.failure_codes import (
     public_failure,
     typed_failures,
 )
-from alphalattice.interface.local_application.goals import goal_delegation, is_first_use
+from alphalattice.interface.local_application.goals import (
+    daily_reading_limit,
+    goal_delegation,
+    is_first_use,
+)
 from alphalattice.interface.local_application.portfolio_research import (
     OperationCaller,
     PortfolioResearchOperationRequest,
@@ -245,6 +249,12 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 (provenance.session or "") if provenance else "",
                 road=analyst_question_scope(kept),
             )
+            if provenance is not None and provenance.answers and not provenance.relayed:
+                # A click on terms that have moved since asks it again in the same place.
+                for each in self.goals.store.decisions.asked(provenance.answers):
+                    if each.code == question["code"]:
+                        key = question_key(each.code, each.goal, each.session)
+                        kept |= {"vendor": each.vendor} if each.vendor else {}
             # The opening and the sized offer answer the same operation, under separate keys.
             operation = (
                 "ANALYST_READS" if question["code"] == ANALYST_READS_QUESTION else request.operation
@@ -487,17 +497,18 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         own = goal if relayed is None and request.data_issue_grant_hash is None else None
         delegation = None if own is None else self.goals.delegation(own, request.operation, caller)
         analyst_question = relayed.get("analyst_question") if relayed else None
+        limit = None
+        if isinstance(analyst_question, Mapping):
+            limit = AnalystReadLimit.from_question(analyst_question)
+        elif request.operation == "ANALYST_READS_SET" and relayed:
+            limit = daily_reading_limit(cast(Any, goal or completed).goal_id)
         scope = REQUEST_PROVENANCE.set(
             replace(
                 provenance or RequestProvenance(),
                 goal_id=None if goal is None else str(goal.goal_id),
                 delegation=delegation,
                 relayed=relayed is not None,
-                analyst_read_limit=(
-                    AnalystReadLimit.from_question(analyst_question)
-                    if isinstance(analyst_question, Mapping)
-                    else None
-                ),
+                analyst_read_limit=limit,
                 answers=cast(str | None, relayed.get("question_id")) if relayed else None,
             )
         )
@@ -1058,7 +1069,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 if delegated is None
                 else goal_delegation(delegated.declaration.kind, delegated.goal_id),
                 until=None if delegated is None else self.goals.delegation_ends(delegated),
-                **self._relay(request.person_confirmation),
+                **self._answered_with(request.person_confirmation),
             ).body()
             if delegated is None:
                 from .person_answers import network_set  # lazy: only the person sets it

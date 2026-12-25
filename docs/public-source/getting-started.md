@@ -177,14 +177,14 @@ both supported uses. To see one before you start, ask for the trial:
 - **First use:** start in a new folder with your intent, or
   `Positions for <date>, reviewed.` The agent prepares data and the strategy,
   then follows the date's positions through review, committee discussion and a report.
-  It asks once whether daily updates may keep the network on for market data and
-  SEC filings within the default budget (3 per issuer, 600 documents and 3 GB
-  overall). First use continues without waiting for your answer. Your yes is a
-  continuing setting until you tell it to stop. First use convenes its own
-  committee and completes after the floor closes. The agent also asks whether
-  to convene for later daily updates. With that setting off, a later date gives
-  the portfolio manager's view when it has no committee floor. You can ask to
-  convene on a particular date.
+  It asks one question: whether to keep the workspace up to date each day. A yes
+  allows market data and SEC filings within the default budget (3 per issuer, 600
+  documents and 3 GB overall), and up to three helpers of your agent to read the
+  filings on your own plan's usage, until you tell it to stop. You can change any
+  part by saying so. First use continues without waiting for your answer. First
+  use convenes its own committee and completes after the floor closes. A later
+  date gives the portfolio manager's view instead. You can ask for a committee on
+  one date, or on every day, at any time.
 - **Daily update:** open a new session in the same folder and say
   `Positions for <next session>, reviewed.` It uses the installed strategy and
   standing network yes to update data and produce that session's reviewed research
@@ -199,7 +199,8 @@ it. The [agent guide](../../AGENTS.md) owns the flow and the list of
 [person decisions](../../AGENTS.md#what-only-a-person-decides).
 
 Follow Tasks, results and review in the Workbench. Deactivate the book on
-**Portfolio**. To stop the goal, use **Stop** in Local Web or ask the agent to
+**Portfolio**, or ask the agent to run
+[another strategy in its place](cli.md#put-another-strategy-to-work). To stop the goal, use **Stop** in Local Web or ask the agent to
 abandon it; cancel a running Task separately.
 
 An answer can name a next step. A refusal can identify a data shortfall, missing

@@ -98,6 +98,24 @@ def test_an_operation_may_stop_requiring_a_field(key, required, allowed, accepte
     assert (not surface_problems(frozen, live)) == accepted
 
 
+@pytest.mark.proves("architecture.an_operation_may_stop_requiring_a_field")
+@pytest.mark.parametrize(
+    ("key", "operations", "accepted"),
+    [
+        ("message:PERSON_QUESTION/daily", ["READS", "BUDGET", "NETWORK"], True),
+        ("message:PERSON_QUESTION/daily", ["READS", "NETWORK"], False),
+        ("message:NOTICE/daily", ["READS", "BUDGET", "NETWORK"], False),
+    ],
+    ids=("gains-one", "loses-one", "not-a-question"),
+)
+def test_a_question_may_gain_a_request(key: str, operations: list[str], accepted: bool) -> None:
+    """Every answer an old agent relays stays admitted."""
+    frozen = {"release": "0.2.0", "entries": {key: {"operations": ["NETWORK", "BUDGET"]}}}
+    frozen["entries"][key]["owner"] = "product"
+    live = {key: {"operations": operations, "owner": "product"}}
+    assert (not surface_problems(frozen, live)) == accepted
+
+
 _TEXT = {"required": True, "schema": {"type": "string"}}
 _BOOK = {"required": False, "schema": {"type": "object", "default": None}}
 _NULLABLE = {"type": "null"}

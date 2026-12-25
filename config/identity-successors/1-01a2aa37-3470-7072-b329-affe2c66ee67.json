@@ -1,0 +1,27 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:b8e69d22d8b75d4a92af32e34c3937ea0bfcc1361cd0c0a79b2a4923a1bb5275",
+   "successor": "blake3:df07d81c87382b10a171ca28606b9e9d5aa036efa0df9b9645edf1ad384609e1",
+   "change": "Each member of a dated list has its prices for the days it was one",
+   "reason": "Each change's recorded research replays equal in every value"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:7226ec48c4ddf0b043fe7e1a1480bbaaab888c9e975443af4bd73e7334e7261e",
+   "successor": "blake3:445253bb8747a3c5842f9cc40ad6522ca3940f414d69d3fdd6a9de163afa8bad",
+   "change": "Each member of a dated list has its prices for the days it was one",
+   "reason": "Each change's recorded research replays equal in every value"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:c6889a80ad3b0dd5e1ee63d405f05b5d161805ee7adcd396a7b3de65ae309a8c",
+   "successor": "blake3:b2d93b7ccf4529e4603674e48b1aabe736b96ddf8cbaa2bf4601d8a7807d45b4",
+   "change": "Each member of a dated list has its prices for the days it was one",
+   "reason": "Each change's recorded research replays equal in every value"
+  }
+ ]
+}

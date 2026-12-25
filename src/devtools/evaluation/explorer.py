@@ -14,6 +14,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import time
 from collections.abc import Callable, Iterator
 from copy import deepcopy
@@ -335,11 +336,33 @@ def evidence_reuse_findings(
     ]
 
 
-def daily_findings(feed: dict[str, Any], projection: dict[str, Any]) -> list[dict[str, str]]:
-    """Today's rendered outcome, members and decisions preserve the previous sealed day."""
+def published_update(answer: dict[str, Any]) -> tuple[str, bool] | None:
+    """The Task whose positions an update's answer says are published, and if it reused them."""
+    update = answer.get("data") or {}
+    if answer.get("operation") == "RESEARCH_UPDATE_RUN" and update.get("status") == "REUSED_EXACT":
+        held = update.get("publication_task_id")
+        return (update.get("task_id") or held, True) if held else None
+    done = ("portfolio_public_watermark_advancement", "SUCCEEDED")
+    ended = (update.get("task_kind"), update.get("lifecycle")) == done
+    return (update["task_id"], False) if ended else None
 
-    current, home = feed["current"], projection.get("home", {})
-    selected, value = home.get("selection") or {}, home.get("value") or {}
+
+def today_holds(value: dict[str, Any], owner: dict[str, Any]) -> bool:
+    """Whether Today's holdings, and what it sold, are the owner's rows at the owner's shares."""
+    shown: dict[bool, list[tuple[str, str]]] = {False: [], True: []}
+    for row in value.get("holdings") or ():
+        shown[row["move"] == "exited"].append((row["ticker"], row["now"]))
+    return all(
+        sorted(rows) == sorted((r["name"], str(r["weight"])) for r in owner.get(table) or ())
+        for rows, table in ((shown[False], "position_rows"), (shown[True], "exit_rows"))
+    )
+
+
+def daily_findings(feed: dict[str, Any], projection: dict[str, Any]) -> list[dict[str, str]]:
+    """What Today says of the day is its owner's, and the previous sealed day stands as it was."""
+
+    current, value = feed["current"], (projection.get("home") or {}).get("value") or {}
+    selector, schedule = value.get("selector") or {}, current.get("schedule") or {}
     sessions, previous = projection.get("session", {}), projection.get("previous") or {}
     shown = {m["id"]: m for s in sessions.get("sessions", []) for m in s.get("members", [])}
     sealed = (
@@ -352,12 +375,11 @@ def daily_findings(feed: dict[str, Any], projection: dict[str, Any]) -> list[dic
         "date_risk",
     )
     failures = {
-        "daily.home_stale": selected.get("task_id") != current["task_id"],
-        "daily.home_publication": value.get("review_selector") != current["review_selector"],
-        "daily.home_date": value.get("schedule") != current.get("schedule"),
-        "daily.home_positions": not any(
-            k.startswith("positions:" + current["task_id"] + ":") for k in home.get("rows", [])
-        ),
+        "daily.home_stale": selector.get("update_task_id") != current["task_id"],
+        "daily.home_publication": selector != current["review_selector"],
+        "daily.home_date": value.get("date") != schedule.get("entry_session"),
+        "daily.home_verdict": not value.get("verdict"),
+        "daily.home_positions": not today_holds(value, current),
         "daily.previous_changed": any(previous.get(k) != feed["previous"].get(k) for k in sealed),
         "daily.previous_report_changed": bool(feed.get("previous_report"))
         and (projection.get("previous_report") or {}).get("export_hash")
@@ -1032,13 +1054,14 @@ class Explorer:
         if stops and (heal := self.heal) is not None:
             self.heal = None
             heal()
-        # A fresh hash is the same step and another Task's is not; a choice to fill or an end
-        # of work is no way on.
+        # A fresh hash is the same step and another Task's is not. A choice or a form to fill or an
+        # end of work is no way on; a request that leaves a required field out is a broken offer.
         steps: list[tuple[str, str, dict[str, Any] | str]] = [
             (name, f"{name}|{json.dumps(_unhashed(request), sort_keys=True)}", request)
             for name, request in offers(settled)
             if not _CHOICE.search(json.dumps(request))
             and "choices" not in request
+            and not self._form(request)
             and not str(request["operation"]).endswith(_ENDING)
         ]
         steps += [(name, line, line) for name, line in commands(settled)]
@@ -1062,6 +1085,11 @@ class Explorer:
             # A decision taken moves the state: the same Task stopping again after it is no loop.
             after = {} if decision.count(":") else seen
             self._follow(sent, (*path, name), {**seen, key: _way(sent)} if failed else after)
+
+    def _form(self, request: dict[str, Any]) -> bool:
+        """Whether its owner wrote a required field as None, for the reader to fill."""
+        required = self.request_fields.get(str(request["operation"]), {}).get("required", [])
+        return any(request.get(name, name) is None for name in required)
 
     def _confirm_probe(
         self,
@@ -1131,8 +1159,13 @@ class Explorer:
         """The answer once its admitted Task has ended or stopped; None past the time box.
 
         A wait that reaches its time box while the Task goes on is waited again, as an agent
-        does, until the walk's step budget is spent.
+        does, until the walk's step budget is spent. A first use that ended at once to ask the
+        person goes on by the continuation it prints, read whole and not saved to its file.
         """
+        if _data(answer).get("next_action") == "ASK_THE_PERSON_THEN_RUN_THE_CONTINUATION":
+            words = shlex.split(_data(answer)["first_use"]["continuation"])
+            onward = words[words.index("first-use") : words.index("--output")]
+            answer = self._send(onward, where + " > continuation")
         task = _data(answer).get("task_id")
         if answer.get("outcome") != "PENDING" or not task or _state(answer) in STOPPED:
             return answer

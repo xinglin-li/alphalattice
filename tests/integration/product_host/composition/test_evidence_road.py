@@ -2659,11 +2659,8 @@ def test_a_literal_follower_drives_a_first_day_review_to_its_publication(
     try:
         goal = _execute(service, "GOAL_OPEN", goal_declaration=declaration, change_reason="Review")
         assert goal["status"] == "GOAL_SAVED", goal
-        standing = next(
-            (q for q in goal.get("person_questions", []) if q["code"] == "review.analyst_reads"),
-            None,
-        )
-        assert bool(standing) is bool(opening)
+        asked = [question["code"] for question in goal.get("person_questions", [])]
+        assert asked == (["network.daily_updates"] if opening else [])
         road = {**_inputs(service, "follower-analysts"), "wait_seconds": 20}
         interruption = (
             _write_outlasts_evidence_preparation(service, monkeypatch)
@@ -2674,7 +2671,7 @@ def test_a_literal_follower_drives_a_first_day_review_to_its_publication(
             answer = _sent(
                 service, "ROAD_RUN", {**road, "wait_seconds": 0.1} if refusals is not None else road
             )
-            if standing:
+            if opening:
                 # The first-use activation records the road it approved on this goal.
                 service.session.operations.goals.store.attribute(
                     UUID(goal["goal_id"]), {"review_road": answer["road_id"]}
@@ -2722,9 +2719,6 @@ def test_a_literal_follower_drives_a_first_day_review_to_its_publication(
                 assert request["operation"] != "AGENT_ANSWER_SUBMIT", ("a resend", answer)
                 if (said := fields.get("person_confirmation")) is not None:  # the relay's template
                     fields["analyst_reads_mode"] = fields["analyst_reads_mode"] or "SUBAGENTS"
-                    if standing is not None:
-                        fields["analyst_reads_bundles"] = standing["analyst_reads_bundles"]
-                        said = {"question_code": standing["code"], "question": standing["words"]}
                     line = {**request, **fields}
                     del line["person_confirmation"]
                     words = "Use sub-agents."  # the person's own, as the CLI binds them

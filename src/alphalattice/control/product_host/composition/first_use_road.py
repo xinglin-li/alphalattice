@@ -146,7 +146,9 @@ def _first_use(workspace: Path) -> ProjectFirstUse | None:
         return None  # not a workspace, or one this read cannot open: never this road's
     if goal is None or goal.state == "ABANDONED":
         return None
-    active = [u.strategy_package_id for u in manifest.decision_updates or ()]
+    active = [
+        u.strategy_package_id for u in manifest.decision_updates or () if u.closes_after is None
+    ]
     if goal.state == "COMPLETE":
         return ProjectFirstUse(workspace, goal, active[0]) if active else None
     return ProjectFirstUse(workspace, goal, None)

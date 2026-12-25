@@ -2092,6 +2092,14 @@
       "size_contract": "nightly_only"
     },
     {
+      "pattern": "tests/integration/product_host/test_strategy_activation_runs.py::test_the_daily_after_a_swap_publishes_the_new_strategy_and_settles_the_old*",
+      "owner": "tests.portfolio_strategy_lab",
+      "reason": "The quick cases beside it replace the steps it runs whole: one yes swaps two strategies the workspace can really run, and the schedule then runs a whole next Daily of both, with no step replaced.",
+      "timeout_seconds": 2100,
+      "admitted": "2026-12-24: admitted by the test manager as its own Large nightly-only case; a swap inside the selected-book case would make one red mean two things.",
+      "size_contract": "nightly_only"
+    },
+    {
       "pattern": "tests/integration/product_host/test_strategy_activation_runs.py::test_a_selected_portfolio_book_runs_in_daily_and_refuses_missing_risk*",
       "owner": "tests.portfolio_strategy_lab",
       "reason": "A selected book needs the sufficient test data set for Alpha training, the linked Risk window and the served Daily update.",
@@ -2286,6 +2294,11 @@
       "budget": "large:tests/integration/portfolio_strategy_lab/test_updated_recommendation_review.py::test_update_review_recovery_revalidates_its_exact_source*",
       "value": 900,
       "admitted": "2026-12-19: the existing Large hang guard on a test the data-set census moved to the nightly, since it builds more than the optimal development set."
+    },
+    {
+      "budget": "large:tests/integration/product_host/test_strategy_activation_runs.py::test_the_daily_after_a_swap_publishes_the_new_strategy_and_settles_the_old*",
+      "value": 2100,
+      "admitted": "2026-12-24: admitted by the test manager: 695 s for the case alone and 977 s on a busy machine, plus 330 to 465 s for the recorded book it opens, since the guard covers setup, call and teardown together."
     },
     {
       "budget": "large:tests/integration/product_host/test_strategy_activation_runs.py::test_a_selected_portfolio_book_runs_in_daily_and_refuses_missing_risk*",

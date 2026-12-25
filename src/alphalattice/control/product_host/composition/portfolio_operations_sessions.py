@@ -39,7 +39,7 @@ from alphalattice.interface.local_application.cli_contract import (
     RequestProvenance,
 )
 from alphalattice.interface.local_application.goals import (
-    DAILY_NETWORK_ASK,
+    DAILY_NETWORK_ASKS,
     GOAL_DELEGATIONS,
     Goal,
     by_goal_delegation,
@@ -220,6 +220,18 @@ class PortfolioOperationsSessions(_PortfolioOperationsCore):
             return {}
         return {"relayed": (f"{provenance.vendor}:{provenance.session}", said.words, said.question)}
 
+    def _answered_with(self, said: Any) -> dict[str, Any]:
+        """The issued question a network setting answers, in the words it was asked, with who
+        relayed the yes, if one did: the setting's own record then says it was answered."""
+        provenance = REQUEST_PROVENANCE.get()
+        answers = None if provenance is None else provenance.answers
+        issued = None if answers is None else self.goals.store.decisions.issued_question(answers)
+        asked = {} if issued is None else {"asked": str(issued[1]["words"])}
+        if relay := self._relay(said):
+            by, words, question = relay["relayed"]
+            return {"relayed": (by, words, asked.get("asked", question))}
+        return asked
+
     def _network(self) -> dict[str, Any]:
         """The workspace's network control and the Host's clock it is read on."""
         return {"workspace": self.workspace_session.workspace, "now": self.dispatcher.clock()}
@@ -236,7 +248,7 @@ class PortfolioOperationsSessions(_PortfolioOperationsCore):
         # The person's own setting, read past an offline switch that only holds the network now.
         access = network_access(**self._network(), environment={})
         said = access.set_by or {}
-        if not access.allowed or said.get("asked") != DAILY_NETWORK_ASK:
+        if not access.allowed or said.get("asked") not in DAILY_NETWORK_ASKS:
             return current
         if current.actor == REVOKED:
             stopped = current.granted_at

@@ -647,14 +647,18 @@ class Decisions:
 
     def end_standing(self, codes: Sequence[str], *, but: str | None) -> None:
         """The person acted on a setting: what they answered about it before stands no longer.
-        `but` is the question that act itself answers."""
+        `but` is the question that act itself answers, whose answer stands from then: an answer
+        of several requests stands once the last of them wrote the setting."""
         if not self._has_database("DECISION_ANSWER"):
             return
         with self._writing("DECISION_ANSWER") as connection:
             connection.execute(
-                "UPDATE decision SET request = json_remove(request, '$.stands') "
-                "WHERE kind = 'question' AND id IS NOT ? AND json_extract(request, '$.stands') "
-                "AND json_extract(request, '$.code') IN (SELECT value FROM json_each(?))",
+                "UPDATE decision SET request = CASE WHEN id IS ?1 "
+                "THEN json_set(request, '$.stands', json('true')) "
+                "ELSE json_remove(request, '$.stands') END "
+                "WHERE kind = 'question' AND answer IS NOT NULL "
+                "AND (id IS ?1 OR json_extract(request, '$.stands')) "
+                "AND json_extract(request, '$.code') IN (SELECT value FROM json_each(?2))",
                 (but, json.dumps(list(codes))),
             )
 
@@ -687,8 +691,7 @@ class AnsweredQuestion:
     admits, the keys the Host may have issued it under for this relay (`question_key`: its
     goal's, or its session's outside any goal), and the other decisions the same offered answer
     sends as requests of their own (`one_answer_requests`), each admitted once. `choice` is what
-    the relayed request chose, `at` the Host's time, and `stands` whether it answers for a
-    workspace setting."""
+    the relayed request chose and `at` the Host's time."""
 
     question_id: str
     decision: str
@@ -696,7 +699,6 @@ class AnsweredQuestion:
     one_answer: frozenset[str] = frozenset()
     choice: str | None = None
     at: str = ""
-    stands: bool = False
 
 
 def _by_relay(choice: str | None, at: str) -> dict[str, object]:
@@ -728,7 +730,6 @@ def _settle_answered(connection: Connection, question: AnsweredQuestion, words: 
     if answer is None and not consumed:
         used, first = [], question.decision
         told = _by_relay(question.choice, question.at)
-        told |= {"stands": True} if question.stands else {}
     elif not (
         answer == words
         and {asked.get("decision"), question.decision} <= question.one_answer

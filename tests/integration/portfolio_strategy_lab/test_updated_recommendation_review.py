@@ -544,7 +544,7 @@ def test_updated_book_uses_exact_source_not_the_default_result(updated, monkeypa
     assert (shown.status, shown.framed) == (200, True)
     assert shown.body.decode("utf-8") == delivery["html"]
     # Its review published, the date still waits for the committee opened on it.
-    today = service.get("/api/workbench/today")
+    today = service.get("/api/workbench/today?language=zh")  # in the words of the first read
     assert (today["review"], today["verdict"]) == ("COMMITTEE_OPEN", None)
     assert today["reviewed"]["publication"] == published["review_publication_hash"]
     assert today["holdings"] == [{**row, "why": "", "line": ""} for row in waiting["holdings"]]

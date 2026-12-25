@@ -5,19 +5,52 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import closing, nullcontext
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from threading import Barrier, Event
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 import pytest
 
-from alphalattice.control.product_host.composition import portfolio_operations_dispatch
+from alphalattice.capabilities.domain_contracts.host_stop import checkpoint, stop_requested
+from alphalattice.capabilities.domain_contracts.waits import wait_until
+from alphalattice.control.product_host.composition import (
+    evidence_review_bundles,
+    person_answers,
+    portfolio_operations_dispatch,
+    strategy_activation,
+)
 from alphalattice.control.product_host.composition.committee import committee_daily
+from alphalattice.control.product_host.composition.evidence_review_bundles import (
+    ANALYST_READS_PATH,
+    analyst_reading_record,
+    set_analyst_reads,
+)
 from alphalattice.control.product_host.composition.person_answers import unanswered
-from alphalattice.control.workspace_runtime.network_access import NETWORK_SWITCH
+from alphalattice.control.product_host.composition.portfolio_operations_installs import (
+    PortfolioOperationsInstalls,
+)
+from alphalattice.control.product_host.composition.research_workspace import (
+    ResearchWorkspaceDecisionUpdate,
+    read_research_workspace_manifest,
+    update_research_workspace_manifest,
+)
+from alphalattice.control.product_host.composition.strategy_activation import Opening
+from alphalattice.control.product_host.composition.strategy_activation_task import (
+    StrategyActivationCommand,
+)
+from alphalattice.control.product_host.composition.strategy_deploy import (
+    deploy_terms,
+    takeover,
+)
+from alphalattice.control.product_host.composition.task_kinds import STRATEGY_ACTIVATION_TASK_KIND
+from alphalattice.control.workspace_runtime.network_access import NETWORK_SWITCH, network_access
 from alphalattice.evidence.alternative_evidence.sources.admission import (
     DEFAULT_SOURCE_CONSENT,
     EvidenceSourceConsent,
@@ -29,14 +62,41 @@ from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     RequestProvenance,
 )
-from alphalattice.interface.local_application.goals import SETTING_QUESTIONS, decision_hash
+from alphalattice.interface.local_application.goals import (
+    DAILY_REQUESTS,
+    SETTING_QUESTIONS,
+    decision_hash,
+    first_use_asks,
+)
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest as Request,
 )
 from alphalattice.interface.local_application.questions import PersonConfirmation
+from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
+    PortfolioDecisionCheckpoint,
+)
+from alphalattice.investment.portfolio_strategy_lab.publication.portfolio_ledger import (
+    PortfolioLedgerStore,
+)
 from alphalattice.kernel.door import question_key
+from tests._support.earlier_opening import EARLIER_NETWORK_ASK, asked_by_an_earlier_release
+from tests._support.identity_fixtures import fixture_digest
+from tests._support.scheduled_workspaces import book as running_book
+from tests.portfolio_strategy_lab.activation_review_support import (
+    PACKAGE,
+    ActivationReviewHost,
+    activation_review_host,
+    daily_inputs,
+)
 from tests.portfolio_strategy_lab.host_requests import _json, _request
+from tests.portfolio_strategy_lab.synthetic_numerical import build_numerical
 
+FIRST_USE = {
+    "title": "First use",
+    "objective": "Build me a reviewed book.",
+    "kind": "FIRST_USE",
+    "criteria": [{"criterion_id": "book", "text": "A reviewed book stands for the person."}],
+}
 TEST_SOURCE = "src/alphalattice/control/product_host/composition/person_answers.py"
 
 
@@ -113,10 +173,7 @@ def _click(live: Any, question: dict[str, Any], choice: str) -> dict[str, Any]:
 
 def _first_use(live: Any, agent: Agent) -> dict[str, dict[str, Any]]:
     """The questions a first use puts to the person at its start, by their code."""
-    criterion = {"criterion_id": "book", "text": "A reviewed book stands for the person."}
-    declaration = {"title": "First use", "objective": "Build me a reviewed book."}
-    declaration |= {"kind": "FIRST_USE", "criteria": [criterion]}
-    opened = agent.send(operation="GOAL_OPEN", goal_declaration=declaration)
+    opened = agent.send(operation="GOAL_OPEN", goal_declaration=FIRST_USE)
     return {q["code"]: dict(q) for q in opened["person_questions"]}
 
 
@@ -283,35 +340,191 @@ def test_a_click_and_a_relay_at_once_leave_one_answer_standing(live: Any) -> Non
     assert _network(live) is not first_no
 
 
-@pytest.mark.proves("product_host.a_persons_click_answers_the_asked_question")
-@pytest.mark.parametrize("choice", ["approve", "decline"])
-def test_a_first_use_asks_none_of_its_questions_again_after_the_clicks(
-    live: Any, choice: str
-) -> None:
-    """The daily network's one yes also writes the SEC budget it names, and its no writes neither;
-    with all three answered, the first use opened again in another session asks nothing."""
-    criterion = {"criterion_id": "book", "text": "A reviewed book stands for the person."}
-    declaration = {"title": "First use", "objective": "Build me a reviewed book."}
-    declaration |= {"kind": "FIRST_USE", "criteria": [criterion]}
-    opened = Agent(live).send(operation="GOAL_OPEN", goal_declaration=declaration)
-    question = next(q for q in opened["person_questions"] if q["code"] == "network.daily_updates")
-    assert "on_the_page" not in question  # its work goes on under the delegation, unasked
-    before = evidence_source_consent(live.workspace)
-    assert _click(live, question, choice)["status"] == "DECISION_ANSWERED"
+def _held(live: Any) -> dict[str, Any]:
+    """What the opening's answer left with its three owners, without who, when and which goal."""
+    goal = str(live.operations.goals.first_use().goal_id)
     consent = evidence_source_consent(live.workspace)
-    assert _network(live) is (choice == "approve")
-    assert (consent.actor, consent == before) == (
-        ("HUMAN", False) if choice == "approve" else (before.actor, True)
-    )
-    again = Agent(live).send(operation="GOAL_OPEN", goal_declaration=declaration)
-    assert again["goal_id"] == opened["goal_id"], again
-    left = {q["code"]: q for q in again["person_questions"]}
-    assert set(left) == set(_asked(live)) == {"review.analyst_reads", "committee.daily"}
-    assert _click(live, left["review.analyst_reads"], "SUBAGENTS")["status"] == "DECISION_ANSWERED"
-    assert _click(live, left["committee.daily"], choice)["status"] == "DECISION_ANSWERED"
-    assert committee_daily(live.workspace) is (choice == "approve")
-    third = Agent(live).send(operation="GOAL_OPEN", goal_declaration=declaration)
-    assert third["goal_id"] == opened["goal_id"] and "person_questions" not in third, third
+    reading = analyst_reading_record(live.workspace)
+    if reading is not None:
+        reading = json.loads(json.dumps(reading).replace(goal, "GOAL"))
+        for kept in (reading, *reading["review_answers"].values()):
+            del kept["relayed_by"]
+    network = network_access(live.workspace, now=live.clock())
+    return {
+        "consent": (consent.actor, consent.documents_per_issuer, consent.total_documents),
+        "reading": reading,
+        "network": (network.allowed, network.persons),
+    }
+
+
+class _Opening:
+    """A first use's one question, answered by either road one request at a time."""
+
+    def __init__(self, live: Any, road: str) -> None:
+        self.live, self.road = live, road
+        self.agent = Agent(live, vendor="codex" if road == "codex" else "claude-code")
+        self.question = _first_use(live, self.agent)["network.daily_updates"]
+
+    def again(self) -> dict[str, dict[str, Any]]:
+        """What the opening asks when it is opened again."""
+        opened = self.agent.send(operation="GOAL_OPEN", goal_declaration=FIRST_USE)
+        return {q["code"]: dict(q) for q in opened.get("person_questions", ())}
+
+    def relay(self, request: dict[str, Any], words: str = "Yes.") -> dict[str, Any]:
+        """The person's words for one of the answer's requests, as the agent relays them."""
+        said = {"question": self.question["words"], "words": words}
+        said |= {
+            "question_code": self.question["code"],
+            "question_id": self.question["question_id"],
+        }
+        answer = self.agent.send(said, **request)
+        assert "failure_code" not in answer, answer
+        return answer
+
+    def yes(self, monkeypatch: pytest.MonkeyPatch, *, crash_after: int = 3) -> None:
+        """Say yes; the Host stops after `crash_after` of its three requests."""
+        if self.road != "page":
+            for _words, request in DAILY_REQUESTS[:crash_after]:
+                self.relay(request)
+            return
+        operations, sent = self.live.operations, []
+        run = type(operations).execute
+
+        def execute(host: Any, request: Any, *, caller: str) -> Any:
+            if request.operation != "DECISION_ANSWER":
+                if len(sent) == crash_after:
+                    raise KeyboardInterrupt
+                sent.append(request.operation)
+            return run(host, request, caller=caller)
+
+        click = {"decision_id": UUID(self.question["question_id"]), "decision_answer": "approve"}
+        with monkeypatch.context() as stopping:
+            stopping.setattr(type(operations), "execute", execute)
+            with pytest.raises(KeyboardInterrupt) if crash_after < 3 else nullcontext():
+                operations.execute(Request(operation="DECISION_ANSWER", **click), caller="HUMAN")
+        assert sent == [request["operation"] for _words, request in DAILY_REQUESTS[:crash_after]]
+
+
+YES = {
+    "consent": ("HUMAN", 3, 600),
+    "network": (True, True),
+}
+
+
+@pytest.mark.proves("product_host.one_yes_opens_a_first_uses_daily")
+@pytest.mark.parametrize(
+    ("road", "crash_after"),
+    [
+        pytest.param("page", 1, id="page-crash-after-the-budget"),
+        pytest.param("page", 2, id="page-crash-after-who-reads"),
+        pytest.param("page", 3, id="page-whole"),
+        pytest.param("claude-code", 1, id="claude-code-crash-after-the-budget"),
+        pytest.param("codex", 2, id="codex-crash-after-who-reads"),
+        pytest.param("codex", 3, id="codex-whole"),
+    ],
+)
+def test_one_yes_is_three_writes_and_a_crash_before_the_last_asks_again(
+    live: Any, monkeypatch: pytest.MonkeyPatch, road: str, crash_after: int
+) -> None:
+    """The records are what three separate answers left; a crash inside the yes asks the same
+    question again, and its yes repeats the writes already made."""
+    opening = _Opening(live, road)
+    opening.yes(monkeypatch, crash_after=crash_after)
+    asked = opening.again()
+    if crash_after < 3:
+        assert list(asked) == ["network.daily_updates"] and not _network(live)
+        assert asked["network.daily_updates"]["words"] == opening.question["words"]
+        assert set(_asked(live)) == {"network.daily_updates"}
+        opening.question = asked["network.daily_updates"]
+        opening.yes(monkeypatch)
+    left = _held(live)
+    assert opening.again() == {} and not _asked(live)
+    assert (left["consent"], left["network"]) == (YES["consent"], YES["network"])
+    assert committee_daily(live.workspace) is None
+    reading = left["reading"]
+    # The question an earlier release asked about who reads leaves this same record.
+    (live.workspace / ANALYST_READS_PATH).unlink()
+    questions, _ = asked_by_an_earlier_release(live, str(opening.agent.provenance.session))
+    earlier = questions["review.analyst_reads"]
+    assert _click(live, earlier, "SUBAGENTS")["status"] == "DECISION_ANSWERED"
+    assert _held(live)["reading"] == reading
+
+
+@pytest.mark.proves("product_host.one_yes_opens_a_first_uses_daily")
+@pytest.mark.parametrize(
+    ("road", "case"),
+    [
+        pytest.param("page", "no", id="page-no"),
+        pytest.param("codex", "no", id="codex-no"),
+        pytest.param("claude-code", "you-read", id="claude-code-you-read"),
+        pytest.param("codex", "more-filings", id="codex-more-filings"),
+        pytest.param("page", "kept", id="page-earlier-choice-kept"),
+        pytest.param("page", "earlier-words", id="page-earlier-words"),
+    ],
+)
+def test_a_no_a_changed_part_and_an_earlier_choice_each_stand(
+    live: Any, monkeypatch: pytest.MonkeyPatch, road: str, case: str
+) -> None:
+    """A no writes nothing; a part the person changes is set after the yes; a choice of who
+    reads made before is kept; and an earlier release's words grant no helpers."""
+    opening = _Opening(live, road)
+    before = _held(live)
+    if case == "kept":
+        set_analyst_reads(live.workspace, mode="IN_SESSION", bundles=4, relayed_by=None)
+    if case == "earlier-words":
+        _issued_earlier(live, opening.question)
+        assert _click(live, opening.question, "approve")["status"] == "DECISION_ANSWERED"
+        assert _held(live) == {**YES, "reading": None}
+        return
+    if case == "no":
+        if road == "page":
+            assert _click(live, opening.question, "decline")["status"] == "DECISION_ANSWERED"
+        else:
+            said = {"question": opening.question["words"], "words": "No."}
+            no = {
+                "decision_id": UUID(opening.question["question_id"]),
+                "decision_answer": "decline",
+            }
+            told = opening.agent.send(said, operation="DECISION_ANSWER", **no)
+            assert told["status"] == "DECISION_ANSWERED", told
+        assert _held(live) == before
+        assert opening.again() == {} and not _asked(live)
+        return
+    opening.yes(monkeypatch)
+    mode, budget = "SUBAGENTS", 3
+    if case == "you-read":
+        mode = "IN_SESSION"
+        opening.relay(DAILY_REQUESTS[3][1])
+    elif case == "more-filings":
+        budget = 5
+        own = {"question": "How many filings per company?", "words": "Yes, but five per company."}
+        change = {"operation": "EVIDENCE_CONSENT_SET", "evidence_documents_per_issuer": budget}
+        assert "failure_code" not in opening.agent.send(own, **change)
+    elif case == "kept":
+        mode = "IN_SESSION"
+    left = _held(live)
+    assert left["reading"]["mode"] == mode
+    assert left["reading"]["answered_for"] == (4 if case == "kept" else 512)
+    assert left["consent"][:2] == ("HUMAN", budget) and left["network"] == YES["network"]
+    assert opening.again() == {}
+
+
+@pytest.mark.proves("product_host.one_yes_opens_a_first_uses_daily")
+def test_an_offline_opening_says_why_a_yes_waits_and_keeps_it(
+    live: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With the operator's switch on, the opening says that a yes waits and why; the yes is
+    kept and takes effect once the switch is gone."""
+    monkeypatch.setenv(NETWORK_SWITCH, "1")
+    opening = _Opening(live, "codex")
+    waits = opening.question["yes_waits"]
+    assert NETWORK_SWITCH in waits and "takes effect only once" in waits
+    said = first_use_asks(["alphalattice"], [], [opening.question])["before_first_use"]
+    assert said[-1] == waits
+    opening.yes(monkeypatch)
+    assert not _network(live) and opening.again() == {}
+    monkeypatch.delenv(NETWORK_SWITCH)
+    assert _network(live)
 
 
 @pytest.mark.proves("product_host.a_persons_click_answers_the_asked_question")
@@ -349,23 +562,100 @@ def test_a_daily_yes_grants_the_budget_its_question_names_or_changes_nothing(
     assert DEFAULT_SOURCE_CONSENT.within(consent)
 
 
+def _issued_earlier(live: Any, question: dict[str, Any]) -> None:
+    """The open question is one an earlier release put, in its own words."""
+    with closing(sqlite3.connect(live.operations.goals.store.decisions.path)) as con, con:
+        con.execute(
+            "UPDATE decision SET request = json_set(request, '$.words', ?) WHERE id = ?",
+            (EARLIER_NETWORK_ASK, question["question_id"]),
+        )
+
+
+@pytest.mark.proves("product_host.one_yes_opens_a_first_uses_daily")
+def test_a_relayed_yes_opens_the_network_only_after_its_other_parts_are_recorded(
+    live: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The network's record says the question is answered, so it waits for what the budget's and
+    the reading's owners wrote, never for what was only sent."""
+    opening = _Opening(live, "codex")
+    budget, reading, network = (dict(request) for _words, request in DAILY_REQUESTS[:3])
+    said = {"question": opening.question["words"], "words": "Yes."}
+    said |= {key: opening.question[key] for key in ("question_id",)}
+    said |= {"question_code": opening.question["code"]}
+    unnamed = {key: said[key] for key in ("question", "words")}  # its words, but not its id
+    refused = opening.agent.send(unnamed, **network)
+    assert refused["failure_code"] == "person_confirmation.question_id_required", refused
+    early = "person_confirmation.network_comes_last"
+    assert opening.agent.send(said, **network)["failure_code"] == early
+    opening.relay(budget)
+    assert opening.agent.send(said, **network)["failure_code"] == early
+    refused = opening.agent.send(unnamed, **network)  # nor once a first part has answered it
+    assert refused["failure_code"] == "person_confirmation.question_id_required", refused
+    with monkeypatch.context() as stopping:  # the Host stops before the reading's owner writes
+
+        def stopped(*_: Any, **__: Any) -> None:
+            raise KeyboardInterrupt
+
+        stopping.setattr(evidence_review_bundles, "set_analyst_reads", stopped)
+        stopping.setattr(live.operations.goals.store, "release_relay", lambda *_: None)
+        with pytest.raises(KeyboardInterrupt):
+            opening.agent.send(said, **reading)
+    assert opening.agent.send(said, **network)["failure_code"] == early
+    assert not _network(live)
+    opening.question = opening.again()["network.daily_updates"]
+    opening.yes(monkeypatch)
+    assert _network(live) and opening.again() == {}
+    assert _held(live)["reading"]["mode"] == "SUBAGENTS"
+
+
+@pytest.mark.proves("product_host.one_yes_opens_a_first_uses_daily")
+def test_a_click_stopped_after_the_network_opened_is_not_asked_again(
+    live: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The network's own record names the question it answered, so a Host started since reads it."""
+    opening = _Opening(live, "page")
+
+    def stopped(*_: Any, **__: Any) -> None:
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as stopping:
+        stopping.setattr(person_answers, "network_set", stopped)
+        with pytest.raises(KeyboardInterrupt):
+            opening.yes(monkeypatch)
+    access = network_access(live.workspace, now=live.clock())
+    assert access.allowed and (access.set_by or {})["asked"] == opening.question["words"]
+    assert access.use()["under"] == "PERSON"  # they clicked it: no agent relayed it
+    assert opening.again() == {} and not _asked(live)
+
+
 @pytest.mark.proves("product_host.a_persons_click_answers_the_asked_question")
-def test_the_second_request_of_one_answer_keeps_when_the_person_gave_it(live: Any) -> None:
-    """A relayed daily yes is two requests; the later one leaves the answer as first recorded."""
+@pytest.mark.parametrize("network_first", [True, False])
+def test_an_earlier_releases_question_keeps_its_two_requests_in_either_order(
+    live: Any, network_first: bool
+) -> None:
+    """That question named the network and the budget, never who reads: its yes grants no helpers.
+    The later request leaves the answer as first recorded."""
     agent = Agent(live)
     question = _first_use(live, agent)["network.daily_updates"]
+    _issued_earlier(live, question)
     said = {"question": question["words"], "words": "Yes, keep it on."}
     said |= {"question_code": question["code"], "question_id": question["question_id"]}
+    beyond = agent.send(said, **DAILY_REQUESTS[1][1])
+    assert beyond["failure_code"] == "person_confirmation.beyond_its_question", beyond
     kept = []
-    for request in (
+    requests = [
         {"operation": "NETWORK_ACCESS_SET", "network_enabled": True},
         {"operation": "EVIDENCE_CONSENT_SET", "evidence_documents_per_issuer": 3},
-    ):
+    ]
+    for request in requests if network_first else reversed(requests):
         answer = agent.send(said, **request)
         assert "failure_code" not in answer, answer
         [asked] = live.operations.goals.store.decisions.asked(question["question_id"])
         kept.append({key: asked.request[key] for key in ("choice", "road", "answered_at")})
     assert len(asked.request["used"]) == 2 and kept[0] == kept[1]
+    assert _held(live) == {**YES, "reading": None}
+    set_by = network_access(live.workspace, now=live.clock()).set_by or {}
+    assert set_by["asked"] == EARLIER_NETWORK_ASK
 
 
 @pytest.mark.proves("product_host.a_persons_click_answers_the_asked_question")
@@ -506,13 +796,16 @@ def test_only_the_session_that_asked_reads_or_waits_for_the_answer(live: Any, tw
 
 
 @pytest.mark.proves("product_host.a_waiting_agent_reads_the_persons_answer")
-def test_a_first_use_goes_on_while_home_alone_asks_its_questions(live: Any, tmp_path: Path) -> None:
-    """With the Workbench open its three questions stand on Home and the agent waits for none.
-    Its review's own reading question stands behind the opening's, whose answer covers both."""
+@pytest.mark.parametrize("choice", ["approve", "decline"])
+def test_a_first_use_goes_on_while_home_alone_asks_its_question(
+    live: Any, tmp_path: Path, choice: str
+) -> None:
+    """With the Workbench open its one question stands on Home and the agent does not wait.
+    Its review's own reading question stands behind it: a yes answers both, a no leaves it."""
     agent = Agent(live)
     _json(live, "/api/activity")  # the page's own read: the Workbench is open
     opened = _first_use(live, agent)
-    assert set(opened) == set(_asked(live)) and len(opened) == 3
+    assert set(opened) == set(_asked(live)) and len(opened) == 1
     for question in opened.values():
         first = question["way_on"]["en"]
         assert question["on_the_page"] is True and "vendor" not in question
@@ -521,12 +814,13 @@ def test_a_first_use_goes_on_while_home_alone_asks_its_questions(live: Any, tmp_
     size: dict[str, Any] = {"analyst_reads_bundles": 2, "analyst_reads_bytes": 100_000}
     size["bundle_directory"] = str(tmp_path)
     [sized] = agent.send(operation="ANALYST_READS", **size)["person_questions"]
-    reading = opened["review.analyst_reads"]
-    rows = [r for r in _json(live, "/api/decisions")["decisions"] if "question_code" in r]
-    assert len(rows) == 3 and sized["question_id"] != reading["question_id"]
-    assert _asked(live)["review.analyst_reads"]["decision_id"] == reading["question_id"]
-    assert _click(live, reading, "SUBAGENTS")["status"] == "DECISION_ANSWERED"
-    assert "review.analyst_reads" not in _asked(live)
+    assert set(_asked(live)) == {"network.daily_updates"}
+    question = opened["network.daily_updates"]
+    assert _click(live, question, choice)["status"] == "DECISION_ANSWERED"
+    left = _asked(live)
+    assert [row["decision_id"] for row in left.values()] == (
+        [] if choice == "approve" else [sized["question_id"]]
+    )
 
 
 @pytest.mark.proves("product_host.a_waiting_agent_reads_the_persons_answer")
@@ -541,3 +835,450 @@ def test_an_agent_that_ended_its_turn_reads_the_kept_answer(live: Any) -> None:
     assert _click(live, question, "decline")["agent_waiting"] is False
     kept = agent.wait(question)
     assert (kept["answered"]["choice"], kept["answered"]["road"]) == ("decline", "page")
+
+
+class _Strategies:
+    """The workspace's strategies as the question's owner reads them: what runs, and what each
+    one's newest book would open with. A start takes over what its Task's terms let it."""
+
+    def __init__(self) -> None:
+        self.runs, self.earned = ("pair",), 0.12
+        self.stopped: date | None = None
+        self.starts: list[tuple[UUID, Any]] = []
+        self.done = Event()
+
+    def running(self) -> tuple[str, ...]:
+        return self.runs
+
+    def opening(self, name: str, _opened: Any = None, *, asked: bool = False) -> Opening:
+        if name in self.runs:
+            raise ValueError("strategy_activation.already_active")
+        return Opening(
+            book_task_id=UUID(int=len(name)),
+            package_hash=fixture_digest(name),
+            universe="us-current-index-research",
+            decides_on=date(2026, 9, 10),
+            enters_on=date(2026, 9, 11),
+            closes_after=date(2026, 9, 9),
+            record="FIRST" if self.stopped is None else "GOES_ON",
+            since=self.stopped or date(2026, 9, 9),
+            behind=0 if self.stopped is None else 6,
+            first=date(2023, 1, 3),
+            last=date(2026, 9, 9),
+            earned=self.earned,
+        )
+
+    def continues(self, _book: UUID) -> None:
+        return None
+
+    def started(self, _name: str, _approved_at: datetime) -> None:
+        return None
+
+    def activate(self, book: UUID, takeover: Any = None) -> dict[str, object]:
+        try:
+            self.starts.append((book, takeover(None)))
+        except ValueError as error:
+            self.starts.append((book, str(error)))
+        self.done.set()
+        raise ValueError("strategy_activation.refused")  # the dated update is another test's
+
+
+@pytest.fixture
+def strategies(live: Any) -> _Strategies:
+    owner = _Strategies()
+    live.operations.activations = owner
+    return owner
+
+
+def _deploy(agent: Agent, name: str = "file") -> dict[str, Any]:
+    asked = agent.send(operation="STRATEGY_DEPLOY", strategy_name=name)
+    assert asked["status"] == "PERSON_DECISION_REQUIRED", asked
+    [question] = asked["person_questions"]
+    return dict(question)
+
+
+def _relay(agent: Agent, question: dict[str, Any], name: str = "file") -> dict[str, Any]:
+    said = {"question": None, "words": "Yes, start it.", "question_id": question["question_id"]}
+    return agent.send(said, operation="STRATEGY_DEPLOY", strategy_name=name)
+
+
+@pytest.mark.proves("product_host.one_question_puts_a_strategy_to_work")
+@pytest.mark.parametrize("road", ["page", "conversation"])
+def test_one_yes_by_either_road_starts_what_its_question_says(
+    live: Any, strategies: _Strategies, road: str
+) -> None:
+    """The question names what starts, what stops, the session and the schedule; the yes hands
+    the start exactly that, once, and a second one starts nothing."""
+    agent = Agent(live)
+    question = _deploy(agent)
+    for fact in ("file would run", "2026-09-10", "takes the place of pair", "+12.0%", "stays off"):
+        assert fact in question["words"], question["words"]
+    assert not strategies.starts and question["terms"]["behind"] == 0
+    if road == "page":
+        assert _asked(live)["strategy.deploy"]["detail"] == question["words"]
+        assert _click(live, question, "approve")["status"] == "DECISION_ANSWERED"
+    else:
+        assert "task_id" in _relay(agent, question)
+    assert strategies.done.wait(30)
+    [(book, taken)] = strategies.starts
+    assert book == UUID(int=len("file"))
+    assert (taken.replaced, taken.schedule) == (("pair",), None)
+    assert (taken.relayed or {}).get("words") == (None if road == "page" else "Yes, start it.")
+    again = _click(live, question, "approve")
+    assert again["failure_code"] == "door.decision_not_pending" and len(strategies.starts) == 1
+
+
+@pytest.mark.proves("product_host.one_question_puts_a_strategy_to_work")
+@pytest.mark.parametrize("road", ["page", "conversation"])
+def test_a_yes_to_terms_that_moved_is_asked_again_in_one_question(
+    live: Any, strategies: _Strategies, road: str
+) -> None:
+    """Something the question said changed before the yes: nothing starts, and the one question
+    left open says what is true now."""
+    agent = Agent(live)
+    question = _deploy(agent)
+    strategies.earned = -0.03
+    late = _click(live, question, "approve") if road == "page" else _relay(agent, question)
+    assert late["failure_code"] == "strategy_deploy.terms_changed", late
+    assert not strategies.starts
+    [row] = [r for r in _json(live, "/api/decisions")["decisions"] if "question_code" in r]
+    assert "-3.0%" in row["detail"] and "+12.0%" not in row["detail"]
+    [kept] = live.operations.goals.store.decisions.asked(row["decision_id"])
+    assert (kept.vendor, kept.session) == (agent.provenance.vendor, agent.provenance.session)
+    taken = _click(live, {"question_id": row["decision_id"]}, "approve")
+    assert taken["status"] == "DECISION_ANSWERED", taken
+
+
+@pytest.mark.proves("product_host.one_question_puts_a_strategy_to_work")
+def test_a_yes_to_one_strategy_answers_no_question_about_another(
+    live: Any, strategies: _Strategies
+) -> None:
+    """Two agents ask about two strategies. A click settles its own; an agent cannot send the
+    person's yes to one as the start of the other, nor start anything with no yes at all."""
+    first, second = Agent(live), Agent(live)
+    question, other = _deploy(first), _deploy(second, "ridge")
+    wrong = _relay(first, question, "ridge")
+    assert wrong["failure_code"] == "person_confirmation.beyond_its_question", wrong
+    assert _click(live, other, "decline")["status"] == "DECISION_ANSWERED"
+    [left] = [r for r in _json(live, "/api/decisions")["decisions"] if "question_code" in r]
+    assert left["decision_id"] == question["question_id"] and not strategies.starts
+    strategies.runs = ("file",)  # another yes put it to work: its question asks nothing more
+    assert "strategy.deploy" not in _asked(live)
+    refused = first.send(operation="STRATEGY_DEPLOY", strategy_name="file")
+    assert refused["failure_code"] == "strategy_activation.already_active", refused
+
+
+@pytest.mark.proves("product_host.one_question_puts_a_strategy_to_work")
+def test_a_no_names_its_question_by_id_however_long_its_words(
+    live: Any, strategies: _Strategies
+) -> None:
+    """A question carries its strategy's own name, longer than a relay may quote: the id is
+    enough, and one question's id never answers another."""
+    agent = Agent(live)
+    question, other = _deploy(agent, "a-study-of-" + "x" * 90), agent.ask_network()
+    assert len(question["words"]) > 600
+    said = {"question": None, "words": "No, keep the old one."}
+    said["question_id"] = question["question_id"]
+    sent = {"operation": "DECISION_ANSWER", "decision_answer": "decline"}
+    wrong = agent.send(said, **sent, decision_id=UUID(other["question_id"]))
+    assert wrong["failure_code"] == "person_confirmation.beyond_its_question", wrong
+    told = agent.send(said, **sent, decision_id=UUID(question["question_id"]))
+    assert told["status"] == "DECISION_ANSWERED", told
+    assert not strategies.starts and set(_asked(live)) == {other["code"]}
+
+
+@pytest.mark.proves("product_host.one_question_puts_a_strategy_to_work")
+def test_a_strategy_that_comes_back_says_it_goes_on_from_its_record(
+    live: Any, strategies: _Strategies
+) -> None:
+    strategies.stopped = date(2026, 8, 31)
+    question = _deploy(Agent(live))
+    for words in (question["words"], question["words_zh"]):
+        assert "2026-08-31" in words and " 6 " in words
+    assert (question["terms"]["record"], question["terms"]["behind"]) == ("GOES_ON", 6)
+
+
+@pytest.mark.proves("product_host.one_question_puts_a_strategy_to_work")
+@pytest.mark.parametrize("road", ["page", "conversation"])
+def test_where_two_run_the_answer_says_which_one_goes(
+    live: Any, strategies: _Strategies, road: str
+) -> None:
+    """A workspace that already runs two keeps both until the person names the one that goes;
+    a yes that names neither, or one that does not run, starts nothing."""
+    strategies.runs = ("pair", "ridge")
+    agent = Agent(live)
+    question = _deploy(agent)
+    assert set(question["choices"]) == {"replace_pair", "replace_ridge", "NO"}
+    said = {"question": None, "words": "Ridge goes.", "question_id": question["question_id"]}
+    for wrong in ({}, {"strategy_replaced": "another"}):
+        sent = {"operation": "STRATEGY_DEPLOY", "strategy_name": "file"} | wrong
+        refused = agent.send(said, **sent)
+        assert refused["failure_code"] == "person_confirmation.beyond_its_question", refused
+    if road == "page":
+        assert set(_asked(live)["strategy.deploy"]["next_requests"]) == {
+            "replace_pair",
+            "replace_ridge",
+            "decline",
+        }
+        assert _click(live, question, "replace_ridge")["status"] == "DECISION_ANSWERED"
+    else:
+        assert "task_id" in agent.send(
+            said, operation="STRATEGY_DEPLOY", strategy_name="file", strategy_replaced="ridge"
+        )
+    assert strategies.done.wait(30)
+    [(_book, taken)] = strategies.starts
+    assert taken.replaced == ("ridge",)
+
+
+@pytest.mark.proves("product_host.one_question_puts_a_strategy_to_work")
+def test_terms_that_move_after_the_yes_start_nothing(strategies: _Strategies, live: Any) -> None:
+    """The start reads the terms once more under the writer's gate, before any work."""
+    terms = deploy_terms(live.operations, "file").document()
+    agreed = {"terms": terms, "replaced": ["pair"], "relayed": None}
+    agreed["approved_at"] = "2026-09-10T20:00:00+00:00"
+    assert takeover(live.operations, agreed).replaced == ("pair",)
+    strategies.runs = ()
+    with pytest.raises(ValueError, match=r"strategy_deploy\.terms_changed"):
+        takeover(live.operations, agreed)
+
+
+@pytest.mark.proves("product_host.a_real_start_takes_the_old_strategys_place_or_changes_nothing")
+def test_a_real_book_takes_the_old_strategys_place_in_the_open_host(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """In one Host: a start refused halfway leaves the workspace's file as it was; the next yes
+    puts the book to work and closes the old strategy; one stop then ends what runs."""
+    with activation_review_host(tmp_path / "workspace") as world:
+        live, owner = world.live, world.activation
+        installed, old = owner.packages, SimpleNamespace(package_hash=fixture_digest("old"))
+        monkeypatch.setattr(owner, "packages", lambda: installed() | {"old": old})
+        _, manifest = update_research_workspace_manifest(
+            live.workspace,
+            lambda now: now.with_bindings(decision_updates=(running_book("old", "old"),)),
+            gate=owner.gate,
+        )
+        owner.hold(manifest)
+        assert owner.running() == ("old",)
+        agent = Agent(live)
+
+        def yes(question: dict[str, Any]) -> dict[str, Any]:
+            """Click on the question, and read the start's Task once it has ended."""
+            before = {task.task_id for task in _starts(live)}
+            assert _click(live, question, "approve")["status"] == "DECISION_ANSWERED"
+            [task] = [task for task in _starts(live) if task.task_id not in before]
+            for _ in range(24):
+                body = live.operations.status(task.task_id, wait_seconds=5.0)
+                if body["lifecycle"] not in {"QUEUED", "RUNNING"}:
+                    break
+            return dict(body)
+
+        with monkeypatch.context() as halfway:
+            refusal = ValueError("strategy_activation.configuration_changed")
+            halfway.setattr(owner.ledger, "publish_decision_checkpoint", Mock(side_effect=refusal))
+            refused = yes(_deploy(agent, PACKAGE))
+        assert refused["failure_code"] == "strategy_activation.configuration_changed", refused
+        assert read_research_workspace_manifest(live.workspace) == manifest
+
+        opened = Mock(wraps=owner.ledger.load_execution)
+        ready = Mock(wraps=owner.updating)
+        with monkeypatch.context() as counted:
+            question = _deploy(agent, PACKAGE)
+            counted.setattr(owner.ledger, "load_execution", opened)
+            counted.setattr(owner, "updating", ready)
+            done = yes(question)
+        assert done["activation_result"]["status"] == "ACTIVATED"
+        # Each is read again on the click, then once under the gate.
+        assert (opened.call_count, ready.call_count) == (2, 2)
+        rows = {v.strategy_package_id: v for v in owner.manifest().decision_updates or ()}
+        assert owner.running() == (PACKAGE,) and set(rows) == {"old", PACKAGE}
+        taken = rows[PACKAGE].takeover
+        assert taken is not None and taken.replaced == ("old",)
+        assert rows["old"].closes_after == taken.closes_after
+
+        stopped = _json(live, "/api/strategy/deactivate", method="POST", payload={})
+        assert stopped["stopped"] == [PACKAGE] and stopped["detail"], stopped
+        assert owner.running() == () and owner.manifest().decision_updates == (rows["old"],)
+
+
+@pytest.fixture
+def swapped(tmp_path: Path) -> Iterator[tuple[ActivationReviewHost, str]]:
+    """A Host on a workspace where another strategy, with its own sealed record, runs daily."""
+    with activation_review_host(tmp_path / "workspace") as world:
+        old = build_numerical().checkpoint
+        world.packages.append(old.package)
+        ledger = world.live.application.ledger
+        ledger.publish_decision_checkpoint(old)
+        name = old.package.strategy_id
+        _bind(world, _row(name, old))
+        yield world, name
+
+
+def _row(name: str, checkpoint: Any, **changes: Any) -> Any:
+    return ResearchWorkspaceDecisionUpdate(
+        strategy_package_id=name,
+        strategy_package_hash=checkpoint.package.package_hash,
+        checkpoint_hash=checkpoint.content_hash,
+        **changes,
+    )
+
+
+def _bind(world: ActivationReviewHost, *rows: Any) -> None:
+    owner = world.activation
+    _, manifest = update_research_workspace_manifest(
+        world.live.workspace,
+        lambda now: now.with_bindings(decision_updates=rows),
+        gate=owner.gate,
+    )
+    owner.hold(manifest)
+
+
+@pytest.mark.proves("product_host.a_swap_cut_anywhere_ends_by_itself_with_one_running")
+def test_a_swap_cut_at_any_step_goes_on_in_its_task_and_the_next_daily_runs_one(
+    swapped: tuple[ActivationReviewHost, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Host stops at each step of one swap in turn and starts again. The old strategy runs
+    until the one write and the new one from it; the same Task ends the swap, the schedule has
+    moved, and the next day asks for the new one and for what the old one still owes."""
+    world, old = swapped
+    workspace, automation = world.live.workspace, world.live.operations.automation
+    # No cycle is due while the swap is cut; the next day's are run below, one after another.
+    monkeypatch.setattr(type(automation.wake), "set_next_due", lambda _wake, _due: None)
+    automation.installed = (old,)
+    automation.configure(enabled=True, package_ids=(old,), chosen_by="HUMAN")
+    question = _deploy(Agent(world.live), PACKAGE)
+    steps = [
+        (PortfolioLedgerStore, "publish_decision_checkpoint", old),
+        (strategy_activation, "update_research_workspace_manifest", old),
+        (PortfolioOperationsInstalls, "_hold_activation", PACKAGE),
+        (StrategyActivationCommand, "_store", PACKAGE),
+    ]
+    for number, (owner, step, runs) in enumerate(steps):
+        with monkeypatch.context() as cut:
+            reached = _cut(cut, owner, step)
+            if number == 0:
+                _click(world.live, question, "approve")
+            else:
+                world.again()
+            assert reached.wait(60), step
+            world.live.stop()
+        assert _running(workspace) == [runs], step
+    live, asked = world.again(), []
+    for _ in range(24):
+        [task] = _starts(live)
+        body = live.operations.status(task.task_id, wait_seconds=5.0)
+        if body["lifecycle"] not in {"QUEUED", "RUNNING"}:
+            break
+    answer = body["activation_result"]
+    assert (answer["strategy_package_id"], answer["replaced"]) == (PACKAGE, [old]), body
+    assert _running(workspace) == [PACKAGE]
+
+    automation = live.operations.automation
+    assert automation.settings().package_ids == (PACKAGE,)
+
+    def daily(request: Any) -> dict[str, Any]:
+        asked.append((request.operation, request.strategy_package_id))
+        return {"status": "OBSERVATIONS_PENDING", "task_id": None}
+
+    automation.execute = daily
+    evening = automation.clock() + timedelta(days=1, hours=8)
+    automation.clock = lambda: evening
+    for _ in range(3):
+        automation._cycle()
+    assert asked == [("RESEARCH_UPDATE_PLAN", name) for name in (PACKAGE, old)]
+
+
+@pytest.mark.proves("product_host.a_swap_during_a_cycle_waits_for_nothing_it_holds")
+def test_a_swap_lets_the_writer_go_before_it_waits_for_a_running_cycle(
+    swapped: tuple[ActivationReviewHost, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cycle runs a day under the schedule's lock and waits for the writer the start holds. The
+    start lets the writer go first and then moves the schedule, so both end."""
+    world, old = swapped
+    live, owner = world.live, world.activation
+    automation = live.operations.automation
+    monkeypatch.setattr(type(automation.wake), "set_next_due", lambda _wake, _due: None)
+    automation.installed = (old,)
+    automation.configure(enabled=True, package_ids=(old,), chosen_by="HUMAN")
+    written, waits, ran = Event(), Event(), []
+    evening, hold = automation.clock() + timedelta(days=1, hours=8), owner.hold
+
+    def held(manifest: Any) -> None:
+        """The start has written its row, and still holds the writer."""
+        written.set()
+        assert waits.wait(60)
+        hold(manifest)
+
+    def daily(request: Any) -> dict[str, Any]:
+        if request.operation != "RESEARCH_UPDATE_RUN":
+            return {"status": "PLANNED", "update_plan_hash": fixture_digest("the day")}
+        waits.set()
+        with owner.gate.try_hold(timeout_seconds=10):
+            ran.append(automation.settings().package_ids)
+        return {"status": "OBSERVATIONS_PENDING", "task_id": None}
+
+    monkeypatch.setattr(owner, "hold", held)
+    monkeypatch.setattr(automation, "execute", daily)
+    question = _deploy(Agent(live), PACKAGE)
+    with ThreadPoolExecutor(1) as pool:
+        _click(live, question, "approve")
+        assert written.wait(60)
+        monkeypatch.setattr(automation, "clock", lambda: evening)
+        pool.submit(automation._cycle).result(60)
+    [task] = _starts(live)
+    for _ in range(24):
+        body = live.operations.status(task.task_id, wait_seconds=5.0)
+        if body["lifecycle"] not in {"QUEUED", "RUNNING"}:
+            break
+    assert body["activation_result"]["replaced"] == [old], body
+    assert ran == [(old,)] and automation.settings().package_ids == (PACKAGE,)
+
+
+def _cut(patch: pytest.MonkeyPatch, owner: Any, step: str) -> Event:
+    """Hold a start before `step` until its Host stops, and say when it got there."""
+    reached = Event()
+
+    def held(*_args: Any, **_named: Any) -> None:
+        reached.set()
+        wait_until(lambda _: stop_requested(), timeout=60, what=f"the Host's stop at {step}")
+        checkpoint()
+
+    patch.setattr(owner, step, held)
+    return reached
+
+
+def _running(workspace: Path) -> list[str]:
+    """The strategies that decide the next session, by the manifest as it stands on disk."""
+    rows = read_research_workspace_manifest(workspace).decision_updates or ()
+    return [row.strategy_package_id for row in rows if row.closes_after is None]
+
+
+@pytest.mark.proves("product_host.a_new_record_waits_for_the_old_one_to_settle")
+def test_a_newer_book_waits_until_its_strategys_old_record_has_settled(
+    swapped: tuple[ActivationReviewHost, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A strategy that gave its place away keeps its row while it settles: its newer book is not
+    asked about until nothing is left, and the refusal names the update that settles it."""
+    world, old = swapped
+    live, owner = world.live, world.activation
+    earlier = daily_inputs(world).checkpoint
+    earlier = PortfolioDecisionCheckpoint.create(
+        **{k: getattr(earlier, k) for k in type(earlier).model_fields if k != "content_hash"}
+        | {"book_task_id": uuid4()}
+    )
+    live.application.ledger.publish_decision_checkpoint(earlier)
+    kept = owner.manifest().decision_updates or ()
+    _bind(world, *kept, _row(PACKAGE, earlier, closes_after=earlier.epoch_start))
+    before = owner.manifest()
+    refused = Agent(live).send(operation="STRATEGY_DEPLOY", strategy_name=PACKAGE)
+    assert refused["failure_code"] == f"strategy_activation.still_settling:{PACKAGE}", refused
+    assert refused["next_requests"]["update"]["strategy_package_id"] == PACKAGE
+    with pytest.raises(ValueError, match=r"strategy_activation\.(still_settling|another_runs)"):
+        owner.activate(world.task_id)
+    assert owner.manifest() == before and owner.running() == (old,)
+    monkeypatch.setattr(live.operations.updates, "owes", lambda _name: False)  # it has settled
+    assert _deploy(Agent(live), PACKAGE)["terms"]["record"] == "BEGINS_AGAIN"
+
+
+def _starts(live: Any) -> list[Any]:
+    tasks = live.session.task_control_registry.tasks()
+    return [task for task in tasks if task.task_kind == STRATEGY_ACTIVATION_TASK_KIND]

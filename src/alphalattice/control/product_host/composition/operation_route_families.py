@@ -250,6 +250,7 @@ _ROUTES = (
         "experience_read",
         "route",
     ),
+    FamilyRoute(("STRATEGY_DEPLOY",), "strategy_deploy", "route"),
     FamilyRoute(("PLUGIN_INVOKE", "PLUGIN_LIST"), "plugin_operations", "route"),
     FamilyRoute(("REFLECTION_READ",), "reflection_operations", "route"),
     FamilyRoute(("STRATEGY_DAYS",), "strategy_day_operations", "route"),

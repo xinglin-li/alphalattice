@@ -646,6 +646,16 @@ IDLE_TIME = SimpleNamespace(ticks=0.0, wall=datetime(2026, 10, 9, tzinfo=UTC))
 IDLE_CLOCK = ReplayClock(IDLE_TIME.wall, ticks=lambda: IDLE_TIME.ticks, wall=lambda: IDLE_TIME.wall)
 
 
+def _wait_for_rest(door) -> None:
+    """An answer reaches its caller before its request's scope ends, and the Host's own idle work
+    may outlast that end: what follows reads a Host at rest, however slow the machine."""
+    served = threading.Event()
+    door.watch_foreground_idle(served.set)
+    assert served.wait(10)
+    with door._lock:
+        assert door._lock.wait_for(lambda: not door._idle_busy(), 10)
+
+
 @pytest.mark.parametrize(
     ("held", "stop_form", "selection"),
     [
@@ -727,11 +737,7 @@ def test_a_served_detached_host_expires_only_after_its_held_work_finishes(
                 assert lease.held
                 ownership = contextlib.nullcontext()
                 if stop_form != "awake":
-                    # The answer reaches this caller before its served request's scope ends;
-                    # that end is the idle signal the resident launcher itself waits on.
-                    served = threading.Event()
-                    live.dispatcher.watch_foreground_idle(served.set)
-                    assert served.wait(10)
+                    _wait_for_rest(live.dispatcher)
                     IDLE_TIME.ticks += 120
                     assert live.trim_idle() and not lease.held
                     ownership = contextlib.closing(WorkspaceWriterLease.acquire(live.workspace))
@@ -775,13 +781,7 @@ def test_a_served_detached_host_expires_only_after_its_held_work_finishes(
             if held and self.turn == 2:
                 owner.held_host.run_once()
                 assert ran == [1]
-            # An answer reaches its caller before its request's scope ends: the look that
-            # follows this wait reads a Host at rest, however slow the machine.
-            door, served = live.dispatcher, threading.Event()
-            door.watch_foreground_idle(served.set)
-            assert served.wait(10)
-            with door._lock:
-                assert door._lock.wait_for(lambda: not door._idle_busy(), 10)
+            _wait_for_rest(live.dispatcher)
             return False
 
     if selection == "attached":

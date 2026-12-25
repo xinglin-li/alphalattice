@@ -85,6 +85,7 @@ them side by side. Measured on the 32-core workshop host, staged, with the slowe
 first: one at a time 112 to 123 s, four 56 to 59 s, six 26 to 34 s, eight 28 to 33 s; six ends
 near the slowest step. ALPHALATTICE_GUARD_WORKERS overrides it."""
 SLOWEST_FIRST = (
+    "callers",
     "scoped-structural",
     "test-shape",
     "source-semgrep",
@@ -267,7 +268,8 @@ def admit(
 def unchecked_owed(paths: Iterable[str], *, skipped: Iterable[str]) -> list[str]:
     """What the commit stage judges that the hook did not, each from that check's own selection
     inputs: each check the hook skipped (``skipped``, its one admission decision), the stage's
-    source ratchets for any file under src/ or scripts/ or a registry edit (RATCHET_INPUTS), its
+    source ratchets for any file under src/ or scripts/ or a registry edit (RATCHET_INPUTS), the
+    callers a source change or a join leaves unfit, its
     whole structural suite (with the command that asks it now) for a source, script or registry,
     and its census's read of every module's imports when a package policy changed."""
     sys.path.insert(0, str(ROOT / "src"))  # the hook's own process, as its steps import devtools
@@ -286,6 +288,8 @@ def unchecked_owed(paths: Iterable[str], *, skipped: Iterable[str]) -> list[str]
         owed.append("tests/structural, which the stage runs whole: pytest tests/structural -n 4")
     if changed := sorted(paths & set(POLICY_PATHS)):
         owed.append(f"the census over every module's imports, since {', '.join(changed)} changed")
+    if any(path.startswith("src/") and path.endswith(".py") for path in paths):
+        owed.append("callers, the types of every module that calls what this commit changes")
     return owed
 
 
@@ -1702,6 +1706,30 @@ def _check_develop_conflict(*, staged: bool, base_ref: str = "develop") -> bool:
     return not files
 
 
+def _check_callers(head: str) -> bool:
+    """Refuse a caller that the stage's head leaves unfit for what it calls, in itself against
+    this tree's HEAD, its base, or once joined with the stage's target. The workshop names one
+    cache folder for all its checkouts."""
+    started = perf_counter()
+    kept = os.environ.get("MYPY_CACHE_DIR") or str(ROOT / ".mypy_cache")
+    cache = os.environ.get("ALPHALATTICE_CALLERS_CACHE_DIR") or str(Path(kept) / "callers")
+    sys.path.insert(0, str(ROOT / "src"))
+    try:
+        from devtools.architecture import callers
+
+        target = os.environ.get("ALPHALATTICE_STAGE_TARGET")
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            callers.warm(ROOT, "HEAD", head, target, Path(cache), pool.map)
+        code = callers.main(
+            ["--root", str(ROOT), "--base", "HEAD", "--head", head, "--cache", cache]
+            + (["--target", target] if target else [])
+        )
+    finally:
+        sys.path.pop(0)
+    print(f"PLAYPEN_GATE_TIMING callers {perf_counter() - started:.3f}s", flush=True)
+    return code == 0
+
+
 def _check_test_shape(
     *, staged: bool, base_ref: str = "develop", semgrep_only: bool = False
 ) -> bool:
@@ -2273,6 +2301,15 @@ def main(*, ensure_environment: Callable[[], None] = _ensure_workspace_environme
         (
             "develop-conflict",
             lambda: _check_develop_conflict(staged=args.staged, base_ref=args.base),
+        ),
+        # the stage's own: whole-source mypy takes seconds more than the hook's budget
+        *(
+            [("callers", lambda: _check_callers(stage_head))]
+            if (stage_head := os.environ.get("ALPHALATTICE_STAGE_HEAD", ""))
+            and args.staged
+            and args.fast
+            and not args.hook
+            else []
         ),
         # the hook's own: the stage runs the workshop's ratchets on the card's whole change
         *([("source-ratchets", _check_source_ratchets)] if args.hook else []),

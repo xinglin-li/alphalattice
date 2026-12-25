@@ -5006,6 +5006,11 @@
 "class": "LIMIT",
 "count": 1
 },
+"src/alphalattice/foundation/market_data_ops/runtime/hydration.py::DEFAULT_HYDRATION_RETRIES::2": {
+"class": "LIMIT",
+"count": 1,
+"description": "Ask the provider for one listing's history twice at most."
+},
 "src/alphalattice/foundation/market_data_ops/storage/filing_lists.py::_FIRST_FILING_REVISION::2": {
 "class": "METHOD",
 "count": 1,

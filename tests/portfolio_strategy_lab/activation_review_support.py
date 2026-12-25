@@ -16,6 +16,8 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
+from unittest.mock import patch
 from uuid import UUID, uuid4
 
 import numpy as np
@@ -25,6 +27,7 @@ from alphalattice.capabilities.portfolio_backtesting.clocks import EveryFormatio
 from alphalattice.capabilities.portfolio_backtesting.contracts import (
     PortfolioStateTransitionBinding,
 )
+from alphalattice.control.product_host.composition import strategy_activation
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
@@ -36,6 +39,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceManifest,
     ResearchWorkspaceModelTrainingInput,
     publish_research_workspace_manifest,
+    read_research_workspace_manifest,
 )
 from alphalattice.control.product_host.composition.strategy_activation import StrategyActivation
 from alphalattice.control.product_host.maintenance.data_update import (
@@ -191,16 +195,30 @@ def publish_activation_review(live, result_hash):
     return live.review.review_publications.read(published["review_publication_hash"])
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class ActivationReviewHost:
     """The live product and exact identities of its synthetic completed book."""
 
     live: LocalPortfolioWebSession
-    activation: StrategyActivation
+    serve: Callable[[], LocalPortfolioWebSession]
+    packages: list[FrozenStrategyPackage]
+    """The installed strategies, which a case may add to."""
     task_id: UUID
     result_hash: str
     last_session: date
     report: PortfolioDeclaredPathReport
+
+    @property
+    def activation(self) -> StrategyActivation:
+        """The owner this Host composed."""
+        owner = self.live.operations.activations
+        assert owner is not None
+        return owner
+
+    def again(self) -> LocalPortfolioWebSession:
+        """Another Host on the same workspace, once this one has stopped."""
+        self.live = self.serve()
+        return self.live
 
     @property
     def book_task_id(self) -> UUID:
@@ -629,6 +647,7 @@ def activation_review_host(
     prior_network = os.environ.get("ALPHALATTICE_NETWORK_DISABLED")
     os.environ["ALPHALATTICE_NETWORK_DISABLED"] = "1"
     live: LocalPortfolioWebSession | None = None
+    composing: Any = None
     try:
         (
             authority,
@@ -714,47 +733,43 @@ def activation_review_host(
         review_authority = (
             None if review_authority_for_report is None else review_authority_for_report(report)
         )
-        live = LocalPortfolioWebSession(
-            workspace=root,
-            workspace_manifest=manifest,
-            resolver=resolver,
-            review_authority=review_authority,  # type: ignore[arg-type]
-            clock=lambda: _NOW,
-        )
-        live.start()
-        assert (
-            live.session is not None
-            and live.operations is not None
-            and live.application is not None
-        )
-        original_owner = live.operations.activations
-        assert original_owner is not None
 
         def reader(requested_task_id: UUID) -> dict[str, object]:
             if requested_task_id != study_task_id:
                 raise ValueError("activation_review.synthetic_study_task_absent")
             return study_document
 
-        activation = StrategyActivation(
-            session=live.session,
-            manifest=lambda: live.operations.manifests.current,
-            packages=lambda: {
-                value.strategy_id: value
-                for value in live.application.resolver.installed_packages().values()
-            },
-            ledger=live.application.ledger,
-            read_experiment=reader,
-            read_information=reader,
-            read_review=original_owner.read_review,
-            clock=live.clock,
-            hold=original_owner.hold,
-        )
-        live.operations.activations = activation
+        packages = [package]
+        installed = strategy_activation.StrategyActivation
+
+        def composed(**wired: Any) -> StrategyActivation:
+            """The Host's own owner, reading the synthetic study and the installed packages."""
+            read = {"read_experiment": reader, "read_information": reader}
+            by_id = {"packages": lambda: {v.strategy_id: v for v in packages}}
+            return installed(**{**wired, **read, **by_id})
+
+        def serve() -> LocalPortfolioWebSession:
+            nonlocal live
+            live = LocalPortfolioWebSession(
+                workspace=root,
+                workspace_manifest=read_research_workspace_manifest(root),
+                resolver=resolver,
+                review_authority=review_authority,  # type: ignore[arg-type]
+                clock=lambda: _NOW,
+            )
+            live.start()
+            assert live.session is not None and live.operations is not None
+            return live
+
+        composing = patch.object(strategy_activation, "StrategyActivation", composed)
+        composing.start()
+        live = serve()
         # The public result callback also sees the same real Task and report identities.
         assert live.session.task_control_registry.task(task_id).task_id == task_id
         yield ActivationReviewHost(
             live=live,
-            activation=activation,
+            serve=serve,
+            packages=packages,
             task_id=task_id,
             result_hash=result_hash,
             last_session=sessions[-1],
@@ -763,6 +778,8 @@ def activation_review_host(
     finally:
         if live is not None:
             live.stop()
+        if composing is not None:
+            composing.stop()
         if prior_network is None:
             os.environ.pop("ALPHALATTICE_NETWORK_DISABLED", None)
         else:

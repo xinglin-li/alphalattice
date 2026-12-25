@@ -2513,7 +2513,11 @@ def _actions(run: Any, dated: list[tuple[Any, ...]]) -> Iterator[tuple[str, dict
 
 
 def world_action(
-    action: Sequence[Any], listing_id: str, currency: str | None, *, source_payload_digest: str
+    action: Sequence[Any],
+    listing_id: str,
+    currency: str | None,
+    *,
+    source_payload_digest: str | None,
 ) -> dict[str, Any]:
     """One 0.2.7 action, as (listing, provider, date, kind, ratio, amount, provisional,
     provenance, status, its last write), as the world row of `listing_id`: its amount in the

@@ -267,10 +267,14 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
             self.workspace_session.workspace / RESEARCH_WORKSPACE_MANIFEST_NAME
         )
         with self._owner_lock:
-            if self._automation is not None:
-                self._automation.installed = tuple(
+            automation = self._automation
+            if automation is not None:
+                automation.installed = tuple(
                     p for p in self._packages if self._update_configured(p)
                 )
+        if automation is not None:
+            # Once the start has let the writer go: a cycle holds the schedule and waits for it.
+            self.workspace_session.mutation_gate.after_release(automation.follow)
 
     def _book_review_standing(self, task_id: UUID) -> dict[str, object]:
         """Compose the Task publication and the review owner's exact-result standing."""
@@ -303,7 +307,6 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
                 dict[str, object], refused("strategy_activation.research_strategy_required")
             )
         if request.operation == "STRATEGY_DEACTIVATE":
-            assert request.strategy_package_id is not None
             try:
                 return self.activations.deactivate(request.strategy_package_id)
             except MemoryError:
@@ -348,25 +351,35 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
             return refused(
                 str(located_failure(error, "strategy_activation.refused")["failure_code"])
             )
+        admitted = self.admit_activation(request.task_id, request.bundle_directory)
+        if request.operation == "STRATEGY_ACTIVATE" and "task_id" in admitted:
+            return self._activation_legacy_result(
+                UUID(str(admitted["task_id"])), admitted, deadline
+            )
+        return admitted
+
+    def admit_activation(
+        self,
+        book_task_id: UUID,
+        bundle_directory: str | None,
+        deployment: dict[str, object] | None = None,
+    ) -> dict[str, object]:
+        """Admit the Task that starts a book's strategy; a `deployment` is the person's yes to
+        what it takes over, which the Task checks again before any work."""
         sent = self.dispatcher.submit(
             self.activation_task.for_book(
-                request.task_id,
-                request.bundle_directory,
-                REQUEST_PROVENANCE.get(),
+                book_task_id, bundle_directory, REQUEST_PROVENANCE.get(), deployment
             )
         )
         if sent.task_id is None:
             return sent.answer()
         task_id = str(sent.task_id)
-        admitted: dict[str, object] = {
+        return {
             "status": sent.disposition,
             "task_id": task_id,
             "lifecycle": sent.lifecycle,
             "next_requests": {"status": {"operation": "STATUS", "task_id": task_id}},
         }
-        if request.operation == "STRATEGY_ACTIVATE":
-            return self._activation_legacy_result(sent.task_id, admitted, deadline)
-        return admitted
 
     def _activation_legacy_result(
         self, task_id: UUID, admitted: dict[str, object], deadline: float

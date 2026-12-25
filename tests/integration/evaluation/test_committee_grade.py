@@ -445,7 +445,8 @@ def fidelity_floor(role="CRO", point="T1", following=None):
     ]
     rows = [{"attribution": m["id"], "text": m["text"]} for m in messages]
     selected = {"review_publication_hash": "a" * 64}
-    closed = {"messages": messages, "delivery": selected, "goal_id": "owned-question"}
+    owned = {"goal_id": "owned-question", "update_task_id": "owned-day"}
+    closed = {"messages": messages, "delivery": selected, **owned}
     report = {
         "commentary": rows,
         "selection": dict(selected),
@@ -459,8 +460,8 @@ def fidelity_floor(role="CRO", point="T1", following=None):
         "cro_view": ["Review now: reviewed."],
         "review_standing": {"status": "REVIEWED", **selected},
         "home": {
-            "goal": {"goal_id": closed["goal_id"], "declaration": {"objective": "Study H1."}},
-            "heading": "Study H1.",
+            "goal": {"goal_id": closed["goal_id"]},
+            "value": {"selector": {"update_task_id": "owned-day"}, "verdict": {"words": "Yes."}},
         },
     }
     return closed, report, evidence
@@ -598,10 +599,11 @@ def test_standing_message_mirror_agrees_with_the_floor_owner(change):
 @pytest.mark.parametrize(
     "broken",
     [
-        *("clean", "ruling", "after", "relay", "home_question", "home_goal"),
+        *("clean", "ruling", "after", "relay", "home_day", "home_verdict", "home_goal"),
         *("hash", "standing", "cro", "stale_status", "closed_hash", "published", "route"),
         *("numbers", "raw", "missing_raw", "missing_cro", "alias_attribution"),
     ],
+    ids=str,
 )
 def test_report_fidelity_requires_the_floor_and_its_original_admissions(broken):
     """Rulings, person relays, review identity and raw number checks have independent evidence."""
@@ -668,10 +670,12 @@ def test_report_fidelity_requires_the_floor_and_its_original_admissions(broken):
         evidence["cro_view"] = ['{"old": "REVIEWED"}', "Review now: not reviewed."]
     elif broken == "closed_hash":
         closed["delivery"] = {}
-    elif broken == "home_question":
-        evidence["home"]["heading"] = "Session work"
+    elif broken == "home_day":
+        evidence["home"]["value"]["selector"] = {"update_task_id": "the-day-before"}
+    elif broken == "home_verdict":
+        evidence["home"]["value"]["verdict"] = None
     elif broken == "home_goal":
-        evidence["home"]["reference"] = "another-question"
+        evidence["home"]["goal"] = {"goal_id": "another-question"}
     elif broken.startswith("missing_"):
         evidence["raw_messages" if broken == "missing_raw" else "cro_view"] = None
     problems = report_fidelity(closed, report, **evidence)

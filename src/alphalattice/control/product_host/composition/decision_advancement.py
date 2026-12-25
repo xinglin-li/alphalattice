@@ -8,6 +8,7 @@ the existing advancement store until the Portfolio branch is ready to expose.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -756,6 +757,10 @@ class DecisionAdvancementApplication:
             if undated and str(owned["target_session"]) < latest.isoformat():
                 owned["latest_session"] = latest.isoformat()
             return owned
+        # One whose place another strategy took decides no later session, as past its models' epoch,
+        # and only what it decided until then is entered and settled.
+        closes = self.updates.manifest.closes_after(package_id)
+        last = checkpoint.epoch_end if closes is None else min(checkpoint.epoch_end, closes)
         history = self.updates.store.decision_history(checkpoint.history_hash)
         previous = history[-1] if history else None
         book = checkpoint.initial_book if previous is None else previous.book
@@ -764,7 +769,7 @@ class DecisionAdvancementApplication:
         if previous is not None and target < previous.observed_through:
             raise ValueError("research_update.target_before_publication")
         settlement_end = max(
-            [checkpoint.epoch_end]
+            [last]
             + ([] if pending is None else [pending.schedule.holding_end_session])
             + (
                 []
@@ -772,12 +777,16 @@ class DecisionAdvancementApplication:
                 else [previous.active_entry.entry.schedule.holding_end_session]
             )
         )
+        if closes is not None:
+            if not self.updates.owes(package_id):
+                raise ValueError("portfolio_update.not_installed")
+            target = min(target, settlement_end) if undated else target
         if target < checkpoint.epoch_start or target > settlement_end:
             raise ValueError("research_update.model_epoch_unavailable")
         decisions = tuple(
             p.formation_session
             for p in planned_local_qa_schedule(first, target)
-            if first <= p.formation_session <= min(target, checkpoint.epoch_end)
+            if first <= p.formation_session <= min(target, last)
         )
         source_changed = previous is not None and (
             self.updates._load_plan(previous.plan_hash).source_hash != self._source_now()
@@ -818,9 +827,7 @@ class DecisionAdvancementApplication:
         historical: list[str] = []
         observation_checks: list[tuple[int, date, str, str]] = []
         for index, binding in enumerate(bindings):
-            authority = self.scoring.authority_for_formation(
-                binding, min(target, checkpoint.epoch_end)
-            )
+            authority = self.scoring.authority_for_formation(binding, min(target, last))
             existing = self._historical_scores(
                 package_id, authority.authority.model_set.recipe_hash
             )
@@ -832,11 +839,9 @@ class DecisionAdvancementApplication:
                 needed.update(
                     p.formation_session
                     for p in planned_local_qa_schedule(
-                        seed.formation_sessions[-1], min(target, checkpoint.epoch_end)
+                        seed.formation_sessions[-1], min(target, last)
                     )
-                    if seed.formation_sessions[-1]
-                    < p.formation_session
-                    <= min(target, checkpoint.epoch_end)
+                    if seed.formation_sessions[-1] < p.formation_session <= min(target, last)
                 )
             if any(
                 not (
@@ -918,6 +923,25 @@ class DecisionAdvancementApplication:
         )
         self._save("decision-programs", plan)
         return self._plan_body(plan, False)
+
+    def unfinished(self) -> UUID | None:
+        """The newest update of any strategy that has not ended, by its Task: its plan is bound to
+        the workspace's strategies as they stand, so none of them changes until it ends."""
+        return next(
+            (
+                task.task_id
+                for task in reversed(self.session.task_control_registry.tasks())
+                if task.input.input_schema_id == SCHEMA
+                and task.lifecycle
+                in (
+                    TaskLifecycle.QUEUED,
+                    TaskLifecycle.RUNNING,
+                    TaskLifecycle.RECOVERY_REQUIRED,
+                    TaskLifecycle.DEFERRED,
+                )
+            ),
+            None,
+        )
 
     def _in_flight(self, tasks: list[TaskRecord], package_id: str) -> dict[str, object] | None:
         """The unfinished update that owns the package's plan, named by its Task, one its data stage
@@ -1020,6 +1044,29 @@ class DecisionAdvancementApplication:
         ways = cast("dict[str, object]", body["next_requests"])
         network = {"network": {"operation": "NETWORK_ACCESS"}}
         return body | {"next_requests": ways | network, "person_questions": asked}
+
+    def expected_minutes(self, sessions: int) -> int | None:
+        """About how long an update over that many sessions takes here, by the newest one that
+        finished without a stop: its inputs once, then each session's own share. None before one.
+        """
+        registry = self.session.task_control_registry
+        for task in reversed(registry.tasks()):
+            if (
+                task.input.input_schema_id != SCHEMA
+                or task.lifecycle is not TaskLifecycle.SUCCEEDED
+                or task.started_at is None
+            ):
+                continue
+            receipts = registry.stage_receipts(task.task_id)
+            ended = {receipt.stage_id: receipt.observed_at for receipt in receipts}
+            decided: int = len(task.input.payload["plan"]["decision_sessions"])
+            if any(r.status != "VERIFIED" for r in receipts) or not decided:
+                continue
+            inputs = (ended[STAGES[2]] - task.started_at).total_seconds()
+            each = (ended[STAGES[-1]] - ended[STAGES[2]]).total_seconds() / decided
+            minutes: float = (inputs + each * sessions) / 60
+            return max(1, math.ceil(minutes))
+        return None
 
     def _plan_of(self, task: TaskRecord, *, current: bool = True) -> DecisionAdvancementPlan:
         if task.task_kind != ADVANCEMENT_TASK_KIND or task.input.input_schema_id != SCHEMA:
@@ -1955,11 +2002,17 @@ class DecisionAdvancementApplication:
         return manifest_fields_hash(self.updates.manifest, fields)
 
     def _score_plan(
-        self, plan: DecisionAdvancementPlan, day: date, source: str, binding_index: int = 0
+        self,
+        plan: DecisionAdvancementPlan,
+        day: date,
+        source: str,
+        binding_index: int = 0,
+        *,
+        fields: str | None = None,
     ) -> StrategyScorePlan:
         return StrategyScorePlan.create(
             workspace_id=self.updates.manifest.workspace_id,
-            workspace_manifest_hash=self._owner_fields(SCORE_PLAN_FIELDS),
+            workspace_manifest_hash=fields or self._owner_fields(SCORE_PLAN_FIELDS),
             binding=plan.bindings[binding_index],
             formation_session=day,
             source_identity_hash=source,
@@ -2288,9 +2341,13 @@ class DecisionAdvancementApplication:
                 verified_feature_plans=verified_feature_plans,
                 verified_feature_preparations=verified_feature_preparations,
             )
+            # Another strategy's start or stop moves the fields this update bound: a finished one
+            # is then read by those it ran with, as its own sealed step holds them.
+            stands = plan.workspace_manifest_hash == self._bound_fields()
             for (index, day), v, sp in zip(plan.requests, feature_steps, score_plans, strict=True):
+                fields = None if stands else sp.workspace_manifest_hash
                 if (
-                    sp != self._score_plan(plan, day, step.source_hash, index)
+                    sp != self._score_plan(plan, day, step.source_hash, index, fields=fields)
                     or v.plan_hash != plan.content_hash
                 ):
                     raise ValueError("research_update.features_binding_invalid")

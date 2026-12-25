@@ -1071,6 +1071,7 @@ raise SystemExit(main(["feature", "--help"]))
     assert result.returncode == 0, result.stderr
     text = " ".join(result.stdout.split())
     table = command_table()
+    assert set(table["flags"]) == set(table["descriptions"])  # no flag's help is empty
     starts = {}
     for name, operations in table["commands"].items():
         if not name.startswith("feature "):

@@ -237,7 +237,11 @@ src/alphalattice/control/product_host/composition/goal_case_routes.py
 src/alphalattice/control/product_host/publication/goals.py
 src/alphalattice/control/product_host/composition/local_web_connection.py
 scripts/run_alphalattice.py
+src/alphalattice/foundation/market_data_ops/runtime/filing_prices.py
+src/alphalattice/foundation/market_data_ops/runtime/hydration.py
+src/alphalattice/foundation/market_data_ops/sources/filing_price_binding.py
 src/alphalattice/foundation/market_data_ops/sources/membership.py
+src/alphalattice/foundation/market_data_ops/storage/filing_price_store.py
 src/alphalattice/foundation/market_data_ops/sources/sector_forward.py
 src/alphalattice/capabilities/domain_contracts/arrow_identity.py
 src/alphalattice/investment/alpha_research/experiments/development_evidence.py

@@ -906,6 +906,13 @@ GRAMMAR: Final[dict[str, Command]] = {
         "task_id",
         internal_consumers=("client:first-use prepare", "workbench:live-activation"),
     ),
+    "STRATEGY_DEPLOY": Command(
+        "strategy",
+        "deploy",
+        "Asks the person one question about putting a strategy to work: what starts, what stops, "
+        "from which session and what the daily schedule does; their yes starts it.",
+        "strategy_name",
+    ),
     "STRATEGY_DAYS": Command(
         "strategy",
         "days",
@@ -922,8 +929,7 @@ GRAMMAR: Final[dict[str, Command]] = {
     "STRATEGY_DEACTIVATE": Command(
         "strategy",
         "deactivate",
-        "Stops an installed research strategy running forward; its history stays readable; a "
-        "person's.",
+        "Stops the strategy that runs, or the one named; its history stays readable; a person's.",
         "strategy_package_id",
     ),
     "RESEARCH_STRATEGY_INSTALL": Command(
@@ -1261,6 +1267,7 @@ FLAGS: Final[dict[str, str]] = {
     "network_enabled": "enabled",
     "decision_id": "decision",
     "decision_answer": "answer",
+    "strategy_replaced": "in-place-of",
     "evidence_documents_per_issuer": "per-issuer",
     "evidence_total_documents": "documents",
     "evidence_total_bytes": "bytes",

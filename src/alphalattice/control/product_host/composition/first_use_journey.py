@@ -12,9 +12,8 @@ from alphalattice.control.product_host.publication.goals import first_use_review
 from alphalattice.control.workspace_runtime.network_access import network_access
 from alphalattice.interface.local_application.cli_contract import refusal_words, worded
 from alphalattice.interface.local_application.goals import (
-    DAILY_NETWORK_ASK,
+    DAILY_NETWORK_ASKS,
     FIRST_USE_ANALYST_BUNDLES,
-    FIRST_USE_ANALYST_MINUTES,
     Goal,
     GoalDeclaration,
     GoalSession,
@@ -101,36 +100,22 @@ class FirstUseJourney(GoalJourney):
     def questions(
         self, answer: dict[str, Any], declaration: Mapping[str, Any] | None
     ) -> dict[str, Any]:
-        """Read each opening choice from its standing owner."""
-        from .committee import committee_daily  # lazy: a first use's open
-        from .evidence_review_bundles import (  # lazy: first-use settings only
-            analyst_answer_scoped,
-            analyst_consent_changes,
-            analyst_consent_for,
-            analyst_reading_record,
-        )
+        """Read from its owners whether the daily question is answered, and what would hold a
+        yes back."""
         from .person_answers import held_answers  # lazy: a first use's open
 
-        workspace = self.facts.workspace
-        network = network_access(workspace, now=self.facts.clock()).set_by or {}
-        asked_for = f"first-use:{answer['goal_id']}"
-        kept = analyst_consent_for(analyst_reading_record(workspace), asked_for)
-        opening = AnalystReadLimit(asked_for, FIRST_USE_ANALYST_BUNDLES, FIRST_USE_ANALYST_MINUTES)
+        access = network_access(self.facts.workspace, now=self.facts.clock())
+        held = None
+        if access.decided_by in {"OPERATOR_OFFLINE_SWITCH", "RUN_HELD_OFFLINE"}:
+            held = str(worded("first_use.yes_waits_for_the_network")).format(
+                reason=access.body()["detail"]
+            )
         return opened_goal(
             answer,
             declaration,
-            daily_answered=network.get("asked") == DAILY_NETWORK_ASK
+            daily_answered=(access.set_by or {}).get("asked") in DAILY_NETWORK_ASKS
             or bool(held_answers(self.facts.store.decisions, ["network.daily_updates"])),
-            analysts_answered=bool(
-                kept
-                and (
-                    kept["answered_for"] == FIRST_USE_ANALYST_BUNDLES
-                    and analyst_answer_scoped(kept, asked_for)
-                    if kept["mode"] == "IN_SESSION"
-                    else not analyst_consent_changes(kept, opening)
-                )
-            ),
-            committee_answered=committee_daily(workspace) is not None,
+            held_offline=held,
         )
 
     def _stopped_preparation(self, task: str) -> bool:

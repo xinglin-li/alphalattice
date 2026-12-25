@@ -17,7 +17,8 @@ PREPARATION = "control/product_host/data_preparation/"
 STRICT_READERS = {
     COMPOSITION + "decision_advancement.py": (
         "DecisionAdvancementApplication",
-        "_plan admit _stopped _completed_input reusable publication_task readback _cycle_owner",
+        "_plan admit _stopped _completed_input reusable publication_task readback _cycle_owner "
+        "expected_minutes unfinished",
     ),
     COMPOSITION + "evidence_review_application.py": (
         "EvidenceReviewApplication",
@@ -67,7 +68,7 @@ STRICT_READERS = {
     ),
     COMPOSITION + "strategy_activation.py": (
         "StrategyActivation",
-        "standing offer",
+        "standing _newest_book",
     ),
     # A strategy shows its newest book: one not read is a refusal, never an older book shown.
     COMPOSITION + "strategy_board.py": ("", "_saved"),

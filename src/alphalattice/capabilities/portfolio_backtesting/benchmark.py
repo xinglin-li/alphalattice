@@ -18,6 +18,15 @@ class PortfolioBenchmarkBoundaryError(ValueError):
     """Stable fail-closed benchmark boundary."""
 
 
+def log_return(simple: float) -> float:
+    """The log form of a simple return: who makes a sealed pair and who checks it both ask here.
+
+    `log(1 + x)` is the same number written another way, and under glibc about one return in a
+    hundred differs in its last bit, so a pair made with one and checked with the other is refused.
+    """
+    return float(np.log1p(simple))
+
+
 class PortfolioBenchmarkSurface(BaseModel):  # type: ignore[misc]
     """Seal a same-clock dividend-aware SPY benchmark return surface.
 
@@ -71,7 +80,7 @@ class PortfolioBenchmarkSurface(BaseModel):  # type: ignore[misc]
         ):
             raise ValueError("portfolio_benchmark.surface_invalid")
         for simple, logarithmic in zip(self.simple_returns, self.log_returns, strict=True):
-            if float(np.log1p(simple)).hex() != float(logarithmic).hex():
+            if log_return(simple).hex() != float(logarithmic).hex():
                 raise ValueError("portfolio_benchmark.return_pair_invalid")
         if self.surface_hash != canonical_hash(
             self.model_dump(mode="json", exclude={"surface_hash"})

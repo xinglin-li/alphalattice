@@ -83,6 +83,9 @@ BEFORE: dict[str, tuple[str, ...]] = {
     "a count of what runs, which reads each Task's state from the log": (
         "evidence.alternative_evidence.runtime.execution.RunningPreparations._lock",
     ),
+    "one proof of a published source at a time, whose verifier opens and closes what it reads": (
+        "control.workspace_runtime.content_store._SourceObservations.proving",
+    ),
     "a Task's open resource, whose owner's own close runs under it": (
         "kernel.resources.TaskResource._lock",
     ),
@@ -128,7 +131,6 @@ AFTER: dict[str, tuple[str, ...]] = {
         "control.product_host.storage.inventory._StageMeasure.lock",
         "control.product_host.storage.plan_previews.PreviewRegistry._lock",
         "control.workspace_runtime.content_store._ProvedValues.lock",
-        "control.workspace_runtime.content_store._SourceObservations.proving",
         "control.workspace_runtime.content_store._VERIFIED_ARRAY_CACHE_LOCK",
         "control.workspace_runtime.content_store._VERIFIED_MODEL_CACHE_LOCK",
         "control.workspace_runtime.content_store._VERIFIED_PROOF_CACHE_LOCK",

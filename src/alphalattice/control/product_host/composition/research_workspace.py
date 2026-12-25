@@ -14,6 +14,7 @@ import os
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import closing
 from dataclasses import dataclass
+from datetime import date, datetime
 from pathlib import Path, PurePosixPath
 from tempfile import NamedTemporaryFile
 from typing import TYPE_CHECKING, Any, Literal, Self, cast
@@ -182,6 +183,25 @@ class ResearchWorkspaceCalibrationInput(_Contract):
     source_kind: Literal["RECORDED_INPUT_SNAPSHOT", "WORKSPACE_DATA_FEATURE"]
 
 
+class ResearchWorkspaceTakeover(_Contract):
+    """What a strategy took over when a person put it to work, written with the row that runs it.
+
+    One write of the manifest is the whole swap. The schedule is moved from this row afterwards,
+    so a Host stopped between the two finishes the move when it starts again.
+    """
+
+    replaced: tuple[str, ...]
+    """The strategies that ran until it started; their records stay under their own names."""
+    closes_after: date
+    """The last session they decide: the one before this strategy's first."""
+    schedule: str | None = Field(default=None, pattern=BLAKE3_PATTERN)
+    """The daily schedule's setting the person's yes moved, by its hash; None where none was on."""
+    approved_at: datetime
+    """When the person said yes."""
+    relayed: dict[str, str] | None = None
+    """The question and their words as an agent relayed them; None from their own click."""
+
+
 class ResearchWorkspaceDecisionUpdate(_Contract):
     """The checkpoint a package's decisions continue, a QA state or a person's activation.
 
@@ -191,6 +211,13 @@ class ResearchWorkspaceDecisionUpdate(_Contract):
     strategy_package_id: str = Field(min_length=1)
     strategy_package_hash: str = Field(pattern=BLAKE3_PATTERN)
     checkpoint_hash: str = Field(pattern=BLAKE3_PATTERN)
+    takeover: ResearchWorkspaceTakeover | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    """What it took over; None for a strategy started beside whatever ran."""
+    closes_after: date | None = Field(default=None, exclude_if=lambda value: value is None)
+    """The last session it decides, once another took its place: it no longer runs, and its row
+    stays only so that what it decided until then is entered and settled under its own name."""
 
 
 class ResearchWorkspaceExperimentInput(_Contract):
@@ -518,6 +545,11 @@ class ResearchWorkspaceManifest(_Contract):
                 ),
             )
         return (*legacy, *(self.research_strategies or ()))
+
+    def closes_after(self, package_id: str) -> date | None:
+        """The last session a strategy decides, once another took its place; None while it runs."""
+        rows = self.decision_updates or ()
+        return next((v.closes_after for v in rows if v.strategy_package_id == package_id), None)
 
     def with_bindings(self, **changes: Any) -> Self:
         """Preserve typed configuration when one owner replaces its bindings."""

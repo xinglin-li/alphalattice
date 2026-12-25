@@ -926,6 +926,8 @@ class _PortfolioOperationsCore:
                         read_review=self._book_review_standing,
                         clock=self.dispatcher.clock,
                         hold=self._hold_activation,
+                        owes=lambda name: self.updates is not None and self.updates.owes(name),
+                        updating=self._unfinished_update,
                     )
         return self._activations
 
@@ -1097,6 +1099,16 @@ class _PortfolioOperationsCore:
     def research_strategies(self, owner: ResearchStrategyPreparation) -> None:
         self._research_strategies = owner
 
+    def _unfinished_update(self) -> UUID | None:
+        """The daily update that has not ended here, by its Task."""
+        updates = self.research_updates
+        return None if updates is None else updates.unfinished()
+
+    def _closing_strategies(self) -> tuple[str, ...]:
+        """The replaced strategies that still have a session to decide, enter or settle."""
+        updates = self.updates
+        return () if updates is None else tuple(filter(updates.owes, updates.closing()))
+
     def _published_days(self, package: str) -> Iterator[UUID]:
         """A strategy's published dated updates, newest first."""
         read = _STRATEGY_READS["RESEARCH_UPDATE_READBACK"]
@@ -1134,6 +1146,7 @@ class _PortfolioOperationsCore:
                         and research_update_automation.planned_again(self.research_updates, *day)
                     ),
                     published=self._published_days,
+                    closing=self._closing_strategies,
                     resume=partial(research_update_automation.resume_held, self),
                     admit=self.dispatcher._admit,
                     timers=self.timers,
@@ -1216,6 +1229,8 @@ class _PortfolioOperationsCore:
 
         @staticmethod
         def _relay(said: Any) -> dict[str, Any]: ...
+
+        def _answered_with(self, said: Any) -> dict[str, Any]: ...
 
         def _network(self) -> dict[str, Any]: ...
 

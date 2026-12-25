@@ -518,6 +518,13 @@
       "layer": "contract",
       "seconds": 8
     },
+    "architecture.a_join_that_breaks_a_caller_is_named": {
+      "description": "A joined tree whose function changed its return, name or arguments under an unchanged caller is refused by that caller's type error, and an error one side already had is not.",
+      "owner": "devtools.architecture",
+      "layer": "integration",
+      "lower_layer": "Only the real type checker over a real commit and a joined tree can name the caller that no longer fits.",
+      "seconds": 30
+    },
     "architecture.a_scan_reads_each_tree_once": {
       "description": "The walk every whole-tree source scan shares leaves out no syntax node a rule looks for, and the garbage collector it pauses runs again after each file, one that cannot be read included.",
       "owner": "devtools.architecture",
@@ -552,8 +559,14 @@
       "lower_layer": "The scan reads the product's and the scripts' source through the cached per-file facts store, which a unit test cannot reach.",
       "seconds": 2
     },
+    "architecture.an_old_type_error_is_told_from_a_new_one": {
+      "description": "A type error is a side's own only in the side's number and words, a grown list of choices aside, so a second one in the same file or another wrong choice is still named.",
+      "owner": "devtools.architecture",
+      "layer": "unit",
+      "seconds": 1
+    },
     "architecture.an_operation_may_stop_requiring_a_field": {
-      "description": "The compatibility check accepts an operation whose request stops requiring a field and still admits every field it admitted, and nothing else in the contract.",
+      "description": "The compatibility check accepts an operation whose request stops requiring a field and a person's question whose answer may send one more request, each still admitting all it did, and nothing else in the contract.",
       "owner": "devtools.architecture",
       "layer": "unit",
       "seconds": 1
@@ -4863,6 +4876,20 @@
       "layer": "integration",
       "seconds": 10
     },
+    "market_data_ops.a_named_list_says_which_days_have_a_price": {
+      "description": "A named list asks the provider only for a security the workspace does not hold, once, stops and resumes by security, counts each member day through the workspace's newest session, and names every day without a price and why.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "What is held, what is settled and what is resumed are read from the Host's log, its catalog and the workspace's own market together."
+    },
+    "market_data_ops.a_named_lists_prices_leave_the_workspace_as_it_was": {
+      "description": "A security a named list has priced enters the workspace later, and every market read of the workspace equals one's that never had the list.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 15,
+      "lower_layer": "The equality is of two whole workspaces' reads through the real catalog and its selection."
+    },
     "market_data_ops.a_newest_row_is_its_sessions_own": {
       "description": "A provider answer's newest daily row holds only its own session's values, or it is no row.",
       "owner": "alphalattice.foundation.market_data_ops",
@@ -5085,6 +5112,12 @@
       "layer": "integration",
       "seconds": 10,
       "lower_layer": "The test exercises the Host's own log, including a filing whose write is interrupted."
+    },
+    "market_data_ops.named_list_prices_match_filed_closes": {
+      "description": "A price series is a filed security's only where its close, later splits undone, equals the filing's value per share, and a stay ends where a later filing says the series is another company's.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1
     },
     "market_data_ops.only_a_restatement_waits_for_its_full_audit": {
       "description": "A rolling daily stores a late volume print and a new dividend at its implied factor without a further fetch, and reads the source again itself for a mismatched rescale or a dividend a library's repair changed.",
@@ -5849,6 +5882,13 @@
       "seconds": 30,
       "lower_layer": "It joins two real runs of a file's guarded process through the book the first one ended with."
     },
+    "portfolio_strategy_lab.a_late_session_never_counts_forward": {
+      "description": "If a session worked out after its entry had opened counted in the forward figure, the person would read hindsight as a forward result.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The sessions are advanced through the real component engine over the file's numerical fixture."
+    },
     "portfolio_strategy_lab.a_leads_error_is_the_block_bootstraps_own": {
       "description": "If the error took each day alone, a book that holds for a month would look surer than it is, and luck would be called better.",
       "owner": "alphalattice.investment.portfolio_strategy_lab",
@@ -6233,6 +6273,13 @@
       "layer": "contract",
       "seconds": 1
     },
+    "product_host.a_finished_update_is_read_by_the_settings_it_ran_with": {
+      "description": "If a finished update were held to the workspace's settings of today, starting another strategy would make every earlier day of the one it replaced unreadable.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The unit layer may not import product_host.composition (testing.layer_contract), whose owner this case calls."
+    },
     "product_host.a_first_answer_waits_on_no_start_up_work_it_does_not_need": {
       "description": "If a cold Host loaded packages, or built or started owners, pools or threads, its first answer does not need before that answer, every start would make the agent's first request wait on later consumers' work.",
       "owner": "alphalattice.control.product_host",
@@ -6372,6 +6419,13 @@
       "seconds": 5,
       "lower_layer": "It reads a goal's real record files and Task facts while another thread files a row or moves a Task, which one unit cannot hold."
     },
+    "product_host.a_new_record_waits_for_the_old_one_to_settle": {
+      "description": "If a strategy's newer book took the row of its old record while that one still had results to settle, those results would never come in.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "The start reads a real completed book and the strategy's sealed record through a real Host."
+    },
     "product_host.a_new_strategy_runs_as_it_stands": {
       "description": "If strategy new and strategy check did not run a file through the installed command and its real guarded process, an agent would need a script beside the product.",
       "owner": "alphalattice.control.product_host",
@@ -6429,6 +6483,13 @@
       "seconds": 10,
       "lower_layer": "The bundle's key, its answer slots, the road's inbox and the folder it reads meet only on a served review."
     },
+    "product_host.a_real_start_takes_the_old_strategys_place_or_changes_nothing": {
+      "description": "In an open Host a yes starts a real book in the old strategy's place, a start refused halfway leaves the workspace's file as it was, and one stop ends what runs.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "The start opens a completed book, its model grants and its checkpoint through a real Host and Task, which no lower layer can compose."
+    },
     "product_host.a_refused_floor_message_offers_its_repair": {
       "description": "A refused floor message names its fact aliases or figures and offers a whole repair when the floor and the author's words determine one.",
       "owner": "alphalattice.control.product_host",
@@ -6456,6 +6517,13 @@
       "layer": "integration",
       "seconds": 10,
       "lower_layer": "The collection is kept across the road owner's checkpoints and walks, which only the real Roads over its log hold."
+    },
+    "product_host.a_replaced_strategy_only_settles_what_it_decided": {
+      "description": "A strategy another took the place of plans no decision after its last session, still enters and settles what it had decided, and plans nothing once that is done.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The unit layer may not import product_host.composition (testing.layer_contract), whose planner reads the workspace's row and the retained history together."
     },
     "product_host.a_research_update_plan_binds_only_the_fields_it_reads": {
       "description": "A research update's plan binds only the manifest fields its stages read, so an Evidence binding leaves it startable while a field it reads refuses it.",
@@ -6597,6 +6665,13 @@
       "lower_layer": "The unit layer may not import product_host.research_authoring (testing.layer_contract), and file_digests is that module's own binding helper.",
       "seconds": 1
     },
+    "product_host.a_start_waits_for_an_update_that_has_not_ended": {
+      "description": "If a start changed the strategies while a daily update of any of them had not ended, that update could neither go on nor end, and every later day would wait on it.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The update's plan is sealed by its real planner and read back from its Task; no unit owns both."
+    },
     "product_host.a_stop_stands_past_an_unwritten_activation_receipt": {
       "description": "A person's stop of a strategy stands when a held file refused its activation's receipt: the finished book is never read as one still to activate.",
       "lower_layer": "The bind, the refused receipt and the stop are a real activation Task's on a real workspace.",
@@ -6630,6 +6705,20 @@
       "layer": "integration",
       "seconds": 2,
       "lower_layer": "It joins the saved books' ledgers, the studies' records and the index's prices, which only the Host holds together."
+    },
+    "product_host.a_swap_cut_anywhere_ends_by_itself_with_one_running": {
+      "description": "If a Host stopped inside a swap left two strategies running, or none, or a second Task to finish it, the next daily update would decide for the wrong one.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 25,
+      "lower_layer": "The swap is one Task over real Hosts that stop inside it and start again; no lower layer has a Host to stop."
+    },
+    "product_host.a_swap_during_a_cycle_waits_for_nothing_it_holds": {
+      "description": "If a start moved the schedule while it still held the workspace's writer, a daily cycle waiting for that writer and the start would each wait for the other for good.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "The two waits meet only in a Host that runs a start's Task and a schedule's cycle on one workspace."
     },
     "product_host.a_trial_goes_from_an_empty_folder_to_its_report": {
       "description": "A five-minute trial goes from an empty folder to its closed goal by sending only what the Host offered at each step, over the shipped stocks in their real sectors.",
@@ -6889,6 +6978,34 @@
       "seconds": 20,
       "lower_layer": "Each case runs a Host loop's own thread, or the served Host itself; no unit owns the threads and the answers together."
     },
+    "product_host.one_question_puts_a_strategy_to_work": {
+      "description": "One question says what starting a strategy would do; the person's yes, by either road, starts exactly that once, and terms that moved, another strategy or no yes start nothing.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The unit layer may not import product_host.composition (testing.layer_contract), and the answer's roads are a real Host's page and its relay."
+    },
+    "product_host.one_strategy_takes_anothers_place_in_one_write": {
+      "description": "One write puts a strategy in another's place: the old one closes after its last session and still settles, comes back on its own book, and a refused swap changes nothing.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The unit layer may not import product_host.composition (testing.layer_contract), and the write is the workspace's own manifest file under its gate."
+    },
+    "product_host.one_yes_moves_the_schedule_with_the_strategy": {
+      "description": "A person's one yes to a strategy moves the daily schedule with it, exactly once even when the Host stops between the two writes, and never over a choice they made since.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The unit layer may not import product_host.composition (testing.layer_contract), which holds the schedule's settings and the manifest's rows."
+    },
+    "product_host.one_yes_opens_a_first_uses_daily": {
+      "description": "A first use asks one question: its yes writes the SEC budget, who reads the filings and the network, in that order, a stop before the last asks again, and an earlier choice stands.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 20,
+      "lower_layer": "The answer crosses the decision store and three settings' owners by the page's click or an agent's relay in a served Host; no unit of one owner sees what a stop between two of them leaves."
+    },
     "product_host.only_explicit_plugins_activate_with_verified_bytes": {
       "description": "Host startup lists only explicit plugin manifests, and the first request activates a verified closure in a worker whose exit determines eviction.",
       "owner": "alphalattice.control.product_host",
@@ -7022,6 +7139,21 @@
       "layer": "integration",
       "lower_layer": "It reads the Host composition's committee materials, which the unit layer contract keeps out of unit tests.",
       "seconds": 4
+    },
+    "product_host.the_daily_after_a_swap_runs_the_new_one_and_settles_the_old": {
+      "description": "If the first daily update after a swap could not run the new strategy or settle the old one, a person's one yes would leave them with no positions, or with two books deciding.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 700,
+      "lower_layer": "It is two strategies' real updates in one Host over the recorded market; every lower layer replaces one of their steps.",
+      "exception": {
+        "kinds": [
+          "large",
+          "over_budget"
+        ],
+        "why": "One yes swaps two strategies in one Host and the schedule then runs a whole next Daily of both on the recorded market; every quicker case replaces one of those steps, and this one found that a finished update of the old strategy could no longer be read.",
+        "decided": "2026-12-24: granted by the test manager: its own Large nightly-only case, off the commit stage and the queue, with one passing run cited at the code handed in."
+      }
     },
     "product_host.the_daily_automation_resumes_a_deferral_then_plans_the_next_session": {
       "description": "If the Host's daily automation did not resume a provider's deferral at its retry time, publish that session once its bars are final and plan the next session on that publication, the Daily would stall behind a deferral.",

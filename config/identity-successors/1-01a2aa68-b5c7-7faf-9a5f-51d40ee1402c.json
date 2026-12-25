@@ -1,0 +1,27 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:ee3ef08405a22986828cec7d628d08c4d2e450abbff83edcfd0eb396fb2b4b52",
+   "successor": "blake3:9a64952974edc8010b5fcd3a807815dc14c5deafa3aaa56428b536f1456aa27f",
+   "change": "One yes puts another strategy to work, or brings the old one back; a return's log form is written one way on every system",
+   "reason": "Scores, decisions, books and settlements come out the same: every return sealed so far satisfies both forms of the logarithm, which differ only under Linux's own library, where a strategy could not be built before. A replaced strategy decides no session after its last one and only settles, and the forward return shown for a strategy begins again after a session worked out once its entry had opened, so such a session is never counted in it."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:df07d81c87382b10a171ca28606b9e9d5aa036efa0df9b9645edf1ad384609e1",
+   "successor": "blake3:ff262969ada4c00e76acd9073838976ab85263fa77e3d9634740b69c6c37b97e",
+   "change": "One yes puts another strategy to work, or brings the old one back; a return's log form is written one way on every system",
+   "reason": "Scores, decisions, books and settlements come out the same: every return sealed so far satisfies both forms of the logarithm, which differ only under Linux's own library, where a strategy could not be built before. A replaced strategy decides no session after its last one and only settles, and the forward return shown for a strategy begins again after a session worked out once its entry had opened, so such a session is never counted in it."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:750e6dca27f5e183734afee02edf394a98d4dca1c23e2662302167fa097b6507",
+   "successor": "blake3:f324f4a096d2d6c89bb7226e4e0b2dcd6b0c909be3d4b5b4b43f75b47d041d61",
+   "change": "One yes puts another strategy to work, or brings the old one back; a return's log form is written one way on every system",
+   "reason": "Scores, decisions, books and settlements come out the same: every return sealed so far satisfies both forms of the logarithm, which differ only under Linux's own library, where a strategy could not be built before. A replaced strategy decides no session after its last one and only settles, and the forward return shown for a strategy begins again after a session worked out once its entry had opened, so such a session is never counted in it."
+  }
+ ]
+}

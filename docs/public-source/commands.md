@@ -608,10 +608,16 @@ Writes what a strategy's file is given on each day of a span to a folder of Parq
 
 ### strategy deactivate
 
-Stops an installed research strategy running forward; its history stays readable; a person's.
+Stops the strategy that runs, or the one named; its history stays readable; a person's.
 
-- Required `<package>`.
-- Optional `--person-said`.
+- Optional `--person-said`, `<package>`.
+
+### strategy deploy
+
+Asks the person one question about putting a strategy to work: what starts, what stops, from which session and what the daily schedule does; their yes starts it.
+
+- Required `<strategy-name>`.
+- Optional `--dir`, `--person-said`, `--in-place-of`.
 
 ### strategy install
 

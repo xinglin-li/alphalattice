@@ -305,7 +305,7 @@ const LiveViews = (() => {
    * one whose turn ended is told by the person, with the words the page gives them. */
   const CHOICE = {approve: 'person_answer.button.yes', decline: 'person_answer.button.no', SUBAGENTS: 'person_answer.button.subagents', IN_SESSION: 'person_answer.button.in_session'};
   let tell = false, answering = '';
-  const questionNotice = ({question: d, name}) => banner(name, '', 'review', html`${Object.keys(d.next_requests || {}).map((choice) => btn(t(CHOICE[choice]), 'question-answer', d.decision_id + ':' + choice, 'button compact', true))}`);
+  const questionNotice = ({question: d, name}) => banner(name, '', 'review', html`${Object.keys(d.next_requests || {}).map((choice) => btn(choice.startsWith('replace_') ? t('person_answer.button.replace', {name: choice.slice(8)}) : t(CHOICE[choice]), 'question-answer', d.decision_id + ':' + choice, 'button compact', true))}`);
   const tellNotice = () => tell ? banner(t('person_answer.recorded'), t('person_answer.tell_agent', {words: t('person_answer.go_on')}), 'neutral', btn(t('person_answer.copy_words'), 'question-told', '', 'button compact'), 'check') : '';
   async function answerQuestion(value) {
     const [id, choice] = value.split(':');

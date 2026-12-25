@@ -935,6 +935,7 @@ def test_a_held_dated_update_runs_once_at_its_time_without_the_daily_setting(tmp
         ContentAddressedStore,
     )
 
+    hang = 60  # a wait below ends by what it waits for; this ends one that never comes
     now = [datetime(2026, 10, 9, 15, tzinfo=UTC)]
     daily, ran, resumed = [], [], []
     reached = threading.Event()
@@ -964,7 +965,7 @@ def test_a_held_dated_update_runs_once_at_its_time_without_the_daily_setting(tmp
         assert not reached.wait(0.05) and resumed == [True]
         now[0] += timedelta(hours=7)
         automation.held_wake.event.set()
-        assert reached.wait(5)
+        assert reached.wait(hang)
         assert automation.held_wake.seconds_until_due(now[0]) is None  # its worker sleeps
         reached.clear()
         automation.held_wake.event.set()  # once: a second wake runs nothing
@@ -976,7 +977,7 @@ def test_a_held_dated_update_runs_once_at_its_time_without_the_daily_setting(tmp
                 raise error
 
         automation.hold(now[0], flaky)
-        end = time.monotonic() + 5
+        end = time.monotonic() + hang
         while automation.held_wake.seconds_until_due(now[0]) != 30.0:
             assert time.monotonic() < end, automation.held_wake.seconds_until_due(now[0])
             reached.wait(0.01)

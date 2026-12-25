@@ -89,7 +89,7 @@ class NetworkAccess:
             else "FIRST_USE_DELEGATION"
             if goal
             else "RELAYED_YES"
-            if self.set_by
+            if "relayed_by" in (self.set_by or {})
             else "PERSON"
         )
         origin = {"yes": self.set_by} if under == "RELAYED_YES" else {}
@@ -192,11 +192,12 @@ def _control(workspace: Path, now: datetime) -> tuple[bool | None, dict[str, str
         return False, None, False  # An unreadable control fails closed.
     # Anything but the two mappings the writer writes reads as closed (OP5): a person's
     # (version 1), or a delegation's, open only until its end (version 2, OP19), or the
-    # person's yes an agent relayed (version 3, OP23).
+    # person's yes an agent relayed (version 3, OP23), or their click on a question (version 5).
     keys = {1: {"schema", "version", "network_enabled"}}
     keys[2] = keys[1] | {"delegation", "until"}
     keys[3] = keys[1] | {"relayed_by"}
     keys[4] = keys[3] | {"words", "asked", "at"}
+    keys[5] = keys[1] | {"asked", "at"}
     if (
         not isinstance(record, dict)
         or record.get("schema") != _SCHEMA
@@ -207,7 +208,7 @@ def _control(workspace: Path, now: datetime) -> tuple[bool | None, dict[str, str
         return False, None, False
     if record["version"] == 1:
         return bool(record["network_enabled"]), None, True
-    if record["version"] in {3, 4}:
+    if record["version"] in {3, 4, 5}:
         try:
             return bool(record["network_enabled"]), _yes_origin(record), True
         except ValueError:
@@ -223,22 +224,23 @@ def _control(workspace: Path, now: datetime) -> tuple[bool | None, dict[str, str
 
 
 def _yes_origin(record: Mapping[str, object]) -> dict[str, str]:
-    """Where a relayed yes came from; an older record says what it lacks.
+    """Where a yes came from; an older record says what it lacks.
 
-    Who relayed it, the person's words, the question, when (UTC beside the Host's local time)
-    and what it answers.
+    A relayed one: who relayed it, the person's words, the question, when (UTC beside the Host's
+    local time) and what it answers. The person's own click: the question and when.
     """
-    origin = {"relayed_by": str(record["relayed_by"])}
     if record["version"] == 3:
-        return origin | {"origin": _YES_UNRECORDED}
+        return {"relayed_by": str(record["relayed_by"]), "origin": _YES_UNRECORDED}
     at = datetime.fromisoformat(str(record["at"]))
-    return origin | {
-        "words": str(record["words"]),
+    origin = {
         "asked": str(record["asked"]),
         "at": at.isoformat(),
         "at_host_local": at.astimezone().isoformat(timespec="seconds"),
-        "scope": _YES_SCOPE,
     }
+    if record["version"] == 5:
+        return origin
+    by, words = str(record["relayed_by"]), str(record["words"])
+    return {"relayed_by": by, "words": words, **origin, "scope": _YES_SCOPE}
 
 
 def persons_stop(workspace: Path | None, now: datetime) -> bool:
@@ -322,6 +324,7 @@ def set_network_access(
     delegation: str | None = None,
     until: datetime | None = None,
     relayed: tuple[str, str, str] | None = None,
+    asked: str | None = None,
     now: datetime,
 ) -> NetworkAccess:
     """Atomically persist the typed workspace setting and read effective permission.
@@ -333,6 +336,7 @@ def set_network_access(
         until: When that delegation's setting ends; after it the control reads closed.
         relayed: The agent session that relayed the person's yes, their words and the question
             asked, kept with the Host's time.
+        asked: The question the person's own click answered, kept with the Host's time.
         now: The Host's clock, on which ``until`` was computed and is read back.
 
     Returns:
@@ -345,8 +349,11 @@ def set_network_access(
     if delegation is not None and until is not None:
         record.update(version=2, delegation=delegation, until=until.isoformat())
     elif relayed is not None:
-        by, words, asked = relayed
-        record.update(version=4, relayed_by=by, words=words, asked=asked)
+        by, words, question = relayed
+        record.update(version=4, relayed_by=by, words=words, asked=question)
+    elif asked is not None:
+        record.update(version=5, asked=asked)
+    if "asked" in record:
         record["at"] = now.astimezone(UTC).isoformat()
     path = workspace / CONTROL_PATH
     path.parent.mkdir(parents=True, exist_ok=True)

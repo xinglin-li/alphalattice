@@ -674,6 +674,7 @@ NETWORK_WORK: Final = frozenset(
         "RESEARCH_UPDATE_RUN",
         "STRATEGY_ACTIVATE",
         "STRATEGY_ACTIVATE_RUN",
+        "STRATEGY_DEPLOY",
         "WORKSPACE_PREPARE_CONFIRM",
     }
 )

@@ -93,6 +93,15 @@ def _check_replay_window(window: Any, accounted_seconds: float) -> None:
         raise ValueError("replay.receipt_time")
 
 
+def _attributed(profile: dict[str, Any]) -> bool:
+    """Whether a profile has no gap but what a steered system clock leaves. While a time service
+    corrects it by a few millionths, a replay Host marks its later rows as drifted and leaves them
+    out: the attribution is partial, and the leg's wall seconds, from the process counter, stand."""
+    codes = {gap["code"] for gap in profile["gaps"]}
+    left_out = {"CLOCK_MAPPING_DRIFT", "CLOCK_WINDOW_UNOBSERVED", "UNPAIRED_RPC"}
+    return not codes or ("CLOCK_MAPPING_DRIFT" in codes and codes <= left_out)
+
+
 def _check_interval_replay(value: dict[str, Any]) -> bool:
     """Keep legacy receipts unchanged; interval-only records name every measured leg."""
     if "measurement_interval" not in value:
@@ -113,7 +122,7 @@ def _check_interval_replay(value: dict[str, Any]) -> bool:
     if (retry["profile"]["schema"], retry["profile"]["status"]) != (
         "alphalattice.goal-profile.v1",
         "GOAL_PROFILE",
-    ) or retry["profile"]["gaps"] != []:
+    ) or not _attributed(retry["profile"]):
         raise ValueError("replay.receipt_profile")
     meter = retry["meter"]
     if (
@@ -133,11 +142,10 @@ def _check_interval_replay(value: dict[str, Any]) -> bool:
 def _check_replay_profile(profile: dict[str, Any]) -> dict[str, Any]:
     """Check profile attribution without treating partial attribution as missing."""
     coverage = profile["coverage"]
-    if (profile["schema"], profile["status"], profile["gaps"]) != (
+    if (profile["schema"], profile["status"]) != (
         "alphalattice.goal-profile.v1",
         "GOAL_PROFILE",
-        [],
-    ):
+    ) or not _attributed(profile):
         raise ValueError("replay.receipt_profile")
     if coverage["status"] not in {"COMPLETE", "PARTIAL"} or profile["clock_domains"] != ["UTC"]:
         raise ValueError("replay.receipt_profile")

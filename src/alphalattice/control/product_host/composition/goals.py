@@ -89,7 +89,7 @@ from alphalattice.interface.local_application.failure_codes import (
     public_failure,
 )
 from alphalattice.interface.local_application.goals import (
-    SETTING_QUESTIONS,
+    DAILY_NETWORK_ASK,
     Goal,
     GoalAcceptedAnswerContext,
     GoalAcceptedAnswerReceipt,
@@ -104,6 +104,7 @@ from alphalattice.interface.local_application.goals import (
     GoalTaskFact,
     declaration_hash,
     one_answer_requests,
+    page_answers,
     relayed_choice,
     relayed_decision,
     target_sessions,
@@ -116,6 +117,7 @@ from alphalattice.interface.local_application.portfolio_research import (
 from alphalattice.interface.local_application.questions import (
     ANALYST_READS_QUESTION,
     CODED_ONLY,
+    DEPLOY_QUESTION,
     FIRST_USE_ANALYST_SCOPE,
     PersonConfirmation,
     analyst_question_scope,
@@ -1368,6 +1370,14 @@ class GoalApplication:
                 kind, code, asked_session = None, None, None
             if kind == "question" and isinstance(code, str) and asked_session == session.session_id:
                 typed = confirmation.shown or confirmation.question
+                if request.operation == "DECISION_ANSWER":
+                    # The request itself names the question it answers, whatever its code.
+                    if str(request.decision_id) != confirmation.question_id:
+                        raise ValueError("person_confirmation.beyond_its_question")
+                    answered = {"question": typed or question["words"]}
+                    return replace(
+                        request, person_confirmation=confirmation.model_copy(update=answered)
+                    ), key
                 words, _ = relayed_question(request.operation, code, typed or question["words"])
                 named = confirmation.model_copy(
                     update={"question_code": code, "question": words, "shown": typed}
@@ -1539,14 +1549,18 @@ class GoalApplication:
             else:
                 keys = frozenset({question_key(code, "", held_by)})
             claim = self._issued_question(
+                request,
                 confirmation,
                 keys,
                 decision,
                 choice=relayed_choice(request),
                 at=self.clock().isoformat(),
-                stands=code in SETTING_QUESTIONS,
             )
             road_binding = {"question_id": claim.question_id}
+        elif request.network_enabled and confirmation.question == DAILY_NETWORK_ASK:
+            # Its yes is several requests, and only the issued question says which are still owed:
+            # every command that carries its words names its id.
+            raise ValueError("person_confirmation.question_id_required")
         if confirmation.nonce is not None:
             earlier = self.store.relay_nonce(confirmation.nonce)
             if earlier is None or earlier.get("decision_hash") != decision:
@@ -1556,8 +1570,9 @@ class GoalApplication:
             binding.append(str(bound_id))
         key = canonical_hash(binding)
         words, shown = confirmation.question, confirmation.shown
-        if claim is not None:
-            issued = person_question(str(confirmation.question_code))
+        if claim is not None:  # in the words it was issued, which an earlier release may have put
+            put = self.store.decisions.issued_question(claim.question_id)
+            issued = put[1] if put else person_question(str(confirmation.question_code))
         if issued is not None and (claim is not None or confirmation.question_id is not None):
             # A coded question's record holds its registered words, and beside them the words
             # the relay says were shown, however it was sent.
@@ -1716,32 +1731,54 @@ class GoalApplication:
             return None
         return head if self._journey(head.declaration.kind).keeps_daily_question(head) else None
 
-    @staticmethod
     def _issued_question(
-        confirmation: PersonConfirmation, keys: frozenset[str], decision: str, **kept: Any
+        self,
+        request: PortfolioResearchOperationRequest,
+        confirmation: PersonConfirmation,
+        keys: frozenset[str],
+        decision: str,
+        **kept: Any,
     ) -> AnsweredQuestion:
         """The claim a coded answer makes on the exact question the Host issued under its code for
         this session, in its goal or outside any goal (`keys`), which the relay names by id;
         `reserve_relay` admits it only
         while that question is open, or, for an answer the Host offers as several requests
-        (`one_answer_requests`), once for each other request of the answer that settled it.
-        `kept` is what the question keeps of the answer: its choice, its time and whether it
-        stands for a workspace setting.
+        (`one_answer_requests`), once for each other request of the answer that settled it. What
+        it offers is what the issued question's own words asked, whatever a later release asks.
+        `kept` is what the question keeps of the answer: its choice and its time.
 
         Raises:
-            ValueError: `person_confirmation.question_id_required`: the relay names no question.
+            ValueError: `person_confirmation.question_id_required`: the relay names no question;
+                `.beyond_its_question`: the issued question did not ask this; or
+                `.network_comes_last`: its other requests are not all recorded.
         """
         if confirmation.question_id is None:
             raise ValueError("person_confirmation.question_id_required")
-        one_answer = next(
-            (
-                requests
-                for requests in one_answer_requests().get(str(confirmation.question_code), ())
-                if decision in requests
-            ),
-            frozenset(),
-        )
-        return AnsweredQuestion(confirmation.question_id, decision, keys, one_answer, **kept)
+        code = str(confirmation.question_code)
+        issued = self.store.decisions.asked(confirmation.question_id)
+        # One not this relay's to answer is refused by name as it is claimed.
+        asked = next((q for q in issued if question_key(q.code, q.goal, q.session) in keys), None)
+        if (
+            code == DEPLOY_QUESTION
+            and asked is not None
+            and not any(
+                all(getattr(request, name) == value for name, value in each.items())
+                for requests in page_answers(code, asked.request).values()
+                for each in requests
+            )
+        ):  # its yes is only the very request it offers, never one about another strategy
+            raise ValueError("person_confirmation.beyond_its_question")
+        offered = one_answer_requests(code, asked.request) if asked is not None else frozenset()
+        if asked is not None and offered and decision not in offered:
+            if request.operation == "ANALYST_READS_SET":
+                raise ValueError("person_confirmation.beyond_its_question")
+            offered = frozenset()  # a no is one request
+        if asked is not None and offered and request.network_enabled:
+            from .person_answers import parts_owed  # lazy: only the daily yes is several
+
+            if parts_owed(self.workspace, asked):
+                raise ValueError("person_confirmation.network_comes_last")
+        return AnsweredQuestion(confirmation.question_id, decision, keys, offered, **kept)
 
     def attribute(
         self,

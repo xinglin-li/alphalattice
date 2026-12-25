@@ -303,6 +303,7 @@ class ResearchUpdateAutomation:
         execute: Callable[[PortfolioResearchOperationRequest], dict[str, object]],
         continues: Callable[[UUID, str, Collection[str]], bool] = lambda *_: False,
         published: Callable[[str], Iterable[UUID]] = lambda _: (),
+        closing: Callable[[], Iterable[str]] = tuple,
         resume: Callable[[], None] | None = None,
         admit: Callable[[Callable[[], None]], None] | None = None,
         timers: Timers = TIMERS,
@@ -318,6 +319,7 @@ class ResearchUpdateAutomation:
             execute: Deterministic operation dispatch callback.
             continues: Whether a new plan is a stopped update's own again, but for these listings.
             published: A strategy's published days, newest first.
+            closing: The replaced strategies whose last days are not all settled yet.
             resume: At start, what holds the first use's dated update again when still owed.
             admit: Reserve a held callback until its Task handoff completes.
             timers: The Host's timer, which wakes both workers at their due times.
@@ -326,7 +328,7 @@ class ResearchUpdateAutomation:
         """Held for a change of what the schedule decides under, or for one decision's record;
         apart from `_lock`, under which a cycle waits for the writer a deciding day may hold."""
         self.index, self._manifest, self.ledger = index, manifest, ledger
-        self._continues, self.published = continues, published
+        self._continues, self.published, self._closing_ones = continues, published, closing
         self.installed = installed_package_ids
         self.clock, self.execute = clock, execute
         self.wake = MaintenanceWakeController()
@@ -597,6 +599,43 @@ class ResearchUpdateAutomation:
         with self._authority:
             self.index.commit(_AUTOMATION_SETTINGS, canonical_hash(["SETTINGS", previous]), value)
 
+    def follow(self) -> None:
+        """Move the schedule to the strategy that took it over, as the person said yes to.
+
+        The manifest's row names the very setting their yes moved. It is moved once, only while
+        that setting is still the newest: a later choice of theirs stands, and a second call, or
+        a Host started again after a stop between the two writes, comes to the same end.
+        """
+        with self._lock:
+            value = self.settings()
+            rows = self.manifest.decision_updates or ()
+            taken = next(
+                (
+                    (row.strategy_package_id, row.takeover)
+                    for row in rows
+                    if row.takeover is not None
+                    and value is not None
+                    and row.takeover.schedule == value.content_hash
+                ),
+                None,
+            )
+            if value is None or not value.enabled or taken is None:
+                return
+            package, takeover = taken
+            runs = {row.strategy_package_id for row in rows if row.closes_after is None}
+            packages = tuple(sorted((set(value.package_ids) & runs) | {package}))
+            self._commit(
+                value,
+                package_ids=packages,
+                chosen_by="HUMAN",
+                rows=daily_rows(self.manifest, packages),
+                approval=_approval(takeover.approved_at, takeover.relayed),
+                resumed_from=None,
+            )
+            self._pending = list(packages)
+            self._attend_afresh()
+            self._arm(self.clock())
+
     def _attend_afresh(self) -> None:
         """Forget what earlier cycles attended.
 
@@ -619,6 +658,7 @@ class ResearchUpdateAutomation:
     def start(self) -> None:
         """Start the maintenance host and catch up from admitted settings and durable tasks."""
         with self._lock:
+            self.follow()  # a swap whose Host stopped before the schedule moved
             value, now = self.settings(), self.clock()
             if value is not None and value.enabled:
                 changes: dict[str, object] = {}
@@ -823,7 +863,9 @@ class ResearchUpdateAutomation:
                 # A session's data is ready: every package is owed its cycle.
                 self._round = latest
                 self._set_aside.clear()  # its own plan, never the stopped day's again
-                self._pending += [p for p in settings.package_ids if p not in self._pending]
+                # What a replaced one still owes settles after them, on the data they brought.
+                due = (*settings.package_ids, *self._closing_ones())
+                self._pending += [p for p in due if p not in self._pending]
             # A deferred update is resumed once its retry time has passed, and a package refused
             # while the workspace's inputs were not ready is tried again.
             owed = [

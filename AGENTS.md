@@ -269,10 +269,10 @@ wakes when it ends. They correct the date with one note. `first_use.road` is the
 command a step; each answer names the next, and `first_use.setup` names what this
 session's setup lacks, with its way on. Tell the person the
 delegated steps in `before_first_use`. While the Workbench is open, Home asks its
-three questions and `ask_now` is empty: point the person there and go on.
-Otherwise send the `ask_now` prompts in one native question call.
-The Analyst subagent choice stands for the workspace within recorded limits, its bundle count
-and reading time. A later review, a Daily's included, names it as `standing_choice`;
+one question and `ask_now` is empty: point the person there and go on.
+Otherwise ask it natively and run its `relay` in order; on "yes, but ...", then
+the named part's own command.
+Its yes to helpers stands for the workspace within recorded limits. A later review, a Daily's included, names it as `standing_choice`;
 ask again only when the Host names a limit the prepared offer exceeds.
 Use each answer's own offered relay, including no, with the person's exact words.
 At `RELAY_FIRST_USE_ANSWERS`, use that ask, or the offered wait while Home shows it, then the
@@ -427,9 +427,9 @@ about each item it hands them in one line, and relay their words as a
 PERSON_ANSWER. Then export the report: run the `report` command that your verdict's answer,
 or your keyed read of the closed floor, prints.
 
-The first use asks about later Daily committees and convenes its own. After
+The first use convenes its own committee and asks about no other. After
 its floor closes, follow the report's `COMPLETE_THE_FIRST_USE_GOAL` offer and
-send its attaches. Use the printed relay for the Daily question.
+send its attaches. `committee ask-daily` offers one every day.
 
 ## Run an installed strategy forward
 

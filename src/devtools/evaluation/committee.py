@@ -689,20 +689,16 @@ def materials_findings(closed: Mapping[str, Any]) -> list[str]:
 
 
 def _home_fidelity(closed, home) -> list[str]:
+    """Today, read once the floor closed: the day it met on, that day's verdict and its goal."""
     if home is None:
         return []
-    goal, problems = home.get("goal") or {}, []
-    if goal.get("goal_id") != closed.get("goal_id"):
-        problems.append("home.goal_mismatch")
-    if "reference" in home and home["reference"] not in {
-        goal.get("goal_id"),
-        goal.get("goal_hash"),
-    }:
-        problems.append("home.goal_mismatch")
-    question = (goal.get("declaration") or {}).get("objective")
-    if not question or home.get("heading") != question:
-        problems.append("home.question_mismatch")
-    return problems
+    day, goal = home.get("value") or {}, home.get("goal") or {}
+    held = {
+        "day": (day.get("selector") or {}).get("update_task_id") == closed.get("update_task_id"),
+        "verdict": bool(day.get("verdict")),
+        "goal": goal.get("goal_id") == closed.get("goal_id"),
+    }
+    return [f"home.{what}_mismatch" for what, holds in held.items() if not holds]
 
 
 def agenda_findings(floor: Mapping[str, Any], projection: Mapping[str, Any]) -> list[str]:

@@ -23,7 +23,6 @@ from alphalattice.interface.local_application.goals import (
     FIRST_USE_ASK_NOW,
     FIRST_USE_LAUNCH,
     FIRST_USE_ON_HOME,
-    first_use_analyst_question,
     first_use_asks,
 )
 from alphalattice.interface.local_application.questions import person_question
@@ -404,9 +403,9 @@ def _assert_first_use_print_allowance(case, capsys):
 
 
 def _assert_opening_questions_print_whole(vendor, capsys):
-    """The real three questions print for both hosts at the longest workspace path, whatever
+    """The real question prints for both hosts at the longest workspace path, whatever
     stood before them, and what follows still leaves the answer its bound."""
-    codes = ["network.daily_updates", "review.analyst_reads", "committee.daily"]
+    codes = ["network.daily_updates"]
     identity = str(UUID(int=1))
     questions = [{**person_question(code), "question_id": identity} for code in codes]
     workspace = "D:\\" + "a folder\\" * 28  # 255 characters
@@ -433,10 +432,6 @@ def _assert_opening_questions_print_whole(vendor, capsys):
         asked = [{**ask, "relay": printed["relays"][ask["kind"]]} for ask in asked]
     assert asked == asks["ask_now"] and "prompt" not in allowance.withheld
     assert remaining == client.BOUNDED_READ_BYTES
-    opening = {**first_use_analyst_question(), "question_id": identity}
-    (read,) = first_use_asks(prefix, (), [opening], vendor=vendor)["person_questions"]
-    assert (read == opening) is (vendor == "codex")
-    assert ("analyst_reads_estimated_minutes" in read) is (vendor == "codex")
 
 
 @pytest.mark.proves("local_application.a_summary_names_each_part_it_leaves_out")
@@ -476,8 +471,8 @@ def test_an_offered_line_prints_whole_or_leaves_what_does_not_fit(
 @pytest.mark.proves("local_application.an_open_workbench_asks_the_opening")
 def test_an_open_workbench_asks_the_opening_and_the_agent_only_points_there():
     """The first use's prompts stay for an answer given in the conversation. A review that waits
-    for the reading choice offers Home's wait, or the prompt again once the page is closed."""
-    codes = ["network.daily_updates", "review.analyst_reads", "committee.daily"]
+    for the opening's answer offers Home's wait, or the prompt again once the page is closed."""
+    codes = ["network.daily_updates"]
     asked = [{**person_question(code), "question_id": str(UUID(int=1))} for code in codes]
     shown = first_use_asks(("alphalattice",), (), [{**q, "on_the_page": True} for q in asked])
     closed = first_use_asks(("alphalattice",), (), asked)
@@ -485,12 +480,12 @@ def test_an_open_workbench_asks_the_opening_and_the_agent_only_points_there():
     assert shown["before_first_use"][1] == FIRST_USE_ON_HOME
     assert "if_answered_here" not in closed
     assert closed["before_first_use"][1] == FIRST_USE_ASK_NOW[0]
-    opening = {"person_questions": [{**asked[1], "on_the_page": True}]}
+    opening = {"person_questions": [{**asked[0], "on_the_page": True}]}
     assert client._shown_question(opening, "GOAL_OPEN") is None
     for on_home in (True, False):
         answer = {"person_questions": [{"question_id": "sized", "on_the_page": on_home}]}
         first_use = dict(shown)
-        client._held_first_use_analyst(answer, first_use, asked[1])
+        client._held_first_use_analyst(answer, first_use, asked[0])
         waits = client._shown_question(answer, None)
-        assert waits == (asked[1]["question_id"] if on_home else None)
-        assert [ask["kind"] for ask in first_use["ask_now"]] == ([] if on_home else codes[1:2])
+        assert waits == (asked[0]["question_id"] if on_home else None)
+        assert [ask["kind"] for ask in first_use["ask_now"]] == ([] if on_home else codes)

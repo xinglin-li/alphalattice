@@ -14,9 +14,9 @@ The authenticated workspace binds event identity and scopes session and trial re
 
 At first use, your agent asks once, in the product's exact words:
 
-> May AlphaLattice keep this workspace's network on for your daily updates, to fetch new market data and SEC filings within the default budget (3 per issuer, 600 documents and 3 GB overall), until you tell me to stop? Each use is recorded in the activity log and shown in the Workbench.
+> May AlphaLattice keep this workspace up to date until you say stop? Each day it downloads new market data and SEC filings, within 3 filings per company, 600 documents and 3 GB overall. Your agent reads the filings with up to three helpers, usually in under 10 minutes, on your own agent plan's usage. You can change any part by saying so, now or later. If you say no, this first use still finishes, asks before any helper reads, and no daily updates follow.
 
-Your relayed yes sets the workspace network and the default SEC acquisition consent. It is your own continuing permission, separate from the first-use goal's 24-hour delegation. The delegation never overwrites your network setting, including a setting that keeps it off. A research run's offline hold and the operator's offline switch still take precedence.
+Your relayed yes sets the default SEC acquisition consent, who reads the filings and the workspace network. It is your own continuing permission, separate from the first-use goal's 24-hour delegation. The delegation never overwrites your network setting, including a setting that keeps it off. A research run's offline hold and the operator's offline switch still take precedence.
 
 A five-minute trial asks no question: your own sentence, "Show me a five-minute trial.", lets your agent open the network of the trial's own workspace, for its prices, up to 3 SEC filings for each stock it reviews, and two small models that search them. That lasts until the trial ends, at most 24 hours, and closes by itself. Any other sentence opens nothing, and the agent asks you. A setting of yours that keeps that network off stands.
 

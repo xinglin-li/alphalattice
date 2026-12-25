@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:ab18c3a485379b752e52405888cba95c5bd99e25c24218b7b4bff7efe0a7d8c2",
+   "successor": "blake3:1b1b9416c45f59d636f21732f586447ec8a852b579b92109404020e602f16a12",
+   "change": "The versions of a research input are listed without holding the Host's log",
+   "reason": "The rule a research input is captured and sealed by is the same, and so is every value: only the listing of its versions reads each bundle outside the log, and each Task's state in a read of its own."
+  }
+ ]
+}

@@ -11,12 +11,14 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, MutableMapping
 from contextlib import AbstractContextManager, nullcontext, suppress
 from datetime import UTC, datetime
+from pathlib import Path
 from time import monotonic
 from typing import Any, Final, Protocol
 from uuid import UUID
 
 from alphalattice.control.product_host.composition.pending_decisions import PERSON
 from alphalattice.control.product_host.composition.plain_refusals import refused
+from alphalattice.evidence.alternative_evidence.sources.admission import evidence_source_consent
 from alphalattice.interface.local_application.activity import refusal_code
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
@@ -24,8 +26,12 @@ from alphalattice.interface.local_application.cli_contract import (
     worded,
 )
 from alphalattice.interface.local_application.goals import (
+    DAILY_REQUESTS,
     SETTING_QUESTIONS,
     Goal,
+    asks_who_reads,
+    daily_reading_limit,
+    decision_hash,
     page_answers,
 )
 from alphalattice.interface.local_application.portfolio_research import (
@@ -33,6 +39,8 @@ from alphalattice.interface.local_application.portfolio_research import (
 )
 from alphalattice.interface.local_application.questions import (
     ANALYST_READS_QUESTION,
+    DEPLOY_QUESTION,
+    HOST_WORDED,
     AnalystReadLimit,
     network_question,
 )
@@ -96,6 +104,35 @@ def held_answers(decisions: Decisions, codes: Iterable[str]) -> dict[str, AskedQ
     }
 
 
+def parts_owed(workspace: Path, asked: AskedQuestion) -> bool:
+    """Whether a relayed daily yes still owes the SEC budget or who reads the filings, by what
+    their owners recorded: the network opens last, since its record says the question is answered.
+    A question that asked only for the budget and the network takes them in either order, and one
+    answered another way is refused as answered."""
+    used = set(asked.request.get("used", ()))
+    if not asks_who_reads(asked.request) or not (asked.open or used):
+        return False
+    budget, *readers = (decision_hash(DAILY_REQUESTS[at][1]) for at in (0, 1, 3))
+    if budget not in used or used.isdisjoint(readers):
+        return True
+    from .evidence_review_bundles import (  # lazy: only the network's own turn reads it
+        analyst_answer_scoped,
+        analyst_consent_for,
+        analyst_reading_record,
+    )
+
+    consent, scope = evidence_source_consent(workspace), daily_reading_limit(asked.goal).review
+    reading = analyst_consent_for(analyst_reading_record(workspace), scope)
+    given = datetime.fromisoformat(asked.request["answered_at"])
+    return not (
+        consent.actor == "HUMAN"
+        and consent.granted_at is not None
+        and datetime.fromisoformat(consent.granted_at) >= given
+        and reading is not None
+        and analyst_answer_scoped(reading, str(scope))
+    )
+
+
 def _open(host: _Host) -> list[AskedQuestion]:
     """Every question that can still take an answer, each goal read once."""
     heads: dict[str, Goal | None] = {}
@@ -123,6 +160,9 @@ def live(host: _Host, asked: AskedQuestion, heads: dict[str, Goal | None]) -> bo
             return False
     if road := asked.request.get("road_id"):
         return host.roads.asks(str(road), asked.id)
+    if asked.code == DEPLOY_QUESTION:  # its strategy was put to work by another yes
+        owner = host.activations
+        return owner is None or asked.request["strategy_name"] not in owner.running()
     if asked.code == "network.workspace_access":
         return bool(network_question(host.workspace_session.workspace, host.dispatcher.clock()))
     return True
@@ -131,18 +171,22 @@ def live(host: _Host, asked: AskedQuestion, heads: dict[str, Goal | None]) -> bo
 def waiting(host: _Host, caller: str) -> list[dict[str, Any]]:
     """Each question that waits for the person. Several sessions' copies of one question about a
     workspace setting are one row, and so is who reads the filings of one goal: while its first
-    use's own question is open, a review's stands behind it. The page gets the click that takes
+    use's one question is open, a review's stands behind it. The page gets the click that takes
     each choice; an agent, which relays the person's words by the question's own request, gets
     none."""
     rows: dict[str, dict[str, Any]] = {}
     found = _open(host)
-    first = {asked.goal for asked in found if asked.request.get("first_use_analyst_question")}
+    first = {
+        asked.goal
+        for asked in found
+        if asked.request.get("first_use_analyst_question") or asked.code == "network.daily_updates"
+    }
     for asked in found:
         behind = asked.code == ANALYST_READS_QUESTION and asked.goal in first
         if behind and not asked.request.get("first_use_analyst_question"):
             continue
         row = rows.setdefault(
-            asked.code if asked.code != ANALYST_READS_QUESTION else asked.id,
+            asked.id if asked.code in HOST_WORDED else asked.code,
             {**_row(asked, caller), "asked_for": []},
         )
         if asked.goal and asked.goal not in row["asked_for"]:
@@ -268,7 +312,8 @@ def answer(host: _Host, request: PortfolioResearchOperationRequest) -> dict[str,
         if current is None:
             return refused("door.decision_not_pending")
         # One click on a workspace setting answers every session's copy of the question.
-        copies = () if relayed or asked.code == ANALYST_READS_QUESTION else (asked.code,)
+        # One worded for its own asking, about one strategy or one review, is answered alone.
+        copies = () if relayed or asked.code in HOST_WORDED else (asked.code,)
         said = {
             "choice": choice,
             "road": "conversation" if relayed else "page",
@@ -279,7 +324,8 @@ def answer(host: _Host, request: PortfolioResearchOperationRequest) -> dict[str,
                 **said,
                 question_id=asked.id,
                 codes=copies,
-                stands=asked.code in SETTING_QUESTIONS,
+                # A yes stands once its owner has written it (`network_set`).
+                stands=asked.code in SETTING_QUESTIONS and not answers[choice],
             )
         except DoorRefusal as error:
             return refused(error.failure_code)
@@ -316,11 +362,10 @@ def _write(
     host: _Host, asked: AskedQuestion, requests: tuple[dict[str, Any], ...]
 ) -> dict[str, object]:
     """Send what the choice means to its owner, as the person's own request: none, one, or the
-    daily yes's two, the SEC budget its question names and then the network."""
+    daily yes's three, up to the first one refused."""
     if not requests:
         return {"status": "OK"}
-    first, *second = (PortfolioResearchOperationRequest(**each) for each in requests)
-    limit = None
+    limit = daily_reading_limit(asked.goal) if asked.code == "network.daily_updates" else None
     if asked.code == ANALYST_READS_QUESTION:
         issued = asked.request
         if issued.get("first_use_analyst_question"):
@@ -328,19 +373,22 @@ def _write(
         limit = AnalystReadLimit.from_question(issued)
     token = REQUEST_PROVENANCE.set(RequestProvenance(analyst_read_limit=limit, answers=asked.id))
     try:
-        body = host.execute(first, caller="HUMAN")
-        if second and refusal_code(body) is None:
-            [then] = second
-            body = host.execute(then, caller="HUMAN")
+        return _in_turn(host, *requests)
     finally:
         REQUEST_PROVENANCE.reset(token)
-    return body
+
+
+def _in_turn(host: _Host, request: dict[str, Any], *after: dict[str, Any]) -> dict[str, object]:
+    """The answer to the last request sent: each goes only once the one before it was taken."""
+    body = host.execute(PortfolioResearchOperationRequest(**request), caller="HUMAN")
+    return _in_turn(host, *after) if after and refusal_code(body) is None else body
 
 
 def network_set(host: _Host, *, enabled: bool | None) -> None:
     """The person set the workspace's network, themselves or by words an agent relayed: earlier
-    answers about it stand no longer. Set on the page, it also answers what is still open about
-    it, but for the daily question's yes, which covers the SEC budget too."""
+    answers about it stand no longer, and the one this carries stands from here. Set on the
+    page, it also answers what is still open about it, but for the daily question's yes, which
+    covers more than the network."""
     provenance = REQUEST_PROVENANCE.get()
     decisions = host.goals.store.decisions
     about = SETTING_QUESTIONS["network.workspace_access"]

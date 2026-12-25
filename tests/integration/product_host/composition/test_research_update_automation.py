@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from threading import Thread
@@ -25,6 +25,8 @@ from alphalattice.control.product_host.composition import portfolio_operations_r
 from alphalattice.control.product_host.composition import research_update_automation as daily
 from alphalattice.control.product_host.composition.decision_advancement import (
     PLAN_FIELDS,
+    STAGES,
+    DecisionAdvancementApplication,
 )
 from alphalattice.control.product_host.composition.goals import GoalApplication
 from alphalattice.control.product_host.composition.portfolio_research_operations import (
@@ -37,6 +39,8 @@ from alphalattice.control.product_host.composition.research_update_automation im
 from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceExperimentInput,
     ResearchWorkspaceManifest,
+    ResearchWorkspaceScoreInput,
+    ResearchWorkspaceTakeover,
     publish_research_workspace_manifest,
 )
 from alphalattice.control.product_host.composition.task_kinds import DECISION_ADVANCEMENT_SCHEMA
@@ -230,6 +234,7 @@ class _Hosts:
         self.asked: list[tuple[str, str | None]] = []
         self.answer: Callable[[str], dict[str, object]] = lambda _: {"status": "NOTHING_DUE"}
         self.published: list[UUID] = []
+        self.closing: tuple[str, ...] = ()
 
     def host(self, manifest: ResearchWorkspaceManifest) -> ResearchUpdateAutomation:
         def execute(request: Any) -> dict[str, object]:
@@ -237,6 +242,7 @@ class _Hosts:
             return self.answer(request.operation)
 
         return ResearchUpdateAutomation(
+            closing=lambda: self.closing,
             index=self.index,
             manifest=manifest,
             ledger=self.ledger,
@@ -464,6 +470,113 @@ def test_a_day_whose_manifest_moves_under_its_cycle_is_planned_again_at_once(
         running._cycle()
     assert [operation for operation, _ in hosts.asked] == asked
     assert running.readback()["status"] == status
+
+
+SAID_YES = datetime(2026, 9, 9, 21, tzinfo=UTC)
+
+
+def _swapped(schedule: str | None) -> ResearchWorkspaceManifest:
+    """The one write of a swap: the drafted strategy runs in the installed book's place."""
+    row = book(DRAFTED, "second").model_copy(
+        update={
+            "takeover": ResearchWorkspaceTakeover(
+                replaced=(BOOK,),
+                closes_after=date(2026, 9, 8),
+                schedule=schedule,
+                approved_at=SAID_YES,
+            )
+        }
+    )
+    return workspace(
+        research_strategies=(drafted("ACTIVE"),),
+        score_inputs=(score(DRAFTED, "G9"),),
+        decision_updates=(row,),
+    )
+
+
+@pytest.mark.proves("product_host.one_yes_moves_the_schedule_with_the_strategy")
+@pytest.mark.parametrize(
+    ("since", "runs"),
+    [
+        pytest.param(lambda host: None, ((DRAFTED,), True), id="as-agreed"),
+        pytest.param(
+            lambda host: host.configure(enabled=False, package_ids=(), chosen_by="HUMAN"),
+            ((), False),
+            id="turned-off-since",
+        ),
+        pytest.param(
+            lambda host: host.configure(
+                enabled=True, package_ids=(BOOK, DRAFTED), chosen_by="HUMAN"
+            ),
+            ((BOOK, DRAFTED), True),
+            id="chosen-again-since",
+        ),
+    ],
+)
+@pytest.mark.parametrize("stopped", [False, True], ids=("the-same-host", "stopped-between"))
+def test_the_schedule_goes_on_with_the_strategy_that_took_it_over(
+    tmp_path: Path,
+    since: Callable[[ResearchUpdateAutomation], object],
+    runs: tuple[tuple[str, ...], bool],
+    stopped: bool,
+) -> None:
+    """The swap is one write and the schedule another: a Host stopped between them moves it at
+    its next start, once, and never over a choice the person made since."""
+    hosts = _Hosts(tmp_path)
+    running = hosts.host(BOTH)
+    running.configure(enabled=True, package_ids=(BOOK,), chosen_by="HUMAN")
+    agreed = running.settings()
+    assert agreed is not None
+    since(running)
+    after = _swapped(agreed.content_hash)
+    if stopped:
+        assert hosts.next_start(after)[1] is (runs == ((DRAFTED,), True))
+        running = hosts.host(after)
+    else:
+        running.manifest = after
+        running.follow()
+    settings = running.settings()
+    assert settings is not None
+    assert (settings.package_ids, settings.enabled) == runs
+    moved = settings.package_ids == (DRAFTED,)
+    assert (running.standing(DRAFTED) is not None) is moved
+    if moved:
+        assert settings.approval is not None and settings.approval.recorded_at == SAID_YES
+        hosts.closing = (BOOK,)  # its last day settles after the new one's, until it is done
+        assert hosts.next_day(running) == [DRAFTED, BOOK]
+        hosts.closing = ()
+        assert hosts.next_day(running) == [DRAFTED]
+    running.follow()  # asked again, it moves nothing more
+    assert running.settings() == settings
+
+
+@pytest.mark.proves("product_host.one_yes_moves_the_schedule_with_the_strategy")
+def test_a_swap_beside_another_keeps_the_one_that_stays_on_the_schedule(tmp_path: Path) -> None:
+    hosts = _Hosts(tmp_path)
+    two = {
+        "score_inputs": (score(BOOK, "G2"), score("other", "G5")),
+        "decision_updates": (book(BOOK, "first"), book("other", "third")),
+    }
+    running = hosts.host(workspace(research_strategies=(drafted("ACTIVE"),), **two))
+    running.installed = (BOOK, "other")
+    running.configure(enabled=True, package_ids=(BOOK, "other"), chosen_by="HUMAN")
+    agreed = running.settings()
+    assert agreed is not None
+    swapped = _swapped(agreed.content_hash)
+    running.manifest = swapped.with_bindings(
+        score_inputs=(*(swapped.score_inputs or ()), score("other", "G5")),
+        decision_updates=(*(swapped.decision_updates or ()), book("other", "third")),
+    )
+    running.follow()
+    settings = running.settings()
+    assert settings is not None and settings.package_ids == tuple(sorted(("other", DRAFTED)))
+
+
+@pytest.mark.proves("product_host.one_yes_moves_the_schedule_with_the_strategy")
+def test_a_swap_with_the_schedule_off_leaves_it_off(tmp_path: Path) -> None:
+    hosts = _Hosts(tmp_path)
+    assert hosts.next_start(_swapped(None)) == ("DISABLED", False)
+    assert hosts.host(_swapped(None)).settings() is None
 
 
 DECIDES = pytest.mark.proves("product_host.a_scheduled_day_settles_what_its_rule_knows")
@@ -950,3 +1063,46 @@ def test_a_case_keeps_the_persons_choice_over_the_rules_until_one_takes_effect(
     panel.record_feature_input_effect("c", {"status": "quarantine_ready"})
     with pytest.raises(ValueError, match=refusal):
         panel.record_feature_input_resolution("c", rule)
+
+
+@pytest.mark.proves("product_host.a_finished_update_is_read_by_the_settings_it_ran_with")
+@pytest.mark.parametrize("change", ["nothing", "another-strategys-start", "its-own-plan"])
+def test_a_finished_update_stays_readable_once_another_strategy_starts(change: str) -> None:
+    """The scores' settings hold every strategy's row, so a start or a stop moves them. The update
+    is then read by those it ran with; one that is not the plan it names is refused as before."""
+    held = {"fields": "before"}
+    target = date(2026, 9, 10)
+    owner = SimpleNamespace(
+        updates=SimpleNamespace(manifest=SimpleNamespace(workspace_id="workspace")),
+        _owner_fields=lambda fields: fixture_digest(f"{held['fields']} {sorted(fields)}"),
+    )
+    owner._bound_fields = lambda: owner._owner_fields(PLAN_FIELDS)
+    owner._score_plan = partial(DecisionAdvancementApplication._score_plan, owner)
+    plan = SimpleNamespace(
+        content_hash=fixture_digest("plan"),
+        workspace_manifest_hash=owner._bound_fields(),
+        target=target,
+        requests=((0, target),),
+        score_implementation_hash=fixture_digest("scoring"),
+        bindings=(
+            ResearchWorkspaceScoreInput(
+                strategy_package_id="old",
+                strategy_package_hash=fixture_digest("old"),
+                authority_relative_path="authority.json",
+                authority_hash=fixture_digest("authority"),
+                source_kind="WORKSPACE_DATA_FEATURE",
+            ),
+        ),
+    )
+    ran = owner._score_plan(plan, target, "source", 0)
+    owner._need = lambda *_: SimpleNamespace(products=("market", "features"), source_hash="source")
+    owner._load = lambda category, *_: SimpleNamespace(through=target, plan_hash=plan.content_hash)
+    owner._verify_feature_group = lambda steps, **_: (ran,)
+    if change != "nothing":
+        held["fields"] = "after"
+    if change == "its-own-plan":
+        ran = owner._score_plan(plan, date(2026, 9, 9), "source", 0)
+        with pytest.raises(ValueError, match=r"^research_update\.features_binding_invalid$"):
+            DecisionAdvancementApplication._verify_products(owner, plan, STAGES[2])
+        return
+    assert DecisionAdvancementApplication._verify_products(owner, plan, STAGES[2]) is None

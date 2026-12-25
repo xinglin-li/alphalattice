@@ -1,8 +1,10 @@
 import errno
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from alphalattice.kernel.execution import linux_scope
 from alphalattice.kernel.execution.linux_scope import LinuxScope
 from alphalattice.kernel.execution.spawn import TreeMemory
 
@@ -100,3 +102,47 @@ def test_a_cgroup_its_manager_removed_after_the_kill_reads_as_stopped(
         with pytest.raises(PermissionError):
             scope.stop()
     assert (tmp_path / "cgroup.kill").read_bytes() == b"1"
+
+
+class Unwoken:
+    """A kernel's clock, poll and events file for one cgroup whose end wakes nobody."""
+
+    def __init__(self, ends, removed):
+        self.now, self.ends, self.removed = 0.0, ends, removed
+
+    def poll(self, milliseconds=0):
+        self.now += milliseconds / 1000
+        return self
+
+    register = seek = __exit__ = lambda *_: None
+    __enter__ = lambda self: self
+
+    def read(self):
+        if self.removed and self.now >= self.ends:
+            raise OSError(errno.ENODEV, "the cgroup was removed")
+        return b"populated 0\n" if self.now >= self.ends else b"populated 1\n"
+
+
+@pytest.mark.proves("execution.a_removed_cgroup_reads_as_stopped")
+@pytest.mark.parametrize(
+    ("ends", "removed", "seen"),
+    [(0.002, True, 0.1), (5.0, False, 5.0), (9.0, False, None)],
+    ids=("removed-with-nobody-told", "emptied-at-the-deadline", "still-held"),
+)
+def test_a_stop_reads_again_what_no_wake_told_it(ends, removed, seen, tmp_path, monkeypatch):
+    """A removal wakes nobody, and drops a word the kernel still held back: a stop that hears
+    nothing sees the tree's end all the same. One that never ends is refused, once the whole bound
+    has passed, by who is left."""
+    kernel = Unwoken(ends, removed)
+    monkeypatch.setattr(linux_scope, "time", SimpleNamespace(monotonic=lambda: kernel.now))
+    monkeypatch.setattr(linux_scope, "select", SimpleNamespace(poll=kernel.poll, POLLPRI=2))
+    monkeypatch.setattr(Path, "open", lambda *_, **__: kernel)
+    monkeypatch.setattr(Path, "write_bytes", lambda *_: 1)
+    scope = LinuxScope(tmp_path, subgroup=True)
+    scope.processes = lambda: [(4242, "python3")]
+    if seen is None:
+        with pytest.raises(RuntimeError, match=r"tree_not_stopped: .*populated: 4242 python3"):
+            scope.stop()
+    else:
+        scope.stop()
+    assert kernel.now == pytest.approx(seen or 5.0, abs=0.01)

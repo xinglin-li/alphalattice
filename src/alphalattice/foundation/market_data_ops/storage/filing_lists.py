@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-from datetime import date
+from collections.abc import Mapping
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -12,8 +13,10 @@ from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.project import lineage
 from alphalattice.foundation.market_data_ops.sources.filings import (
     FILING_LIST_FUNDS,
+    FilingMember,
     FundFiling,
     filing_membership_clock,
+    read_fund_filing_csv,
 )
 from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.world import (
@@ -36,6 +39,30 @@ class FilingLists:
     def admit(self, list_name: str, filing: FundFiling) -> str:
         """Publish one checked filing."""
         return admit_fund_filing(self._workspace_id(), list_name, filing)
+
+    def import_csv(self, list_name: str, source: Path, counts: Mapping[str, int]) -> str:
+        """Publish the requested list from a local holdings export, each filing whole by the count
+        of positions its own report gives."""
+        workspace_id = self._workspace_id()
+        for filing in read_fund_filing_csv(list_name, source, counts):
+            identity = admit_fund_filing(workspace_id, list_name, filing)
+        return identity
+
+    def revisions(self, list_name: str) -> tuple[tuple[date, FundFiling], ...]:
+        """Read the list's admitted filings with their positions, the earliest first, each with the
+        session it was admitted from."""
+        name = _filing_list_name(self._workspace_id(), list_name)
+        rows = _log_rows(_FILING_REVISIONS + " ORDER BY version", (name,))
+        if not rows:
+            raise DataError(
+                f"{list_name} has no admitted fund filing.",
+                code="market_data_ops.filing_membership_unavailable",
+            )
+        specs = [json.loads(spec) for _, spec in rows]
+        return tuple(
+            (date.fromisoformat(spec["first_session"]), _read_filing_revision(spec))
+            for spec in specs
+        )
 
     def members(self, list_name: str, session: date) -> dict[str, Any]:
         """Read the list as it was public for the requested formation."""
@@ -72,6 +99,21 @@ def _filing_positions(filing: FundFiling) -> list[dict[str, Any]]:
 _FILING_REVISIONS = """
     SELECT version, spec FROM definition WHERE family = 'universe' AND name = ? AND version > 1
 """
+
+
+def _read_filing_revision(spec: dict[str, Any]) -> FundFiling:
+    members = tuple(FilingMember(row["source_key"], row["source"]) for row in spec["positions"])
+    accepted = spec["accepted_at"]
+    return FundFiling(
+        accession=spec["accession"],
+        form=spec["form"],
+        filing_url=spec["filing_url"],
+        report_day=date.fromisoformat(spec["report_day"]),
+        public_day=date.fromisoformat(spec["public_day"]),
+        accepted_at=None if accepted is None else datetime.fromisoformat(accepted),
+        expected_positions=tuple(member.source_key for member in members),
+        members=members,
+    )
 
 
 def admit_fund_filing(workspace_id: str, list_name: str, filing: FundFiling) -> str:

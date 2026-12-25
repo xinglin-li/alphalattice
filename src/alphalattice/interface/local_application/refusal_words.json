@@ -2290,8 +2290,14 @@
   "next_action": "ASK_THE_PERSON_ABOUT_THIS_DECISION"
  },
  "person_confirmation.beyond_its_question": {
-  "detail": "The daily network question's yes answers only turning the network on and SEC filings at the default budget, so nothing was done. Ask the person about this decision in its own line, and relay that yes with this request.",
+  "message_id": "person_confirmation.beyond_its_question",
+  "detail": "person_confirmation.beyond_its_question",
   "next_action": "ASK_THE_PERSON_ABOUT_THIS_DECISION"
+ },
+ "person_confirmation.network_comes_last": {
+  "message_id": "person_confirmation.network_comes_last",
+  "detail": "person_confirmation.network_comes_last",
+  "next_action": "SEND_THE_REQUESTS_PRINTED_WITH_THE_QUESTION_IN_ORDER"
  },
  "person_confirmation.already_used": {
   "detail": "That yes was already used for this decision, and each is used once. Ask the person again in one line; on a clear yes, send it with --repeat {subject}.",

@@ -83,6 +83,8 @@ FIELD_OWNER: dict[str, RequestFamily] = {
     "portfolio_scope": "portfolio",
     "spec": "portfolio",
     "strategy_package_id": "portfolio",
+    "strategy_name": "portfolio",
+    "strategy_replaced": "portfolio",
     "component_id": "research",
     "model_lifecycle": "research",
     "model_id": "research",

@@ -273,7 +273,8 @@ const I18N = (() => {
       'portfolio_update.revised_split_basis_requires_review', 'research_experiment.refused',
       'research_workspace.manifest_refused', 'storage.input_binding_missing',
       'task_control.wake_task_stopped', 'research_history.saved_result_unreadable',
-      'portfolio_results.saved_risk_link_missing', 'portfolio_results.saved_risk_link_unverified']) {
+      'strategy_activation.another_runs', 'strategy_activation.update_unfinished',
+      'strategy_activation.still_settling', 'portfolio_results.saved_risk_link_missing', 'portfolio_results.saved_risk_link_unverified']) {
       const words = MESSAGE_WORDS[id];
       if (!words) continue;
       // Every slot the sentence names is captured, and each Chinese slot takes its own value.

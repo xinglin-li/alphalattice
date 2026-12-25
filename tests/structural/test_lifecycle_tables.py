@@ -73,6 +73,12 @@ REGISTER: dict[tuple[str, str, str], str] = {
     "deferred one too, whose run resumes it once due; a cancelling one is not pending",
     (
         "control/product_host/composition/decision_advancement.py",
+        "DecisionAdvancementApplication.unfinished",
+        "DEFERRED,QUEUED,RECOVERY_REQUIRED,RUNNING",
+    ): "a start waits for every update bound to the strategies' rows, one put off or owed its "
+    "recovery too, since each goes on with those rows; an ended or cancelling one holds none",
+    (
+        "control/product_host/composition/decision_advancement.py",
         "DecisionAdvancementApplication._stopped.stops",
         "DEFERRED,RECOVERY_REQUIRED",
     ): "the stopped updates a rerun takes up as themselves, a deferral once due or one owed its "

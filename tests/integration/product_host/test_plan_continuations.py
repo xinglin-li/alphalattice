@@ -656,6 +656,68 @@ def test_an_undated_daily_answers_the_latest_settled_session(
             }
 
 
+@pytest.mark.proves("product_host.a_replaced_strategy_only_settles_what_it_decided")
+def test_a_replaced_strategy_decides_no_later_session_and_settles_the_last_one(
+    tmp_path, monkeypatch
+):
+    """Two sessions after its last, a replaced strategy plans that last decision and no later
+    one, then only its entry and outcome, however late it is asked; settled, it plans nothing."""
+    from alphalattice.control.product_host.composition.portfolio_updates import (
+        PortfolioUpdateApplication,
+    )
+    from tests._support.scheduled_workspaces import book, workspace
+
+    last, entry, end = date(2026, 9, 30), date(2026, 10, 1), date(2026, 10, 2)
+    app, plan, updates, _data, checkpoint = _planned_update(tmp_path, monkeypatch, target=last)
+    package, history = plan.package_id, []
+    row = book(package, "replaced").model_copy(update={"closes_after": last})
+    updates.manifest = workspace(decision_updates=(row,))
+    updates.history = updates.store.decision_history = lambda _hash: tuple(history)
+    updates.owes = lambda name: PortfolioUpdateApplication.owes(updates, name)
+    updates._load_plan = lambda _hash: SimpleNamespace(source_hash=app._source_now())
+    app.clock = lambda: datetime(2026, 10, 10, 12, tzinfo=UTC)
+
+    def published(**kept):
+        fields = {"pending_proposal": None, "active_entry": None, "observed_through": last}
+        entered = max(last, min(entry, kept.get("observed_through", last)))
+        schedule = SimpleNamespace(schedule=SimpleNamespace(entry_session=entered))
+        history.append(
+            SimpleNamespace(
+                content_hash=checkpoint.content_hash,
+                plan_hash=plan.content_hash,
+                book=schedule,
+                **{**fields, **kept},
+            )
+        )
+
+    def planned():
+        return app.prepare(str(app.plan(package)["update_plan_hash"]))
+
+    assert (planned().target, planned().decision_sessions) == (last, (last,))
+    waits = SimpleNamespace(schedule=SimpleNamespace(entry_session=entry, holding_end_session=end))
+    published(pending_proposal=waits)
+    assert (planned().target, planned().decision_sessions) == (end, ())
+    published(active_entry=SimpleNamespace(entry=waits), observed_through=entry)
+    assert (planned().target, planned().decision_sessions) == (end, ())
+    published(observed_through=end)
+    with pytest.raises(ValueError, match=r"portfolio_update\.not_installed"):
+        app.plan(package)
+
+
+@pytest.mark.proves("product_host.a_start_waits_for_an_update_that_has_not_ended")
+@pytest.mark.parametrize(
+    "lifecycle",
+    ("QUEUED", "RUNNING", "DEFERRED", "RECOVERY_REQUIRED", "SUCCEEDED", "BLOCKED", "CANCELLED"),
+)
+def test_an_update_that_has_not_ended_is_what_a_start_waits_for(tmp_path, monkeypatch, lifecycle):
+    """Any strategy's, since every plan is bound to all of the workspace's strategies."""
+    app, plan, updates, _data, _checkpoint = _planned_update(tmp_path, monkeypatch)
+    task = _stopped_task(decision_advancement.task_contract(plan), TaskLifecycle(lifecycle))
+    updates.session.task_control_registry.tasks = lambda: [task]
+    ended = lifecycle in {"SUCCEEDED", "BLOCKED", "CANCELLED"}
+    assert app.unfinished() == (None if ended else task.task_id)
+
+
 @pytest.mark.proves("product_host.a_research_update_plan_binds_only_the_fields_it_reads")
 def test_a_planned_research_update_holds_across_an_evidence_binding_until_a_field_it_reads_moves(
     tmp_path, monkeypatch

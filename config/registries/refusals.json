@@ -10828,6 +10828,10 @@
 "owner": "person_confirmation",
 "category": "PERMISSION_DENIED"
 },
+"person_confirmation.network_comes_last": {
+"owner": "person_confirmation",
+"category": "FAILED_PRECONDITION"
+},
 "person_confirmation.decision_mismatch": {
 "owner": "person_confirmation",
 "category": "PERMISSION_DENIED"
@@ -18736,6 +18740,22 @@
 "owner": "strategy_activation",
 "category": "FAILED_PRECONDITION"
 },
+"strategy_activation.update_unfinished": {
+"owner": "strategy_activation",
+"category": "FAILED_PRECONDITION"
+},
+"strategy_activation.still_settling": {
+"owner": "strategy_activation",
+"category": "FAILED_PRECONDITION"
+},
+"strategy_activation.another_runs": {
+"owner": "strategy_activation",
+"category": "FAILED_PRECONDITION"
+},
+"strategy_deploy.which_goes": {
+"owner": "strategy_deploy",
+"category": "FAILED_PRECONDITION"
+},
 "strategy_activation.book_not_whole": {
 "owner": "strategy_activation",
 "category": "FAILED_PRECONDITION"
@@ -18783,6 +18803,14 @@
 },
 "strategy_activation.not_active": {
 "owner": "strategy_activation",
+"category": "FAILED_PRECONDITION"
+},
+"strategy_deploy.refused": {
+"owner": "strategy_deploy",
+"category": "FAILED_PRECONDITION"
+},
+"strategy_deploy.terms_changed": {
+"owner": "strategy_deploy",
 "category": "FAILED_PRECONDITION"
 },
 "strategy_activation.refused": {

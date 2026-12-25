@@ -81,6 +81,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.decision_updates
     require_proposal_position,
     source_revision_impact,
     transition_decision_checkpoint,
+    update_claim,
     verify_issued_continuation,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_package import (
@@ -344,6 +345,25 @@ class PortfolioUpdateApplication:
                 ids,
             )
         return result
+
+    def closing(self) -> tuple[str, ...]:
+        """The strategies another one took the place of, whose rows still stand."""
+        rows = self.manifest.decision_updates or ()
+        return tuple(v.strategy_package_id for v in rows if v.closes_after is not None)
+
+    def owes(self, package_id: str) -> bool:
+        """Whether a closing strategy still has a session to decide, enter or settle."""
+        closes = self.manifest.closes_after(package_id)
+        if closes is None:
+            return False
+        history = self.history(self._checkpoint(package_id, current=False).content_hash)
+        latest = history[-1] if history else None
+        return (
+            latest is None
+            or latest.observed_through < closes
+            or latest.pending_proposal is not None
+            or latest.active_entry is not None
+        )
 
     def _checkpoint(self, package_id: str, *, current: bool = True) -> PortfolioDecisionCheckpoint:
         bindings = [
@@ -1319,7 +1339,8 @@ def _realized_performance(
     value: PortfolioUpdatePublication,
     prefix: tuple[PortfolioUpdatePublication, ...],
 ) -> dict[str, object]:
-    """Project only sealed outcomes on one contiguous one-session return axis."""
+    """Project only sealed outcomes on one contiguous one-session return axis: those since the
+    last one worked out afterwards, whose positions were published once their entry had opened."""
     if (
         not prefix
         or prefix[-1].content_hash != value.content_hash
@@ -1336,6 +1357,14 @@ def _realized_performance(
         for event in publication.events
         if event.phase == "OUTCOME_SETTLED"
     ]
+    in_time = {
+        v.pending_proposal.content_hash
+        for v in prefix
+        if v.pending_proposal is not None
+        and update_claim(v.pending_proposal, v.published_at) == "TIMELY_RESEARCH_NOT_TRADE_ADVICE"
+    }
+    late = [i for i, (_, event) in enumerate(outcomes) if event.proposal_hash not in in_time]
+    outcomes = outcomes[late[-1] + 1 :] if late else outcomes
     positions = {day: i for i, day in enumerate(checkpoint.formation_sessions)}
     daily = all(
         event.entry.schedule.actual_session_span == 2

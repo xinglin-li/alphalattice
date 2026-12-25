@@ -297,13 +297,21 @@ _STRATEGY_ACTIVATION_WORDS = {
         "This strategy already runs forward, and its daily update continues it. To start it "
         "from another book, stop it first."
     ),
+    "strategy_activation.another_runs": catalog_words()["strategy_activation.another_runs"]["en"],
+    "strategy_activation.update_unfinished": catalog_words()[
+        "strategy_activation.update_unfinished"
+    ]["en"],
+    "strategy_activation.still_settling": catalog_words()["strategy_activation.still_settling"][
+        "en"
+    ],
     "strategy_activation.configuration_changed": (
         "The workspace's configuration changed while the strategy was being activated: "
         "activate it again."
     ),
-    "strategy_activation.not_active": (
-        "This strategy does not run forward; there is nothing to stop."
-    ),
+    "strategy_deploy.refused": catalog_words()["strategy_deploy.refused"]["en"],
+    "strategy_deploy.which_goes": catalog_words()["strategy_deploy.which_goes"]["en"],
+    "strategy_deploy.terms_changed": catalog_words()["strategy_deploy.terms_changed"]["en"],
+    "strategy_activation.not_active": catalog_words()["strategy_activation.not_active"]["en"],
     "portfolio_update.checkpoint_activation_invalid": (
         "A book's opening state names a person's activation only with its time and its book: "
         "activate the book again."
@@ -698,6 +706,17 @@ def explain(
             # Already running, its way on is the update, which continues it unnamed.
             "next_requests": {"update": {"operation": "RESEARCH_UPDATE_PLAN"}}
             if base == "strategy_activation.already_active"
+            else {
+                "deploy": {
+                    "operation": "STRATEGY_DEPLOY",
+                    "strategy_name": subject,
+                }
+            }
+            if subject and base == "strategy_activation.another_runs"
+            else {"task": {"operation": "STATUS", "task_id": subject}}
+            if subject and base == "strategy_activation.update_unfinished"
+            else {"update": {"operation": "RESEARCH_UPDATE_PLAN", "strategy_package_id": subject}}
+            if subject and base == "strategy_activation.still_settling"
             else {"books": {"operation": "CONTROLS"}},
         }
     if base == "alpha_research.saved_comparison_score_support_mismatch":

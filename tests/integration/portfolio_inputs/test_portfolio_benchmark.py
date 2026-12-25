@@ -7,6 +7,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 from alphalattice.capabilities.domain_contracts.project_layout import resolve_playpen_root
@@ -61,11 +62,19 @@ def test_benchmark_value_surface_refuses_a_source_authority_substitution(
             formation_sessions=sessions,
             expected_source_authority=expected,
         )
+    # glibc's log(1 + x) and log1p(x) differ in the last bit for one return in a hundred, so an
+    # index of some months was refused on Linux. With log1p one bit higher, a pair made in any
+    # other way than the one that checks it is refused on every system.
+    exact = np.log1p
+    with monkeypatch.context() as higher:
+        higher.setattr(np, "log1p", lambda value: np.nextafter(exact(value), 1.0))
+        sealed = benchmark_owner.build_portfolio_benchmark_surface(
+            workspace=tmp_path, formation_sessions=sessions
+        )
+    assert sealed.log_returns == (float(np.nextafter(exact(sealed.simple_returns[0]), 1.0)),)
 
     # The layout upgrade moves retained tagged files into the catalog.
     import json
-
-    import numpy as np
 
     from alphalattice.capabilities.domain_contracts.identity import canonical_hash
     from alphalattice.control.workspace_runtime.content_store import ContentAddressedStoreError

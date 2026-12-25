@@ -1337,11 +1337,17 @@ def set_analyst_reads(
         mode: `SUBAGENTS` or `IN_SESSION`.
         bundles: The bundle count the person answered for; a review with more asks again.
         relayed_by: The agent session that relayed the person's words, if one did.
-        issued: The limits in the question that the Host matched to those words.
+        issued: The limits in the question that the Host matched to those words. A grant that
+            `yields` leaves a choice kept for the workspace or for its own first use.
 
     Returns:
         The setting's answer.
     """
+    latest = analyst_reading_record(workspace)
+    if issued and issued.yields and mode == "SUBAGENTS":
+        kept = analyst_consent_for(latest, issued.review)
+        if kept and analyst_answer_scoped(kept, issued.review):
+            return {**analyst_reads_answer(workspace), "next_requests": {}}
     record = {
         "schema": "review-analyst-reads",
         "version": 1,
@@ -1353,7 +1359,7 @@ def set_analyst_reads(
         record |= {"review": issued.review, "estimated_minutes": issued.minutes}
         if issued.standing:
             record["standing"] = True
-    history = (analyst_reading_record(workspace) or {}).get("review_answers", {})
+    history = (latest or {}).get("review_answers", {})
     _remember_analyst_answer(workspace, {**record, "review_answers": history}, record)
     # The person's answer, set: its reading back offers no switch back as a next step.
     return {**analyst_reads_answer(workspace), "next_requests": {}}

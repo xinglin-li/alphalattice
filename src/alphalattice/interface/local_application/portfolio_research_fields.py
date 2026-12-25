@@ -472,6 +472,10 @@ requirements = {
     # use's activation may name the folder its review road prepares.
     "STRATEGY_ACTIVATE": (frozenset({"task_id"}), frozenset({"task_id", "bundle_directory"})),
     "STRATEGY_ACTIVATE_RUN": (frozenset({"task_id"}), frozenset({"task_id", "bundle_directory"})),
+    "STRATEGY_DEPLOY": (
+        frozenset({"strategy_name"}),
+        frozenset({"strategy_name", "strategy_replaced", "bundle_directory"}),
+    ),
     "STRATEGY_DAYS": (frozenset({"first_day", "last_day"}),) * 2,
     "STRATEGY_JUDGE": (
         frozenset({"strategy_file"}),
@@ -485,10 +489,7 @@ requirements = {
             }
         ),
     ),
-    "STRATEGY_DEACTIVATE": (
-        frozenset({"strategy_package_id"}),
-        frozenset({"strategy_package_id"}),
-    ),
+    "STRATEGY_DEACTIVATE": (frozenset(), frozenset({"strategy_package_id"})),
     "PORTFOLIO_UPDATE_PLAN": (
         frozenset({"strategy_package_id"}),
         frozenset({"strategy_package_id", "prepared_input_hash", "observed_through"}),

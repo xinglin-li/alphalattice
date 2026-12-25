@@ -25,6 +25,10 @@ class RequestFields(RequestFieldModel):
     their defaults."""
     strategy_package_id: str | None = Field(default=None, min_length=1)
     """The installed strategy package, by its id."""
+    strategy_name: str | None = Field(default=None, min_length=1, max_length=160)
+    """The strategy to put to work, by its name."""
+    strategy_replaced: str | None = Field(default=None, min_length=1, max_length=160)
+    """The strategy that goes, by its name, where more than one runs."""
     recovery_task_id: UUID | None = None
     """The stopped Task whose owner replan this existing planner/admission continues."""
     recovery_task_hash: str | None = Field(default=None, pattern=BLAKE3_PATTERN)

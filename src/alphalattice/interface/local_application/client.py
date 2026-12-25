@@ -4584,8 +4584,8 @@ _NOT_RECORDED: Final = (
 def _held_first_use_analyst(
     answer: dict[str, Any], first_use: dict[str, Any], question: Mapping[str, Any]
 ) -> None:
-    """Present the opening's own `question` as the one answer owed at this checkpoint: on Home
-    while the Workbench is open, else by its relay."""
+    """Present the opening's one `question`, still unanswered, in place of the review's own on
+    who reads, which its yes answers: on Home while the Workbench is open, else by its relay."""
     offered = answer.get("person_questions") or ()
     on_home = any(isinstance(q, dict) and q.get("on_the_page") for q in offered)
     for part in (answer, answer.get("checkpoint") or {}):
@@ -4601,15 +4601,15 @@ def _held_first_use_analyst(
         shown = ("code", "question_id", "words", "words_zh")
         answer["person_questions"] = [{**{k: question[k] for k in shown}, "on_the_page": True}]
         answer["detail"] = (
-            "The review is waiting for the Analyst reading choice, which the open Workbench shows "
-            "on Home, under Needs a decision. Say so in one sentence instead of asking it here, "
+            "The review is waiting for this first use's one question, which the open Workbench "
+            "shows on Home, under Needs a decision. Say so in one sentence, do not ask it here, "
             "run the offered wait, and at the person's answer run the offered command."
         )
         return
     if kept := first_use.pop("if_answered_here", None):  # the Workbench closed since
         first_use["ask_now"] = [ask for ask in kept if ask["kind"] == question["code"]]
     answer["detail"] = (
-        "The review is waiting for the Analyst reading choice in first_use.ask_now. "
+        "The review is waiting for the one question in first_use.ask_now. "
         "Use the opening's relay for the person's answer, then run the offered command."
     )
 
@@ -4666,9 +4666,6 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
         FIRST_USE_ON_HOME_NOW,
         first_use_asks,
         target_sessions,
-    )
-    from alphalattice.interface.local_application.questions import (  # lazy: first use
-        ANALYST_READS_QUESTION,
     )
     from alphalattice.protocols.actor_execution.bundles import (  # lazy: first-use roles
         COMMITTEE_MEMBER_AGENTS,
@@ -4832,12 +4829,12 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
                 opening = {q["code"]: q for q in chain.person_questions}
                 if (
                     ended.get("status") == "PERSON_DECISION"
-                    and ANALYST_READS_QUESTION in opening
+                    and "network.daily_updates" in opening
                     and (offered_requests(ended).get("relay") or {}).get("operation")
                     == "ANALYST_READS_SET"
                 ):
                     _held_first_use_analyst(
-                        answer, answer[chain.name], opening[ANALYST_READS_QUESTION]
+                        answer, answer[chain.name], opening["network.daily_updates"]
                     )
                     if (run := answer["next_requests"].get("run")) is not None:
                         answer["next_command"] = command(run, prefix=tuple(prefix))

@@ -12,9 +12,6 @@ import pytest
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.runtime_resources import runtime_json
 from alphalattice.capabilities.domain_contracts.waits import wait_until
-from alphalattice.control.observation_runtime.telemetry.process_metrics import (
-    ProcessResourceMonitor,
-)
 from alphalattice.kernel.execution import child_process, process_execution
 from alphalattice.kernel.telemetry import (
     lifetime_peak_bytes,
@@ -27,6 +24,20 @@ TEST_SOURCE = "src/alphalattice/kernel/telemetry/meter.py"
 
 _NEVER_A_PID = 2**31 - 1
 """No live process holds it: a Windows id is a multiple of four, and POSIX ids stay far below."""
+
+
+_BLOCK = """
+import json
+from alphalattice.control.observation_runtime.telemetry.process_metrics import (
+    ProcessResourceMonitor,
+)
+from alphalattice.kernel.telemetry import private_bytes
+sampled = ProcessResourceMonitor(sample_interval_seconds=0.01)  # the one sampling meter
+before = private_bytes()
+sampled.start()
+ballast = b"\\x01" * (64 << 20)  # written, so every platform charges its pages
+print(json.dumps([before, sampled.finish().peak_rss_bytes]))
+"""
 
 
 @pytest.mark.proves("telemetry.memory_is_read_as_one_private_quantity")
@@ -44,11 +55,12 @@ def test_the_meter_reads_private_bytes_on_every_platform() -> None:
         assert lifetime is None  # Linux keeps no private peak
     else:
         assert lifetime is not None and lifetime >= held
-    sampled = ProcessResourceMonitor(sample_interval_seconds=0.01)  # the one sampling meter
-    sampled.start()
-    ballast = b"\x01" * (64 << 20)  # written, so every platform charges its pages
-    assert len(ballast) == 64 << 20
-    assert sampled.finish().peak_rss_bytes >= held + (32 << 20)
+    # In a process of its own: here, pages another test freed would hide what the block wrote.
+    read = spawn.run(
+        [sys.executable, "-c", _BLOCK], capture_output=True, text=True, check=True, timeout=60
+    )
+    before, peak = json.loads(read.stdout)
+    assert peak >= before + (32 << 20)
 
 
 _ROLLUP = b"Rss: 900 kB\nPrivate_Clean: 3 kB\nPrivate_Dirty: 4 kB\nPrivate_Hugetlb: 0 kB\n"

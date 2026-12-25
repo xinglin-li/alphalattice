@@ -357,6 +357,30 @@ the same way. In a terminal the command asks about each one itself, and its answ
 `missing_workspaces` says what each question came to. Unconfirmed, a workspace keeps its results
 and backups. See [storage and workspace care](data-and-care.md#storage).
 
+## Put another strategy to work
+
+While one strategy runs, another starts only in its place, and `strategy activate` is refused.
+`alphalattice strategy deploy <package>` asks the person one question:
+what starts, what stops, from which session, what the daily schedule does and how the strategy's
+own run did. Nothing starts before their yes, given on the page or relayed with
+`--person-said` and the question's `--question-id`. If anything the question states has changed by
+then, nothing starts and the question is asked again as it now stands.
+
+On the yes the strategy starts from its own reviewed book in the service that is already running,
+and an enabled daily schedule moves to it. Until it is ready the old one runs; a refused start
+changes nothing. What the old strategy decided still settles under its own name, and its record
+stays readable. The same command with the old name brings it back. It goes on in its own record
+when a daily update could catch it up: a gap of at most a year, within its models' last session.
+Past that, or with a newer reviewed book, it begins a new record from that book. The question says which, how many
+sessions are worked out afterwards and about how many minutes that takes. Such a session is
+marked as not in time and never counts in the forward record.
+
+A workspace that already runs two strategies keeps both. The question then asks which one goes;
+a relayed answer names it with `--in-place-of`.
+
+`alphalattice strategy deactivate` stops whatever runs. There is no daily update until a strategy
+is put to work again.
+
 ## Questions the person can answer on the page
 
 An open Workbench shows each question an agent asked, with its choices as buttons, on Home
@@ -383,34 +407,34 @@ alphalattice research-update plan --package <package> --date <date> --output "<w
 
 `alphalattice network show` reads the effective control. `alphalattice network set --enabled true` and `alphalattice network set --enabled false` change it under the person's decision or a valid first-use delegation. A person's setting wins over a delegation; the operator's offline switch and a research run's offline hold win over either.
 
-The first-use opening puts daily network access, who reads the Analyst bundles, and
-the daily committee choice in one `ask_now` list, with each question's `relay` first.
-The compact view gives the whole list priority over the continuation. If the list alone
-cannot fit, its marker names the saved answer or `--view full` to read the whole list.
-While the Workbench is open its Home shows these questions, so `ask_now` is empty: the agent
+The first-use opening asks one question, in `ask_now`: may AlphaLattice keep the workspace up
+to date each day, with up to three helpers reading the filings. Its `relay` comes first.
+The compact view gives it priority over the continuation. If it alone
+cannot fit, its marker names the saved answer or `--view full` to read it whole.
+While the Workbench is open its Home shows this question, so `ask_now` is empty: the agent
 points the person there in one sentence and goes on, and `if_answered_here` keeps the same
-prompts and relays for an answer given in the conversation. With the Workbench closed:
-Make one native question call with a
-`questions` list built from each entry's `prompt` or `prompt_zh` for the person's language.
-Keep each question's `kind` and `relay` with the lead. Relay only the person's
-words that answer that question. If the person has not answered that question,
-leave it open and ask it again. For daily network access, yes uses
-`network set --enabled true` and `evidence-consent set --per-issuer 3`. No uses
-`network set --enabled false`. Both pass `--person-said` and
-`--question-code network.daily_updates`. Each offered question carries its `question_id`,
+prompt and relay for an answer given in the conversation. With the Workbench closed, ask it
+with the native question tool from its `prompt`, or `prompt_zh` for a person who reads Chinese.
+Relay only the person's words that answer it. If the person has not answered it,
+leave it open and ask it again. A yes is three commands, sent in this order:
+`evidence-consent set --per-issuer 3`, `analyst-reads set --mode SUBAGENTS --bundles 512` and
+`network set --enabled true`. The network is last because its record is what says the question
+was answered: a stop before it asks the same question again, and repeating the earlier commands
+changes nothing. An earlier choice of who reads is kept. No is
+`decision answer --decision <id> --answer decline`, which changes no setting:
+this first use still finishes under its own delegation, and its review asks who reads. Every
+command passes `--person-said`, and a yes's pass `--question-code network.daily_updates`. When the person says yes and
+changes a part, relay the yes first and then that part: `yes_but` holds the command that keeps
+the reading with the agent, and `evidence-consent set` changes the budget. While the network is
+held offline, the opening says why a yes waits. Each offered question carries its `question_id`,
 and each relay names it with `--question-id`; a relay under a registered code without it is
 refused (`person_confirmation.question_id_required`). The Host admits the answer only to the
 question it issued in this session and still holds open, settles that question in the same
-step, and records the words you showed (`--asked`) beside the registered words. The first
-use's daily committee question stays open after that first use completes: the person's answer,
-given after its report and relayed from the same session without `--goal`, sets the
-workspace's committee setting once; an abandoned first use's question stays withdrawn. The daily
-network yes is one answer sent as two commands: its second command, with the same words,
-belongs to that answer and is admitted once. Any other answer to a question already answered,
+step, and records the words you showed (`--asked`) beside the registered words. The commands
+of one yes carry the same words, belong to that answer and are each admitted once. Any other answer to a question already answered,
 or one the Host never offered, is refused (`person_confirmation.question_answered`,
-`person_confirmation.question_not_issued`) and the setting keeps its value. The in-session Analyst option states
-the combined bundle size it can admit. An answered question drops out of the
-opening, and the review uses the recorded reading choice within its limits. `alphalattice evidence-consent show` reads the source budget; `alphalattice evidence-consent set --per-issuer 10` changes it with the required authority. Omitted `--documents` and `--bytes` retain the current total bounds; a wider budget needs the person's decision. See [network consent and revocation](privacy.md#workspace-network-and-consent).
+`person_confirmation.question_not_issued`) and the setting keeps its value. An answered question
+drops out of the opening, and the review uses the recorded reading choice within its limits. `alphalattice evidence-consent show` reads the source budget; `alphalattice evidence-consent set --per-issuer 10` changes it with the required authority. Omitted `--documents` and `--bytes` retain the current total bounds; a wider budget needs the person's decision. See [network consent and revocation](privacy.md#workspace-network-and-consent).
 
 ## The daily committee
 
@@ -421,8 +445,8 @@ shows the saved value. The committee uses it when a new floor opens to estimate
 trading days at 20% of causal average daily dollar volume over 20 sessions.
 The read names holdings without ADV20 and leaves earlier floors as recorded.
 
-The first-use opening includes the daily committee question. Use its printed relay, including after
-first use closes. On a yes, send
+First use convenes its own committee and does not ask about later days, which convene none until
+the person asks for it. `alphalattice committee ask-daily` then returns the question. On a yes, send
 `alphalattice committee daily --enabled true --person-said "Yes, convene it." --question-code committee.daily --question-id <id>`.
 Use the offered question ID and relay only the person's words that answer that question.
 If the person has not answered that question, leave it open and ask it again.
@@ -460,8 +484,7 @@ or a standalone bundle for that update offers the open road. With no holding roa
 it reads an ended road's terminal result. If that road published a review, the
 command reads that exact review and gives its next steps.
 
-The first-use Analyst question names no count and no time: its relay records the bundle ceiling the
-answer covers.
+The opening's question names no bundle count: its relay records the ceiling the answer covers.
 A review that reaches `RELAY_FIRST_USE_ANSWERS` waits for the opening's answer; while Home shows
 the question, the answer offers its `decision wait`.
 In-session reading fits up to 300,000 combined bytes. If the person chose it and
@@ -517,7 +540,7 @@ next checkpoint. On Claude Code, run a wait or an agent verb in the foreground w
 `--max-wait 540` (the Bash call's `timeout` at 600000) and act on its printed answer, which
 leads with its step. At the first-use cap, run the continuation the answer prints with its fresh
 `--output`. On Claude Code, a new first use answers once as soon as its preparation is admitted,
-with `ASK_THE_PERSON_THEN_RUN_THE_CONTINUATION`: the agent asks you its opening questions, and
+with `ASK_THE_PERSON_THEN_RUN_THE_CONTINUATION`: the agent asks you its one question, and
 runs the printed continuation after your reply. The Host prepares the data meanwhile. On Codex, the agent verbs accept
 `--notify codex-queue` to return at once while the Host keeps its notification; a notice
 names the continuation when the Task ends, needs a decision or is deferred, for `strategy

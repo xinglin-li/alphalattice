@@ -92,9 +92,10 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
         )
         # Share each store across six readers. A Data writer never blocks entry:
         # saved-input/Task metadata uses its owners; mutable Data discovery stays
-        # explicitly unread, never empty or cached as ready.
+        # explicitly unread, never empty or cached as ready. The gate keeps a Task's writers out, so
+        # the log stays free: a reader inside proves its files, and nothing waits for them there.
         with self.workspace_session.reads(
-            timeout_seconds=0.05, proves_market_bytes=False
+            timeout_seconds=0.05, task_log=False, proves_market_bytes=False
         ) as batched:
             for name, request in requests:
                 if not batched and name == "data_update":
@@ -252,6 +253,8 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             return False
         updates = self.updates
         assert updates is not None
+        if package_id in updates.closing():
+            return False  # another one runs in its place
         checkpoint = updates._checkpoint(package_id, current=False)
         if not updates.model_bindings_match(checkpoint):
             return False

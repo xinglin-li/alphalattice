@@ -1502,24 +1502,33 @@ def _performance_projection(n, tmp_path, prefix):
     ]
 
 
-@pytest.mark.parametrize("quote", ("5", "10"))
-def test_daily_performance_reads_only_realized_outcomes_and_pins_the_issued_prefix(
-    numerical, tmp_path, quote
-):
-    """BEHAVIOUR: each sealed daily outcome extends its own strategy/cost window."""
-    n = numerical
+def _published_days(n, *, late):
+    """Five sessions' updates, each published before its entry opens but for the `late` ones."""
     prefix, previous = [], None
     for offset in range(5):
         index = n.first + offset
+        opens = n.schedule[index].entry_open_at
         previous = advance_decision_state(
             checkpoint=n.checkpoint,
             previous=previous,
             prepared=prepared_for(n, index),
             observed=snapshot_for(n, index),
             plan_hash=canonical_hash(offset),
-            published_at=NOW,
+            published_at=opens + timedelta(hours=1 if offset in late else -1),
         )
         prefix.append(previous)
+    return prefix
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_late_session_never_counts_forward")
+@pytest.mark.parametrize("quote", ("5", "10"))
+def test_daily_performance_reads_only_realized_outcomes_and_pins_the_issued_prefix(
+    numerical, tmp_path, quote
+):
+    """BEHAVIOUR: each sealed daily outcome extends its own strategy/cost window, which begins again
+    after a session whose positions came once their entry had opened."""
+    n = numerical
+    prefix = _published_days(n, late=())
     zero = _performance_projection(n, tmp_path, prefix[:2])["cost_lanes"][quote]
     assert zero["series"] == []  # proposal and ENTRY_SETTLED carry no realized returns
     assert zero["selected_window_metrics"] == {"cost_bps": float(quote) * 2}
@@ -1558,6 +1567,12 @@ def test_daily_performance_reads_only_realized_outcomes_and_pins_the_issued_pref
     )
     with pytest.raises(ValueError, match="performance_history_binding_invalid"):
         _performance_projection(n, tmp_path, [*prefix[:-1], alien])
+    for late, counted in (((0,), (1, 2)), ((1,), (2,)), ((2,), ())):
+        days = _published_days(n, late=late)
+        settled = [e for p in days for e in p.events if e.phase == "OUTCOME_SETTLED"]
+        shown = _performance_projection(n, tmp_path, days)["cost_lanes"][quote]["series"]
+        entries = [settled[i].entry.schedule.entry_session.isoformat() for i in counted]
+        assert len(settled) == 3 and [row["entry_session"] for row in shown] == entries, late
 
 
 @pytest.mark.parametrize("condition", ("no_downside", "nonfinite_metric", "overlap", "long_span"))
@@ -1575,7 +1590,7 @@ def test_daily_performance_names_absence_instead_of_annualizing_an_invalid_axis(
             prepared=prepared_for(n, index),
             observed=snapshot_for(n, index),
             plan_hash=canonical_hash(offset),
-            published_at=NOW,
+            published_at=n.schedule[index].entry_open_at - timedelta(hours=1),
         )
         events = []
         for event in value.events:
