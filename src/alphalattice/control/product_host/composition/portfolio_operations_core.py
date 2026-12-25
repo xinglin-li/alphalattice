@@ -552,6 +552,7 @@ class _PortfolioOperationsCore:
                 and any(t.lifecycle.value == "SUCCEEDED" for t in self.preparation.tasks())
             ),
             update_names=self._update_names,
+            update_reviewed=self._update_reviewed,
             schedule=lambda: self.automation,
         )
         self.goal_ends = GoalEnds(self.goals.store)
@@ -878,6 +879,24 @@ class _PortfolioOperationsCore:
                 "review_publication_hash": review.publication_hash,
             },
         }
+
+    def _update_reviewed(self, task_id: UUID) -> UUID | None:
+        """The update a CRO Task's review read, from the dossier it names; None for any other
+        Task, and for the review of a book no update made."""
+        task = self.workspace_session.task_control_registry.task(task_id)
+        digest = task.input.payload.get("dossier_hash")
+        if task.task_kind != _REVIEW_TASK_KIND or not digest or self.review is None:
+            return None
+        from alphalattice.oversight.chief_risk_officer.decision import (  # lazy: with a review
+            portfolio_review,
+        )
+
+        kept = self.review.artifacts
+        dossier = kept.load(
+            "cro-review-dossiers", str(digest), portfolio_review.PortfolioReviewDossier
+        )
+        subject = dossier.update_subject
+        return None if subject is None else UUID(str(subject.update_task_id))
 
     def _decision_advancement(self) -> DecisionAdvancementApplication:
         advancement = self.research_updates

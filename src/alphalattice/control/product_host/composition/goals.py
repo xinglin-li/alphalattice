@@ -672,15 +672,18 @@ class GoalApplication:
         preparation_completed: Callable[[], bool] = lambda: False,
         roads: Callable[[], RoadLedger] | None = None,
         update_names: Callable[[UUID], dict[str, Any]] | None = None,
+        update_reviewed: Callable[[UUID], UUID | None] = lambda _: None,
         schedule: Callable[[], DailySchedule | None] = lambda: None,
         tryout: bool = False,
     ) -> None:
         """Bind the store, clock, owners' reader, Task facts; handoffs name `workspace`.
-        `update_names` reads what an update and its review are called, and proves neither."""
+        `update_names` reads what an update and its review are called, and proves neither;
+        `update_reviewed` names the update a review's Task read."""
         self.store, self.clock, self.read = store, clock, read
         self.admitted_at, self.task_facts = admitted_at, task_facts
         self.workspace, self.preparation_completed = workspace, preparation_completed
         self.roads, self.update_names = roads, update_names
+        self.update_reviewed = update_reviewed
         self.schedule = schedule
         self.tryout = tryout
         self.profile: Callable[[Goal], dict[str, Any]] = lambda _: {
@@ -2567,12 +2570,33 @@ class GoalApplication:
                 if hold is None:
                     if journey_for(goal.declaration.kind).offers_its_submit:
                         body["next_requests"]["submit"] = self._submit_request(goal)
-                    offer_completion(goal, body, partial(self._resolve, caller=caller, scope=scope))
+                    read = partial(self._resolve, caller=caller, scope=scope)
+                    offer_completion(goal, body, self._proving(body["record"]["tasks"]), read)
                 else:
                     body.update(detail=hold["detail"], next_action=hold["next_action"])
                     body["next_requests"].update(hold.get("next_requests", {}))
             body["verification_counts"] = scope.counts()
             return body
+
+    def _proving(self, recorded: Sequence[Mapping[str, Any]]) -> tuple[GoalTaskFact, ...]:
+        """A goal's Tasks, and the update each review among them read: a day the schedule made is
+        no Task of the session that reviews it, yet it is what that session's work rests on."""
+        tasks = {task.task_id: task for task in map(GoalTaskFact.model_validate, recorded)}
+        read = [self._reviewed(task) for task in tasks.values() if task.state == "SUCCEEDED"]
+        updates = {update.task_id: update for update in read if update is not None}
+        return tuple((updates | tasks).values())
+
+    def _reviewed(self, review: GoalTaskFact) -> GoalTaskFact | None:
+        """The update one Task of a goal reviewed; None for a Task that is no review, and for a
+        review that cannot be read, which proves nothing."""
+        try:
+            update = self.update_reviewed(review.task_id)
+            facts = None if update is None else self.task_facts(update)
+        except (ValueError, KeyError, OSError):
+            return None
+        if update is None or facts is None:
+            return None
+        return GoalTaskFact(task_id=update, kind=facts[0], state=facts[1])
 
     def _submit(
         self,
@@ -2651,7 +2675,7 @@ class GoalApplication:
                     # the attach offered proves the update when it is sent
                     return named(UUID(str(ref.request["task_id"])))
 
-                offered = offered_attach(goal, missing, tasks, offer)
+                offered = offered_attach(goal, missing, self._proving(record["tasks"]), offer)
                 return {
                     "status": "INCOMPLETE",
                     **self._identity_of(goal),

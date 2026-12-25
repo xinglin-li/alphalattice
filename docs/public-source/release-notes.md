@@ -41,6 +41,7 @@ You talk to Claude Code or Codex as before. What your agent finishes now stands 
 **Your day keeps going.**
 - The automatic daily update keeps running when you add, activate or retire another strategy. It stops only when you turn it off, or when a strategy it runs or the data it reads changes, and it names what changed.
 - When the daily update starts by itself just as your agent asks for the same day, both end in one update. Neither is done twice, and neither stops halfway.
+- A daily update that is stopped for a moment, by a file another program holds or by prices that have just changed, is tried again the same day. Before, that strategy could miss the day without a word.
 - It settles by your data rule what an agent's session would settle, up to 10 cases and 2% of the stocks a day, and the day's report lists each decision.
 - A stock whose newest price is in question is set aside for the day by name. It no longer stops the update.
 - After an evening start, the next update asks nothing about prices. Before, it could ask you to have hundreds of stocks checked again.

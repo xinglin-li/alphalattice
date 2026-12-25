@@ -130,7 +130,7 @@ request, repair the fields, and replan with the same research choices.
 In a release folder, run inside it, naming the wheel and both `.txt` files by
 relative path (uv splits an absolute `--overrides` path at spaces); write nothing outside it.
 On Codex, say in your first reply that the server launched at session start.
-Skip `uv tool install`, `uv tool dir` and doctor there. On Windows with Codex, call `serve_workspace` with the workspace.
+Skip `uv tool install`, `uv tool dir` and doctor there. On Windows with Codex, call `serve_workspace`, naming none.
 Take the prefix before `--workspace` from `STARTED`'s printed `host stop` or `ALREADY_SERVING`'s
 `workbench link` in `next_commands`. Replace only `alphalattice` in your command.
 Do not rediscover a launcher or MCP tool you have.
@@ -226,12 +226,11 @@ data; omission is not empty.
 For "Show me a five-minute trial.", follow the Skill's trial path; it is no first use.
 
 A project has one first use. Read its binding and `workspace show` each new session.
-Once its `FIRST_USE` Goal is complete and its strategy runs forward, a date's
-sentence follows Daily in that workspace.
+Once its `FIRST_USE` Goal is complete and its strategy runs forward, every later question
+is researched in that workspace, and a date's sentence follows Daily there.
 Trying `serve` elsewhere or `first-use prepare` again refuses
-(`local_client.first_use_completed`), names the workspace and offers
-`research-update plan`. One still open: run its `next_commands` in
-order. Only retry with `--new-research` when the person asks for separate research.
+(`local_client.first_use_completed`) and names it. One still open: run its `next_commands` in
+order. Only retry with `--new-research` when the person asks for a separate workspace.
 
 Use their exact sentence, untranslated, and date (default today). On Claude Code, run first use,
 continuations and waits in the foreground (`--max-wait 540`, Bash `timeout` 600000).

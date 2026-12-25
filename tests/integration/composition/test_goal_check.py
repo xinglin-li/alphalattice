@@ -15,6 +15,7 @@ from alphalattice.control.product_host.composition.goal_check import (
     evidence_words,
     offered_attach,
 )
+from alphalattice.control.product_host.publication.goals import session_work_declaration
 from alphalattice.interface.local_application.goals import (
     Goal,
     GoalDeclaration,
@@ -81,3 +82,10 @@ def test_a_research_is_offered_its_own_work_as_evidence(
     assert bool(words) is told
     assert words.get("next_action") == (None if cited else "JUDGE_A_FILE_FOR_THIS_RESEARCH")
     assert offered_attach(goal(), [], TASKS, owner) == {}
+    # A goal the Host opened for a session's work, a reviewed day among it, is no research of
+    # files: with nothing to cite it is told what is missing, and nothing of the judge.
+    session = GoalDeclaration.model_validate(
+        session_work_declaration("RESEARCH_UPDATE_PLAN", "codex")
+    )
+    opened = Goal.seal(**goal().model_dump(exclude={"goal_hash"}) | {"declaration": session})
+    assert evidence_words(opened, LACKS[:1], {}) == {}

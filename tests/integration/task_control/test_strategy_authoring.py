@@ -78,6 +78,11 @@ def test_each_file_to_start_from_passes_its_check(
 
     assert answer["status"] == "PASSED", answer
     assert answer["sample"] == {"days": 12, "names_held": held, "cash": cash, "days_cut": 0}
+    # An agent that follows each answer to the letter goes on from the file to its scorecard.
+    assert written["next_action"] == "WRITE_POSITIONS_THEN_STRATEGY_CHECK"
+    assert answer["next_action"] == "JUDGE_IT_ON_ITS_PAST"
+    assert "`strategy check mine`" in written["next"]
+    assert "`strategy judge mine`" in answer["next"]
     source = (tmp_path / written["file"]).read_bytes()
     assert kept(tmp_path / CHECKED, answer["hash"]).source == source
     with pytest.raises(ValueError, match=r"strategy_new\.exists:mine"):

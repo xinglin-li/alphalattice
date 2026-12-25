@@ -20,6 +20,7 @@ from alphalattice.control.product_host.composition.task_kinds import RESEARCH_EX
 from alphalattice.control.product_host.publication.goals import (
     GoalRefusal,
     GoalStore,
+    opened_by_host,
     session_work_operation,
 )
 from alphalattice.interface.local_application import goal_history
@@ -459,7 +460,7 @@ def offered_attach(
     Args:
         goal: The open goal.
         missing: The submission's missing items.
-        tasks: The Tasks the goal's sessions started.
+        tasks: The Tasks the goal's sessions started, and each update a review of theirs read.
         resolve: Reads one reference's request at its owner, as an attach would.
 
     Returns:
@@ -567,12 +568,15 @@ def evidence_words(
     goal: Goal, missing: list[dict[str, Any]], offered: Mapping[str, Any]
 ) -> dict[str, str]:
     """What a research without evidence is told: to cite its own tries, or that it judged nothing
-    yet, and the command that judges."""
+    yet, and the command that judges. A goal the Host opened for a session's work is no research
+    of files, so it is never sent to judge one."""
     if not {NO_EVIDENCE, NO_DELIVERY} & {m["code"] for m in missing}:
         return {}
     if "attach:tries" in offered:
         return {"detail": str(worded("goal.cite_its_tries"))}
     if goal.declaration.kind != "RESEARCH" or goal.references or offered:
+        return {}
+    if opened_by_host(goal.declaration.title):
         return {}
     return refusal_words(NOTHING_TRIED)
 
@@ -833,13 +837,16 @@ def goal_schema(operations: Mapping[str, tuple[str, ...]], template: object) -> 
 
 
 def offer_completion(
-    goal: Goal, body: dict[str, Any], resolve: Callable[[GoalReferenceRequest], dict[str, Any]]
+    goal: Goal,
+    body: dict[str, Any],
+    tasks: tuple[GoalTaskFact, ...],
+    resolve: Callable[[GoalReferenceRequest], dict[str, Any]],
 ) -> None:
     """Select exact reads once and leave only the author's judgments to fill."""
     refs = offered_attach(
         goal,
         [{"code": "goal.reference_absent" if goal.references else NO_EVIDENCE}],
-        tuple(GoalTaskFact.model_validate(t) for t in body["record"]["tasks"]),
+        tasks,
         resolve,
     )
     body["yaml"] = completion_template(goal, [v["goal_reference"] for v in refs.values()])

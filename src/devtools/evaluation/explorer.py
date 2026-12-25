@@ -503,6 +503,15 @@ def _state(answer: dict[str, Any]) -> str:
     return str(data.get("lifecycle") or answer.get("status") or data.get("status") or "")
 
 
+def positions_read(answer: dict[str, Any]) -> bool:
+    """Whether a walk to a day's positions has read them: its end, before the evidence that read
+    offers, whose bundle requests leave their directory for the reader to choose."""
+    return (
+        answer.get("operation") == "RESEARCH_UPDATE_READBACK"
+        and _state(answer) == "PROPOSAL_PUBLISHED"
+    )
+
+
 def mutations(
     request: dict[str, Any], required: list[str]
 ) -> Iterator[tuple[str, dict[str, Any], str]]:

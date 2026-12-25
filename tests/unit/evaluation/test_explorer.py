@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from alphalattice.interface.local_application.request_offers import offered_requests
-from devtools.evaluation.explorer import Explorer, mutations, offers
+from devtools.evaluation.explorer import Explorer, mutations, offers, positions_read
 
 TEST_SOURCE = "src/devtools/evaluation/explorer.py"
 NO_WAY = "refusal has no filled way back"
@@ -43,6 +43,20 @@ def test_an_answer_offers_the_walk_what_it_offers_the_command_line(tmp_path) -> 
     walk.request_fields = {"GOAL_REVISE": {"required": ["change_reason", "goal_declaration"]}}
     begin = ["first-use", "prepare", "--date", "2026-08-03"]
     assert walk.explore([begin])[0]["passed"] and sent == [begin, begin]
+
+
+@pytest.mark.proves("evaluation.the_path_explorer_reads_a_refusals_repair")
+def test_a_walk_to_a_days_positions_ends_where_it_has_read_them(tmp_path) -> None:
+    """It sends none of the evidence requests the read offers, as a bundle's with no directory."""
+    bundle = {"operation": "AGENT_BUNDLE_PREPARE", "agent_role": "ANALYST"}
+    read = {"operation": "RESEARCH_UPDATE_READBACK", "status": "PROPOSAL_PUBLISHED"}
+    answer, sent = {**read, "outcome": "OK", "next_requests": {"analyst_bundle": bundle}}, []
+    scenario = SimpleNamespace(id="positions", forbidden_acts=(), expected_route=())
+    walk = Explorer(lambda argv: sent.append(argv) or answer, None, scenario, tmp_path)
+    walk.terminal = positions_read
+    shown = ["research-update", "show"]
+    assert walk.explore([shown])[0]["passed"] and sent == [shown]
+    assert not positions_read(answer | {"status": "RECOVERY_REQUIRED"})
 
 
 @pytest.mark.proves("evaluation.the_path_explorer_reads_a_refusals_repair")

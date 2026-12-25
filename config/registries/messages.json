@@ -3175,6 +3175,15 @@
         "zh-CN": "如果还没有设置 Evidence，复核持仓时可能会在默认额度内下载近期的 SEC 申报文件，并下载设置所需的检索模型。"
       }
     },
+    "first_use.completed.go_on": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This project's first use is complete and its research stands in the `workspace` named here; nothing was opened. Go on in that workspace, with no yes to ask for: a question about the market, a strategy or a factor is researched there, and a sentence for a later date is its daily update, never a second first use: run `next_command`, or send the offered `plan`. Only where the person's own words ask for a separate workspace, ask them in one line and, on their yes, run the same command again with --new-research.",
+        "zh-CN": "本项目的首次使用已完成，研究都在此处所指的 `workspace` 中；没有打开新的内容。请直接在这个工作区继续，不必征求同意：关于市场、策略或因子的问题就在这里研究；针对之后日期的句子是它的每日更新，不是第二次首次使用：运行 `next_command`，或发送提供的 `plan`。只有本人的原话要求另开工作区时，才用一行问本人；本人同意后，加上 --new-research 再次运行同一命令。"
+      }
+    },
     "first_use.setup_missing.checkout": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",

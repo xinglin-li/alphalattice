@@ -2024,25 +2024,31 @@ def test_an_unmet_objective_completes_but_an_answer_that_contradicts_it_does_not
         unresolved = submit(**{**corrected, "references": partly["references"][:1]})
         assert unresolved["status"] == "INCOMPLETE"
         assert {"code": "goal.reference_absent", "reference_id": "review"} in unresolved["missing"]
-        # Its repair is offered from the update's names, with the update itself unread.
-        update, review = UUID(int=77), {"update_publication_hash": "blake3:" + "7" * 64}
-        tasks[update] = ("portfolio_public_watermark_advancement", "SUCCEEDED", None)
-        app.attribute(
-            app.store.head(UUID(int=1)),
-            Request(operation="EXPERIMENT_RUN", experiment_plan_hash=fixture_digest("p")),
-            {"status": "ADMITTED", "task_id": str(update)},
-            SESSION,
-        )
+        # Its repair is offered from the update's names, with the update itself unread, whoever
+        # made the day: the schedule, whose update a review of this goal read, or a session of it.
+        update, reviewed = UUID(int=77), UUID(int=78)
+        review = {"update_publication_hash": "blake3:" + "7" * 64}
         standing = {"status": "REVIEWED", "review_publication_hash": "blake3:" + "8" * 64}
         named = {"review_selector": review, "review_standing": standing}
         app.update_names = {update: named}.__getitem__
-        offered = submit(**{**corrected, "references": partly["references"][:1]})["next_requests"]
-        requests = [v["goal_reference"]["request"] for k, v in offered.items() if "attach:" in k]
+        app.update_reviewed = {reviewed: update}.get
         exported = {"operation": "EVIDENCE_CRO_EXPORT", **review}
-        assert requests == [
+        proofs = [
             {"operation": "RESEARCH_UPDATE_READBACK", "task_id": str(update)},
             exported | {"review_publication_hash": standing["review_publication_hash"]},
         ]
+        tasks[reviewed] = ("chief_risk_officer.portfolio_review", "SUCCEEDED", None)
+        tasks[update] = ("portfolio_public_watermark_advancement", "SUCCEEDED", None)
+        for own in (reviewed, update):  # the second beside the first: offered once all the same
+            app.attribute(
+                app.store.head(UUID(int=1)),
+                Request(operation="EXPERIMENT_RUN", experiment_plan_hash=fixture_digest("p")),
+                {"status": "ADMITTED", "task_id": str(own)},
+                SESSION,
+            )
+            answer = submit(**{**corrected, "references": partly["references"][:1]})
+            offers = [v for k, v in answer["next_requests"].items() if k.startswith("attach:")]
+            assert [offer["goal_reference"]["request"] for offer in offers] == proofs
         assert calls == []
     else:
         corrected = _submission(

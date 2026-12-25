@@ -244,9 +244,10 @@ def check_strategy(
         "largest_name": strategy.largest_name,
         "hash": strategy.hash,
         **found,
-        "next_action": "NONE",
-        "next": "these exact bytes are kept as a checked strategy; an edit makes another one, "
-        "which is checked again",
+        "next_action": "JUDGE_IT_ON_ITS_PAST",
+        "next": f"`strategy judge {name}` runs these exact bytes over their past and answers with "
+        "a scorecard; made-up days say nothing of what it earns. `strategy judge --help` names "
+        "what to write down first. An edit makes another strategy, which is checked again",
     }
 
 
