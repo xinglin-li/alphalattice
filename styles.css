@@ -1,5 +1,5 @@
 @font-face{font-family:Inter;src:url("assets/inter.woff2") format("woff2");font-weight:100 900;font-display:swap}
-@font-face{font-family:Han;src:url("assets/han.woff2?v=29dd7a4aca") format("woff2");font-weight:100 900;font-display:swap;unicode-range:U+2E80-9FFF,U+FF00-FFEF}
+@font-face{font-family:Han;src:url("assets/han.woff2?v=98ed076560") format("woff2");font-weight:100 900;font-display:swap;unicode-range:U+2E80-9FFF,U+FF00-FFEF}
 @font-face{font-family:GeistMono;src:url("assets/mono.woff2") format("woff2");font-weight:100 900;font-display:swap}
 :root{color-scheme:dark;--page:#0d0e0e;--ink:#f3f4ef;--soft:#d3dcdc;--dim:#a5aaa8;--hair:#ffffff1c;--live:#84c4ad;--ease:cubic-bezier(.18,.73,.24,1);
  --font:Inter,Han,"PingFang SC","Microsoft YaHei",sans-serif;--mono:GeistMono,Han,monospace;--wide:min(1180px,100vw - 2*clamp(24px,5vw,72px));--tall:clamp(560px,100svh - 236px,672px);
