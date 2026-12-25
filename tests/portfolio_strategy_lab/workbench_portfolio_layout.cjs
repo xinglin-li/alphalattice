@@ -9,17 +9,19 @@ const portfolioSource=fs.readFileSync(path.join(appDir,'pages-portfolio.js'),'ut
 
 // The portfolio's group through its production sources: the Host's day value, the book's own dated read, the
 // address and the one switcher. A labelled transport answers; nothing below reads a private function.
-const {makeContext,connect,settle,clone,markupNodes}=require('./workbench_route_context.cjs');
+const {makeContext,connect,settle,clone,markupNodes}=require('./workbench_route_context.cjs'),{RAN}=require('./workbench_day.cjs');
 const BOOK='00000000-0000-0000-0000-000000000001',OTHER='00000000-0000-0000-0000-000000000002',H=c=>c.repeat(64);
 const DAYS={'2026-12-21':{update:null,asked:''},'2026-12-18':{update:'update-18',asked:'2026-12-18'}};
 const NEWER='2026-12-22'; // a day only another strategy's book ran
 const SESSIONS=['2026-12-14','2026-12-15'];
-const held=(ticker,name,before,now,extra={})=>({ticker,name,before,now,was:parseFloat(before)||0,held:parseFloat(now)||0,points:Number(((parseFloat(now)||0)-(parseFloat(before)||0)).toFixed(4)),move:'kept',top:false,marked:false,why:'',line:'',...extra});
+const SECTORS={TXN:'Technology',MPC:'Energy',ACN:'Technology',KEY:'Financial Services'};
+const held=(ticker,name,before,now,extra={})=>({ticker,name,before,now,was:parseFloat(before)||0,held:parseFloat(now)||0,points:Number(((parseFloat(now)||0)-(parseFloat(before)||0)).toFixed(4)),move:'kept',sector:SECTORS[ticker]||'',level:'quiet',reason:'',ranks:'',top:false,marked:false,why:'',line:'',...extra});
+const WHY='An investigation was opened in Washington.';
 const VALUES={
- '2026-12-21':{verdict:{words:'Passed review',tone:'good'},late:[{what:'open_passed',words:'Entry time has passed'},{what:'expired',words:'Review evidence expired'}],notices:['Reviewed on 2026-12-22, after the holding day: 1 of 3 findings uses a later filing.'],review:'DELIVERED',reviewed:{at:'2026-12-21T16:12:31Z',publication:H('p')},
-  holdings:[held('TXN','Texas Instruments','1.98%','2.47%',{move:'increased'}),held('MPC','Marathon Petroleum','2.44%','2.43%'),held('ACN','Accenture','0.41%','0.92%',{move:'increased',marked:true,why:'An investigation was opened in Washington.',line:'An investigation was opened.'}),held('KEY','KeyCorp','0.51%','0.00%',{move:'exited'})],
-  counts:{held:3,before:4,net:-1,increased:2,exited:1},watch:['ACN'],disputes:[]},
- '2026-12-18':{verdict:null,late:[],notices:[],review:'REVIEW_UNFINISHED',reviewed:null,holdings:[held('MPC','Marathon Petroleum','2.45%','2.44%'),held('KEY','KeyCorp','0.50%','0.51%')],counts:{held:2,before:2,net:0},watch:[],disputes:[]},
+ '2026-12-21':{verdict:{words:'Passed review',tone:'good'},late:[{what:'open_passed',words:'Entry time has passed'},{what:'expired',words:'Review evidence expired'}],notices:['Reviewed on 2026-12-22, after the holding day: 1 of 3 findings uses a later filing.'],picked:'2026-12-18',review:'DELIVERED',reviewed:{at:'2026-12-21T16:12:31Z',publication:H('p')},
+  holdings:[held('TXN','Texas Instruments','1.98%','2.47%',{move:'increased',ranks:'momentum 3'}),held('MPC','Marathon Petroleum','2.44%','2.43%'),held('ACN','Accenture','0.41%','0.92%',{move:'increased',level:'watch'}),held('KEY','KeyCorp','0.51%','0.00%',{move:'exited',level:''})],
+  counts:{held:3,before:4,net:-1,increased:2,exited:1},reviewed_as:{...RAN.reviewed_as,companies:[{ticker:'ACN',tickers:['ACN'],name:'Accenture',share:'0.92%',form:'10-Q',filed:'2026-12-17',against:0,said:[],line:'An investigation was opened.',risks:[{title:'An investigation was opened.',why:WHY,next:'Read the next filing.',quote:null}]}],groups:[{kind:'watch',count:1,share:'0.92%'},{kind:'quiet',count:2,share:'4.90%'}]}},
+ '2026-12-18':{verdict:null,late:[],notices:[],review:'REVIEW_UNFINISHED',reviewed:null,holdings:[held('MPC','Marathon Petroleum','2.45%','2.44%'),held('KEY','KeyCorp','0.50%','0.51%')],counts:{held:2,before:2,net:0},reviewed_as:null},
 };
 // The report's one fixed sentence, as its projection writes it.
 const projected=fs.readFileSync(path.resolve(__dirname,'../../src/alphalattice/interface/local_application/workbench_projection.py'),'utf8').match(/"notice":\s*\(\s*"(Published historical research[^"\n]*)"\s*"([^"\n]*)"\s*\)/);
@@ -33,10 +35,11 @@ function transport(state) {
    if(state.noBook)return {status:'NO_BOOK',date:null};
    const update=q.get('update'),named=q.get('date')||update&&'2026-12-'+update.slice(-2),other=update?update.startsWith('other-'):state.second&&q.get('book')!==BOOK,ran=other?[NEWER,'2026-12-21']:Object.keys(DAYS),date=named||(state.waiting?'2026-12-18':ran[0]);
    if(!ran.includes(date))return {status:'NO_BOOK',date};
-   return {status:'TODAY',date,book_task_id:other?OTHER:BOOK,days:ran,earlier_update:other?null:DAYS[date].update,latest:!state.waiting&&date===NEWER,selector:{update_task_id:(other?'other-':'update-')+date.slice(-2),update_publication_hash:H('u'),position_basis:'CONDITIONAL_ESTIMATE'},committee:null,compared:{session:'12-18',words:'the close of 12-18'},top:{count:10,now:'19.40%',before:'20.10%'},changes:[],covered:[],...clone(other?{...VALUES['2026-12-18'],holdings:[held('OTHR','Another strategy\'s','0.00%','9.99%',{move:'opened'})]}:VALUES[date])};
+   return {...clone(RAN),newer:null,status:'TODAY',date,book_task_id:other?OTHER:BOOK,days:ran,earlier_update:other?null:DAYS[date].update,latest:!state.waiting&&date===NEWER,selector:{update_task_id:(other?'other-':'update-')+date.slice(-2),update_publication_hash:H('u'),position_basis:'CONDITIONAL_ESTIMATE'},compared:{session:'12-18',words:'the close of 12-18'},...clone(other?{...VALUES['2026-12-18'],holdings:[held('OTHR','Another strategy\'s','0.00%','9.99%',{move:'opened'})]}:VALUES[date])};
   }
   if(u.pathname==='/api/controls')return {activation:{status:'ACTIVE',book_task_id:BOOK,next_requests:{}}};
-  if(u.pathname!=='/api/workbench/portfolio')return {};
+  const nothing={strategies:{status:'STRATEGIES',names:['Strategy','S&P 500'],strategies:[]},record:{status:'RECORD',total:0,counts:{},next:null,entries:[]},researches:{researches:[]}}[u.pathname.split('/').at(-1)];
+  if(u.pathname!=='/api/workbench/portfolio')return nothing||{};
   const task=q.get('task_id'),day=q.get('update_task_id')==='update-18'?'2026-12-18':'2026-12-21',session=q.get('portfolio_session')||SESSIONS[1];
   const row=(ticker,sector,before,now,move)=>({ticker,name:state.labels?.[ticker]??null,listing_id:'L-'+ticker,sector,mapped:null,target:null,executed:null,preceding_weight:before,current_weight:now,weight_change:now-before,disposition:null,move});
   const body={schema:'verified-portfolio-display',subject:{task_id:task,session,source_kind:'INSTALLED_RESULT',strategy_package_id:'PACKAGE',title:'PACKAGE',result_hash:H('c'),input_id:'input',input_hash:H('i'),input_date:'2026-12-17',support:{start:SESSIONS[0],end:SESSIONS[1]},cost_per_side:'5'},
@@ -46,7 +49,7 @@ function transport(state) {
    review_standing:{status:'NOT_REVIEWED'},rolling_performance:{formation_range:{start:SESSIONS[0],end:'2026-12-16'},outcomes_observed_through:'2026-12-18',observation_count:3,metrics:{cumulative_return:0.796},head_hash:H('h'),open_positions:[{status:'ENTRY_SETTLED_OUTCOME_PENDING',entry_session:'2026-12-18',holding_end_session:'2026-12-21'},{status:'PROPOSAL_NOT_YET_SETTLED',entry_session:'2026-12-21',holding_end_session:'2026-12-22'}]}};
   if(q.get('performance')==='latest'){
    body.forward_holdings={available:true,basis:'CONDITIONAL_ESTIMATE',formation_session:'2026-12-17',entry_session:day,holding_end_session:'2026-12-22',holding_count:VALUES[day].counts.held,counts:VALUES[day].counts,sectors:{weights:[{sector:'Technology',weight:0.0341},{sector:'Energy',weight:0.0243}]},date_risk:state.risk||RISK,
-    holdings:VALUES[day].holdings.slice(0,q.get('update_task_id')==='update-21-first'?3:9).map(one=>row(one.ticker,{TXN:'Technology',MPC:'Energy',ACN:'Technology',KEY:'Financial Services'}[one.ticker],one.was/100,one.held/100,one.move))};
+    holdings:VALUES[day].holdings.slice(0,q.get('update_task_id')==='update-21-first'?2:9).map(one=>row(one.ticker,SECTORS[one.ticker],one.was/100,one.held/100,one.move))};
    body.forward_performance={status:'RECORDED_REALIZED_FORWARD_WINDOW',available:true,cost_bps_per_side:'5',selected_window_metrics:state.outcomes.length?{cumulative_return:0.0178}:{},selected_window_metric_provenance:{selected_start:'2026-12-17',selected_end:'2026-12-18',observation_count:state.outcomes.length,claim:'POST_OBSERVED_QA_NOT_TIMELY_ADVICE'},series:state.outcomes};
   }
   return body;
@@ -64,89 +67,92 @@ async function groupPages(lang) {
  const draw=async()=>{const markup=String(c.probe.LiveViews.page());await calm();return markup;};
  const page=async()=>{await draw();await draw();return draw();};
  const go=async address=>{c.setRoute(address);return page();};
- const rows=markup=>[...markup.matchAll(/<button[^>]*hold-row[^>]*>[\s\S]*?<\/button>/g)].map(([tag])=>[/data-value="([^"]*)"/.exec(tag)[1],text(tag)]);
+ // Each row of one of the day's tables by its company: every holding, or with `moved` what the day changed.
+ const rows=(markup,table='held')=>[...(markup.split(`data-table="${table}"`)[1]?.split('</section>')[0]||'').matchAll(/<tr data-key="[^":]*:([^"]*)"[^>]*>([\s\S]*?)<\/tr>/g)].map(([,key,row])=>[key,text(row)]);
  const press=async(name,value='')=>{const run=c.probe.ACTIONS[name]||c.probe.PRODUCT_ACTIONS[name];assert.equal(typeof run,'function',name+' has a handler');await run(value);await calm();return page();};
- const choices=markup=>[...new Set([...markup.matchAll(/data-value="(ran:)?(\d{4}-\d\d-\d\d)"/g)].map(([,ran,date])=>(ran||'')+date))];
- return {c,D,state,word,q,go,page,press,text,rows,choices};
+ // A press on the arrow to the day before or after, as the page draws it.
+ const arrow=(markup,side)=>markupNodes(markup).find(n=>n.attrs['data-action']==='holdings-day'&&n.attrs['aria-label']===word('workbench.board.'+side));
+ const turn=async side=>{const one=arrow(await draw(),side);assert.ok(one?.attrs['data-value'],side);return press('holdings-day',one.attrs['data-value']);};
+ const choices=markup=>markupNodes(markup).filter(n=>/picker-option/.test(n.attrs.class)&&/\d{4}-\d\d-\d\d$/.test(n.attrs['data-value'])).map(n=>n.attrs['data-value']);
+ return {c,D,state,word,q,go,page,press,arrow,turn,text,rows,choices};
 }
 async function holdingsAnswerTheDay(lang) {
- const {c,D,state,word,q,go,page,press,text,rows}=await groupPages(lang);await connect(c);
+ const {c,D,state,word,q,go,page,press,arrow,turn,text,rows}=await groupPages(lang);await connect(c);
  // The group with no book named opens the running strategy's, on its latest day.
  let markup=await go('#page=portfolio');
  assert.deepEqual([q().get('book'),q().get('performance'),q().get('date')],[BOOK,'forward',null]);
  const listed=rows(markup),energy=word('workbench.sector.energy');
- assert.deepEqual(listed.map(([key])=>key),['TXN','MPC','ACN','KEY'],'by weight, every holding in one list, and what left the book closes it');
- assert.ok(listed[0][1].startsWith('Texas Instruments TXN '+word('workbench.sector.technology')+' +0.49 1.98% 2.47%'),listed[0][1]);
- assert.equal(listed[1][1],'Marathon Petroleum MPC '+energy+' 2.44% 2.43%','a share that did not change says no change');
- assert.ok(listed[2][1].endsWith('An investigation was opened.')&&listed[3][1].endsWith('0.51% '+word('workbench.page.today_exited')));
+ assert.deepEqual(listed.map(([key])=>key),['TXN','MPC','ACN'],'by weight, every holding in one list');
+ assert.ok(listed[0][1].startsWith('Texas Instruments TXN '+word('workbench.sector.technology')+' momentum 3 2.47% +0.49'),listed[0][1]);
+ assert.ok(listed[1][1].startsWith('Marathon Petroleum MPC '+energy+' \u2013 2.43% \u22120.01'),listed[1][1]);
+ assert.ok(listed[2][1].endsWith(word('workbench.page.review_level_watch')),'what the review came to on it: '+listed[2][1]);
  // One state in the bar; what else has passed is in the facts panel, beside the day's dates.
  const said=text(markup),facts=()=>c.group.facts().map(one=>text(one.title)+' '+text(one.body)).join(' ');
  assert.ok(said.includes('Passed review')&&!said.includes('Entry time has passed')&&!said.includes('Review evidence expired'));
  for(const fact of ['Entry time has passed','Review evidence expired','after the holding day: 1 of 3 findings uses a later filing','2026-12-22','2026-12-17'])assert.ok(facts().includes(fact),fact);
- // What the day is exposed to: the likely move, the shares, weight beside risk to two decimals, and the sectors.
- for(const value of ['1.39%','95.42%','4.58%','2.47% 4.80%','2.43% 3.40%','3.41%'])assert.ok(said.includes(value),value+' in '+said.slice(-700));
+ // What the day is exposed to: the likely move and how much of it is shared, and each company's part of the risk beside its weight.
+ for(const value of ['1.39%','4.8% 2.5%','3.4% 2.4%',word('workbench.page.holdings_risk_split',{share:'95%'})])assert.ok(said.includes(value),value+' in '+said.slice(0,900));
  state.risk={risk_status:'NOT_EVALUATED',reason:'risk_research.installed_risk_surface_absent'};await D.reload();markup=await page();
- assert.ok(markup.includes('data-date-risk="NOT_EVALUATED"')&&text(markup).includes(c.codes('risk_research.installed_risk_surface_absent'))&&!text(markup).includes('95.42%'),'a day with no risk read says why and draws no figure');
- assert.ok(text(markup).includes('3.41%'),'its sectors stay, as its read gives them');state.risk=null;await D.reload();await page();
- // Orders and the marked: a head turns round when pressed again, and what left stays last in each.
- assert.deepEqual(rows(await press('holding-sort','company')).map(([key])=>key),['ACN','MPC','TXN','KEY']);
- assert.deepEqual(rows(await press('holding-sort','company')).map(([key])=>key),['TXN','MPC','ACN','KEY']);
- assert.deepEqual(rows(await press('holding-sort','change')).map(([key])=>key),['ACN','TXN','MPC','KEY']);
- assert.deepEqual(rows(await press('holdings-marked')).map(([key])=>key),['ACN']);await press('holdings-marked');
- c.day.search('mara');assert.deepEqual(rows(await page()).map(([key])=>key),['MPC']);c.day.search('');await press('today-order','now');
+ assert.ok(text(markup).includes(c.codes('risk_research.installed_risk_surface_absent'))&&!text(markup).includes('1.39%'),'a day with no risk read says why and draws no figure');
+ state.risk=null;await D.reload();await page();
+ // What the day changed stands on its own list: what left the book is there, each with its weight before and now.
+ const changes=await go('#page=portfolio&list=changes');
+ assert.deepEqual(rows(changes,'moved').map(([key])=>key),['ACN','KEY','TXN'],'the furthest gone first, either way');assert.deepEqual(rows(changes),[]);
+ assert.ok(rows(changes,'moved')[1][1].includes('0.51 \u2192 \u2013'),rows(changes,'moved')[1][1]);
  // A holding opens the day's words on it over what the book's own read records.
- let opened;c.probe.Window.openInspector=value=>{opened=value;};await press('holding','ACN');
- const written=VALUES['2026-12-21'].holdings.find(one=>one.why).why;assert.ok(text(opened.body).includes(written+' '+word('workbench.page.today_as_written'))&&opened.body.toString().includes('L-ACN')&&opened.by[0]==='holding');
+ let opened;const open=c.probe.Window.openInspector;c.probe.Window.openInspector=value=>{opened=value;};await go('#page=portfolio&card=held:ACN');
+ assert.ok(text(opened.title).includes('Accenture')&&text(opened.body).includes(WHY)&&text(opened.body).endsWith('2026-12-18 '+word('workbench.page.holdings_entered')+' 2026-12-21')&&opened.by[1]==='held:ACN',text(opened.body));c.probe.Window.openInspector=open;markup=await go('#page=portfolio');
  // Another day: the one shown stays whole and says it is being read until that day answers; then all of it moves.
  let release;state.gate={test:url=>url.includes('/today?date=2026-12-18'),promise:new Promise(done=>{release=done;})};
- markup=await press('session-prev');
- assert.ok(/class="today holdings-page" aria-busy="true"/.test(markup)&&rows(markup).length===4&&text(markup).includes('Passed review'),'never one day\'s shares under another\'s name');
+ markup=await turn('before');
+ assert.ok(/class="page-column" aria-busy="true"/.test(markup)&&rows(markup).length===3&&text(markup).includes('Passed review'),'never one day\'s shares under another\'s name');
+ assert.deepEqual(['before','after'].map(side=>arrow(markup,side).attrs['data-value']),[SESSIONS[1],'ran:2026-12-21'],'a further press goes on from the day asked for');
  release();state.gate=null;for(let i=0;i<6;i++)markup=await page();
  assert.deepEqual([q().get('date'),q().get('forward_update'),D.portfolioUpdate()],['2026-12-18','update-18','update-18']);
- assert.deepEqual(rows(markup).map(([key,words])=>key+words.match(/[\d.]+%/g).join()),['MPC2.45%,2.44%','KEY0.50%,0.51%']);
+ assert.deepEqual(rows(markup).map(([key,words])=>key+words.match(/[\d.]+%/g).join()),['MPC2.44%','KEY0.51%']);
  assert.ok(text(markup).includes(word('workbench.page.today_review_unfinished')),'a day not reviewed yet says so');
  // A link that names the newest day's own update reads that day once and stays at it.
  vm.runInContext("replaceHash({date:'2026-12-21'})",c);const read=()=>c.records.requests.filter(r=>r.startsWith('/api/workbench/portfolio')).length,before=read();void D.openPortfolio(BOOK,null,'portfolio',null,null,'forward',null,'update-21');
- for(let i=0;i<8;i++)markup=await page();assert.deepEqual([read()-before,q().get('forward_update'),rows(markup).length],[1,'update-21',4]);
+ for(let i=0;i<8;i++)markup=await page();assert.deepEqual([read()-before,q().get('forward_update'),rows(markup).length],[1,'update-21',3]);
  // One that names an update a later one took the place of keeps it, with no word of the later one's review, until another day is chosen.
  const once=read();void D.openPortfolio(BOOK,null,'portfolio',null,null,'forward',null,'update-21-first');for(let i=0;i<8;i++)markup=await page();
  const kept=()=>[q().get('date'),q().get('forward_update'),D.portfolioUpdate(),rows(markup).length,text(markup).includes('Passed review')];
- assert.deepEqual([read()-once,...kept()],[1,'2026-12-21','update-21-first','update-21-first',3,false]);await D.reload();markup=await page();assert.deepEqual(kept(),['2026-12-21','update-21-first','update-21-first',3,false]);
- markup=await press('session-prev');for(let i=0;i<4;i++)markup=await page();assert.deepEqual([q().get('date'),q().get('forward_update')],['2026-12-18','update-18']);
- markup=await press('session-next');for(let i=0;i<4;i++)markup=await page();assert.deepEqual([q().get('date'),rows(markup).length,text(markup).includes('Passed review')],['2026-12-21',4,true],'the day chosen is the day as it stands');
+ assert.deepEqual([read()-once,...kept()],[1,'2026-12-21','update-21-first','update-21-first',2,false]);await D.reload();markup=await page();assert.deepEqual(kept(),['2026-12-21','update-21-first','update-21-first',2,false]);
+ markup=await turn('before');for(let i=0;i<4;i++)markup=await page();assert.deepEqual([q().get('date'),q().get('forward_update')],['2026-12-18','update-18']);
+ markup=await turn('after');for(let i=0;i<4;i++)markup=await page();assert.deepEqual([q().get('date'),rows(markup).length,text(markup).includes('Passed review')],['2026-12-21',3,true],'the day chosen is the day as it stands');
  vm.runInContext("replaceHash({date:'2026-12-18'})",c);void D.openPortfolio(BOOK,null,'portfolio',null,null,'forward',null,'update-18');for(let i=0;i<8;i++)markup=await page();
  // Before the days it ran stand its replay's: each figure and each move as that session's read gives them.
- markup=await press('session-prev');const replayed=rows(markup);
+ markup=await turn('before');const replayed=rows(markup);
  assert.deepEqual([q().get('session'),q().get('performance'),q().get('date'),q().get('forward_update')],[SESSIONS[1],null,null,null]);
- assert.deepEqual(replayed.map(([key])=>key),['L-MU','L-EQIX','L-MU-2','L-COF'],'two listings under one ticker stay two holdings');
- assert.ok(replayed[0][1].endsWith('+0.55 0.97% 1.52%')&&replayed[1][1].endsWith('1.44% 1.49%')&&!/[+−]/.test(replayed[1][1]),'a holding the Host says did not move shows no change: '+replayed[1][1]);
- assert.ok(text(markup).includes('4 3 '),'and its counts, the day before\'s first');
+ assert.deepEqual(replayed.map(([key])=>key),['L-MU','L-EQIX','L-MU-2'],'two listings under one ticker stay two holdings');
+ assert.ok(replayed[0][1].endsWith('1.52% +0.55')&&replayed[1][1].endsWith('1.49% +0.05'),replayed[1][1]);
+ assert.ok(text(markup).includes(word('workbench.page.holdings_stocks',{n:'3'})+' ')&&text(markup).includes(word('workbench.page.holdings_fewer',{n:'1'})),'how many, and how many fewer than the day before');
  assert.ok(replayed[2][1].includes(energy)&&text(markup).includes(word('workbench.page.holdings_replayed')));
  for(const value of ['+2.18%','15.32%','0.02%'])assert.ok(text(markup).includes(value),value);
- assert.ok(!text(markup).includes('95.42%'),'a replayed day borrows no risk of the days it ran');
+ assert.ok(!text(markup).includes('1.39%'),'a replayed day borrows no risk of the days it ran');
  // A company stands by the name the Host gives in the reader's language: one Today does not hold, one whose book keeps an old label. The book's label shows only where the Host gives none; the row keeps its ticker.
  const [micron,equinix]=lang==='en'?['Micron','Equinix']:['美光科技','易昆尼克斯'];
- state.companies={'L-MU':micron,'L-EQIX':equinix};state.labels={EQIX:'An old label',COF:'Capital One'};await D.reload();const local=new Map(rows(await page()));
- for(const [key,name] of [['L-MU',micron+' MU '],['L-EQIX',equinix+' EQIX '],['L-COF','Capital One COF ']])assert.ok(local.get(key).startsWith(name),local.get(key));
+ state.companies={'L-MU':micron,'L-EQIX':equinix};state.labels={EQIX:'An old label',MU:'Another Micron'};await D.reload();const local=new Map(rows(await page()));
+ for(const [key,name] of [['L-MU',micron+' MU '],['L-EQIX',equinix+' EQIX '],['L-MU-2','Another Micron MU ']])assert.ok(local.get(key).startsWith(name),local.get(key));
  const other=lang==='en'?'zh-CN':'en';const books=read();c.refreshToast=()=>{};vm.runInContext("setLocale('"+other+"')",c);await page();
  assert.ok(read()>books,'another language reads the book again, for its names');
  vm.runInContext("setLocale('"+(lang==='en'?'en':'zh-CN')+"')",c);state.companies=state.labels=null;await D.reload();await page();
- markup=await press('session-next');assert.equal(q().get('date'),'2026-12-18');
- markup=await press('session-next');assert.deepEqual([q().get('date'),rows(markup).length],['2026-12-21',4]);
- assert.ok(/data-action="session-next"[^>]*disabled|disabled[^>]*data-action="session-next"/.test(markup),'nothing after the latest');
+ markup=await turn('after');assert.equal(q().get('date'),'2026-12-18');
+ markup=await turn('after');assert.deepEqual([q().get('date'),rows(markup).length],['2026-12-21',3]);
+ assert.equal(arrow(markup,'after').attrs['data-value'],'','nothing after the latest');
 }
 // Two strategies run, on dates that overlap: the book in view offers and opens its own days alone.
 async function aBookKeepsItsOwnDays(lang) {
- const {c,D,state,word,q,go,page,press,rows,choices}=await groupPages(lang);state.second=true;await connect(c);
+ const {c,D,state,word,q,go,page,turn,rows,choices}=await groupPages(lang);state.second=true;await connect(c);
  let markup=await go('#page=portfolio&performance=forward&book='+BOOK);markup=await page(); // the day answered is the other book's, then its own
  assert.deepEqual(choices(markup),['ran:2026-12-21','ran:2026-12-18',...[...SESSIONS].reverse()],'never a day only the other book ran');
- const own=[['TXN','2.47%'],['MPC','2.43%'],['ACN','0.92%']],now=markup=>rows(markup).slice(0,3).map(([key,words])=>[key,words.match(/[\d.]+%/g)[1]]);
+ const own=[['TXN','2.47%'],['MPC','2.43%'],['ACN','0.92%']],now=markup=>rows(markup).slice(0,3).map(([key,words])=>[key,words.match(/[\d.]+%/g)[0]]);
  assert.deepEqual([D.today().value.book_task_id,D.today().value.date,now(markup)],[BOOK,'2026-12-21',own],'its latest day, though another strategy ran a later one');
- markup=await press('session-prev');
+ markup=await turn('before');
  assert.deepEqual([q().get('book'),q().get('date'),D.portfolioUpdate(),rows(markup).map(([key])=>key)],[BOOK,'2026-12-18','update-18',['MPC','KEY']]);
  // A day both ran is the open book's, by a link as by the switcher.
  markup=await go('#page=portfolio&performance=forward&date=2026-12-21&book='+BOOK);assert.deepEqual(now(markup),own);
- markup=await press('session-prev');markup=await press('session-next');assert.deepEqual([q().get('date'),now(markup)],['2026-12-21',own]);
+ markup=await turn('before');markup=await turn('after');assert.deepEqual([q().get('date'),now(markup)],['2026-12-21',own]);
  // An update named without its book is that update's own day, though the other strategy ran on the same date.
  for(const [update,book] of [['update-21',BOOK],['other-21',OTHER]]){await go('#page=portfolio&performance=forward&forward_update='+update);assert.deepEqual([D.today().value.selector.update_task_id,D.today().value.date,q().get('book'),D.portfolioUpdate()],[update,'2026-12-21',book,update]);}
  // Today keeps the day its address names, of the book it names, until that is the one it would open by itself.
@@ -156,13 +162,13 @@ async function aBookKeepsItsOwnDays(lang) {
  // Its latest day still waits for its review: the group opens on the one before, and the switcher reaches it by name.
  state.second=false;state.waiting=true;markup=await go('#page=portfolio');
  assert.deepEqual([D.today().value.date,rows(markup).length],['2026-12-18',2]);
- markup=await press('session-next');assert.deepEqual([q().get('date'),D.today().value.date,rows(markup).length],['2026-12-21','2026-12-21',4],word('workbench.page.today_review_unfinished'));
+ markup=await turn('after');assert.deepEqual([q().get('date'),D.today().value.date,rows(markup).length],['2026-12-21','2026-12-21',3],word('workbench.page.today_review_unfinished'));
 }
 async function performanceSaysHowItDid(lang) {
- const {c,D,state,word,q,go,page,press,text}=await groupPages(lang);await connect(c);await go('#page=portfolio');
+ const {c,D,state,word,q,go,page,press,turn,text}=await groupPages(lang);await connect(c);await go('#page=portfolio');
  // A page of the same group keeps the book in view and its day.
  vm.runInContext('globalThis.route=routeUrl;',c);
- await press('session-prev');const carried=new URLSearchParams(c.route('performance').slice(1));
+ await turn('before');const carried=new URLSearchParams(c.route('performance').slice(1));
  assert.deepEqual([carried.get('book'),carried.get('date'),carried.get('performance'),carried.get('forward_update')],[BOOK,'2026-12-18','forward','update-18']);
  let markup=await go('#page=performance&book='+BOOK+'&performance=forward');await D.openPortfolio(BOOK,null,'performance',null,null,'forward');markup=await page();
  assert.equal(D.raw().notice,NOTICE);assert.equal(D.notice(),word(NOTICE));assert.equal(D.notice()===NOTICE,lang==='en','the report\'s fixed sentence reads in the page\'s language, its record as written');
@@ -171,8 +177,8 @@ async function performanceSaysHowItDid(lang) {
  assert.ok(!markup.includes('data-chart-id="realized"'),'one day is a figure, never a chart');
  // Under five days the past replay stands open under its own name, with the sealed report's own metrics.
  const fold=action=>{const tag=[...markup.matchAll(/<button[^>]*>/g)].map(m=>m[0]).find(one=>one.includes('data-action="'+action+'"')&&one.includes('perf-fold'));assert.ok(tag,action);return /aria-expanded="(\w+)"/.exec(tag)[1];};
- assert.equal(fold('portfolio-performance'),'true');assert.ok(said().includes('21.27%')&&!said().includes('79.6%'),'the continued path is a fact, never the replay\'s figure');
- assert.ok(text(c.group.facts().map(one=>String(one.body)).join(' ')).includes('79.6%'));
+ assert.equal(fold('portfolio-performance'),'true');assert.ok(said().includes('21.27%')&&!said().includes('79.6%'),'the continued path is never the replay\'s figure');
+ assert.ok(!text(c.group.facts().map(one=>String(one.body)).join(' ')).includes('79.6%'),'nor a fact of its day: a strategy\'s measures stand on its page, beside whether it passed');
  assert.equal(fold('portfolio-tab'),'false');markup=await press('portfolio-tab','diagnostics');assert.equal(fold('portfolio-tab'),'true');
  for(const heading of ['Research diagnostics','Linked Risk reports'])assert.ok(said().includes(word(heading)),heading);
  // Four days have no chart yet: each stays in the list, whatever still waits beside them.
@@ -195,9 +201,9 @@ async function compareAddsASecondBook(lang) {
  const choices=[...markup.matchAll(/href="([^"]*compare=[^"]*)"/g)].map(m=>new URLSearchParams(m[1].replaceAll('&amp;','&').slice(1)));
  assert.deepEqual(choices.map(one=>[one.get('page'),one.get('book'),one.get('compare')]),[['compare',BOOK,OTHER]],'with none chosen the choice stands open');
  assert.ok(!markup.includes('data-action="compare-export"'));
- // Nothing runs forward: the group's pages list the saved studies, as the studies' own address does.
+ // Nothing runs forward and no book is named: the first of the two is chosen from the saved ones.
  const bare=await groupPages(lang);bare.state.noBook=true;await connect(bare.c);
- for(const one of [text(await bare.go('#page=portfolio')),text(await bare.go('#page=portfolio-studies'))])assert.ok(one.includes(H('1').slice(0,8))&&one.includes(H('2').slice(0,8)),one.slice(0,300));
+ const one=text(await bare.go('#page=compare'));assert.ok(one.includes(H('1').slice(0,8))&&one.includes(H('2').slice(0,8)),one.slice(0,300));
 }
 
 // Exercise the production open/read path: only a same-book, changed-session Historical request

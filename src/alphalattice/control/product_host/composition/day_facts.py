@@ -1,8 +1,9 @@
-"""What a day's page says that its report does not: the book's result beside the S&P 500, and
-the day of its first one."""
+"""What a day's page says that its report does not: the book's result beside the S&P 500, the day
+of its first one, each holding's industry, and why the day took a company in or let it go."""
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from contextlib import closing
 from datetime import date, timedelta
@@ -32,19 +33,134 @@ _SETTLES_WITHIN: Final = 10  # calendar days, as the sealed benchmark reads past
 
 
 def day_facts(operations: _PortfolioOperationsCore, readback: Mapping[str, Any]) -> dict[str, Any]:
-    """The two facts of an update a page says, alike in every language.
+    """The facts of an update a page says, alike in every language.
 
     Args:
         operations: The Host's operations: its saved books and its workspace.
         readback: The update as a delivery's parts hold it, its position rows made.
 
     Returns:
-        `result` (`day_result`), and `first`, the session that brings the first one.
+        `result` (`day_result`); `first`, the session that brings the first one; `picked`, the
+        session its stocks were chosen on; `sectors` and `listed` (`day_sectors`); and `chosen`
+        (`day_chosen`).
     """
+    sectors, listed = day_sectors(operations, readback)
     return {
         "result": day_result(operations, readback["realized_performance"]),
         "first": first_result(readback),
+        "picked": str(readback["schedule"]["formation_session"]),
+        "sectors": sectors,
+        "listed": listed,
+        "chosen": day_chosen(operations, readback),
     }
+
+
+def day_chosen(operations: _PortfolioOperationsCore, readback: Mapping[str, Any]) -> dict[str, Any]:
+    """Why a day took companies in and let others go. A book trades in parts, one a day: each score
+    chooses again who stands in the part due, and this makes the engine's own choice over the
+    scores the update sealed.
+
+    Args:
+        operations: The Host's operations, whose History opens the update's checkpoint.
+        readback: The update as a delivery's parts hold it.
+
+    Returns:
+        `rule`, how many each score `picks`, the rank past which one `leaves` and in how many
+        `parts` the book trades; `ranks`, for each ticker whose part changed, the score's id and
+        the rank by it, None where that day gave it none, under `in` or `out`; and `holds`, the
+        same of every score that holds a ticker once the day is done. Empty for a book weighed as
+        a whole and for an update that proposes nothing.
+    """
+    import numpy as np  # lazy: a day's first read alone
+
+    from ....investment.portfolio_strategy_lab.policies.buffered_equal_weight import (  # lazy: too
+        whole_book_hysteresis_selection,
+    )
+    from ....investment.portfolio_strategy_lab.policies.tranche_book import (  # lazy: too
+        due_sleeves,
+    )
+
+    publication = readback["publication"]
+    proposal = publication["pending_proposal"]
+    if proposal is None:
+        return {}
+    checkpoint = operations._research_history().checkpoint(publication["checkpoint_hash"])
+    if checkpoint.selected_book is not None:
+        return {}
+    recipe, axis, book = checkpoint.recipe, checkpoint.ordered_listing_ids, proposal["book"]
+    due = due_sleeves(
+        formation_index=book["next_position"] + recipe.review_phase, tranches=recipe.tranches
+    )
+    parts = proposal["input"].get("components") or (proposal["input"],)
+    ranks: dict[str, dict[str, tuple[str, int | None]]] = {}
+    holds: dict[str, list[tuple[str, int | None]]] = {}
+    for at, (component, part) in enumerate(zip(recipe.components, parts, strict=True)):
+        scored = {
+            listing: score
+            for listing, score, eligible in zip(
+                part["ordered_listing_ids"], part["scores"], part["decision_eligible"], strict=True
+            )
+            if eligible and score is not None
+        }
+        order = sorted(scored, key=lambda listing: (-scored[listing], listing))
+        rank = {listing: place for place, listing in enumerate(order, 1)}
+        scores = np.asarray([scored.get(listing, np.nan) for listing in axis], dtype=np.float64)
+        first, kept = at * recipe.tranches, set[str]()
+        for sleeve in range(recipe.tranches):
+            held = np.asarray(book["sleeves"][first + sleeve], dtype=np.float64)
+            before = {axis[i] for i in np.flatnonzero(held)}
+            if sleeve not in due:
+                kept |= before
+                continue
+            chosen = whole_book_hysteresis_selection(
+                scores=scores,
+                decision_eligible=np.isfinite(scores),
+                ordered_listing_ids=axis,
+                previous_target_weights=held / held.sum() if held.any() else None,
+                top_k=recipe.top_k,
+                exit_rank=recipe.exit_rank,
+            )
+            now = {axis[i] for i in chosen}
+            kept |= now
+            for way, moved in (("in", now - before), ("out", before - now)):
+                for listing in moved:
+                    own = ranks.setdefault(readback["listing_labels"][listing], {})
+                    own[way] = (component.component_id, rank.get(listing))
+        for listing in kept:
+            own = holds.setdefault(readback["listing_labels"][listing], [])
+            own.append((component.component_id, rank.get(listing)))
+    rule = {"picks": recipe.top_k, "leaves": recipe.exit_rank, "parts": recipe.tranches}
+    return {"rule": rule, "ranks": ranks, "holds": holds}
+
+
+def day_sectors(
+    operations: _PortfolioOperationsCore, readback: Mapping[str, Any]
+) -> tuple[dict[str, str], dict[str, float]]:
+    """Each position's industry by its ticker, as the book's own strategy classified it on the
+    session its weights were formed, and the part of the whole list's companies each industry is
+    in percent; empty where the workspace keeps no such record."""
+    from .company_name_display import position_names  # lazy: as on every read of a day
+    from .portfolio_result_context import saved_portfolio_sectors  # lazy: as above
+
+    book, application = (
+        _book_of(operations, readback["realized_performance"]),
+        operations.application,
+    )
+    if book is None or application is None or operations.workspace_manifest is None:
+        return {}, {}
+    known = saved_portfolio_sectors(
+        workspace=operations.workspace_session.workspace,
+        manifest=operations.workspace_manifest,
+        program=application.ledger.load_program(book.program_hash),
+        session=date.fromisoformat(str(readback["schedule"]["formation_session"])),
+    )["by_listing"]
+    held = {
+        row["name"]: known[row["listing_id"]]
+        for row in position_names(readback)
+        if known.get(row["listing_id"])
+    }
+    companies = Counter(filter(None, known.values()))
+    return held, {sector: 100 * n / len(known) for sector, n in companies.items()}
 
 
 def first_result(readback: Mapping[str, Any]) -> str:

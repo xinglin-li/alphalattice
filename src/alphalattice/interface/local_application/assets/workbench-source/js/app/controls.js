@@ -5,8 +5,6 @@
 const Controls = (() => {
   const REASONS = {
     'research-confirm': 'The declaration changed. Create a new PLAN before confirming.',
-    'session-prev': 'This is the earliest saved holdings session.',
-    'session-next': 'This is the latest saved holdings session.',
   };
   let seq = 0;
   /* `source` is the English reason; the visible note and title are rendered in the current locale. */
@@ -126,27 +124,13 @@ const Controls = (() => {
       if (b.disabled) {
         b.dataset.uiState = 'disabled';
         if (b.hasAttribute('data-reason')) setReason(b, b.dataset.reason, true);
-        else if (b.dataset.action === 'session-prev' || b.dataset.action === 'session-next') {
-          setReason(b, REASONS[b.dataset.action], false);
-          const parent = b.closest('.session-selector');
-          if (parent) {
-            let s = parent.querySelector('.session-limit');
-            if (!s) {
-              s = document.createElement('small');
-              s.className = 'session-limit';
-              parent.append(s);
-            }
-            s.textContent = t(REASONS[b.dataset.action]);
-          }
-        } else if (b.dataset.action === 'research-confirm') setReason(b, REASONS['research-confirm'], true);
+        else if (b.dataset.action === 'research-confirm') setReason(b, REASONS['research-confirm'], true);
         else if (!b.getAttribute('aria-describedby')) setReason(b, b.dataset.tip || b.title || 'This control is unavailable in the current product state.', true);
       } else if (b.dataset.uiState === 'disabled') {
         delete b.dataset.uiState;
         clearReason(b);
       }
     }
-    const selector = $('.session-selector');
-    if (selector && !selector.querySelector('button:disabled')) selector.querySelector('.session-limit')?.remove();
     for (const el of root.querySelectorAll('select:disabled,input:disabled,textarea:disabled')) {
       if (!el.getAttribute('aria-describedby')) {
         const factor = el.matches('[data-factor],#factorLimits');
@@ -336,7 +320,7 @@ const Controls = (() => {
   let chord = '', chordTimer = 0;
   const clearChord = () => { chord = ''; clearTimeout(chordTimer); delete document.body.dataset.chord; };
   function keys(e) {
-    if (typeof LiveToday !== 'undefined' && (Cards.keys(e) || LiveVerdict.keys(e))) { e.preventDefault(); return; }
+    if (typeof LiveToday !== 'undefined' && (Chart.keys(e) || Panel.keys(e))) { e.preventDefault(); return; }
     if (e.altKey || e.ctrlKey || e.metaKey) return false;
     if (inField()) {
       // Esc leaves the page's search field (the walk and the chords never read inside a field)
@@ -392,27 +376,8 @@ const Geometry = (() => {
     try { el.focus({preventScroll: true}); } finally { quiet = false; }
   }
 
-  // row once the page scrolls, and until then (opened near the list's top, under the page's head) its
-  // foot stays in view -- `--detail-top`, in layout px like `--vh`, held by the lane so a reading a
-  // repaint draws anew stands at its height from its first frame (never the pinned height for one).
-  let fitTicket = 0;
-  function fitDetails() {
-    fitTicket = 0;
-    const pane = document.querySelector('#main .reading-pane'), main = document.getElementById('main');
-    if (pane && main) main.style.setProperty('--detail-top', Math.max(0, Math.round(layoutRect(pane).top)) + 'px');
-    // a detail over the lane (the page's Facts or Record) stands under the page's head, as a reading does
-    const shell = document.getElementById('inspector');
-    if (shell?.dataset.open) {
-      // the page's head: its header, then its facts line and its tabs that follow it
-      let last = [...document.querySelectorAll('#main .object-header')].find((x) => x.getClientRects().length && !x.closest('.lane-split')) || null;
-      for (let n = last?.nextElementSibling; n && n.matches('.object-context, .tabs, [role="tablist"]'); n = n.nextElementSibling) if (n.getClientRects().length) last = n;
-      shell.style.setProperty('--detail-under', last ? Math.max(0, Math.round(layoutRect(last).bottom)) + 'px' : '0px');
-    }
-  }
-  const scheduleFit = () => { if (!fitTicket) fitTicket = requestAnimationFrame(fitDetails); };
   function update() {
     ticket = 0;
-    fitDetails();
     const b = document.body;
     const main = $('#main');
     const wrap = $('.lane-frame');
@@ -431,7 +396,6 @@ const Geometry = (() => {
     ro.observe($('#main'));
     ro.observe($('#top'));
     window.addEventListener('resize', schedule, {passive: true});
-    $('#lane').addEventListener('scroll', scheduleFit, {passive: true});
     document.addEventListener('visibilitychange', () => {
       document.body.dataset.pageHidden = String(document.hidden);
     });
@@ -469,7 +433,6 @@ const Geometry = (() => {
     schedule,
     bind,
     focusQuietly,
-    fit: fitDetails,
     get geometry() {
       return geometry;
     },

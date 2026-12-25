@@ -63,7 +63,7 @@ function makeContext({hash='#page=overview', body=null, catalog=[],historyRows=[
     window:{AlphaStaticMark:require(path.resolve(appDir,'../engines/static-mark.js')),innerWidth:1100,innerHeight:1000,addEventListener(){},removeEventListener(){},confirm:()=>true,matchMedia:()=>({matches:false,addEventListener(){}})},
     navigator:{platform:'Win32'},innerWidth:1100,innerHeight:1000,matchMedia:()=>({matches:false,addEventListener(){}}),
     addEventListener(){},removeEventListener(){},requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame(){},queueMicrotask(){},setTimeout:()=>1,clearTimeout(){},setInterval:()=>1,clearInterval(){},
-    MutationObserver:class{observe(){} disconnect(){}},ResizeObserver:class{observe(){} disconnect(){}},HTMLElement:class{},
+    MutationObserver:class{observe(){} disconnect(){}},ResizeObserver:class{observe(){} disconnect(){}},HTMLElement:class{},CSS:{escape:String},
     clone, $:s=>selectors.get(s)||null,$$:()=>[],getSelection:()=>'',async fetch(endpoint,options={}){
       if(!realData)throw Error('network forbidden in routing prototype');if(options.method&&options.method!=='GET')throw Error('business write forbidden in routing harness');records.requests.push(endpoint);
       const value=endpoint.startsWith('/api/session')?{session_token:'fixture-only',workspace_id:'Routing fixture',routes:library.hostRoutes(),research_context:{inputs:{versions:[]},tasks:{tasks:[]}}}:endpoint.startsWith('/api/research-history')?{entries:rawHistory,next_cursor:null}:endpoint==='/api/experiments'?{experiments:catalog}:endpoint==='/api/decisions'?{decisions:[]}:typeof body==='function'?body(endpoint):body || {};
@@ -78,7 +78,7 @@ function makeContext({hash='#page=overview', body=null, catalog=[],historyRows=[
   // Loading a replacement dictionary afterwards silently tested English in zh mode.
   fixedScript('../data/zh.js').runInContext(c);c.window.ALPHA_ZH_READY=true;
   for(const file of files) if(realData || file!=='data.js')fixedScript(file).runInContext(c);
-  vm.runInContext('globalThis.probe={Data,app,ROUTES,PAGES,PAGE_TABS,OBJECT_KEYS,Inspect,Window,LiveViews,LiveStudy,LiveGoals,LiveModels,LiveFeatureResearch,LiveTeam,LiveActivity,LiveActivation,LiveReview,LiveVerdict,LiveHistory,LiveStrategies,Cards,LiveWorkspace,LiveFeatures,LiveResearch,LiveTasks,Settings,ACTIONS,PRODUCT_ACTIONS,readRoute,routeUrl,routeObject,routeObjectId,listUrl,navigate,objectEntry,render,renderFailure,failureCard};',c);
+  vm.runInContext('globalThis.probe={Data,app,ROUTES,PAGES,PAGE_TABS,OBJECT_KEYS,Inspect,Window,LiveViews,LiveStudy,LiveGoals,LiveModels,LiveFeatureResearch,LiveTeam,LiveActivity,LiveActivation,LiveReview,LiveVerdict,LiveRanking,LivePrices,LiveHistory,LiveStrategies,Board,Chart,DataTable,Panel,LiveWorkspace,LiveFeatures,LiveResearch,LiveTasks,Settings,ACTIONS,PRODUCT_ACTIONS,readRoute,routeUrl,routeObject,routeObjectId,listUrl,navigate,objectEntry,render,renderFailure,failureCard};',c);
   const realRender = c.probe.render;
   c.render = ()=>{}; // Navigation calls retain all production route mechanics; layout itself is read explicitly below.
   c.closeDialog = ()=>{}; c.hideToast = ()=>{}; c.notify = ()=>{}; // Primitive chrome only; never replace route or reader logic.

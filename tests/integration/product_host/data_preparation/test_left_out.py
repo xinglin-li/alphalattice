@@ -54,7 +54,8 @@ def test_a_fault_that_empties_a_position_is_said_first_and_by_the_companys_name(
         (
             "SOLD",
             ["PCG"],
-            "Sold because the recorded prices could not be confirmed: PG&E Corporation.",
+            "Left the holdings because the recorded prices could not be confirmed: "
+            "PG&E Corporation.",
         ),
         (
             "KEPT",

@@ -25,7 +25,7 @@ from alphalattice.interface.local_application.review_page import (
     ReviewReading,
     review_page,
     review_says,
-    verdict_words,
+    watched_companies,
 )
 from alphalattice.interface.local_application.web import LocalWebError
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
@@ -157,8 +157,8 @@ def workbench_review(
             },
             "entry_passed": passed,
             "expired": expired,
-            **shown,
-            "verdict": verdict_words(shown["verdict"], language),
+            **{key: value for key, value in shown.items() if key not in {"watch", "verdict"}},
+            "companies": watched_companies(shown, language),
             "says": review_says(
                 shown,
                 language,
@@ -253,6 +253,7 @@ def review_reading(
             for issue, line in application.risk_lines(view, whole=True).items()
         },
         stances={} if closed is None else committee.stances_on_holdings(closed[0]),
+        turns={} if closed is None else committee.turns_on_holdings(closed[0]),
         outcome=None if closed is None else str(closed[1]["outcome"]),
     )
 

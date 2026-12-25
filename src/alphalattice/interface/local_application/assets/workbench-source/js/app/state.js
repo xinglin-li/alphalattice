@@ -17,7 +17,7 @@ const THEME_ALIASES = {silver: 'light', titanium: 'light', emerald: 'light', rub
 
 /* Page id → [primary section label, page title, primary navigation group] */
 const ROUTES = {
-  overview: ['workbench.page.today', 'workbench.page.today', 'overview'],
+  overview: ['workbench.nav.overview', 'workbench.nav.overview', 'overview'],
   data: ['Data & Workspace', 'Data maintenance', 'data'],
   issues: ['Data & Workspace', 'Data issues', 'data'],
   inputs: ['Data & Workspace', 'Research inputs', 'data'],
@@ -57,7 +57,7 @@ const ROUTES = {
   'team-evidence': ['Team', 'Product record', 'team'],
   'team-sessions': ['Team', 'Sessions', 'team'],
   tasks: ['Tasks', 'Tasks', 'history'],
-  advanced: ['Advanced', 'Governance & validation', 'advanced'],
+  advanced: ['Advanced', 'Governance & validation', 'sliders'],
   settings: ['Settings', 'Settings', 'settings'],
   upgrade: ['Settings', 'Upgrade', 'settings'], // R1: what the installed code changed; reached from Home's decision and the workspace popover
   kit: ['Settings', 'Component workshop', 'kit'],

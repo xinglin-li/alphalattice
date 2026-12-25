@@ -1,83 +1,48 @@
-"""What Record says of each request, and which records it opens to say so."""
+"""What Record says of the days it names, by their updates."""
 
-import os
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
 
-from alphalattice.control.product_host.composition import workbench_history
+from alphalattice.control.product_host.composition import committee, workbench_history
 from alphalattice.control.product_host.composition.research_history import ResearchHistory
 from alphalattice.control.product_host.composition.workbench_history import (
-    SHOWN,
+    NAMED,
     read_workbench_history,
 )
-from alphalattice.control.product_host.publication.goals import GoalStore
-from alphalattice.interface.local_application.goals import GoalTaskFact
+from alphalattice.interface.local_application.review_page import Stance
 from alphalattice.interface.local_application.web import LocalWebError
 
 TEST_SOURCE = "src/alphalattice/control/product_host/composition/workbench_history.py"
 START = datetime(2026, 12, 14, 14, tzinfo=UTC)
-UPDATE = "portfolio_public_watermark_advancement"
-READING = "alternative_evidence.document_intelligence"
 BOOK = str(UUID(int=700))
 
 
-def _at(minutes, day=0):
-    return START + timedelta(days=day, minutes=minutes)
-
-
-def _goal_id(day):
-    """An id that names its time, as every new request's does; an older one names none."""
-    return UUID(int=(day << 80) | (7 << 76) | (2 << 62) | day)
-
-
-def _old_id(day):
-    return UUID(int=(5 << 76) | (2 << 62) | day)
-
-
-def _task(number, kind, at, state="SUCCEEDED"):
-    return GoalTaskFact(task_id=UUID(int=number), kind=kind, state=state, updated_at=at)
-
-
-def _reference(operation, **request):
-    return SimpleNamespace(request={"operation": operation, **request})
-
-
-def _goal(day, *, kind="RESEARCH", ended=20, state="COMPLETE", tasks=None):
-    """One request of a day: an update after 8 minutes, filings read after 12, done after 20."""
-    if tasks is None:
-        tasks = (_task(day, UPDATE, _at(8, day)), _task(900 + day, READING, _at(12, day)))
-    done = SimpleNamespace(tasks=tasks, checked_at=_at(ended, day))
-    return SimpleNamespace(
-        goal_id=_goal_id(day),
-        declaration=SimpleNamespace(
-            kind=kind, title=f"Asked on day {day}", target_date=None, opener=None
-        ),
-        completion=done if state == "COMPLETE" else None,
-        submission=SimpleNamespace(outcome="ACHIEVED") if state == "COMPLETE" else None,
-        state=state,
-        intent_registered_at=_at(0, day),
-        recorded_at=_at(ended, day),
-        references=[],
-    )
+def _day(number):
+    return (START + timedelta(days=number)).date()
 
 
 def _published(
     day,
     *,
-    before=(0.5, 0.5, 0.0),
-    after=(0.5, 0.0, 0.5),
+    before=(0.5, 0.5, 0.0, 0.0),
+    after=(0.5, 0.0, 0.5, 0.0),
     parent=None,
     settles=(),
+    ends=None,
     checkpoint="checkpoint",
 ):
-    """An update's last publication: the weights it goes from and to, the publication before it
-    and the days whose holdings it settled, each at its day number in basis points."""
+    """An update's last publication: the weights it goes from and to, the publication before it,
+    the day its holdings end (the next, where not said) and the days whose holdings it settled,
+    each at its day number in basis points."""
     proposal = SimpleNamespace(
         content_hash=f"proposal {day}",
-        schedule=SimpleNamespace(entry_session=_at(0, day).date()),
+        schedule=SimpleNamespace(
+            entry_session=_day(day),
+            holding_end_session=_day(ends or day + 1),
+        ),
         close_weights=before,
         estimated_weights=after,
         estimated_weight_changes=tuple(a - b for a, b in zip(after, before, strict=True)),
@@ -96,6 +61,7 @@ def _published(
         content_hash=f"published {day}",
         parent_hash=parent,
         checkpoint_hash=checkpoint,
+        observed_through=_day(day),
         pending_proposal=proposal,
         events=[*events, entered],
     )
@@ -109,86 +75,92 @@ class _nothing_held:
         return None
 
 
-def _host(goals, *, reads=None, ledger=(), broken=(), heads=None, published=None):
-    """A Host over these goals, by id. It counts each record it opens in `reads`; `heads` holds a
-    file for each goal, chosen from by the goal store's own rule; `published` holds what each
-    day's update published, a plain one where it names none, and those between two days by their
-    own hash; a record in `broken` cannot be read."""
+def _host(*, reads=None, broken=(), published=None, listed=()):
+    """A Host that holds the updates a test names by their numbers. It counts each record it opens
+    in `reads`; `published` holds what each day's update published, a plain one where it names
+    none; `listed` the reviews the workspace published, the newest first, each with its update; a
+    record in `broken`, or what follows a publication named there, cannot be read."""
     reads = [] if reads is None else reads
-
-    def head(goal_id):
-        reads.append(("goal", goal_id))
-        found = goals.get(goal_id)
-        if isinstance(found, Exception):
-            raise found
-        return found
-
-    facts = {
-        str(t.task_id): (t.kind, t.state, t.updated_at)
-        for g in goals.values()
-        if not isinstance(g, Exception) and g is not None
-        for t in (getattr(g, "live", None) or ())
-    }
 
     def checkpoint(name):
         if name in broken:
             raise ValueError("portfolio.checkpoint_invalid")
-        return SimpleNamespace(book_task_id=UUID(BOOK))
+        return SimpleNamespace(
+            book_task_id=UUID(BOOK), listing_labels=tuple(f"T{n}" for n in range(4))
+        )
 
     def task(task_id):
         if task_id in broken:
             raise KeyError(task_id)
         return task_id
 
-    def newest_first(limit, before=None):
-        if store is not None:
-            return store.newest_first(limit, before)
-        ids = sorted(goals, reverse=True)
-        return ids[:limit], len(ids) > limit
-
-    store = None
-    if (
-        heads is not None
-    ):  # the real store's own rule, over what each goal says of when it was asked
-        store = object.__new__(GoalStore)
-        store.content, store._asked = SimpleNamespace(root=heads), {}
-        store.head = lambda goal_id: (reads.append(("asked", goal_id)), goals[goal_id])[1]
-
     def opened(name):
-        """A publication, or why it cannot be read: an update's last one, or one named by hash."""
-        if isinstance(name, str):
-            reads.append(("between", name))
-        else:
-            name = name.int
-        if name in broken:
+        """An update's last publication, or why it cannot be read."""
+        if name.int in broken:
             raise ValueError("store.torn")
-        return (published or {}).get(name) or _published(name, checkpoint=f"checkpoint {name}")
+        plain = _published(name.int, checkpoint=f"checkpoint {name.int}")
+        return (published or {}).get(name.int) or plain
+
+    def successor(checkpoint, parent):
+        """The publication after one of this book, or None where it is the last."""
+        reads.append(("after", parent))
+        if parent in broken:
+            raise ValueError("store.torn")
+        after = [p for p in (published or {}).values() if p.parent_hash == parent]
+        return next((p for p in after if p.checkpoint_hash == checkpoint), None)
 
     def plan_of(task, current):
-        reads.append(("plan", task))
         return SimpleNamespace(checkpoint_hash="checkpoint", update=task)
 
     updates = SimpleNamespace(
         _plan_of=plan_of,
         _need=lambda plan, _stage: SimpleNamespace(products=[plan.update]),
         _load=lambda _kind, name, _of: opened(name),
-        store=SimpleNamespace(load_decision_update=opened),
+        store=SimpleNamespace(decision_successor=successor),
     )
+
+    def listing(*, kind, limit):
+        assert (kind, limit) == ("CRO_REVIEW", None), "each day's own is among them all"
+        books = [(of and {"update_task_id": str(UUID(int=of))}, name) for of, name in listed]
+        return {"entries": [{"book": b, "review_publication_hash": n} for b, n in books]}
+
+    def review(name):
+        reads.append(("review", name))
+        if name in broken:
+            raise ValueError("cro_review.publication_tampered")
+        of = UUID(int=int(name.split()[1]))
+        subject = SimpleNamespace(update_task_id=of, update_publication_hash=f"published {of.int}")
+        dossier = SimpleNamespace(
+            update_subject=subject,
+            model_dump=lambda **_: {
+                "coverage": {"unreached_ending_weight_coverage": 0.0},
+                "issuers": [{"entity_id": f"company {n}", "tickers": [f"T{n}"]} for n in range(3)],
+            },
+        )
+        severities = ["MODERATE", "LOW", "LOW"][: of.int]  # only the first of its risks is serious
+        issues = [
+            {"issue_handle": f"I{n}", "affected_entities": [f"company {n}"], "severity_if_true": s}
+            for n, s in enumerate(severities)
+        ]
+        receipt = {"submission": {"material_issues": issues}}
+        return SimpleNamespace(
+            dossier=dossier,
+            recommendation=SimpleNamespace(model_dump=lambda **_: {"route": "PROCEED"}),
+            receipt=SimpleNamespace(model_dump=lambda **_: receipt),
+        )
+
     history = SimpleNamespace(
         research_updates=lambda: updates,
         updates=lambda: updates,
         final_publication=ResearchHistory.final_publication,
         checkpoint=checkpoint,
+        listing=listing,
     )
     return SimpleNamespace(
-        dispatcher=SimpleNamespace(serving_request=_nothing_held, clock=lambda: _at(0, 90)),
-        goals=SimpleNamespace(
-            store=SimpleNamespace(
-                newest_first=newest_first, head=head, attributed=lambda _goal_id: ledger
-            ),
-            task_facts=lambda task_id: facts.get(str(task_id)),
-        ),
+        dispatcher=SimpleNamespace(serving_request=_nothing_held, clock=lambda: START),
+        goals=SimpleNamespace(store=None),
         workspace_session=SimpleNamespace(task_control_registry=SimpleNamespace(task=task)),
+        review=SimpleNamespace(review_publications=SimpleNamespace(read=review)),
         _research_history=lambda: history,
     )
 
@@ -203,205 +175,146 @@ def cost(monkeypatch):
     return asked
 
 
-def _read(host, **query):
-    return read_workbench_history(host, {k: [str(v)] for k, v in query.items()})
-
-
-def _days(count, **kwargs):
-    return {_goal_id(day): _goal(day, **kwargs) for day in range(1, count + 1)}
+def _read(host, *numbers):
+    """What the days of these updates came to, by their numbers."""
+    answer = read_workbench_history(host, {"day": [str(UUID(int=n)) for n in numbers]})
+    assert answer["status"] == "DAYS"
+    return {UUID(update).int: said for update, said in answer["days"].items()}
 
 
 @pytest.mark.proves("product_host.history_says_what_each_request_gave")
-def test_each_request_says_its_day_what_it_did_and_when_it_was_done():
-    goals = _days(2)
-    goals[_goal_id(1)].declaration.kind = "FIRST_USE"
-    bought = _published(2, before=(0.5, 0.5, 0.0, 0.0), after=(0.4, 0.0, 0.3, 0.3))
-    answer = _read(_host(goals, published={2: bought}))
-    assert answer["status"] == "HISTORY" and answer["before"] is None
-    newest, first = answer["requests"]
-    assert (newest["kind"], first["kind"]) == ("DAILY", "FIRST_USE")
-    assert newest["result"] == {
+def test_a_day_says_its_book_and_what_it_changed():
+    changed = _published(2, before=(0.5, 0.5, 0.0, 0.0), after=(0.4, 0.0, 0.3, 0.3))
+    said = _read(_host(published={2: changed}), 2)[2]
+    counts = {"held": 3, "before": 2, "net": 1}
+    counts |= {"opened": 2, "increased": 0, "reduced": 1, "exited": 1}
+    assert said == {
         "day": "2026-12-16",
         "update": str(UUID(int=2)),
         "book": BOOK,
-        "bought": 2,
-        "sold": 1,
+        "counts": counts,
         "net": None,
+        "verdict": None,
+        "watched": 0,
+        "waits": None,
         "unreadable": None,
-    }, "a holding whose weight alone moved was neither bought nor sold"
-    assert (newest["started"], newest["ended"]) == (_at(0, 2).isoformat(), _at(20, 2).isoformat())
+    }
 
 
 @pytest.mark.proves("product_host.history_says_what_a_days_holdings_came_to")
 def test_a_day_says_the_result_a_later_update_settled_of_its_own_proposal(cost):
-    """At its book's own cost, whether the next day settled it or a session between the two; a
-    day not settled yet, and one whose settlement belongs to another proposal, says none."""
+    """At its book's own cost, whether the next day settled it or a day nobody named between the
+    two; a day not settled yet, and one whose settlement belongs to another proposal, says none."""
     published = {
         5: _published(5, parent="published 4", settles=(40,)),
-        4: _published(4, parent="between b"),
-        "between b": _published(33, parent="between a", settles=(2,)),
-        "between a": _published(32, parent="published 2", settles=(1,)),
-        2: _published(2, parent="published 1"),
-        1: _published(1, parent="published 0"),
+        4: _published(4, parent="published 33"),
+        33: _published(33, parent="published 32", settles=(2,)),
+        32: _published(32, parent="published 2", settles=(1,)),
+        2: _published(2, parent="published 1", ends=33),
+        1: _published(1, parent="published 0", ends=32),
     }
-    reads, goals = [], _days(5)
-    del goals[_goal_id(3)]
-    rows = _read(_host(goals, published=published, reads=reads))["requests"]
-    assert [row["result"]["net"] for row in rows] == [None, None, 0.0002, 0.0001]
-    walked = [name for kind, name in reads if kind == "between"]
-    assert walked == ["between b", "between a"], "nothing before the page's own days is opened"
+    reads = []
+    days = _read(_host(published=published, reads=reads), 5, 4, 2, 1)
+    assert {day: said["net"] for day, said in days.items()} == {
+        5: None,
+        4: None,
+        2: 0.0002,
+        1: 0.0001,
+    }
+    walked = {name for kind, name in reads if kind == "after"}
+    assert walked == {"published 5", "published 2", "published 32"}, "only where a day's own ends"
     assert cost == [BOOK], "a book's cost is read once"
 
 
-@pytest.mark.proves("product_host.history_says_what_a_days_holdings_came_to")
-def test_the_first_day_of_an_older_page_is_settled_by_the_page_before(tmp_path):
-    published = {
-        day: _published(day, parent=f"published {day - 1}", settles=(day - 1,))
-        for day in range(1, SHOWN + 3)
-    }
-    goals = _days(SHOWN + 2)
-    host = _host(goals, published=published, heads=_heads(tmp_path, goals))
-    newest = _read(host)
-    assert newest["requests"][0]["result"]["net"] is None
-    older = _read(host, before=newest["before"])["requests"]
-    assert [row["result"]["net"] for row in older] == [0.0002, 0.0001]
+@pytest.fixture
+def floors(monkeypatch):
+    """What each day's committee said, by its update: whether any holding is objected to and what
+    it decided, None while it has not; a day that named none had no committee."""
+    said = {}
+
+    def published_floor(_store, task, publication):
+        assert publication == f"published {UUID(task).int}", "the floor of that very publication"
+        return said.get(UUID(task).int)
+
+    monkeypatch.setattr(committee, "published_floor", published_floor)
+    monkeypatch.setattr(committee, "verdict", lambda floor, _now: floor and floor["decided"])
+    monkeypatch.setattr(committee, "stances_on_holdings", lambda floor: floor["stances"])
+    return said
 
 
-def _updates(*ends):
-    """The updates of a request in its record's order: each its number, its minute, its state."""
-    return tuple(_task(number, UPDATE, _at(at, 1), state) for number, at, state in ends)
-
-
-@pytest.mark.proves("product_host.history_says_what_each_request_gave")
-@pytest.mark.parametrize(
-    ("tasks", "read", "shown"),
-    [
-        (_updates((1, 8, "SUCCEEDED"), (50, 10, "FAILED")), None, 1),
-        (_updates((50, 10, "FAILED")), None, None),
-        (_updates((2, 9, "SUCCEEDED"), (1, 5, "SUCCEEDED")), 1, 2),
-        ((), 1, 1),
-    ],
-    ids=["one failed after", "only one, failed", "an earlier one read again", "read alone"],
-)
-def test_the_result_is_the_last_update_that_finished(tasks, read, shown):
-    """A request that ran two updates gave the later one, whichever it read last; one whose
-    record names no finished update gave the one it read; a failed update gave nothing."""
-    goal = _goal(1, tasks=tasks)
-    if read is not None:
-        goal.references.append(_reference("RESEARCH_UPDATE_READBACK", task_id=str(UUID(int=read))))
-    [row] = _read(_host({_goal_id(1): goal}))["requests"]
-    result = row["result"]
-    assert (result and result["update"]) == (shown and str(UUID(int=shown)))
-
-
-def _heads(root, goals):
-    """A head file for each goal, last written in the order given."""
-    (root / "heads").mkdir()
-    for order, goal_id in enumerate(goals):
-        path = root / "heads" / f"{goal_id}.json"
-        path.write_bytes(b"chosen by its name")
-        os.utime(path, (1_000 + order, 1_000 + order))
-    return root
-
-
-@pytest.mark.proves("product_host.history_opens_only_the_page_it_shows")
-@pytest.mark.parametrize(("days", "older"), [(6, 0), (60, 0), (3, 60), (20, 5)])
-def test_a_page_opens_its_own_requests_and_no_other(tmp_path, days, older):
-    """Its work grows with the page and not with the history: each request's record is opened once
-    and its one publication. One from before ids named a time keeps its place whichever was written
-    last; when it was asked is read once, and only for a page that reaches it."""
-    reads = []
-    old = {_old_id(day * 7 % 61): _goal(day) for day in range(1, older + 1)}
-    heads = _heads(tmp_path, [*reversed(old), *_days(days)])
-    host = _host({**old, **_days(days)}, reads=reads, heads=heads)
-    wanted = [_goal_id(d) for d in range(days, 0, -1)] + list(reversed(old))
-    seen, asked, before = [], [], {}
-    while before is not None:
-        reads.clear()
-        answer = _read(host, **before)
-        shown = [UUID(r["goal_id"]) for r in answer["requests"]]
-        assert (
-            len(shown) <= SHOWN == 20
-            and [r[1] for r in reads if r[0] == "goal"][-len(shown) or None :] == shown
-        )
-        dated = [r[1] for r in reads if r[0] == "asked"]
-        assert not dated or not seen or seen[-1].version == 7, "read again for a later page"
-        told = len(shown) + bool(before)  # with the last day before it, which settles its first
-        assert len(reads) == 2 * told + len(dated)
-        assert not dated or any(i.version != 7 for i in shown), "read for a page that shows none"
-        seen, asked = seen + shown, asked + dated
-        before = {"before": answer["before"]} if answer["before"] else None
-        if older:  # a request revised between two pages stays where it stood
-            os.utime(heads / "heads" / f"{next(iter(old))}.json", (9_000, 9_000))
-    assert seen == wanted, "every request once, newest first"
-    assert sorted(asked) == sorted(old)
-    assert _read(host, before=_old_id(77))["requests"] == []
-
-
-@pytest.mark.proves("product_host.history_names_a_record_it_cannot_read")
-def test_an_old_request_whose_record_is_lost_stands_last(tmp_path):
-    """When it was asked cannot be said, so it moves no other request and is listed all the same."""
-    old = {_old_id(9): None, _old_id(1): _goal(1), _old_id(2): _goal(2)}
-    rows = _read(_host(old, heads=_heads(tmp_path, old)))["requests"]
-    assert [UUID(r["goal_id"]) for r in rows] == [_old_id(2), _old_id(1), _old_id(9)]
-    assert rows[-1]["unreadable"] == "goal.head_invalid"
-
-
-@pytest.mark.proves("product_host.history_names_a_record_it_cannot_read")
-def test_a_record_that_cannot_be_read_is_listed_and_says_so():
-    """A lost goal, a lost Task, a publication that fails its own proof, a book's record and a
-    session between two days: each on its row, with what was read; no book is guessed."""
-    goals = _days(6)
-    goals[_goal_id(6)] = None
-    published = {
-        2: _published(2, parent="between"),
-        1: _published(1),
-    }
-    host = _host(goals, published=published, broken={UUID(int=5), 4, "between"})
-    rows = _read(host)["requests"]
-    assert rows[0] == {"goal_id": str(_goal_id(6)), "unreadable": "goal.head_invalid"}
-    codes = [row["result"]["unreadable"] for row in rows[1:]]
-    assert codes[0].startswith("research_history.entry_unreadable")
-    assert codes[1:] == ["store.torn", None, "store.torn", None]
-    assert [row["result"]["day"] is None for row in rows[1:]] == [True, True, False, False, False]
-    assert rows[4]["result"]["bought"] == 1, "what the day did is its own record's to say"
-    [row] = _read(_host(_days(1), broken={"checkpoint"}))["requests"]
-    assert row["result"]["unreadable"] == "portfolio.checkpoint_invalid"
-    assert (row["result"]["book"], row["result"]["bought"]) == (None, 1)
-
-
-@pytest.mark.proves("product_host.history_says_what_each_request_gave")
-def test_an_open_request_is_read_from_its_ledger():
-    """It names its Tasks so the page can follow them; its update's plan is proved once, for the
-    day and the book alike."""
-    goal = _goal(3, state="OPEN")
-    goal.live = [_task(31, UPDATE, _at(6, 3)), _task(32, READING, _at(7, 3), "RUNNING")]
-    ledger = [
-        {"operation": "STATUS", "task_id": str(UUID(int=31))},
-        {"operation": "STATUS", "task_id": str(UUID(int=31))},
-        {"operation": "STATUS", "task_id": str(UUID(int=32))},
-        {"operation": "GOAL_SHOW"},
-        {"note": "no operation"},
+@pytest.mark.proves("product_host.history_says_how_each_day_was_reviewed")
+def test_a_day_says_the_word_of_the_review_published_last_of_it(floors):
+    """The review's own word, with its slots, and how many companies it says to watch, by a serious
+    risk or by a member's objection; a committee that has not decided is said instead."""
+    against = {f"T{n}": [Stance("PM", "OBJECT")] for n in (1, 9)}
+    floors[2] = {"decided": {"outcome": "DECLINE"}, "stances": against}
+    floors[3] = {"decided": None, "stances": {}}
+    listed = [
+        (3, "review 3"),
+        (2, "review 2"),
+        (None, "review 9"),
+        (1, "review 1"),
+        (2, "review 7"),
     ]
     reads = []
-    [row] = _read(_host({_goal_id(3): goal}, reads=reads, ledger=ledger))["requests"]
-    assert reads == [("goal", _goal_id(3)), ("plan", UUID(int=31))]
-    assert (row["state"], row["ended"], row["kind"]) == ("OPEN", None, "DAILY")
-    assert row["tasks"] == [str(UUID(int=31)), str(UUID(int=32))]
-    assert row["result"]["update"] == str(UUID(int=31))
+    days = _read(_host(listed=listed, reads=reads), 4, 3, 2, 1)
+    assert [(said["verdict"], said["waits"], said["watched"]) for said in days.values()] == [
+        (None, None, 0),
+        (None, "COMMITTEE_OPEN", 0),
+        ({"word": "declined_disputed", "slots": {"count": 2}, "tone": "bad"}, None, 3),
+        ({"word": "review_passed", "slots": {}, "tone": "good"}, None, 1),
+    ]
+    assert [name for kind, name in reads if kind == "review"] == [
+        "review 3",
+        "review 2",
+        "review 1",
+    ]
+
+
+@pytest.mark.proves("product_host.history_says_how_each_day_was_reviewed")
+def test_a_review_that_cannot_be_read_or_is_of_another_day_leaves_the_day_standing(floors):
+    listed = [(3, "review 1"), (2, "review 2"), (1, "review 1")]
+    days = _read(_host(listed=listed, broken={"review 2"}), 3, 2, 1).values()
+    assert [str(said["unreadable"]).partition(":")[0] for said in days] == [
+        "research_history.entry_unreadable",
+        "cro_review.publication_tampered",
+        "None",
+    ]
+    assert [bool(said["verdict"]) for said in days] == [False, False, True]
+    assert [said["counts"]["opened"] for said in days] == [1, 1, 1], "what each day did stands"
+
+
+@pytest.mark.proves("product_host.history_names_a_record_it_cannot_read")
+def test_a_day_whose_record_cannot_be_read_says_so_and_hides_no_other():
+    """A lost Task, a publication that fails its own proof, a book's record and what followed a
+    day: each says why, with what was read; no book is guessed, and one named twice is said once."""
+    published = {2: _published(2, parent="published 1"), 1: _published(1)}
+    host = _host(published=published, broken={UUID(int=5), 4, "published 2"})
+    days = _read(host, 5, 4, 3, 2, 1, 2)
+    codes = {day: said["unreadable"] for day, said in days.items()}
+    assert codes.pop(5).startswith("research_history.entry_unreadable")
+    assert codes == {4: "store.torn", 3: None, 2: "store.torn", 1: None}
+    assert [day for day, said in days.items() if said["day"] is None] == [5, 4]
+    assert days[2]["counts"]["opened"] == 1, "what the day did is its own record's to say"
+    lost = _read(_host(published=published, broken={"checkpoint"}), 1)[1]
+    assert lost["unreadable"] == "portfolio.checkpoint_invalid"
+    assert (lost["book"], lost["counts"]["opened"]) == (None, 1)
 
 
 @pytest.mark.proves("product_host.history_names_a_record_it_cannot_read")
 @pytest.mark.parametrize(
     ("query", "code"),
     [
-        ({"day": "2026-12-14"}, "workbench.query_field_unknown"),
-        ({"goal": str(UUID(int=1))}, "workbench.query_field_unknown"),
-        ({"before": "yesterday"}, "local_web.query_parameter_invalid:before"),
-        ({"language": "en"}, "workbench.query_field_unknown"),
+        ({}, "workbench.query_field_unknown"),
+        ({"day": ["2026-12-14"]}, "local_web.query_parameter_invalid:day"),
+        (
+            {"day": [str(UUID(int=n)) for n in range(NAMED + 1)]},
+            "local_web.query_parameter_invalid:day",
+        ),
+        ({"day": [str(UUID(int=1))], "language": ["en"]}, "workbench.query_field_unknown"),
     ],
-    ids=["an unknown field", "one request alone", "no request", "a language"],
+    ids=["no day", "no update", "more than a page", "a language"],
 )
 def test_a_question_it_does_not_know_is_refused_by_name(query, code):
     with pytest.raises(LocalWebError, match=code):
-        _read(_host({}), **query)
+        read_workbench_history(_host(), query)

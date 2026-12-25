@@ -61,6 +61,8 @@ STRICT_READERS = {
         "PortfolioUpdateApplication",
         "reusable admit readback publication_task",
     ),
+    # The factor page opens on its newest study: one not read is a refusal, never an older shown.
+    COMPOSITION + "research_experiment_projection.py": ("", "read_workbench_factors"),
     COMPOSITION + "research_experiments.py": (
         "ResearchExperimentApplication",
         "_prerequisites intents _qualification _risk_studies "

@@ -9,6 +9,9 @@ from typing import TYPE_CHECKING, Any, Final
 
 import numpy as np
 
+from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
+    TRADING_SESSIONS_PER_YEAR,
+)
 from alphalattice.capabilities.portfolio_backtesting.metrics import (
     evaluate_net_simple_return_path,
 )
@@ -22,6 +25,7 @@ from alphalattice.control.product_host.composition.local_web_query import _optio
 from alphalattice.control.product_host.composition.portfolio_result_context import (
     installed_source_binding,
 )
+from alphalattice.control.product_host.composition.strategy_judge_task import few
 from alphalattice.control.product_host.composition.task_kinds import (
     RESEARCH_EXPERIMENT_TASK_KIND,
 )
@@ -40,6 +44,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.task import (
     PORTFOLIO_PUBLIC_TASK_KIND,
     portfolio_research_task_input,
 )
+from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_scorecard import read_beside
 
 if TYPE_CHECKING:
     from alphalattice.control.product_host.composition.portfolio_operations_core import (
@@ -79,19 +84,42 @@ def strategy_board(operations: _PortfolioOperationsCore, language: Language) -> 
     Returns:
         `strategy_page`, under the status `STRATEGIES`.
     """
-    saved = _saved(operations)
-    key = ("strategies", tuple(task.task_id for _, task in saved))
-    if (held := operations.todays.get(key)) is None:
-        held = operations.todays[key] = {"strategies": _read(operations, saved)}
     running = () if operations.activations is None else operations.activations.running()
     manifest = operations.workspace_manifest
     other = "trial" if manifest is not None and manifest.purpose == "TRYOUT" else "saved"
     strategies = [
         replace(one, state="in_use" if one.package in running else other)
-        for one in held["strategies"]
+        for one in _held(operations)
     ]
     strategies.sort(key=lambda one: one.state != "in_use")
     return {"status": "STRATEGIES", **strategy_page(strategies, language)}
+
+
+def compared_strategies(
+    operations: _PortfolioOperationsCore, keys: Sequence[str]
+) -> dict[str, Any]:
+    """Two to five strategies on the days they share, in the order named, each beside the index.
+
+    Raises:
+        LocalWebError: Fewer or more of them, one named twice, or one the workspace does not hold.
+    """
+    few(keys, "strategy")
+    lines = {one.key: one.line for one in _held(operations)}
+    if not lines.keys() >= set(keys):
+        raise LocalWebError("local_web.query_parameter_invalid:strategy")
+    beside = read_beside([{"daily": _daily(lines[key])} for key in keys])
+    named = zip(keys, beside["tries"], strict=False)
+    return {"status": "COMPARED"} | beside | {"tries": [{"strategy": k} | one for k, one in named]}
+
+
+def _held(operations: _PortfolioOperationsCore) -> list[Strategy]:
+    """Every strategy as its record tells it, read once until a book or a study ends."""
+    saved = _saved(operations)
+    key = ("strategies", tuple(task.task_id for _, task in saved))
+    if (held := operations.todays.get(key)) is None:
+        held = operations.todays[key] = {"strategies": _read(operations, saved)}
+    strategies: list[Strategy] = held["strategies"]
+    return strategies
 
 
 def _saved(operations: _PortfolioOperationsCore) -> list[tuple[str, TaskRecord]]:
@@ -130,7 +158,7 @@ def _read(
     days = [replayed_days(book["series"], sessions) for book in books]
     index = index_returns(workspace, [day for own in days for day in own])
     return [
-        _strategy(package, task, book, result_beside_index(own, index))
+        _strategy(package, task, book, own, result_beside_index(own, index))
         for (package, task), book, own in zip(saved, books, days, strict=True)
     ]
 
@@ -204,12 +232,16 @@ def study_record(operations: _PortfolioOperationsCore, task: TaskRecord) -> dict
 
 
 def _strategy(
-    package: str, task: TaskRecord, book: Mapping[str, Any], beside: Mapping[str, Any] | None
+    package: str,
+    task: TaskRecord,
+    book: Mapping[str, Any],
+    days: Sequence[Mapping[str, Any]],
+    beside: Mapping[str, Any] | None,
 ) -> Strategy:
     """One strategy as its card tells it; a figure its record does not hold is None."""
     figures = {name: book["figures"].get(own) for name, own in _RECORDED.items()}
     line = () if beside is None else tuple(beside["line"])
-    figures |= {"turnover": book["turnover"], "excess": _excess(line)}
+    figures["turnover"] = book["turnover"]
     rules = book["rules"]
     return Strategy(
         key=str(task.task_id),
@@ -218,27 +250,46 @@ def _strategy(
         state="saved",
         figures=figures,
         line=line,
+        first=days[0]["formation_session"] if days else "",
+        last=days[-1]["entry_session"] if days else "",
+        sessions=len(days),
         held=book["held"],
+        picks=rules.get("top_k"),
+        leaves=rules.get("exit_rank"),
         weights=rules.get("weight_rule"),
         parts=rules.get("tranches"),
         scores=book["scores"],
         # an input that is no longer kept says nothing of its members, and none had each day's own
         todays_members=book["scope"].get("survivorship_bias", True),
+        beside=_index_figures(line),
+        cost=_yearly_cost(book["series"]),
     )
 
 
-def _excess(line: Sequence[Mapping[str, Any]]) -> float | None:
-    """Our yearly return less the index's over the same days, on the convention every yearly
-    return is measured by; None before two days."""
+def _index_figures(line: Sequence[Mapping[str, Any]]) -> dict[str, float]:
+    """The index's own figures over the line's days, on the conventions the records are measured
+    by; none before two days."""
     if len(line) < 3:
-        return None
-    ours, index = (
-        evaluate_net_simple_return_path(
-            net_simple_returns=np.diff(levels) / levels[:-1]
-        ).annualized_return
-        for levels in (
-            np.asarray([1.0 + point[side] for point in line], dtype=np.float64)
-            for side in ("ours", "index")
-        )
-    )
-    return float(ours - index)
+        return {}
+    path = evaluate_net_simple_return_path(net_simple_returns=_daily(line)["list"])
+    return {name: float(getattr(path, own)) for name, own in _RECORDED.items()}
+
+
+def _yearly_cost(series: Sequence[Mapping[str, Any]]) -> float | None:
+    """What trading cost a year: what each day's return lost of its gross one."""
+    paid = [
+        row["gross_simple_return"] - row["net_simple_return"]
+        for row in series
+        if row.get("gross_simple_return") is not None
+    ]
+    return TRADING_SESSIONS_PER_YEAR * sum(paid) / len(paid) if paid else None
+
+
+def _daily(line: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """A line as the return of each of its days, ours (`strategy`) and the index's (`list`)."""
+    levels = {
+        side: np.asarray([1.0 + point[side] for point in line], dtype=np.float64)
+        for side in ("ours", "index")
+    }
+    ours, index = (np.diff(level) / level[:-1] for level in levels.values())
+    return {"sessions": [point["date"] for point in line[1:]], "strategy": ours, "list": index}

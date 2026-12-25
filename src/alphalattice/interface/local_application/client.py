@@ -47,6 +47,8 @@ from alphalattice.interface.local_application.cli_contract import (
     EXIT_CODES,
     INSTANCE_HEADER,
     LANGUAGE_HEADER,
+    LEAD_STEP,
+    LEAD_STEP_HEADER,
     MAXIMUM_REQUEST_BODY_BYTES,
     READ_OPERATIONS,
     READ_VIEW,
@@ -451,6 +453,8 @@ class LocalResearchClient:
         }
         if self.sender is not None:
             headers[AGENT_VENDOR_HEADER], headers[AGENT_SESSION_HEADER] = self.sender
+        if LEAD_STEP.get():
+            headers[LEAD_STEP_HEADER] = "1"
         if (
             READ_VIEW.get()[0] == "summary"
             and document is not None
@@ -458,6 +462,7 @@ class LocalResearchClient:
         ):
             headers[ANALYST_DISPATCH_HEADER] = "1"
         if document is not None and document.get("operation") in {
+            "GOAL_OPEN",
             "ROAD_RUN",
             "AGENT_BUNDLE_PREPARE",
         }:
@@ -1495,22 +1500,29 @@ def _save_output(
 def report_page(
     workspace: Path, document: Mapping[str, Any], body: Mapping[str, Any], saved: Path | None = None
 ) -> dict[str, Any]:
-    """The page of a dated delivery as a file of its own, which a person opens.
+    """The page of a dated delivery, or of an entry of the record, as a file of its own, which a
+    person opens.
 
-    It stands in the workspace's `output` folder by its holding day, whatever form the answer
-    itself is kept in; ``saved`` is the file where the answer was kept as that page. The same page
-    exported again is the file already there, and another page of the day takes the next number.
-    A page that cannot be written leaves the export as it stands and names no file.
+    It stands in the workspace's `output` folder by its holding day or the end of its id, whatever
+    form the answer itself is kept in; ``saved`` is the file where the answer was kept as that page.
+    The same page exported again is the file already there, and another page of the same takes the
+    next number. A page that cannot be written leaves the export as it stands and names no file.
     """
     page = _page(body)
+    entry = document.get("operation") == "RECORD_SHOW"
     dated = document.get("operation") == "EXPERIMENT_DELIVERY_EXPORT" and document.get(
         "update_publication_hash"
     )
-    if not dated or not isinstance(page, str):
+    if not (dated or entry) or not isinstance(page, str):
         return {}
     if saved is None:
         day = (body.get("summary") or {}).get("entry_session") or "positions"
-        names = (f"report-{day}{f'-{n}' if n > 1 else ''}.html" for n in count(1))
+        name = f"report-{day}"
+        if entry:
+            from .record_report import short  # lazy: the page of an entry
+
+            name = f"record-{short(str(body['id']))}"
+        names = (f"{name}{f'-{n}' if n > 1 else ''}.html" for n in count(1))
         try:
             saved = next(
                 path
@@ -1519,7 +1531,7 @@ def report_page(
             )
         except (LocalResearchClientError, OSError):
             return {}
-    said = worded("research_delivery.report_page")
+    said = worded("record.report_page" if entry else "research_delivery.report_page")
     return {"report_page": {"file": str(saved.resolve()), "detail": said}}
 
 
@@ -4585,7 +4597,7 @@ def _held_first_use_analyst(
     answer: dict[str, Any], first_use: dict[str, Any], question: Mapping[str, Any]
 ) -> None:
     """Present the opening's one `question`, still unanswered, in place of the review's own on
-    who reads, which its yes answers: on Home while the Workbench is open, else by its relay."""
+    who reads, which its yes answers: on Overview while the Workbench is open, else by relay."""
     offered = answer.get("person_questions") or ()
     on_home = any(isinstance(q, dict) and q.get("on_the_page") for q in offered)
     for part in (answer, answer.get("checkpoint") or {}):
@@ -4602,8 +4614,8 @@ def _held_first_use_analyst(
         answer["person_questions"] = [{**{k: question[k] for k in shown}, "on_the_page": True}]
         answer["detail"] = (
             "The review is waiting for this first use's one question, which the open Workbench "
-            "shows on Home, under Needs a decision. Say so in one sentence, do not ask it here, "
-            "run the offered wait, and at the person's answer run the offered command."
+            "shows on Overview, under Yours to decide. Say so in one sentence, do not ask it "
+            "here, run the offered wait, and at the person's answer run the offered command."
         )
         return
     if kept := first_use.pop("if_answered_here", None):  # the Workbench closed since
@@ -6076,6 +6088,12 @@ def run(
                 wait = (*entry(client.workspace, options), "committee", "wait", *printed)
                 answer["next_commands"] |= {"wait": join(list(wait), shell())}
         _profile_hint(answer, body)
+        if args.command == "first-use" or LEAD_STEP.get():
+            from alphalattice.interface.local_application.lead_steps import (  # lazy: a first use
+                by_server,
+            )
+
+            answer = by_server(answer, first_use=args.command == "first-use")
         shown = display_answer(
             (short_references if compact else _same)(answer), default=_json_value
         )
@@ -6244,6 +6262,9 @@ def run(
         filled = _capped(body)
         if filled is not body:
             body, raw_body = filled, None
+        if (whole := cli_invocation.whole_answer()) is not None:  # as --output saves it
+            owned = raw_body or json.dumps(body, default=_json_value).encode("utf-8")
+            whole[:] = [saved_answer_json(body, owned)]
         if output is not None:
             # Preserve the full owner's bytes, including refusals and their recovery offers.
             raw_body = raw_body or json.dumps(body, default=_json_value).encode("utf-8")

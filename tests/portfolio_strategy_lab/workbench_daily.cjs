@@ -46,7 +46,8 @@ const bodies={
 };
 const views={};
 let failed=null,failure='owner_refused',modal=null,projections=[],draft={input_id:'',input_binding_hash:''};
-const c={console,URLSearchParams,Settings:{dailyUpdate:()=>({value:null,refused:''})},LiveToday:{dayOnly:(d)=>String(d||'').slice(0,10)},app:{page:'data',data:'',feature:''},ROUTES:{data:['','Data'],issues:['','Issues'],inputs:['','Inputs'],storage:['','Storage'],welcome:['','Welcome']},
+let behind=null;
+const c={console,URLSearchParams,Settings:{dailyUpdate:()=>({value:null,refused:''})},LivePrices:{late:()=>behind,read(){},report:around=>`PRICES(${JSON.stringify(around)})`},Board:{title:(name,state='',end='')=>`TITLE(${name}|${state}|${end})`},LiveToday:{dayOnly:(d)=>String(d||'').slice(0,10)},app:{page:'data',data:'',feature:''},ROUTES:{data:['','Data'],issues:['','Issues'],inputs:['','Inputs'],storage:['','Storage'],welcome:['','Welcome']},
   Data:{read:async p=>{reads.push(p);const [key,query]=p.split('?');const id=new URLSearchParams(query||'').get('task_id');if(key==='/api/tasks/recovery'){if(!views[id])throw Error('local_web.task_id_invalid');return views[id];}if(key==='/api/data-update'){if(id){if(!bodies.byTask||!bodies.byTask[id])throw Error('workspace_data_update.task_not_found');return bodies.byTask[id];}if(bodies.byTask&&bodies.latest)return {...bodies.byTask[bodies.latest],selected:false};}return bodies[key]!==undefined?bodies[key]:bodies[p];},
     post:async(p,b)=>{posts.push([p,JSON.parse(JSON.stringify(b))]);if(p===failed)throw Error(failure);return bodies[p];},setInputs(b){c.Data._inputs=(b?.inputs||[]).flatMap(i=>(i.versions||[]).map(v=>({id:i.input_id,binding_hash:v.binding_hash,start:v.start||null,cutoff:v.end||null,available:v.available===true,lifecycle:v.lifecycle,pinned:v.configured_default===true})));},
     setPreparation(){},preparation:()=>null,dailyHeld:()=>false,inputVersion:h=>(c.Data._inputs||[]).find(v=>v.binding_hash===h)||null,inputs:()=>c.Data._inputs||[],workspace:()=>'daily-qa',tasks:()=>projections,runsOf:(k)=>c.Data.tasks().filter(v=>k==='task'||['workspace_data_update','workspace_preparation'].includes(v.task_kind)).map(v=>({id:v.task_id,kind:v.task_kind,name:v.task_kind,state:v.lifecycle,starter:'',started:v.running_since||'',finished:v.last_activity_at||'',current:v.current_stage||'',verified:[v.verified_stage_count,v.total_stage_count],object:v})),groupByDay:(rs)=>{const g=new Map();for(const r of rs){const k=String(r.finished||r.started||'').slice(0,10)||'Undated';if(!g.has(k))g.set(k,[]);g.get(k).push(r);}return g;},_inputs:[]},
@@ -73,22 +74,20 @@ const settle=(ms=20)=>new Promise(r=>setTimeout(r,ms));
   // ---- the data page before any update: four cutoffs kept apart, the way in, nothing posted ----
   c.Data.setInputs(bodies['/api/research-inputs']);
   await w.refresh('data');let markup=w.page();
-  // the Data overview -- the owners' figures, each opening its page (the as-of the update's, the listings the membership's)
-  assert.ok(markup.includes('FIG(As of:2026-07-31') && markup.includes('FIG(Listings:120>facts-open)') && !markup.includes('FIG(Input versions') && !markup.includes('>issues)') && !markup.includes('>storage)'),'the strip says the data\'s own facts; the versions and the storage are the other tabs (N5): '+markup.slice(0,400));
+  // the figures, the picture and the gaps are the prices' own (`workbench_prices`); this page tells them what waits and how the history began
+  assert.ok(markup.includes('PRICES({"waits":null,"settled":0,"backfilled":true})'),'an unread issue list is no nought: '+markup.slice(0,400));
   assert.ok(markup.includes('EMPTY(No update recorded yet)')&&markup.split(':workspace-preview:update:').length===2,'the returning user sees the one explicit way in');
   // what stands comes first with its one way on; the records are folded under it
-  const face=()=>markup.slice(markup.indexOf('data-answer'),markup.indexOf('</section>',markup.indexOf('data-answer')));
-  assert.ok(face().startsWith('data-answer is-good')&&face().includes('workbench.page.data_ready')&&face().includes('BTN(workbench.page.data_update:workspace-preview:update:)'),'the prices can be used, and an update is offered beside them: '+face());
-  assert.deepEqual([...markup.matchAll(/<details class="reveal-details plain-fold" id="(\w+)"( open)?>/g)].map(m=>m[1]+(m[2]||'')),['dataUpdates','dataSources'],'the records that exist, each folded until asked');
+  const face=()=>markup.slice(markup.indexOf('TITLE('),markup.indexOf('PRICES('));
+  assert.ok(face().startsWith('TITLE(workbench.page.data_ready|')&&face().includes('BTN(workbench.page.data_update:workspace-preview:update:)'),'the prices can be used, and an update is offered beside them: '+face());
+  assert.deepEqual([...markup.matchAll(/<details class="reveal-details plain-fold" id="(\w+)"( open)?>/g)].map(m=>m[1]+(m[2]||'')),['dataUpdates'],'the records that exist, folded until asked');
   assert.equal(posts.length,0,'reading the data page posts nothing');assert.equal(c.app.data,'2026-07-31');
   // with no update Task of its own, the owner's receipt (a research update's) is the last update, with its move (ST1)
   bodies['/api/data-update']=readback({receipt});await w.refresh('data');markup=w.page();
   assert.ok(markup.includes(c.t('data.update.last'))&&markup.includes('2026-08-03')&&!markup.includes('EMPTY(No update recorded yet)'),'the receipt is the last data update, never no update');
-  bodies['/api/data-update']=readback();await w.refresh('data');markup=w.page();
-  // Features one session behind the market data: the tile says the market data's date, as Home's Data through does,
-  // and its words name the Features' session beside it.
-  bodies['/api/data-update']=readback({inputs:inputs('2026-12-09','2026-12-08')});await w.refresh('data');markup=w.page();
-  assert.ok(markup.includes('FIG(As of:2026-12-09'),'the Data page names the market data\'s date first: '+markup.slice(0,400));
+  // how many trading days the prices are behind is said first, and so is that they are not
+  for(const [days,said] of [[6,'late'],[1,'late_one'],[0,'fresh']]){behind=days;markup=w.page();assert.ok(face().startsWith('TITLE(workbench.page.data_'+said+'|'),said+': '+face());}
+  behind=null;
   bodies['/api/data-update']=readback();await w.refresh('data');markup=w.page();
   draft={input_id:'factor-development',input_binding_hash:OLD}; // the draft's version is marked on Research inputs (below), never an overview figure
   // ---- preview: the owner's plan in its own terms; commit admits; the scene is this page ----
@@ -101,7 +100,7 @@ const settle=(ms=20)=>new Promise(r=>setTimeout(r,ms));
   assert.equal(c.location.hash,'#page=data&update='+UPDATE,'the admitted update is pinned in the route');assert.deepEqual(tasks,[],'no Task Center opening');
   markup=w.page();
   assert.ok(markup.includes('data-scene="update"') && markup.includes('data-shown="maintain_data_feature"') && markup.includes('data-moving="true"') && markup.includes('Update work'),'the update scene on the shared work area');
-  assert.ok(face().startsWith('data-answer is-moves')&&!markup.includes(':workspace-preview:update:')&&!markup.includes('id="dataUpdates"'),'while it runs the page says so, its work stands open and no second update is offered');
+  assert.ok(face().startsWith('TITLE(workbench.page.data_updating|')&&!markup.includes(':workspace-preview:update:')&&!markup.includes('id="dataUpdates"'),'while it runs the page says so, its work stands open and no second update is offered');
   assert.ok(markup.includes('<span class="tp-number">25</span><span class="tp-denom"> / 120 listings processed</span>') && markup.includes('25 with new sessions · 95 pending') && markup.includes('cycle market data: fetching and auditing listings · recorded'),'the maintenance runner\'s own units (a zero tally is not said) and the cycle phase with its instant');
   assert.ok(markup.includes('data-listing-key="l24"') && markup.includes('1 new session fetched through 2026-08-03') && markup.includes('25 of 120 listings moved · 25 shown'),'the listing rows are the maintenance runner\'s records, one line each');
   assert.ok(markup.includes('Validate the request') && markup.includes('Maintain data and Features') && markup.includes('Publish the receipt') && !markup.includes('Freeze sources'),'maintenance\'s three stages, never initialization\'s five');
@@ -134,11 +133,10 @@ const settle=(ms=20)=>new Promise(r=>setTimeout(r,ms));
   ]};
   views[UPDATE]=view(UPDATE,'SUCCEEDED',null);projections=[{task_id:UPDATE,task_kind:'workspace_data_update',lifecycle:'SUCCEEDED',verified_stage_count:3}];
   w.observe();await settle();markup=w.page();
-  assert.ok(markup.includes('ROW(data.health.source_freshness|<code>source_freshness</code>|data.health.passed|0)'));
-  assert.ok(markup.includes('ROW(data.health.not_null|<code>not_null</code>|Failed|2)'));
-  assert.ok(markup.includes('ROW(data.health.accepted_values|<code>accepted_values</code>|Unavailable|—)'));
-  assert.ok(markup.includes('2026-07-31 → 2026-08-03') && markup.includes('<p class="data-update-counts">') && !markup.includes('Listings in the last update') && markup.includes('FIG(As of:2026-08-03') && !markup.includes('data-scene="update"'),'the completed update is its row -- the change it made -- with the runner counts under it, no separate figure; its work is folded (N6, laws 72, 98; the user, 2026-09-24)');
-  assert.ok(face().startsWith('data-answer is-waits')&&face().includes('workbench.page.data_checks_failed')&&markup.includes('3 / 5'),'a check that failed is said first, and how many passed on its row: '+face());
+  assert.match(markup,/health\.not_null=2;data\.health\.accepted_values=Unavailable/,'each check that did not pass, by its name and how many');
+  assert.ok(!markup.includes('data.health.source_freshness')&&!markup.includes('<code>'),'and neither one that passed nor a code');
+  assert.ok(markup.includes('2026-07-31 → 2026-08-03') && markup.includes('<p class="data-update-counts">') && !markup.includes('Listings in the last update') && !markup.includes('data-scene="update"'),'the completed update is its row -- the change it made -- with the runner counts under it, no separate figure; its work is folded (N6, laws 72, 98; the user, 2026-09-24)');
+  assert.ok(face().startsWith('TITLE(workbench.page.data_checks_failed|'),'a check that failed is said first: '+face());
   assert.equal(c.app.data,'2026-08-03','the shell\'s data cutoff follows the readback');
   const caught=reads.length;w.observe();await settle();assert.equal(reads.length,caught,'once the readback carries the receipt nothing more is read');
   const before=posts.length;bodies['/api/data-update/run']={status:'REUSED_EXACT',task_id:null,receipt};
@@ -253,7 +251,7 @@ const settle=(ms=20)=>new Promise(r=>setTimeout(r,ms));
   // the same question stands on Data with its answers: one press previews that answer, and nothing is decided before the confirmation
   c.app.page='data';c.location.hash='#page=data';await w.refresh('data');markup=w.page();
   const asked=markup.slice(markup.indexOf('class="data-ask"'),markup.indexOf('</section>',markup.indexOf('class="data-ask"'))),mine=JSON.stringify(['701f330072b97351','recoverable_quarantine']);
-  assert.ok(face().startsWith('data-answer is-waits')&&asked.includes('workbench.page.data_rose')&&asked.includes('workbench.page.data_unexplained')&&asked.split(':workspace-answer:').length===2&&asked.includes(':workspace-answer:'+mine+':'),'the move in words, and only the answers a person may give: '+asked);
+  assert.ok(asked.includes('workbench.page.data_rose')&&asked.includes('workbench.page.data_unexplained')&&asked.split(':workspace-answer:').length===2&&asked.includes(':workspace-answer:'+mine+':'),'the move in words, and only the answers a person may give: '+asked);
   // the Daily is paused only where its own schedule says so; else the price is named alone, and with the schedule unread neither is said
   const plain=c.t,headlines=[];c.t=(key,vars)=>{if(/^workbench\.page\.data_(waits|daily_held|stopped)/.test(key))headlines.push([key.slice(20),vars?.names]);return plain(key,vars);};
   views[UPDATE]=view(UPDATE,'BLOCKED','maintain_data_feature');await w.refresh('data');
@@ -275,7 +273,7 @@ const settle=(ms=20)=>new Promise(r=>setTimeout(r,ms));
   bodies['/api/workspace/data-issues']={status:'NO_PENDING_CASE_CATALOG',issues:[],continuations:[],recorded_decisions:[{case_token:'701f330072b97351',issue_hash:'i',listing_ids:['7644a0b9'],failure_code:'data.unexplained_raw_move',resolution:{receipt:{actor_submission:{actor_kind:'HUMAN',actor_id:'fixture-person'},policy_decision:{option_id:'recoverable_quarantine'}}},claim_limit:'H'}],continued_dispositions:[],next_cursor:null,claim_limit:'c'};
   projections=[{task_id:EARLIER,task_kind:'workspace_data_update',lifecycle:'SUCCEEDED',verified_stage_count:3}];w.observe();await settle();markup=w.page();
   assert.ok(reads.slice(quiet).includes('/api/workspace/data-issues') && markup.includes('H1:Unnamed listing · ') && !markup.includes('H1:7644a0b9') && markup.includes('BADGE(recorded:Recorded)') && markup.includes('Your decision: <strong>Quarantine the listing until it requalifies</strong>'),'once the continued Task settles the page reads the owner again: the decision is history, its page says so');
-  c.location.hash='#page=issues';markup=w.page();assert.ok(markup.includes('<span>Recorded</span><b class="num">1</b>') && markup.includes('ROW(Unnamed listing · ') && !markup.includes('ROW(7644a0b9'),'the recorded decisions are the lobby\'s folded group, one row each');
+  c.location.hash='#page=issues';markup=w.page();assert.ok(markup.includes('<span>workbench.page.data_settled</span><b class="num">1</b>') && markup.includes('ROW(Unnamed listing · ') && !markup.includes('ROW(7644a0b9'),'the recorded decisions are the lobby\'s folded group, one row each');
   // a recorded decision carries its listing ids alone: its row reads the symbol the same answer names elsewhere (a rule's decided row)
   bodies['/api/workspace/data-issues']={...bodies['/api/workspace/data-issues'],decided_by_rule:{decided:[{listing_id:'7644a0b9',symbol:'AAPL',option_id:'retain_isolated_raw_move_with_caveat'}]}};
   await w.refresh('issues');markup=w.page();assert.ok(markup.includes('ROW(AAPL · Unexplained move|'),'a recorded row is named by its listing\'s symbol, not its id');
@@ -288,7 +286,7 @@ const settle=(ms=20)=>new Promise(r=>setTimeout(r,ms));
   bodies['/api/workspace/data-issues']={status:'NO_PENDING_CASE_CATALOG',issues:[],continuations:[],recorded_decisions:[{case_token:'701f330072b97351',issue_hash:'i',listing_ids:['7644a0b9'],failure_code:'data.unexplained_raw_move',resolution:{receipt:{actor_submission:{actor_kind:'HUMAN',actor_id:'fixture-person'},policy_decision:{option_id:'recoverable_quarantine'}}},claim_limit:'H'}],continued_dispositions:[],next_cursor:null,claim_limit:'c'};
   projections=[{task_id:EARLIER,task_kind:'workspace_data_update',lifecycle:'SUCCEEDED',verified_stage_count:3}];
   const back=reads.length;c.app.page='issues';c.location.hash='#page=issues';markup=w.page();w.afterPaint(true);await settle();markup=w.page();
-  assert.ok(reads.slice(back).filter(r=>r==='/api/workspace/data-issues').length===1 && markup.includes('Last operation · Task 23ab76b8 completed; the page below was read after it settled.') && markup.includes('<span>Recorded</span><b class="num">1</b>') && !markup.includes('Your decision is recorded;'),'entering the page again after the continued Task settled reads the owner once and says what the Task became');
+  assert.ok(reads.slice(back).filter(r=>r==='/api/workspace/data-issues').length===1 && markup.includes('Task 23ab76b8') && markup.includes('<span>workbench.page.data_settled</span><b class="num">1</b>') && !markup.includes('Your decision is recorded;'),'entering the page again after the continued Task settled reads the owner once and says what the Task became');
   w.afterPaint(false);w.page();await settle();assert.equal(reads.length,back+1,'a repaint of the same page reads nothing more');
   const again=reads.length;w.afterPaint(true);await settle();assert.deepEqual(reads.slice(again),['/api/workspace/data-issues'],'without a watched Task, a page entered again is still read once, quietly');
   // One unreadable case remains visible beside its healthy sibling; when every case is unreadable,

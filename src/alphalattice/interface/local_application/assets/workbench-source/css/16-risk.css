@@ -1,0 +1,19 @@
+/* 16-risk — the companies that need care: the reviewer's own words, and one company opened. */
+.risk-said { max-width: var(--risk-said); margin-top: var(--space-1); }
+:is(.risk-said, .risk-quote, .risk-one) .verdict-quote > button { margin-left: calc(-1 * var(--space-2)); }
+/* ---- one company, opened ---- */
+.risk-one p { margin: 0; font-size: var(--style-text-size); line-height: var(--style-text-leading); }
+.risk-one > * + * { margin-top: var(--space-6); }
+.risk-told + .risk-told { margin-top: var(--space-3); }
+.risk-told > p + p { margin-top: var(--space-1); }
+.risk-told b { font-weight: var(--weight-strong); }
+.risk-quote { margin: 0; padding: var(--space-3) var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-block); }
+.risk-quote + .risk-quote { margin-top: var(--space-3); }
+.risk-quote > figcaption { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-1); }
+.risk-quote > figcaption > b { font-weight: var(--weight-strong); }
+.risk-one a.text-btn { display: inline-flex; align-items: center; gap: var(--space-1); text-decoration: none; }
+.risk-quote blockquote > p + p { margin-top: var(--space-2); }
+.verdict-quote:not(.is-whole) .is-apart { display: none; }
+.risk-quote mark { padding: 0 var(--space-05); border-radius: var(--radius-control); background: color-mix(in srgb, var(--warning) var(--page-mark), transparent); color: inherit; }
+.risk-found { display: grid; gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
+.risk-found .risk-quote { margin-top: var(--space-2); }

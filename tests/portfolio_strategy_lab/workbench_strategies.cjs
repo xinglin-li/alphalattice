@@ -1,59 +1,113 @@
-// Strategies: one card a strategy, the figures it names closed and pressed, and the span its picture covers. The page's
-// own scripts run over two small strategies; layout, motion and touch are the browser walk's.
+// Strategies: the one that runs with its figures, its picture and what each year, month and day of it came to, and every other
+// in one table. Beside any return stand how it was judged and the days it is of. The page's own scripts run over three
+// small strategies; layout, motion and touch are the browser walk's.
 const {run,assert,vm,makeContext,check,q,settle,markupNodes,hasClass} = require('./workbench_route_context.cjs');
-const {over} = require('./sheet_words.cjs');
+const {RAN,recorded,line,words,rowsOf,figuresOf} = require('./workbench_day.cjs');
+const {missing,countIn} = require('./page_lists.cjs');
 
-const LINE=[['2024-04-02',0,0],['2025-06-02',0.2,0.1],['2026-12-22',0.7,0.4]].map(([date,ours,index])=>({date,ours,index}));
-const figure=(name,value,meaning)=>({name,value,meaning});
-const THREE=[figure('Annual','22.3%','A year'),figure('Excess','+7.5%','Over the index'),figure('Max drawdown','−25%','The largest fall')];
-const strategy=(key,name,standing,forward,spans)=>({key,name,state:forward?'in_use':'saved',standing,forward,figures:THREE,
-  opened:[...THREE.slice(0,2),figure('Sharpe','0.97','x'),THREE[2],figure('Volatility','24%','x'),figure('Daily turnover','15%','x')],
-  tags:['momentum + reversal','121 stocks','equal weight','1/3 a day'],basis:['Backtest 2024 to 2026','after costs','survivorship bias'],spans});
-const RUNS=strategy('task-1','Trend Rebound','in use',true,[{name:'1Y',line:LINE.slice(1)},{name:'All',line:LINE}]),SAVED=strategy('task-2','Study of Dec 9','saved',false,[{name:'All',line:LINE}]);
-const VALUE={status:'STRATEGIES',names:['Strategy','S&P 500'],strategies:[RUNS,SAVED]};
-const words=markup=>String(markup).replace(/<template[^]*?<\/template>/g,' ').replace(/<[^>]*>/g,' ').replace(/&#39;/g,"'").replace(/&amp;/g,'&').replace(/\s+/g,' ').trim();
+const LINE=line(['2024-04-02',0,0],['2025-06-02',0.2,0.1],['2026-12-22',0.7,0.4]);
+const figure=(key,name,value,amount,note='')=>({key,name,value,amount,note,meaning:'What '+name+' means'});
+const period=(key,from,to,ours,index,excess,fall)=>({key,from,to,ours,index,excess,fall,amounts:{ours:parseFloat(ours)/100}});
+const YEARLY=[figure('annual','Annual','22.3%',0.223,'S&P 500 14.8%'),figure('excess','Excess','+7.5%',0.075),figure('sharpe','Sharpe','0.97',0.97),figure('drawdown','Max drawdown','\u221225%',-0.25)];
+const SHORT=[figure('total','Return','+3.1%',0.031),figure('beyond','Excess','+0.4%',0.004),figure('drawdown','Max drawdown','\u22126%',-0.06)];
+const strategy=(key,name,more)=>({key,name,state:'saved',standing:'saved',forward:false,opened:YEARLY,judged:{kind:'none',from:'2024-04-02',to:'2026-12-22'},said:`${name} picks the 35 highest by momentum.`,
+  built:[{name:'Factors',value:'momentum + reversal'},{name:'Rebalance',value:'1/3 a day',parts:3}],basis:['Backtest','after costs'],
+  monthly:null,rolling:null,periods:{year:[period('2026','2026-01-02','2026-12-22','+14.8%','+4.8%','+10.0%','\u221212.0%'),period('2025','2025-01-02','2025-12-31','+24.3%','+17.7%','+6.6%','\u221225.4%')],month:[period('2026-12','2026-12-01','2026-12-22','\u22123.3%','\u22124.2%','+0.9%','\u22125.9%')]},spans:[{name:'1Y',line:LINE.slice(1)},{name:'All',line:LINE}],...more});
+const RUNS=strategy(RAN.book_task_id,'Trend Rebound',{state:'in_use',standing:'in use',forward:true}),PASSED=strategy('task-2','Low volatility',{judged:{kind:'passed',tries:12,from:'2024-04-02',to:'2026-12-22'}}),BRIEF=strategy('task-3','Study of Dec 9',{periods:{year:[],month:[]},opened:SHORT,judged:{kind:'none',from:'2026-08-03',to:'2026-12-22'},spans:[]});
 
-function reader({hash='#page=strategies',value=VALUE,fail=null}={}) {
-  const reads=[],c=makeContext({hash,body:async url=>{if(!url.startsWith('/api/workbench/strategies?'))return {};reads.push(url);if(fail?.())throw Error('fixture.unreadable: Not read.');return value;}}),p=c.probe;
-  p.readRoute();
-  const page=()=>String(p.LiveViews.page()),cards=()=>markupNodes(page()).filter(n=>hasClass(n,'page-card')).map(n=>[n.attrs['data-card'],n.tag==='button'?'closed':'open']);
-  return {c,p,page,cards,reads,word:key=>vm.runInContext('t',c)('workbench.page.strategies_'+key),open:async()=>{page();await settle();return page();},press:async(action,on='')=>{await (p.PRODUCT_ACTIONS[action]||p.ACTIONS[action])(on);await settle();page();await settle();return page();}};
+function reader({hash='#page=strategies',strategies=[RUNS],day=RAN,fail=null}={}) {
+  const reads=[],c=makeContext({hash,body:async url=>{reads.push(url);if(url.startsWith('/api/workbench/strategies?')){if(fail?.())throw Error('fixture.unreadable: Not read.');return {status:'STRATEGIES',names:['Strategy','S&P 500'],strategies};}return recorded(url)||{};}}),p=c.probe;
+  p.Data.today=()=>({value:day,error:null,loading:false});p.readRoute();
+  const page=()=>String(p.LiveViews.page()),act=async(action,on='')=>{await (p.PRODUCT_ACTIONS[action]||p.ACTIONS[action])(on);await settle();};
+  return {c,p,page,reads,act,open:async()=>{page();await settle();page();await settle();return page();}, // its days are asked for once it is known which one runs
+    press:async(action,on)=>{await act(action,on);page();await settle();return page();}};
 }
+const said=(figures)=>figures.map(one=>one.name+' '+one.value).join(' ');
+const pressed=(markup,action)=>markupNodes(markup).filter(n=>n.attrs['data-action']===action).map(n=>[n.attrs['data-value'],n.attrs['aria-pressed']]);
+const ways=markup=>markupNodes(markup).filter(n=>n.tag==='a'&&hasClass(n,'table-open')).map(n=>new URLSearchParams(n.attrs.href.slice(1)));
 
 run('workbench_strategies',async()=>{
-  await check('one card a strategy, each with its line, three figures and whether it runs',async()=>{
-    const r=reader(),markup=await r.open(),text=words(markup);
-    assert.deepEqual(r.cards(),[['task-1','closed'],['task-2','closed']]);
-    for(const one of [RUNS,SAVED])assert.ok(text.includes([one.name,one.standing,...one.figures.flatMap(f=>[f.name,f.value])].join(' ')),text);
-    assert.ok(!/Sharpe|momentum|Backtest|Holdings/.test(text),'the rest waits for the press: '+text);
-    assert.equal((markup.match(/class="plot-index"/g)||[]).length,2,'each beside the index');
-    assert.deepEqual(r.reads,['/api/workbench/strategies?language=en'],'one read for the page');
+  await check('it opens on the strategy that runs: how it was judged and its days beside its name, what it does in words, its figures',async()=>{
+    const r=reader({strategies:[PASSED,RUNS]}),markup=await r.open(),text=words(markup);
+    assert.ok(text.startsWith('Trend Rebound in use Not judged 2024-04-02 to 2026-12-22 Backtest \u00b7 after costs'),text);
+    assert.ok(text.includes(RUNS.said+' Annual 22.3% S&P 500 14.8% Excess +7.5%'),text);
+    assert.deepEqual(figuresOf(markup)[0],['Annual','22.3%','S&P 500 14.8%'],'each figure beside the index\'s own');
+    assert.ok(markup.includes('data-tip="What Sharpe means"'),'what a term means is on its hover');
+    assert.ok(!text.includes(said(RUNS.built)),'how it is built stands once, in the words above');
+    assert.equal(r.reads.filter(url=>url.includes('strategies')).length,1,'one read for the page');
   });
-  await check('pressed, a card grows where it stands and says the six figures, the rules and what they are of',async()=>{
-    const r=reader();await r.open();const markup=await r.press('card','task-1'),text=words(markup);
-    assert.deepEqual(r.cards(),[['task-1','open'],['task-2','closed']]);assert.equal(q(r.c).get('card'),'task-1','the address keeps it');
-    for(const part of ['Annual 22.3% Excess +7.5% Sharpe 0.97 Max drawdown −25% Volatility 24% Daily turnover 15%','momentum + reversal 121 stocks equal weight 1/3 a day Backtest 2024 to 2026 after costs survivorship bias'])assert.ok(text.includes(part),part+' in '+text);
-    assert.equal((markup.match(/data-tip="Over the index"/g)||[]).length,2,'what a term means is on its hover');
-    assert.ok(/href="[^"]*page=portfolio[^"]*book=task-1[^"]*"/.test(markup),'its holdings are one press away');
-    await r.press('card','task-1');assert.deepEqual(r.cards().map(([,state])=>state),['closed','closed']);
-    assert.ok(!/ui-segments/.test(await r.press('card','task-2')),'one span asks for no choice');
+  await check('it holds its whole list, and says which part is gone',async()=>{
+    const markup=await reader().open();
+    assert.deepEqual(missing('strategies',countIn(markupNodes(markup))),[]);
+    assert.deepEqual(missing('strategies',countIn(markupNodes(markup.replace('page-said','')))),['what it does, in words']);
   });
-  await check('the picture covers the span that is pressed, the whole backtest first',async()=>{
-    const r=reader({hash:'#page=strategies&card=task-1'}),on=markup=>markupNodes(markup).filter(n=>n.attrs['data-action']==='strategy-span').map(n=>[n.attrs['data-value'],n.attrs['aria-pressed']]);
-    const whole=await r.open();assert.deepEqual(on(whole),[['1Y','false'],['All','true']]);assert.ok(words(whole).includes('2024-04'),'a long line is dated by its months');
-    const year=await r.press('strategy-span','1Y');assert.deepEqual(on(year),[['1Y','true'],['All','false']]);assert.ok(!words(year).includes('2024-04'));
+  await check('its picture draws ours beside the index over the whole backtest, a shorter span or the days it ran',async()=>{
+    const r=reader(),markup=await r.open();
+    assert.ok(/class="plot-line is-ours"/.test(markup)&&/class="plot-line is-index"/.test(markup));
+    assert.deepEqual(pressed(markup,'strategy-span'),[['1Y','false'],['All','true'],['ran','false']]);
+    assert.equal(markupNodes(markup).filter(n=>hasClass(n,'plot-part')).length,2,'how far each stood below its own peak stands under the lines');
+    const under=markup=>words(markup.split('<figcaption>')[1].split('</figcaption>')[0]);
+    assert.equal(under(markup),'Trend Rebound +70.0% S&P 500 +40.0% Excess +30.0%','under it each line\'s name and what its days came to; how it was judged over them stands beside its name');
+    assert.equal(under(await r.press('strategy-span','1Y')),'Trend Rebound +41.7% S&P 500 +27.3% Excess +14.4% Not judged 2025-06-02 to 2026-12-22 Backtest \u00b7 after costs','a shorter span is judged over its own days');
+    assert.equal(under(await r.press('strategy-span','ran')),'Trend Rebound +1.2% S&P 500 +0.2% Excess +1.0% Not judged 2026-12-20 to 2026-12-22','the days it ran are no backtest');
   });
-  await check('no strategy, one not read and one being read each say so',async()=>{
-    assert.ok(words(await reader({value:{...VALUE,strategies:[]}}).open()).includes('No strategy yet'));
+  await check('two pictures say how steadily it was ahead: every month\'s excess, and the year up to each day; one too young for either has none',async()=>{
+    const month=(key,excess)=>({...period(key,key+'-02',key+'-28','+1.0%','+0.5%',(excess<0?'\u2212':'+')+Math.abs(excess)+'%','0.0%'),amounts:{ours:0.01,excess:excess/100}});
+    const steady={...RUNS,monthly:{value:'+0.3%',note:'a month on average \u00b7 worst \u22122% in 2026-11'},rolling:{value:'+9.5%',note:'76% of days ahead \u00b7 worst \u22124.5%',days:['2026-12-21','2026-12-22'],values:[0.08,0.095]},periods:{...RUNS.periods,month:[month('2026-12',1),month('2026-11',-2),month('2026-10',2)]}};
+    const r=reader({strategies:[steady]}),markup=await r.open(),card=name=>words(markup.split(`data-part="${name}"`)[1].split('</section>')[0].replace(/^[^>]*>/,''));
+    assert.ok(card('months').startsWith('Excess by month +0.3% a month on average \u00b7 worst \u22122% in 2026-11'),card('months'));assert.ok(card('months').endsWith('2026-10 2026-11 2026-12'),'the oldest first');
+    assert.deepEqual(markupNodes(markup).filter(n=>hasClass(n,'plot-bar')).map(n=>/is-(gain|loss)/.exec(n.attrs.class)[1]),['gain','loss','gain']);
+    assert.ok(card('rolling').startsWith('Rolling one-year excess +9.5% 76% of days ahead \u00b7 worst \u22124.5%'),card('rolling'));
+    const young=await reader().open();for(const none of ['months','rolling'])assert.ok(!young.includes(`data-part="${none}"`),none);
+  });
+  await check('the day read on the picture says its date and where each line stands beside it; a span drawn over it says what its days came to, and lets go',async()=>{
+    const r=reader(),markup=await r.open(),{Chart}=r.p,id=markupNodes(markup).find(n=>n.attrs['data-plot']).attrs['data-plot'];
+    const tip={innerHTML:''},said={innerHTML:''},drawn={},plot={dataset:{plot:id},style:{setProperty:(name,value)=>{drawn[name]=value;}},toggleAttribute:(name,on)=>{plot[name]=on;},querySelector:()=>tip,closest:selector=>selector==='[data-plot]'?plot:{querySelector:()=>said}};
+    const key=(name,shiftKey=false)=>assert.ok(Chart.keys({key:name,shiftKey,target:plot}));
+    key('ArrowLeft');assert.equal(words(tip.innerHTML),'2025-06-02 Trend Rebound +20.0% S&P 500 +10.0% Excess +10.0% Drawdown 0.0%');
+    assert.deepEqual([drawn['--plot-at'],plot.dataset.side],['50.00%','after']);assert.ok(parseFloat(drawn['--plot-0-1'])<parseFloat(drawn['--plot-0-0']),'a dot on each line, the higher line higher');
+    key('ArrowRight',true);assert.equal(words(said.innerHTML),'2025-06-02 \u2013 2026-12-22 Trend Rebound +41.7% S&P 500 +27.3% Excess +14.4% Max drawdown 0.0%');assert.deepEqual([drawn['--span-from'],drawn['--span-to'],plot['data-chosen']],['50.00%','100.00%',true]);
+    key('ArrowLeft');assert.equal(words(said.innerHTML),'Trend Rebound +70.0% S&P 500 +40.0% Excess +30.0%','read on without Shift, it lets the span go');assert.equal(plot['data-chosen'],false);
+  });
+  await check('one strategy has no list of strategies; from two on each stands with how it was judged, its months and its figures',async()=>{
+    assert.deepEqual(rowsOf(await reader().open(),'strategies'),[]);
+    assert.deepEqual(rowsOf(await reader({strategies:[RUNS,PASSED,BRIEF]}).open(),'strategies'),[
+      ['Trend Rebound in use','Not judged 2024-04 to 2026-12','22.3%','+7.5%','0.97','\u221225%'],
+      ['Low volatility saved','Passed 12 tries 2024-04 to 2026-12','22.3%','+7.5%','0.97','\u221225%'],
+      ['Study of Dec 9 saved','Not judged 2026-08 to 2026-12','\u2013','\u2013','\u2013','\u22126%'],
+    ],'less than a year has no yearly figure');
+  });
+  await check('a press on another makes the page its own; two ticked open beside one another, the first ticked the one read against',async()=>{
+    const r=reader({strategies:[RUNS,PASSED,BRIEF]}),markup=await r.open();
+    assert.deepEqual(ways(markup).map(to=>to.get('strategy')).filter(Boolean),[RUNS.key,'task-2','task-3']);
+    r.c.setRoute('#page=strategies&strategy=task-3');const brief=words(r.page());assert.ok(brief.startsWith('Study of Dec 9 saved Not judged 2026-08-03 to 2026-12-22'),brief);
+    assert.ok(brief.includes('Return +3.1% Excess +0.4%'),'what the days came to stands in the yearly figures\' place');
+    r.p.DataTable.tick('strategies','task-3',true);r.p.DataTable.tick('strategies',RUNS.key,true);
+    await r.act('strategies-compare',markupNodes(r.page()).find(n=>n.attrs['data-action']==='strategies-compare').attrs['data-value']);
+    assert.deepEqual(['page','kind','chosen'].map(key=>q(r.c).get(key)),['alpha-compare','strategies','task-3,'+RUNS.key]);
+  });
+  await check('under the picture what each year came to beside the index; each month, and each day it ran, are a press away',async()=>{
+    const r=reader(),markup=await r.open();assert.deepEqual(pressed(markup,'strategy-by'),[['year','true'],['month','false'],['day','false']]);
+    assert.deepEqual(rowsOf(markup,'year'),[['2026 01-02 \u2013 12-22','+14.8%','+4.8%','+10.0%','\u221212.0%'],['2025 01-02 \u2013 12-31','+24.3%','+17.7%','+6.6%','\u221225.4%']]);
+    assert.deepEqual(rowsOf(await r.press('strategy-by','month'),'month'),[['2026-12','\u22123.3%','\u22124.2%','+0.9%','\u22125.9%']]);
+    const days=await r.press('strategy-by','day'),reviewed='Passed, with limits';
+    assert.deepEqual(rowsOf(days,'day'),[['2026-12-23','Pending','\u2013','\u2013','2','1','1','1',reviewed],['2026-12-22','+0.8%','\u22120.6%','+1.4%','0','0','0','0',reviewed],['2026-12-21','+0.4%','+0.8%','\u22120.4%','\u2013','\u2013','\u2013','\u2013',reviewed],['2026-12-18','+0.2%','0.0%','+0.2%','\u2013','\u2013','\u2013','\u2013','\u2013']],'the newest first; one held before the first update has its return alone');
+    const day=ways(days).find(to=>to.get('date')==='2026-12-22');assert.deepEqual(['page','list','forward_update'].map(key=>day.get(key)),['portfolio','changes','update-22'],'a day opens on what it changed');
+  });
+  await check('one that does not run has no days, and one without a line no years; each leads to what it holds',async()=>{
+    const r=reader({strategies:[RUNS,PASSED,BRIEF]});await r.open();const holds=markup=>markupNodes(markup).filter(n=>n.tag==='a'&&hasClass(n,'text-btn')).map(n=>new URLSearchParams(n.attrs.href.slice(1))).filter(to=>to.get('page')==='portfolio').map(to=>to.get('book')||'');
+    assert.deepEqual(holds(r.page()),[''],'the one that runs, on its latest day');
+    r.c.setRoute('#page=strategies&strategy=task-2');assert.deepEqual(pressed(r.page(),'strategy-by').map(([value])=>value),['year','month']);assert.deepEqual(holds(r.page()),['task-2'],'any other, on the last day of its backtest');
+    r.c.setRoute('#page=strategies&strategy=task-3');assert.deepEqual([pressed(r.page(),'strategy-by'),rowsOf(r.page(),'year')],[[],[]]);
+  });
+  await check('none yet says what will stand here and what to say to the agent, in words a press copies',async()=>{
+    const none=await reader({strategies:[]}).open(),copy=markupNodes(none).find(n=>n.attrs['data-action']==='copy-text').attrs['data-value'];
+    assert.equal(words(none),`Your strategies will stand here Say to the agent ${copy} Copy`);
+    assert.ok(!none.split('section-empty')[1].split('</p>')[0].includes('<svg'),'and no picture');
+  });
+  await check('one being read and one not read say so, and what was read is not lost',async()=>{
     const waiting=reader();assert.ok(words(waiting.page()).includes('Reading the strategies'));await settle();
-    let failing=true;const r=reader({fail:()=>failing});assert.ok(words(await r.open()).includes(r.word('not_read')));
+    let failing=true;const r=reader({fail:()=>failing}),text=words(await r.open());assert.ok(text.includes(vm.runInContext('t',r.c)('workbench.page.strategies_not_read'))&&text.includes('Try again'),text);
     failing=false;assert.ok(words(await r.press('strategies-again')).includes('Trend Rebound'));
-  });
-  await check('a strategy without a line keeps its figures and draws nothing',async()=>{
-    const bare={...SAVED,spans:[],basis:[]},r=reader({value:{...VALUE,strategies:[bare]}});
-    assert.ok(!(await r.open()).includes('plot-ours'));assert.ok(!(await r.press('card','task-2')).includes('<figure'));
-  });
-  await check('the board and a pressed card stay inside their limits',async()=>{
-    const r=reader();assert.deepEqual(over(await r.open(),'strategies','en'),[]);assert.deepEqual(over(await r.press('card','task-1'),'strategies','en'),[]);
   });
 });

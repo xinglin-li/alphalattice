@@ -98,6 +98,16 @@ class RequestFields(RequestFieldModel):
     """Which page of the Evidence ledger to read, from 1."""
     documents_page: int | None = Field(default=None, ge=1, le=100_000, strict=True)
     """Which page of the workspace's retained documents to read, from 1."""
+    filing_question: dict[str, Any] | None = None
+    """The question asked of a list's filings, as in `{phrases: [labor shortage], companies: [DE,
+    WMT], filed_from: 2026-10-01, filed_to: 2026-12-23}`: `companies` is a list of tickers or an
+    index's name (SP500, NASDAQ100, DJIA), and `forms`, `first_since` and `press_releases` are
+    optional."""
+    filing_search_id: UUID | None = None
+    """The filing search whose filings are opened or quoted."""
+    filing_quotes: dict[str, str | None] | None = Field(default=None, min_length=1, max_length=25)
+    """The filings to open or quote, as in `{0000320193-26-000026: null}`, by accession number:
+    null opens one, and a sentence of it in place of null puts its company on the list."""
     citation_entity_id: str | None = Field(default=None, min_length=1, max_length=32)
     """The entity whose citation to open."""
     citation_unit_id: str | None = Field(default=None, pattern=r"^u[0-9]{2,3}$")

@@ -159,8 +159,10 @@ def test_each_custom_factor_fault_is_refused_by_name_before_a_value(
             tmp_path, factor, sessions=SESSIONS, listings=LISTINGS, columns=dict(COLUMNS)
         )
 
-    with pytest.raises(ValueError, match=f"^{code}$"):
+    with pytest.raises(ValueError, match=code) as refused:
         values()
+    # a folder another program holds open is said in a note beside the refusal, never in its place
+    assert str(refused.value) == code
 
 
 @pytest.mark.proves("product_host.custom_factor_refuses_each_fault_by_name")

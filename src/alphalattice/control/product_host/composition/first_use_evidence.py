@@ -166,13 +166,7 @@ class FirstUsePacks:
     def close(self, timeout: float | None) -> bool:
         """Cancel the fetch, keeping what verified; whether it has ended within `timeout`."""
         self._stopping.set()
-        if self._worker is None:
-            return True
-        if timeout is None:
-            self._worker.close(timeout=0.0)
-            self._worker.wait_stopped()
-            return True
-        return self._worker.close(timeout=timeout)
+        return self._worker is None or self._worker.close(timeout=timeout)
 
 
 def install_at_book(host: _Host, task_id: UUID | str) -> str | None:

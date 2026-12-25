@@ -14,13 +14,14 @@ const LiveModels = (() => {
   const nameOf = (m) => labelOf(m.model_id) || METHOD_WORDS[m.model_id] ? methodWords(m.model_id) : html`<span class="mono">${m.model_id}</span>`;
   const failed = (m) => (m.contract?.findings || []).find((f) => f.code);
   /* The packets, once a visit: `leave` forgets them, so the next visit reads the Host again. */
-  async function ensure() {
-    if (!pages.has(app.page) || S.body || S.loading || S.error) return;
+  async function ensure(asked = false) {
+    if (!asked && !pages.has(app.page) || S.body || S.loading || S.error) return;
     const ticket = ++S.ticket; S.loading = true;
     try { const b = await Data.read('/api/models'); if (ticket === S.ticket) S.body = b; }
     catch (e) { if (ticket === S.ticket) S.error = e.message; }
-    finally { if (ticket === S.ticket) { S.loading = false; render(); } }
+    finally { if (ticket === S.ticket) { S.loading = false; paint(); } }
   }
+  const paint = () => pages.has(app.page) ? render() : patchMain(); // the Models page draws them in its panel
   function leave() { S.ticket++; S.body = null; S.error = ''; S.loading = false; S.notice = ''; S.refused = ''; S.pending = null; }
   function refresh() { leave(); render(); void ensure(); }
   /* Only what the Host offers: its `next_requests` name the activation or the deactivation. An agent's model without
@@ -101,7 +102,7 @@ const LiveModels = (() => {
     const m = (S.body?.models || []).find((x) => x.model_id === id), request = m?.next_requests?.[kind];
     if (!m || !request || !Data.offers(request.operation) || S.busy) return; // the route the session names
     S.pending = {kind, name: nameOf(m), path: Data.route(request.operation), payload: {model_id: request.model_id}};
-    const facts = [[t('Model'), nameOf(m)], [t('Numerical binding'), hashCell(m.contract?.numerical_binding_hash)], [t('Contract receipt'), hashCell(m.contract?.contract_receipt_hash)], ...(m.sandbox ? [[t('Sandbox study'), html`<span class="mono">${short(m.sandbox.study_task_id)}</span> · ${when(m.sandbox.recorded_at)}`]] : [])];
+    const facts = [[t('Model'), nameOf(m)], ...(m.sandbox ? [[t('Sandbox study'), when(m.sandbox.recorded_at)]] : [])];
     const activate = kind === 'activate';
     openDialog(t('Models · explicit confirmation'), t(activate ? 'Activate this model for this workspace?' : 'Deactivate this model?'), html`${kv(facts)}<p class="caption">${t(activate ? 'Its Alpha studies may then fit it, in this workspace alone. Activation records you and the time, the identity, its contract receipt and the sandbox study it passed; it edits no sealed record and fits nothing.' : 'It leaves this workspace\'s catalog, so a new study cannot fit it; a kept study that binds it still reads back.')}</p>`,
       html`${btn(t(activate ? 'Activate' : 'Deactivate'), 'model-commit', '', 'button primary', true)}`);
@@ -109,15 +110,18 @@ const LiveModels = (() => {
   async function commit() {
     const p = S.pending;
     if (!p || S.busy) return;
-    S.pending = null; S.busy = true; S.refused = ''; S.notice = ''; closeDialog(); render();
+    S.pending = null; S.busy = true; S.refused = ''; S.notice = ''; closeDialog(); paint();
     try {
       const b = await Data.post(p.path, p.payload);
       S.notice = b.status === 'ACTIVATED' ? t('Activated for this workspace: {model}.', {model: p.name}) : t('Deactivated: {model}. Kept studies that bind it still read back.', {model: p.name});
       S.ticket++; S.body = null;
     } catch (e) { S.refused = e.message; }
-    finally { S.busy = false; render(); void ensure(); }
+    finally { S.busy = false; paint(); void ensure(true); }
   }
   function open(id) { objectEntry('model:' + id); navigate('models', {model: id}, {replace: true}); }
   const turn = (way) => { S.page = Math.max(0, (S.page || 0) + (way === 'next' ? 1 : -1)); render(); };
-  return {pages, ensure, leave, refresh, page, open, list: () => navigate('models', {model: ''}), confirm, commit, turn};
+  /* What the page of trained models draws of this: every kind of model, and what the last request came to. */
+  const all = () => S.body ? S.body.models || [] : null;
+  const told = () => html`${S.error ? notRead(t('Models not read'), S.error, explain(String(S.error).split(':')[0])) : ''}${S.refused ? notRead(t('Model action refused'), S.refused, explainCode(S.refused)) : ''}${S.notice ? noteLine(t('Last operation'), S.notice) : ''}`;
+  return {pages, all, told, act, ensure, leave, refresh, page, open, list: () => navigate('models', {model: ''}), confirm, commit, turn};
 })();

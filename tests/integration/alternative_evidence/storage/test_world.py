@@ -255,6 +255,7 @@ def test_a_workspace_open_admits_each_document_once_with_its_facts(tmp_path, hos
         ("note-1", micros(CAPTURED)),
     ]
     assert known[1][1] == [micros(AMENDED)] * 2  # linked by its next version, a 0.2.7 fact too
+    assert world_reads.filed(history.store()) == {"AAPL": (3, FILED.date())}
     assert {kind: (host / "blobs" / d).read_bytes() for kind, d in digest.items()} == bodies
     doc_id, version_id = lake.execute(
         "SELECT CAST(doc_id AS VARCHAR), CAST(version_id AS VARCHAR)"

@@ -38,8 +38,7 @@ const meanings={
   'live-review.js:viewFacts:COMPLETE':'delivery facts',
   'live-views.js:overview:COMPLETE':'a completed goal record: its question no longer titles Home; its outcome is named beside it',
   'live-workspace.js:dataAnswer:PASS':'whether the prices can be used: the checks that did not pass, counted of them all',
-  'live-workspace.js:dataRows:PASS':'the checks that passed, counted of them all',
-  'live-workspace.js:HEALTH_STATUS:PASS':'one named data-health check passed, its check id shown beside it'
+  'live-workspace.js:dataRows:PASS':'the checks that did not pass, each by its name'
 };
 assert.deepEqual([...readers].sort(),Object.keys(meanings).sort(),
   'every COMPLETE/PASS reader has a reviewed scope');

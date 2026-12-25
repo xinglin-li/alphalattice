@@ -90,7 +90,11 @@ from alphalattice.control.product_host.plugins.registry import BUILTIN_NATIVE_HO
 from alphalattice.control.product_host.publication.goals import sessions_of
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.control.task_control.registry import DuckDbTaskControlRegistry
-from alphalattice.control.task_control.timing import read_stage_spans, stage_spans_path
+from alphalattice.control.task_control.timing import (
+    read_stage_spans,
+    seconds_running,
+    stage_spans_path,
+)
 from alphalattice.control.task_control.upgrade import set_aside
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.foundation.data_layer import history
@@ -1486,7 +1490,7 @@ class WorkspaceActivity:
         dispatcher, registry = self._dispatcher, self._registry
         if not referenced or dispatcher is None or registry is None:
             return {}
-        ids = [UUID(value) for value in sorted(referenced)]
+        ids, now = [UUID(value) for value in sorted(referenced)], dispatcher.clock()
         projection_batch = registry.projection_collection(ids)
         projected = {str(value.task_id): value for value in projection_batch.projections}
         refused = {str(task_id) for task_id in projection_batch.refused_task_ids}
@@ -1505,6 +1509,7 @@ class WorkspaceActivity:
             except KeyError:
                 continue  # a watched id this workspace never admitted
             body = task_status_body(shown)
+            body["running_seconds"] = seconds_running(shown, now)
             body["task_record_hash"] = shown.task_record_hash
             body["wakes"] = [
                 {**held, **refusal_words(held["result"]["failure"])}
@@ -1525,8 +1530,10 @@ class WorkspaceActivity:
         """Prove each registration's thread; cache only the command's observer capability."""
         if thread is not None:
             return codex_queue_reach(thread, path, scratch_root=self.workspace)
+        command, source = codex_command(
+            path
+        )  # its host's plugin is verified under a lock of its own
         with self._lock:
-            command, source = codex_command(path)
             if (
                 self._wake_capability is None
                 or self._wake_capability.get("command") != command

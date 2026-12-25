@@ -118,10 +118,10 @@ const wayOn = (code, state) => STOP_WAYS[code] ? t(STOP_WAYS[code]) : stateOf(st
 function durationText(ms, coarse = false) {
   const s = Math.max(0, Math.round(Number(ms) / 1000));
   if (!Number.isFinite(s)) return '';
-  if (s < 60) return coarse ? t('under 1 min') : `${s} s`;
+  if (s < 60) return coarse ? t('under 1 min') : t('workbench.page.duration_seconds', {n: s});
   const m = Math.round(s / 60);
-  if (m < 60) return `${m} min`;
-  return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`;
+  if (m < 60) return t('workbench.page.duration_minutes', {n: m});
+  return t('workbench.page.duration_hours', {h: Math.floor(m / 60), m: String(m % 60).padStart(2, '0')});
 }
 /* A moving run's elapsed time is the owner's finite nonnegative running_seconds, as of its
  * read; without that span nothing is inferred from the browser's clock. An ended run keeps

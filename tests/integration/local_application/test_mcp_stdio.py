@@ -13,7 +13,7 @@ import shutil
 import subprocess
 import sys
 import sysconfig
-from contextlib import asynccontextmanager, contextmanager, suppress
+from contextlib import asynccontextmanager, contextmanager, nullcontext, suppress
 from contextvars import ContextVar
 from dataclasses import replace
 from datetime import timedelta
@@ -45,9 +45,16 @@ from alphalattice.control.product_host.composition.portfolio_research_operations
 )
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.foundation.data_layer import history
-from alphalattice.interface.local_application import mcp_stdio
+from alphalattice.interface.local_application import (
+    cli,
+    lead_steps,
+    mcp_stdio,
+    native_bridge,
+    plain_agents,
+)
 from alphalattice.interface.local_application.cli_contract import (
     BUNDLE_WORKSPACE,
+    DELIVERY_LOST,
     REQUEST_PROVENANCE,
     RequestProvenance,
     command_table,
@@ -55,12 +62,15 @@ from alphalattice.interface.local_application.cli_contract import (
 from alphalattice.interface.local_application.client import (
     REFERENCE_LEDGER_NAME,
     LocalResearchClient,
+    LocalResearchClientError,
 )
 from alphalattice.interface.local_application.goals import (
+    FIRST_USE_HOURS,
     Goal,
     GoalCompletion,
     GoalSession,
     GoalSubmission,
+    target_sessions,
 )
 from alphalattice.interface.local_application.mcp_stdio import (
     CONNECTION_WIDTH,
@@ -228,8 +238,7 @@ async def _read_workspace(wire, live):
     )
     assert all(tool["inputSchema"]["additionalProperties"] is False for tool in tools)
     assert {tool["name"] for tool in tools if tool.get("annotations", {}).get("readOnlyHint")} == {
-        "wait_task",
-        "reflection_read",
+        "reflection_read"  # Codex's `wait_task` also takes a first use's steps
     }
     malformed = await wire.call("tools/call", name="task_show", arguments={})
     assert malformed["error"]["code"] == -32602
@@ -927,6 +936,255 @@ def test_a_committee_member_speaks_and_reads_its_floor_through_the_tools(live, t
     assert [m["author_session"] for m in kept.messages] == ["reader-thread", "mcp-wire-owner"]
 
 
+def _concluded(store, goal_id, now, state, *, vendor="codex", session="lead-thread"):
+    """The goal's own next revision, closed: given up, or complete by its session's submission."""
+    goal = store.head(goal_id)
+    content = dict(goal)
+    content.pop("goal_hash")
+    content.update(revision=goal.revision + 1, parent_hash=goal.goal_hash, state=state)
+    content.update(recorded_at=now, change_reason="Fixture review concluded.")
+    if state == "COMPLETE":
+        met = [{"criterion_id": c.criterion_id, "answer": "MET"} for c in goal.declaration.criteria]
+        said = {"outcome": "ACHIEVED", "summary": "The fixture concluded.", "criteria": met}
+        content["submission"] = GoalSubmission.model_validate(said)
+        content["completion"] = GoalCompletion(
+            checked_at=now,
+            sessions=(GoalSession(vendor=vendor, session_id=session),),
+            request_count=1,
+        )
+    return store.publish(Goal.seal(**content), goal.goal_hash)
+
+
+def _led_first_use(goals, now):
+    """An open first use, as its command opens it, led by the Codex session `lead-thread`."""
+    session = target_sessions(now.date(), now)["entry_session"]
+    words = f"The positions for {session}, with their review, stand for the person."
+    declaration = {
+        "title": "First use",
+        "objective": "The positions I'd hold, reviewed.",
+        "kind": "FIRST_USE",
+        "criteria": [{"criterion_id": "positions", "text": words}],
+        "target_date": str(session),
+    }
+    opened = goals.operate(
+        Request(operation="GOAL_OPEN", goal_declaration=declaration),
+        "EXTERNAL_AUTOMATION",
+        RequestProvenance(vendor="codex", session="lead-thread"),
+    )
+    return UUID(opened["goal_id"])
+
+
+@pytest.mark.parametrize("closed", ["OPEN", "ABANDONED", "COMPLETE"])
+@pytest.mark.proves("local_application.a_first_uses_steps_run_under_its_yes")
+def test_a_first_use_that_ends_between_two_requests_stops_its_step_there(live, monkeypatch, closed):
+    """Ended by its hours, given up or finished, it still gives its own lead the command."""
+    goals = live.operations.goals
+    now, sent = [goals.clock()], []
+    monkeypatch.setattr(goals, "clock", lambda: now[0])
+    monkeypatch.setattr(native_bridge, "first_use_setup", lambda *_: ({}, None))
+    monkeypatch.setattr(plain_agents, "session_reads_only", lambda _environment: True)
+    goal_id = _led_first_use(goals, now[0])
+    door = type(live.operations)
+    execute = door.execute
+
+    def ending(self, request, **given):
+        sent.append(request.operation)
+        if request.operation == "GOAL_OPEN":  # by which the Host offers the review it goes on with
+            assert REQUEST_PROVENANCE.get().reads_only
+        if request.operation == "DATA_ISSUES":
+            now[0] += timedelta(hours=FIRST_USE_HOURS)
+        return execute(self, request, **given)
+
+    monkeypatch.setattr(door, "execute", ending)
+
+    def step():
+        return mcp_stdio._lead_step(
+            live.workspace,
+            lambda _: nullcontext(),
+            {"step": {"command": "first-use prepare"}, "deadline_seconds": 60},
+            thread="lead-thread",
+            served=None,
+        ).answer
+
+    answer = step()
+    assert answer["failure_code"] == "goal.lead_step_not_covered", answer
+    assert sent == ["GOAL_SHOW", "GOAL_OPEN", "DATA_ISSUES", "WORKSPACE_PREPARE_PLAN"], sent
+    kept = goals.store.attributed(goal_id)
+    assert not [entry for entry in kept if entry.get("operation")], kept  # no work was done
+    assert " first-use prepare --sentence " in answer["next_command"]
+    if closed != "OPEN":
+        _concluded(goals.store, goal_id, now[0], closed)
+    sent.clear()  # and one that had ended before its step began
+    assert (again := step())["failure_code"] == "goal.lead_step_not_covered", again
+    assert sent == ["GOAL_SHOW", "GOAL_OPEN"] and again["next_command"] == answer["next_command"]
+
+
+@pytest.mark.proves("local_application.a_first_uses_steps_run_under_its_yes")
+def test_a_step_whose_wait_ran_out_goes_on_by_the_call_that_gives_the_whole_answer(
+    live, monkeypatch
+):
+    """Its continuation asks for the answer's file; the call keeps that answer for its reader."""
+    goals = live.operations.goals
+    monkeypatch.setattr(native_bridge, "first_use_setup", lambda *_: ({}, None))
+    for owner in (lead_steps, plain_agents):
+        monkeypatch.setattr(owner, "session_reads_only", lambda _environment: True)
+    _led_first_use(goals, goals.clock())
+    request, silent = LocalResearchClient.request, [True]
+
+    def lost(self, document, **given):
+        if silent[0] and document["operation"] == "DATA_ISSUES":
+            raise LocalResearchClientError(DELIVERY_LOST)
+        return request(self, document, **given)
+
+    monkeypatch.setattr(LocalResearchClient, "request", lost)
+
+    def step(given, seconds):
+        arguments = {"step": given, "deadline_seconds": seconds}
+        return mcp_stdio._lead_step(
+            live.workspace, lambda _: nullcontext(), arguments, thread="lead-thread", served=None
+        )
+
+    ran_out = step({"command": "first-use prepare"}, 2).answer
+    assert ran_out["wait_status"] == "MAX_WAIT_REACHED", ran_out
+    assert ran_out["next_command"] is None and "answer.json" not in json.dumps(ran_out)
+    assert (list(ran_out["next_requests"]), ran_out["next_commands"]) == (["again"], None)
+    silent[0] = False
+    call = ran_out["next_requests"]["again"]["mcp_tool"]["arguments"]
+    reply = step(call["step"], 60)
+    assert json.loads(reply.whole)["first_use"]["ask_now"], reply.answer
+
+
+@pytest.mark.proves("local_application.a_first_uses_steps_run_under_its_yes")
+def test_the_server_sends_what_the_leads_own_command_sends(live, tmp_path, monkeypatch, capsys):
+    """One record by either way: the Host is sent the same requests in the same order, under the
+    same session and goal, and gives the same answer, printed and whole. Only the server's say
+    nobody was asked."""
+    goals = live.operations.goals
+    monkeypatch.setattr(native_bridge, "first_use_setup", lambda *_: ({}, None))
+    for vendor in ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"):
+        monkeypatch.setenv(vendor, "lead-thread" if vendor.startswith("CODEX") else "")
+    goal = goals.store.head(_led_first_use(goals, goals.clock()))
+    sent, door = [], type(live.operations)
+    execute = door.execute
+
+    def kept(self, request, **given):
+        said = REQUEST_PROVENANCE.get()
+        sent.append((request, said.vendor, said.session, said.goal_id, said.lead_step))
+        return execute(self, request, **given)
+
+    monkeypatch.setattr(door, "execute", kept)
+    words = ["--sentence", goal.declaration.objective, "--date", str(goal.declaration.target_date)]
+    named = ["--package", "NO_SUCH_PACKAGE"]
+    for command, step, typed in (
+        ("first-use prepare", {}, [*words, "--max-wait", "48"]),
+        ("strategy-book controls", {"package": named[1]}, ["--goal", str(goal.goal_id), *named]),
+    ):
+        head = typed[:2] if typed[0] == "--goal" else []
+        line = [*head, *command.split(), *typed[len(head) :]]
+        for _ in range(2):  # a session's first answer also opens the Workbench, once
+            sent.clear()
+            cli.main(["--workspace", str(live.workspace), *line], serve=lambda _: 99)
+            by_command, asked = json.loads(capsys.readouterr().out), [*sent]
+        kept = tmp_path / f"{command}.json"
+        saved = [*line, "--output", str(kept)]
+        cli.main(["--workspace", str(live.workspace), *saved], serve=lambda _: 99)
+        capsys.readouterr()
+        sent.clear()
+        reply = mcp_stdio._lead_step(
+            live.workspace,
+            lambda _: nullcontext(),
+            {"step": {"command": command, **step}, "deadline_seconds": 60},
+            thread="lead-thread",
+            served=None,
+        )
+        whole = [json.loads(each) for each in (reply.whole, kept.read_bytes())]
+        for each in whole:  # the machine at that moment, where shown
+            each.pop("resource_estimate", None)
+        assert whole[0] == whole[1]
+        assert sent.pop(0)[0].operation == "GOAL_SHOW"  # which goal the step is for
+        assert [each[:4] for each in sent] == [each[:4] for each in asked] != []
+        assert {each[4] for each in sent} == {True} and {each[4] for each in asked} == {False}
+        for told in (by_command, reply.answer):
+            for own in ("request_id", "timing", "session_launches"):  # each call's own count
+                told.pop(own, None)
+            told["data"].pop("resource_estimate", None)  # the machine at that moment, where shown
+        assert reply.answer == by_command
+        sent.clear()
+
+
+@pytest.mark.proves("local_application.a_first_uses_steps_run_under_its_yes")
+def test_a_first_uses_lead_sends_its_steps_through_the_server_under_the_open_goal(
+    live, tmp_path, monkeypatch
+):
+    """The step is the lead's own command, judged request by request: it runs for the session
+    that leads the open first use, and for nobody else, no other step and no ended goal."""
+    project, env, _ = _bound(live, tmp_path)
+    env["CODEX_HOME"] = str(tmp_path / "codex-home")  # as the plugin's own entry passes it
+    record = tmp_path / "codex-home/sessions/2026/12/24/rollout-lead-thread.jsonl"
+    record.parent.mkdir(parents=True)
+    turn = {"type": "turn_context", "payload": {"sandbox_policy": {"type": "read-only"}}}
+    record.write_text(json.dumps(turn) + "\n", encoding="utf-8")
+    goals = live.operations.goals
+    now = [goals.clock()]
+    monkeypatch.setattr(goals, "clock", lambda: now[0])
+    goal_id = _led_first_use(goals, now[0])
+    controls = {"command": "strategy-book controls", "package": "NO_SUCH_PACKAGE"}
+    sent = []
+    door = type(live.operations)
+    execute = door.execute
+
+    def kept(self, request, **given):
+        sent.append((request.operation, REQUEST_PROVENANCE.get()))
+        return execute(self, request, **given)
+
+    monkeypatch.setattr(door, "execute", kept)
+
+    async def replay():
+        async with _installed(project, env, tmp_path / "lead.log") as wire:
+            await wire.initialize("codex-mcp-client", "2025-06-18", {})
+
+            async def step(thread, **given):
+                reply = await wire.call(
+                    "tools/call",
+                    name="wait_task",
+                    arguments={"step": given, "deadline_seconds": 60},
+                    _meta={"threadId": thread},
+                )
+                return reply["result"]["structuredContent"] if "result" in reply else reply
+
+            ran = await step("lead-thread", **controls)
+            assert ran.get("failure_code") != "goal.lead_step_not_covered", ran
+            assert [operation for operation, _ in sent] == ["GOAL_SHOW", "CONTROLS"]
+            assert {(p.session, p.lead_step) for _, p in sent} == {("lead-thread", True)}
+            reply = await wire.call("resources/read", uri=ran["resource_uri"])
+            whole = json.loads(reply["result"]["contents"][0]["text"])
+            assert whole["failure_code"] == ran["failure_code"], whole
+            assert sent[-1][1].goal_id == str(goal_id)  # as `--goal` names it for the command
+            for wrong in (
+                {"command": "strategy activate"},
+                {"command": "network set"},
+                {**controls, "package": "-h"},  # never an option of the command it runs
+                {"command": "review continue", "dir": "--help"},
+            ):
+                assert "error" in await step("lead-thread", **wrong)
+            unread = await step("lead-thread", command="strategy-book review")  # no package named
+            assert unread["failure_code"] == "local_client.usage_invalid", unread
+            folder = str(live.workspace / "output/review")
+            await step("lead-thread", command="strategy-book review", package="NONE", dir=folder)
+            asked = [said for operation, said in sent if operation == "ROAD_RUN"]
+            assert asked and all(said.reads_only and said.lead_step for said in asked), sent
+            for thread in ("reader-thread", "lead-thread"):
+                if thread == "lead-thread":
+                    now[0] += timedelta(hours=FIRST_USE_HOURS)  # the yes ends with its hours
+                refused = await step(thread, **controls)
+                assert refused["failure_code"] == "goal.lead_step_not_covered", refused
+                assert refused["next_command"].endswith(
+                    "strategy-book controls --package NO_SUCH_PACKAGE"
+                )
+
+    asyncio.run(replay())
+
+
 def _closed_reflection_goal(live, vendor, session, kind, *, observed=True):
     operations = live.operations
     observer = live.activity
@@ -949,29 +1207,8 @@ def _closed_reflection_goal(live, vendor, session, kind, *, observed=True):
         assert goal is not None
         submit = Request(operation="GOAL_SUBMIT", goal_id=goal_id, goal_submission={})
         closing = observer.entered(submit, caller="EXTERNAL_AUTOMATION") if observed else None
-        content = dict(goal)
-        content.pop("goal_hash")
-        now = operations.goals.clock()
-        content.update(
-            revision=goal.revision + 1,
-            parent_hash=goal.goal_hash,
-            state="COMPLETE",
-            recorded_at=now,
-            change_reason="Fixture review concluded.",
-            completion=GoalCompletion(
-                checked_at=now,
-                sessions=(GoalSession(vendor=vendor, session_id=session),),
-                request_count=1,
-            ),
-            submission=GoalSubmission.model_validate(
-                {
-                    "outcome": "ACHIEVED",
-                    "summary": "The fixture concluded.",
-                    "criteria": [{"criterion_id": "result", "answer": "MET"}],
-                }
-            ),
-        )
-        terminal = operations.goals.store.publish(Goal.seal(**content), goal.goal_hash)
+        store, now = operations.goals.store, operations.goals.clock()
+        terminal = _concluded(store, goal_id, now, "COMPLETE", vendor=vendor, session=session)
         if closing is not None:
             observer.returned(
                 closing,

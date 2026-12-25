@@ -61,6 +61,7 @@ UUID_FIELDS = frozenset(
         "decision_id",
         "update_task_id",
         "experiment_task_id",
+        "filing_search_id",
     }
 )
 HASH_FIELDS = frozenset(
@@ -74,6 +75,7 @@ HASH_FIELDS = frozenset(
     }
 )
 LITERAL_SEEDS = {
+    "record_id": TASK,
     "storage_cap_bytes": "auto",
     "review_subject": "trial:probe",
     "review_verdict": "success",
@@ -87,6 +89,7 @@ LITERAL_SEEDS = {
     "observed_through": "2024-08-09",
     "first_day": "2024-08-05",
     "last_day": "2024-08-09",
+    "filing_quotes": {"0000000001-24-000001": None},
     "feature_output": "RAW_VALUES",
     "risk_report_scope": "POST_OBSERVED_PORTFOLIO_WINDOW",
     "experiment_curation": {
@@ -151,6 +154,9 @@ REQUIRED_SEED_FIELDS = frozenset(
         "feature_factor_id",
         "feature_plan_hash",
         "feature_trial_id",
+        "filing_question",
+        "filing_quotes",
+        "filing_search_id",
         "finding_handle",
         "first_day",
         "foundation_admission_hash",
@@ -171,6 +177,7 @@ REQUIRED_SEED_FIELDS = frozenset(
         "network_enabled",
         "portfolio_session",
         "preparation_plan_hash",
+        "record_id",
         "remedy",
         "research_input_id",
         "research_input_plan_hash",
@@ -213,9 +220,16 @@ PUBLIC_SEAMS = frozenset(
         "session_projection",
         "today",
         "day_report",
+        "listing",
         "token_urlsafe",
+        "read_compared",
+        "read_opened_try",
+        "read_researches",
+        "read_workbench_data",
+        "read_workbench_factors",
+        "read_workbench_models",
         "read_workbench_strategies",
-        "workbench_history",
+        "named_days",
         "workbench_review",
         "open_html",
         "page_frame",
@@ -353,8 +367,15 @@ def registered_route_probes(live: Any) -> tuple[RouteProbe, ...]:
                 "PORTFOLIO_READBACK",
             ),
             ("GET", "/api/workbench/today"): ({}, "today", None),
+            ("GET", "/api/workbench/factors"): ({}, "read_workbench_factors", None),
+            ("GET", "/api/workbench/models"): ({}, "read_workbench_models", None),
+            ("GET", "/api/workbench/data"): ({}, "read_workbench_data", None),
+            ("GET", "/api/workbench/researches"): ({}, "read_researches", None),
+            ("GET", "/api/workbench/try"): ({"trial": TASK}, "read_opened_try", None),
+            ("GET", "/api/workbench/compare"): ({}, "read_compared", None),
             ("GET", "/api/workbench/strategies"): ({}, "read_workbench_strategies", None),
-            ("GET", "/api/workbench/history"): ({}, "workbench_history", None),
+            ("GET", "/api/workbench/history"): ({"day": TASK}, "named_days", None),
+            ("GET", "/api/workbench/record"): ({}, "listing", None),
             ("GET", "/api/workbench/review"): ({}, "workbench_review", None),
             ("GET", "/api/session"): ({}, "session_projection", None),
             ("POST", WORKBENCH_LINK_PATH): ({}, "token_urlsafe", None),
@@ -438,14 +459,34 @@ def public_seam(live: Any, seam: str) -> tuple[Any, str, Any | None]:
         return native_setup, seam, None
     if seam == "record":  # a CLI call's end, recorded in the Host's history
         return call_span, seam, None
+    if seam == "read_workbench_factors":
+        from alphalattice.control.product_host.composition import research_experiment_projection
+
+        return research_experiment_projection, seam, None
+    if seam == "read_workbench_models":
+        from alphalattice.control.product_host.composition import workbench_models
+
+        return workbench_models, seam, None
+    if seam == "read_workbench_data":
+        from alphalattice.control.product_host.composition import workbench_data
+
+        return workbench_data, seam, None
+    if seam in {"read_compared", "read_opened_try", "read_researches"}:
+        from alphalattice.control.product_host.composition import strategy_judge_task
+
+        return strategy_judge_task, seam, None
     if seam == "read_workbench_strategies":
         from alphalattice.control.product_host.composition import strategy_board
 
         return strategy_board, seam, None
-    if seam == "workbench_history":
+    if seam == "named_days":
         from alphalattice.control.product_host.composition import workbench_history
 
         return workbench_history, seam, None
+    if seam == "listing":
+        from alphalattice.control.product_host.composition import record_operations
+
+        return record_operations, seam, None
     if seam == "workbench_review":
         from alphalattice.control.product_host.composition import workbench_review
 

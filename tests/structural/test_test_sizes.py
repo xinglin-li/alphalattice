@@ -1003,10 +1003,14 @@ def test_collection_resolves_owned_size_or_names_the_conflict(
         data = json.dumps(nodes)
         assert len(data) > 32767
         path.write_text(data, encoding="utf-8")
+        wide = tmp_path / "tests/test_wide.py"
+        wide.parent.mkdir()
+        wide.write_text("".join(f"def test_case_{i}(): pass\n" for i in range(1400)), "utf-8")
         monkeypatch.delenv("ALPHALATTICE_PIPELINE_EVENTS", raising=False)
         monkeypatch.delenv("WK_SUITE_PLUGIN", raising=False)
         monkeypatch.setenv("ALPHALATTICE_PIPELINE_REQUIRED_TESTS", "@" + str(path))
-        config = SimpleNamespace(option=SimpleNamespace(deselect=["tests/test_wide.py"]), stash={})
+        option = SimpleNamespace(deselect=["tests/test_wide.py"])
+        config = SimpleNamespace(option=option, stash={}, rootpath=tmp_path)
         with suppress(pytest.UsageError):
             collection.pytest_configure(config)
         assert config.stash.get(collection.REQUIRED) == (tuple(nodes), ("tests/test_wide.py",))
@@ -1024,6 +1028,15 @@ def test_collection_resolves_owned_size_or_names_the_conflict(
         monkeypatch.setenv("ALPHALATTICE_PIPELINE_REQUIRED_TESTS", json.dumps(nodes[:1]))
         collection.pytest_configure(config)
         assert config.stash[collection.REQUIRED][0] == tuple(nodes[:1])
+        # 12-24: a test moved into a class was asked for by its old name, and two full runs filled
+        # their shared books for 13 and 25 minutes before a worker said so
+        wide.write_text("class TestWide:\n    def test_case_0(self, x): pass\n", "utf-8")
+        with pytest.raises(pytest.UsageError, match=r"missing tests/test_wide.py::test_case_0;"):
+            collection.pytest_configure(config)
+        moved = ["tests/test_wide.py::TestWide::test_case_0[1]"]
+        monkeypatch.setenv("ALPHALATTICE_PIPELINE_REQUIRED_TESTS", json.dumps(moved))
+        collection.pytest_configure(config)
+        assert config.stash[collection.REQUIRED][0] == tuple(moved)
         return
     if declared == ("commit-tier",):
         from devtools.testing import collection

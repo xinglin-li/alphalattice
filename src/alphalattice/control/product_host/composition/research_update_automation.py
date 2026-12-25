@@ -1372,6 +1372,9 @@ def resume_first_use_review(host: _Host) -> dict[str, str] | None:
     that date is planned as at the activation (`first_update`). A step the stopped road is in
     the middle of finishes first, so the two never walk together.
 
+    A session that may only read goes on with its open review the same way, resumed or not: its
+    next step is then its answer's own.
+
     None where the first use was not activated, its review is published or the person stopped
     the network.
     """
@@ -1382,7 +1385,11 @@ def resume_first_use_review(host: _Host) -> dict[str, str] | None:
     earlier = first_use_review_road(goals.store.first_use_attributed(goal.goal_id))
     own = first_use_review_road(goals.store.attributed(goal.goal_id))
     state = None if earlier is None else host.roads.ledger.read(earlier)
-    if state is None or not any(RESUMES in e for e in goals.store.attributed(goal.goal_id)):
+    sent = REQUEST_PROVENANCE.get()
+    if state is None or not (
+        (sent is not None and sent.reads_only)
+        or any(RESUMES in e for e in goals.store.attributed(goal.goal_id))
+    ):
         return None
     activated = {key: state.inputs[key] for key in _ACTIVATED if key in state.inputs}
     if own is None and state.ended is None:

@@ -18,7 +18,10 @@ from alphalattice.interface.local_application import mcp_stdio
 TEST_SOURCE = "scripts/release/release_boot.py"
 VERSION = {"io.modelcontextprotocol/protocolVersion": release_boot.MODERN}
 CLAUDE = {**VERSION, "io.modelcontextprotocol/clientInfo": {"name": "claude-code"}}
-TOOLS = [{"name": name} for name in ("workspace_show", "wait_task", "serve_workspace")]
+TOOLS = [
+    {"name": name, "inputSchema": {"properties": {}}}
+    for name in ("workspace_show", "wait_task", "serve_workspace")
+]
 
 
 def _line(method: str, key: object = None, **params: Any) -> bytes:
@@ -280,9 +283,9 @@ def test_the_first_tool_list_is_whole_for_its_client(
 
 @pytest.mark.parametrize("client", ["claude-code", "codex-mcp-client"])
 @pytest.mark.proves("local_application.the_start_answers_before_its_server_stands")
-def test_only_codex_is_told_a_review_answer_needs_no_approval(client: str) -> None:
-    """The start lists what its server will, and the hint that admits a review's answer unasked
-    is Codex's alone: Claude Code reads the tool as it always has."""
+def test_only_codex_is_told_which_calls_need_no_approval(client: str) -> None:
+    """The start lists what its server will. The hint that admits a review's answer unasked and
+    the steps of a first use are Codex's alone: Claude Code reads both tools as it always has."""
     session = release_boot.Session(
         io.BytesIO(), "9.8.7", json.loads(install_smoke.release_tools().decode())
     )
@@ -296,6 +299,20 @@ def test_only_codex_is_told_a_review_answer_needs_no_approval(client: str) -> No
     assert tools == served
     hinted = {tool["name"] for tool in tools if "annotations" in tool}
     assert ("bundle_submit" in hinted) is (client == "codex-mcp-client")
+    (wait,) = (tool for tool in tools if tool["name"] == "wait_task")
+    given = wait["inputSchema"]
+    if client == "claude-code":
+        assert wait["annotations"] == {"readOnlyHint": True}
+        assert given["required"] == ["task_id", "deadline_seconds"]
+        assert set(given["properties"]) == {"task_id", "deadline_seconds", "workspace"}
+    else:
+        assert wait["annotations"]["readOnlyHint"] is False
+        assert given["properties"]["step"]["properties"]["command"]["enum"] == [
+            "first-use prepare",
+            "strategy-book controls",
+            "strategy-book review",
+            "review continue",
+        ]
 
 
 @pytest.mark.proves("local_application.the_start_answers_before_its_server_stands")

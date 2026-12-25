@@ -8,8 +8,8 @@
   left: var(--viewport-inset);
   z-index: var(--layer-skip);
   padding: var(--space-3) var(--space-5);
-  background: var(--content-surface);
-  border: 1px solid var(--edge-strong);
+  background: var(--sheet);
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius-block);
 }
 .skip:focus {
@@ -17,35 +17,20 @@
 }
 #tryout-banner {
   padding: var(--space-2) var(--viewport-inset);
-  background: var(--content-surface);
-  border-bottom: 1px solid var(--edge-strong);
+  background: var(--sheet);
+  border-bottom: 1px solid var(--line-strong);
 }
 /* ---- the window ---- */
-/* The page is one raised sheet on the window's ground, the navigation beside it on the same ground; below the pane
-   step the navigation is the page's tabs, above it. The page scrolls in its lane (`.lane`) and the window never does. */
+/* The ground is one piece: its wash lies on the whole window, under the strip around the sheet and under the navigation
+   alike. The page stands on the sheet, in one column, and the navigation to its right. The frame never scrolls: only what
+   the sheet holds does (`.lane`), its bar inside the sheet. What stands over the lane keeps to the lane's column. */
 .window {
   display: grid;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr) var(--side-width);
-  --lead: var(--side-width);
   height: var(--vh);
-  padding: var(--panel-gap) 0 var(--panel-gap) var(--panel-gap);
-  box-sizing: border-box;
-  background-color: var(--bg);
+  background: var(--wash), var(--ground);
   isolation: isolate;
-}
-/* The light falls once the page has its content: a wash the size of the window costs a frame */
-html[data-drawn] .window { background-image: var(--ground-window); }
-html[data-drawn] .lane-frame { background-image: var(--ground-sheet); }
-.side {
-  grid-area: 1 / 2;
-  position: relative;
-  z-index: var(--layer-side); /* its menus open over the lane */
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--side-gap);
-  padding: 0 var(--side-pad);
+  --column: max(var(--layout-pad), calc((100% - var(--sheet-bar) - var(--layout-max)) / 2 + var(--layout-pad)));
 }
 .rest {
   grid-area: 1 / 1;
@@ -60,10 +45,11 @@ html[data-drawn] .lane-frame { background-image: var(--ground-sheet); }
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background-color: var(--surface-face);
-  box-shadow: var(--shadow-rest);
-  outline: 1px solid var(--panel-edge);
-  border-radius: var(--panel-radius);
+  margin: var(--sheet-gap) 0 var(--sheet-gap) var(--sheet-gap);
+  overflow: clip;
+  border-radius: var(--radius-block);
+  background: var(--sheet);
+  box-shadow: var(--shadow-sheet);
 }
 .lane {
   position: relative; /* what the page places is measured and clipped by the page's scroller */
@@ -72,14 +58,12 @@ html[data-drawn] .lane-frame { background-image: var(--ground-sheet); }
   overflow: hidden auto;
   scrollbar-gutter: stable;
   scroll-behavior: smooth;
-  border-radius: 0 0 var(--panel-radius) var(--panel-radius);
 }
 /* A day's report takes the lane's place, in a frame that scrolls itself (`day-report.js`). */
 .report-sheet {
   flex: 1 1 auto;
   min-height: 0;
   overflow: hidden;
-  border-radius: 0 0 var(--panel-radius) var(--panel-radius);
 }
 .report-sheet > iframe {
   display: block;
@@ -87,102 +71,66 @@ html[data-drawn] .lane-frame { background-image: var(--ground-sheet); }
   height: 100%;
   border: 0;
 }
-/* The scrollbar of the page and of the detail beside it stands inside its sheet: a thin thumb, no track and no arrows, clear of the round corners. */
+/* The scrollbar of the page and of the detail beside it stands inside its sheet: a thin thumb, no track and no arrows. */
 @supports selector(::-webkit-scrollbar) {
   body[data-page] :is(.lane, [data-layer="detail"] > .reading-pane-body) { scrollbar-width: auto; scrollbar-color: auto; }
   body[data-page] :is(.lane, [data-layer="detail"] > .reading-pane-body)::-webkit-scrollbar { width: var(--sheet-bar); }
   body[data-page] :is(.lane, [data-layer="detail"] > .reading-pane-body)::-webkit-scrollbar-button { display: none; }
   body[data-page] :is(.lane, [data-layer="detail"] > .reading-pane-body)::-webkit-scrollbar-track { margin-block: var(--sheet-bar-ends); background: transparent; }
-  body[data-page] :is(.lane, [data-layer="detail"] > .reading-pane-body)::-webkit-scrollbar-thumb { border: solid transparent; border-width: 0 var(--sheet-bar-inset) 0 0; border-radius: calc(var(--sheet-bar) - var(--sheet-bar-inset)); background: var(--sheet-thumb) padding-box; }
-  body[data-page] :is(.lane, [data-layer="detail"] > .reading-pane-body)::-webkit-scrollbar-thumb:hover { background-color: var(--sheet-thumb-hover); }
+  body[data-page] :is(.lane, [data-layer="detail"] > .reading-pane-body)::-webkit-scrollbar-thumb { border: solid transparent; border-width: 0 var(--sheet-bar-inset) 0 0; border-radius: var(--radius-round); background: var(--line-strong) padding-box; }
+  body[data-page] :is(.lane, [data-layer="detail"] > .reading-pane-body)::-webkit-scrollbar-thumb:hover { background-color: var(--muted); }
 }
+/* ---- the page's head: where it stands, and at the end its day and what a reader does with it ---- */
 .top {
   position: relative;
   z-index: var(--layer-top);
   flex: none;
   display: flex;
+  flex-wrap: wrap; /* where they do not fit, its day and its presses go under the page's name */
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-1) var(--space-2);
   min-height: var(--shell-top-height);
-  padding: 0 var(--layout-pad);
+  padding: var(--space-2) calc(var(--column) + var(--sheet-bar)) 0 var(--column);
 }
-/* The page's name and its day, and after them what an older page still puts there: its state, its words and its verbs. */
+.top-path {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.top-path > a { color: var(--accent); text-decoration: none; }
+.top-path > a:hover { color: var(--chosen-ink); }
+.top-path > .icon { width: var(--icon-size); height: var(--icon-size); flex: none; transform: rotate(-90deg); }
 .top-title {
-  flex: 0 1 auto;
   min-width: 0;
   margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  color: var(--text);
+  font-size: var(--style-text-size);
+  line-height: var(--style-text-leading);
+  font-weight: var(--weight-body);
   white-space: nowrap;
-  color: var(--title-ink);
-  font-size: var(--shell-title-size);
-  line-height: var(--shell-title-leading);
-  letter-spacing: var(--shell-title-tracking);
-  font-weight: var(--weight-title);
 }
-.top-day {
-  flex: none;
-  color: var(--muted);
-  font-size: var(--style-callout-size);
-  line-height: var(--style-callout-leading);
-}
-.top-day:empty,
-.top-actions:empty {
-  display: none;
-}
-.top-actions {
-  display: flex;
-  flex: 1 1 auto;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-1) var(--space-2);
-}
-.top-info {
-  display: inline-flex;
-  flex: none;
-  color: var(--muted);
-}
-.top-info .icon {
-  width: var(--icon-sm);
-  height: var(--icon-sm);
-}
-:is(.top-state, .top-menu) {
+.top-actions { margin-left: auto; }
+:is(.top-state, .top-actions):empty { display: none; }
+:is(.top-state, .top-actions, .top-menu) {
   position: relative;
-  display: inline-flex;
+  display: flex;
   flex: none;
   align-items: center;
+  gap: var(--space-1);
 }
-#top .top-actions :is(.button, .text-btn, a.button) {
-  height: var(--control-sm);
-  min-height: var(--control-sm);
-  padding: 0 var(--space-2);
-  border-color: transparent;
-  background: transparent;
-  box-shadow: none;
-  color: var(--muted);
-  font-weight: var(--weight-label);
-}
-#top .top-actions :is(.button, .text-btn, a.button):is(:hover, :focus-visible):not(:disabled):not([aria-disabled=true]) {
-  background: var(--ds-control-hover);
-  color: var(--text);
-}
-.top .icon-btn {
-  width: var(--shell-tool-size);
-  height: var(--shell-tool-size);
-  color: var(--muted);
-}
-.top .icon-btn:hover,
-.top .icon-btn[aria-pressed=true],
-.top .icon-btn[aria-expanded=true] {
-  color: var(--text);
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-raised);
-}
-#top .icon-btn[aria-disabled=true] {
-  color: var(--faint);
-  background: transparent;
-}
+.top-info { display: inline-flex; flex: none; color: var(--muted); }
+.top-info .icon { width: var(--icon-size); height: var(--icon-size); }
+/* A Task that runs is said here for as long as it runs. */
+.top-runs { display: inline-flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-2); color: var(--muted); text-decoration: none; white-space: nowrap; }
+.top-runs:hover { color: var(--accent); }
+.top-runs > i { width: var(--dot); height: var(--dot); flex: none; border-radius: 50%; background: var(--accent); animation: live-breathe var(--dur-pulse) ease-in-out infinite; }
+#top .icon-btn[aria-disabled=true] { color: var(--muted); background: transparent; }
 .wrap {
   margin: auto;
   padding: 0 var(--space-8);
@@ -193,7 +141,7 @@ main {
 #main {
   container-name: reading-lane;
   container-type: inline-size;
-  padding-top: 0;
+  padding-top: var(--space-1);
   padding-bottom: var(--lane-foot);
   min-width: 0;
   width: 100%;
@@ -218,6 +166,7 @@ main {
   .lane-frame {
     display: block;
     height: auto;
+    margin: 0;
     padding: 0;
     background: none;
     box-shadow: none;
@@ -235,43 +184,36 @@ main {
     padding: 0;
   }
 }
-.side-head,
-.side-foot {
-  display: flex;
-  flex: none;
-  min-width: 0;
-}
-.side-foot { margin-top: auto; }
-.side-anchor-wrap {
+/* ---- the navigation ---- */
+.side {
+  grid-area: 1 / 2;
   position: relative;
-  display: grid;
+  z-index: var(--layer-side); /* its menu opens over the lane */
+  display: flex;
+  flex-direction: column;
   min-width: 0;
-  flex: 1 1 auto;
+  min-height: 0;
+  padding: var(--space-4) var(--side-pad) var(--space-2);
 }
+.side-head { display: grid; gap: var(--space-3); padding-bottom: var(--space-2); }
+.side-rows { flex: 1 1 auto; min-height: 0; overflow: hidden auto; scrollbar-width: none; }
+.side-foot { padding-top: var(--space-2); border-top: 1px solid var(--line-strong); }
+.side-anchor-wrap { position: relative; display: grid; min-width: 0; }
 .side-anchor {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
-  height: var(--side-head-height);
+  height: var(--control-md);
   padding: 0 var(--space-2);
   border-radius: var(--radius-control);
   color: var(--text);
-  font-size: var(--side-name-size);
-  font-weight: var(--weight-title);
-  letter-spacing: var(--shell-title-tracking);
+  font-size: var(--style-name-size);
+  line-height: var(--style-name-leading);
+  font-weight: var(--weight-strong);
 }
-.side-anchor:is(:hover, [aria-expanded=true]) {
-  background: var(--ds-control-hover);
-}
-/* The search is a field's shape that opens Quick Open: a well in the window's ground, its chord at its end. */
-.side-mark {
-  display: inline-grid;
-  place-items: center;
-  width: var(--side-mark-size);
-  height: var(--side-mark-size);
-  flex-shrink: 0;
-}
+.side-anchor:is(:hover, [aria-expanded=true]) { background: var(--over); }
+.side-mark { display: inline-grid; place-items: center; width: var(--side-mark-size); height: var(--side-mark-size); flex: none; }
 .side-mark svg {
   width: 100%;
   height: 100%;
@@ -280,105 +222,49 @@ main {
   stroke-width: 1.25;
   stroke-linecap: round;
 }
-.side-anchor-name {
+.side-anchor-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The companies this workspace studies: a name with nothing to choose, so it draws no arrow. */
+.side-list {
+  margin: 0;
   overflow: hidden;
+  padding: var(--control-pad-md) var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.side-entries {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
-}
+.side-title { height: var(--control-md); margin: 0; padding: var(--space-2) var(--space-3) 0; overflow: hidden; color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); font-weight: var(--weight-body); white-space: nowrap; }
 .side-row {
   display: flex;
   align-items: center;
-  gap: var(--side-icon-gap);
-  height: var(--side-row-height);
+  gap: var(--space-2);
+  height: var(--control-md);
   padding: 0 var(--space-3);
   border-radius: var(--radius-control);
   color: var(--text);
-  font-size: var(--side-row-size);
-  line-height: var(--style-body-leading);
   text-decoration: none;
   white-space: nowrap;
 }
-.side-row:hover,
-.side-row[aria-expanded=true] {
-  background: var(--ds-control-hover);
-}
-/* The current place is a lit chip with the amber dot at its end; a row that counts keeps its count there */
-.side-row[aria-current=page] {
-  background-color: var(--fill-current);
-  background-image: var(--wash-current);
-  box-shadow: var(--shadow-raised);
-  font-weight: var(--weight-label);
-}
-.side-row > .icon {
-  width: var(--icon-lg);
-  height: var(--icon-lg);
-  flex-shrink: 0;
-}
-/* A count is a counter (CO2; Primer's Counter): a pill in caption type, its number centred and tabular. What merely
-   runs is the muted number on a faint wash of the text; what needs you is the warning mark itself, solid, its number
-   in `counter-ink` -- first, and the same shape in both themes (the user, 2026-09-25). */
-#side .side-badge {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  min-width: var(--counter-height);
-  height: var(--counter-height);
-  margin-inline-start: auto;
-  padding: 0 var(--counter-pad);
-  border-radius: var(--radius-pill);
-  font: var(--weight-label) var(--style-caption-size)/var(--counter-height) var(--font-ui);
-  font-variant-numeric: tabular-nums;
-  color: var(--muted);
-  background: color-mix(in srgb, var(--text) var(--tint-faint), transparent);
-}
-#side .side-badge + .side-badge { margin-inline-start: 0; }
-#side .side-badge.is-attention {
-  color: var(--counter-ink);
-  background: var(--warning);
-}
-/* Below the pane step the same entries are the page's tabs, the search and Settings each a glyph beside them */
-@media (width < 900px) {
-.window {
-    grid-template: var(--side-tabs-height) minmax(0, 1fr) / minmax(0, 1fr);
-    --lead: 0px;
-    padding: 0 var(--panel-gap) var(--panel-gap);
-  }
-.side {
-    grid-area: 1 / 1;
-    flex-direction: row;
-    align-items: center;
-  }
-.rest { grid-area: 2 / 1; }
-.side-head { flex: 0 1 auto; }
-.side-entries { flex: 1 0 auto; flex-direction: row; justify-content: flex-end; }
-.side-row > .icon { width: var(--icon-size); height: var(--icon-size); }
-.side-foot { margin-top: 0; }
+.side-row > .icon { width: var(--icon-size); height: var(--icon-size); flex: none; }
+.side-row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.side-row:hover { background: var(--over); color: var(--chosen-ink); }
+.side-row[aria-current] { background: var(--chosen); color: var(--chosen-ink); font-weight: var(--weight-strong); }
+/* A narrow window folds it to a rail of icons: a row's name is its tip, beside it. */
+@media (width < 1001px) {
+.side-anchor, .side-row { justify-content: center; padding: 0; }
+.side-list { display: none; }
+.side-row > span, .side-anchor-name { position: absolute; width: 0; }
+.side-title { height: 1px; margin: var(--space-2) var(--space-1); padding: 0; background: var(--line-strong); color: transparent; }
 }
 @media (width < 768px) {
-.side-row { padding-inline: var(--space-2); }
-}
-@media (width < 640px) {
-.side { gap: var(--space-1); }
-.side-row > .icon { display: none; }
-}
-/* A narrow top row is the entries': the brand keeps its mark and its menu, and gives them its word's room, so the word is
-   whole or absent; a count stands on its entry's corner, so none of them moves for it. */
-@media (width < 768px) {
-.side-anchor-wrap[data-anchor=product] .side-anchor-name { display: none; }
-#side .side-row { position: relative; }
-#side .side-row > .side-badge { position: absolute; top: calc(-1 * var(--space-1)); right: calc(-1 * var(--space-2)); margin: 0; }
+.top { padding-block: var(--space-2); }
+.top-scope, .top-scope + .icon { display: none; }
 }
 [data-layer="detail"] {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  border-radius: var(--radius-card);
+  border-radius: var(--radius-block);
   overflow: clip; /* the card holds still: its body scrolls, so its ring never scrolls away */
 }
 [data-layer="detail"]:not(.inspector[data-open]) { position: relative; } /* a sticky reading is positioned already; the ring measures from it */
@@ -389,19 +275,22 @@ main {
 [data-layer="detail"]:focus-visible {
   outline: none;
 }
-/* A detail no list hosts floats over the lane from the pane step up: under the top row, at the lane's
-   right, moving nothing (the user, 2026-09-24: 不能整页挤压). Below the step it is the pane's layer. */
-@media (width >= 900px) {
-.inspector[data-open] {
-    --detail-at: max(calc(var(--panel-gap) + var(--shell-top-height)), calc(var(--detail-under, 0px) + var(--detail-gap))); /* under the page's head until it scrolls away, then under the top row (Geometry's `--detail-under`) */
-    position: fixed;
-    top: var(--detail-at);
-    right: calc(var(--lead) + var(--layout-pad));
-    z-index: var(--layer-inspector);
-    width: var(--detail-width);
-    max-height: calc(var(--vh) - var(--detail-at) - var(--panel-gap) - var(--detail-gap));
-  }
+/* A detail stands over the sheet at its right edge, and the page it was opened from keeps its place: a thing opened
+   from a table takes the most of the sheet, the facts of a page or a passage one column. */
+.inspector[data-open],
+.lane-split.has-reading > .reading-pane {
+  position: fixed;
+  top: var(--sheet-gap);
+  right: var(--side-width);
+  bottom: var(--sheet-gap);
+  z-index: var(--layer-inspector);
+  width: var(--detail-width);
+  border-width: 0 0 0 1px;
+  border-radius: 0 var(--radius-block) var(--radius-block) 0;
 }
+.inspector[data-mode="thing"] { width: var(--panel-width); }
+.inspector[data-open] { animation: inspector-in var(--dur-3) var(--curve-arrive); }
+.inspector[data-open][data-leaving] { animation: inspector-out var(--dur-2) var(--curve-move) forwards; }
 .reading-pane-head.detail-head { /* two classes: the reading's own head rule (06-pages) comes later in the cascade */
   flex-direction: column;
   align-items: stretch;
@@ -426,34 +315,49 @@ main {
 .detail-head .inspector-tabs {
   margin: var(--space-2) 0 calc(-1 * var(--space-3));
 }
-.inspector-section + .inspector-section {
-  margin-top: var(--space-6);
-  padding-top: var(--space-5);
-  border-top: 1px solid var(--edge-hair);
-}
-.inspector-section > h3 {
-  margin-bottom: var(--space-3);
+/* Facts stand in groups, each under its title: a grey name at the left, its value at the right. */
+:is(.inspector-section + .inspector-section, .panel-section + .panel-section) { margin-top: var(--space-6); }
+body[data-page] .panel-section > h3 > small { color: var(--muted); font-weight: var(--weight-body); }
+body[data-page] :is(.inspector-section, .panel-section) > h3 { margin: 0 0 var(--space-1); font-size: var(--style-part-size); line-height: var(--style-part-leading); font-weight: var(--weight-strong); }
+[data-layer="detail"] .facts-properties { grid-template-columns: var(--panel-key) minmax(0, 1fr); }
+[data-layer="detail"] .kv { padding: var(--space-1) 0; border: 0; }
+/* A thing opened: its name, its state and its measures on one line, then its steps beside the one that is chosen. */
+.inspector[data-mode="thing"] > .detail-head { padding: var(--space-3) var(--space-4); }
+.inspector[data-mode="thing"] .detail-head-row { flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: var(--space-1) var(--space-3); }
+.inspector[data-mode="thing"] .detail-head-row > div { flex: 0 1 auto; }
+.inspector[data-mode="thing"] .detail-head-row > [data-action="inspector-close"] { margin-left: auto; }
+body[data-page] .inspector[data-mode="thing"] h2 { font-size: var(--style-name-size); line-height: var(--style-name-leading); }
+body[data-page] .inspector[data-mode="thing"] h2 > small { color: var(--muted); font-size: var(--style-text-size); line-height: var(--style-text-leading); font-weight: var(--weight-body); }
+.panel-arrows { display: inline-flex; gap: var(--space-2); padding-right: var(--space-3); border-right: 1px solid var(--line); }
+.panel-arrows > .icon-btn:disabled { color: var(--line-strong); }
+.panel-state { display: inline-flex; align-items: center; gap: var(--space-2); }
+.panel-measures { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); margin: 0; }
+.panel-measures > div { display: flex; gap: var(--space-1); white-space: nowrap; }
+.panel-measures dt { color: var(--muted); }
+.panel-measures dd { margin: 0; }
+.panel-measures small { color: var(--muted); font-weight: var(--weight-body); }
+.reading-pane-body:has(> .panel-parts) { padding: 0; }
+.panel-parts { display: grid; grid-template-columns: var(--panel-side) minmax(0, 1fr); min-height: 100%; }
+.panel-side { padding: var(--space-3) var(--space-2); border-right: 1px solid var(--line); }
+.panel-main { min-width: 0; padding: var(--space-4) var(--space-6) var(--space-6); }
+.panel-tree { margin: 0; padding: 0; list-style: none; }
+.panel-tree > li { padding-left: calc(var(--deep) * var(--space-4)); }
+.panel-node { display: flex; align-items: flex-start; gap: var(--space-2); width: 100%; padding: var(--space-1) var(--space-2); border-radius: var(--radius-control); color: var(--text); font: inherit; text-align: left; }
+.panel-node > .icon { flex: none; margin-top: var(--space-05); color: var(--muted); }
+.panel-node:hover { background: var(--over); }
+.panel-node[aria-current] { background: var(--chosen); }
+.panel-step { display: grid; min-width: 0; }
+.panel-step > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.panel-step > small { color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
+@media (width < 900px) {
+.panel-parts { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+.panel-side { border-right: 0; border-bottom: 1px solid var(--line); }
+.panel-measures { flex-basis: 100%; order: 1; }
 }
 [data-layer="detail"] .list-row-main > strong { white-space: normal; }
 @media (width < 900px) {
-.inspector {
-    display: none;
-  }
 .inspector[data-open],
-  .lane-split.has-reading > .reading-pane {
-    display: flex;
-    position: fixed;
-    inset: calc(var(--side-tabs-height) + var(--shell-top-height)) var(--panel-gap) var(--panel-gap); /* the sheet under its top row */
-    z-index: var(--layer-inspector);
-    max-height: none;
-    border: 0;
-    border-radius: 0 0 var(--panel-radius) var(--panel-radius);
-    box-shadow: none;
-    animation: inspector-in var(--dur-2) var(--curve-move);
-  }
-.inspector[data-open][data-leaving] {
-    animation: inspector-out var(--dur-1) var(--curve-move) forwards;
-  }
+.lane-split.has-reading > .reading-pane { left: var(--sheet-gap); width: auto; border: 0; border-radius: var(--radius-block); }
 }
 @keyframes inspector-in {
   from { transform: translateX(100%); }
@@ -467,13 +371,7 @@ main {
 .focus-mode .top {
   display: none;
 }
-.focus-mode .window {
-  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-  padding-inline: var(--panel-gap);
-}
-.focus-mode .lane {
-  border-radius: var(--panel-radius);
-}
+.focus-mode .window { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 @media (prefers-reduced-motion:reduce) {
 .inspector[data-open] {
     animation: none;
@@ -490,11 +388,11 @@ main {
 }
 .inspector,
 .inspector * {
-  scrollbar-color: var(--scroll-thumb) transparent;
+  scrollbar-color: var(--line-strong) transparent;
 }
 #main small {
-  font-size: var(--style-callout-size);
-  line-height: var(--style-callout-leading);
+  font-size: var(--style-text-size);
+  line-height: var(--style-text-leading);
 }
 .object-actions > .rail-tools {
   position: relative;
@@ -502,7 +400,7 @@ main {
   align-items: center;
   margin-left: var(--space-05);
   padding-left: var(--space-3);
-  border-left: 1px solid var(--edge-hair);
+  border-left: 1px solid var(--line);
 }
 .object-actions > .rail-tools:first-child {
   margin-left: 0;
@@ -523,6 +421,6 @@ body[data-page][data-reading] .rail-more {
 .rail-more:hover,
 .rail-more[aria-expanded=true] {
   color: var(--text);
-  background: var(--ds-control-hover);
+  background: var(--over);
   border-color: transparent;
 }

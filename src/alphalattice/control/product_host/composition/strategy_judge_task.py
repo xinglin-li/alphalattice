@@ -11,7 +11,10 @@ from __future__ import annotations
 
 import json
 import shutil
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, date, datetime
+from functools import lru_cache
+from operator import itemgetter
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Protocol
 from uuid import UUID
@@ -19,6 +22,7 @@ from uuid import UUID
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceSecurityError
 from alphalattice.capabilities.domain_contracts.environment import package_versions
+from alphalattice.control.product_host.composition.local_web_query import named
 from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.composition.task_kinds import STRATEGY_JUDGE_TASK_KIND
 from alphalattice.control.product_host.research_authoring.feature_activations import (
@@ -56,8 +60,14 @@ from alphalattice.control.workspace_runtime.content_store import (
     full_content_proof,
 )
 from alphalattice.control.workspace_runtime.paths import make_confined_parents, resolve_confined
-from alphalattice.foundation.data_layer import history
-from alphalattice.foundation.data_layer.history_file_research import ResearchTry, research
+from alphalattice.foundation.data_layer import experiences, history
+from alphalattice.foundation.data_layer.history_file_research import (
+    Research,
+    ResearchTry,
+    files_of,
+    research,
+    researched,
+)
 from alphalattice.foundation.data_layer.history_file_results import (
     StandingResult,
     file_result,
@@ -84,20 +94,27 @@ from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
 from alphalattice.interface.local_application.failure_codes import public_failure
+from alphalattice.interface.local_application.web import LocalWebError
 from alphalattice.investment.portfolio_strategy_lab.application import strategy_trial
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import Word
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_scorecard import (
+    read_beside,
+    read_books,
     read_scorecard,
     read_try,
 )
+from alphalattice.investment.portfolio_strategy_lab.reporting.study_tries import read_studies
+from alphalattice.investment.risk_research.experiments.contracts import RISK_RETURN_PREPARATION_KIND
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.identity import canonical_json, identity_blake3, tagged_blake3
 
 if TYPE_CHECKING:
+    from alphalattice.control.product_host.publication.goals import GoalStore
     from alphalattice.control.task_control.contracts import (
         TaskExecution,
         TaskExecutionCompatibility,
     )
+    from alphalattice.interface.local_application.goals import GoalDeclaration
 
     from .application_session import WorkspaceApplicationSession
     from .goals import GoalApplication
@@ -105,6 +122,8 @@ if TYPE_CHECKING:
 
 _STAGE: Final = "judge"
 _CATEGORY: Final = "strategy-judge"
+_LINES_HELD: Final = 1024
+"""How many tries' lines the Host keeps read, each a few hundred bytes of a 100 KB scorecard."""
 _KEPT: Final = f"{FOLDER}/.judging"
 """Where an open try keeps its answers, by its id, until it ends."""
 _HOST: Final = ("host", "host")
@@ -117,6 +136,8 @@ _CONTRACT_ID = tagged_blake3(
 _COSTS: Final = {"bps_per_side": strategy_trial.COST_BPS_PER_SIDE}
 _MACHINES: Final = frozenset({NO_ROOM, UNHELD})
 """What a child is refused with for this computer's want, not its file's: the try stays open."""
+COMPARED: Final = 5
+"""The most tries one comparison holds."""
 _FAULTS: Final = {SLOW: FileFault.OVER_TIME, MEMORY: FileFault.OVER_MEMORY}
 
 
@@ -315,6 +336,18 @@ def _kept_scorecard(workspace: Path, digest: str) -> dict[str, Any]:
     return scorecard
 
 
+@lru_cache(maxsize=_LINES_HELD)
+def _kept_line(workspace: Path, digest: str) -> dict[str, Any]:
+    """What a research's one line of a try reads of its scorecard, without the returns of its days.
+    A scorecard never changes once it is written, and every try of the workspace is listed at each
+    visit, so it is opened once."""
+    scorecard = _kept_scorecard(workspace, digest)
+    if "failed" in scorecard:
+        return {name: scorecard[name] for name in ("span", "failed")}
+    fall = scorecard["strategy"]["deepest_fall"]
+    return {"span": scorecard["span"], "strategy": {"deepest_fall": fall}}
+
+
 def _did_not_run(
     strategy: StrategyFile, trial: RunningTry, error: StrategyRefused
 ) -> dict[str, Any]:
@@ -428,32 +461,216 @@ def _entry(
     )
 
 
-def read_research(call: WorkspaceOperationCall[_Host]) -> dict[str, Any]:
+def read_research(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
     """A goal's research from its question to its last try, or the workspace's loose tries for no
     goal, as known at the request's known time; refused by name for a goal not held then."""
-    request, workspace = call.request, call.operations.workspace_session.workspace
+    request, operations = call.request, call.operations
     known = request.experience_known_at
-    known_us = None if known is None else round(datetime.fromisoformat(known).timestamp() * 1e6)
-    goal = None if request.goal_id is None else str(request.goal_id)
     try:
-        log, held = ledger()
-        found = research(log, held, goal, known_us=known_us)
-        tries = [
-            {"number": number} | _research_try(workspace, one, found.files_now)
-            for number, one in enumerate(found.tries, 1)
-        ]
+        found = _one_research(
+            operations.workspace_session.workspace,
+            None if request.goal_id is None else str(request.goal_id),
+            operations.goals.store.declaration_of(request.goal_id),
+            None if known is None else round(datetime.fromisoformat(known).timestamp() * 1e6),
+        )
     except DataError as error:  # the read's own code, or the history unavailable
         return refused(public_failure(error, "experience.history_unavailable"))
+    return found | {"known_at": known}
+
+
+def read_researches(workspace: Path, store: GoalStore) -> dict[str, object]:
+    """Every research of the workspace as a row of its record, the one asked last first: what it
+    asked, how many tries it made and how many pass today, the one that stands farthest above
+    nothing, and the newest note saved on it. Its loose tries are one row."""
+    rows = []
+    try:
+        log, held = ledger()
+        for goal in researched(log, held):
+            declared = store.declaration_of(None if goal is None else UUID(goal))
+            found = _one_research(workspace, goal, declared)
+            if found["tries"] or found["to_test"]:
+                rows.append(_row(found))
+    except DataError as error:
+        return refused(public_failure(error, "experience.history_unavailable"))
+    return {"status": "RESEARCHES", "researches": rows}
+
+
+def _row(found: Mapping[str, Any]) -> dict[str, Any]:
+    tries = found["tries"]
+    measured = [one | one.get("measure", {}) for one in tries]
+    best = max(
+        (one for one in measured if one.get("t") is not None), key=itemgetter("t"), default=None
+    )
+    shown = (
+        "goal_id",
+        "title",
+        "question",
+        "began_at",
+        "tried",
+        "passed",
+        "passed_today",
+        "lesson",
+    )
+    told = (
+        "number",
+        "trial",
+        "from",
+        "to",
+        "lead",
+        "t",
+        "mark_today",
+        "deepest_fall",
+        "word_today",
+    )
+    return {
+        **{name: found[name] for name in shown},
+        "asked_at": max((one["asked_at"] for one in tries), default=found["began_at"]),
+        "to_test": len(found["to_test"]),
+        "best": None if best is None else {name: best[name] for name in told if name in best},
+        "tries": [
+            {name: one.get(name) for name in ("number", "trial", "state", "word_today")}
+            for one in tries
+        ],
+    }
+
+
+def _one_research(
+    workspace: Path,
+    goal: str | None,
+    declared: GoalDeclaration | None,
+    known_us: int | None = None,
+) -> dict[str, Any]:
+    """The research of a goal under its question as `declared` now, or the loose tries for no goal;
+    as known at an earlier moment, under the question it was opened with.
+
+    The studies a goal of another kind ran, a first use's training among them, put a strategy to
+    use: only those run for a stated idea are its research, and its own note is no lesson."""
+    log, held = ledger()
+    found = research(log, held, goal, known_us=known_us, apart={RISK_RETURN_PREPARATION_KIND})
+    asked = declared is None or declared.kind == "RESEARCH"
+    title, question = (
+        (found.title, found.objective)
+        if declared is None or known_us is not None
+        else (declared.title, declared.objective)
+    )
+    ran = [one for one in found.studies if asked or one.question is not None]
+    moments = {one.trial_id: one.asked_us for one in ran}
+    lines = [
+        *((one.asked_us, _research_try(workspace, one, found.files_now)) for one in found.tries),
+        *(
+            (at, line | {"asked_at": _moment(at)})
+            for line in read_studies(ran)
+            for at in (moments[line["trial"]],)
+        ),
+    ]
+    tries = [
+        {"number": number} | line
+        for number, (_, line) in enumerate(sorted(lines, key=lambda one: one[0]), 1)
+    ]
     return {
         "goal_id": goal,
-        "title": found.title,
-        "question": found.objective,
+        "title": title,
+        "question": question,
         "began_at": None if found.began_us is None else _moment(found.began_us),
-        "known_at": known,
         "tried": len(tries),
         "passed": sum(one.get("word") == Word.BETTER.value for one in tries),
+        "passed_today": sum(one.get("word_today") == Word.BETTER.value for one in tries),
         "files_tried_in_all": found.files_now,
+        "lesson": _lesson(
+            experiences.recorded(log, workspace=held, cutoff_us=known_us)[0],
+            {goal if asked else None, *_ids(found)},
+        ),
         "tries": tries,
+        "to_test": [
+            {"idea": one.text, "stated_at": _moment(one.stated_us)} for one in found.to_test
+        ],
+    }
+
+
+def read_opened_try(query: Mapping[str, list[str]], workspace: Path) -> dict[str, object]:
+    """The judged file's try the query names (`trial`), opened: its book and its list's on the same
+    days, and what its file says of itself beside the one it was changed from; refused by name for
+    a try with no such result."""
+    trial = named(query, "trial")
+    try:
+        file, parent = files_of(*ledger(), trial)
+        (scorecard,) = _judged(workspace, [trial])
+    except DataError as error:
+        return refused(public_failure(error, "experience.history_unavailable"))
+    if scorecard is None:
+        return refused("experience.trial_unknown")
+    return {
+        "status": "TRY",
+        "trial": trial,
+        **read_books(scorecard),
+        "says": _told(workspace, file),
+        "said_before": _told(workspace, parent),
+    }
+
+
+def read_compared(trials: Sequence[str], workspace: Path) -> dict[str, object]:
+    """Two to five judged files' tries on the days they share, in the order named; refused by name
+    when one of them has no such result."""
+    few(trials, "trial")
+    try:
+        scorecards = _judged(workspace, trials)
+    except DataError as error:
+        return refused(public_failure(error, "experience.history_unavailable"))
+    if None in scorecards:
+        return refused("experience.trial_unknown")
+    beside = read_beside([one for one in scorecards if one is not None])
+    named = zip(trials, beside["tries"], strict=False)
+    return {"status": "COMPARED"} | beside | {"tries": [{"trial": t} | one for t, one in named]}
+
+
+def few(keys: Sequence[str], named: str) -> None:
+    """Refuses a comparison of fewer than two, of more than one picture holds, or of one twice."""
+    if len(set(keys)) != len(keys) or not 2 <= len(keys) <= COMPARED:
+        raise LocalWebError(f"local_web.query_parameter_invalid:{named}")
+
+
+def _judged(workspace: Path, trials: Sequence[str]) -> list[dict[str, Any] | None]:
+    """The scorecard of each try whose file ran over its span; None for any other."""
+    log, held = ledger()
+    found: list[dict[str, Any] | None] = []
+    for trial in trials:
+        result = None if files_of(log, held, trial)[0] is None else file_result(log, trial)
+        measured = result is not None and result.lead is not None
+        found.append(_kept_scorecard(workspace, result.scorecard) if result and measured else None)
+    return found
+
+
+def _told(workspace: Path, file: str | None) -> dict[str, Any] | None:
+    """How a file names itself, in how many parts it trades and the most one name may be; None
+    where the workspace no longer keeps its checked bytes."""
+    if file is None:
+        return None
+    try:
+        one = kept(resolve_confined(workspace, CHECKED), file)
+    except (OSError, WorkspaceSecurityError, StrategyRefused):
+        return None
+    return {"name": one.name, "parts": one.parts, "largest_name": one.largest_name}
+
+
+def _ids(found: Research) -> Iterable[str | None]:
+    """What a note on this research may review: a try, or the Task that ran it."""
+    yield from (one.trial_id for one in found.tries)
+    for study in found.studies:
+        yield from (study.trial_id, study.task_id)
+
+
+def _lesson(saved: Iterable[Mapping[str, Any]], reviewed: set[str | None]) -> dict[str, Any] | None:
+    """The newest note saved on one of the `reviewed`, in its author's words: its first lesson,
+    else its conclusion."""
+    of = [one for one in saved if one["subject"]["id"] in reviewed]
+    if not of:
+        return None
+    newest = max(of, key=lambda one: one["recorded_at"])
+    first = next(iter(newest["lessons"]), newest["conclusion"])
+    return {
+        "line": first if isinstance(first, str) else first["lesson"],
+        "saved_at": newest["recorded_at"],
+        "experience": newest["experience_id"],
     }
 
 
@@ -472,7 +689,7 @@ def _research_try(workspace: Path, one: ResearchTry, files_now: int) -> dict[str
     if one.result is None:
         return said
     assert one.files_then is not None  # an ended try with a scorecard had started
-    scorecard = _kept_scorecard(workspace, one.result.scorecard)
+    scorecard = _kept_line(workspace, one.result.scorecard)
     return said | read_try(scorecard, one.result, files_then=one.files_then, files_now=files_now)
 
 
@@ -480,4 +697,12 @@ def _moment(at_us: int) -> str:
     return datetime.fromtimestamp(at_us / 1e6, UTC).isoformat()
 
 
-__all__ = ["StrategyJudgeCommand", "read_research", "route"]
+__all__ = [
+    "StrategyJudgeCommand",
+    "few",
+    "read_compared",
+    "read_opened_try",
+    "read_research",
+    "read_researches",
+    "route",
+]

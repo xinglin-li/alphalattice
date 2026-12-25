@@ -14,25 +14,25 @@ run('workbench_side_dock', async () => {
   const said=(markup,entry)=>markup.slice(markup.indexOf('>',markup.indexOf(`data-entry="${entry}"`))+1).split('</a>')[0].replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();
   const drawn=(c)=>{const side={innerHTML:'',querySelector(){return null;},querySelectorAll(){return [];}},select=c.document.querySelector;
     c.document.querySelector=selector=>selector==='#side'?side:select(selector);c.probe.Window.renderSide();
-    return markupNodes(side.innerHTML).filter(n=>n.attrs['data-entry']).map(n=>({at:n.attrs['data-entry'],said:said(side.innerHTML,n.attrs['data-entry']),current:n.attrs['aria-current']==='page',page:new URLSearchParams(n.attrs.href.split('#')[1]).get('page')}));};
-  // Four places and Settings: no fifth, no panel of every page, and nothing of the workspace.
-  for(const [lang,words] of [['en',['Today','Strategies','Review','Record','Settings']],['zh',['今日','策略','复核','记录','设置']]]) await check('Four places, and Settings/'+lang,()=>{
-    const c=localizedContext(lang), rows=drawn(c);
-    assert.deepEqual(rows.map(r=>r.at),['today','strategies','review','record','settings']);
-    assert.deepEqual(rows.map(r=>r.said.replace(/ \d+$/,'')),words);
-    assert.deepEqual(rows.filter(r=>r.at!=='review').map(r=>r.page),['overview','strategies','requests','settings']);
-    assert.equal(rows.filter(r=>r.current).length,1,'one place is lit');
+    return {markup:side.innerHTML,rows:markupNodes(side.innerHTML).filter(n=>n.attrs['data-entry']).map(n=>({at:n.attrs['data-entry'],said:said(side.innerHTML,n.attrs['data-entry']),lit:n.attrs['aria-current'],page:new URLSearchParams(n.attrs.href.split('#')[1]).get('page')}))};};
+  // Eleven entries, every one always there: the day and what was done first, then research and the portfolio under their names, Data and Settings at the foot. No count, nothing that unfolds, and none for the report.
+  for(const [lang,words,titles] of [['en',['Overview','Research log','Backtests','Factor tests','Models','Strategies','Holdings','Rebalance','Risks','Data','Settings'],['Research','Portfolio']],['zh',['\u603b\u89c8','\u7814\u7a76\u8bb0\u5f55','\u56de\u6d4b','\u56e0\u5b50\u68c0\u9a8c','\u6a21\u578b','\u7b56\u7565','\u6301\u4ed3','\u8c03\u4ed3','\u98ce\u9669\u63d0\u793a','\u6570\u636e','\u8bbe\u7f6e'],['\u7814\u7a76','\u7ec4\u5408']]]) await check('Eleven entries under two names/'+lang,()=>{
+    const {markup,rows}=drawn(localizedContext(lang));
+    assert.deepEqual(rows.map(r=>r.at),['overview','requests','portfolio-studies','factor','alpha','strategies','portfolio','changes','evidence','data','settings']);
+    assert.deepEqual(rows.map(r=>r.said),words,'each its whole name, with no count');
+    assert.deepEqual([...markup.matchAll(/<h2 class="side-title">([^<]*)<\/h2>/g)].map(m=>m[1]),titles);
+    assert.deepEqual(markup.split('<h2 class="side-title">').map(part=>[...part.matchAll(/data-entry="([^"]*)"/g)].length),[2,3,6],'four of the portfolio, and the foot after them');
+    assert.deepEqual(rows.filter(r=>r.lit).map(r=>[r.at,r.lit]),[['overview','page']],'the page in view is lit');
     counts.places=(counts.places||0)+1;
   });
-  // Every page keeps its address and stands under one of the five.
-  await check('Every page stands under one place',()=>{
-    const at={};
-    for(const page of Object.keys(makeContext({hash:'#page=overview'}).probe.ROUTES)){
-      const c=localizedContext('en');c.probe.app.page=page;const lit=drawn(c).filter(r=>r.current).map(r=>r.at);
-      assert.equal(lit.length,1,page+' lights '+JSON.stringify(lit));(at[lit[0]]??=[]).push(page);}
-    assert.deepEqual(at.today,['overview']);
-    for(const [place,pages] of Object.entries({strategies:['strategies','portfolio','lab','performance'],review:['evidence','report','team-committee'],record:['requests','goals','tasks','history'],settings:['data','storage','upgrade']}))
-      for(const page of pages) assert.ok(at[place].includes(page),page+' stands under '+place);
+  // Every page keeps its address and stands under one of the eleven.
+  await check('Every page stands under one entry, a report among what was done',()=>{
+    const at={},lit=(page,extra='')=>{const c=localizedContext('en');c.setRoute('#page='+page+extra);c.probe.app.page=page;return drawn(c).rows.filter(r=>r.lit);};
+    for(const page of Object.keys(makeContext({hash:'#page=overview'}).probe.ROUTES)){const one=lit(page);assert.equal(one.length,1,page+' lights '+JSON.stringify(one));(at[one[0].at]??=[]).push(page);}
+    assert.deepEqual(at.overview,['overview']);
+    for(const [entry,pages] of Object.entries({requests:['requests','goals','tasks','history','report'],'portfolio-studies':['lab','compare'],alpha:['models','risk'],strategies:['performance'],portfolio:['portfolio'],evidence:['team-committee','handoff'],data:['issues'],settings:['storage','upgrade']}))
+      for(const page of pages) assert.ok(at[entry].includes(page),page+' stands under '+entry);
+    assert.equal(lit('portfolio','&list=changes')[0].at,'changes','what the day changed has its own');
     counts.placed_pages=Object.values(at).flat().length;
   });
   // The workspace is named on Settings, by the folder a person chose and never by its id, with the ways to another.

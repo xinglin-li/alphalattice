@@ -54,7 +54,7 @@ class HttpSource(StrEnum):
 
 
 _SOURCE_HOSTS = {
-    HttpSource.SEC: frozenset({"data.sec.gov", "www.sec.gov"}),
+    HttpSource.SEC: frozenset({"data.sec.gov", "efts.sec.gov", "www.sec.gov"}),
     HttpSource.UNIVERSE: frozenset({"en.wikipedia.org"}),
     HttpSource.YAHOO_FINANCE: frozenset(
         {

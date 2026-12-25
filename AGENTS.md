@@ -8,9 +8,10 @@ Missing files mean no personal instructions yet. Reopen a file only after it
 changes. A checkpoint opens only its new role's instructions. On Codex, set
 `max_output_tokens` to 10000 on a product command so its answer arrives whole.
 
-AlphaLattice computes and records local quantitative research. State the question,
-follow its `next_action` and `next_requests`, and explain the evidence. A nested
-hint applies only to its own part.
+AlphaLattice computes and records local quantitative research, and finds which
+companies say something in their SEC filings. State the question, follow its
+`next_action` and `next_requests`, and explain the evidence. A nested hint applies
+only to its own part.
 
 ## Read the person's layer
 
@@ -99,9 +100,9 @@ independent validation or trades.
 
 ## Read earlier research
 
-For earlier findings or mistakes to avoid, read the selected workspace's Host
-history. Start with `alphalattice experience recall --query "<sentence>"` for a
-question or `alphalattice experience brief --goal <goal-id>` for a Goal.
+For earlier findings or mistakes to avoid, read the workspace's Host history:
+`alphalattice experience recall --query "<sentence>"` for a question or
+`alphalattice experience brief --goal <goal-id>` for a Goal.
 `alphalattice experience list` reads trials, notes and recorded experiences. For method
 comparison use
 `alphalattice experience sql --statement "SELECT method, count(*) FROM experience GROUP BY method"`.
@@ -112,8 +113,8 @@ Personal memory supplies context.
 ## Change the checkout
 
 Fix a runtime bug or add a strategy, model or Feature kernel in a separate source
-checkout. A wheel supplies the runtime and guidance. For research, keep the wheel
-unchanged, use its offered methods, and name unsupported targets or horizons.
+checkout. For research, keep the wheel unchanged, use its offered
+methods, and name unsupported targets or horizons.
 In a checkout, find the owner in `docs/public-source/extending.md`, change it and
 run its regression tests. For a custom factor through the installed plugin
 interface, follow the
@@ -268,14 +269,14 @@ it once then (`held_until` on the activation's answer), and your goal wait
 wakes when it ends. They correct the date with one note. `first_use.road` is the whole first use, one
 command a step; each answer names the next, and `first_use.setup` names what this
 session's setup lacks, with its way on. Tell the person the
-delegated steps in `before_first_use`. While the Workbench is open, Home asks its
+delegated steps in `before_first_use`. While the Workbench is open, Overview asks its
 one question and `ask_now` is empty: point the person there and go on.
 Otherwise ask it natively and run its `relay` in order; on "yes, but ...", then
 the named part's own command.
 Its yes to helpers stands for the workspace within recorded limits. A later review, a Daily's included, names it as `standing_choice`;
 ask again only when the Host names a limit the prepared offer exceeds.
 Use each answer's own offered relay, including no, with the person's exact words.
-At `RELAY_FIRST_USE_ANSWERS`, use that ask, or the offered wait while Home shows it, then the
+At `RELAY_FIRST_USE_ANSWERS`, use that ask, or the offered wait while Overview shows it, then the
 offered command.
 When an answer carries `network_use`, say its `words` in one line. A relayed
 daily network yes stands until the person tells you to stop.

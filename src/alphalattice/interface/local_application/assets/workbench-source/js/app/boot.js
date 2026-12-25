@@ -3,14 +3,9 @@
   const initial = hashParams();
 
   // Viewer preferences are independent of the route.
-  // law 150: the glass is off (the parameters' `opaque` mode) while the system asks for less transparency
-  if (typeof matchMedia === 'function') {
-    const plain = matchMedia('(prefers-reduced-transparency: reduce)'), follow = () => document.body.classList.toggle('opaque-controls', plain.matches);
-    follow(); plain.addEventListener('change', follow);
-  }
   const theme = initial.get('theme') || readPreference('theme') || app.theme;
   app.theme = THEMES.includes(THEME_ALIASES[theme] || theme) ? (THEME_ALIASES[theme] || theme) : 'follow';
-  if (typeof matchMedia === 'function') matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (app.theme === 'follow') { applyTheme(); Window.renderTop(); } }); // following the host, live
+  if (typeof matchMedia === 'function') matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (app.theme === 'follow') { applyTheme(); Window.renderSide(); } }); // following the host, live
   const lang = initial.get('lang') || readPreference('lang') || 'en';
   I18N.set(lang);
 
@@ -19,11 +14,7 @@
   Events.bind();
   LiveViews.bind(); LiveTasks.bind(); LiveWorkspace.bind();
 
-  if (!initial.has('page')) { // no address: the entry last left
-    const left = readPreference('entry');
-    app.page = Data.entryPage(initial) || {strategies: 'strategies', record: 'requests'}[left] || 'overview';
-    if (app.page === 'overview' && left === 'review') replaceHash({open: 'review'}); // no page named: what the workspace waits for still decides
-  }
+  if (!initial.has('page')) app.page = Data.entryPage(initial) || Window.leftAt(); // no address: the row last left, and what the workspace waits for still decides
   readRoute();
   // A zh reader's first paint waits for the dictionary the prelude asked for; an
   // English reader's does not wait for anything.

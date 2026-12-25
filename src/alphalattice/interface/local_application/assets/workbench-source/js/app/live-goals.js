@@ -139,7 +139,7 @@ const LiveGoals = (() => {
     const newer = b.head_hash && g.goal_hash !== b.head_hash;
     const historical = newer ? noteLine(t('A newer revision exists.'), '', 'neutral', btn(t('Open current revision'), 'goal-open', g.goal_id, 'button compact')) : '';
     const missing = gaps.length ? noteLine(t('Missing'), gaps.map((x) => x.stage ? codeWords(x.stage) : x.reference_id).join(' · '), 'warning') : '';
-    return html`${objectHead(said.title, html`<p class="lede owner-text">${said.objective}</p>${criteria}`, primary, checkLine(b.head || g), tools, {object: true, id: g.goal_hash, facts, scope: {name: said.title, href: routeUrl('goal', {goal: addressed()}), self: app.page === 'goal'}})}${historical}${missing}`;
+    return html`${objectHead(said.title, html`<p class="lede owner-text">${said.objective}</p>${criteria}`, primary, checkLine(b.head || g), tools, {object: true, id: g.goal_hash, facts})}${historical}${missing}`;
   }
   function page() {
     if (!selected() && !listing()) return null;

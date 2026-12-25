@@ -1805,6 +1805,25 @@ def jscpd_runner(
     return modules / "jscpd/run-jscpd.js"
 
 
+def _any_of(lines: set[str], width: int = 16) -> Callable[[str], bool]:
+    """Whether a text holds any of `lines`, each looked up by its first letters. One pattern of them
+    all tried every line at every letter: 110 s for a join of 143 files (2026-12-24), 3 s so."""
+    starts = defaultdict(list)
+    for line in lines:
+        starts[line[:width]].append(line)
+    short = [line for line in lines if len(line) < width]
+    few = re.compile("|".join(map(re.escape, short))) if short else None
+
+    def held(text: str) -> bool:
+        return (few is not None and few.search(text) is not None) or any(
+            text.startswith(line, at)
+            for at in range(len(text) - width + 1)
+            for line in starts.get(text[at : at + width], ())
+        )
+
+    return held
+
+
 def clone_problems_batch(
     changes: list[tuple[str, str | None, str]],
     corpus: dict[str, str],
@@ -1816,15 +1835,13 @@ def clone_problems_batch(
     wanted = set().union(*(windows for _path, _rows, windows in prepared))
     if not wanted:
         return [[] for _change in changes]
-    anchors = re.compile(
-        "|".join(re.escape("".join(max(window, key=len).split())) for window in wanted)
-    )
+    held = _any_of({"".join(max(window, key=len).split()) for window in wanted})
     texts = dict(corpus)
     texts.update((path, new) for path, _old, new in changes)
     candidates = {
         path: _code_lines(path, text)
         for path, text in sorted(texts.items())
-        if path not in GENERATED and anchors.search("".join(text.split()))
+        if path not in GENERATED and held("".join(text.split()))
     }
     candidates = {path: rows for path, rows in candidates.items() if len(rows) >= 8}
     origins = defaultdict(list)

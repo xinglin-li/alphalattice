@@ -32,6 +32,8 @@ class Call(NamedTuple):
     stdout: TextIO
     stderr: TextIO
     workspace_purpose: WorkspacePurpose | None = None
+    whole: list[bytes] | None = None
+    """Where a caller that prints no file keeps what `--output` would have saved."""
 
 
 CLI_CALL: ContextVar[Call | None] = ContextVar("cli_invocation", default=None)
@@ -87,6 +89,12 @@ def unused_answer() -> Path:
     while saved.exists():
         saved, number = saved.with_name(f"answer-{number}.json"), number + 1
     return saved
+
+
+def whole_answer() -> list[bytes] | None:
+    """Where the current call keeps its command's whole answer; None keeps none."""
+    call = CLI_CALL.get()
+    return None if call is None else call.whole
 
 
 def search_path() -> str | None:

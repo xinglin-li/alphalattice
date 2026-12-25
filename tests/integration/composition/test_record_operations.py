@@ -1,0 +1,812 @@
+"""Everything done in a workspace read in one list and by its id."""
+
+from __future__ import annotations
+
+import html
+import json
+import threading
+from collections.abc import Iterator
+from contextlib import closing
+from dataclasses import replace
+from datetime import UTC, datetime
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, NamedTuple
+from uuid import UUID
+
+import pytest
+
+from alphalattice.capabilities.domain_contracts.telemetry_names import SPAN_PRODUCT_OPERATION
+from alphalattice.control.product_host.composition import record_operations as record
+from alphalattice.control.product_host.composition.goal_ends import GoalEnds
+from alphalattice.control.product_host.composition.research_workspace import (
+    ResearchWorkspaceManifest,
+    publish_research_workspace_manifest,
+)
+from alphalattice.control.product_host.publication.goals import GoalStore
+from alphalattice.control.task_control.contracts import TaskLifecycle
+from alphalattice.foundation.data_layer import experiences, history
+from alphalattice.foundation.data_layer import history_file_tries as tries
+from alphalattice.foundation.data_layer.history_file_results import record_failure, record_result
+from alphalattice.foundation.data_layer.log import HostLog, replay, uuid7
+from alphalattice.foundation.data_layer.project import differences
+from alphalattice.interface.local_application import goal_history
+from alphalattice.interface.local_application.client import report_page
+from alphalattice.interface.local_application.experiment_report import render_goal
+from alphalattice.interface.local_application.goals import (
+    Goal,
+    GoalCompletion,
+    GoalDeclaration,
+    GoalReference,
+    GoalSession,
+    GoalSubmission,
+)
+from alphalattice.interface.local_application.record_report import entry_word, step_word, why_said
+from tests._support.history_fixtures import FILE_ENTRY
+from tests._support.history_fixtures import recording_history as recording_history
+from tests.integration.data_layer.test_experiences import REQUESTED
+from tests.integration.data_layer.test_history_file_results import AGENT, RESULT
+
+TEST_SOURCE = "src/alphalattice/control/product_host/composition/record_operations.py"
+
+KEY = "sk-" + "a" * 24
+NOW = datetime(2026, 12, 24, 15, tzinfo=UTC)
+DAY = "portfolio_public_watermark_advancement"
+BOOK_DAY = "portfolio_decision_update"
+SAID = GoalSubmission.model_validate(
+    {
+        "outcome": "PARTLY_ACHIEVED",
+        "summary": "Calm names led, but not by more than luck.",
+        "criteria": [
+            {"criterion_id": "answer", "answer": "MET"},
+            {"criterion_id": "costs", "answer": "NOT_ASSESSED", "note": "Costs were not varied."},
+        ],
+        "findings": [{"finding_id": "calm", "text": "Calm names fell less."}],
+        "problems": [{"problem_id": "short", "text": "Two years are few."}],
+        "follow_ups": ["Try it over nine years."],
+    }
+)
+
+SCORECARD: dict[str, Any] = {
+    "in_words": ["It earned 9.0% a year.", "Its lead is 30.0 points a year.", "It fell 21%."]
+}
+"""What a judged file's scorecard says today, as `test_strategy_judge_task` proves of a real one."""
+FAULT = {"what": "It ran out of time.", "change": "Read less each day."}
+"""What it says of a file its own fault stopped."""
+SELECTOR = {
+    "update_publication_hash": "blake3:" + "c" * 64,
+    "position_basis": "CONDITIONAL_ESTIMATE",
+}
+TODAY: dict[str, Any] = {
+    "status": "TODAY",
+    "review": "DELIVERED",
+    "reviewed": {"publication": "blake3:" + "d" * 64},
+    "verdict": {"words": "The committee passed it", "tone": "good"},
+    "notices": ["The review was made after the open."],
+    "counts": {"held": 20, "opened": 3, "exited": 2},
+    "top": {"count": 10, "now": "61.0%", "before": "60.2%"},
+}
+"""What a delivered day says first, as `test_portfolio_operations_views` proves of a real one."""
+
+ENDED: dict[str, Any] = {
+    "state": "COMPLETE",
+    "submission": SAID,
+    "completion": GoalCompletion(
+        checked_at=NOW, sessions=(GoalSession(vendor="codex", session_id="s1"),), request_count=3
+    ),
+}
+
+
+class Bench(NamedTuple):
+    """A workspace made without a Host: its history, its goals and what each work is called."""
+
+    log: HostLog
+    workspace: str
+    host: Any
+    keys: dict[str, str]
+
+    def goal(self, title: str, kind: str = "RESEARCH", **ended: Any) -> str:
+        """A goal of this title, opened, and ended when `ended` says how."""
+        declared = GoalDeclaration.model_validate(
+            {
+                "title": title,
+                "objective": f"What of {title}?",
+                "kind": kind,
+                "criteria": [
+                    {"criterion_id": "answer", "text": "Answer it."},
+                    {"criterion_id": "costs", "text": "Vary the costs."},
+                ],
+            }
+        )
+        values = {
+            "goal_id": UUID(uuid7()),
+            "workspace_id": self.workspace,
+            "revision": 1,
+            "recorded_at": NOW,
+            "intent_registered_at": NOW,
+            "submitted_by": "claude",
+            "change_reason": "Opened.",
+            "declaration": declared,
+        }
+        goal = self.host.goals.store.publish(Goal.seal(**values), None)
+        goal_history.opened(goal, "claude")
+        if ended:  # published alone, as an earlier release left an end
+            values |= {"revision": 2, "parent_hash": goal.goal_hash} | ended
+            self.host.goals.store.publish(Goal.seal(**values), goal.goal_hash)
+        self.keys[title] = str(goal.goal_id)
+        return str(goal.goal_id)
+
+    def task(self, kind: str, lifecycle: str, failure: str | None = None, **parent: str) -> str:
+        """A Task of this kind as it stands."""
+        asked = {name: value for name, value in REQUESTED.items() if name != "goal_id"}
+        named, task_id = asked | {"type": kind} | parent, uuid7()
+        self.log.record(
+            "task.requested", ("task", task_id), named, version=2, workspace=self.workspace
+        )
+        plan: dict[str, Any] = {
+            "package_id": "calm-book",
+            "decision_sessions": ["2026-12-22", "2026-12-23"],
+        }
+        if kind == BOOK_DAY:
+            plan = {"strategy_package_id": "calm-book", "observed_through": "2026-12-23"}
+        saved = {"failure_code": failure, "input": {"payload": {"plan": plan}}}
+        for moved in dict.fromkeys(("RUNNING", lifecycle)):
+            self.log.record(
+                "task.saved",
+                ("task", task_id),
+                {"lifecycle": moved, "updated_at": REQUESTED["admitted_at"]},
+                text=json.dumps(saved),
+                workspace=self.workspace,
+            )
+        return task_id
+
+    def file(self, name: str, goal: str | None, lead: float | None) -> str:
+        """A strategy file judged to this lead, or stopped by its own fault."""
+        entry = replace(FILE_ENTRY, file=f"blake3:{name}", label=name, goal=goal)
+        trial = tries.enter(self.log, self.workspace, entry, actor=AGENT).trial_id
+        under = {"judge": entry.judge, "costs": entry.costs}
+        tries.start(self.log, self.workspace, trial, entry.file, **under, actor=AGENT)
+        if lead is None:
+            fault, card = tries.FileFault.OVER_TIME, "blake3:" + "b" * 64
+            record_failure(self.log, self.workspace, trial, fault, card, actor=AGENT)
+        else:
+            result = replace(RESULT, lead=lead, sessions=1008)
+            record_result(self.log, self.workspace, trial, result, actor=AGENT)
+        self.keys[name] = trial
+        return trial
+
+
+@pytest.fixture
+def bench(recording_history: str, tmp_path: Path) -> Iterator[Bench]:
+    """An empty workspace whose history records, and whose days' reviews quote no filing."""
+    opened = history.opened_log()
+    assert opened is not None
+    store = GoalStore(tmp_path / "artifacts", opened[1])
+    publish_research_workspace_manifest(
+        tmp_path, ResearchWorkspaceManifest.research_only(recording_history)
+    )
+
+    def read(request: Any, _caller: str) -> dict[str, Any]:
+        """The owner's own page of a day's delivery."""
+        if request.operation == "EXPERIMENT_DELIVERY_EXPORT":
+            return {"html": f"<p>The day's page, reviewed as {request.review_publication_hash}</p>"}
+        raise AssertionError(request.operation)
+
+    def exported(goal: Goal, _caller: str, *, entry: dict[str, Any]) -> dict[str, Any]:
+        """A goal's page around the entry it is given, as `GoalApplication` draws it."""
+        page = {"goal": goal.model_dump(mode="json"), "entry": entry, "claim": "Checked."}
+        page |= {"references": [], "gaps": [], "open_choices": []}
+        return {"html": render_goal(page, workspace=tmp_path)}
+
+    host = SimpleNamespace(
+        goals=SimpleNamespace(store=store, read=read, exported=exported),
+        goal_ends=GoalEnds(store),
+        judge_task=SimpleNamespace(
+            answer=lambda _trial, standing: (
+                SCORECARD | ({"failed": FAULT} if standing.lead is None else {})
+            )
+        ),
+        review_page=lambda _publication, _language: {"filings": {}},
+        today=lambda _day, _language, update: (
+            TODAY | {"selector": SELECTOR | {"update_task_id": update}}
+        ),
+        workspace_session=SimpleNamespace(workspace=tmp_path),
+    )
+    yield Bench(opened[0], opened[1], host, {})
+
+
+@pytest.fixture
+def worked(bench: Bench) -> Bench:
+    """One of each: a first use, a research of three files that was reviewed, a loose file, a day,
+    a dropped goal, a stopped one and one whose record is damaged."""
+    first = bench.goal("First use", "FIRST_USE", **ENDED)
+    bench.task(DAY, "SUCCEEDED", goal_id=first)
+    calm = bench.goal("Calm names", **ENDED)
+    for name, lead in (("calm", 0.2), ("calmer", 0.001), ("broken", None)):
+        bench.file(name, calm, lead)
+    note = experiences.note_text("Calm pays", "Three files", "Luck", ["Two years are few."])
+    history.record_review("goal", calm, "failure", note, "claude", None)
+    bench.file("loose", None, 0.3)
+    bench.keys["day"] = bench.task(DAY, "SUCCEEDED")
+    bench.goal("Dropped", state="ABANDONED", change_reason="The list was the wrong one.")
+    stuck = bench.goal("Stuck")
+    bench.task("research_experiment", "BLOCKED", "task_control.stage_raised", goal_id=stuck)
+    bench.goal("Damaged")
+    damaged(bench, "Damaged")
+    bench.host.goal_ends.read()
+    return bench
+
+
+def listed(bench: Bench, **asked: Any) -> dict[str, dict[str, Any]]:
+    """The list's rows by what each work is called."""
+    called = {key: name for name, key in bench.keys.items()}
+    answer: Any = record.listing(bench.host, **asked)
+    return {called[row["id"]]: row for row in answer["entries"]}
+
+
+@pytest.mark.proves("composition.every_finished_work_stands_in_one_list")
+def test_the_list_says_each_work_in_its_own_words(worked: Bench) -> None:
+    """Each kind says what was asked, what it came to and how it stands, from the ledger alone, and
+    what nobody wrote is null."""
+    worked.host.goals = None  # no goal's own record is opened for the list
+    rows = listed(worked)
+
+    stands = {name: (row["kind"], row["state"], row["conclusion"]) for name, row in rows.items()}
+    assert stands == {
+        "First use": ("research", "finished", SAID.summary),
+        "Calm names": ("research", "finished", SAID.summary),
+        "loose": ("backtest", "finished", "better"),
+        "day": ("day", "finished", None),
+        "Dropped": ("research", "dropped", None),
+        "Stuck": ("research", "stopped", None),
+        "Damaged": ("research", "unreadable", None),
+    }
+    calm, day = rows["Calm names"], rows["day"]
+    assert (calm["asked"], calm["lesson"]) == ("What of Calm names?", "Two years are few.")
+    assert (calm["tries"], calm["passed"], calm["word"]) == (3, 1, "passed")
+    assert (calm["outcome"], calm["finished_at"]) == ("PARTLY_ACHIEVED", NOW.isoformat())
+    assert (day["title"], day["conclusion_in_report"]) == ("calm-book · 2026-12-23", True)
+    assert rows["Dropped"]["reason"] == "The list was the wrong one."
+    assert rows["Stuck"]["reason_code"] == "task_control.stage_raised"
+    assert rows["Damaged"]["title"] == "Damaged" and rows["Damaged"]["reason_code"]
+    assert {row["lesson"] for name, row in rows.items() if name != "Calm names"} == {None}
+
+
+@pytest.mark.proves("composition.every_finished_work_stands_in_one_list")
+@pytest.mark.parametrize("kind", [DAY, BOOK_DAY], ids=["a-strategys", "a-saved-books"])
+def test_every_day_is_named_by_its_strategy_and_its_session(
+    bench: Bench, kind: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A person speaks of a work by its name and its day, whichever Task brought it up to date, and
+    finds it by either."""
+    names = {("calm-book", "en"): "Calm"}
+    monkeypatch.setattr(record, "strategy_name", lambda *asked: names[asked])
+    work = bench.task(kind, "BLOCKED", "task_control.stage_raised")
+
+    found: dict[str, Any] = record.show(bench.host, work)
+
+    assert found["title"] == "Calm · 2026-12-23"
+    listed_by_name: Any = record.listing(bench.host, words="calm 12-23")
+    assert [row["id"] for row in listed_by_name["entries"]] == [work]
+    assert found["title"] in found["stopped"]["go_on"] and work[-8:] in found["stopped"]["go_on"]
+
+
+@pytest.mark.proves("composition.every_finished_work_stands_in_one_list")
+@pytest.mark.parametrize(
+    ("asked", "found"),
+    [
+        ({"kind": "day"}, {"day"}),
+        ({"state": "finished", "kind": "research"}, {"First use", "Calm names"}),
+        ({"state": "unreadable"}, {"Damaged"}),
+        ({"words": "LUCK calm"}, {"First use", "Calm names"}),
+        ({"words": "two years few"}, {"Calm names"}),
+        ({"words": "nothing said so"}, set()),
+    ],
+    ids=lambda value: "-".join(map(str, value.values())) if isinstance(value, dict) else "",
+)
+def test_a_filter_finds_by_kind_state_and_words(
+    worked: Bench, asked: dict[str, str], found: set[str]
+) -> None:
+    """The counts by kind stand whatever is asked for."""
+    answer: Any = record.listing(worked.host, **asked)
+
+    assert set(listed(worked, **asked)) == found
+    assert answer["total"] == len(found)
+    assert answer["counts"] == {"research": 5, "backtest": 1, "factor": 0, "day": 1}
+
+
+@pytest.mark.proves("composition.every_finished_work_stands_in_one_list")
+def test_the_page_says_each_work_as_a_person_would_name_it(worked: Bench) -> None:
+    """Beside an agent's row: a day and a first use by its strategy and session, with the update
+    whose report it opens, and why a work stopped by its kind, never by a code or by what an agent
+    does of it; one is found by the end of its id."""
+    called = {key: name for name, key in worked.keys.items()}
+    answer: Any = record.read_workbench_record(worked.host, {})
+    rows = {called[row["id"]]: row for row in answer["entries"]}
+
+    plain = listed(worked)
+    assert all(rows[name].items() >= row.items() for name, row in plain.items())
+    assert {name: row["why"] for name, row in rows.items() if row["why"]} == {
+        "Dropped": "The list was the wrong one.",
+        "Stuck": entry_word("why.fault", "en"),
+        "Damaged": entry_word("why.lost", "en"),
+    }
+    days = {name: row for name, row in rows.items() if row["update"]}
+    assert days.keys() == {"First use", "day"}
+    assert days["day"]["update"] == worked.keys["day"]
+    assert {(row["strategy"], row["session"]) for row in days.values()} == {
+        ("calm-book", "2026-12-23")
+    }
+    assert [name for name, row in rows.items() if row["first_use"]] == ["First use"]
+    worked.host.today = worked.host.judge_task.answer = None  # a page reads neither report again
+    opened: dict[str, Any] = {
+        name: record.read_workbench_record(worked.host, {"id": [row["id"]]})
+        for name, row in rows.items()
+    }
+    assert {name: one["state"] for name, one in opened.items()} == {
+        name: row["state"] for name, row in rows.items()
+    }
+    assert opened["Stuck"]["why"] == rows["Stuck"]["why"]
+    found: Any = record.read_workbench_record(worked.host, {"words": [worked.keys["Stuck"][-8:]]})
+    assert [row["id"] for row in found["entries"]] == [worked.keys["Stuck"]]
+
+
+@pytest.mark.proves("composition.every_finished_work_stands_in_one_list")
+def test_a_work_opens_on_the_last_update_it_finished(bench: Bench) -> None:
+    """One that failed after it gave nothing, and a goal still open has its day all the same; a
+    saved book's own update has no day's report to open."""
+    goal = bench.goal("Positions for a day")
+    ran = [bench.task(DAY, end, goal_id=goal) for end in ("SUCCEEDED", "SUCCEEDED", "FAILED")]
+    book = bench.task(BOOK_DAY, "SUCCEEDED")
+
+    answer: Any = record.read_workbench_record(bench.host, {})
+
+    assert {row["id"]: row["update"] for row in answer["entries"]} == {goal: ran[1], book: None}
+
+
+@pytest.mark.proves("composition.every_finished_work_has_a_report")
+@pytest.mark.parametrize(
+    ("code", "source", "said"),
+    [
+        ("research_update.input_source_access_not_admitted:2026-12-24", "day", "network"),
+        ("workspace.settings_denied", "goal", "fault"),
+        ("strategy_file.not_checked", "file", "unready"),
+        (None, "file", "file"),
+        (None, "goal", "halted"),
+    ],
+)
+def test_a_stop_is_said_by_its_kind(code: str | None, source: str, said: str) -> None:
+    """The network that is off, a refusal by its registered category, a file's own fault and a
+    work that was cut off; a code no register holds is the program's fault."""
+    stopped = {"state": "stopped", "reason_code": code, "reason": "What an agent does."}
+
+    assert why_said(stopped, source, "en") == entry_word(f"why.{said}", "en")
+
+
+@pytest.mark.proves("composition.every_finished_work_stands_in_one_list")
+@pytest.mark.parametrize("asked", [{}, {"words": "what of"}], ids=["whole", "filtered"])
+def test_pages_hold_each_work_once(worked: Bench, asked: dict[str, str]) -> None:
+    """Pages of two give what one page gives, in its order."""
+    whole: Any = record.listing(worked.host, **asked)
+    seen, cursor = [], None
+    while True:
+        page: Any = record.listing(worked.host, **asked, cursor=cursor, limit=2)
+        seen += page["entries"]
+        if (cursor := page["next"]) is None:
+            break
+
+    assert seen == whole["entries"] and len(seen) == whole["total"]
+    refused = record.listing(worked.host, cursor="elsewhere")
+    assert refused["failure_code"] == "record.cursor_unknown"
+
+
+def damaged(bench: Bench, title: str) -> None:
+    """The goal's own record, no longer what was sealed."""
+    head = bench.host.goals.store.head(UUID(bench.keys[title]))
+    next(bench.host.goals.store.content.root.rglob(f"*{head.goal_hash[7:]}*")).write_text("{}")
+
+
+@pytest.mark.proves("composition.an_older_end_is_written_once")
+def test_an_older_end_is_written_once_and_never_said_before(bench: Bench) -> None:
+    """Goals an earlier release ended are read behind the start: until one is, the list says that
+    it is still being read. A stop goes on where it stood, a later start writes nothing twice, and
+    a record that cannot be read is named and passed over."""
+    for title in ("One", "Lost", "Two"):
+        bench.goal(title, state="ABANDONED", change_reason=f"{title} was wrong.")
+    bench.goal("Open")
+    damaged(bench, "Lost")
+
+    class Stopped(GoalEnds):
+        """The Host's reader, stopped as it reads its first goal."""
+
+        def _settled(self, goal_id: str) -> str | None:
+            self.close(0.0)
+            return super()._settled(goal_id)
+
+    class Host(GoalEnds):
+        """The reader on its own worker, which says when its pass is over."""
+
+        def read(self) -> None:
+            super().read()
+            over.set()
+
+    store, over = bench.host.goals.store, threading.Event()
+    before = {row["state"] for row in listed(bench).values()}
+    bench.host.goal_ends = Stopped(store)
+    bench.host.goal_ends.read()
+    halfway = {name: row["state"] for name, row in listed(bench).items()}
+    for _ in range(2):  # the Host's next two starts
+        bench.host.goal_ends = Host(store)
+        over.clear()
+        bench.host.goal_ends.start()
+        assert over.wait(30) and bench.host.goal_ends.close(None)
+    rows = listed(bench)
+
+    assert before == {"reading"}
+    assert halfway == {"One": "dropped", "Lost": "reading", "Two": "reading", "Open": "reading"}
+    ends = bench.log.read("SELECT subject_id FROM event WHERE type = 'goal.closed' ORDER BY seq")
+    assert [row[0] for row in ends] == [bench.keys["One"], bench.keys["Two"]]
+    stands = {name: (row["state"], row["reason"]) for name, row in rows.items() if name != "Lost"}
+    assert stands == {
+        "One": ("dropped", "One was wrong."),
+        "Two": ("dropped", "Two was wrong."),
+        "Open": ("running", None),
+    }
+    assert rows["Lost"]["state"] == "unreadable" and rows["Lost"]["reason_code"]
+    assert rows["Two"]["finished_at"] == NOW.isoformat()  # its own moment, not the reading's
+
+
+@pytest.mark.proves("composition.an_older_end_is_written_once")
+def test_an_end_that_quotes_a_credential_is_kept_without_its_words(bench: Bench) -> None:
+    """The ledger never holds one: the list says how the goal ended, and its own record alone says
+    the words."""
+    bench.goal("Keyed", state="ABANDONED", change_reason=f"It was run with {KEY}.")
+    bench.host.goal_ends.read()
+
+    (row,) = listed(bench).values()
+    found: dict[str, Any] = record.show(bench.host, row["id"])
+
+    assert (row["state"], row["reason"]) == ("dropped", None)
+    assert found["reason"] == f"It was run with {KEY}."
+
+
+@pytest.mark.proves("composition.every_finished_work_stands_in_one_list")
+def test_a_goals_words_and_its_end_reach_the_list_as_they_are_saved(
+    bench: Bench, tmp_path: Path
+) -> None:
+    """A revision that words it otherwise is the same work; its end stands once,
+    also where a review had closed it before, and a replay of the ledger gives the same."""
+    goal_id = UUID(bench.goal("Calm", "FIRST_USE"))
+    bench.goal("Later")
+    bench.host.goal_ends.read()
+    ((later, first), store) = (listed(bench).values(), bench.host.goals.store)
+    prior = store.head(goal_id)
+    words = prior.declaration.model_copy(update={"title": "Calm names", "objective": "Are they?"})
+
+    def saved(prior: Goal, **changed: Any) -> Goal:
+        """The next revision, saved as the goal's application saves it."""
+        held = {name: getattr(prior, name) for name in type(prior).model_fields}
+        held |= {"revision": prior.revision + 1, "parent_hash": prior.goal_hash} | changed
+        held.pop("goal_hash")
+        goal: Goal = store.publish(Goal.seal(**held), prior.goal_hash)
+        goal_history.saved(prior, goal, "claude")
+        return goal
+
+    reworded = saved(prior, declaration=words)
+    note = experiences.note_text("Calm pays", "One file", "It did not", [])
+    history.record_review("goal", str(goal_id), "failure", note, "claude", None)
+    (open_still,) = [row for row in listed(bench).values() if row["id"] == str(goal_id)]
+    saved(reworded, state="ABANDONED", change_reason="Not this.")
+    GoalEnds(store).read()
+    (ended,) = [row for row in listed(bench).values() if row["id"] == str(goal_id)]
+
+    assert (first["title"], later["title"]) == ("Calm", "Later")
+    said = [(row["id"], row["title"], row["asked"], row["state"]) for row in (open_still, ended)]
+    assert said == [
+        (first["id"], "Calm names", "Are they?", "running"),
+        (first["id"], "Calm names", "Are they?", "dropped"),
+    ]
+    assert (open_still["kind"], ended["reason"]) == ("research", "Not this.")
+    assert len(bench.log.read("SELECT seq FROM event WHERE type = 'goal.closed'")) == 1
+    with bench.log.reading() as con, closing(replay(con, tmp_path / "again.sqlite")) as again:
+        assert differences(con, again) == []
+
+
+@pytest.mark.proves("composition.every_finished_work_stands_in_one_list")
+def test_the_work_last_acted_on_stands_first(worked: Bench) -> None:
+    """An operation on a goal moves it up, though it left nothing else of the goal on the log."""
+    assert next(iter(listed(worked))) != "Dropped"
+    subject = {"goal_id": worked.keys["Dropped"]}
+    acted = {"operation": "GOAL_CLOSE", "caller": "HUMAN", "subject": subject}
+    step = history.begin(SPAN_PRODUCT_OPERATION, acted, None, workspace=worked.workspace)
+    history.finish(
+        step, SPAN_PRODUCT_OPERATION, acted, None, failed=False, workspace=worked.workspace
+    )
+
+    assert next(iter(listed(worked))) == "Dropped"
+
+
+@pytest.mark.proves("composition.an_id_finds_its_work_whole")
+def test_an_id_opens_its_work_whole(worked: Bench) -> None:
+    """The entry of an id is its row of the list with what stands behind it; a try is said by its
+    own name."""
+    rows = listed(worked)
+
+    def shown(name: str, *own: str) -> dict[str, Any]:
+        """The entry, which says what its row does but for what its own record adds (`own`)."""
+        found: dict[str, Any] = record.show(worked.host, rows[name]["id"])
+        assert {key for key in rows[name] if rows[name][key] != found[key]} == set(own)
+        return found
+
+    calm = shown("Calm names")
+    assert [(one["name"], one["word"]) for one in calm["tries_list"]] == [
+        ("calm", "passed"),
+        ("calmer", "failed"),
+        ("broken", "none"),
+    ]
+    assert calm["not_done"] == ["Costs were not varied.", "Two years are few."]
+    assert (calm["found"], calm["next"]) == (["Calm names fell less."], ["Try it over nine years."])
+    assert [one["line"] for one in calm["taught"]] == ["Two years are few."]
+    assert (calm["by"], calm["stopped"]) == ({"host": "codex", "model": None}, None)
+    assert calm["next_requests"]["goal"] == {"operation": "GOAL_SHOW", "goal_id": calm["id"]}
+    assert calm["rests_on"][0]["value"] == entry_word("lead", "en", points="+20.0")
+    stuck, stuck_id = shown("Stuck")["stopped"], rows["Stuck"]["id"]
+    assert (stuck["step"], stuck["request"]["operation"]) == (
+        "research_experiment",
+        "TASK_RECOVERY",
+    )
+    assert stuck["go_on"] == entry_word("go_on", "en", name="Stuck", id=stuck_id[-8:])
+    assert shown("Dropped")["stopped"]["why"] == "The list was the wrong one."
+    loose = shown("loose", "conclusion")
+    assert loose["conclusion"] == "It earned 9.0% a year. Its lead is 30.0 points a year."
+    assert loose["found"] == ["It fell 21%."]
+    day = shown("day", "conclusion", "conclusion_in_report")
+    assert (day["conclusion"], day["found"]) == ("The committee passed it", TODAY["notices"])
+    assert [one["value"] for one in day["rests_on"]] == ["20", "3", "2", "61.0%"]
+    damaged = shown("Damaged")
+    assert (damaged["rests_on"], damaged["stopped"]["code"]) == ([], damaged["reason_code"])
+
+
+@pytest.mark.proves("composition.an_id_finds_its_work_whole")
+def test_a_reviewed_goal_names_the_filings_its_review_quotes(bench: Bench) -> None:
+    """Each with its page at the SEC, which its report opens; one the review only read is not among
+    them, and a review that cannot be read says why."""
+    asked = {"operation": "EVIDENCE_CRO_EXPORT", "review_publication_hash": "blake3:" + "d" * 64}
+    cited = GoalReference(
+        reference_id="review",
+        label="The day's review",
+        stage="EVIDENCE_CRO",
+        request=asked,
+        identity={"readback_hash": "blake3:" + "e" * 64},
+        reference_hash="blake3:" + "f" * 64,
+        intent_relation="POST_HOC",
+    )
+    bench.goal("Reviewed", state="OPEN", references=(cited,))
+    (row,) = listed(bench).values()
+    page = "https://www.sec.gov/Archives/edgar/data/320193/a10-k.htm"
+    told = {"form": "10-K", "filed": "2026-10-30", "address": page, "accession": "a"}
+    shown = {
+        "holdings": [{"entity": "E1", "name": "Apple", "ticker": "AAPL"}],
+        "filings": {"E1": [told | {"passages": [{}]}, told | {"accession": "b", "passages": []}]},
+    }
+    bench.host.review_page = lambda *_: shown
+
+    found: Any = record.show(bench.host, row["id"], export=True)
+
+    report, filing = found["rests_on"]
+    assert (report["kind"], report["request"], filing["name"]) == ("report", asked, "Apple")
+    assert told.items() <= filing.items() and f'<a href="{page}"' in found["html"]
+
+    def lost(*_: object) -> Any:
+        raise ValueError("research_history.entry_unreadable")
+
+    bench.host.review_page = lost
+    found = record.show(bench.host, row["id"])
+    assert found["state"] == "running"
+    assert found["rests_on"][1]["code"] == "research_history.entry_unreadable"
+
+
+@pytest.mark.proves("composition.an_id_finds_its_work_whole")
+def test_an_entry_whose_own_record_is_lost_says_why(worked: Bench) -> None:
+    """A day or a file whose record cannot be opened keeps its row, its id and the reason."""
+
+    def lost(*_: object, **__: object) -> Any:
+        raise ValueError("research_history.entry_unreadable")
+
+    worked.host.today = worked.host.judge_task.answer = lost
+    for name in ("day", "loose"):
+        row = listed(worked)[name]
+        found: dict[str, Any] = record.show(worked.host, row["id"])
+        assert (found["state"], found["title"]) == ("unreadable", row["title"])
+        assert found["reason_code"] == "research_history.entry_unreadable"
+
+
+def left(bench: Bench, kind: str, state: str) -> None:
+    """One work of this kind, left in this state."""
+    why = "task_control.stage_raised" if STANDS.get(state) == "stopped" else None
+    if kind == "day":
+        bench.task(DAY, state, why)
+    elif kind == "goal's Task":
+        bench.task("research_experiment", state, why, goal_id=bench.goal("Goal"))
+    elif kind == "goal":
+        ends = {"OPEN": {}, "COMPLETE": ENDED, "ABANDONED": {"state": "ABANDONED"}}
+        bench.goal("Goal", **ends[state])
+    else:
+        entry = replace(FILE_ENTRY, file="blake3:file", label="file", goal=None)
+        trial = tries.enter(bench.log, bench.workspace, entry, actor=AGENT).trial_id
+        under = {"judge": entry.judge, "costs": entry.costs}
+        if state != "registered":
+            tries.start(bench.log, bench.workspace, trial, entry.file, **under, actor=AGENT)
+        if state == "completed":
+            record_result(bench.log, bench.workspace, trial, RESULT, actor=AGENT)
+        elif state == "failed":
+            fault, card = tries.FileFault.OVER_TIME, "blake3:" + "b" * 64
+            record_failure(bench.log, bench.workspace, trial, fault, card, actor=AGENT)
+        elif state == "cancelled":
+            tries.cancel(bench.log, bench.workspace, trial, person="me")
+
+
+STANDS = {
+    "QUEUED": "running",
+    "RUNNING": "running",
+    "DEFERRED": "running",
+    "REVIEW_PENDING": "running",
+    "CANCEL_REQUESTED": "running",
+    "CANCELLED": "dropped",
+    "SUCCEEDED": "finished",
+    "BLOCKED": "stopped",
+    "RECOVERY_REQUIRED": "stopped",
+}
+"""How a day stands in each state of its Task."""
+EVERY_STATE: dict[str, tuple[str, str, str]] = {
+    **{f"day-{one}": ("day", one, STANDS[one]) for one in TaskLifecycle},
+    **{
+        f"goal-with-a-task-{one}": (
+            "goal's Task",
+            one,
+            "stopped" if STANDS[one] == "stopped" else "running",
+        )
+        for one in TaskLifecycle
+    },
+    "goal-open": ("goal", "OPEN", "running"),
+    "goal-complete": ("goal", "COMPLETE", "finished"),
+    "goal-dropped": ("goal", "ABANDONED", "dropped"),
+    "file-entered": ("file", "registered", "running"),
+    "file-running": ("file", "running", "running"),
+    "file-judged": ("file", "completed", "finished"),
+    "file-at-fault": ("file", "failed", "stopped"),
+    "file-cancelled": ("file", "cancelled", "dropped"),
+}
+"""Each kind of work in each state it can be left in, and how it stands."""
+
+
+@pytest.mark.proves("composition.an_id_finds_its_work_whole")
+@pytest.mark.parametrize(("kind", "state", "stands"), EVERY_STATE.values(), ids=EVERY_STATE.keys())
+def test_a_work_opens_by_its_id_however_it_stands(
+    bench: Bench, kind: str, state: str, stands: str
+) -> None:
+    """Every state of every kind that can stand in the list opens as it stands there and has its
+    report; one that stopped or was dropped says why and gives the request that opens it."""
+    left(bench, kind, state)
+    bench.host.goal_ends.read()
+    answer: Any = record.listing(bench.host)
+    (row,) = answer["entries"]
+
+    found: dict[str, Any] = record.show(bench.host, row["id"])
+    page: Any = record.show(bench.host, row["id"], export=True)
+
+    assert (row["state"], found["state"]) == (stands, stands) and page["html"]
+    if stands in {"stopped", "dropped"}:
+        assert found["stopped"]["why"] and found["stopped"]["request"]["operation"]
+    else:
+        assert found["stopped"] is None
+
+
+FORM = ("asked", "conclusion", "rests_on", "not_done", "taught", "next")
+"""The parts of every report, in their order."""
+
+
+@pytest.mark.proves("composition.every_finished_work_has_a_report")
+@pytest.mark.parametrize(
+    ("name", "says"),
+    [
+        pytest.param(
+            "Calm names",
+            [SAID.summary, "Two years are few.", "<span>calm · ", "nine years"],
+            id="research",
+        ),
+        pytest.param("First use", [SAID.summary, "What of First use?"], id="first-use"),
+        pytest.param("loose", [*SCORECARD["in_words"][1:]], id="loose-file"),
+        pytest.param("Dropped", ["The list was the wrong one."], id="dropped"),
+        pytest.param("Stuck", [step_word("research_experiment", "en")], id="stopped"),
+        pytest.param("Damaged", [entry_word("state.unreadable", "en")], id="unreadable"),
+    ],
+)
+def test_every_work_has_a_report_in_one_form(worked: Bench, name: str, says: list[str]) -> None:
+    """The same parts in the same order however it ended, under its own id; a part
+    nobody wrote says so."""
+    row = listed(worked)[name]
+
+    answer: dict[str, Any] = record.show(worked.host, row["id"], export=True)
+
+    page = answer["html"].partition("</main>")[0]
+    form = ["asked_file" if name == "loose" else "asked", *FORM[1:]]
+    places = [page.index(f"<h2>{entry_word(part, 'en')}</h2>") for part in form]
+    assert places == sorted(places)
+    assert f"ID {row['id'][-8:]}</span>" in page and row["id"] in page
+    assert all(line in page for line in says)
+    assert (entry_word("unsaid", "en") in page) == (name != "Calm names")
+    ended = name in {"Dropped", "Stuck", "Damaged"}
+    assert (f"<h2>{entry_word('stopped', 'en')}</h2>" in page) == ended
+
+
+@pytest.mark.proves("composition.every_finished_work_has_a_report")
+def test_a_days_report_is_its_own_page(worked: Bench) -> None:
+    """A day keeps its whole report, of the review it was delivered with; one with no positions
+    has the one form."""
+    work = listed(worked)["day"]["id"]
+
+    page: Any = record.show(worked.host, work, export=True)["html"]
+    assert page == f"<p>The day's page, reviewed as {TODAY['reviewed']['publication']}</p>"
+
+    worked.host.today = lambda *_, **__: {"status": "NO_BOOK", "date": None}
+    form = str(record.show(worked.host, work, export=True)["html"])
+    assert entry_word("in_report", "en") in html.unescape(form)
+
+
+@pytest.mark.proves("composition.every_finished_work_has_a_report")
+def test_an_exported_report_is_a_file_named_by_its_id(worked: Bench, tmp_path: Path) -> None:
+    """The person opens it from the workspace's output folder; the same report exported again is
+    the file already there."""
+    work = listed(worked)["Dropped"]["id"]
+    asked = {"operation": "RECORD_SHOW", "record_id": work, "record_export": True}
+    answer: Any = record.show(worked.host, work, export=True)
+
+    kept, again = (report_page(tmp_path, asked, answer)["report_page"] for _ in range(2))
+
+    assert (Path(kept["file"]).parent.name, Path(kept["file"]).name) == (
+        "output",
+        f"record-{work[-8:]}.html",
+    )
+    assert again == kept and Path(kept["file"]).read_text("utf-8") == answer["html"]
+    assert report_page(tmp_path, asked, record.show(worked.host, work)) == {}
+
+
+@pytest.mark.proves("composition.every_finished_work_has_a_report")
+def test_a_report_is_written_in_the_language_of_its_question(bench: Bench) -> None:
+    """The page's own words follow the question's; the words of the work stay as written."""
+    bench.goal("低波动选股")
+    (row,) = listed(bench).values()
+
+    page: Any = record.show(bench.host, row["id"], export=True)["html"]
+
+    form = page.partition("</main>")[0]
+    assert '<html lang="zh-CN">' in form and entry_word("unfinished", "zh") in form
+    assert all(entry_word(part, "zh") in form for part in FORM)
+
+
+@pytest.mark.proves("composition.an_id_finds_its_work_whole")
+def test_an_id_opens_one_work_of_this_workspace_or_none(worked: Bench) -> None:
+    """Its last eight characters do too. An id nothing has, one of another workspace and an end
+    that two works share each say so; the last names both, and one elsewhere is no second."""
+    twin = "00000000-0000-4000-8000-0000" + worked.keys["Calm names"][-8:]
+    theirs = str(uuid7())
+    worked.log.record("workspace.created", ("workspace", "w2"), {"name": "w2"}, workspace="w2")
+    for work, workspace in ((theirs, "w2"), (twin, "w2")):
+        worked.log.record("goal.set", ("goal", work), {"title": "Theirs"}, workspace=workspace)
+
+    def asked(work: str) -> dict[str, Any]:
+        answer: dict[str, Any] = record.show(worked.host, work)
+        return answer
+
+    whole = worked.keys["Calm names"]
+    assert [asked(one)["id"] for one in (whole, whole[-8:], whole[-8:].upper())] == [whole] * 3
+    assert asked(theirs[-8:])["failure_code"] == "record.in_another_workspace"
+    assert asked(str(uuid7()))["failure_code"] == "record.id_unknown"
+    assert asked(whole[-3:])["failure_code"] == "record.id_unknown"
+    here = "00000000-0000-4000-9000-0000" + whole[-8:]
+    title = {"title": "Same end"}
+    worked.log.record("goal.set", ("goal", here), title, workspace=worked.workspace)
+    both = asked(whole[-8:])
+    assert both["failure_code"] == "record.id_ambiguous"
+    assert set(both["next_requests"]) == {whole, here}

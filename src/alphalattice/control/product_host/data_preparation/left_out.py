@@ -60,9 +60,29 @@ def left_out(
         Each sentence in English, with its message, reason and companies for a page in another
         language, their symbols and what was done with them.
     """
+    return _sentences(set_aside(market, panel, names, session).items(), names, sold, held)
+
+
+def set_aside(
+    market: MarketDataRepository,
+    panel: PanelStateRepository,
+    names: Mapping[str, str],
+    session: date,
+) -> dict[str, str]:
+    """The companies a session could not judge, by symbol, each with what its data must still prove.
+
+    Args:
+        market: The workspace's market store, whose source roster names each listing.
+        panel: The Panel's state, which dates each company it set aside.
+        names: Each current member's company name, by its symbol; none known reads every listing.
+        session: The session asked of.
+
+    Returns:
+        Each symbol with its domain: MARKET_DATA, BASE_FEATURES or SECTOR_REFERENCE.
+    """
     readiness = market.readiness.load("us-current-index-research")
     if readiness is None or readiness.active_manifest_revision is None:
-        return []
+        return {}
     manifest = market.load_universe_manifest_revision(readiness.active_manifest_revision)
     profile = manifest.profile.market_profile_id
     # A company set aside may stand outside the admitted roster; its source roster names it.
@@ -74,7 +94,7 @@ def left_out(
         for item in roster.listings
         if not names or item.symbol in names
     }
-    aside = {
+    return {
         symbols[row.listing_id]: quarantine_qualification_domain(
             tuple(code for code in row.reason_codes if not code.startswith("LEGACY_"))
         )
@@ -82,7 +102,6 @@ def left_out(
             market_profile_id=profile, sessions=(session,), listing_ids=tuple(sorted(symbols))
         )
     }
-    return _sentences(aside.items(), names, sold, held)
 
 
 def _sentences(

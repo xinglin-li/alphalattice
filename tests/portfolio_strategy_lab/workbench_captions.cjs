@@ -55,6 +55,7 @@ for(const file of fs.readdirSync(appDir).filter(x=>x.endsWith('.js'))) {
  const src=fs.readFileSync(path.join(appDir,file),'utf8');
  traverse(babelParse(src,file,false),{CallExpression(p){
   const callee=p.node.callee;
+  if(file==='panel.js')return; // what a row opens is drawn again whole with its page, its head too (workbench_table.cjs)
   if(callee.type!=='MemberExpression'||callee.object.name!=='Window'||callee.property.name!=='openInspector')return;
   const arg=p.node.arguments[0];assert.equal(arg.type,'ObjectExpression',file+' explicit header contract');
   const header=arg.properties.find(x=>x.key?.name==='readHeader');

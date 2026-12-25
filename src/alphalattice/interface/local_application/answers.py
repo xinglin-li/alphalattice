@@ -659,20 +659,125 @@ class ExperienceResearchAnswer(_Answer):
     known_at: str | None
     """The known time read; null for now."""
     tried: int
-    """How many files this research asked."""
+    """How many tries this research made, files and studies together."""
     passed: int
-    """How many of them were better than their list when they were judged."""
+    """How many of them came out better, each past its own mark when it ended."""
+    passed_today: int
+    """How many still are, past the mark of every try made since."""
     files_tried_in_all: int
     """How many files this machine had tried by then, for every research: the count a bar rises
     with."""
+    lesson: dict[str, Any] | None
+    """The newest note saved on the research, one of its tries or the Task that ran one: its first
+    lesson, else its conclusion; when it was saved, and the experience it stands in. Null when none
+    was saved."""
+    to_test: list[dict[str, Any]]
+    """Each idea written on the goal that no try was asked under yet, and when it was written."""
     tries: list[dict[str, Any]]
-    """Each file, in the order this research asked it: its number here and among every file this
+    """Each try, in the order this research asked it. A study has its method, its list and its span
+    in place of a file; one that ended has its word and its `measure`: how its score ranked the
+    returns that followed, that measure in errors as `t`, and the `mark` it had to pass, which
+    counts the tries of its own idea alone. A file has its number here and among every file this
     machine tried; its trial, its label and its idea; the trial it was changed from; when it was
-    asked, and whether another research had tried it before; and its state. One that ended has its
-    word, its lead with the error and the lead it needed to be better, and its deepest fall, or
-    what stopped it. `t` is its lead in errors, `mark` what that had to pass when it was judged
-    and `mark_today` what it would now. A span too short to tell has none of the three, and a lead
-    whose error is zero, as a file that holds its list has, no `t`."""
+    asked, and whether another research had tried it before; and its state. One that ended has the
+    span it was measured on, its word, its lead with the error and the lead it needed to be better,
+    and its deepest fall, or what stopped it. `t` is its lead in errors, `mark` what that had to
+    pass when it was judged and `mark_today` what it would now. A span too short to tell has none
+    of the three, and one of less than a year has its own lead, `over_the_span`, and no yearly. A
+    lead whose error is zero, as a file that holds its list has, has no `t`."""
+
+
+class RecordRow(_Answer):
+    """One entry of the record: a research, a backtest, a factor's screen or a day."""
+
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    """Its goal's, its day's Task's or its try's uuid. A person sees its last eight characters, and
+    `record show` takes either."""
+    kind: str
+    """`research`, `backtest`, `factor` or `day`."""
+    title: str | None
+    """Its goal's or its file's title; a day's strategy and session."""
+    asked: str | None
+    """What was asked, in the words it was asked in; null where nothing was written."""
+    conclusion: str | None
+    """What it came to: its submission's summary, else its review's conclusion, else the word its
+    file's result gets today; null where none was written."""
+    conclusion_in_report: bool
+    """Whether its conclusion stands only in its day's report, which this read does not open."""
+    outcome: str | None
+    """What its submission answered: `ACHIEVED`, `PARTLY_ACHIEVED` or `NOT_ACHIEVED`."""
+    lesson: str | None
+    """The first lesson of its current review; null where none was written."""
+    state: str
+    """`running`, `reading` (its own record is still to be read after an upgrade), `finished`,
+    `stopped`, `dropped` or `unreadable`."""
+    reason: str | None
+    """Why it stopped, was dropped or cannot be read, in words."""
+    reason_code: str | None
+    """The same as its code."""
+    word: str
+    """What its tries came to by the files tried until today: `passed` when one led its list by
+    more than luck, `failed`, `short` when no span is long enough to tell, `none`."""
+    tries: int
+    """How many strategy files it asked."""
+    passed: int
+    """How many of them pass today."""
+    opened_at: str
+    """When it was opened."""
+    moved_at: str
+    """When something of it last happened: what the list is ordered by."""
+    finished_at: str | None
+    """When it ended; null while it is open."""
+
+
+class RecordListAnswer(_Answer):
+    """A page of everything done in the workspace, the last moved first."""
+
+    model_config = ConfigDict(extra="forbid")
+    status: str
+    """`RECORD`."""
+    total: int
+    """How many entries the filter found."""
+    counts: dict[str, int]
+    """How many of each kind the workspace holds, whatever was asked for."""
+    next: str | None
+    """Where the next page goes on, as `--cursor`; null on the last."""
+    entries: list[RecordRow]
+    """The page's entries."""
+
+
+class RecordEntryAnswer(RecordRow):
+    """One entry whole."""
+
+    status: str
+    """`RECORD_ENTRY`."""
+    rests_on: list[dict[str, Any]]
+    """Its figures, its tries, its studies and the reads its goal holds as evidence, each with its
+    kind (`figure`, `try`, `study`, `filing` or `report`), its name, its value in words where it
+    has one, a try's word, and the request that opens it; a filing its form, its date and its page
+    at the SEC."""
+    not_done: list[str]
+    """Each condition it did not meet or did not judge, and each problem it left."""
+    found: list[str]
+    """Its findings."""
+    taught: list[dict[str, Any]]
+    """Each lesson of its current review, and when that was written."""
+    next: list[str]
+    """What its submission says comes next."""
+    stopped: dict[str, Any] | None
+    """Where it stopped, was dropped or cannot be read (`where`, and its `step` as the records name
+    it), why, what the person says to have it go on (`go_on`) and the request that does; null for
+    one under way or finished."""
+    by: dict[str, Any] | None
+    """The host whose session finished it; null where the record names none."""
+    tries_list: list[dict[str, Any]]
+    """Each file it asked, in order: its trial, its name, its lead in words, its
+    word today and when it was asked."""
+    next_requests: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    """The reads that open the entry's own record, and the one that writes its report."""
+    html: str | None = None
+    """Its report as one page, where it was asked for."""
 
 
 class ExperienceSqlAnswer(_Answer):
@@ -685,6 +790,62 @@ class ExperienceSqlAnswer(_Answer):
     """Its first rows, at most 1,000, each cell in JSON's types."""
     truncated: bool
     """Whether the statement had more rows than were given."""
+
+
+class FilingSearchAnswer(_Answer):
+    """The filings of a list of companies that hold a phrase, and the companies left out."""
+
+    model_config = ConfigDict(extra="forbid")
+    status: Literal["FILINGS_FOUND", "FILING_SEARCH_GOES_ON"]
+    """Whether the search is whole, or stopped at its time and goes on when asked again."""
+    search_id: str
+    """The search, for `evidence quote`; the same question asked again answers it."""
+    phrases: list[dict[str, Any]]
+    """Each phrase with the documents the SEC's search counts for it and how many were not read."""
+    companies_asked: int | None = None
+    """How many companies and tickers of the list were asked about."""
+    filings: list[dict[str, Any]] = Field(default_factory=list)
+    """The filings found, the newest first: each one's company, form, day filed, moment accepted,
+    phrases and link. An amendment is its own filing."""
+    filings_not_shown: int = 0
+    """How many more were found than are shown."""
+    left_out: dict[str, Any] = Field(default_factory=dict)
+    """The companies the answer cannot speak for or leaves out: with no SEC number, with no filing
+    in the span, or that had said it before; and of those shown, which had filed nothing before."""
+    claim_limit: str | None = None
+    """What the answer does not show."""
+    next_action: str
+    """What to do with it."""
+    next_requests: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    """The request that opens the filings found, or that asks the same question again."""
+
+
+class FilingSentencesAnswer(_Answer):
+    """The filings opened, and the companies a sentence of their filing places on the list."""
+
+    model_config = ConfigDict(extra="forbid")
+    status: Literal["FILING_SENTENCES"]
+    """That the filings named were opened or quoted."""
+    search_id: str
+    """The filing search."""
+    opened: list[dict[str, Any]]
+    """Each filing opened: a file with a copy of its words and the sentences that hold a phrase."""
+    companies: list[dict[str, Any]]
+    """The list so far: each company once, with the filings it is quoted from, each with its own
+    sentence, its dates and its link."""
+    refused: list[dict[str, Any]]
+    """The filings that place no company, each with the reason."""
+    withdrawn: list[dict[str, Any]] = Field(default_factory=list)
+    """The sentences taken off the list: their filing had to be read again and does not hold
+    them."""
+    found_and_not_opened: list[str]
+    """The tickers of the companies found of which no filing was opened: nothing is said of them."""
+    opened_of: dict[str, int]
+    """How many filings this search has opened, and the most it may."""
+    next_action: str
+    """What to do with it."""
+    next_requests: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    """The request that names the sentences, once filings are open."""
 
 
 class StrategyDaysAnswer(_Answer):
@@ -1024,6 +1185,8 @@ ANSWERS: Final[dict[str, type[BaseModel]]] = {
     "RESULTS": ResultsAnswer,
     "RESEARCH_INPUTS": ResearchInputsAnswer,
     "RESEARCH_HISTORY": ResearchHistoryAnswer,
+    "RECORD_LIST": RecordListAnswer,
+    "RECORD_SHOW": RecordEntryAnswer,
     "EXPERIENCE_READ": ExperienceAnswer,
     "EXPERIENCE_BRIEF": ExperienceBriefAnswer,
     "EXPERIENCE_CLASS": ExperienceClassAnswer,
@@ -1032,6 +1195,8 @@ ANSWERS: Final[dict[str, type[BaseModel]]] = {
     "EXPERIENCE_RECORD": ExperienceRecordAnswer,
     "EXPERIENCE_RESEARCH": ExperienceResearchAnswer,
     "STRATEGY_DAYS": StrategyDaysAnswer,
+    "EVIDENCE_SEARCH": FilingSearchAnswer,
+    "EVIDENCE_QUOTE": FilingSentencesAnswer,
     "STRATEGY_JUDGE": StrategyJudgeAnswer,
     "UPGRADE_OVERVIEW": UpgradeOverviewAnswer,
     **_declared_answers(),

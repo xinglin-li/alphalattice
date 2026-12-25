@@ -2,14 +2,28 @@
 
 from __future__ import annotations
 
-from typing import Any
+import json
+from functools import partial
+from typing import Any, Final
 
+from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.log import uuid7
-from alphalattice.interface.local_application.goals import Goal, GoalStatement
+from alphalattice.interface.local_application.goals import Goal, GoalStatement, is_first_use
 
 _ADOPTED = {"SUPPORTS": True, "DOES_NOT_SUPPORT": False, "REJECTED": False}
 """A person's response to a conclusion, as feedback: adopted when it supports it."""
+_ENDS: Final = {"COMPLETE": "done", "ABANDONED": "dropped"}
+_SECRET: Final = "data_layer.event_secret"
+_ENDED: Final = "SELECT 1 FROM event WHERE type = 'goal.closed' AND subject_id = ?"
+_UNENDED: Final = (
+    "SELECT g.goal_id FROM goal g WHERE g.workspace_id = ? AND NOT EXISTS"
+    f" ({_ENDED.replace('?', 'g.goal_id')}) ORDER BY g.set_seq"
+)
+_SET: Final = (
+    "SELECT e.attrs, x.text FROM event e LEFT JOIN event_text x ON x.seq = e.seq"
+    " WHERE e.type = 'goal.set' AND e.subject_id = ? ORDER BY e.seq DESC LIMIT 1"
+)
 
 
 def prepare_note(document: dict[str, Any] | None) -> dict[str, Any]:
@@ -54,24 +68,91 @@ def replay_note(
 
 
 def saved(prior: Goal | None, goal: Goal, caller: str) -> str | None:
-    """A new goal's title, with its objective as its text; a statement a revision adds."""
+    """A new goal's title, with its objective as its text, and again when a revision words it
+    otherwise; a statement a revision adds; its end."""
     if prior is None:
         opened(goal, caller)
     elif len(goal.statements) > len(prior.statements):
         return noted(str(goal.goal_id), goal.statements[-1])
+    elif goal.state != "OPEN":
+        closed(goal)
+    elif _said(goal) != _said(prior):
+        _set(goal)
     return None
 
 
 def opened(goal: Goal, caller: str) -> None:
     """A goal id is its declaration's and opener's digest, so a goal the history already holds
     (another workspace's same declaration, or a workspace made again) is not recorded twice."""
-    goal_id = str(goal.goal_id)
-    actor = ("person", caller) if caller == "HUMAN" else ("agent", caller)
-    title, text = {"title": goal.declaration.title}, goal.declaration.objective
+    goal_id, (said, text) = str(goal.goal_id), _said(goal)
     exists = "SELECT 1 FROM goal WHERE goal_id = ?"
     history.record_new(
-        exists, (goal_id,), "goal.set", ("goal", goal_id), title, text=text, actor=actor
+        exists, (goal_id,), "goal.set", ("goal", goal_id), said, text=text, actor=_actor(caller)
     )
+
+
+def closed(goal: Goal) -> None:
+    """A goal's end at its own moment, once: how it ended, with the one sentence it came to as the
+    text, its submission's summary or why it was dropped."""
+    goal_id, came, done = str(goal.goal_id), goal.submission, goal.completion
+    said = {"state": _ENDS[goal.state]} | ({} if came is None else {"outcome": came.outcome})
+    ended = goal.recorded_at if done is None else done.checked_at
+    end = partial(
+        history.record_new,
+        _ENDED,
+        (goal_id,),
+        "goal.closed",
+        ("goal", goal_id),
+        said,
+        actor=_actor(goal.submitted_by),
+        occurred_us=round(ended.timestamp() * 1e6),
+    )
+    try:
+        end(text=goal.change_reason if came is None else came.summary)
+    except DataError as error:
+        if error.failure.code != _SECRET:
+            raise
+        end()  # the ledger never keeps a credential: the goal's own record alone has the words
+
+
+def unended() -> tuple[str, ...]:
+    """The workspace's goals whose end the ledger does not hold, in the order they were opened."""
+    held = history.opened_log()
+    return () if held is None else tuple(row[0] for row in held[0].read(_UNENDED, (held[1],)))
+
+
+def settle(goal: Goal) -> None:
+    """Bring the ledger up to a goal's own record: its present words, and its end when it has one.
+    What the ledger already says is not said again."""
+    held = history.opened_log()
+    if held is None:
+        return
+    ((attrs, text),) = held[0].read(_SET, (str(goal.goal_id),))
+    if (json.loads(attrs), text) != _said(goal):
+        _set(goal)
+    if goal.state != "OPEN":
+        closed(goal)
+
+
+def _said(goal: Goal) -> tuple[dict[str, Any], str]:
+    """A goal's words as its event holds them; a first use says that it is one."""
+    declared = goal.declaration
+    first = {"kind": declared.kind} if is_first_use(declared.kind) else {}
+    return {"title": declared.title, **first}, declared.objective
+
+
+def _set(goal: Goal) -> None:
+    said, text = _said(goal)
+    subject = ("goal", str(goal.goal_id))
+    try:
+        history.record("goal.set", subject, said, text=text, actor=_actor(goal.submitted_by))
+    except DataError as error:
+        if error.failure.code != _SECRET:
+            raise  # else the ledger keeps the words it had
+
+
+def _actor(caller: str) -> tuple[str, str]:
+    return ("person" if caller == "HUMAN" else "agent", caller)
 
 
 def noted(goal_id: str, statement: GoalStatement) -> str | None:

@@ -49,18 +49,55 @@ def test_the_gate_refuses_a_new_literal_a_stray_parameter_and_an_unknown_propert
     assert "declares --chapter-gap, which design/parameters.json does not know" in found
 
 
-def test_the_gate_refuses_a_glass_value_without_its_opaque_one(copy_of_the_source):
-    # (the user, 2026-09-24): the product wears the glass; Opaque controls switches to the
-    # configuration without it, which the source records for every value of the glass
+# a value off the ground, each written where the ground's own token belongs
+OFF_THE_GROUND = [
+    (".new-word { font-weight: 500; }", "font-weight: 500"),
+    (".new-word { font-size: 1.2em; }", "font-size: 1.2em"),
+    (".new-word { font-size: var(--space-4); }", "font-size: var(--space-4)"),
+    (".new-box { border-radius: var(--space-3); }", "border-radius: var(--space-3)"),
+    (".new-box { box-shadow: 0 1px 4px var(--line); }", "box-shadow: 0 1px 4px var(--line)"),
+    (".new-press[data-control] { min-height: var(--space-10); }", "min-height: var(--space-10)"),
+    (".new-word { color: rebeccapurple; }", "color: rebeccapurple"),
+    (".new-word { color: var(--bar-ink); }", "color: var(--bar-ink)"),
+    (".new-state { color: var(--rise); }", "color: var(--rise)"),
+]
+
+
+@pytest.mark.proves("local_application.words_are_drawn_on_one_scale")
+def test_a_sheet_takes_its_look_from_the_settled_ground_alone(copy_of_the_source):
+    """Each value written anywhere else is refused by its file and line; a chart's marks are not."""
+    sheet = copy_of_the_source / "css/06-pages.css"
+    own = sheet.read_text(encoding="utf-8")
+    sheet.write_text(own + "\n".join(rule for rule, _ in OFF_THE_GROUND) + "\n", encoding="utf-8")
+    chart = copy_of_the_source / "css/13-chart.css"
+    marks = ".new-mark { background: var(--bar-ink); border-radius: var(--space-05); }\n"
+    chart.write_text(chart.read_text(encoding="utf-8") + marks, encoding="utf-8")
+    found = [one for one in gate.problems() if "ground" in one]
+    first = own.count("\n") + 1
+    assert [one.split(" -- ")[0] for one in found] == [
+        f"06-pages.css:{first + n}: `{rule.split(' {')[0]}` {{ {written} }}"
+        for n, (rule, written) in enumerate(OFF_THE_GROUND)
+    ]
+
+
+@pytest.mark.proves("local_application.words_are_drawn_on_one_scale")
+def test_a_token_holds_no_value_the_ground_does_not_name(copy_of_the_source):
     path = copy_of_the_source / "design/parameters.json"
     source = json.loads(path.read_text(encoding="utf-8"))
-    glass = source["groups"]["material.glass"]["tokens"]
-    del glass["glass-fill"]["opaque"]
-    glass["glass-control"]["base"] = "rgba(0,0,0,.04)"  # a tint only a glass rule reads needs none
+    changed = {
+        ("scale.type", "style-text-size", "base"): "15px",
+        ("scale.type", "weight-strong", "base"): "700",
+        ("scale.control", "control-md", "base"): "36px",
+        ("scale.radius", "radius-block", "base"): "12px",
+        ("role.depth", "shadow-float", "dark"): "0 0 40px rgba(0,0,0,.9)",
+        ("role.ink", "accent", "light"): "#ff00aa",
+        ("component.page", "page-dot", "base"): "#ff00aa",
+    }
+    for (group, name, mode), value in changed.items():
+        source["groups"][group]["tokens"][name][mode] = value
     path.write_text(json.dumps(source), encoding="utf-8")
-    found = gate.problems()
-    assert any(p.startswith("parameters.json: --glass-fill has no `opaque` value") for p in found)
-    assert not any("--glass-control has no" in p for p in found)
+    found = [one for one in gate.problems() if "ground" in one]
+    assert {one.split(" ")[1] for one in found} == {f"--{name}" for _, name, _ in changed}
 
 
 def test_the_gate_refuses_a_parameter_nothing_reads(copy_of_the_source):
@@ -156,36 +193,17 @@ def test_a_literal_whose_rule_moved_to_another_breakpoint_is_not_new(planted):
 
 
 @pytest.mark.proves("local_application.words_are_drawn_on_one_scale")
-def test_words_are_drawn_in_three_weights_and_five_sizes():
-    """A page's look is one scale: a role that would need another takes the nearest."""
+def test_a_machines_own_face_stands_after_the_shipped_one():
+    """The shipped face draws first on every machine, and what a machine has only fills in."""
     source = json.loads(gate.PARAMETERS.read_text(encoding="utf-8"))
-    tokens = {n: t for g in source["groups"].values() for n, t in g["tokens"].items()}
-    sheets = "\n".join(p.read_text(encoding="utf-8") for p in (gate.SRC / "css").glob("*.css"))
-    scales = {
-        "font-size": {"12px", "13px", "15px", "24px", "38px"},
-        "font-weight": {"400", "500", "600"},
-    }
-    drawn = [
-        (selector.strip(), kind, name)
-        for selector, body in re.findall(r"([^{}]+)\{([^{}]*)\}", sheets)
-        for kind in scales
-        for value in re.findall(rf"(?<![\w-]){kind}:([^;]*)", body)
-        for name in re.findall(r"var\(--([\w-]+)\)", value)
-    ]
-    off = {
-        (selector, name)
-        for selector, kind, name in drawn
-        for mode, value in tokens[name].items()
-        if mode != "about" and value not in scales[kind] and not value.startswith("var(")
-    }
-    assert off == set()
     for face, first in {"font-ui": '"Inter"', "font-mono": '"Geist Mono"'}.items():
         shipped = f'{first},"Noto Sans SC",'
-        assert tokens[face]["base"].startswith(shipped), "a machine's face stands after the shipped"
+        assert source["groups"]["scale.type"]["tokens"][face]["base"].startswith(shipped)
 
 
-def test_red_is_failure_alone():
-    """Red indicates failure and no other standing."""
+@pytest.mark.proves("local_application.only_work_that_failed_is_marked_as_failed")
+def test_a_state_names_its_meaning_and_no_page_names_a_tone():
+    """Failure is one meaning of its own, whatever colour the ground gives it."""
 
     p = json.loads(gate.PARAMETERS.read_text(encoding="utf-8"))
     meanings = p["groups"]["role.meaning"]["tokens"]
@@ -211,7 +229,7 @@ def test_red_is_failure_alone():
         f.name: len(re.findall(danger, f.read_text(encoding="utf-8")))
         for f in (gate.SRC / "js/app").glob("*.js")
     }
-    assert {k: v for k, v in named.items() if v} == {"pages-kit.js": 1}
+    assert {k: v for k, v in named.items() if v} == {}
 
 
 def missing_edge_contrast_modes(design):
@@ -228,7 +246,6 @@ def missing_edge_contrast_modes(design):
                 for key, value in values.items()
             )
         )
-        or (group == "material.glass" and name.endswith("-rim"))
     }
     return [
         (name, theme)
@@ -239,16 +256,17 @@ def missing_edge_contrast_modes(design):
 
 
 def test_every_edge_owner_declares_increased_contrast():
-    """the sweep cannot silently omit an undeclared glass mode."""
+    """The sweep cannot silently omit an undeclared line."""
     design = json.loads(gate.PARAMETERS.read_text(encoding="utf-8"))
     assert missing_edge_contrast_modes(design) == []
     broken = deepcopy(design)
-    control = broken["groups"]["material.glass"]["tokens"]["glass-control-edge"]
-    control.pop("contrast")
+    line = broken["groups"]["role.line"]["tokens"]["line-strong"]
+    for mode in [mode for mode in line if mode.endswith("contrast")]:
+        line.pop(mode)
     assert missing_edge_contrast_modes(broken) == [
-        ("glass-control-edge", "light"),
-        ("glass-control-edge", "dark"),
+        ("line-strong", "light"),
+        ("line-strong", "dark"),
     ]
     # One theme alone cannot conceal the absent mode in the other theme.
-    control["light-contrast"] = "var(--edge-card)"
-    assert missing_edge_contrast_modes(broken) == [("glass-control-edge", "dark")]
+    line["light-contrast"] = "var(--muted)"
+    assert missing_edge_contrast_modes(broken) == [("line-strong", "dark")]

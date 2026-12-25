@@ -416,6 +416,13 @@ NATIVE_STARTUP_SECONDS = 600
 """Codex's wait for the server's start: a first start builds the tool environment and may fetch
 Python. Measured cold start with margin, at most 600."""
 
+CODEX_VARIABLES = ("CODEX_HOME",)
+"""What Codex hands its server besides the variables it always does: its own folder, where a
+session's record says what that session may do and which specialists it lists."""
+NATIVE_TOOL_SECONDS = 540
+"""Codex's wait for one call, the project configuration's own: a wait on a Task, or a first use's
+step, says how much of it to use. Codex ends a call after 60 s where none is named."""
+
 CODEX_TOOLS = ("wait_task", "serve_workspace", "bundle_submit")
 """The tools Codex enables of the server: its shell runs the other commands. A specialist whose
 session may only read hands its review answer to `bundle_submit`."""
@@ -529,7 +536,12 @@ def write_plugin(folder: Path, server: dict[str, object], version: str | None = 
     path = folder / ".claude-plugin/plugin.json"
     manifest = json.loads(path.read_text(encoding="utf-8"))
     # Claude Code reads neither field, and Codex both: one manifest serves the two hosts.
-    codex = {"startup_timeout_sec": NATIVE_STARTUP_SECONDS, "enabled_tools": [*CODEX_TOOLS]}
+    codex = {
+        "startup_timeout_sec": NATIVE_STARTUP_SECONDS,
+        "tool_timeout_sec": NATIVE_TOOL_SECONDS,
+        "enabled_tools": [*CODEX_TOOLS],
+        "env_vars": [*CODEX_VARIABLES],
+    }
     manifest["mcpServers"]["alphalattice"] = {**server, **codex}
     if version is not None:
         manifest["version"] = version

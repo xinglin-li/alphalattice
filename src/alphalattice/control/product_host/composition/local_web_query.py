@@ -17,6 +17,14 @@ def _optional(query: Mapping[str, list[str]], key: str) -> str | None:
     return values[0]
 
 
+def named(query: Mapping[str, list[str]], key: str) -> str:
+    """The field a read is of; refused when its query names none."""
+    value = _optional(query, key)
+    if value is None:
+        raise LocalWebError(f"local_web.query_parameter_invalid:{key}")
+    return value
+
+
 def language_of(query: Mapping[str, list[str]]) -> Language:
     """The language a page asks its Host's words in; English when it names none."""
     language = _optional(query, "language")

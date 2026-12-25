@@ -205,6 +205,30 @@ def test_an_update_that_cannot_be_read_says_when_its_task_ended(day):
     assert task.lifecycle == "SUCCEEDED" and lost["ended_at"] == task.updated_at.isoformat()
 
 
+@pytest.mark.proves("composition.a_day_is_found_again_by_its_id")
+def test_a_day_is_found_again_by_its_id(day):
+    """The list names the day, its id opens what the day says first, and its report is the day's
+    own, whole."""
+    [row] = day.service.get("/api/workbench/record?kind=day")["entries"]
+    shown = _home(day)
+    asked = {"operation": "RECORD_SHOW", "record_id": row["id"]}
+    found = day.service.agent(PortfolioResearchRequestDocument(**asked))
+
+    assert (row["id"], row["conclusion"], found["state"]) == (str(day.task), None, "finished")
+    assert (found["conclusion"], found["found"]) == (shown["verdict"]["words"], shown["notices"])
+    assert str(shown["counts"]["held"]) in {one["value"] for one in found["rests_on"]}
+    quoted = [
+        (filing["accession"], filing["filed"])
+        for filings in _review_pages(day)["filings"].values()
+        for filing in filings
+        if filing["passages"]
+    ]
+    cited = [one for one in found["rests_on"] if one["kind"] == "filing"]
+    assert quoted and [(one["accession"], one["filed"]) for one in cited] == quoted
+    page = day.service.agent(PortfolioResearchRequestDocument(**asked, record_export=True))["html"]
+    assert f"<time>Holding day {shown['date']}</time>" in page
+
+
 @pytest.mark.proves("product_host.a_page_opens_a_day_from_its_published_files")
 def test_a_page_says_of_a_review_what_its_export_says(day):
     book = BookSelector(**{**day.selector, "update_task_id": day.task})

@@ -39,6 +39,7 @@ RESULT = FileResult(
     years=[(2024, {"strategy": 0.11, "list": 0.09}), (2025, {"strategy": -0.02, "list": 0.01})],
     months=["2024-12", "2025-01"],
     monthly_returns=[0.02, -0.01],
+    sessions=504,
     tells=True,
 )
 

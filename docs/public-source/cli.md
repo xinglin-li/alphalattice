@@ -120,7 +120,12 @@ uv's cache and needs no network. AlphaLattice's specialist subagents always send
 routes through the CLI: a subagent working in the background cannot ask you to approve
 an MCP tool, so its call would be refused. One case differs: in a Codex session that may
 only read, a review's specialist hands its answer to `bundle_submit`, which needs no approval,
-and the Host writes the answer file. The server's tools are a first use's own requests, each
+and the Host writes the answer file. There, too, the lead's own next steps of an open first use go
+through `wait_task` with no approval: `first-use prepare` run again, `strategy-book controls`,
+`strategy-book review` and `review continue`. The Host takes them only from the session that
+leads the first use, for that first use's own review, until it closes or 24 hours pass; otherwise
+the answer gives the command.
+The server's tools are a first use's own requests, each
 named by its command (`workspace show` is `workspace_show`, `road run` is
 `road_run`, `bundle submit` is `bundle_submit`), with the command's fields. The
 commands the client composes stay the CLI's: those that send several requests
@@ -186,7 +191,8 @@ and adds the workspace the server found in this project.
 
 Large tool replies have a summary of up to 8 KiB and a `resource_uri`. Read the
 URI with `resources/read` in the workspace that received it. The resource is
-the original saved JSON answer, including its UTF-8 bytes. The stdio session
+the original saved JSON answer, including its UTF-8 bytes. A `step` prints what its
+command prints and always gives its whole answer this way. The stdio session
 keeps its eight newest result resources, which expire when that session ends.
 
 ## Answers and refusals
@@ -383,8 +389,8 @@ is put to work again.
 
 ## Questions the person can answer on the page
 
-An open Workbench shows each question an agent asked, with its choices as buttons, on Home
-under Needs a decision. The agent points the person there instead of asking the same
+An open Workbench shows each question an agent asked, with its choices as buttons, on Overview
+under Yours to decide. The agent points the person there instead of asking the same
 thing again; an answer given in the conversation still counts. The first answer stands, and the
 other is refused with the first one's choice, place and time. The record says which place an
 answer came from, not who gave it. A no to the network stands until the person
@@ -396,6 +402,50 @@ While the Workbench is open, the answer that asks also offers
 either place, or after two minutes. An agent whose turn has ended runs it again when the person
 says to go on. With the Workbench closed it returns at once, and the question is asked in the
 conversation.
+
+## Find what a list of companies says in its filings
+
+Ask your agent in your own words. It turns the question into phrases a filing would print, writes them in a file and puts them to the SEC's own full-text search, over filings from 2001 on. Three questions, each with its file and with what the filings answered on 24 December 2026:
+
+**"Which S&P 500 companies say this quarter that they are short of labor?"** 59 companies.
+
+```yaml
+phrases: [labor shortage, labor shortages]
+companies: SP500            # or NASDAQ100, DJIA, or a list of up to 520 tickers
+filed_from: 2026-10-01
+filed_to: 2026-12-23
+```
+
+**"Which of them say it for the first time?"** One, Apple, in its annual report of 3 November. The others had said it before, and are named with the filing. For a first time, give every wording a company may have used earlier.
+
+```yaml
+phrases: [labor shortage, labor shortages, shortage of labor, shortages of labor]
+companies: SP500
+filed_from: 2026-10-01
+filed_to: 2026-12-23
+first_since: 2001-01-01
+```
+
+**"Which of these twelve retailers raised their outlook in a press release?"** Ulta Beauty on 3 December and Walmart on 19 November. The search finds words, not meanings: another of the twelve may have said it in words not asked for.
+
+```yaml
+phrases: [raises fiscal, raises outlook, raises guidance, raising its full year]
+companies: [BBY, BURL, COST, DG, DLTR, HD, LOW, ROST, TGT, TJX, ULTA, WMT]
+filed_from: 2026-10-01
+filed_to: 2026-12-23
+forms: [8-K]                # else 10-K and 10-Q
+press_releases: true        # an 8-K's exhibits count too
+```
+
+`alphalattice evidence search --file "<workspace>/output/<session>/question.yaml"` answers each filing found with its company, form, dates and link, and names the companies it cannot speak for. It opens no filing. `alphalattice evidence quote` then opens at most 25 of them, by a file that names each with `null`:
+
+```yaml
+0000320193-26-000026: null
+```
+
+The answer shows the sentences that hold a phrase. With a sentence in place of `null`, the same command puts the company on the list, once, with each filing it is quoted from, and only for words that filing holds letter for letter.
+
+Both need the workspace's network and your consent to SEC filings, and spend its budget. A search that is stopped goes on when the same question is asked again. The companies above are examples of the command, not advice.
 
 ## Dates and network permission
 
@@ -411,7 +461,7 @@ The first-use opening asks one question, in `ask_now`: may AlphaLattice keep the
 to date each day, with up to three helpers reading the filings. Its `relay` comes first.
 The compact view gives it priority over the continuation. If it alone
 cannot fit, its marker names the saved answer or `--view full` to read it whole.
-While the Workbench is open its Home shows this question, so `ask_now` is empty: the agent
+While the Workbench is open its Overview shows this question, so `ask_now` is empty: the agent
 points the person there in one sentence and goes on, and `if_answered_here` keeps the same
 prompt and relay for an answer given in the conversation. With the Workbench closed, ask it
 with the native question tool from its `prompt`, or `prompt_zh` for a person who reads Chinese.
@@ -485,7 +535,7 @@ it reads an ended road's terminal result. If that road published a review, the
 command reads that exact review and gives its next steps.
 
 The opening's question names no bundle count: its relay records the ceiling the answer covers.
-A review that reaches `RELAY_FIRST_USE_ANSWERS` waits for the opening's answer; while Home shows
+A review that reaches `RELAY_FIRST_USE_ANSWERS` waits for the opening's answer; while Overview shows
 the question, the answer offers its `decision wait`.
 In-session reading fits up to 300,000 combined bytes. If the person chose it and
 their first-use review exceeds that size, give them the reason for the stop and

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from contextlib import closing
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Final, NamedTuple
 
@@ -25,6 +25,7 @@ from alphalattice.control.workspace_runtime.verified_facts import (
 )
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.root import data_root
+from alphalattice.foundation.data_layer.store import newest
 from alphalattice.kernel import storage
 from alphalattice.kernel.identity import blake3_hex, identity_blake3, is_blake3
 
@@ -94,6 +95,19 @@ KNOWN: Final = "d.known_asof <= ?::TIMESTAMPTZ"
 """Whether world knew a version of a document by a cutoff (the one parameter). A later version
 replaces it for a read of the document's current state, never for a reference that names its
 exact bytes."""
+
+
+def filed(port: Any) -> dict[str, tuple[int, date]]:
+    """Each company world holds filings of: how many, and the day the last of them was filed."""
+    with closing(storage.cursor(port.lake)) as cursor:
+        rows = cursor.execute(
+            "SELECT entity_id, count(*) AS filed,"
+            " CAST(max(published_at) AT TIME ZONE 'UTC' AS DATE) AS last"
+            f" FROM {newest('evidence_doc')} WHERE NOT retracted GROUP BY entity_id"
+        ).fetchnumpy()
+    days = rows["last"].astype("datetime64[D]").tolist()
+    counted = zip(rows["filed"].tolist(), days, strict=True)
+    return dict(zip(rows["entity_id"].tolist(), counted, strict=True))
 
 
 def visible(port: Any, cutoff_us: int) -> frozenset[tuple[str, str]]:

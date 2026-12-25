@@ -6,14 +6,27 @@ those owners remain in the execution source closure.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any, Final, Protocol
 from uuid import UUID
 
+from alphalattice.capabilities.data.errors import DataError
+from alphalattice.control.product_host.composition.local_web_query import _optional
+from alphalattice.control.product_host.composition.plain_refusals import refused
+from alphalattice.control.product_host.composition.task_kinds import (
+    RESEARCH_EXPERIMENT_TASK_KIND,
+)
 from alphalattice.control.product_host.research_authoring.authority import (
     exploration_sample_size,
 )
-from alphalattice.control.task_control.contracts import TaskRecord
+from alphalattice.control.task_control.contracts import TaskLifecycle, TaskRecord
 from alphalattice.evidence.alternative_evidence.runtime.execution import CpuBudgetStore
+from alphalattice.foundation.data_layer.history_file_research import goals_of
+from alphalattice.foundation.data_layer.history_file_tries import ledger
+from alphalattice.foundation.factor_research.experiments.authoring import factor_horizon
+from alphalattice.interface.local_application.factor_page import factor_test
+from alphalattice.interface.local_application.failure_codes import public_failure
+from alphalattice.interface.local_application.web import LocalWebError
 from alphalattice.investment.risk_research.experiments.contracts import (
     RISK_EXPERIMENT_KIND,
     RISK_RETURN_PREPARATION_KIND,
@@ -27,6 +40,7 @@ if TYPE_CHECKING:
     from alphalattice.control.product_host.composition.research_experiment_plan import (
         ExperimentPlan,
     )
+    from alphalattice.control.product_host.publication.goals import GoalStore
     from alphalattice.protocols.actor_execution.contracts import ActorSubmissionBinding
 
 
@@ -299,3 +313,84 @@ def published_result_header(
         **lane_fields(plan.document, task_id),
         **recorded_work(original, current_numerical_calls=readback.numerical_call_count),
     }
+
+
+_FINISHED: Final = TaskLifecycle.SUCCEEDED
+_STOPPED: Final = {
+    TaskLifecycle.BLOCKED,
+    TaskLifecycle.CANCELLED,
+    TaskLifecycle.RECOVERY_REQUIRED,
+}
+"""The states of a study that came to nothing: the record lists it, the factor page does not."""
+_NO_GOAL: Final = {"goal_id": None, "title": None, "question": None}
+
+
+_PAPERS_AT: Final = "https://doi.org/"
+"""Where a paper is opened by its DOI: the page itself names no address outside the machine."""
+
+
+class _Experiments(Protocol):
+    def _of(self, task: TaskRecord, /) -> tuple[ExperimentPlan, object]: ...
+    def readback(self, task_id: UUID, /) -> dict[str, Any]: ...
+
+
+class _Goals(Protocol):
+    @property
+    def store(self) -> GoalStore: ...
+
+
+class _Host(Protocol):
+    """What the factor page reads of the Host's operations."""
+
+    @property
+    def experiments(self) -> _Experiments: ...
+    @property
+    def goals(self) -> _Goals: ...
+    @property
+    def workspace_session(self) -> Any: ...
+
+
+def read_workbench_factors(host: _Host, query: Mapping[str, list[str]]) -> dict[str, Any]:
+    """The factor page's one read: every finished factor study, the newest first, under the goal
+    that asked it, how many more are under way (`running`), and the results (`test`) of the one the
+    query names (`study`), else of the newest. A paper opens at `papers_at` and its DOI."""
+    if set(query) - {"study"}:
+        raise LocalWebError("workbench.query_field_unknown")
+    experiments = [
+        (str(task.task_id), task, host.experiments._of(task)[0])
+        for task in host.workspace_session.task_control_registry.tasks()
+        if task.task_kind == RESEARCH_EXPERIMENT_TASK_KIND and task.lifecycle not in _STOPPED
+    ]
+    asked_for = [one for one in experiments if "factor" in one[2].document]
+    studies = {key: (task, plan) for key, task, plan in asked_for if task.lifecycle is _FINISHED}
+    try:
+        goals = goals_of(ledger()[0], studies)
+    except DataError as error:
+        return refused(public_failure(error, "experience.history_unavailable"))
+    said = {
+        goal: {"goal_id": goal, "title": declared.title, "question": declared.objective}
+        for goal in {*goals.values()}
+        if (declared := host.goals.store.declaration_of(UUID(goal))) is not None
+    }
+    rows = [
+        {
+            "study": key,
+            **said.get(goals.get(key), _NO_GOAL),
+            "horizon": factor_horizon(plan.document["factor"]),
+            "factors": len(plan.document["factor"]["factor_ids"]),
+            "ended_at": task.updated_at.isoformat(),
+        }
+        for key, (task, plan) in studies.items()
+    ]
+    rows.sort(key=lambda row: row["ended_at"], reverse=True)
+    study = _optional(query, "study") or (rows[0]["study"] if rows else None)
+    if study is not None and study not in studies:
+        raise LocalWebError("local_web.query_parameter_invalid:study")
+    test = None
+    if study is not None:
+        body = host.experiments.readback(UUID(study))
+        horizon = factor_horizon(studies[study][1].document["factor"])
+        test = {"study": study} | factor_test(body, horizon)
+    running = len(asked_for) - len(studies)
+    listed = {"studies": rows, "running": running, "test": test}
+    return {"status": "FACTORS", **listed, "papers_at": _PAPERS_AT}

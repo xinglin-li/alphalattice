@@ -226,7 +226,7 @@ function setTheme(theme) {
   savePreference('theme', theme);
   applyTheme();
   replaceHash({theme: '', page: hashParams().get('page') || app.page}); // a viewer's own; it never travels in a link
-  if (typeof Window !== 'undefined') { Window.renderSide(); Window.renderTop(); } // the choice, wherever it was made
+  if (typeof Window !== 'undefined') Window.renderSide(); // the choice, wherever it was made
   if (app.page === 'settings') render();
 }
 /* The sun / moon: the other appearance, chosen (following the host ends with the click). */
@@ -439,7 +439,7 @@ function renderFailure(error, where) {
   lastRenderedPage = app.page;
 }
 function failureCard(message) {
-  return html`${refusal({reason: html`<span class="mono">${message}</span>`}, TONE.failure, {state: 'failed', word: t('The page could not be drawn'), next: t('workbench.page.failed.next'), action: html`${btn(t('Reload'), 'page-reload', '', 'button')}${link(t('workbench.page.today'), 'overview', 'button')}`, attrs: html`data-render-failure="${app.page}"`, cls: 'section-gap'})}`;
+  return html`${refusal({reason: html`<span class="mono">${message}</span>`}, TONE.failure, {state: 'failed', word: t('The page could not be drawn'), next: t('workbench.page.failed.next'), action: html`${btn(t('Reload'), 'page-reload', '', 'button')}${link(t('workbench.nav.overview'), 'overview', 'button')}`, attrs: html`data-render-failure="${app.page}"`, cls: 'section-gap'})}`;
 }
 /* The page's marks: the window's title and the body's page, reading and chain marks the sheets
  * key a page's material on. */
@@ -485,6 +485,7 @@ function renderPage() {
   if (pageChanged && lastRenderedPage === 'features') LiveFeatures.leave(); // its late answers no longer take the page
   if (pageChanged && LiveModels.pages.has(lastRenderedPage)) LiveModels.leave(); // the packets are read once a visit
   if (pageChanged && LivePlugins.pages.has(lastRenderedPage)) LivePlugins.leave(); // as Models
+  if (pageChanged && lastRenderedPage === 'alpha') { LiveModels.leave(); LivePlugins.leave(); } // its panel read both
   if (pageChanged && LiveFeatureResearch.pages.has(lastRenderedPage)) LiveFeatureResearch.leave(); // as Models
   if (pageChanged && lastRenderedPage === 'team-outputs') LiveTeam.leaveOutputs(); // the session's Tasks are read once a visit
   const previousKey = Places.key();

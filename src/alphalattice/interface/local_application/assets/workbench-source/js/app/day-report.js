@@ -72,7 +72,7 @@ const DayReport = (() => {
   /* ---- the page around it ---- */
   function page() {
     const v = subject(), shown = S.state === 'shown';
-    const verbs = shown ? html`${btnAttrs(icon('print'), 'day-report-print', '', 'icon-btn', html`aria-label="${say('print')}" data-tip="${say('print')}"`)}${btn(say('save'), 'day-report-export', 'page', 'button primary')}` : '';
+    const verbs = shown ? html`${btn(say('print'), 'day-report-print')}${btn(say('save'), 'day-report-export', 'page', 'button primary')}` : '';
     const tools = [
       {ic: 'review', action: 'day-report-review', word: say('review'), why: say('review_why')},
       {ic: 'list', action: 'day-report-parts', word: say('parts'), why: say('parts_why')},

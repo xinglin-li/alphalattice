@@ -31,6 +31,18 @@ STOPPED = "stopped and owed a way on; a deferral has its own branch"
 
 REGISTER: dict[tuple[str, str, str], str] = {
     (
+        "control/product_host/composition/record_operations.py",
+        "_HELD_UP",
+        "BLOCKED,RECOVERY_REQUIRED",
+    ): "stopped until a command goes on with it, so the record says where, why and that command; "
+    "a cancelled Task was dropped and owes no way on, and a deferred one has its own time",
+    (
+        "control/product_host/composition/research_experiment_projection.py",
+        "_STOPPED",
+        "BLOCKED,CANCELLED,RECOVERY_REQUIRED",
+    ): "a study that came to nothing stands in the record and not on the factor page, "
+    "which counts what is under way or put off",
+    (
         "control/product_host/data_preparation/application.py",
         "WorkspacePreparationApplication._resumable",
         "CANCEL_REQUESTED,QUEUED,RECOVERY_REQUIRED,RUNNING,SUCCEEDED",

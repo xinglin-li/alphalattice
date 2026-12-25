@@ -293,6 +293,7 @@ def file_result(scorecard: Mapping[str, Any], digest: str) -> FileResult:
         ],
         months=[month for month, _ in months],
         monthly_returns=[earned for _, earned in months],
+        sessions=scorecard["span"]["sessions"],
         tells=scorecard["span"]["sessions"] >= SPOKEN_FROM,
     )
 

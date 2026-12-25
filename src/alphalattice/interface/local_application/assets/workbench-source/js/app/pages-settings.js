@@ -1,7 +1,7 @@
-/* Settings: the workspace by its folder, the daily update, the network, and how the pages look. The frame uses the same preference
- * owners, so a control has one implementation. Every other setting opens by its own address (`row`). */
+/* Settings: what runs by itself, the workspace with its storage and backup, how the pages look, and the version. The frame uses
+ * the same preference owners, so a control has one implementation. Every other setting opens by its own address (`row`). */
 const Settings = (() => {
-  const THEME_WORDS = {follow: 'workbench.page.settings_theme_system', light: 'Light', dark: 'Dark'}, THEME_GLYPHS = {follow: 'auto', light: 'sun', dark: 'moon'};
+  const THEME_WORDS = {follow: 'workbench.page.settings_theme_system', light: 'Light', dark: 'Dark'}, THEME_GLYPHS = {follow: 'gear', light: 'sun', dark: 'moon'};
   const say = (key, slots) => t('workbench.page.settings_' + key, slots);
   const repaint = () => (typeof patchMain === 'function' ? patchMain : render)();
   /* How the pages look. */
@@ -26,7 +26,7 @@ const Settings = (() => {
         const value = await Data.readShared('/api/workspace/storage/cap', true);
         if (ticket === storageCapTicket) storageCap = {...storageCap, value, refused: storageCapDraft === null ? '' : storageCap.refused};
       } catch (e) { if (ticket === storageCapTicket) storageCap = {...storageCap, refused: String(e?.message || e)}; }
-      finally { storageCapReading = null; if (app.page === 'settings') repaint(); }
+      finally { storageCapReading = null; if (['settings', 'data'].includes(app.page)) repaint(); }
     })();
     return storageCapReading;
   }
@@ -40,6 +40,13 @@ const Settings = (() => {
     finally { storageCapBusy = false; repaint(); }
   }
   const observeStorageCap = () => asks('storageCap') ? readStorageCap(true) : undefined;
+  /* The space the workspace takes and the most it may, or null while neither is known: Settings and Data say it. */
+  const size = (bytes) => bytes < 1e9 ? `${count(Math.round(bytes / 1e6))} MB` : `${fmt(bytes / 1e9, bytes < 1e10 ? 1 : 0)} GB`;
+  function space() {
+    if (!storageCapRead && typeof queueMicrotask === 'function') queueMicrotask(() => void readStorageCap());
+    const c = storageCap.value?.capacity;
+    return c ? {taken: size(c.measured_data_bytes), most: size(c.cap_bytes)} : null;
+  }
   function storageCapRow() {
     if (!storageCapRead && typeof queueMicrotask === 'function') queueMicrotask(() => void readStorageCap());
     const v = storageCap.value, c = v?.capacity;
@@ -70,7 +77,7 @@ const Settings = (() => {
     if (!v) return formRow({title: t('Network access'), line: cause ? html`${t('Not read')} · ${cause}` : ''}); // reading: no switch until the owner answers (ST7)
     // held for the whole process, the workspace's own choice decides nothing: the switch is held too, and says why (CT7)
     const held = v.decided_by === 'OPERATOR_OFFLINE_SWITCH';
-    return switchRow('networkAccess', v.network_allowed === true, t('Network access'), cause ? html`${t('Not set')} · ${cause}` : held ? say('network_held') : '', {disabled: held});
+    return switchRow('networkAccess', v.network_allowed === true, t('Network access'), cause ? html`${t('Not set')} · ${cause}` : say(held ? 'network_held' : 'network_for'), {disabled: held});
   }
   let usage = {value: null, error: null, read: false}, usageReading = null, usageTicket = 0, usageBusy = false;
   const repaintUsage = () => { if (app.page === 'settings') repaint(); };
@@ -140,7 +147,9 @@ const Settings = (() => {
   const dailyUpdate = () => { if (!update.read && typeof queueMicrotask === 'function') queueMicrotask(() => void readUpdate()); return update; };
   // a schedule stops when what it was set for changed: the strategies by name, or the workspace itself
   const changedWords = (v) => v.changed.some((c) => c.rows.includes('manifest')) ? t('workbench.settings.daily_update_unproved') : t('workbench.settings.daily_update_changed', {what: v.changed.map((c) => c.strategy_package_id ? codeWords(c.strategy_package_id) : t('Workspace')).join(' · ')});
-  const updateState = (v) => v.changed ? changedWords(v) : v.status === 'ENABLED_SERVICE_LIFETIME' && v.next_due_at ? t('next {t}', {t: whenText(v.next_due_at)}) : v.status in UPDATE_STATES ? t(UPDATE_STATES[v.status]) : codeWords(v.status);
+  /* When it runs next, by the reader's own clock. */
+  function nextRun(at) { const x = instantParts(at); return t('workbench.page.overview_daily_next', {when: `${pad2(x.month)}-${pad2(x.day)} ${x.hh}:${x.mm}`}); }
+  const updateState = (v) => v.changed ? changedWords(v) : v.status === 'ENABLED_SERVICE_LIFETIME' && v.next_due_at ? nextRun(v.next_due_at) : v.status in UPDATE_STATES ? t(UPDATE_STATES[v.status]) : codeWords(v.status);
   function updateRow() {
     dailyUpdate();
     const v = update.value;
@@ -151,7 +160,8 @@ const Settings = (() => {
     // on again. Only a strategy whose activation is ACTIVE runs forward.
     const forward = (v.runs_forward || []).filter((f) => f.status === 'ACTIVE'), on = ['ENABLED_SERVICE_LIFETIME', 'AUTOMATION_CHECK_FAILED'].includes(v.status);
     const way = on ? v.next_requests?.disable : forward.length ? v.next_requests?.enable : null;
-    const words = forward.length ? updateState(v) : say('daily_held');
+    const names = forward.map((f) => codeWords(f.strategy_package_id)).join(I18N.zh ? '、' : ', '), stands = updateState(v) || (on ? '' : say('daily_does'));
+    const words = forward.length ? [names, stands].filter(Boolean).join(' · ') : say('daily_held');
     // on, while a strategy it does not cover runs forward too: the Host offers `enable` for them all
     const covered = new Set(v.settings?.package_ids || []), added = on && v.next_requests?.enable ? forward.filter((f) => !covered.has(f.strategy_package_id)) : [];
     return html`${failed}${switchRow('researchUpdate', on, title, words, {disabled: !way})}${added.length ? formRow({title: t('Also running forward'), line: added.map((f) => codeWords(f.strategy_package_id)).join(' · '), control: btn(t('Include them'), 'research-update-enable', '', 'button compact')}) : ''}`;
@@ -167,8 +177,34 @@ const Settings = (() => {
     (el.closest('.form-row') || el).scrollIntoView({block: 'center'});
     (el.querySelector(':scope > summary') || el).focus({preventScroll: true});
   }
+  /* A notice of the system's own when a Task ends and the page is not in view. */
+  const NOTICE = {unsupported: 'notice_none', denied: 'notice_denied'};
+  function noticeRow() {
+    const s = LiveActivity.noticesState();
+    return switchRow('taskNotices', s === 'on', say('notice'), say(NOTICE[s] || 'notice_said'), {disabled: s in NOTICE});
+  }
   /* The workspace by its folder's name, and the two ways to another. */
-  const workspaceRow = () => html`<div class="form-row" id="settingsWorkspace" tabindex="-1"><span class="form-words"><span class="form-title">${app.empty ? t('No workspace') : Data.workspaceName()}</span></span><span class="form-control">${btn(say('workspace_open'), 'workspace-how', 'open', 'button compact')}${btn(say('workspace_new'), 'workspace-how', 'create', 'button compact')}</span></div>`;
+  const workspaceRow = () => html`<div class="form-row" id="settingsWorkspace" tabindex="-1"><span class="form-words"><span class="form-title">${app.empty ? t('No workspace') : Data.workspaceName()}</span><small class="form-line">${Window.listsNow().name}</small></span><span class="form-control">${btn(say('workspace_open'), 'workspace-how', 'open', 'button')}${btn(say('workspace_new'), 'workspace-how', 'create', 'button')}</span></div>`;
+  let backups = {value: null, read: false};
+  async function readBackups() {
+    if (backups.read) return; backups.read = true;
+    try { backups = {...backups, value: await Data.readShared('/api/workspace/backup', true)}; } catch { /* the storage page says why */ }
+    finally { repaint(); }
+  }
+  /* The space taken and the last backup; the row opens what is kept where. */
+  function storageRow() {
+    if (!backups.read && typeof queueMicrotask === 'function') queueMicrotask(() => void readBackups());
+    const taken = space(), v = backups.value, last = v?.generations?.[0]?.created_at || v?.last_automatic_attempt?.at;
+    const words = [taken && say('space', taken), v && (last ? say('backed_up', {date: when(last)}) : say('never_backed_up'))].filter(Boolean).join(' · ');
+    return formRow({title: t('workbench.page.storage'), line: words, action: 'go', value: 'storage'});
+  }
+  /* The version, and whether an upgrade waits for an answer; the row opens what it changed. */
+  const version = () => upgrade.value?.installed?.version || '';
+  function versionRow() {
+    if (!upgrade.read && typeof queueMicrotask === 'function') queueMicrotask(() => void readUpgrade());
+    const v = upgrade.value;
+    return formRow({title: `AlphaLattice ${version()}`.trim(), line: v ? say(v.show ? 'upgrade_waits' : 'upgrade_none') : '', action: 'go', value: 'upgrade'});
+  }
   /* A setting that is not on the page opens by its own address, from what asks for it. */
   const ASKED = {storageCap: storageCapRow, usageReading: usageRow};
   let upgrade = {value: null, refused: '', read: false, sending: false};
@@ -245,8 +281,8 @@ const Settings = (() => {
     // what the new version asks of the person, before the records: what runs again, what only reads back
     const again = (v.studies || []).filter((x) => x.state === 'CHANGED').length + (v.reviews || []).filter((x) => x.state === 'CHANGED').length, broken = [...(v.studies || []), ...(v.reviews || [])].filter((x) => ['INTEGRITY_FAILED', 'UNREADABLE'].includes(x.state)).length, held = (v.tasks || []).filter((x) => x.state !== 'RESUMABLE').length;
     const impact = broken ? countText(broken, 'workbench.page.settings_impact_broken_one', 'workbench.page.settings_impact_broken') : held ? countText(held, 'workbench.page.settings_impact_held_one', 'workbench.page.settings_impact_held') : again ? countText(again, 'workbench.page.settings_impact_again_one', 'workbench.page.settings_impact_again') : say('impact_none');
-    const answer = html`<section class="data-answer settings-impact is-${broken || held || v.show ? 'waits' : 'good'}"><div><h2>${broken || held || v.show ? html`<i class="answer-dot" aria-hidden="true"></i>` : icon('check')}<span>${impact}</span></h2><p>${again ? say('impact_reads') : ''}</p><p>${current ? state : ''}</p></div></section>`;
-    return html`${objectHead(t('Upgrade'), html`<p class="lede">${lede}</p>`)}${refused}${unread}${taskRefusals}${answer}<section class="home-groups settings-moved" aria-label="${t('Upgrade')}">${body}</section>${primary ? html`<div class="flow settings-read">${primary}</div>` : ''}${codeRef(t('Installed identities (JSON)'), v.installed || {})}`;
+    const answer = html`<div>${Board.title(impact, current ? state : '')}${again ? html`<p class="page-note">${say('impact_reads')}</p>` : ''}</div>`;
+    return html`${objectHead(t('Upgrade'), html`<p class="lede">${lede}</p>`)}${refused}${unread}${taskRefusals}${answer}<section class="home-groups settings-moved" aria-label="${t('Upgrade')}">${body}</section>${primary ? html`<div class="flow settings-read">${primary}</div>` : ''}`;
   }
   function page() {
     const tools = typeof ACTIONS['design-tools'] === 'function' ? formRow({title: t('Open Design tools'), action: 'design-tools'}) : '';
@@ -255,8 +291,8 @@ const Settings = (() => {
     if (!row) landed = '';
     if (landing && typeof requestAnimationFrame === 'function') requestAnimationFrame(land);
     // each group is a section of the page, so an answer that arrives redraws its own and an open menu in another stays open
-    const groups = [asked ? asked() : '', html`${workspaceRow()}${updateRow()}${networkRow()}`, html`${look()}${tools}`].filter(Boolean);
-    return html`${objectHead(t('Settings'), '', '', '', [], {day: ''})}${groups.map((rows) => html`<div class="page-column">${plainRows('', rows)}</div>`)}`;
+    const groups = [asked && ['', asked()], [say('runs'), html`${updateRow()}${noticeRow()}${networkRow()}`], [say('workspace'), html`${workspaceRow()}${storageRow()}`], [say('look'), html`${look()}${tools}`], [say('version'), versionRow()]].filter(Boolean);
+    return html`${objectHead(t('Settings'), '', '', '', [], {plain: true})}${groups.map(([title, rows]) => html`<div class="page-column">${plainRows(title, rows)}</div>`)}`;
   }
-  return {page, setStorageCap, editStorageCap, observeStorageCap, setNetwork, setUsage, rereadUsage, observeUsage, setUpdate, upgrade: upgradePage, readUpgrade, acknowledge, dailyUpdate, rereadUpdate, observeUpdate, updateState};
+  return {page, space, version, setStorageCap, editStorageCap, observeStorageCap, setNetwork, setUsage, rereadUsage, observeUsage, setUpdate, upgrade: upgradePage, readUpgrade, acknowledge, dailyUpdate, rereadUpdate, observeUpdate, updateState};
 })();

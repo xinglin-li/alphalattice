@@ -18,7 +18,7 @@ const LiveViews = (() => {
     return link(html`${label}${icon('arrow')}`, 'history', cls, ref ? {q: short(ref, SHORT.hash)} : {});
   }
   function unwired() {
-    return html`${objectHead(t(dockWord(app.page)), t('Not part of this build'))}<section class="panel pad">${emptyState(t('This page is not part of this build.'), link(t('workbench.page.today'), 'overview', 'text-btn'), '', 'elsewhere')}</section>`; // (rule 4): the honest state in the product's words
+    return html`${objectHead(t(dockWord(app.page)), t('Not part of this build'))}<section class="panel pad">${emptyState(t('This page is not part of this build.'), link(t(dockWord('overview')), 'overview', 'text-btn'), '', 'elsewhere')}</section>`; // (rule 4): the honest state in the product's words
   }
   /* Reading labels from declared parameters only: method, target, size and interval. Never a
    * metric, ranking or winner. Machine identifiers stay untranslated; counts are localized.
@@ -323,8 +323,8 @@ const LiveViews = (() => {
     }
   }
   function questionTold() { copyText(t('person_answer.go_on')); tell = false; render(); }
-  /* An agent's questions, in the open above the day with their choices; what else waits is one press. */
-  const asked = () => { const rows = waiting().filter((w) => w.question).map(questionNotice), told = tellNotice(); return rows.length || told ? html`<div class="page-column">${told}${rows}</div>` : ''; };
+  /* An agent's questions, in the open with their choices; what else waits is one press. */
+  const asked = () => { const rows = waiting().filter((w) => w.question).map(questionNotice), told = tellNotice(); return rows.length || told ? html`${told}${rows}` : ''; };
   const others = () => waiting().filter((w) => !w.question);
   function decisionRows(all = waiting()) {
     const shared = sharedWay(all), cause = sharedCause(all);
@@ -369,9 +369,9 @@ const LiveViews = (() => {
   };
   function overview() {
     const prep = Data.preparation(), unprepared = Boolean(prep) && !prep.inputs?.length;
-    const {value} = Data.today(), goal = Data.currentGoal();
+    const goal = Data.currentGoal();
     const first = unprepared || LiveWorkspace.selectedTask('welcome') ? html`<section class="first-use" aria-label="${t('First use')}">${LiveWorkspace.firstUse()}</section>` : '';
-    return html`${objectHead(t('workbench.page.today'), '', '', '', [], {day: value?.result?.day || value?.date})}${first}${asked()}${LiveToday.answer({count: others().filter((w) => !w.unread).length, unread: others().some((w) => w.unread), list: decisionList}, unprepared, Boolean(goal?.question) && goal.state !== 'COMPLETE')}`;
+    return html`${first}${LiveOverview.page({needs: {asked, count: others().filter((w) => !w.unread).length, unread: others().some((w) => w.unread), list: decisionList}, unprepared, begun: Boolean(goal?.question) && goal.state !== 'COMPLETE'})}`;
   }
   function tasks() {
     return LiveTasks.page();
@@ -388,6 +388,7 @@ const LiveViews = (() => {
     if (Data.workspaceStatus === 'error' && Data.workspaceReopen) return banner(t('Open from the launch link'), t('The Host gives this page a session only through the link it printed when it started. Open the Workbench again from that link; a Host started again printed a new one.'), TONE.attention);
     if (Data.workspaceStatus === 'error') return banner(t('Workspace read refused'), Data.workspaceError, TONE.failure, btn(t('Try again'), 'workspace-refresh'));
     if (LiveGoals.pages.has(app.page)) return LiveGoals.page() || '';
+    if (LiveRanking.shows()) return LiveRanking.page();
     if (LiveModels.pages.has(app.page)) return LiveModels.page() || '';
     if (LivePlugins.pages.has(app.page)) return LivePlugins.page() || '';
     if (LiveFeatureResearch.pages.has(app.page)) return LiveFeatureResearch.page() || '';
@@ -395,11 +396,14 @@ const LiveViews = (() => {
     if(LiveWorkspace.pages.has(app.page))return LiveWorkspace.page();
     if(typeof DayReport!=='undefined'&&DayReport.on())return DayReport.page();
     if (LiveVerdict.shows()) return LiveVerdict.page();
-    if (LiveHistory.shows()) return LiveHistory.page();
+    if (LiveRecord.shows()) return LiveRecord.page();
     if (LiveStrategies.shows()) return LiveStrategies.page();
+    if (LiveTries.shows()) return LiveTries.page();
+    if (LiveBeside.shows()) return LiveBeside.page();
+    if (LiveFactors.shows()) return LiveFactors.page();
     if(LiveReview.pages.has(app.page))return LiveReview.page();
     if(LiveStudy.pages.has(app.page))return LiveStudy.page();
-    if (app.page === 'portfolio-studies' || DATA_PAGES.has(app.page) && !app.book && LiveHoldings.noneRuns()) return bookless();
+    if (DATA_PAGES.has(app.page) && !app.book && LiveHoldings.noneRuns()) return app.page === 'compare' ? bookless() : LiveHoldings.none();
     if (DATA_PAGES.has(app.page) && Data.status === 'error') return dataStateView();
     return ({overview, tasks, advanced: Settings.page, settings: Settings.page, upgrade: Settings.upgrade, lab:LiveResearch.page}[app.page] || PAGES[app.page])();
   }
@@ -408,12 +412,11 @@ const LiveViews = (() => {
   function bookTitle(subject) {
     return subject.source_kind === 'INSTALLED_RESULT' ? studyFacts(null, {kind: 'INSTALLED_RESULT', strategy_package_id: subject.title}).words : subject.title ? codeWords(subject.title) : bookWords(subject.policy) || t('Portfolio study');
   }
-  /* What the book's own read records on a holding, under the day's words on it (LiveToday.detail): its target where
-   * that differs, its dates, its sector and the way to the book's provenance (the page's Facts). */
+  /* What the book's own read records on a holding, under the day's words on it: its target where that differs, its dates,
+   * its sector and the way to the book's provenance (the page's Facts). */
   function holdingDetail(h) {
-    const ran = Data.performanceMode() === 'forward', read = ran ? Data.raw()?.forward_holdings : Data.raw()?.holdings_basis, target = h.target == null || Number(h.target) === 100 * h.current_weight ? '' : num(h.target, 'percent');
-    const rows = [[t('Target'), target], [t('Formation session'), read?.formation_session], [t('Entry session'), read?.entry_session], [t('Declared as-of'), ran ? '' : Data.subject().input_date]].filter(([, value]) => value);
-    return html`<section class="inspector-section">${kv([...rows, [t('Sector'), h.sector ? html`${LiveHoldings.sectorWord(h.sector)}${infoMark(t('the book\'s sealed Sector map'))}` : t('Not supplied')], [t('Review mapping'), t(h.mapped == null ? 'Not evaluated' : h.mapped ? 'Issuer reviewed' : 'Not mapped')]])}<p class="caption">${t('Listing identity')} <span class="mono">${h.listing_id}</span></p>${btn(t('Provenance'), 'facts', '', 'button compact')}</section>`;
+    const read = Data.performanceMode() === 'forward' ? Data.raw()?.forward_holdings : Data.raw()?.holdings_basis, target = h.target == null || Number(h.target) === 100 * h.current_weight ? '' : num(h.target, 'percent');
+    return LiveToday.dates(read?.formation_session, read?.entry_session, [[t('Target'), target]]);
   }
   /* A saved Portfolio named for reading: kind, declared candidate, short task and holdings date;
    * plain text for <option>, the same words elsewhere. Unknown members are named, never replaced. */
@@ -539,7 +542,9 @@ const LiveViews = (() => {
    * (`metricAbsences`, keyed by the report's own field); nothing is estimated here. */
   const METRIC_FIELDS = {total: 'cumulative_return', annual: 'annualized_return', vol: 'annualized_volatility', drawdown: 'maximum_drawdown', sharpe: 'sharpe', sortino: 'sortino', informationRatio: 'information_ratio', benchmarkRelative: 'benchmark_relative_return', beta: 'beta', trackingError: 'tracking_error', jensenAlpha: 'zero_cash_jensen_alpha'};
   const metricAbsence = (key) => (Data.metricAbsences ? Data.metricAbsences() : {})?.[METRIC_FIELDS[key]] || null;
-  const absentMetric = (key) => { const a = metricAbsence(key); return a ? hint(t('Not recorded'), a.detail ? t(a.detail) : codeWords(a.reason || a.status || '')) : ''; };
+  /* A yearly figure of a report under a year is kept out (the Host's projection): what its days came to stands instead. */
+  const underAYear = (key) => metricAbsence(key)?.reason === 'SPAN_UNDER_A_YEAR';
+  const absentMetric = (key) => { const a = metricAbsence(key); return underAYear(key) ? hint(t('workbench.page.holdings_under_a_year'), t('workbench.page.holdings_no_yearly')) : a ? hint(t('Not recorded'), a.detail ? t(a.detail) : codeWords(a.reason || a.status || '')) : ''; };
   function portfolioDetails() {
     const m = Data.metrics(), u = Data.universe(), s = Data.subject();
     Data.discoverRiskLinks(s.task_id); // the report area is the consumer: discovered when shown, once per opened book
@@ -608,7 +613,7 @@ const LiveViews = (() => {
     const choices = other && !candidates.some(([id]) => id === other) ? [...candidates, [other, optionLabel(other)]] : candidates; // a routed member outside the discovered list stays visible, never replaced
     const subject = subjectChoice(t('Compare with'), 'compareSelect', [['', t('Choose a saved study')], ...choices], {selected: other});
     const lede = `${t('Compatibility and comparison values come from the product owner.')} ${t('What is compared: two saved books, both read at study A\'s holdings date -- the position facts of that one date and the whole-report performance over their common support, in the owner\'s units. The owner decides whether the pair is compatible and refuses otherwise with its reason; a larger number is not a recommendation, and no winner is inferred. The exact response is exportable as the owner returned it.')}`;
-    const head = objectHead(t(dockWord('compare')), lede, value && Data.comparisonStatus === 'ready' ? btn(t('Export comparison JSON'), 'compare-export', '', 'button') : '', LiveHoldings.switcher(), [], {...LiveHoldings.scope(), ...(other ? {subject} : {})});
+    const head = objectHead(t(dockWord('compare')), lede, value && Data.comparisonStatus === 'ready' ? btn(t('Export comparison JSON'), 'compare-export', '', 'button') : '', LiveHoldings.switcher(), [], {...(other ? {subject} : {})});
     const book = (id, facts) => html`<div class="doc-facts">${kv([[t('Study'), optionLabel(id)], [t('Task'), html`<span class="mono" data-tip="${id}">${shortRef(id)}</span>`], ...facts])}</div>`;
     const a = panel(t('Study A'), t('The open book; the owner reports the exact comparison scope.'), book(s.task_id, [[t('Holdings date shown'), s.session], [t('Declared interval'), `${s.support?.start || ''} — ${s.support?.end || ''}`]]));
     if (!other) return html`${head}${a}<section class="compare-choice" aria-label="${t('Compare with')}"><h2>${t('Compare with')}</h2>${choices.length ? html`<div class="card-list">${choices.map(([id, words]) => objectRow({lead: icon('portfolio'), name: words, to: {page: 'compare', extra: {compare: id}}}, {key: id}))}</div>` : html`<p class="today-calm">${icon('portfolio')}<span>${t('workbench.page.compare_none')}</span></p>${link(t('New experiment'), 'lab', 'button', {experiment_kind: 'portfolio.policy-development'})}`}</section>`;
@@ -682,5 +687,5 @@ const LiveViews = (() => {
     apply(document.body);
   }
   return {temporalRow, temporalAll, page, existing, bookTitle, studyLobby, savedObjectLink, studyRow, workspaceDialog, holdingDetail, bookTools, portfolioDetails, bookFactsSections, collaborationRows, comparePage, proofBody, chartData, quickEntries, bind, researchTiming,
-    studyFacts, bookWords, metricAbsence, declaredFromReadback, cutoffText, inputState, shortRef, openerWords: (kind) => t(KIND_OPENERS[kind] || 'Open saved object'), recordRow, taskSuccessor, taskStopFacts, taskAttentionFacts, nameOf, truthOf, waiting, answerQuestion, tellNotice, questionTold, needs, runningRows, runningGroup, decisionRow, decisionRows, decisionList, reviewWay, realizationWords};
+    studyFacts, bookWords, metricAbsence, underAYear, declaredFromReadback, cutoffText, inputState, shortRef, openerWords: (kind) => t(KIND_OPENERS[kind] || 'Open saved object'), recordRow, taskSuccessor, taskStopFacts, taskAttentionFacts, nameOf, truthOf, waiting, answerQuestion, tellNotice, questionTold, needs, runningRows, runningGroup, decisionRow, decisionRows, decisionList, reviewWay, realizationWords};
 })();

@@ -29,17 +29,22 @@ from alphalattice.foundation.data_layer.log import HostLog, uuid7
 SCORECARD: Final = "strategy_scorecard"
 """The artifact type of a judged file's scorecard; its body is its workspace's."""
 _SCORECARD_TEXT: Final = "A strategy file's scorecard: its book and its list's on the same days."
-_LEAD, _ERROR = "strategy_lead", "strategy_lead_error"
+LEAD: Final = "strategy_lead"
+LEAD_ERROR: Final = "strategy_lead_error"
+SESSIONS: Final = "strategy_judged_sessions"
+"""How many sessions a file was judged on: with the lead, its error and the files tried, all that
+the word it got is worked out from (`strategy_lead.word`)."""
 _METRICS: Final[Mapping[str, tuple[str, str]]] = {
-    _LEAD: ("higher", "A file's yearly return above holding its own list, both after costs."),
-    _ERROR: ("none", "How far a file's yearly lead would move had the days come otherwise."),
+    LEAD: ("higher", "A file's yearly return above holding its own list, both after costs."),
+    LEAD_ERROR: ("none", "How far a file's yearly lead would move had the days come otherwise."),
+    SESSIONS: ("none", "How many sessions a file was judged on."),
     "book_yearly_return": ("higher", "A book's yearly return after costs; in a year, that year's."),
     "book_yearly_volatility": ("lower", "How much a book's daily returns vary, a year."),
     "book_deepest_fall": ("higher", "A book's deepest fall from its highest worth, below zero."),
     "book_traded_a_year": ("none", "The share of itself a book trades one way in a year."),
     "book_costs_a_year": ("lower", "The return a book gives up to its trading costs in a year."),
 }
-"""Each measure's better direction and what it is; every one is a ratio."""
+"""Each measure's better direction and what it is; every one but the sessions is a ratio."""
 CHANCE_SCORE: Final = "chance_brier_score"
 """What a settled chance scores: the square of how far it stood from what came."""
 _CHANCE_TEXT: Final = "How far the chance given at an entry stood from what came, squared."
@@ -87,6 +92,8 @@ class FileResult:
     """The span's months, as YYYY-MM."""
     monthly_returns: Sequence[float]
     """The file's own return in each of them, after costs."""
+    sessions: int
+    """How many sessions it was judged on."""
     tells: bool
     """Whether the span is long enough for the lead to mean anything: over a shorter one the
     chance its writer gave it is left unscored."""
@@ -134,8 +141,9 @@ def measures_of(result: FileResult) -> list[tuple[str, int, dict[str, str | int]
         KeyError: A book lacks one of `BOOK_MEASURES`.
     """
     measures: list[tuple[str, int, dict[str, str | int], float]] = [
-        (_LEAD, 1, {}, result.lead),
-        (_ERROR, 1, {}, result.error),
+        (LEAD, 1, {}, result.lead),
+        (LEAD_ERROR, 1, {}, result.error),
+        (SESSIONS, 1, {}, result.sessions),
     ]
     for book, measured in result.books.items():
         measures += [(name, 1, {"book": book}, measured[name]) for name in BOOK_MEASURES]
@@ -240,7 +248,8 @@ def _scorecard(
 ) -> tuple[str, str]:
     """A try's scorecard as its artifact, its type and measures defined before the first."""
     for name, (direction, text) in _METRICS.items():
-        spec = {"unit": "ratio", "direction": direction, "params": {}}
+        unit = "sessions" if name == SESSIONS else "ratio"
+        spec = {"unit": unit, "direction": direction, "params": {}}
         define_in(log, con, "metric", name, text, spec, workspace=workspace)
     kept = {"storage": "none", "table": None, "measures": sorted(_METRICS), "keep": "forever"}
     define_in(log, con, "artifact_type", SCORECARD, _SCORECARD_TEXT, kept, workspace=workspace)
@@ -266,7 +275,7 @@ def newest_try(log: HostLog, workspace: str, file: str) -> str | None:
 
 def try_result(con: sqlite3.Connection, trial: str) -> TryResult | None:
     """What a try came to, or None while it is open and when a person stopped it."""
-    found = con.execute(_RESULT, (_LEAD, _ERROR, trial, SCORECARD)).fetchone()
+    found = con.execute(_RESULT, (LEAD, LEAD_ERROR, trial, SCORECARD)).fetchone()
     return None if found is None else TryResult(*found)
 
 
@@ -286,8 +295,11 @@ def file_result(log: HostLog, trial: str) -> StandingResult | None:
 __all__ = [
     "BOOK_MEASURES",
     "CHANCE_SCORE",
+    "LEAD",
+    "LEAD_ERROR",
     "NOT_RUN",
     "SCORECARD",
+    "SESSIONS",
     "TOO_SHORT",
     "Chance",
     "FileResult",

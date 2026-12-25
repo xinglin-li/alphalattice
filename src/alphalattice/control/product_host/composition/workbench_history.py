@@ -1,16 +1,17 @@
-"""What was asked of the workspace, for the Workbench's Record page: each request, and for a day's
-positions what was bought and sold and what they came to."""
+"""What the days a page names came to: what each changed, how its review came out and what its
+holdings earned."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final, cast
 from uuid import UUID
 
+from alphalattice.control.product_host.composition import committee
 from alphalattice.control.product_host.composition.day_facts import book_cost
-from alphalattice.control.product_host.composition.local_web_query import _optional
-from alphalattice.control.product_host.publication.goals import session_work_operation
 from alphalattice.interface.local_application.failure_codes import public_failure
+from alphalattice.interface.local_application.person_report import day_counts, moved
+from alphalattice.interface.local_application.review_page import review_verdict, review_watch
 from alphalattice.interface.local_application.web import LocalWebError
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
     HELD_WEIGHT_EPSILON,
@@ -24,144 +25,71 @@ if TYPE_CHECKING:
         PortfolioResearchOperations,
     )
     from alphalattice.control.product_host.composition.research_history import ResearchHistory
-    from alphalattice.interface.local_application.goals import Goal, GoalTaskFact
     from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
-        PortfolioObservedSettlement,
         PortfolioUpdatePublication,
     )
 
 _DIGITS: Final = 6
-SHOWN: Final = 20
-"""How many requests one read answers; a read opens the records of no other."""
-_UPDATE: Final = "portfolio_public_watermark_advancement"
+NAMED: Final = 50
+"""How many days one read may name: a page of the record."""
 _UNREADABLE: Final = "research_history.entry_unreadable"
 
 
 def read_workbench_history(
     operations: PortfolioResearchOperations, query: Mapping[str, list[str]]
 ) -> dict[str, object]:
-    """Record's one read: the newest requests, or those asked before one."""
-    if set(query) - {"before"}:
+    """What the days of the named updates came to, `NAMED` of them at most."""
+    if set(query) != {"day"}:
         raise LocalWebError("workbench.query_field_unknown")
-    before = None
-    if (value := _optional(query, "before")) is not None:
-        try:
-            before = UUID(value)
-        except ValueError as error:
-            raise LocalWebError("local_web.query_parameter_invalid:before") from error
-    return workbench_history(operations, before)
-
-
-def workbench_history(
-    operations: PortfolioResearchOperations, before: UUID | None = None
-) -> dict[str, object]:
-    """The newest requests, or those asked before the one named, each with its own result.
-
-    A request's records are read as they were saved, each checked against its own digest, and
-    nothing they rest on is proved again: the export of the day does that.
-
-    Args:
-        operations: The Host's operations: its goals, its History and its saved books.
-        before: The request the last read ended with.
-
-    Returns:
-        The requests, `SHOWN` at most and the newest first, and the one to ask from for those
-        before them.
-    """
-    with operations.dispatcher.serving_request():
-        found, more = operations.goals.store.newest_first(SHOWN, before)
-        page = _Days(operations)
-        if before is not None:  # the last day of the page before this settled this one's first
-            _request(operations, page, before)
-        rows = [_request(operations, page, goal_id) for goal_id in found]
-        page.settle()
-        return {
-            "status": "HISTORY",
-            "requests": rows,
-            "before": str(found[-1]) if more else None,
-        }
-
-
-def _request(
-    operations: PortfolioResearchOperations, page: _Days, goal_id: UUID
-) -> dict[str, object]:
-    """One request, or the code of why its record cannot be read."""
     try:
-        goal = operations.goals.store.head(goal_id)
-        if goal is None:
-            raise ValueError("goal.head_invalid")
-        done = goal.completion
-        tasks = _worked(operations, goal) if done is None else done.tasks
-    except (ValueError, OSError) as error:
-        return {"goal_id": str(goal_id), "unreadable": public_failure(error, _UNREADABLE)}
-    ended = done.checked_at if done else goal.recorded_at if goal.state == "ABANDONED" else None
-    declared = goal.declaration
-    daily = any(t.kind == _UPDATE for t in tasks)
-    return {
-        "goal_id": str(goal_id),
-        "kind": "FIRST_USE" if declared.kind == "FIRST_USE" else "DAILY" if daily else "OTHER",
-        "title": declared.title,
-        "session_work": session_work_operation(declared),
-        "asked_for": None if declared.target_date is None else declared.target_date.isoformat(),
-        "state": goal.state,
-        "outcome": goal.submission.outcome if goal.submission else None,
-        "started": goal.intent_registered_at.isoformat(),
-        "ended": None if ended is None else ended.isoformat(),
-        "tasks": [str(t.task_id) for t in tasks] if goal.state == "OPEN" else [],
-        "result": _result(page, goal, tasks),
-    }
+        updates = list(dict.fromkeys(str(UUID(one)) for one in query["day"]))
+    except ValueError as error:
+        raise LocalWebError("local_web.query_parameter_invalid:day") from error
+    if len(updates) > NAMED:
+        raise LocalWebError("local_web.query_parameter_invalid:day")
+    return named_days(operations, updates)
 
 
-def _worked(operations: PortfolioResearchOperations, goal: Goal) -> list[GoalTaskFact]:
-    """The Tasks the ledger of a request that is not complete names, as each stands."""
-    from alphalattice.interface.local_application.goals import GoalTaskFact  # lazy: an open one
-
-    entries = [e for e in operations.goals.store.attributed(goal.goal_id) if "operation" in e]
-    tasks = []
-    for task_id in dict.fromkeys(str(e["task_id"]) for e in entries if e.get("task_id")):
-        facts = operations.goals.task_facts(UUID(task_id))
-        if facts is not None:
-            kind, state, at = facts[:3]
-            tasks.append(GoalTaskFact(task_id=UUID(task_id), kind=kind, state=state, updated_at=at))
-    return tasks
-
-
-def _result(page: _Days, goal: Goal, tasks: Sequence[GoalTaskFact]) -> dict[str, object] | None:
-    """The positions a request gave (`_Days.day`); None for a request that computed none. They are
-    those of the update that finished last; where no Task of its record says so, of the last one
-    read."""
-    finished = [t for t in tasks if (t.kind, t.state) == (_UPDATE, "SUCCEEDED")]
-    read = [
-        str(r.request["task_id"])
-        for r in goal.references
-        if r.request.get("operation") == "RESEARCH_UPDATE_READBACK"
-    ]
-    if finished:
-        last = max(finished, key=lambda t: t.updated_at or goal.intent_registered_at)
-        return page.day(str(last.task_id))
-    return page.day(read[-1]) if read else None
+def named_days(
+    operations: PortfolioResearchOperations, updates: Sequence[str]
+) -> dict[str, object]:
+    """What the day of each named update came to (`_Days.day`), by the update's own id, with the
+    review published last of it."""
+    with operations.dispatcher.serving_request():
+        page = _Days(operations)
+        listed = page.history.listing(kind="CRO_REVIEW", limit=None)["entries"]
+        reviews: dict[str, str] = {}
+        for entry in cast(list[dict[str, Any]], listed):  # the newest first
+            if entry["book"]:
+                of = str(entry["book"]["update_task_id"])
+                reviews.setdefault(of, str(entry["review_publication_hash"]))
+        days = {update: page.day(update, reviews.get(update)) for update in updates}
+        page.settle()
+        return {"status": "DAYS", "days": days}
 
 
 class _Days:
-    """The days of one page: each day's own publication, opened once, and what the later ones
-    settled of it. Each is read as it was saved, checked against its own digest."""
+    """The days of one read: each day's own publication, opened once, and what a later one settled
+    of it. Each is read as it was saved, checked against its own digest."""
 
     def __init__(self, operations: PortfolioResearchOperations) -> None:
         self.operations = operations
         self.history: ResearchHistory = operations._research_history()
         self.opened: list[tuple[dict[str, object], PortfolioUpdatePublication]] = []
 
-    def day(self, update: str) -> dict[str, object]:
-        """An update's day and book, how many holdings it opened and closed (`bought`, `sold`;
-        None where it compares with no day before) and, once settled, its net return (`net`), or
-        the code of why its record cannot be read."""
+    def day(self, update: str, reviewed: str | None) -> dict[str, object]:
+        """An update's day and book, how many holdings it opened, increased, reduced and exited
+        (`counts`, as the day's own page counts them), how its review (`reviewed`) came out and,
+        once settled, its net return (`net`), or the code of why its record cannot be read."""
         said: dict[str, object] = {
             "day": None,
             "update": update,
             "book": None,
-            "bought": None,
-            "sold": None,
+            "counts": None,
             "net": None,
+            "verdict": None,
+            "watched": 0,
+            "waits": None,
             "unreadable": None,
         }
         try:
@@ -172,46 +100,106 @@ class _Days:
             plan, value = self.history.final_publication(owner, task)
             positions = portfolio_update_positions(value)
             said["day"] = positions.schedule.entry_session.isoformat()
-            if positions.preceding is not None:
-                pairs = zip(positions.weights, positions.preceding, strict=True)
-                held = [
-                    (now > HELD_WEIGHT_EPSILON, was > HELD_WEIGHT_EPSILON) for now, was in pairs
-                ]
-                said["bought"], said["sold"] = held.count((True, False)), held.count((False, True))
+            before, compared = positions.preceding, positions.preceding is not None
+            rows = zip(
+                positions.weights,
+                before or positions.weights,
+                positions.changes or positions.weights,
+                strict=True,
+            )
+            said["counts"] = day_counts(
+                (
+                    moved(
+                        held=now > HELD_WEIGHT_EPSILON,
+                        carried=was > HELD_WEIGHT_EPSILON if compared else None,
+                        change=10_000 * change,
+                    )
+                    for now, was, change in rows
+                    if max(now, was) > HELD_WEIGHT_EPSILON
+                ),
+                compared=compared,
+            )
             # a book whose record cannot be read is not linked; what else the day says stands
-            said["book"] = str(self.history.checkpoint(plan.checkpoint_hash).book_task_id)
+            checkpoint = self.history.checkpoint(plan.checkpoint_hash)
+            said["book"] = str(checkpoint.book_task_id)
             self.opened.append((said, value))
+            held = zip(checkpoint.listing_labels, positions.weights, strict=True)
+            if reviewed is not None:
+                weights = {t: w for t, w in held if w > HELD_WEIGHT_EPSILON}
+                said |= self.review(update, reviewed, weights)
         except (ValueError, LookupError, OSError) as error:
             said["unreadable"] = public_failure(error, _UNREADABLE)
         return said
 
+    def review(
+        self, update: str, publication: str, weights: Mapping[str, float]
+    ) -> dict[str, object]:
+        """The word of a published review of the day, with its slots and tone (`verdict`), and how
+        many companies it says to watch (`watched`) of those the day holds (`weights`), or that
+        its committee has not decided (`waits`).
+
+        Raises:
+            ValueError: The review cannot be read, or it is another update's.
+        """
+        application = self.operations.review
+        if application is None:
+            return {}
+        view = application.review_publications.read(publication)
+        subject = view.dossier.update_subject
+        if subject is None or str(subject.update_task_id) != update:
+            raise ValueError(_UNREADABLE)
+        floor = committee.published_floor(
+            self.operations.goals.store, update, subject.update_publication_hash
+        )
+        if floor is None:
+            stances, outcome = {}, None
+        else:
+            decided = committee.verdict(floor, self.operations.dispatcher.clock())
+            if decided is None:
+                return {"waits": "COMMITTEE_OPEN"}
+            stances, outcome = committee.stances_on_holdings(floor), str(decided["outcome"])
+        said = {
+            "recommendation": view.recommendation.model_dump(mode="json"),
+            "dossier": view.dossier.model_dump(mode="json", include={"coverage", "issuers"}),
+            "receipt": view.receipt.model_dump(mode="json", include={"submission"}),
+        }
+        return {
+            "verdict": review_verdict(said, stances, outcome),
+            "watched": len(review_watch(said, stances, weights)),
+        }
+
     def settle(self) -> None:
-        """Say what each day's holdings came to, after the cost its book was run at: the outcome a
-        later update settled of the very proposal the day was made from."""
+        """Say what each day's holdings came to, after the cost its book was run at: the outcome of
+        the very proposal the day was made from, settled by the first update to have seen it end."""
         updates = self.history.updates()
         if updates is None:
             return
-        shown = {value.content_hash for _, value in self.opened}
-        oldest = {value.checkpoint_hash: value for _, value in self.opened}
-        outcomes: dict[str, PortfolioObservedSettlement] = {}
-        for said, value in self.opened:
-            step: PortfolioUpdatePublication | None = value
-            try:
-                while step is not None:
-                    settled = [e for e in step.events if e.phase == "OUTCOME_SETTLED"]
-                    outcomes |= {event.proposal_hash: event for event in settled}
-                    # one update publishes each session it went over; its last settles only one
-                    parent = None if value is oldest[value.checkpoint_hash] else step.parent_hash
-                    ends = parent is None or parent in shown
-                    step = None if ends else updates.store.load_decision_update(str(parent))
-            except (ValueError, LookupError, OSError) as error:
-                said["unreadable"] = public_failure(error, _UNREADABLE)
+        opened = {value.parent_hash: value for _, value in self.opened}
         costs: dict[str, str | None] = {}
         for said, value in self.opened:
-            proposal, book = value.pending_proposal, str(said["book"])
-            outcome = None if proposal is None else outcomes.get(proposal.content_hash)
+            proposal, outcome = value.pending_proposal, None
+            step: PortfolioUpdatePublication | None = value
+            try:
+                while proposal is not None and outcome is None and step is not None:
+                    if step.observed_through >= proposal.schedule.holding_end_session:
+                        break
+                    ends = step.checkpoint_hash, step.content_hash
+                    step = opened.get(ends[1]) or updates.store.decision_successor(*ends)
+                    settled = [] if step is None else step.events
+                    outcome = next(
+                        (
+                            event
+                            for event in settled
+                            if event.phase == "OUTCOME_SETTLED"
+                            and event.proposal_hash == proposal.content_hash
+                        ),
+                        None,
+                    )
+            except (ValueError, LookupError, OSError) as error:
+                said["unreadable"] = public_failure(error, _UNREADABLE)
             if outcome is None:
                 continue
+            book = str(said["book"])
             if book not in costs:
                 costs[book] = book_cost(self.operations, book)
             net = getattr(outcome, f"net_return_{costs[book]}bps", None)

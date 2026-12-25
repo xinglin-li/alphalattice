@@ -1890,6 +1890,33 @@
       },
       "stability": "userspace"
     },
+    "operation:EVIDENCE_QUOTE": {
+      "conformance_suite": [],
+      "consumers": [
+        "cli:evidence quote"
+      ],
+      "description": "Opens filings a search found, or places a company on its list by a sentence its filing holds letter for letter.",
+      "implementations": [
+        "alphalattice.control.product_host.composition.filing_search_operations:route"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.control.product_host.composition.filing_search_operations",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.FilingSentencesAnswer",
+        "request": {
+          "allowed": [
+            "filing_quotes",
+            "filing_search_id"
+          ],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": [
+            "filing_quotes",
+            "filing_search_id"
+          ]
+        }
+      },
+      "stability": "userspace"
+    },
     "operation:EVIDENCE_REFRESH": {
       "conformance_suite": [],
       "consumers": [
@@ -1916,6 +1943,31 @@
           ],
           "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
           "required": []
+        }
+      },
+      "stability": "userspace"
+    },
+    "operation:EVIDENCE_SEARCH": {
+      "conformance_suite": [],
+      "consumers": [
+        "cli:evidence search"
+      ],
+      "description": "Asks the SEC's own full-text search which filings of a list of companies hold a phrase; opens none.",
+      "implementations": [
+        "alphalattice.control.product_host.composition.filing_search_operations:route"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.control.product_host.composition.filing_search_operations",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.FilingSearchAnswer",
+        "request": {
+          "allowed": [
+            "filing_question"
+          ],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": [
+            "filing_question"
+          ]
         }
       },
       "stability": "userspace"
@@ -2096,7 +2148,7 @@
       "consumers": [
         "cli:experience research"
       ],
-      "description": "Reads a goal's research whole, as known at a time: its question, and each strategy file tried for it, in order, with its lead, the bar it had to pass and its deepest fall; without a goal, the tries made for none.",
+      "description": "Reads a goal's research whole, as known at a time: its question, what it taught, and each strategy file or study tried for it, in order, with what it came to and the mark it had to pass; without a goal, the tries made for none.",
       "implementations": [
         "alphalattice.control.product_host.composition.strategy_judge_task:read_research"
       ],
@@ -4212,6 +4264,59 @@
           ],
           "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
           "required": []
+        }
+      },
+      "stability": "userspace"
+    },
+    "operation:RECORD_LIST": {
+      "conformance_suite": [],
+      "consumers": [
+        "cli:record list"
+      ],
+      "description": "Lists everything done in the workspace, the last moved first and a page at a time: each entry's id and title, what was asked, what it came to, what it taught, how it stands and how many files it tried.",
+      "implementations": [
+        "alphalattice.control.product_host.composition.record_operations:route"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.control.product_host.composition.record_operations",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.RecordListAnswer",
+        "request": {
+          "allowed": [
+            "history_cursor",
+            "history_limit",
+            "record_kind",
+            "record_state",
+            "record_words"
+          ],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": []
+        }
+      },
+      "stability": "userspace"
+    },
+    "operation:RECORD_SHOW": {
+      "conformance_suite": [],
+      "consumers": [
+        "cli:record show"
+      ],
+      "description": "Shows one entry whole by its id, or the id's last eight characters: what it rests on, what was not done, what it taught, what comes next, and where it stopped with the request that goes on; with --export, its report as one page too.",
+      "implementations": [
+        "alphalattice.control.product_host.composition.record_operations:route"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.control.product_host.composition.record_operations",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.RecordEntryAnswer",
+        "request": {
+          "allowed": [
+            "record_export",
+            "record_id"
+          ],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": [
+            "record_id"
+          ]
         }
       },
       "stability": "userspace"

@@ -1,78 +1,56 @@
-/* Record: one line a day and one a try, the newest first, from the Host's one value (`/api/workbench/history`): what a
- * day bought and sold and what its holdings came to. A line opens the day itself, or what the try came to. */
+/* The days that ran and the work of a week, for the pages beside the library: both out of the one list of what was done
+ * (`Researches.record`), so that a number is the same on every page. */
 const LiveHistory = (() => {
-  const S = {key: '', rows: null, before: null, error: null, loading: false, paging: false, again: 0, all: false};
-  const FIRST = 6; // the lines a page opens with; the rest is one press away
+  const S = {asked: false}, RECENT = 20; // the newest days, read for what each changed and how its review came out
   const say = (key, slots) => t('workbench.page.history_' + key, slots);
-  const shows = () => app.page === 'requests';
 
-  /* ---- the read: the newest requests, read again when a Task or a goal moves ---- */
-  const CHANGES = new Set(['GOAL_OPEN', 'GOAL_SUBMIT', 'GOAL_ABANDON']);
-  const moved = () => (LiveActivity.retained?.() || []).flatMap((g) => g.items || []).filter((x) => CHANGES.has(x.payload?.operation)).reduce((most, x) => Math.max(most, x.ordinal), 0);
-  function read() {
-    if (Data.workspaceStatus !== 'ready') return;
-    const key = JSON.stringify([S.again, moved(), Data.tasks().map((x) => x.task_id + x.lifecycle)]);
-    if (S.key === key) return;
-    const reading = S.reading = {};
-    Object.assign(S, {key, loading: true, error: null});
-    void Data.read('/api/workbench/history').then((v) => {
-      if (S.reading !== reading) return;
-      const fresh = new Set(v.requests.map((r) => r.goal_id)); // pages read further down stay
-      const below = S.rows && v.before ? S.rows.filter((r) => !fresh.has(r.goal_id)) : [];
-      Object.assign(S, {rows: [...v.requests, ...below], before: below.length ? S.before : v.before});
-    }).catch((error) => { if (S.reading === reading) { if (error.name === 'AbortError') S.key = ''; else S.error = error; } })
-      .finally(() => { if (S.reading === reading) { S.loading = false; if (shows()) patchMain(); } });
-  }
-  /* The rest of what was read, then the page before it. */
-  async function more() {
-    if (!S.all) { S.all = true; patchMain(); return; }
-    if (!S.before || S.paging) return;
-    const {reading, before} = S;
-    S.paging = true; patchMain();
-    try {
-      const v = await Data.read('/api/workbench/history?' + new URLSearchParams({before}));
-      if (S.reading === reading) Object.assign(S, {rows: [...S.rows, ...v.requests], before: v.before});
-    } catch (error) { if (error.name !== 'AbortError' && S.reading === reading) S.error = error; }
-    finally { S.paging = false; if (shows()) patchMain(); }
+  /* What was done last, and the newest of its days, one that ran twice by its newest run; `days` is missing while the first of
+   * them are on their way, and both where they were not read (`error`). */
+  function held() {
+    const {value, error} = Researches.record();
+    if (!value) return {error};
+    const works = value.entries.filter((x) => x.update).slice(0, RECENT), {days, error: lost} = Researches.told(works), all = Object.values(days), seen = new Set();
+    const once = ({book, day}) => { const of = `${book} ${day}`; return day && !seen.has(of) && seen.add(of); };
+    return {done: value, error: lost, days: works.length && !all.length ? undefined : all.filter(once).sort((a, b) => b.day.localeCompare(a.day))};
   }
 
-  /* ---- the lines ---- */
-  const dated = (r) => r.result?.day || (r.unreadable ? '' : dayOf(r.ended || r.started));
-  /* A day asked for twice is one line, its newest; a request that gave no positions is a line of its own. */
-  function lines() {
-    const seen = new Set(), of = (r) => r.result?.day && `${r.result.book} ${r.result.day}`;
-    return S.rows.filter((r) => { const day = of(r); if (!day) return true; if (seen.has(day)) return false; seen.add(day); return true; })
-      .sort((a, b) => dated(b).localeCompare(dated(a)));
+  /* A day opens on what it changed, by the update that made it. */
+  const way = ({book, day, update}) => ['portfolio', {performance: 'forward', book, date: day, forward_update: update, session: '', list: 'changes'}];
+  /* The days one strategy ran, the newest first, each with the way to it; undefined while they are read, null where they were
+   * not. */
+  function ran(book) {
+    const {days, error} = held();
+    return days ? days.filter((x) => x.book === book).map((x) => ({...x, way: way(x)})) : error ? null : undefined;
   }
-  function came(r) {
-    const x = r.result;
-    if (r.unreadable || x?.unreadable) return say('unreadable');
-    if (!x) return r.state === 'OPEN' ? say('open') : goalWords(r).title;
-    const {bought, sold} = x;
-    return bought == null ? say('held') : bought && sold ? say('traded', {bought: count(bought), sold: count(sold)}) : bought ? say('bought', {n: count(bought)}) : sold ? say('sold', {n: count(sold)}) : say('unchanged');
-  }
-  const net = (part) => part == null ? '' : signed(100 * part, 'ratio').replace(/%?$/, '%');
-  /* A day opens on Today, by the update that made it; any other request opens what it came to. */
-  function way(r) {
-    const x = r.result;
-    if (x?.day && x.book) return ['overview', {performance: 'forward', book: x.book, date: x.day, forward_update: x.update}];
-    return r.outcome && !r.unreadable ? ['goal-results', {goal: r.goal_id}] : null;
-  }
-  function line(r) {
-    const part = r.result?.net, to = way(r), day = dated(r);
-    const words = html`<span class="page-day num">${day ? LiveToday.dayOnly(day) : ''}</span><span class="page-line">${came(r)}</span><span class="page-figure num${part ? part > 0 ? ' gain' : ' loss' : ''}">${net(part)}</span>`;
-    return html`<li>${to ? link(words, to[0], 'page-row is-company is-day', to[1]) : html`<div class="page-row is-company is-day is-still">${words}</div>`}</li>`;
+  /* What each day of a strategy held and what its review came to, for the list a day is chosen from; asked for once the day in
+   * view has come, and empty until it is read. */
+  function noted(book) {
+    if (!Data.today().loading) S.asked = true;
+    const said = ({counts, verdict, waits}) => [counts ? t('workbench.page.holdings_stocks', {n: count(counts.held)}) : '', verdict ? t('report.' + verdict.word, verdict.slots) : waits ? LiveToday.unfinished(waits) : ''].filter(Boolean).join(' \u00b7 ');
+    return new Map((S.asked && held().days || []).filter((x) => x.book === book).map((x) => [x.day, said(x)]));
   }
 
-  /* ---- the page ---- */
-  function page() {
-    read();
-    const head = objectHead(t(dockWord('requests')), '', '', '', [], {day: ''});
-    if (S.error) return html`${head}${notRead(say('not_read'), S.error, '', btn(t('Try again'), 'history-again'))}`;
-    if (!S.rows) return html`${head}<div class="page-column is-reading" aria-busy="true"><p class="sr-only" role="status">${say('reading')}</p></div>`;
-    const all = lines(), shown = S.all ? all : all.slice(0, FIRST), rest = shown.length < all.length || S.before;
-    const body = all.length ? html`<ul class="page-rows">${shown.map(line)}</ul>${rest ? html`<p class="page-way">${btn(S.paging ? say('reading') : say('earlier'), 'history-earlier', '', 'text-btn', S.paging)}</p>` : ''}` : Cards.first(say('none'));
-    return html`${head}<div class="page-column"${S.loading ? ' aria-busy="true"' : ''}><section class="page-body">${body}</section></div>`;
+  /* ---- the work of the last days ---- */
+  const WEEK = 7 * 864e5;
+  /* Where a day's report is: the day in view has its own, and another day is read first. */
+  function report({book, day, update}) {
+    const v = Data.today().value;
+    return v?.selector?.update_task_id === update ? LiveToday.reportAt(v) : {page: 'overview', extra: {performance: 'forward', book: book || '', date: day, forward_update: update, session: '', open: 'report'}};
   }
-  return {page, more, shows, observe: () => { if (shows()) read(); }, again: () => { S.again++; patchMain(); }};
+  /* How much was finished in seven days, and what of it is worth a look, by worth: a research with tries that pass, the most of
+   * them first, then the last day's review where it names a risk in what is held. Undefined while the list, its days or the
+   * `researches` are read, null where they were not; `any` is whether anything was ever done, and `more` that the week began
+   * before what was read. */
+  function week(researches) {
+    const {done, days, error} = held();
+    if (!done || !days || !researches) return error && !days ? null : undefined;
+    const since = Date.now() - WEEK, inside = (x) => Date.parse(x.finished_at || x.moved_at) >= since, [last] = days, risky = last?.watched && done.entries.some((x) => x.update === last.update && inside(x));
+    const passed = researches.filter((x) => x.passed_today && Date.parse(x.asked_at) >= since).sort((a, b) => b.passed_today - a.passed_today)
+      .map((x) => ({key: x.goal_id, name: LiveTries.titleOf(x), said: Board.state('passed', say('passed', {n: count(x.passed_today), all: count(x.tried)})), day: dayOf(x.asked_at).slice(5), way: {page: 'portfolio-studies', extra: {goal: Researches.keyOf(x)}}}));
+    const watched = risky ? [{key: last.update, name: t('workbench.page.settings_daily'), said: Board.state('watch', t('workbench.page.overview_risks', {n: count(last.watched)})), day: last.day.slice(5), way: report(last)}] : [];
+    return {any: done.total > 0, done: done.entries.filter((x) => x.state === 'finished' && inside(x)).length, more: Boolean(done.next) && done.entries.every(inside), worth: [...passed, ...watched]};
+  }
+  const failed = () => { const {days, error} = held(); return error && !days ? notRead(t('workbench.page.record_not_read'), error, '', btn(t('Try again'), 'researches-again')) : ''; };
+
+  return {ran, noted, week, failed, observe: () => { if (LiveStrategies.shows()) held(); }};
 })();

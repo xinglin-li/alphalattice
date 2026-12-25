@@ -66,10 +66,37 @@ trials and notes. The list shows the reviewed subject, verdict, lessons,
 facts and whether those facts still stand. A Goal's `experience brief`
 reads its experiences before those of other Goals of the same kind and
 counts any left out by the budget. Use the brief's `--known-at` for an
-earlier cutoff. `experience research` reads the strategy files judged for a
-Goal, in order, with what each came to; without `--goal` it reads those
-judged for none. The [command reference](commands.md) also covers read-only
+earlier cutoff. `experience research` reads the strategy files and studies
+tried for a Goal, in order, with what each came to and the newest lesson saved;
+without `--goal` it reads those tried for none. The [command reference](commands.md) also covers read-only
 `experience sql`.
+
+## Find any earlier work
+
+Everything done in a workspace stands in one list: each research, each backtest,
+each factor screen and each day's positions. `record list` shows them all, the
+last moved first, with what was asked, the conclusion, what it taught and how it
+stands. Tell your agent which one by its name, as in "go on with the low
+volatility study", and `record show` opens it whole by its ID.
+
+```powershell
+alphalattice record list --kind research --words "low volatility"
+alphalattice record show 3f9a21bc --export
+```
+
+A page and a report show the last eight characters of the ID, and those are
+enough for the command. If two works end in the same eight, the command names
+both.
+
+`--export` writes the entry's report as one page in the workspace's `output`
+folder. Every report has the same parts: the question, the conclusion, what it
+rests on, what was not done, what it taught and the next steps. Work that
+stopped or was dropped has one too, which says where it stopped, why, and what
+to tell your agent to go on. A day's positions keep their own report.
+
+Work done before this version is in the list too. For the first moments after an
+upgrade a goal may stand as still being read, until its own record has been
+opened.
 
 ## Read an installed strategy's book and positions
 

@@ -39,6 +39,7 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
 from alphalattice.kernel.execution import ThreadWork, execution_port
 
 from .cli import _workspace, workspace_data_root_refusal
+from .cli import main as run_command
 from .cli_contract import (
     CONTROL_OPERATIONS,
     READ_OPERATIONS,
@@ -66,6 +67,7 @@ from .client import (
 )
 from .failure_codes import LocalResearchClientError, client_recovery_fields, host_contact_error
 from .host_lookup import workspace_absence_recovery
+from .lead_steps import STEP_SCHEMA, take
 from .operations import tool_name
 from .portfolio_research import request_document_schema
 from .thin_cli import (
@@ -73,6 +75,7 @@ from .thin_cli import (
     FIRST_USE_NOTICE,
     HostStartOutcome,
     HostStartRefusal,
+    caller_settings,
     host_contact_lifetime,
     one_command,
     serve_held,
@@ -124,6 +127,11 @@ _WAIT_SCHEMA["properties"]["deadline_seconds"] = {
     "description": "The caller's remaining tool deadline in seconds. The wait returns before it.",
 }
 _WAIT_SCHEMA["required"].append("deadline_seconds")
+_STEP_WAIT_SCHEMA = {
+    **_WAIT_SCHEMA,
+    "properties": {**_WAIT_SCHEMA["properties"], "step": STEP_SCHEMA},
+    "required": ["deadline_seconds"],
+}
 _WAITING_LIFECYCLES = frozenset({"QUEUED", "RUNNING", "DEFERRED", "CANCEL_REQUESTED"})
 _SERVE_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -170,7 +178,7 @@ _ISSUE_SCHEMA["properties"]["task_id"]["description"] = (
 _ISSUE_SCHEMA["properties"]["data_issue_grant_hash"]["description"] = (
     "The person's grant for this choice, which carries its own Task scope."
 )
-for _tool_schema in (_WAIT_SCHEMA, _ISSUE_SCHEMA):
+for _tool_schema in (_WAIT_SCHEMA, _STEP_WAIT_SCHEMA, _ISSUE_SCHEMA):
     _tool_schema["properties"]["workspace"] = {
         "type": "string",
         "minLength": 1,
@@ -205,7 +213,7 @@ TOOLS = {
     "wait_task": (
         "STATUS",
         "Wait within the caller's tool deadline and read the Task's latest state.",
-        _WAIT_SCHEMA,
+        _STEP_WAIT_SCHEMA,
     ),
     "resolve_data_issue": (
         "DATA_ISSUE_CONFIRM",
@@ -384,6 +392,8 @@ class _OwnerReply(NamedTuple):
     answer: dict[str, Any]
     raw: bytes | None = None
     workspace_key: str | None = None
+    whole: bytes | None = None
+    """A step's whole answer, beside the bounded one its command printed."""
 
 
 def _read_workspace(
@@ -403,6 +413,47 @@ def _read_workspace(
         if isinstance(recorded, dict):
             return recorded
         return _workspace(recorded, directory)[0], True
+
+
+def _lead_step(
+    named: Path | None,
+    bind: Callable[[Path], AbstractContextManager[None]],
+    arguments: dict[str, Any],
+    *,
+    thread: str,
+    served: Path | None,
+) -> _OwnerReply:
+    """Run a first use's next step in this server as the calling session's own command."""
+
+    def refuse_serve(_arguments: list[str]) -> int:
+        raise ValueError("a lead's step starts no Host")
+
+    document = {"operation": "GOAL_SHOW"}
+    workspace: Path | None = None
+    whole: list[bytes] = []
+    with one_command():
+        try:
+            selected = _read_workspace(named, served=served)
+            if isinstance(selected, dict):
+                return _OwnerReply(selected)
+            workspace, _ = selected
+            with bind(workspace):
+                answer = take(
+                    arguments["step"],
+                    workspace,
+                    thread,
+                    float(arguments["deadline_seconds"]) * 0.8,
+                    caller_settings(),
+                    read=LocalResearchClient(workspace, require_current_build=True).request,
+                    run=lambda line: run_command(line, serve=refuse_serve),
+                    whole=whole,
+                )
+                key = workspace_connection_key(workspace)
+                return _OwnerReply(answer, workspace_key=key, whole=whole[0] if whole else None)
+        except WorkspaceDataRootRefusal as error:
+            return _OwnerReply(workspace_data_root_refusal(error))
+        except LocalResearchClientError as error:
+            return _OwnerReply(_local_refusal(error, document, workspace))
 
 
 def _request(
@@ -567,6 +618,8 @@ class _Resources:
 
 def _tool_result(reply: _OwnerReply, resources: _Resources) -> types.CallToolResult:
     answer = delivery_record(reply.answer)
+    if reply.whole is not None:
+        answer = {**answer, "resource_uri": resources.save(reply._replace(raw=reply.whole))}
     code = refusal_code(answer)
     if code:
         words = refusal_words(code)
@@ -748,10 +801,10 @@ def serves_from_here(client: str | None) -> bool:
 def member_session(
     client: str | None, metadata: Mapping[str, Any] | None, arguments: Mapping[str, Any]
 ) -> tuple[str, str] | None:
-    """The session a keyed call comes from: Codex starts one server for a session and its agents,
-    whose environment names none of them, and gives the calling thread with each call."""
+    """The session a keyed call or a lead's step comes from: Codex starts one server for a session
+    and its agents, whose environment names none of them, and gives the thread with each call."""
     thread = (metadata or {}).get("threadId")
-    if "committee_key" not in arguments or not isinstance(thread, str):
+    if not {"committee_key", "step"} & arguments.keys() or not isinstance(thread, str):
         return None
     return ("codex", thread) if (client or "").lower().startswith("codex") else None
 
@@ -764,6 +817,7 @@ def tool_request(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         or not validator.is_valid(arguments)
         or type(arguments.get("limit", 1)) is not int
         or (name == "wait_task" and not isfinite(arguments["deadline_seconds"]))
+        or (name == "wait_task" and ("task_id" in arguments) == ("step" in arguments))
         or (
             name == "serve_workspace" and arguments.get("resident") and arguments.get("no_resident")
         )
@@ -783,7 +837,12 @@ def tool_request(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
 
 
 _ANNOTATIONS: Final = {
-    "wait_task": types.ToolAnnotations(read_only_hint=True),
+    # A Task's wait reads. A first use's step runs only under the person's yes to it, which the
+    # Host reads as each of its requests arrives. It replaces nothing, and reaches out itself
+    # nowhere: a download it leads to is the Host's own, under the workspace's network consent.
+    "wait_task": types.ToolAnnotations(
+        read_only_hint=False, destructive_hint=False, open_world_hint=False
+    ),
     "reflection_read": types.ToolAnnotations(read_only_hint=True),
     # It starts a loopback Host or reuses one and initializes only an empty workspace: an
     # additive change on this machine alone, which a client may admit without asking.
@@ -814,13 +873,16 @@ def tool_list() -> list[types.Tool]:
 
 
 def tools_for(client: str | None) -> list[types.Tool]:
-    """The tools a client is offered: the start to Codex on Windows alone, and the hint that
-    admits a review's answer unasked to Codex alone, whose bundles offer that way."""
+    """The tools a client is offered: the start to Codex on Windows alone, and to Codex alone the
+    hint that admits a review's answer unasked and a first use's steps, which it is offered."""
     codex, serves = (client or "").lower().startswith("codex"), serves_from_here(client)
     listed = [tool for tool in tool_list() if tool.name != "serve_workspace" or serves]
     for tool in listed:
         if tool.name == "bundle_submit" and not codex:
             tool.annotations = None
+        if tool.name == "wait_task" and not codex:
+            tool.input_schema = _WAIT_SCHEMA
+            tool.annotations = types.ToolAnnotations(read_only_hint=True)
     return listed
 
 
@@ -929,6 +991,18 @@ def _server(
             if answer.get("status") in _SERVING and isinstance(answer.get("workspace"), str):
                 served = Path(answer["workspace"])  # the unbound wait's fallback, never a choice
             return await grant.run(_tool_result, _OwnerReply(answer), resources, control=True)
+        if "step" in document:
+            if not (codex := member_session(client(context), context.meta, arguments)):
+                raise MCPError(types.INVALID_PARAMS, "Unknown tool or invalid arguments")
+            stepped = await grant.run(
+                _lead_step,
+                named,
+                bind,
+                arguments,
+                thread=codex[1],
+                served=served,
+            )
+            return await grant.run(_tool_result, stepped, resources, control=True)
         control = document["operation"] in CONTROL_OPERATIONS
         deadline = None
         progress = None

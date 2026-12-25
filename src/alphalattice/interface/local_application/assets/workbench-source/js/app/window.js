@@ -1,18 +1,29 @@
-/* The navigation: the four places a person opens, in this order, and Settings at its foot. Every other page keeps its
- * address and stands under one of them (`place`); it is reached from there, or by the search. `DOCK_WORDS` says the
- * whole name the navigation, the path, the window's title and the page's own head share; the short word
- * (`ROUTES[page][1]`) is a tab's, read beside its object. */
-const ENTRIES = [['today', 'calendar', 'workbench.page.today'], ['strategies', 'grid', 'workbench.nav.strategies'], ['review', 'approve', 'Review'], ['record', 'history', 'workbench.nav.record']];
-const PAGE_GROUPS = [
-  {group: 'holdings', place: 'strategies', word: 'Portfolio', pages: ['performance', 'compare', 'portfolio-studies', 'portfolio']},
-  {group: 'review', place: 'review', word: 'Review', pages: ['team-committee', 'report', 'evidence-stream', 'books', 'evidence', 'evidence-reading', 'handoff']},
-  {group: 'studies', place: 'strategies', word: 'Research', pages: ['strategies', 'lab', 'factor', 'models', 'foundation', 'alpha', 'risk', 'alpha-compare', 'plugins', 'feature-research', 'features', 'advanced']},
-  {group: 'history', place: 'record', word: 'History', pages: ['requests', 'goals', 'tasks', 'team-sessions', 'history', 'goal', 'goal-conversation', 'goal-results', 'team', 'team-participants', 'team-outputs', 'team-evidence', 'cases']},
-  {group: 'data', place: 'settings', word: 'Data', pages: ['data', 'issues', 'inputs', 'storage']},
-  {group: 'system', place: 'settings', word: 'workbench.group.system', pages: ['settings', 'upgrade', 'kit']},
+/* The navigation, on the right: the first page and the record of what was done, the pages of research and of the portfolio
+ * under their two names, and Data and Settings at its foot. Every row always stands there, with no count and nothing that
+ * unfolds. Every other page keeps its address and lights the row it belongs to (`PAGE_GROUPS`, `place`); it is reached from
+ * that row's page, as a report is from the record. One row is a part of a page: the day's changes of the holdings' page.
+ * `DOCK_WORDS` says the whole name the navigation, the window's title and the page's own head share; the short word (`ROUTES[page][1]`) is a
+ * tab's, read beside its object. */
+const SIDE = [
+  ['', [['overview', 'home'], ['requests', 'note']]],
+  ['Research', [['portfolio-studies', 'rise'], ['factor', 'bars'], ['alpha', 'nodes']]],
+  ['workbench.nav.portfolio', [['strategies', 'layers'], ['portfolio', 'pie'], ['changes', 'swap'], ['evidence', 'approve']]],
 ];
-const DOCK_WORDS = {data: 'workbench.page.data', portfolio: 'workbench.page.holdings_holdings', performance: 'workbench.page.holdings_performance', compare: 'workbench.page.compare', 'portfolio-studies': 'workbench.page.portfolio_studies', 'team-committee': 'workbench.page.team_committee', report: 'workbench.page.report', 'evidence-stream': 'workbench.page.evidence_stream', books: 'workbench.page.books', evidence: 'workbench.page.evidence', 'evidence-reading': 'workbench.page.evidence_reading', handoff: 'workbench.page.handoff',
-  kit: 'workbench.page.kit', strategies: 'workbench.nav.strategies', lab: 'workbench.page.lab', foundation: 'workbench.page.foundation', alpha: 'workbench.page.alpha', risk: 'workbench.page.risk', 'alpha-compare': 'workbench.page.alpha_compare', 'feature-research': 'workbench.page.feature_research', advanced: 'workbench.page.advanced', requests: 'workbench.nav.record', history: 'workbench.page.history', goal: 'workbench.page.goal', 'goal-conversation': 'workbench.page.goal_conversation', 'goal-results': 'workbench.page.goal_results', team: 'workbench.page.team', 'team-outputs': 'workbench.page.team_outputs', storage: 'workbench.page.storage'};
+const SIDE_FOOT = [['data', 'data'], ['settings', 'gear']];
+const PAGE_GROUPS = [
+  {place: 'portfolio-studies', word: 'Research', pages: ['portfolio-studies', 'lab', 'foundation', 'alpha-compare', 'compare']},
+  {place: 'factor', word: 'Research', pages: ['factor', 'feature-research', 'features']},
+  {place: 'alpha', word: 'Research', pages: ['alpha', 'risk', 'models', 'plugins']},
+  {place: 'requests', word: 'History', pages: ['requests', 'goals', 'tasks', 'team-sessions', 'history', 'goal', 'goal-conversation', 'goal-results', 'team', 'team-participants', 'team-outputs', 'team-evidence', 'cases', 'report']},
+  {place: 'strategies', word: 'Portfolio', pages: ['strategies', 'performance']},
+  {place: 'portfolio', word: 'Portfolio', pages: ['portfolio']},
+  {place: 'evidence', word: 'Portfolio', pages: ['evidence', 'evidence-stream', 'team-committee', 'books', 'evidence-reading', 'handoff']},
+  {place: 'data', word: 'Data', pages: ['data', 'issues', 'inputs']},
+  {place: 'settings', word: 'workbench.group.system', pages: ['settings', 'upgrade', 'storage', 'advanced', 'kit']},
+];
+const DOCK_WORDS = {overview: 'workbench.nav.overview', 'portfolio-studies': 'workbench.nav.backtests', factor: 'workbench.nav.factors', alpha: 'workbench.nav.models', 'alpha-compare': 'workbench.nav.compare', requests: 'workbench.nav.record', strategies: 'workbench.nav.strategies', portfolio: 'workbench.nav.holdings', changes: 'workbench.nav.changes', evidence: 'workbench.nav.risks', report: 'workbench.nav.report',
+  data: 'workbench.page.data', performance: 'workbench.page.holdings_performance', compare: 'workbench.page.compare', 'team-committee': 'workbench.page.team_committee', 'evidence-stream': 'workbench.page.evidence_stream', books: 'workbench.page.books', 'evidence-reading': 'workbench.page.evidence_reading', handoff: 'workbench.page.handoff',
+  kit: 'workbench.page.kit', models: 'workbench.page.models', upgrade: 'workbench.page.upgrade', lab: 'workbench.page.lab', foundation: 'workbench.page.foundation', risk: 'workbench.page.risk', 'feature-research': 'workbench.page.feature_research', advanced: 'workbench.page.advanced', history: 'workbench.page.history', goal: 'workbench.page.goal', 'goal-conversation': 'workbench.page.goal_conversation', 'goal-results': 'workbench.page.goal_results', team: 'workbench.page.team', 'team-outputs': 'workbench.page.team_outputs', storage: 'workbench.page.storage'};
 const DOCK_PARTS = {advanced: '#governance', issues: '#dataIssues'}; // two rows whose page is a section of another: the address opens there
 const GROUP_OF = {};
 for (const item of PAGE_GROUPS) for (const page of item.pages) GROUP_OF[page] = item;
@@ -21,7 +32,8 @@ for (const item of PAGE_GROUPS) for (const page of item.pages) GROUP_OF[page] = 
 const PAGE_TABS = {'team-sessions': {tabs: ['team', 'team-committee', 'team-participants', 'team-outputs', 'team-evidence'], param: 'team'},
   goals: {tabs: ['goal', 'goal-conversation', 'goal-results'], param: 'goal'},
   factor: {tabs: ['factor', 'feature-research'], words: {factor: 'Experiments'}},
-  alpha: {tabs: ['alpha', 'alpha-compare', 'models'], keep: ['alpha-compare'], words: {alpha: 'Experiments'}},
+  alpha: {tabs: ['alpha', 'risk', 'models', 'plugins'], words: {alpha: 'workbench.page.alpha', risk: 'workbench.page.risk', models: 'workbench.page.models'}, rows: true}, // the page's menu opens the others
+  'alpha-compare': {tabs: ['alpha-compare', 'compare'], keep: ['alpha-compare', 'compare'], words: {'alpha-compare': 'workbench.page.alpha', compare: 'workbench.page.portfolio_studies'}},
   data: {tabs: ['data', 'inputs', 'storage'], also: ['issues'], words: {storage: 'workbench.page.storage'}, keep: ['data'], rows: true}}; // Data's own rows open the others, so no strip repeats them; its update Task leaves it Data
 const FOLDER_OF = {};
 for (const [list, set] of Object.entries(PAGE_TABS)) for (const page of [...set.tabs, ...(set.also || [])]) if (page !== list) FOLDER_OF[page] = list;
@@ -30,49 +42,54 @@ const folderOfObject = (page) => OBJECT_FOLDERS.has(FOLDER_OF[page]);
 const pageWord = (page) => ROUTES[page]?.[1] || page;
 const dockWord = (page) => DOCK_WORDS[page] || pageWord(page);
 /* The page in view, by the entry that opened it; the review's desk is one page, whichever of its parts is open. */
-const placeWord = () => (app.page === 'portfolio' && LiveHoldings.byChange() ? 'workbench.nav.changes' : dockWord(onDesk() ? 'evidence-reading' : app.page));
+const placeWord = () => dockWord(onDesk() ? 'evidence-reading' : app.page);
 /* Text size scales the product itself because an embedded host pane may not zoom. */
 const ZOOM_STEPS = [80, 90, 100, 110, 125, 150, 175];
 
-/* One owner holds the navigation, top row, detail layer and text scale so an embedded pane needs no host zoom.
- * The navigation stands beside the page, or as tabs above it in a narrow window: the sheet alone decides which. A
+/* One owner holds the navigation, the page's head, the detail layer and the text scale, so an embedded pane needs no host
+ * zoom. The navigation stands at the window's right, a rail of icons in a narrow window: the sheet alone decides which. A
  * detail narrows only its hosting list and otherwise floats. */
 const Window = (() => {
   const PANE_WIDTH = BREAKPOINTS.window.pane;
   const S = {inspector: null, inspectorReturn: null, sidePainted: '', topPainted: ''};
+  const cmdK = () => (/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K');
   const rest = () => $('#rest');
 
   const pane = () => matchMedia(`(width < ${PANE_WIDTH}px)`).matches; // the pane: the detail is a layer over the lane -- when the sheet draws it as one (its media query reads the viewport, not the text size's scale: at 125 % of 1100 the scaled 880 inerted a lane the sheet drew beside a floating detail)
 
-  /* ---- the entries ---- */
+  /* ---- the rows ---- */
   // the page whose row is current: the list an object was opened from
   const part = () => { const asked = hashParams().get('page') || ''; return DOCK_PARTS[asked] && asked !== app.page ? asked : ''; };
   const here = () => viaPage() || part() || app.page;
-  /* The one rule of an entry: it carries what the page on screen names of a day (`LiveToday.dayNamed`: the date, the book,
-   * its update, the review) and leaves the rest to the Host, which Today asks. A day read before is never taken for it.
-   * The other places open on their own page. */
+  /* The one rule of a row: the first page and those of a day carry what the page on screen names of one
+   * (`LiveToday.dayNamed`: the date, the book, its update, the review) and leave the rest to the Host, which they ask. A
+   * day read before is never taken for it. Every other row opens its own page. */
+  const DAY = new Set(['overview', 'portfolio', 'changes', 'evidence']);
   function entryUrlOf(key) {
-    const own = {strategies: 'strategies', record: 'requests', settings: 'settings'}[key];
-    if (own) return railUrl(own);
-    const {selector, publication, ...of} = LiveToday.dayNamed();
-    if (key === 'review' && selector) return routeUrl('evidence', DayReport.at(selector, publication).extra);
-    return routeUrl('overview', {...of, performance: of.date || of.forward_update || of.book ? 'forward' : '', session: '', ...(key === 'review' ? {open: 'review'} : {})});
+    if (!DAY.has(key)) return railUrl(key);
+    const {selector, publication, ...of} = LiveToday.dayNamed(), day = {...of, performance: of.date || of.forward_update || of.book ? 'forward' : '', session: ''};
+    if (['portfolio', 'changes'].includes(key)) return routeUrl('portfolio', {...(DATA_PAGES.has(app.page) ? {} : day), list: key === 'changes' ? 'changes' : ''}); // the group's own rows keep a replayed day too
+    if (key === 'overview' || !selector) return routeUrl('overview', {...day, ...(key === 'overview' ? {} : {open: 'review'})});
+    return routeUrl('evidence', DayReport.at(selector, publication).extra);
   }
-  const dayReport = () => typeof DayReport !== 'undefined' && DayReport.on();
   function entryNow() {
     const at = here();
-    if (at === 'overview') return hashParams().get('open') === 'review' ? 'review' : 'today';
-    if (dayReport()) return 'today'; // a day's report is the day in full
-    return GROUP_OF[at].place;
+    if (at === 'alpha-compare' && hashParams().get('kind') === 'strategies') return 'strategies'; // where they were ticked
+    return at === 'portfolio' && hashParams().get('list') === 'changes' ? 'changes' : GROUP_OF[at]?.place || 'overview';
   }
-  function entryRow([key, ic, word], at) {
-    return html`<a class="side-row" href="${entryUrlOf(key)}" data-entry="${key}"${at === key ? ' aria-current="page"' : ''}>${icon(ic)}<span>${t(word)}</span>${key === 'today' ? needsBadge(LiveViews.needs()) : ''}</a>`;
+  /* The companies this workspace studies, as its preparation records them: the Dow's stand in the S&P 500, so the name says
+   * the other two and the pointer all three. None where nothing is recorded. */
+  const SP500 = 'workbench.list.sp500', DOW30 = 'workbench.list.dow30', LISTS = [[SP500, /^SP500:/], ['workbench.list.nasdaq100', /^NASDAQ100:|Nasdaq-100/], [DOW30, /^DJIA:/]];
+  function listsNow() {
+    const sources = Data.workspaceFacts()?.research_context?.preparation?.sources || [], all = LISTS.filter(([, one]) => sources.some((x) => one.test(x))).map(([key]) => key);
+    return {name: all.filter((key) => key !== DOW30 || !all.includes(SP500)).map((key) => t(key)).join(' + '), all: all.map((key) => t(key)).join(I18N.zh ? '、' : ', ')};
   }
   function productMenu() {
     const zoom = zoomLevel();
     const language = html`<div class="menu-row menu-static" role="presentation">${icon('globe')}<span class="menu-word">${t('Language')}</span><span class="ui-segments menu-segments" role="group" aria-label="${t('Language')}">${segBtn('EN', 'locale-set', 'en', I18N.locale !== 'zh-CN', html``)}${segBtn('中文', 'locale-set', 'zh-CN', I18N.locale === 'zh-CN', html``)}</span></div>`;
-    const rows = html`${menuRow({ic: 'fork', action: 'research-map', word: t('Map'), title: t('Open research map')})}${menuRow({ic: 'keyboard', action: 'shortcuts', word: t('Keyboard shortcuts'), note: '?'})}${language}<div class="menu-row menu-static" role="presentation">${icon('edit')}<span class="menu-word">${t('Text size')}</span><span class="menu-note zoom-note">${zoom} %</span>${btnAttrs('−', 'zoom-step', '-1', 'icon-btn zoom-step', html`data-stay aria-label="${t('Smaller text')}" data-tip="${t('Smaller text')}" data-tip-key="Ctrl −"`)}${btnAttrs('+', 'zoom-step', '1', 'icon-btn zoom-step', html`data-stay aria-label="${t('Larger text')}" data-tip="${t('Larger text')}" data-tip-key="Ctrl ="`)}</div>${menuRow({ic: 'info', action: 'about', word: t('About')})}`;
-    return html`<span class="side-anchor-wrap" data-anchor="product">${btnAttrs(html`<span class="side-mark">${mark()}</span><span class="side-anchor-name">AlphaLattice</span>`, 'product-menu', '', 'side-anchor', html`aria-haspopup="menu" aria-expanded="false" aria-label="AlphaLattice"`)}<div class="menu menu-align-start" role="menu" aria-label="AlphaLattice" hidden>${rows}</div></span>`;
+    const dark = effectiveTheme() === 'dark';
+    const rows = html`${menuRow({ic: 'search', action: 'quick-open', word: t('Search'), note: cmdK()})}${menuRow({ic: 'fork', action: 'research-map', word: t('Map'), title: t('Open research map')})}${menuRow({ic: 'keyboard', action: 'shortcuts', word: t('Keyboard shortcuts'), note: '?'})}${menuRow({ic: dark ? 'sun' : 'moon', action: 'appearance', word: t(dark ? 'Switch to Light' : 'Switch to Dark')})}${language}<div class="menu-row menu-static" role="presentation">${icon('edit')}<span class="menu-word">${t('Text size')}</span><span class="menu-note zoom-note">${zoom} %</span>${btnAttrs('−', 'zoom-step', '-1', 'icon-btn zoom-step', html`data-stay aria-label="${t('Smaller text')}" data-tip="${t('Smaller text')}" data-tip-key="Ctrl −"`)}${btnAttrs('+', 'zoom-step', '1', 'icon-btn zoom-step', html`data-stay aria-label="${t('Larger text')}" data-tip="${t('Larger text')}" data-tip-key="Ctrl ="`)}</div>${menuRow({ic: 'info', action: 'about', word: t('About')})}`;
+    return html`<span class="side-anchor-wrap" data-anchor="product">${btnAttrs(html`<span class="side-mark">${mark()}</span><span class="side-anchor-name">AlphaLattice</span>`, 'product-menu', '', 'side-anchor', html`aria-haspopup="menu" aria-expanded="false" aria-label="AlphaLattice"`)}<div class="menu" role="menu" aria-label="AlphaLattice" hidden>${rows}</div></span>`;
   }
   function sideMenu(anchor) {
     const wrap = $(`#side [data-anchor="${anchor}"]`), pop = wrap?.querySelector('.menu'), trigger = wrap?.querySelector('[aria-haspopup]');
@@ -86,19 +103,14 @@ const Window = (() => {
     toggleMenu(pop, trigger, {root: wrap});
     return true;
   }
-  /* What needs you, on Today's row: the warning counter. */
-  function needsBadge(n) {
-    if (!n) return '';
-    const tip = countText(n, '{n} needs a decision', '{n} need a decision');
-    return html`<b class="side-badge num is-attention" data-tip="${tip}" aria-label="${tip}">${n}</b>`;
-  }
+  const PLACED = new Set(SIDE.flatMap(([, rows]) => rows.map(([key]) => key)).filter((key) => ROUTES[key]));
   /* Unchanged markup leaves its rows, hover and focus in place; an open menu keeps its anchor until it closes. */
   function renderSide() {
     const side = $('#side');
     if (!side) return;
     document.title = titleText(); // the window's title leads with what needs you (seen from another tab too)
     const at = entryNow();
-    if (at !== 'settings' && readPreference('entry') !== at) savePreference('entry', at); // the next page opens where this one was left
+    if (PLACED.has(at) && readPreference('entry') !== at) savePreference('entry', at); // the next page opens where this one was left
     if (side.querySelector('.menu:not([hidden]):not([data-leaving])')) return;
     const markup = markupOf(sideMarkup(at)); // the memo compares the painted markup
     if (markup === S.sidePainted) return syncRoutes();
@@ -106,48 +118,51 @@ const Window = (() => {
     side.innerHTML = markup;
   }
   function sideMarkup(at) {
-    return html`<div class="side-head">${productMenu()}</div><nav class="side-entries" aria-label="${t('Pages')}">${ENTRIES.map((entry) => entryRow(entry, at))}</nav><nav class="side-foot" aria-label="${t('Settings')}">${entryRow(['settings', 'gear', 'Settings'], at)}</nav>`;
+    const {name, all} = listsNow(), own = here() === at || at === 'changes';
+    const row = ([key, ic]) => html`<a class="side-row" href="${entryUrlOf(key)}" data-entry="${key}" data-tip="@overflow"${key === at ? html` aria-current="${own ? 'page' : 'true'}"` : ''}>${icon(ic)}<span>${t(dockWord(key))}</span></a>`;
+    const list = name || Data.workspaceStatus === 'loading' ? html`<p class="side-list" data-tip="${all}" tabindex="0">${name}</p>` : '';
+    return html`<div class="side-head">${productMenu()}${list}</div><nav class="side-rows" aria-label="${t('Pages')}">${SIDE.map(([word, rows]) => html`${word ? html`<h2 class="side-title">${t(word)}</h2>` : ''}${rows.map(row)}`)}</nav><nav class="side-foot" aria-label="${t('workbench.group.system')}">${SIDE_FOOT.map(row)}</nav>`;
   }
 
-  /* ---- the sheet's head: the page's name and its day ---- */
+  /* ---- the page's head: where it stands, and at the end its day, its state and what a reader does with it ---- */
   // the list an object was opened from, where it is not its home's (a version opened from Storage & retention)
   const viaPage = () => { const v = routeObjectId() ? hashParams().get('via') || '' : ''; return v && v !== app.page && (GROUP_OF[v] || FOLDER_OF[v]) ? v : ''; };
-  /* An object by its own name, a place by its entry's, any other page by its own word. */
-  function titleNow() {
-    if (dayReport()) return t('Report');
-    if (LiveVerdict.shows()) return t('Review');
-    const asked = part(), object = routeObjectId() ? $('#main .object-header h1')?.textContent.trim() : '';
-    return object || t(asked ? dockWord(asked) : placeWord());
+  /* Where the page stands: the list of companies, the row it belongs to, and its own name where it is not that row's page. An
+   * object says its name in the page itself, so its path ends at the list it is one of. */
+  function pathNow() {
+    const at = entryNow(), asked = part(), row = t(dockWord(at)), own = at === 'changes' ? row : t(asked ? dockWord(asked) : placeWord());
+    const steps = [...(own === row ? [] : [[row, entryUrlOf(at)]]), [own, $('#main .object-header h1') ? listUrl(app.page) : '']], {name, all} = listsNow();
+    return html`${name ? html`<span class="top-scope" data-tip="${all}" tabindex="0">${name}</span>${icon('chevron')}` : ''}${steps.map(([word, to], i) => { const cls = i === steps.length - 1 ? 'top-title' : ''; return html`${i ? icon('chevron') : ''}${to ? html`<a class="${cls}" href="${to}">${word}</a>` : html`<h1 class="${cls}">${word}</h1>`}`; })}`;
   }
   function renderTop() {
     const top = $('#top');
     if (!top) return;
-    top.innerHTML = html`<h1 class="top-title"></h1><time class="top-day num"></time><span class="top-actions"></span>`;
+    top.innerHTML = html`<div class="top-path"></div><span class="top-state"></span><span class="top-actions"></span>`;
     S.topPainted = '';
-    syncPageTop(); // a redrawn head takes the page's name and day again
+    syncPageTop(); // a redrawn head takes the page's name and state again
   }
-  /* What came while the reader was elsewhere: the report is ready. */
+  /* What came while the reader was elsewhere: the report is ready. A Task that runs, or is on its way, is Record's. */
   const news = () => typeof LiveActivity !== 'undefined' && LiveActivity.reportReady?.() ? btn(html`${icon('file')}${t('workbench.report.ready')}`, 'day-report-ready', '', 'text-btn') : '';
-  /* The four places put a name and a day here. What an older page still puts here, its state, its words, its menu and its
-   * verbs, stands after them for as long as that page does. */
+  function runs() {
+    const n = Data.workspaceStatus === 'ready' ? Data.tasks().filter((x) => stateMoving(x.lifecycle)).length : 0;
+    return n ? html`<a class="top-runs" href="${railUrl('requests')}"><i aria-hidden="true"></i>${t('workbench.nav.running', {n: count(n)})}</a>` : '';
+  }
   function syncPageTop() {
     const main = $('#main'), top = $('#top'), slot = top?.querySelector('.top-actions');
     if (!main || !slot) return;
     const said = (name) => main.querySelector(`template.page-${name}`)?.innerHTML.trim() || '';
     const info = main.querySelector('template.page-info')?.content.textContent.replace(/\s+/g, ' ').trim() || '', state = said('state'), menu = said('menu');
-    const title = titleNow(), day = said('day'), verbs = markupOf(html`${state ? html`<span class="top-state">${raw(state)}</span>` : ''}${info ? html`<span class="top-info" tabindex="0" role="img" aria-label="${info}" data-tip="${info}">${icon('info')}</span>` : ''}${raw(said('actions'))}${menu ? html`<span class="top-menu">${raw(menu)}</span>` : ''}${news()}`);
-    const head = main.querySelector('.object-header h1');
-    main.toggleAttribute('data-titled', head?.textContent.trim() === title); // said once: here
-    const markup = [title, day, verbs].join('|');
+    const path = markupOf(pathNow()), verbs = markupOf(html`${info ? html`<span class="top-info" tabindex="0" role="img" aria-label="${info}" data-tip="${info}">${icon('info')}</span>` : ''}${runs()}${raw(said('actions'))}${menu ? html`<span class="top-menu">${raw(menu)}</span>` : ''}${news()}`);
+    const markup = [path, state, verbs].join('|');
     if (S.topPainted === markup) return;
     S.topPainted = markup;
-    top.querySelector('.top-title').textContent = title;
-    top.querySelector('.top-day').textContent = day;
+    top.querySelector('.top-path').innerHTML = path;
+    top.querySelector('.top-state').innerHTML = state;
     slot.innerHTML = verbs;
-    if (typeof Controls !== 'undefined') Controls.sync(slot);
+    if (typeof Controls !== 'undefined') Controls.sync(top);
   }
 
-  /* A hosted detail narrows only its list; otherwise it floats under the top row and moves no content.
+  /* A detail stands over the sheet at its right edge and moves no content; a list may draw its own (`hostOf`).
    * by = [action, value] survives body changes, identifying the opening press for its toggle and row mark. */
   const hostOf = (mode) => $(`#main [data-detail-host~="${mode}"]`);
   function detailHeadMarkup(x = S.inspector) {
@@ -155,7 +170,7 @@ const Window = (() => {
     const tabRow = x.tabs && x.tabs.length ? tabStrip(t('Panel'), x.tabs.map((y) => ({word: y.word, action: 'inspector-tab', value: y.key, on: y.on, cls: 'inspector-tab'})), 'inspector-tabs') : '';
     // the body between two marks: a repaint of the list beside it that changes nothing but the body
     // (painted in place, `setInspectorBody`) replaces nothing (the router compares without it)
-    return html`<header class="reading-pane-head detail-head"><div class="detail-head-row"><div>${x.kind ? html`<p class="caption detail-kind">${x.kind}</p>` : ''}<h2 id="inspectorTitle">${x.title}</h2></div>${x.tools || ''}${btnAttrs(icon('close'), 'inspector-close', '', 'icon-btn', html`aria-label="${t('Close')}" data-tip="${t('Close')}"`)}</div>${tabRow}</header>`;
+    return html`<header class="reading-pane-head detail-head"><div class="detail-head-row">${x.lead || ''}<div>${x.kind ? html`<p class="caption detail-kind">${x.kind}</p>` : ''}<h2 id="inspectorTitle">${x.title}</h2></div>${x.facts || ''}${x.tools || ''}${btnAttrs(icon('close'), 'inspector-close', '', x.mode === 'thing' ? 'icon-btn compact' : 'icon-btn', html`aria-label="${t('Close')}" data-tip="${t('Close')}"`)}</div>${tabRow}</header>`;
   }
   function detailMarkup(x = S.inspector) {
     return x ? html`${backMarkup()}${detailHeadMarkup(x)}<div class="reading-pane-body"><!--detail-body-->${x.body}<!--/detail-body--></div>` : '';
@@ -183,17 +198,16 @@ const Window = (() => {
     shell.dataset.open = 'true';
     return shell;
   }
-  function openInspector({mode, title, kind = '', body, onClose = null, tabs = null, tools = '', by = null, readHeader = null}) {
+  function openInspector({mode, title, kind = '', body, onClose = null, tabs = null, lead = '', facts = '', tools = '', by = null, readHeader = null}) { // `lead` stands before the name, `facts` after it
     if (!$('#inspector')) return false;
     const from = document.activeElement, shown = detailEl();
     if (!S.inspector || (from && from !== document.body && !shown?.contains(from))) S.inspectorReturn = from; // the latest opener, not the first
     if (S.inspector?.onClose && S.inspector.mode !== mode) S.inspector.onClose({nextMode: mode});
-    S.inspector = {mode, title, kind, body, tabs, tools, onClose, readHeader, locale: I18N.locale, by: by ? [String(by[0]), String(by[1] ?? '')] : S.inspector?.by || null};
+    S.inspector = {mode, title, kind, body, tabs, lead, facts, tools, onClose, readHeader, locale: I18N.locale, by: by ? [String(by[0]), String(by[1] ?? '')] : S.inspector?.by || null};
     const el = paintDetail();
     syncFrame();
     renderTop();
     if (el) { markScrollEdges(el); el.focus({preventScroll: true}); }
-    if (typeof Geometry !== 'undefined' && Geometry.fit) Geometry.fit(); // where it stands: under the page's head or the top row
     markDetail();
     return true;
   }
@@ -203,7 +217,10 @@ const Window = (() => {
     if (!x?.readHeader) return;
     const next = x.readHeader(), locale = I18N.locale;
     if (JSON.stringify([x.title, x.kind, x.tabs, x.locale]) === JSON.stringify([next.title, next.kind, next.tabs ?? null, locale])) return;
-    Object.assign(x, next, {locale});
+    drawHeader({...next, locale});
+  }
+  function drawHeader(next) {
+    const x = Object.assign(S.inspector, next);
     const el = detailEl(), head = el?.querySelector('.detail-head');
     if (!head) return;
     const saved = preserveSurface(el), template = document.createElement('template');
@@ -212,6 +229,12 @@ const Window = (() => {
     const back = el.querySelector('[data-action="detail-back"]');
     if (back) { template.innerHTML = backMarkup(); back.replaceWith(template.content); }
     restoreSurface(saved, {scroll: false});
+  }
+  /* The open detail said again: its head and its body, its place and its focus kept. */
+  function redrawInspector(head, body) {
+    if (!S.inspector) return;
+    drawHeader(head);
+    setInspectorBody(body);
   }
   function setInspectorBody(body, {keepScroll = true} = {}) {
     if (!S.inspector) return;
@@ -299,7 +322,6 @@ const Window = (() => {
     const by = detailBy(), key = by ? JSON.stringify(by) : '';
     for (const el of document.querySelectorAll('#main [data-detail-mark]')) if (el.dataset.detailMark !== key) { el.removeAttribute(el.matches('tr, .list-row') ? 'aria-current' : 'aria-expanded'); el.removeAttribute('data-detail-mark'); }
     if (S.focusBack && !$('#main .reading-pane')) { const el = openerOf(S.focusBack); S.focusBack = null; if (el) Geometry.focusQuietly(el); }
-    if (typeof Geometry !== 'undefined' && Geometry.fit) Geometry.fit(); // the detail's height limit from the paint that drew it, not a frame later
     if (!by) return;
     for (const b of document.querySelectorAll('#main [data-action]')) {
       if (b.dataset.action !== by[0] || (b.dataset.value || '') !== by[1] || b.closest('[data-layer="detail"]')) continue;
@@ -369,25 +391,17 @@ const Window = (() => {
     syncFrame();
     syncRoutes(); // the page has rendered and recorded what it shows; the side was built before it
     markScrollEdges();
-    Cards.markCut();
+    Board.markCut();
     openPart();
-    drawn();
   }
   // the section such a row names comes to the top, and stays there while what stands above it is still
   // being drawn, until the reader moves; two frames, since a render puts the reader's place back in the first
-  /* The washes of light over the plain grounds wait for the page's first content: they cost a frame a reader would
-   * otherwise wait for (13 to 31 ms on the first content, 2026-12-22). */
-  function drawn() {
-    if (S.drawn || $('#main .skeleton')) return;
-    S.drawn = true;
-    requestAnimationFrame(() => requestAnimationFrame(() => { document.documentElement.dataset.drawn = 'true'; }));
-  }
   function openPart() {
-    const asked = part();
+    const asked = part() || hashParams().get('part') || '';
     if (S.part?.asked !== asked) S.part = asked ? {asked, y: 0} : null;
     if (!S.part) return;
     requestAnimationFrame(() => requestAnimationFrame(() => {
-      const at = S.part && $(DOCK_PARTS[S.part.asked]);
+      const at = S.part && $(DOCK_PARTS[S.part.asked] || `#main [data-part="${S.part.asked}"]`);
       for (let fold = at?.closest('details'); fold; fold = fold.parentElement.closest('details')) fold.open = true;
       if (!at || Math.abs(lanePlace().y - S.part.y) > 1) return;
       at.scrollIntoView({block: 'start', behavior: 'instant'});
@@ -399,7 +413,7 @@ const Window = (() => {
     if (pageChanged) closeInspector(false);
   }
   function about() {
-    openDialog('AlphaLattice', t('About'), html`${kv([[t('Product'), 'AlphaLattice · Local Web'], [t('Version'), window.AlphaLattice?.version || ''], [t('Service'), html`<span class="mono">${location.origin}</span>`], [t('Workspace'), Data.workspace()], [t('Text size'), zoomLevel() + ' %']])}<p class="caption">${t('A person and the agent both run this system; the decisions are the person\'s. Nothing here runs a model or reaches the network.')}</p>`, '');
+    openDialog('AlphaLattice', t('About'), html`${kv([[t('Product'), 'AlphaLattice · Local Web'], [t('Version'), Settings.version()], [t('Service'), html`<span class="mono">${location.origin}</span>`], [t('Workspace'), Data.workspace()], [t('Text size'), zoomLevel() + ' %']])}<p class="caption">${t('A person and the agent both run this system; the decisions are the person\'s. Nothing here runs a model or reaches the network.')}</p>`, '');
   }
   const OWN = {'product-menu': toggleProduct, 'inspector-toggle': toggleInspector, 'zoom-step': stepZoom, 'zoom-set': setZoom, about};
   function hotkeys(e) {
@@ -448,7 +462,8 @@ const Window = (() => {
     const counted = (page) => { const n = TAB_COUNT[page]?.(); return typeof n === 'number' ? count(n) : ''; }; // a tab with nothing says 0 (a review, 2026-09-24)
     return tabStrip(t(place), set.tabs.filter(page => page !== 'team-committee' || page === app.page || LiveTeam.hasCommittee?.()).map((page) => ({word: t(set.words?.[page] || pageWord(page)), on: page === app.page, action: 'go', value: page, count: counted(page)})), 'page-tabs');
   }
-  return {entryUrlOf, render, afterRender, renderSide, renderTop, syncFrame, syncRoutes, pageTabs, openInspector, detailPane, inspectorTitle, setInspectorBody, refreshInspectorHeader, closeInspector, toggleInspector, inspectorOpen, inspectorMode, detailOpen, openedBy, closeDetail, clearDetailTrail, markDetail, notePress, trailMark, trailAfter, backTo, back, backMarkup, returnFocus, focusAfterPaint, onNavigate, bind, pane, zoomLevel, setZoom, stepZoom, toggleProduct, about, hotkeys};
+  const leftAt = () => { const key = readPreference('entry'); return PLACED.has(key) ? key : 'overview'; };
+  return {entryUrlOf, leftAt, listsNow, render, afterRender, renderSide, renderTop, syncFrame, syncRoutes, pageTabs, openInspector, detailPane, inspectorTitle, setInspectorBody, redrawInspector, refreshInspectorHeader, closeInspector, toggleInspector, inspectorOpen, inspectorMode, detailOpen, openedBy, closeDetail, clearDetailTrail, markDetail, notePress, trailMark, trailAfter, backTo, back, backMarkup, returnFocus, focusAfterPaint, onNavigate, bind, pane, zoomLevel, setZoom, stepZoom, toggleProduct, about, hotkeys};
 })();
 
 /* Remember how the open dialog was produced so a language switch can rebuild it in place. */

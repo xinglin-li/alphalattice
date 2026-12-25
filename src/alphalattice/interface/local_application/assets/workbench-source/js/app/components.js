@@ -346,9 +346,9 @@ function listFoot(hidden, clear) {
 function keycap(keys) {
   return html`<span class="keycap" aria-label="${keys}">${String(keys).split(' ').map((part) => part === 'then' || part === '/' ? html`<i>${part === 'then' ? t('then') : '/'}</i>` : html`<kbd>${part}</kbd>`)}</span>`;
 }
-function menuRow({ic = '', word = '', note = '', key = '', title = '', action = '', value = '', href = '', page = '', checked = null, disabled = false, pressed = null, cls = ''} = {}) {
+function menuRow({ic = '', word = '', note = '', key = '', title = '', action = '', value = '', href = '', page = '', checked = null, box = false, disabled = false, pressed = null, cls = ''} = {}) { // `box`: one of several that may be on
   const inner = html`${checked !== null ? html`<span class="menu-check" aria-hidden="true">${icon('check')}</span>` : ''}${ic ? icon(ic) : ''}<span class="menu-word">${word}</span>${note || key ? html`<span class="menu-note">${note || key}</span>` : ''}`;
-  const attrs = html`role="${checked !== null ? 'menuitemradio' : 'menuitem'}"${checked !== null ? html` aria-checked="${checked}"` : ''}${pressed !== null ? html` aria-pressed="${pressed}"` : ''}${disabled ? html` aria-disabled="true"` : ''}${title ? html` data-tip="${title}"` : ''}`;
+  const attrs = html`role="${checked === null ? 'menuitem' : box ? 'menuitemcheckbox' : 'menuitemradio'}"${checked !== null ? html` aria-checked="${checked}"` : ''}${pressed !== null ? html` aria-pressed="${pressed}"` : ''}${disabled ? html` aria-disabled="true"` : ''}${title ? html` data-tip="${title}"` : ''}`;
   if (href) return html`<a class="menu-row ${cls}" href="${href}"${page ? html` data-page="${page}"` : ''} ${attrs}>${inner}</a>`;
   return btnAttrs(inner, action, value, 'menu-row ' + cls, attrs);
 }
@@ -368,14 +368,11 @@ function railTools(extra = []) {
 function readingPane(title, kind, body, close, cls = '', by = null) {
   return html`<aside class="reading-pane${cls ? ' ' + cls : ''}" data-layer="detail" tabindex="-1" aria-label="${title}"${by ? html` data-by-action="${by[0]}" data-by-value="${by[1] ?? ''}"` : ''}>${typeof Window !== 'undefined' && Window.backMarkup ? Window.backMarkup() : ''}<header class="reading-pane-head"><div>${kind ? html`<p class="caption">${kind}</p>` : ''}<h2>${title}</h2></div>${btnAttrs(icon('close'), close, '', 'icon-btn', html`aria-label="${t('Close the reading')}" data-tip="${t('Close the reading')}"`)}</header><div class="reading-pane-body">${body}</div></aside>`;
 }
-/* The detail's split (law 149; the Evidence reading's, the user's textbook): a list and the window's
- * detail it opened, side by side -- only that list gives way; the page's head, its figures and its
- * other sections keep the page's width. `modes` are the window's details the list hosts (a Task's
- * record, a factor's or a fold's evidence, a holding, a saved object). */
-function detailSplit(content, modes, {over = false, pane: suppliedPane} = {}) {
+/* A list and the window's detail it opened, which stands over the page's right edge. `modes` are the window's details
+ * the list hosts (a Task's record, a factor's or a fold's evidence, a saved object). */
+function detailSplit(content, modes, {pane: suppliedPane} = {}) {
   const pane = suppliedPane ?? (typeof Window !== 'undefined' && Window.detailPane ? Window.detailPane(modes) : '');
-  // `over`: the detail floats over its list, which keeps its width (the Portfolio's holdings: the user, 2026-09-24)
-  return html`<div class="lane-split${pane ? ' has-reading' : ''}" data-stack-box="section" data-detail-host="${[].concat(modes).join(' ')}"${over ? ' data-detail-over' : ''}><div class="lane-main">${content}</div>${pane}</div>`;
+  return html`<div class="lane-split${pane ? ' has-reading' : ''}" data-stack-box="section" data-detail-host="${[].concat(modes).join(' ')}"><div class="lane-main">${content}</div>${pane}</div>`;
 }
 /* A leave (Apple's both ways, Linear's short exits): the element takes `data-leaving`
  * and its stylesheet plays the entrance in reverse over --dur-1; when the engine says that
@@ -574,7 +571,7 @@ const Picker = (() => {
     widthNow();
     // the natural height is the content's -- the box's own parts and the whole list -- never the box a previous placement clamped
     const list = pop.querySelector('.menu-list'), content = list ? pop.offsetHeight - list.clientHeight + list.scrollHeight : pop.scrollHeight;
-    const viewportHeight = Math.max(param('control-xl'), vh - edge * 2), naturalHeight = Math.min(content, viewportHeight);
+    const viewportHeight = Math.max(param('row-regular'), vh - edge * 2), naturalHeight = Math.min(content, viewportHeight);
     const below = Math.max(0, vh - rect.bottom - gap - edge), above = Math.max(0, rect.top - gap - edge);
     if (resetSide) active.side = '';
     let up = active.side === 'top';
@@ -582,11 +579,11 @@ const Picker = (() => {
       // Stay below when roughly three rows fit; scrolling is calmer than a large surface jumping
       // above its control. Flip only near the viewport foot where a useful list cannot open.
       up = below < Math.min(naturalHeight, 3 * param('row-regular')) && above > below;
-    } else if ((!up && below < param('control-xl') && above > below) || (up && above < param('control-xl') && below > above)) {
+    } else if ((!up && below < param('row-regular') && above > below) || (up && above < param('row-regular') && below > above)) {
       up = !up;
     }
     active.side = up ? 'top' : 'bottom';
-    const available = Math.max(param('control-xl'), up ? above : below), height = Math.min(naturalHeight, available);
+    const available = Math.max(param('row-regular'), up ? above : below), height = Math.min(naturalHeight, available);
     pop.style.setProperty('--picker-max', `${height}px`);
     const width = widthNow(); // at this height the list may now scroll: its bar is measured after the height is set
     const left = Math.max(edge, Math.min(compact ? rect.right - width : rect.left, vw - edge - width));
@@ -727,17 +724,13 @@ const Picker = (() => {
  * the link; it reads an icon, the thing to do or look at, why, and a chevron. `to` is a page route ({page, extra}) or an action ({action, value}). */
 /* One empty state (law 130; the user: 这种情况统一用我们的logo): in the list's place the
  * product's own mark, one line of what would be here (what it means is the line's (i)), and the one way to make it -- the same on every page. */
-/* The one empty state (law 130; the user's reading 2026-09-23: 空页面好几种款式, 统一成几种 scenarios):
- * `create` a list the reader fills here (the mark, the line, the primary way); `elsewhere` a list
- * another owner fills (the mark, the line and its (i), at most a quiet way); `nomatch` a search or
- * a filter found nothing (the line and a quiet way to clear it, no mark). It draws no frame; its
- * line has no full stop. */
-function emptyState(line, way = '', cls = '', kind = '') {
+/* The one empty state. A page's own (`page-empty`) has a pale icon, one line and, in grey, what to say in the
+ * conversation (`ask`); a section's or a box's is its line alone; a search or a filter that found nothing (`nomatch`)
+ * its line and a quiet way to clear it. */
+function emptyState(line, way = '', cls = '', kind = '', {ask = ''} = {}) {
   const scenario = kind || (way ? 'create' : 'elsewhere');
   const said = typeof line === 'string' ? line.replace(/[.。]\s*$/, '') : line;
-  // the mark is a page's own empty -- the whole page holds nothing; a section's or a box's empty is its line alone (the user, 2026-09-24: 这里你弄的logo到处都是太蠢了)
-  const marked = scenario !== 'nomatch' && /(^|\s)page-empty(\s|$)/.test(cls);
-  return html`<div class="section-empty${cls ? ' ' + cls : ''}" data-empty="${scenario}" role="status">${!marked ? '' : html`<span class="empty-mark" aria-hidden="true">${typeof mark === 'function' ? mark() : ''}</span>`}<p>${said}</p>${way}</div>`; // a reader without the product's glyphs (a harness) draws the line alone
+  return html`<div class="section-empty${cls ? ' ' + cls : ''}" data-empty="${scenario}" role="status"><p>${said}</p>${ask ? html`<div class="empty-ask"><small>${t('workbench.page.empty_ask')}</small><div class="empty-words"><q>${ask}</q>${btn(html`${icon('copy')}${t('Copy')}`, 'copy-text', ask, 'button compact')}</div></div>` : ''}${way}</div>`;
 }
 /* A refusal or a failure, named once: the state's dot and word, the cause in the
  * owner's words (a code the table knows reads as words, the raw code stays on hover; an unknown
@@ -1154,13 +1147,10 @@ function objectHead(name, meta, actions = '', state = '', tools = [], details = 
   if (details.views === undefined && typeof Window !== 'undefined' && Window.pageTabs) details = {...details, views: Window.pageTabs()};
   const m = /^<p class="lede">([\s\S]*?)<\/p>/.exec(String(meta));
   const lede = m ? raw(m[1]) : typeof meta === 'string' ? meta : '';
-  const top = html`<template class="page-menu">${'day' in details ? '' : railTools(tools)}</template><template class="page-actions">${actions}</template>${lede ? html`<template class="page-info">${lede}</template>` : ''}${state && !details.object ? html`<template class="page-state">${state}</template>` : ''}${details.day ? html`<template class="page-day">${LiveToday.headDay(details.day)}</template>` : ''}`;
+  const top = html`<template class="page-menu">${details.plain ? '' : railTools(tools)}</template><template class="page-actions">${actions}</template>${lede ? html`<template class="page-info">${lede}</template>` : ''}${state && !details.object ? html`<template class="page-state">${state}</template>` : ''}`;
   const chosen = details.object ? details.top : html`${details.top || ''}${details.subject || ''}`;
   const controls = !isBlank(chosen) ? html`<div class="page-controls" role="group" aria-label="${t('What this page shows')}">${chosen}</div>` : '';
-  // laws 122-123: the chosen object this page reads (`details.scope`: {name, href, self}) opens
-  // the path; the frame reads the template after the paint. `self`: the page is the object's own.
-  const scope = details.scope ? html`<template class="page-scope" data-href="${details.scope.href || ''}" data-self="${details.scope.self ? 'true' : 'false'}">${details.scope.name}</template>` : '';
-  if (!details.object) return html`${top}${scope}${details.views || ''}${controls}`; // law 129: the page's tabs, then its choosers
+  if (!details.object) return html`${top}${details.views || ''}${controls}`; // law 129: the page's tabs, then its choosers
   // a lede that is the whole meta leaves nothing: an empty remainder is no box (B1: it lowered two book tabs' tabs by the context's gap)
   const after = m ? String(meta).slice(m[0].length).trim() : '';
   const rest = m ? (after ? raw(after) : '') : typeof meta === 'string' ? '' : meta;
@@ -1174,7 +1164,7 @@ function objectHead(name, meta, actions = '', state = '', tools = [], details = 
   const opener = details.facts?.length && typeof Inspect !== 'undefined' && Inspect.hasFacts() ? btnAttrs(icon('info'), 'facts', '', 'icon-btn compact context-opener', html`aria-label="${t('Facts')}" data-tip="${t('Facts')}"`) : '';
   const subject = details.subject ? html`<div class="object-subject" role="group" aria-label="${t('What this page shows')}">${details.subject}</div>` : '';
   const context = rest || identity || facts || subject ? html`<div class="object-context">${rest ? html`<div class="object-meta">${rest}</div>` : ''}${facts}${identity}${subject}${opener}</div>` : '';
-  return html`${top}${scope}${controls}<header class="object-header${details.cls ? ' ' + details.cls : ''}"><div class="object-heading"><div class="title-line"><h1${details.headingId ? html` id="${details.headingId}" tabindex="-1"` : ''} data-tip="@overflow">${name}</h1>${details.switcher || ''}${state}${ident}</div></div></header>${context}${details.views || ''}`;
+  return html`${top}${controls}<header class="object-header${details.cls ? ' ' + details.cls : ''}"><div class="object-heading"><div class="title-line"><h1${details.headingId ? html` id="${details.headingId}" tabindex="-1"` : ''} data-tip="@overflow">${name}</h1>${details.switcher || ''}${state}${ident}</div></div></header>${context}${details.views || ''}`;
 }
 /* Attributes a builder is handed (`attrs`) are written between the tag's attributes, where the
  * html tag keeps a plain string as structure (a nested html` ${attrs}` would escape its quotes:
@@ -1406,12 +1396,13 @@ const measureStrip = (figures, label, cls = '') => html`<div class="es-measures-
  * preparation's stages (contract 10.10). */
 const workCount = (n, total, unit) => ({count: html`<span class="tp-number">${Number(n).toLocaleString('en-US')}</span><span class="tp-denom"> / ${Number(total).toLocaleString('en-US')} ${unit}</span>`, bar: [Number(n), Number(total)]});
 /* A page's quiet rows: a name, a line under it, what it comes to at the end. A row opens a page (`to`) or its
- * own content in place (`body`), folded until asked. */
-function plainRow({name, line = '', end = '', to = null, id = '', open = false, body = ''}) {
+ * own content in place (`body`), folded until asked; without either it says what it says. Its rows stand in one card. */
+function plainRow({name, line = '', end = '', to = null, id = '', open = false, body = null}) {
   const face = html`<span class="plain-name">${name}${line ? html`<small>${line}</small>` : ''}</span>${end === '' ? '' : html`<span class="plain-end">${end}</span>`}`;
+  if (!to && body === null) return html`<div class="plain-row"${id ? html` id="${id}"` : ''}>${face}</div>`;
   return to ? link(html`${face}${icon('chevron')}`, to, 'plain-row') : html`<details class="reveal-details plain-fold"${id ? html` id="${id}"` : ''}${open ? ' open' : ''}><summary class="plain-row">${face}${icon('chevron')}</summary>${body}</details>`;
 }
-const plainRows = (title, rows) => html`<section class="plain-rows"${title ? html` aria-label="${title}"` : ''}>${title ? html`<h2>${title}</h2>` : ''}${rows}</section>`;
+const plainRows = (title, rows) => html`<section class="plain-rows"${title ? html` aria-label="${title}"` : ''}>${title ? html`<h2>${title}</h2>` : ''}<div class="plain-box">${rows}</div></section>`;
 /* ---- end of the Evidence library ---- */
 /* A record's properties: icon + label + value pairs in a two-column grid, the value a
  * link where the row names a route (`to`) or an action (`action`); `note` a second line under the
@@ -1543,7 +1534,7 @@ function placeEmpty(root = document) {
   const scale = rootZoom() * (globalThis.devicePixelRatio || 1);
   for (const e of root.querySelectorAll('.section-empty.page-empty')) {
     e.style.removeProperty('--empty-shift');
-    const mark = e.querySelector('.empty-mark') || e;
+    const mark = e.querySelector(':scope > .icon') || e;
     if (!mark.getBoundingClientRect().height) continue;
     const way = e.querySelector(':scope > :is(.button, .text-btn)');
     const under = way && way.getBoundingClientRect().height ? layoutRect(way).top - layoutRect(mark).top : 0;
@@ -1748,7 +1739,7 @@ const CodeEditor = {
     if (paint) { paint.scrollTop = el.scrollTop; paint.scrollLeft = el.scrollLeft; }
   },
 };
-const fmt = (v, n = 2) => v === null || v === undefined || !Number.isFinite(Number(v)) ? '' : Number(v).toFixed(n).replace(/^-/, '−');
+const fmt = (v, n = 2) => v === null || v === undefined || !Number.isFinite(Number(v)) ? '' : Number(v).toFixed(n).replace(/^-(?=.*[1-9])/, '−').replace(/^-/, ''); // what rounds to nothing has no sign
 /* ---- percentages for reading (user rule, 2026-09-16), one rule for every page: at most two
  * decimals, trailing zeroes trimmed (100.000% -> 100%, 9.90% -> 9.9%, 21.855% -> 21.86%),
  * rounded half-up on the decimal text; a tiny nonzero value keeps its own text rather than
@@ -1978,6 +1969,8 @@ const CODE_WORDS = {
   EVENT_DECLARE: "Declare event",
   EVIDENCE_CONTINUE: "Continue source reading",
   EVIDENCE_DOCUMENTS: "Retained documents",
+  EVIDENCE_QUOTE: "evidence_search.label.quote",
+  EVIDENCE_SEARCH: "evidence_search.label.search",
   EVIDENCE_LEDGER: "Reading ledger",
   EXPERIMENTS: "Saved experiments",
   EXPERIMENT_ALPHA_COMPARE: "Compare Alpha candidates",
@@ -2061,6 +2054,8 @@ const CODE_WORDS = {
   PORTFOLIO_UPDATE_RUN: "Portfolio update RUN",
   REFLECTION_READ: "observation.reflection_read",
   RESEARCH_HISTORY: "Research history",
+  RECORD_LIST: "record.label.list",
+  RECORD_SHOW: "record.label.show",
   EXPERIENCE_READ: "experience.label.trials",
   EXPERIENCE_CLASS: "experience.label.class",
   EXPERIENCE_RECALL: "experience.label.recall",
@@ -2600,6 +2595,12 @@ function signed(value, kind = 'percent', places = 2) {
   const sign = /[1-9]/.test(text) ? v > 0 ? '+' : '−' : '';
   if (kind === 'percent') return html`${sign}${num(magnitude, 'percent')}`;
   return kind === 'pp' || kind === 'bps' ? html`${sign}${text} ${unit(kind)}` : sign + text;
+}
+/* A part of one in percent with its sign, as plain words: "+0.4%", and no sign where it rounds to nothing. */
+function signedShare(part, places = 1) {
+  if (part == null) return '';
+  const text = fmt(Math.abs(100 * part), places);
+  return (/[1-9]/.test(text) ? part > 0 ? '+' : '−' : '') + text + '%';
 }
 const pluralText = (n, one, many, args = {}) => t(Number(n) === 1 ? one : many, args); // a noun by its count (no `(s)` anywhere); the count is in the args or said before
 const countText = (n, one, many) => pluralText(n, one, many, {n: count(n)});

@@ -1,0 +1,34 @@
+/* 15-tries — a research's tries, one of them opened, the few compared, and a factor opened. */
+.tries-question { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); margin-top: var(--space-1); }
+.page-row.is-idea { grid-template-columns: minmax(0, 1fr) max-content; }
+/* ---- one try, opened ---- */
+.try-one { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--page-gap); }
+.try-step { display: grid; justify-items: start; gap: var(--space-2); }
+.try-step > p { margin: 0; }
+.try-idea { font-size: var(--style-text-size); line-height: var(--style-text-leading); }
+.try-note { display: flex; gap: var(--space-2); color: var(--warning); }
+.try-note > .icon { flex: none; }
+.try-after { margin-top: var(--space-3); }
+.try-tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(var(--width-sm), 1fr)); gap: var(--page-gap) var(--page-split); }
+.try-waiting { min-height: var(--plot-long); }
+/* ---- the few chosen beside one another ---- */
+.beside-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-4); border-radius: var(--radius-block); background: var(--ground); }
+.beside-bar > span:not(.beside-one) { color: var(--muted); }
+.beside-bar .table-dot { margin-right: var(--space-2); }
+.beside-bar .picker-trigger-label { display: inline-flex; align-items: center; }
+.beside-bar .picker-trigger-label > .icon { margin-right: var(--space-1); }
+.beside-one { display: inline-flex; align-items: center; min-height: var(--control-md); padding-left: var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius-control); background: var(--sheet); }
+body[data-page] #main a.beside-head { text-decoration: none; }
+body[data-page] .beside-head:hover > span { text-decoration: underline; }
+body[data-page] .beside-head { display: inline-flex; align-items: center; gap: var(--space-2); max-width: 100%; height: auto; min-height: 0; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; }
+.beside-head > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.beside-head > small { padding: 0 var(--space-1); border-radius: var(--radius-control); background: var(--ground); color: var(--muted); font-weight: var(--weight-body); white-space: nowrap; }
+.table-cell b { font-weight: var(--weight-strong); }
+.table-cell > .beside-apart { margin-left: var(--space-2); }
+@container table (width < 640px) { .table-cell > .beside-apart { display: block; margin-left: 0; } .beside-head > span { white-space: normal; text-align: left; } .beside-head > small { display: none; } }
+/* ---- factors ---- */
+.factor-paper { white-space: nowrap; }
+.factor-paper > .icon { vertical-align: middle; }
+.factor-known { display: block; }
+.factor-known + .factor-known { margin-top: var(--space-1); }
+.factor-alike { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; }

@@ -1,0 +1,7 @@
+/* 18-data — what the data holds: each gap and what it changes, side by side. */
+.data-gaps { display: grid; margin: 0; padding: 0; list-style: none; font-size: var(--style-text-size); line-height: var(--style-text-leading); }
+.data-gaps > li { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--space-4); padding-block: var(--space-2); }
+.data-gaps > li + li { border-top: 1px solid var(--line); }
+.data-gaps b { font-weight: var(--weight-strong); }
+body[data-page] .data-gaps .text-btn[data-control] { min-height: 0; padding: 0; font-size: inherit; line-height: inherit; text-align: start; white-space: normal; }
+[data-table^="prices-"] col.is-name { width: auto; }

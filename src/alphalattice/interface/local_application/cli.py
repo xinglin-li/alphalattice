@@ -919,7 +919,12 @@ def command_parser(named: frozenset[str] | None = None) -> _Parser:
                 ),
             )
         for name in others:
-            child.add_argument(*_flags(noun, name), dest=name, help=_field_help(name, required))
+            # A read's yes-or-no option given alone is the yes; a setting is always said whole.
+            asks = _types(name) == {"boolean"} and set(operations) <= set(table["reads"])
+            alone = {"nargs": "?", "const": "true"} if asks else {}
+            child.add_argument(
+                *_flags(noun, name), dest=name, help=_field_help(name, required), **alone
+            )
         if operations == ("ROAD_RUN",):
             child.add_argument(
                 "--notify",

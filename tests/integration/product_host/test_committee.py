@@ -2216,6 +2216,42 @@ def test_each_member_holds_its_strictest_position_of_a_holding(
     assert against == disputed == {first}
 
 
+@pytest.mark.proves("product_host.a_holdings_record_says_who_answered_whom")
+def test_a_holdings_record_says_who_said_what_and_what_it_answers(
+    tmp_path: Path, readback: dict[str, Any]
+) -> None:
+    """One that speaks of another holding alone is none of it, and a message's words are the
+    sentences about the holding, by its name."""
+    store, now = _floor(tmp_path, readback)
+    floor = committee.floor_of(store, TASK)
+    assert floor is not None
+    fact = floor.opened["facts"][0]["alias"]
+    first, second = (h["name"] for h in floor.opened["holdings"][:2])
+    held = {"H1": "SUPPORT", "H2": "SUPPORT"}
+    stance = _say(store, now, "PM", "STANCE", positions=held, text=f"H1 stays ({fact}). H2 too.")
+    other = [
+        _say(store, now, role, "STANCE", positions={"H2": "SUPPORT"}, text="H2 stays.")
+        for role in ("ALPHA", "RISK", "CRO")
+    ]
+    now[0] += timedelta(seconds=40)
+    due = {"H1": "Its debt falls due"}
+    pressed = _say(store, now, "RISK", "CHALLENGE", targets=(stance, "H1"), lines=due)
+    now[0] += timedelta(seconds=90)
+    cut = {"positions": {"H1": "RESERVE"}, "text": f"H1 is cut, by {fact}."}
+    answer = _say(store, now, "PM", "REPLY", reply_to=pressed, **cut)
+    floor = committee.floor_of(store, TASK)
+    assert floor is not None
+    said = committee.turns_on_holdings(floor)
+    assert [(t.id, t.member, t.under, t.seconds, t.position) for t in said[first]] == [
+        (stance, "PM", None, None, "SUPPORT"),
+        (pressed, "RISK", stance, 40, None),
+        (answer, "PM", pressed, 90, "RESERVE"),
+    ]
+    assert [t.words for t in said[first]][:2] == [f"{first} stays.", "Its debt falls due"]
+    assert said[first][0].whole == f"{first} stays. {second} too."
+    assert [t.id for t in said[second]] == [stance, *other]
+
+
 @pytest.mark.proves("product_host.a_floor_says_what_each_member_holds_of_a_holding")
 def test_a_stance_is_explained_by_the_message_that_took_it() -> None:
     """A member that objects on one point and supports on another is shown objecting, and why."""

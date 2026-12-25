@@ -14,7 +14,7 @@ import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack, closing, nullcontext
+from contextlib import ExitStack, closing, nullcontext, suppress
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -29,7 +29,13 @@ from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.spans import collect, readout
 from alphalattice.control.workspace_runtime import content_store, reader_threads, verified_facts
-from alphalattice.foundation.data_layer import create_data_root, governance, history, panel_catalog
+from alphalattice.foundation.data_layer import (
+    create_data_root,
+    governance,
+    history,
+    panel_catalog,
+    reading,
+)
 from alphalattice.foundation.data_layer import log as host
 from alphalattice.foundation.data_layer import root as data_root_module
 from alphalattice.foundation.data_layer import store as storeport
@@ -321,7 +327,7 @@ reading.serve(Path(sys.argv[1]), requests, answers)
             reader = history_runtime._open["reading"]
             child = reader._child
             assert child is not None and child.stdin is not None and child.stdout is not None
-            reading._send(child.stdin, ("experience", {}))
+            reading._send(child.stdin, ("trials_and_notes", {}))
             held = replies.submit(reading._receive, child.stdout)
             assert held.result(timeout=20) == "holding the catalog snapshot"
             if case == "failed-commit":
@@ -337,7 +343,7 @@ reading.serve(Path(sys.argv[1]), requests, answers)
             child.stdin.write(b"r")
             child.stdin.flush()
             answer = replies.submit(reading._receive, child.stdout)
-            assert answer.result(timeout=20) == (True, [])
+            assert answer.result(timeout=20) == (True, ([], []))
             rows = port.agent_telemetry("codex", "c", workspace_id="w1")
             assert len(rows) == (0 if case == "failed-commit" else 1)
         return
@@ -1768,6 +1774,67 @@ def _a_panel_read_under_the_log_never_waits_for_a_commit(root):
     history.close_history()
 
 
+def _a_write_goes_on_while_the_log_reader_answers(root):
+    """Another thread commits while the reader's process has each read to answer, however long."""
+    asked = []
+
+    def answer(reader, name, **_filters):
+        writing = threading.Thread(target=history.held(root).flush)
+        writing.start()
+        writing.join(2)
+        asked.append((name, writing.is_alive()))
+        raise DataError("no answer", code="data_layer.history_unavailable")
+
+    history.open_history("w1", "Workspace", root.parent, root)
+    with pytest.MonkeyPatch.context() as slow:
+        slow.setattr(reading.LogReader, "read", answer)
+        for ask in (
+            history.read_experience,
+            history.read_forward_record,
+            partial(history.read_as_of, 1),
+            partial(history.read_sql, statement="SELECT 1"),
+            partial(history.selection, {"universe": "u", "cutoff_us": 1}, actor=("agent", "A")),
+            partial(history.read_study_measures, ["sharpe"]),
+        ):
+            with suppress(DataError):
+                ask()
+    names = (
+        "trials_and_notes",
+        "forward_record",
+        "as_of",
+        "sql",
+        "market_condition",
+        "study_measures",
+    )
+    assert asked == [(name, False) for name in names]
+    history.close_history()
+
+
+def _a_read_keeps_one_state_while_the_log_is_written(root):
+    """A note the Host commits after a read's first statement is not in its second."""
+    trials = reading.experience
+    with (
+        HostLog.open(root) as log,
+        closing(reading.reading_session(root)) as session,
+        pytest.MonkeyPatch.context() as beside,
+    ):
+        by = {"workspace": "w1", "actor": ("agent", "A")}
+        log.record("workspace.created", ("workspace", "w1"), {"name": "w1"})
+        log.record("goal.set", ("goal", "g"), {"title": "A goal"}, **by)
+        log.flush()
+
+        def then_a_note(con, **filters):
+            found = trials(con, **filters)
+            log.record("lesson.recorded", ("goal", "g"), text="Learned meanwhile", **by)
+            log.flush()
+            return found
+
+        beside.setattr(reading, "experience", then_a_note)
+        assert reading.answer(session, "trials_and_notes", {}) == ([], [])
+        beside.undo()
+        assert len(reading.answer(session, "trials_and_notes", {})[1]) == 1
+
+
 @pytest.mark.proves("data_layer.one_block_of_admissions_is_one_snapshot")
 @pytest.mark.parametrize(
     "scenario",
@@ -1785,6 +1852,16 @@ def _a_panel_read_under_the_log_never_waits_for_a_commit(root):
             marks=pytest.mark.proves(
                 "data_layer.a_panel_read_under_the_log_never_waits_for_a_commit"
             ),
+        ),
+        pytest.param(
+            _a_write_goes_on_while_the_log_reader_answers,
+            id="write-beside-the-log-reader",
+            marks=pytest.mark.proves("data_layer.heavy_work_runs_beside_the_writer"),
+        ),
+        pytest.param(
+            _a_read_keeps_one_state_while_the_log_is_written,
+            id="read-beside-a-write",
+            marks=pytest.mark.proves("data_layer.a_read_keeps_one_state_of_the_log"),
         ),
         pytest.param(
             _a_panel_body_is_proved_once_across_processes,

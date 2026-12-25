@@ -385,9 +385,9 @@ FIRST_USE_ASK_FIRST: Final = (
 )
 """The one step of an early answer that holds the opening's question, and what its reply starts."""
 FIRST_USE_ON_HOME_NOW: Final = (
-    "The opening's one question waits for the person on Home in the open Workbench. Say so in "
-    "one sentence, ask nothing here, and run the command now, in the foreground (Bash timeout "
-    "600000): it needs no reply."
+    "The opening's one question waits for the person on Overview in the open Workbench. Say so "
+    "in one sentence, ask nothing here, and run the command now, in the foreground (Bash "
+    "timeout 600000): it needs no reply."
 )
 """The same early answer while the open Workbench shows the question."""
 
@@ -473,7 +473,7 @@ def first_use_asks(
 ) -> dict[str, Any]:
     """Format the first-use road and the Host's questions, with any native role checks, or with
     the plain agents a session that lists no such roles starts. The questions an open Workbench
-    shows on Home are not asked in the conversation too: their prompts and relays serve only an
+    shows on Overview are not asked in the conversation too: their prompts and relays serve only an
     answer the person gives there."""
     selected_shell = shell()
     watch = WATCH_IN_WORKBENCH.format(command=join([*prefix, "workbench", "link"], selected_shell))

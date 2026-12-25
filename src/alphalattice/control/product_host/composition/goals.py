@@ -66,6 +66,7 @@ from alphalattice.control.product_host.publication.goals import (
     SCHEDULE,
     GoalRefusal,
     GoalStore,
+    first_use_review_road,
     session_work_operation,
     sessions_of,
 )
@@ -103,6 +104,7 @@ from alphalattice.interface.local_application.goals import (
     GoalSubmission,
     GoalTaskFact,
     declaration_hash,
+    is_first_use,
     one_answer_requests,
     page_answers,
     relayed_choice,
@@ -111,6 +113,7 @@ from alphalattice.interface.local_application.goals import (
 )
 from alphalattice.interface.local_application.native_bridge import joined_members
 from alphalattice.interface.local_application.portfolio_research import (
+    LEAD_STEP_OPERATIONS,
     PortfolioResearchOperationRequest,
     validate_request_document,
 )
@@ -629,7 +632,7 @@ write without its hash applies to the goal's current revision."""
 if TYPE_CHECKING:
     from alphalattice.control.task_control.contracts import TaskRecord
 
-    from .roads import RoadLedger
+    from .roads import RoadLedger, RoadState
 
 
 class GoalApplication:
@@ -806,6 +809,44 @@ class GoalApplication:
     def first_use_open(self, goal: Goal) -> bool:
         """Whether the goal still delegates the data decisions of its own preparation."""
         return "DATA_ISSUE_CONFIRM" in self.delegated_steps(goal)
+
+    def covers_lead_step(self, request: PortfolioResearchOperationRequest) -> bool:
+        """Whether the first use's yes covers a request nobody was asked to approve, read now.
+
+        `LEAD_STEP_OPERATIONS` names each operation it can cover, and no other is. The first use
+        is open and within its hours, the calling session is the one that holds it, and the
+        request carries no person's answer. It joins that goal and opens none. A review it writes
+        to is the first use's own: an answer's is read here, a road's where the road is found
+        (`Roads.run`). Its lead reads the goal once it has ended too, whose words the command a
+        person is then asked for repeats."""
+        if request.operation not in LEAD_STEP_OPERATIONS:
+            return False
+        if request.operation == "GOAL_SHOW":
+            session = self._session(REQUEST_PROVENANCE.get())
+            named = None if session is None else self.store.named(session)
+            return named is not None and is_first_use(named.declaration.kind)
+        goal = self.first_use()
+        if goal is None or not self._held_by_caller(goal) or not self.first_use_open(goal):
+            return False
+        if request.person_confirmation is not None or request.road_decision is not None:
+            return False
+        if request.operation == "GOAL_OPEN":
+            return is_first_use((request.goal_declaration or {}).get("kind"))
+        if request.operation == "AGENT_ANSWER_SUBMIT":
+            if self.roads is None or request.bundle_directory is None:
+                return False
+            folder = str(request.bundle_directory)
+            return self.own_review(self.roads().located("evidence-review", folder, self.workspace))
+        return True
+
+    def own_review(self, road: RoadState | None) -> bool:
+        """Whether a review is the first use's own: the one its activation started, or one sent
+        under its goal."""
+        goal = self.first_use()
+        if goal is None or road is None:
+            return False
+        started = first_use_review_road(self.store.first_use_attributed(goal.goal_id))
+        return bool(road.road_id == started or road.requester.get("goal_id") == str(goal.goal_id))
 
     def held_file_way(self, task: TaskRecord) -> dict[str, Any]:
         """The way on of an activation another program's open file stopped: the open first use
@@ -2122,6 +2163,12 @@ class GoalApplication:
             and request.goal_hash is None
         ):
             bound = self.attributed_goal(provenance)
+            if (
+                bound is None
+                and request.operation == "GOAL_SHOW"  # a read: its session's goal may have ended
+                and (session := self._session(provenance)) is not None
+            ):
+                bound = self.store.named(session)
             if bound is None:
                 raise ValueError("goal.goal_id_required")
             request = replace(request, goal_id=bound.goal_id)
@@ -2164,14 +2211,13 @@ class GoalApplication:
             view = self.completion_view(goal, caller)
             assert view is not None
             return view
-        if request.operation in {"GOAL_EXPORT", "GOAL_REFERENCE"}:
+        if request.operation == "GOAL_REFERENCE":
+            reference_id = request.goal_reference_id
+            assert reference_id is not None
             with GoalReferenceReadScope() as scope:
-                if request.operation == "GOAL_REFERENCE":
-                    reference_id = request.goal_reference_id
-                    assert reference_id is not None
-                    return self.reference_readback(goal, reference_id, caller, scope=scope)
-                body = self.readback(goal, caller, scope=scope)
-                return self.export(goal, body, caller, scope=scope)
+                return self.reference_readback(goal, reference_id, caller, scope=scope)
+        if request.operation == "GOAL_EXPORT":
+            return self.exported(goal, caller)
         if request.operation == "GOAL_CONTINUE":
             if not any(
                 str(request.task_id) == ref.request.get("task_id") for ref in goal.references
@@ -3260,6 +3306,14 @@ class GoalApplication:
             return committee.delivery(floor)
         return None
 
+    def exported(
+        self, goal: Goal, caller: str, *, entry: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        """A goal's page, every read it rests on verified first."""
+        with GoalReferenceReadScope() as scope:
+            body = self.readback(goal, caller, scope=scope)
+            return self.export(goal, body, caller, scope=scope, entry=entry)
+
     def export(
         self,
         goal: Goal,
@@ -3267,9 +3321,13 @@ class GoalApplication:
         caller: str,
         *,
         scope: GoalReferenceReadScope | None = None,
+        entry: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """The verified readback with the book deliveries it names, as a sealed page."""
+        """The verified readback with the book deliveries it names, as a sealed page. `entry` is
+        the goal's in the record, where its reader holds it already."""
         from alphalattice.interface.local_application.experiment_report import render_goal
+
+        from .record_operations import goal_entry  # lazy: an export
 
         scope = scope or GoalReferenceReadScope()
         # The goal's head as the readback holds it, once per export: the head completion just
@@ -3361,6 +3419,7 @@ class GoalApplication:
             "delivery_gaps": delivery_gaps,
             "verification_counts": scope.counts(),
         }
+        snapshot["entry"] = goal_entry(goal) if entry is None else entry
         rendered = render_goal(snapshot, workspace=self.workspace)
         return {
             **snapshot,

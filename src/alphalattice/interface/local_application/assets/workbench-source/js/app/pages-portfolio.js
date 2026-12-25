@@ -266,7 +266,8 @@ const Portfolio = (() => {
   }
   /* The saved book's whole report as it was published: the owner's metrics, then its chart. */
   function report() {
-    const metrics = html`<div class="stat-strip rail five">${METRIC_STATS.map(metricStat)}</div>`;
+    const cameTo = LiveViews.underAYear('annual') ? stat(t('workbench.page.holdings_total'), num(Data.metrics().total, 'percent'), t('workbench.page.holdings_no_yearly')) : '';
+    const metrics = html`<div class="stat-strip rail five">${cameTo}${METRIC_STATS.filter(([key]) => !LiveViews.underAYear(key)).map(metricStat)}</div>`;
     const basis = html`<div class="caption metric-basis">${icon('lock')}<span>${hint(reportSpan(), reportNote())}</span></div>`;
     return html`<section class="performance-surface" aria-label="${t('Historical portfolio performance')}" data-box="figure"><div>${metrics}${basis}</div>${chartToolbar()}<div id="performanceChart">${chartBlock()}</div>${Inspect.observationDock()}<div class="chart-under"><span>${chartUnder()}</span>${btn(t('Underlying values'), 'chart-data', '', 'text-btn')}</div><p class="caption">${Data.notice()}</p></section>`;
   }
@@ -279,12 +280,7 @@ PAGES.compare = () => LiveHoldings.compare();
 Object.assign(ACTIONS, {
   'portfolio-tab': () => LiveHoldings.showChecks(),
   'portfolio-performance': (v) => LiveHoldings.showReplay(v),
-  holding: (v) => LiveHoldings.holding(v),
-  'holdings-marked': () => LiveHoldings.onlyMarked(),
-  'holdings-risk': () => LiveHoldings.toRisk(),
-  'holding-sort': (key) => LiveHoldings.sort(key),
-  'session-prev': () => LiveHoldings.step(-1),
-  'session-next': () => LiveHoldings.step(1),
+  'holdings-day': (value) => LiveHoldings.choose(value),
   chart: (v) => Portfolio.setChart(v),
   'chart-range': (key) => { const [a, b] = Inspect.presetWindow(key); Inspect.setWindow(a, b); },
   'chart-data': (which) => LiveViews.chartData(which),

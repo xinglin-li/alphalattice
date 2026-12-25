@@ -48,13 +48,20 @@ Object.assign(ACTIONS, {
 
 /* Element-attribute handlers (change events on inputs named by a data attribute). */
 // One dispatch seam for clicks and automation; no design simulation in product mode.
-const READ_ACTIONS = new Set(['book-controls', 'portfolio-performance', 'tab-more', 'detail-back', 'close', 'copy-block', 'data-reload', 'page-reload', 'code-open', 'code-copy', 'inspector-tab', 'lab-reader-close', 'review-item-close', 'quick-open', 'quick-pick', 'focus-toggle', 'shortcuts', 'inspector-close', 'facts', 'facts-open', 'record', 'copy-link', 'go', 'lab-reader', 'locale-set', 'row-peek', 'peek-open', 'peek-close', 'step-prev', 'step-next', 'proof-open', 'proof-close', 'context', 'research-map', 'tools-menu', 'row-menu', 'display-menu', 'display-set', 'picker-menu', 'theme-select', 'appearance', 'filter-set', 'filter-clear', 'filter-field', 'lobby-fold', 'lobby-more', 'lobby-clear', 'experience-settings', 'section-menu', 'holding', 'holdings-marked', 'holdings-risk', 'holding-sort', 'portfolio-tab', 'session-prev', 'session-next', 'chart', 'chart-range', 'chart-data', 'history-open', 'history-copy', 'exact', 'research-update-read', 'usage-reading-read']);
+const READ_ACTIONS = new Set(['book-controls', 'portfolio-performance', 'tab-more', 'detail-back', 'close', 'copy-block', 'data-reload', 'page-reload', 'code-open', 'code-copy', 'inspector-tab', 'lab-reader-close', 'review-item-close', 'quick-open', 'quick-pick', 'focus-toggle', 'shortcuts', 'inspector-close', 'facts', 'facts-open', 'record', 'copy-link', 'go', 'lab-reader', 'locale-set', 'row-peek', 'peek-open', 'peek-close', 'step-prev', 'step-next', 'proof-open', 'proof-close', 'context', 'research-map', 'tools-menu', 'row-menu', 'display-menu', 'display-set', 'picker-menu', 'theme-select', 'appearance', 'filter-set', 'filter-clear', 'filter-field', 'lobby-fold', 'lobby-more', 'lobby-clear', 'experience-settings', 'section-menu', 'holding', 'holdings-marked', 'holdings-risk', 'holding-sort', 'portfolio-tab', 'chart', 'chart-range', 'chart-data', 'history-open', 'history-copy', 'exact', 'research-update-read', 'usage-reading-read']);
 const PRODUCT_ACTIONS = {
     'copy-text':(text)=>copyText(text),
     'copy-link':()=>copyLink(),
-    'card':value=>Cards.press(value),
-    'quote-unfold':()=>Cards.unfold(app.pressed),
-    'today-order':value=>LiveToday.order(value),
+    'card':value=>Board.press(value),
+    'table-sort':value=>DataTable.sort(value),
+    'table-menu':()=>DataTable.openMenu(app.pressed),
+    'table-column':value=>DataTable.column(value),
+    'table-page':value=>DataTable.turn(value),
+    'table-eye':value=>DataTable.eye(value),
+    'panel-step':by=>Panel.step(by),
+    'panel-part':key=>Panel.choose(key),
+    'quote-unfold':()=>Board.unfold(app.pressed),
+    'plot-whole':()=>Chart.whole(app.pressed),
     'day-report-print':()=>DayReport.print(),
     'day-report-export':what=>DayReport.exported(what),
     'day-report-again':()=>DayReport.again(),
@@ -62,17 +69,33 @@ const PRODUCT_ACTIONS = {
     'day-report-parts':()=>DayReport.parts(),
     'day-report-ready':()=>LiveActivity.openReport(),
     'today-again':()=>Data.todayAgain(),
-    'today-all':key=>LiveToday.whole(key),
+    'today-day':date=>LiveToday.go(date),
+    'today-kind':kind=>LiveToday.kind(kind),
+    'today-level':level=>LiveToday.level(level),
+    'today-sector':sector=>LiveToday.sector(sector),
+    'researches-again':()=>Researches.again(),
+    'research-choose':goal=>LiveTries.choose(goal),
+    'tries-show':kind=>LiveTries.show(kind),
+    'tries-draws':key=>LiveTries.draws(key),
+    'tries-open':value=>LiveTries.lead(value),
+    'factors-show':kind=>LiveFactors.show(kind),
+    'factors-open':value=>LiveFactors.lead(value),
+    'factor-study':study=>LiveFactors.choose(study),
+    'tries-compare':keys=>LiveBeside.open(keys, LiveTries.goal()),
+    'beside-base':key=>LiveBeside.base(key),
+    'beside-add':key=>LiveBeside.add(key),
+    'beside-drop':key=>LiveBeside.drop(key),
+    'beside-draws':key=>LiveBeside.draws(key),
     'strategies-again':()=>LiveStrategies.again(),
-    'strategy-span':name=>LiveStrategies.span(name),
-    'history-earlier':()=>LiveHistory.more(),
-    'history-again':()=>LiveHistory.again(),
-    'verdict-holding':ticker=>LiveVerdict.sheet(ticker),
-    'verdict-step':by=>LiveVerdict.step(by),
-    'verdict-all':()=>LiveVerdict.whole(),
-    'verdict-unsure':ticker=>LiveVerdict.unsure(ticker),
-    'verdict-found':kind=>LiveVerdict.find(kind),
+    'strategy-span':key=>LiveStrategies.span(key),
+    'strategy-by':key=>LiveStrategies.by(key),
+    'strategy-choose':key=>LiveStrategies.choose(key),
+    'strategies-compare':keys=>navigate('alpha-compare',{kind:'strategies',chosen:keys}), // the ticked ones, the first the one the others are read against
+    'record-kind':kind=>LiveRecord.kind(kind),
+    'record-state':state=>LiveRecord.state(state),
     'verdict-reach':kind=>LiveVerdict.reach(kind),
+    'verdict-topic':key=>LiveVerdict.topic(key),
+    'prices-again':()=>LivePrices.again(),
     'verdict-day':value=>LiveVerdict.choose(value),
     'verdict-desk':way=>LiveVerdict.desk(way),
     'verdict-again':()=>LiveVerdict.again(),
@@ -102,6 +125,8 @@ const PRODUCT_ACTIONS = {
     'goal-reference-retry':id=>LiveGoals.openReference(id, {retry:true}),
     'goal-continue':i=>LiveGoals.continueFrom(i),
     'goal-more':cursor=>LiveGoals.more(cursor),
+    'ranking-choose':id=>LiveRanking.choose(id), // which model in use the Models page is of
+    'ranking-again':()=>LiveRanking.again(),
     'model-open':id=>LiveModels.open(id), // a model's review packet
     'models-list':()=>LiveModels.list(),
     'models-refresh':()=>LiveModels.refresh(),
@@ -345,7 +370,7 @@ const NAVIGATION_ACTIONS = new Set([
   'day-report-review', 'day-report-parts', 'review-current', 'review-pin', 'review-live-item', 'review-source', 'review-step', 'review-next', 'review-use-task', 'review-role', 'review-read-cell', 'review-read-part', 'review-read-excerpts', 'review-questions', 'review-runs-all', 'review-use-packet',
   'verdict-day', 'verdict-desk',
   'tasks', 'task', 'task-result', 'task-page', 'task-scene', 'task-update-scene', 'task-review-scene', 'feature-definitions', 'feature-open-plan', 'activity-open',
-  'team-open', 'team-select', 'team-actor', 'team-member-open', 'team-event', 'team-reveal', 'history-open', 'holding', 'portfolio-tab', 'portfolio-performance', 'session-prev', 'session-next', 'exact',
+  'team-open', 'team-select', 'team-actor', 'team-member-open', 'team-event', 'team-reveal', 'history-open', 'holding', 'portfolio-tab', 'portfolio-performance', 'exact',
   'research-inspect-shared', 'research-continue', 'research-portfolio-redraft',
 ]);
 function dispatchAction(name, value) {
@@ -354,7 +379,7 @@ function dispatchAction(name, value) {
     if (Window.openedBy(name, value)) return Promise.resolve(Window.closeDetail()); // law 149: the press that opened the detail in view closes it
     const action = PRODUCT_ACTIONS[name] || (READ_ACTIONS.has(name) ? ACTIONS[name] : null);
     // a press inside an open detail that opens another object in it keeps the level it left (LS5; Window.trailAfter)
-    const mark = name === 'detail-back' ? null : Window.trailMark();
+    const mark = ['detail-back', 'panel-step'].includes(name) ? null : Window.trailMark(); // the row above or below is no level down
     if (action) return Promise.resolve(action(value)).then((r) => { if (mark) Window.trailAfter(mark); return r; }).catch((error) => notify(error.message));
     return showInfo(t('This action is not offered here'), t('This operation is not part of the workbench; no simulated state was created.'));
   } catch (error) { notify(error.message); }
@@ -364,7 +389,7 @@ const Events = (() => {
   function onClick(e) {
     const b = e.target.closest('[data-action]');
     if (!b && !e.target.closest('a, button, input, select, textarea, label, summary, .menu')) { // the row opens the object wherever it is clicked
-      const main = e.target.closest('[data-row]')?.querySelector(':scope > .list-row-main:is(a, button)') || e.target.closest('tbody > tr')?.querySelector('[data-row-press]'); // law 149: a table row is one press too
+      const main = e.target.closest('[data-row]')?.querySelector(':scope > .list-row-main:is(a, button)') || e.target.closest('tbody > tr')?.querySelector('[data-row-press], .table-open'); // law 149: a table row is one press too
       if (main) { main.focus({preventScroll: true}); return main.click(); }
       // an exchange of the thread is read where it is pressed -- the innermost, a reply its own -- but a press that ends a selection of its words reads nothing
       const read = e.target.closest('[data-read]');
@@ -380,15 +405,14 @@ const Events = (() => {
     }
     const link = e.target.closest('a[href^="#page="]');
     if (link) {
-      if (link.dataset.entry === 'today') { LiveActivity.comeBack(); link.href = Window.entryUrlOf('today'); } // the address drawn before kept the pause
+      if (link.dataset.entry === 'overview') { LiveActivity.comeBack(); link.href = Window.entryUrlOf('overview'); } // the address drawn before kept the pause
       else if (typeof LiveActivity !== 'undefined') LiveActivity.pauseFollowing?.();
       closeDialog();
     }
   }
   function onInput(e) {
     if(e.target.id==='storageCap')return Settings.editStorageCap(e.target.value);
-    if(e.target.id==='todaySearch')return LiveToday.search(e.target.value);
-    if(e.target.id==='verdictSearch')return LiveVerdict.search(e.target.value);
+    if(e.target.dataset.tableLook!==undefined)return DataTable.look(e.target.dataset.tableLook,e.target.value);
     if(e.target.dataset.featureField)return LiveFeatures.edit(e.target.dataset.featureField,e.target.value);
     if (e.target.matches?.('[data-picker-search-input]')) return Picker.filter(e.target);
     if (e.target.dataset.lobbyQuery!==undefined)return Lobby.query(e.target.dataset.lobbyQuery, e.target.value); // a lobby's search (law 136)
@@ -419,10 +443,12 @@ const Events = (() => {
   function onChange(e) {
     if (['reviewBook', 'reviewSavedPublication', 'reviewPreparedTask', 'studyAlphaComparisonTask', 'holdingsSession', 'compareSelect', 'workspaceInputFamily'].includes(e.target.id) && typeof LiveActivity !== 'undefined') LiveActivity.pauseFollowing?.();
     if(e.target.id==='featureSelection')return LiveFeatures.select(e.target.value);
+    if(e.target.dataset?.tableTick!==undefined)return DataTable.tick(e.target.dataset.tableTick,e.target.value,e.target.checked);
     if (e.target.dataset?.filterName) { const name = e.target.dataset.filterName, v = Array.isArray(e.target.value) ? e.target.value.join(',') : e.target.value; return (name.startsWith('evidence-') ? LiveReview : Lobby).setFilter(name + ':' + v); }
     if (e.target.id==='workspaceInputFamily')return LiveWorkspace.changed('family',e.target.value);
     if (e.target.dataset.workspaceOption)return LiveWorkspace.changed(e.target.dataset.workspaceOption,e.target.value);
     const el = e.target;
+    if (el.id==='todayDate')return LiveToday.go(el.value);
     if (el.id==='verdictDay')return LiveVerdict.choose(el.value);
     if (el.id==='studyDecision')return LiveStudy.chooseDecision(el.value);
     if (el.id==='studyHandoffInput')return LiveStudy.target(el.value);
@@ -441,6 +467,7 @@ const Events = (() => {
     const handler = ['holdingsSession', 'compareSelect'].includes(el.id) ? ON_CHANGE[el.id] : null;
     if (handler) handler(e);
     if (el.id === 'focusSetting' && el.checked !== Inspect.focus) Inspect.toggleFocus();
+    if (el.id === 'taskNotices') void LiveActivity.setNotices(el.checked);
     if (el.id === 'networkAccess') Settings.setNetwork(el.checked); // the workspace's network control (CLI-15): the owner answers in the row
     if (el.id === 'usageReading') Settings.setUsage(el.checked);
     if (el.id === 'researchUpdate') Settings.setUpdate(el.checked); // the daily research update, for the strategies that run forward
@@ -510,7 +537,9 @@ const Events = (() => {
       }
     });
     document.addEventListener('input', onInput);
-    document.addEventListener('pointermove', Cards.trace, {passive: true});
+    document.addEventListener('pointerdown', Chart.grab, {passive: true});
+    document.addEventListener('pointermove', Chart.trace, {passive: true});
+    document.addEventListener('pointerup', Chart.drop, {passive: true});
     document.addEventListener('change', onChange);
     // a code editor's numbers and painted copy keep its scroll (the scroll does not bubble: captured once here)
     document.addEventListener('scroll', (e) => { if (e.target instanceof Element && e.target.matches('.code-editor > textarea')) CodeEditor.scroll(e.target); }, true);

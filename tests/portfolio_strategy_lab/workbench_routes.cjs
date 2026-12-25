@@ -29,7 +29,7 @@ run('workbench_routes', async () => {
     if(bookSite){assert.ok(markup().includes('deactivate')&&!markup().includes('data-value="activate"'),'the external activation replaces the offered action');assert.equal(p.Data.raw().standing.activation,'ACTIVE');assert.equal(p.Data.raw().series,sealed.series,'sealed result not replaced');assert.equal(p.Data.raw().holdings,sealed.holdings);}
     else {assert.equal(p.Settings.dailyUpdate().value.runs_forward[0].strategy_package_id,pkg);assert.notEqual(markup(),inactiveMarkup,'Settings repaints the running strategy');}
     const unscheduledMarkup=markup();scheduled=true;await p.LiveActivity.refresh();await settle();
-    if(!bookSite){assert.ok(p.Settings.dailyUpdate().value.next_due_at&&p.Settings.dailyUpdate().value.status==='ENABLED_SERVICE_LIFETIME','external schedule repaints');assert.notEqual(markup(),unscheduledMarkup);assert.ok(markup().includes(vm.runInContext("t('next {t}', {t: whenText('2026-08-05T22:00:00Z')})",c)),'visible next run reads the owner date in '+lang);}
+    if(!bookSite){assert.ok(p.Settings.dailyUpdate().value.next_due_at&&p.Settings.dailyUpdate().value.status==='ENABLED_SERVICE_LIFETIME','external schedule repaints');assert.notEqual(markup(),unscheduledMarkup);assert.ok(markup().includes(vm.runInContext("(({month,day,hh,mm})=>`${pad2(month)}-${pad2(day)} ${hh}:${mm}`)(instantParts('2026-08-05T22:00:00Z'))",c)),'visible next run reads the owner date in '+lang);}
     failed=true;await p.LiveActivity.refresh();await settle();
     if(!bookSite){assert.equal(p.Settings.dailyUpdate().value.status,'AUTOMATION_CHECK_FAILED');assert.equal(p.Settings.dailyUpdate().value.runs_forward[0].latest_update.lifecycle,'BLOCKED');assert.ok(markup().includes(vm.runInContext("t('Its last check failed')",c)),'visible daily standing reads the changed owner state in '+lang);}
     active=false;scheduled=false;failed=false;await p.LiveActivity.refresh();await settle();
@@ -160,10 +160,10 @@ run('workbench_routes', async () => {
     const x={feature_plan_hash:H,factor_id:'fixture_factor',formula:'fixture formula',state:'NOT_ACTIVE',trials:[],declaration:{formula:'fixture formula',specification:{formula_ref:'fixture-reference',family:'fixture',window_sessions:1,lag_sessions:1}},contract:{status:'PASSED',goldens:[]},identity:{adds:'fixture',moves:[]},active_panel:{admitted:false,reason:'feature_extensions.not_active'},activation_effect:'ADD'};
     const c=makeContext({hash:'#page=feature-research',body:endpoint=>endpoint.includes('feature_factor_id=')?x:{factors:[x],page:1,page_count:1,total:1}});c.probe.readRoute();c.probe.LiveFeatureResearch.ensure();await settle();offered(c.probe.LiveViews.page(),'feature-research-open',H+':fixture_factor');resetHistory(c);await press(c,'feature-research-open',H+':fixture_factor');c.probe.LiveFeatureResearch.ensure();await settle();assert.equal(c.records.pushes.length,1);assert.equal(q(c).get('feature'),H+':fixture_factor');nonempty(c.probe.LiveViews.page(),'offered Feature review');counts.offered_rows++;
   });
-  const ordinaryKinds={factor:'factor.screening-development',alpha:'alpha.model-development',risk:'risk.covariance-development','alpha-compare':'alpha.model-development'};
+  const ordinaryKinds={risk:'risk.covariance-development','alpha-compare':'alpha.model-development'};
   for(const [page,kind] of Object.entries(ordinaryKinds))await check('offered study row '+page,async()=>{
     const row={task_id:ID,kind,lifecycle:'SUCCEEDED',target_recipe_id:'TARGET',model_parameters:{},factor_ids:[],input_id:'fixture-input',input_binding_hash:H};
-    const c=makeContext({hash:'#page='+page,catalog:[row],body:studyBody(kind,'EXPERIMENT_BLOCKED')});c.probe.readRoute();offered(c.probe.LiveViews.page(),'study-open',ID);resetHistory(c);await press(c,'study-open',ID);assert.equal(c.records.pushes.length,1);assert.equal(q(c).get('study'),ID);assert.equal(c.probe.app.page,page);nonempty(c.probe.LiveViews.page(),'offered study '+page);counts.offered_rows++;
+    const c=makeContext({hash:'#page='+page+(page==='alpha-compare'?'&kind=models':''),catalog:[row],body:studyBody(kind,'EXPERIMENT_BLOCKED')});c.probe.readRoute();offered(c.probe.LiveViews.page(),'study-open',ID);resetHistory(c);await press(c,'study-open',ID);assert.equal(c.records.pushes.length,1);assert.equal(q(c).get('study'),ID);assert.equal(c.probe.app.page,page);nonempty(c.probe.LiveViews.page(),'offered study '+page);counts.offered_rows++;
   });
   await check('offered Foundation row',async()=>{
     const a={admission_hash:H,factor_task_id:ID,input_id:'fixture-input',input_binding_hash:H,curation_receipt_hash:H,foundation:{foundation_hash:H,ordered_factor_ids:[],limitations:[],execution_outcome:{market_as_of:'2026-08-03'}}};
@@ -191,7 +191,8 @@ run('workbench_routes', async () => {
     assert.equal(q(c).get('desk'),'1');assert.equal(q(c).get('review_selector'),JSON.stringify(selector));
     assert.equal(asked('/api/evidence-cro?').length,1,'the desk verifies the book it was opened with, once');nonempty(c.probe.LiveViews.page(),'the desk');counts.offered_rows++;
   });
-  for(const page of ['portfolio','compare','history'])await check('offered Portfolio row '+page,async()=>{
+  // The holdings are of the strategy that runs: with none they name what to say to the agent (workbench_today.cjs), and the saved ones are offered here.
+  for(const page of ['compare','history'])await check('offered Portfolio row '+page,async()=>{
     const raw={entry_id:'experiment:'+ID,task_id:ID,kind:'portfolio.policy-development',status:'SUCCEEDED',recorded_at:new Date().toISOString(),input_id:'fixture-input',input_binding_hash:H,book:{experiment_task_id:ID,experiment_receipt_hash:H,portfolio_session:'2026-08-03'}};
     const c=makeContext({hash:'#page='+page,realData:true,rawHistory:[raw],body:url=>url.startsWith('/api/workbench/today')?{status:'NO_BOOK',date:null}:portfolioBody()});await connect(c);c.probe.LiveViews.page();await settle();offered(c.probe.LiveViews.page(),'history-open',raw.entry_id);resetHistory(c);await press(c,'history-open',raw.entry_id);assert.equal(c.records.pushes.length,1);assert.equal(q(c).get('book'),ID);assert.equal(c.probe.app.page,page==='compare'?'compare':'portfolio');assert.ok(c.probe.Data.ready,c.probe.Data.error);nonempty(c.probe.LiveViews.page(),'offered Portfolio '+page);counts.offered_rows++;
   });
@@ -234,7 +235,8 @@ run('workbench_routes', async () => {
   // discover installed books and authored studies through the real Data
   // collection, with failures and unrelated records as negative controls. No per-book
   // read is needed to list them; pressing a row reads its exact owner Task/date once.
-  for(const lang of ['en','zh']) for(const page of ['portfolio','compare','portfolio-studies']) await check('Portfolio eligible collection '+page+'/'+lang,async()=>{
+  for(const lang of ['en','zh']) await check('Portfolio eligible collection compare/'+lang,async()=>{
+    const page='compare';
     const kinds=['portfolio.policy-development','INSTALLED_RESULT','portfolio.policy-development','INSTALLED_RESULT','CRO_REVIEW','unknown-future-kind'];
     const rawHistory=kinds.map((kind,i)=>({entry_id:'portfolio-entry-'+i,task_id:'portfolio-task-'+i,kind,status:i===2||i===3?'FAILED':'SUCCEEDED',recorded_at:new Date().toISOString(),input_id:'fixture-input',input_binding_hash:H,book:{portfolio_session:'2026-08-0'+(i+1),...(kind==='INSTALLED_RESULT'?{result_hash:H,strategy_package_id:'RETURN_G6_MU_ONLY'}:{experiment_receipt_hash:H})}}));
     const body=url=>{
@@ -256,7 +258,7 @@ run('workbench_routes', async () => {
       const params=new URLSearchParams(reads[0].split('?')[1]);
       assert.equal(params.get('task_id'),entry.task_id);assert.equal(params.get('portfolio_session'),entry.book.portfolio_session);
       assert.equal(q(c).get('book'),entry.task_id);assert.equal(q(c).get('session'),entry.book.portfolio_session);
-      assert.equal(c.probe.app.page,page==='portfolio-studies'?'portfolio':page);assert.equal(c.probe.Data.subject().result_hash,H);assert.ok(c.probe.Data.ready,c.probe.Data.error);
+      assert.equal(c.probe.app.page,page);assert.equal(c.probe.Data.subject().result_hash,H);assert.ok(c.probe.Data.ready,c.probe.Data.error);
       assert.equal(c.records.pushes.length,1);nonempty(c.probe.LiveViews.page(),'eligible Portfolio readback');counts.offered_rows++;
     }
   });
@@ -308,7 +310,7 @@ run('workbench_routes', async () => {
     {task_id:'failed',kind:'alpha.model-development',lifecycle:'FAILED',target_recipe_id:'TARGET',model_parameters:{}},
   ];
   await check('Compare collection offered rows',()=>{
-    const c=makeContext({hash:'#page=alpha-compare',catalog});c.probe.readRoute();const markup=String(c.probe.LiveViews.page());
+    const c=makeContext({hash:'#page=alpha-compare&kind=models',catalog});c.probe.readRoute();const markup=String(c.probe.LiveViews.page());
     assert.ok(markup.includes('data-value="eligible"'));for(const row of catalog.slice(1))assert.ok(!markup.includes('data-value="'+row.task_id+'"'),'Compare does not offer '+row.task_id);
   });
   for(const shape of ['development','lifecycle','qualification'])for(const status of ['EXPERIMENT_PUBLISHED','EXPERIMENT_SUMMARY','EXPERIMENT_BLOCKED'])await check('Compare '+shape+'/'+status,async()=>{

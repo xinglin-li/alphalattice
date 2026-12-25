@@ -97,6 +97,11 @@ class Session:
         for tool in tools:
             if tool["name"] == "bundle_submit" and not self.codex:
                 tool.pop("annotations", None)
+            if tool["name"] == "wait_task" and not self.codex:  # a first use's steps are Codex's
+                given = dict(tool["inputSchema"])
+                given["properties"] = {k: v for k, v in given["properties"].items() if k != "step"}
+                given["required"] = ["task_id", "deadline_seconds"]
+                tool |= {"inputSchema": given, "annotations": {"readOnlyHint": True}}
         version = meta.get(META + "protocolVersion")
         if version is None and method == "initialize":
             asked = params.get("protocolVersion")

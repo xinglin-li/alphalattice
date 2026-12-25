@@ -203,6 +203,35 @@ class TestOnOneHost:
         assert again == bare == card
         assert not (live.session.workspace / "strategies/.judging" / card["trial"]).exists()
 
+    @pytest.mark.proves("composition.a_loose_file_is_a_work_of_its_own")
+    def test_a_loose_file_is_found_again_by_its_id(
+        self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A file judged for no goal is a work of its own: its id opens its scorecard's words
+        and its report, and one its own fault stopped says what to change."""
+        written(live, "alone", EQUAL, above="# alone\n")
+        written(live, "faulty", "    return dict.fromkeys(day.names, 2.0)\n")
+        wrong = finished(live, judge(live, "faulty", **ENTRY))["scorecard"]
+        answers_here(monkeypatch, equal)
+        card = finished(live, judge(live, "alone", **ENTRY))["scorecard"]
+
+        rows = _json(live, "/api/workbench/record?kind=backtest")["entries"]
+        assert {card["trial"], wrong["trial"]} <= {row["id"] for row in rows}
+        asked = [
+            {"operation": "RECORD_SHOW", "record_id": one["trial"][-8:]} for one in (card, wrong)
+        ]
+        found, failed = (asking(live, None).request(one) for one in asked)
+        page = asking(live, None).request(asked[0] | {"record_export": True})["html"]
+
+        assert found["conclusion"] == " ".join(card["in_words"][:2])
+        assert (found["state"], found["word"]) == ("finished", "short")
+        assert (failed["state"], failed["word"]) == ("stopped", "none")
+        assert (failed["reason"], failed["stopped"]["go_on"]) == (
+            wrong["failed"]["what"],
+            wrong["failed"]["change"],
+        )
+        assert f"ID {card['trial'][-8:]}" in page and card["in_words"][2] in page
+
     @pytest.mark.proves("composition.a_research_is_read_back_whole")
     def test_two_researches_that_share_a_file_each_show_it(
         self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
@@ -221,9 +250,12 @@ class TestOnOneHost:
         assert again["trial"] == first["trial"]
         (one,), (other,) = (found["tries"] for found in read.values())
         assert (one["tried_before"], other["tried_before"]) == (False, True)
+        led = first["lead"]["yearly"] * first["span"]["sessions"] / 252  # of less than a year
         for line in (one, other):
             assert (line["trial"], line["state"]) == (first["trial"], "completed")
-            assert (line["word"], line["lead"]) == (first["word"], first["lead"])
+            assert (line["from"], line["to"]) == (first["span"]["first"], first["span"]["last"])
+            assert line["word"] == first["word"]
+            assert line["lead"] == {"over_the_span": pytest.approx(led)}
             assert line["deepest_fall"] == first["strategy"]["deepest_fall"]
             assert (line["label"], line["idea"]) == ("hold the list", ENTRY["strategy_idea"])
             assert (line["number"], line["number_in_all"]) == (
@@ -234,12 +266,40 @@ class TestOnOneHost:
         assert (found["title"], found["tried"], found["passed"]) == ("Calm names", 1, 0)
         told = asking(live, fast).request({"operation": "EXPERIENCE_RESEARCH", "goal_id": calm})
         assert told == found
+        held = asking(live, None).request({"operation": "GOAL_SHOW", "goal_id": calm})["goal"]
+        plainer = held["declaration"] | {"objective": "Do calm names lose less?"}
+        named = {"goal_id": calm, "goal_hash": held["goal_hash"], "goal_declaration": plainer}
+        asking(live, None).request(
+            {"operation": "GOAL_REVISE", "change_reason": "Say it plainly"} | named
+        )
+        assert research(live, f"goal_id={calm}")["question"] == plainer["objective"]
         early = "experience_known_at=2020-01-01T00:00:00Z"
         assert (
             research(live, f"goal_id={fast}&{early}")["failure_code"] == "experience.goal_unknown"
         )
         loose = research(live, early)
         assert (loose["title"], loose["began_at"], loose["tries"]) == (None, None, [])
+
+        rows = _json(live, "/api/workbench/researches")["researches"]
+        listed = {row["goal_id"]: row for row in rows}
+        assert {goal: listed[goal]["tried"] for goal in (calm, fast)} == {calm: 1, fast: 1}
+        assert listed[calm]["best"] is None  # a span too short to tell has no mark to stand on
+        assert listed[calm]["tries"] == [
+            {name: found["tries"][0][name] for name in ("number", "trial", "state", "word_today")}
+        ]
+        opened = _json(live, f"/api/workbench/try?trial={first['trial']}")
+        assert opened["days"][0] == first["span"]["first"]
+        assert len(opened["came_to"]["strategy"]) == first["span"]["sessions"]
+        assert (opened["says"]["parts"], opened["said_before"]) == (1, None)
+        written(live, "alone", EQUAL, above="# asked for no goal\n")
+        alone = finished(live, judge(live, "alone", **ENTRY))["scorecard"]
+        beside = f"/api/workbench/compare?trial={first['trial']}&trial="
+        compared = _json(live, beside + alone["trial"])
+        assert [one["trial"] for one in compared["tries"]] == [first["trial"], alone["trial"]]
+        assert compared["days"] == opened["days"] and compared["same_span"] is True
+        assert _json(live, beside + "none")["failure_code"] == "experience.trial_unknown"
+        unknown = _json(live, "/api/workbench/try?trial=none")
+        assert unknown["failure_code"] == "experience.trial_unknown"
 
     @pytest.mark.proves("composition.a_file_is_entered_judged_and_read_back_by_one_command")
     def test_a_file_that_answers_wrongly_ends_its_try_with_what_to_change(

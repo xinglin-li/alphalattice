@@ -133,7 +133,7 @@ from alphalattice.interface.local_application.report_lines import (
     short_line,
     written_in,
 )
-from alphalattice.interface.local_application.review_page import Stance
+from alphalattice.interface.local_application.review_page import Stance, Turn
 from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
     ADVANCEMENT_TASK_KIND,
 )
@@ -2268,6 +2268,72 @@ def stances_on_holdings(floor: Floor) -> dict[str, list[Stance]]:
         for alias, by in held.items()
         if alias in names
     }
+
+
+def turns_on_holdings(floor: Floor) -> dict[str, list[Turn]]:
+    """What was said of each holding a member took a position on, by its ticker and in the order
+    it was said: each stance, each challenge under the message it presses, each reply and ruling
+    under the one it answers, and the verdict last."""
+    names = {h["alias"]: h["name"] for h in floor.opened["holdings"]}
+    return {
+        names[alias]: turns
+        for alias in _held_positions(floor)
+        if alias in names and (turns := _turns_on(floor, alias))
+    }
+
+
+def _turns_on(floor: Floor, alias: str) -> list[Turn]:
+    known, found = _known(floor), dict[str, Turn]()
+    when = {m["id"]: datetime.fromisoformat(m["at"]) for m in floor.messages}
+    for m in floor.messages:
+        asked = [m["reply_to"]] if m.get("reply_to") else [t for t in m["targets"] if t in when]
+        under = next((one for one in asked if one in found), None)
+        sides = [
+            side
+            for point, side in m["positions"].items()
+            if alias in _suggested(floor, m["id"], {point: side}, side)
+        ]
+        names = alias in _holdings(floor, m["targets"])
+        if not (sides or names or m["kind"] == "VERDICT" or (m["kind"] == "RULING" and under)):
+            continue
+        line = _line_on(floor, m, alias)
+        found[m["id"]] = Turn(
+            id=m["id"],
+            member=m["role"],
+            kind=m["kind"],
+            at=m["at"],
+            under=under,
+            seconds=round((when[m["id"]] - when[under]).total_seconds()) if under else None,
+            position=max(sides, key=_WEIGHT.index, default=None),
+            outcome=m.get("outcome"),
+            words=short_line(line, known)["text"] if line else _about(floor, m["text"], alias),
+            whole=_for_a_person(floor, m["text"]),
+        )
+    return list(found.values())
+
+
+_CITED: Final = re.compile(r"\s*\((?=[^()]*\b[MST][0-9])[^()]*\)", re.ASCII)
+"""A parenthesis that names a fact, a point or a message: its place on the floor, not its words."""
+_SENTENCE: Final = re.compile(r"(?<=[.;!?])\s+(?=[A-Z])|\n+")
+
+
+def _about(floor: Floor, text: str, alias: str) -> str:
+    """The sentences of a message that name the holding, or a point about it alone."""
+    points = {p["alias"] for p in floor.opened["tension_points"] if p["targets"] == [alias]}
+    mine = {alias, *points}
+    said = (one for one in _SENTENCE.split(text) if mine & set(ALIAS.findall(one)))
+    return " ".join(_for_a_person(floor, one) for one in said)
+
+
+def _for_a_person(floor: Floor, text: str) -> str:
+    """A message without the floor's own references: a holding by its name, a message by its
+    author, a point by the holdings it is about, and no fact's number."""
+    names = {h["alias"]: h["name"] for h in floor.opened["holdings"]}
+    points = floor.opened["tension_points"]
+    called = names | {p["alias"]: ", ".join(names.get(t, "") for t in p["targets"]) for p in points}
+    called |= {m["id"]: m["role"] for m in floor.messages}
+    plain = ALIAS.sub(lambda found: called.get(found.group(0), ""), _CITED.sub("", text))
+    return re.sub(r"[ \t]+([.,;:])", r"\1", re.sub(r"[ \t]{2,}", " ", plain)).strip()
 
 
 def standing_dissents(floor: Floor) -> list[dict[str, Any]]:

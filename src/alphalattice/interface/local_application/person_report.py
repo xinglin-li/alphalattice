@@ -911,7 +911,7 @@ class _Page:
             before = self.word("new")
         if row.left:
             return before, self.word("left")
-        return before, self.word("sold") if row.exit else row.now
+        return before, self.word("exited") if row.exit else row.now
 
     def _filing(self, span: Mapping[str, Any]) -> str:
         """A passage's filing, as a link where its address is recorded, and that it came after
@@ -1410,7 +1410,7 @@ class _Page:
             f'{document_open_slot(language)}<head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
             f"{TITLE_SLOT}{self.word('title', date=self._date())}</title>"
-            f"<style>{_STYLE}</style></head><body><main>"
+            f"<style>{STYLE}</style></head><body><main>"
             + self._head()
             + self._answers()
             + self._book()
@@ -1420,7 +1420,7 @@ class _Page:
             + self._findings()
             + f"<footer>{self._schedule()}{self._data()}<p>{self.word('claim')}</p></footer></main>"
             f'<details class="record"><summary>{self.word("record")}</summary>'
-            f'<div lang="en">{_body(record)}</div></details>'
+            f'<div lang="en">{whole_record(record)}</div></details>'
             "</body></html>"
         )
 
@@ -1436,7 +1436,7 @@ def _market_time(value: object) -> datetime | None:
     return datetime.fromisoformat(str(value)).astimezone(MARKET) if value else None
 
 
-def _body(document: str) -> str:
+def whole_record(document: str) -> str:
     """A whole document's content: all it says, without its head or its own page frame."""
     return re.sub(r"(</?)main\b", r"\1div", page_content(document))
 
@@ -1498,7 +1498,7 @@ _DARK: Final = """
  --light:radial-gradient(ellipse 86% 74% at 8% -6%,#353632 0,transparent 75%),
   linear-gradient(140deg,#262724,#232422 75%)
 """
-_STYLE: Final = """
+STYLE: Final = """
 :root{
  color-scheme:light dark;
  --ground:#f0efec;--ground-light:#f6f5f3;--paper:#fdfcfb;

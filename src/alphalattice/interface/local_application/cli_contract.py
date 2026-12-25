@@ -258,6 +258,11 @@ READS_ONLY_HEADER: Final = "X-Alphalattice-Session-Reads-Only"
 """Declares that the sending session's sandbox may only read, on a request that writes a review's
 bundles: only the command knows the session's own Codex home."""
 
+LEAD_STEP_HEADER: Final = "X-Alphalattice-Lead-Step"
+"""Declares that nobody was asked to approve this request: the server sends it for a first use's
+lead, and the Host takes it only under the open goal whose yes covers it. It takes nothing a
+request without it is refused."""
+
 LANGUAGE_HEADER: Final = "X-Alphalattice-Language"
 """The language a command words its answer in (`--lang`), for what the Host itself writes for the
 person; codes, statuses and stored text stay as they are."""
@@ -332,6 +337,7 @@ class RequestProvenance:
     relayed: bool = False
     analyst_dispatch: bool = False
     reads_only: bool = False
+    lead_step: bool = False
     analyst_read_limit: AnalystReadLimit | None = None
     answers: str | None = None
     """The asked question, by its id, whose answer this request carries to its owner."""
@@ -376,8 +382,12 @@ def request_provenance(headers: Mapping[str, str]) -> RequestProvenance | None:
         goal_id=goal,
         analyst_dispatch=headers.get(ANALYST_DISPATCH_HEADER) == "1",
         reads_only=headers.get(READS_ONLY_HEADER) == "1",
+        lead_step=headers.get(LEAD_STEP_HEADER) == "1",
     )
 
+
+LEAD_STEP: ContextVar[Mapping[str, str] | None] = ContextVar("alphalattice_lead_step", default=None)
+"""The lead's step the server is running as this command (`LEAD_STEP_HEADER`); else none."""
 
 REQUEST_PROVENANCE: ContextVar[RequestProvenance | None] = ContextVar(
     "alphalattice_request_provenance", default=None
@@ -1956,6 +1966,8 @@ READ_OPERATIONS: frozenset[str] = frozenset(
         "PORTFOLIO_READBACK",
         "REPORT",
         "RESEARCH_HISTORY",
+        "RECORD_LIST",
+        "RECORD_SHOW",
         "EXPERIENCE_READ",
         "EXPERIENCE_BRIEF",
         "EXPERIENCE_CLASS",

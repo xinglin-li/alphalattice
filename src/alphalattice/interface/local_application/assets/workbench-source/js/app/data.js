@@ -872,8 +872,8 @@ const Data = (() => {
    * portfolio's group while another day is on its way: the day it names stays the day it shows. */
   const todayAsked = () => hashParams().get('date') || '';
   function observeToday() {
-    if (app.page !== 'overview' && !DATA_PAGES.has(app.page)) return;
-    const asked = todayAsked(), update = hashParams().get('forward_update') || '', language = I18N.zh ? 'zh' : 'en', navigation = app.page === 'overview' ? navigationIntent() : navigationGeneration, of = dayOf(), keyOf = (...named) => JSON.stringify([...named, language, navigation, homeVersion]), key = keyOf(asked, update, of);
+    if (!['overview', 'strategies'].includes(app.page) && !DATA_PAGES.has(app.page)) return;
+    const asked = todayAsked(), update = hashParams().get('forward_update') || '', language = I18N.zh ? 'zh' : 'en', navigation = !DATA_PAGES.has(app.page) ? navigationIntent() : navigationGeneration, of = dayOf(), keyOf = (...named) => JSON.stringify([...named, language, navigation, homeVersion]), key = keyOf(asked, update, of);
     if (home.key === key) return;
     const same = home.asked === asked && home.update === update && home.of === of, group = DATA_PAGES.has(app.page), kept = same || group && home.group, reading = home = {key, asked, update, of, group, other: kept && !same, value: kept ? home.value : null, goal: same ? home.goal : undefined, error: null, loading: true, navigation};
     const current = () => home === reading && navigationCurrent(navigation);

@@ -22,7 +22,7 @@ from threading import Event
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import Mock, patch
-from uuid import UUID
+from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -40,6 +40,7 @@ from alphalattice.control.product_host.composition.entry import serve
 from alphalattice.control.product_host.composition.evidence_review_bundles import (
     set_analyst_reads,
 )
+from alphalattice.control.product_host.composition.evidence_road import EVIDENCE_REVIEW
 from alphalattice.control.product_host.composition.evidence_source_ways import (
     short_source_action,
     source_ways,
@@ -92,6 +93,7 @@ from alphalattice.interface.local_application.goals import (
     declaration_hash,
     target_sessions,
 )
+from alphalattice.interface.local_application.operations import OPERATIONS
 from alphalattice.kernel.config import data_root
 from alphalattice.kernel.door.decisions import question_key
 from tests._support.earlier_opening import (
@@ -1548,6 +1550,143 @@ def test_a_relayed_yes_is_held_once_and_only_from_an_agents_own_session(
     assert (code, recorded) == (0, [True]), again
 
 
+@pytest.mark.proves("product_host.a_step_nobody_approved_is_the_open_first_uses_own")
+def test_a_step_nobody_approved_is_covered_only_as_the_open_first_uses_own(live, monkeypatch):
+    """One table over every operation: what a lead's steps send, and nothing else by name."""
+    app = live.operations.goals
+    steps = {
+        *("CONTROLS", "DATA_ISSUES", "EVIDENCE_CRO", "EXPERIMENT_CONTROLS", "GOAL_SHOW"),
+        *("RESEARCH_STRATEGY_CONTROLS", "RESEARCH_STRATEGY_READBACK", "ROAD_PROPOSE", "STATUS"),
+        *("WORKSPACE_SHOW", "GOAL_OPEN", "WORKSPACE_PREPARE_PLAN", "WORKSPACE_PREPARE_CONFIRM"),
+        *("NETWORK_ACCESS_SET", "DATA_ISSUE_CONFIRM", "DATA_CHANGE_CONFIRM"),
+        *("EVIDENCE_CONSENT_SET", "EVIDENCE_INSTALL", "MODEL_TRAINING_INPUT_PLAN"),
+        *("MODEL_TRAINING_INPUT_PREPARE", "EXPERIMENT_PLAN", "EXPERIMENT_RUN"),
+        *("RESEARCH_STRATEGY_PLAN", "RESEARCH_STRATEGY_PREPARE", "RESEARCH_STRATEGY_INSTALL"),
+        *("RUN", "STRATEGY_ACTIVATE", "STRATEGY_ACTIVATE_RUN", "ROAD_RUN", "AGENT_ANSWER_SUBMIT"),
+    }
+    now = [app.clock()]
+    monkeypatch.setattr(app, "clock", lambda: now[0])
+
+    def opened(session, **words):
+        sent = RequestProvenance(vendor="codex", session=session)
+        asked = Request(operation="GOAL_OPEN", goal_declaration={**FIRST_USE, **words})
+        return UUID(str(app.operate(asked, "EXTERNAL_AUTOMATION", sent)["goal_id"]))
+
+    day = str(target_sessions(now[0].date(), now[0])["entry_session"])
+    goal_id = opened("lead", target_date=day)
+    opened("another", title="Another question", kind="RESEARCH", target_date=None)
+
+    def covered(operation="ROAD_RUN", session="lead", **given):
+        sent = RequestProvenance(vendor="codex", session=session, lead_step=True)
+        if operation == "GOAL_OPEN":
+            given = {"goal_declaration": FIRST_USE, **given}
+        if operation == "AGENT_ANSWER_SUBMIT":
+            given = {"bundle_directory": "output/review", **given}
+        scope = REQUEST_PROVENANCE.set(sent)
+        try:
+            asked = dict.fromkeys(field.name for field in dataclass_fields(Request))
+            return app.covers_lead_step(
+                cast(Any, SimpleNamespace(**{**asked, "operation": operation, **given}))
+            )
+        finally:
+            REQUEST_PROVENANCE.reset(scope)
+
+    with monkeypatch.context() as own:  # whose review an answer's is, the next case reads
+        own.setattr(app, "own_review", lambda _road: True)
+        assert {operation for operation in OPERATIONS if covered(operation)} == steps
+    assert not covered("AGENT_ANSWER_SUBMIT")
+    another = {**FIRST_USE, "kind": "RESEARCH"}
+    assert not covered("GOAL_OPEN", goal_declaration=another)  # it would open a goal of its own
+    for session in ("another", None):  # at work on another goal, or named by nobody
+        assert not any(covered(operation, session) for operation in ("ROAD_RUN", "GOAL_SHOW"))
+    assert not covered(road_decision={"answer": "approve"})
+    assert not covered("NETWORK_ACCESS_SET", person_confirmation={"answer": "yes"})
+    now[0] += timedelta(hours=FIRST_USE_HOURS)
+    assert not covered()
+    now[0] -= timedelta(hours=FIRST_USE_HOURS)
+    assert covered() and app.first_use().goal_id == goal_id
+    closing = Request(operation="GOAL_ABANDON", goal_id=goal_id, change_reason="Enough.")
+    assert app.operate(closing, "EXTERNAL_AUTOMATION")["state"] == "ABANDONED"
+    assert [operation for operation in OPERATIONS if covered(operation)] == ["GOAL_SHOW"]
+
+
+@pytest.mark.proves("product_host.a_step_nobody_approved_is_the_open_first_uses_own")
+def test_a_first_uses_lead_moves_no_other_goals_review_unasked(live, monkeypatch):
+    """The valid lead, inside its hours: what decides is whose review the step names."""
+    app, roads = live.operations.goals, live.operations.roads.ledger
+    lead = RequestProvenance(vendor="codex", session="lead", lead_step=True)
+    day = str(target_sessions(app.clock().date(), app.clock())["entry_session"])
+    asked_again = {
+        "operation": "GOAL_OPEN",
+        "goal_declaration": {**FIRST_USE, "target_date": day},
+    }
+    goal_id = str(app.operate(Request(**asked_again), "EXTERNAL_AUTOMATION", lead)["goal_id"])
+
+    def review(goal):
+        book = str(uuid4())
+        inputs = {"book_task_id": book, "strategy_package_id": "BOOK"}
+        return roads.approve(
+            EVIDENCE_REVIEW,
+            {**inputs, "bundle_directory": f"output/{book}"},
+            caller="EXTERNAL_AUTOMATION",
+            wake=None,
+            requester={"agent_vendor": "codex", "agent_session": "lead", "goal_id": goal},
+        )
+
+    own, others = review(goal_id), review(str(uuid4()))
+    held = roads.read(others)
+
+    def sent(**named):
+        scope = REQUEST_PROVENANCE.set(lead)
+        try:
+            return live.operations.execute(Request(**named), caller="EXTERNAL_AUTOMATION")
+        finally:
+            REQUEST_PROVENANCE.reset(scope)
+
+    def folder(road):
+        return str(live.workspace / roads.read(road).inputs["bundle_directory"])
+
+    answer = {"operation": "AGENT_ANSWER_SUBMIT", "agent_answer": {}}
+    for step in (
+        {"operation": "ROAD_RUN", "road_id": others, "wait_seconds": 0.01},
+        {  # the same review, named by what it reviews
+            "operation": "ROAD_RUN",
+            "road": EVIDENCE_REVIEW.name,
+            "road_inputs": held.inputs,
+            "wait_seconds": 0.01,
+        },
+        {**answer, "bundle_directory": folder(others)},
+        {**answer, "bundle_directory": str(live.workspace / "output/no-review")},
+        {  # a review nobody has started
+            "operation": "ROAD_RUN",
+            "road": EVIDENCE_REVIEW.name,
+            "road_inputs": {"strategy_package_id": "ANOTHER", "bundle_directory": "output/new"},
+            "wait_seconds": 0.01,
+        },
+    ):
+        refused = sent(**step)
+        assert refused.get("failure_code") == "goal.lead_step_not_covered", (step, refused)
+    for road in (own, others):  # a stop is nobody's step, its own review's either
+        refused = sent(operation="ROAD_CANCEL", road_id=road)
+        assert refused.get("failure_code") == "goal.lead_step_not_covered", refused
+    assert roads.read(others) == held and set(roads.unended()) == {own, others}
+    for step in (
+        {"operation": "ROAD_RUN", "road_id": own, "wait_seconds": 0.01},
+        {**answer, "bundle_directory": folder(own)},
+    ):
+        assert sent(**step).get("failure_code") != "goal.lead_step_not_covered", step
+    # What the Host sends itself to serve a step it let through is no step of the lead's.
+    served, operate = [], app.operate
+
+    def opening(*given):
+        served.append(live.operations.execute(Request(operation="RESEARCH_UPDATE_PLAN")))
+        return operate(*given)
+
+    monkeypatch.setattr(app, "operate", opening)
+    sent(**asked_again)
+    assert served[0].get("failure_code") != "goal.lead_step_not_covered", served
+
+
 def test_a_first_use_delegates_only_its_steps_for_its_hours_and_is_never_revised(
     live: Any,
     monkeypatch: pytest.MonkeyPatch,
@@ -2064,7 +2203,6 @@ def _first_day(
     from alphalattice.control.product_host.composition.application_session import (
         WorkspaceApplicationSession,
     )
-    from alphalattice.control.product_host.composition.evidence_road import EVIDENCE_REVIEW
     from alphalattice.control.product_host.composition.roads import RoadLedger, Roads
     from alphalattice.control.product_host.composition.workspace_activity import WorkspaceActivity
     from alphalattice.control.workspace_runtime import network_access as control
@@ -3467,6 +3605,15 @@ def test_a_resumed_first_use_goes_on_with_the_review_its_ended_delegation_stoppe
         assert review == {"strategy_package_id": "BAL", "bundle_directory": folder}
         assert resume_first_use_review(world) == review  # the next opening joins it
         assert len(world.roads.ledger.unended()) == 1
+        own.pop(0)  # an open first use that resumed none answers as it always has
+        assert resume_first_use_review(world) is None
+        lead = RequestProvenance(vendor="codex", session="lead", reads_only=True)
+        scope = REQUEST_PROVENANCE.set(lead)  # but a session that may only read goes on with it
+        try:
+            assert resume_first_use_review(world) == review
+        finally:
+            REQUEST_PROVENANCE.reset(scope)
+        assert world.roads.ledger.unended() == [started]
 
 
 @pytest.mark.proves("product_host.an_unfinished_first_use_is_found_again")

@@ -35,6 +35,7 @@ from tempfile import NamedTemporaryFile
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
+from alphalattice.capabilities.domain_contracts.environment import package_versions
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.identity_successors import is_current
 from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
@@ -140,7 +141,11 @@ def upgrade_overview(
     )
     return {
         "status": "UPGRADE_OVERVIEW",
-        "installed": {"set_hash": set_hash, "identities": identities},
+        "installed": {
+            "version": dict(package_versions(("alphalattice",)))["alphalattice"],
+            "set_hash": set_hash,
+            "identities": identities,
+        },
         "acknowledged": acknowledged,
         **({"acknowledgement_unreadable": unreadable} if unreadable else {}),
         "moved": sorted(

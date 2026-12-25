@@ -100,6 +100,13 @@ requirements = {
             }
         ),
     ),
+    "RECORD_LIST": (
+        frozenset(),
+        frozenset(
+            {"record_kind", "record_state", "record_words", "history_limit", "history_cursor"}
+        ),
+    ),
+    "RECORD_SHOW": (frozenset({"record_id"}), frozenset({"record_id", "record_export"})),
     "EXPERIENCE_READ": (
         frozenset(),
         frozenset(
@@ -617,6 +624,8 @@ requirements = {
     ),
     # The workspace's retained documents, every issuer's, a page at a time (A6).
     "EVIDENCE_DOCUMENTS": (frozenset(), frozenset({"documents_page"})),
+    "EVIDENCE_SEARCH": (frozenset({"filing_question"}),) * 2,
+    "EVIDENCE_QUOTE": (frozenset({"filing_search_id", "filing_quotes"}),) * 2,
     # A packet is one preparation's, or one unit's of a coverage run;
     # the unit rides with the Task id, and the answer names it back.
     # A part of a packet's delivery names its part, its budget and the

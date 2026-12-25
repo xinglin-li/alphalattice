@@ -34,6 +34,7 @@
 .kit-stage > .card-list,
 .kit-stage > .form-group,
 .kit-stage > .table-scroll,
+.kit-stage > .table,
 .kit-stage > .panel,
 .kit-stage > .banner,
 .kit-stage > .stat-strip,
@@ -52,8 +53,8 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
-  font-size: var(--style-caption-size);
-  line-height: var(--style-caption-leading);
+  font-size: var(--style-aside-size);
+  line-height: var(--style-aside-leading);
   color: var(--muted);
 }
 .kit-specimen figcaption > * {
@@ -63,7 +64,7 @@
 }
 .kit-specimen figcaption strong {
   color: var(--text);
-  font-weight: var(--weight-label);
+  font-weight: var(--weight-body);
 }
 .kit-measure {
   font-family: var(--font-mono);
@@ -92,6 +93,6 @@
 .kit-swatch i {
   width: var(--space-6);
   height: var(--space-6);
-  border: 1px solid var(--edge-hair);
+  border: 1px solid var(--line);
   border-radius: var(--radius-control);
 }

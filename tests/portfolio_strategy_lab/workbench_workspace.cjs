@@ -21,7 +21,7 @@ const bodies={
   '/api/workspace/storage/confirm':{status:'COMPLETED'},
 };
 let delayed=null,failed=null,modal=null;
-const c={console,URLSearchParams,Settings:{dailyUpdate:()=>({value:null,refused:''})},LiveToday:{dayOnly:(d)=>String(d||'').slice(0,10)},app:{page:'data'},ROUTES:{data:['','Data'],issues:['','Issues'],inputs:['','Inputs'],storage:['','Storage']},
+const c={console,URLSearchParams,Settings:{dailyUpdate:()=>({value:null,refused:''})},LivePrices:{late:()=>null,read(){},report:around=>`PRICES(${JSON.stringify(around)})`},Board:{title:(name,state='',end='')=>`TITLE(${name}|${state}|${end})`},LiveToday:{dayOnly:(d)=>String(d||'').slice(0,10)},app:{page:'data'},ROUTES:{data:['','Data'],issues:['','Issues'],inputs:['','Inputs'],storage:['','Storage']},
   Data:{read:async p=>{reads.push(p);const key=p.split('?')[0];return bodies[key]!==undefined?bodies[key]:bodies[p];},post:async(p,b)=>{posts.push([p,JSON.parse(JSON.stringify(b))]);if(p===failed)throw Error('owner_refused');if(delayed?.path===p)await delayed.wait;return bodies[p];},setInputs(){},
     setPreparation(b){discovered.push(b?.task_id||null);discovery.current=b;},preparation:()=>discovery.current,dailyHeld:()=>false,inputVersion:()=>null,inputs:()=>[],workspace:()=>'ws',workspaceName:()=>'ws',tasks:()=>[],runsOf:(k)=>c.Data.tasks().filter(v=>k==='task'||['workspace_data_update','workspace_preparation'].includes(v.task_kind)).map(v=>({id:v.task_id,kind:v.task_kind,name:v.task_kind,state:v.lifecycle,starter:'',started:v.running_since||'',finished:v.last_activity_at||'',current:v.current_stage||'',verified:[v.verified_stage_count,v.total_stage_count],object:v})),groupByDay:(rs)=>{const g=new Map();for(const r of rs){const k=String(r.finished||r.started||'').slice(0,10)||'Undated';if(!g.has(k))g.set(k,[]);g.get(k).push(r);}return g;},},
   LiveTasks:{select:async id=>tasks.push(id),standing:v=>['attention','info',v.lifecycle],liveness:v=>v.liveness?.status||''},LiveResearch:{useInput:async key=>drafts.push(key)},
@@ -144,11 +144,8 @@ c.objectRow=publicBuilders.objectRow;
       if(oldBackup===undefined)delete bodies['/api/workspace/backup'];else bodies['/api/workspace/backup']=oldBackup;
     }
   }
-  await w.refresh();assert.equal(posts.length,0);assert.ok(w.page().includes('2026-08-03'));
+  await w.refresh();assert.equal(posts.length,0);assert.ok(w.page().includes('PRICES('));
   {
-    const update=bodies['/api/data-update'],issues=bodies['/api/workspace/data-issues'],
-      storage=bodies['/api/workspace/storage'],figureTile=c.figureTile,measureStrip=c.measureStrip;
-    const ownerStrip=publicBuilders.measureStrip,tiles=[],strips=[];
     const body='<section class="panel">Recorded section</section>';
     for(const kind of ['box','section','field']) {
       const carrier=String(publicBuilders.stackSlot('recordedSlot',body,kind));
@@ -169,52 +166,6 @@ c.objectRow=publicBuilders.objectRow;
       'a partial read that removes the section removes its spacing relation too');
     publicBuilders.fillStackSlot(slot,body,'box');
     assert.equal(slot.innerHTML,body);assert.equal(slot.dataset.stackBox,'box');
-    const membership={bootstrap:{cohort_size:3,t0_session:'2026-08-03',history_start:'2025-08-04',
-      initialization_assumption:'INITIAL_COHORT_BACKFILL_NOT_POINT_IN_TIME'},journal_sequence:2,latest_effective_session:'2026-08-03'};
-    bodies['/api/data-update']={...update,membership};
-    bodies['/api/workspace/data-issues']={...issues,issues:issues.issues.map(issue=>({
-      ...issue,status:'AWAITING_CHOICE',
-      case:{...issue.case,failure_code:'data.truth_review_required',evidence:[]},
-    }))};
-    bodies['/api/workspace/storage']={...storage,budget:{...storage.budget,
-      active_listing_count:3,research_session_count:252}};
-    c.figureTile=(label,value,to,note)=>{tiles.push({label,to});return figureTile(label,value,to,note);};
-    c.measureStrip=(items,label,cls)=>{
-      const markup=String(ownerStrip(items,label,cls));strips.push({items:String(items),markup,label,cls});return markup;
-    };
-    try {
-      const sent=posts.length;await w.refresh('data');
-      await w.refresh('issues','',true);await w.refresh('storage','',true);
-      const page=String(w.page());
-      const figure=strips.filter(strip=>strip.label==='Data figures'&&strip.cls==='data-figures');
-      assert.equal(figure.length,1,'the public Data producer composes one figure container');
-      const strip=figure[0],resource='<template data-facts-id="facts-membership"';
-      assert.ok(strip.markup.startsWith('<div class="es-measures-box">')&&strip.markup.endsWith('</div>'),
-        'the existing measure-strip builder supplies the figure container');
-      assert.ok(strip.items.includes(resource)&&strip.markup.includes(resource),
-        'membership Facts are inside the figure container that opens them');
-      assert.equal(page.split(resource).length-1,1,'the public page publishes exactly one membership Facts resource');
-      assert.ok(page.includes(strip.markup)&&!page.replace(strip.markup,'').includes(resource),
-        'there is no orphan membership template outside the figures');
-      assert.ok(strip.items.includes('data-facts-title="Sources & membership"'),
-        'the Facts title is retained');
-      const payloadAt=strip.items.indexOf('<template>',strip.items.indexOf(resource)),
-        payloadEnd=strip.items.indexOf('</template>',payloadAt);
-      assert.ok(payloadAt>=0&&payloadEnd>payloadAt,'the Facts resource carries its own JSON payload');
-      assert.deepEqual(JSON.parse(strip.items.slice(payloadAt+'<template>'.length,payloadEnd)),
-        {membership},'the complete owner membership payload is retained');
-      for(const label of ['Listings','Market sessions']) {
-        const offered=tiles.filter(tile=>tile.label===label);
-        assert.equal(offered.length,1,'the figure keeps its membership Facts action: '+label);
-        assert.deepEqual(JSON.parse(JSON.stringify(offered[0].to)),{action:'facts-open',value:'facts-membership'},
-          'the figure still opens the same membership Facts resource');
-      }
-      assert.equal(posts.length,sent,'placing the inert Facts resource sends no mutation');
-    } finally {
-      bodies['/api/data-update']=update;bodies['/api/workspace/data-issues']=issues;
-      bodies['/api/workspace/storage']=storage;c.figureTile=figureTile;c.measureStrip=measureStrip;
-      await w.refresh('data');
-    }
   }
   await w.preview('update');assert.equal(posts.length,1);assert.ok(modal.content.includes('additions'));
   w.dismissConfirmation();await w.commit();assert.equal(posts.length,1);
@@ -736,7 +687,7 @@ c.objectRow=publicBuilders.objectRow;
     const sent=posts.length;
     for(const [readback,visible] of [
       [{status:'AWAITING_PREPARATION'},'No maintained data yet'],
-      [{status:'NO_UPDATE_PUBLICATION',inputs:{data_through:'2026-08-03',panel_through:'2026-08-03'}},'2026-08-03'],
+      [{status:'NO_UPDATE_PUBLICATION',inputs:{data_through:'2026-08-03',panel_through:'2026-08-03'}},'PRICES('],
     ]) {
       bodies['/api/data-update']=readback;
       const before=reads.length,awaiting=readback.status==='AWAITING_PREPARATION';
@@ -745,7 +696,7 @@ c.objectRow=publicBuilders.objectRow;
       assert.ok(page.includes(visible),readback.status);
       assert.equal(page.includes('Prepare workspace'),awaiting);
       assert.deepEqual(reads.slice(before),[
-        '/api/data-update','/api/workspace/data-issues',...(awaiting?[]:['/api/workspace/storage']),
+        '/api/data-update','/api/workspace/data-issues',
       ],readback.status);
       assert.equal(posts.length,sent,'A workspace read starts nothing');
     }
@@ -762,12 +713,12 @@ const {babelParse,traverse}=require(
 const dir=require('node:path').dirname(_appDir)+'/';
 const source=fs.readFileSync(dir+'app/live-workspace.js','utf8'),fns=[];
 traverse(babelParse(source,'live-workspace.js',false),{FunctionDeclaration(p){
- if(['askedOnly','leftOut','issueRecord','issuesSection'].includes(p.node.id?.name))fns.push(source.slice(p.node.start,p.node.end));}});
-assert.equal(fns.length,4);
+ if(['askedOnly','leftOut','issuesSection'].includes(p.node.id?.name))fns.push(source.slice(p.node.start,p.node.end));}});
+assert.equal(fns.length,3);
 const c={window:{},document:{documentElement:{}},console,states:new Map(),
  count:String,html:(parts,...values)=>parts.map((s,i)=>s+(values[i]??'')).join(''),
- issues:(b,record)=>`current=${b.issues.length} recorded=${b.recorded_decisions.length} kept=${record.recorded_decisions.length}`,
- panel:(title,caption,body)=>`PANEL(${title}|${caption}|${body})`,detail:b=>`RECORD(${b.recorded_decisions.length})`,
+ issues:b=>`current=${b.issues.length} recorded=${b.recorded_decisions.length}`,
+ panel:(title,caption,body)=>`PANEL(${title}|${caption}|${body})`,
  noteLine:title=>`NOTE(${title})`,notRead:()=>'REFUSED'};
 c.MESSAGE_WORDS=require('../../src/alphalattice/interface/local_application/message_catalog.cjs')();
 library.context(c);vm.runInContext(fs.readFileSync(dir+'data/zh.js','utf8'),c);
@@ -776,19 +727,19 @@ c.t=c.I18N.t;vm.runInContext(fns.join('\n')+';globalThis.read=issuesSection;',c)
 for(const lang of ['en','zh']) {
  c.I18N.set(lang);
  for(const current of [0,3]) {
-  // what a rule settled is no row and in no count; the record behind the section keeps it
+  // what a rule settled is no row and in no count
   c.states.set('issues',{body:{issues:[...Array(current).fill({}),{settled_by_rule:true}],
    recorded_decisions:[...Array(6).fill({}),{settled_by_rule:true}]}});
   const read=c.read();
   assert.ok(read.includes('>'+current+'</span>'),'the count is current, neither retained nor settled');
   assert.ok(read.includes('|'+c.t('Current cases read')+'|'));
-  assert.ok(read.includes(`current=${current} recorded=6 kept=7`),read);
+  assert.ok(read.includes(`current=${current} recorded=6)`),read);
  }
  // a day whose faults a rule settled says only the company it left out, once
  const left={message:'data.left_out.not_chosen',why:'data.left_out.prices',companies:['PG&E Corporation']};
  c.states.set('issues',{body:{issues:[{settled_by_rule:true}],recorded_decisions:Array(9).fill({settled_by_rule:true}),left_out:[left]}});
  const said=lang==='en' ? 'Left out of the choice because the recorded prices could not be confirmed: PG&E Corporation.' : '因为记录的价格无法确认，没有参与挑选：PG&E Corporation。';
- assert.equal(c.read(),`NOTE(${said})NOTE(${c.t('No open data issue')})RECORD(9)`);
+ assert.equal(c.read(),`NOTE(${said})NOTE(${c.t('No open data issue')})`);
  c.states.set('issues',{body:{issues:[],recorded_decisions:[]}});
  assert.equal(c.read(),`NOTE(${c.t('No open data issue')})`);
  c.states.set('issues',{error:'unreadable'});

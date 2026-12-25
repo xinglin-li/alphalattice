@@ -788,6 +788,28 @@ def _nested_required(required: tuple[str, ...]) -> tuple[str, ...]:
         ) from error
 
 
+def _refuse_undefined(root: Path, required: tuple[str, ...]) -> None:
+    """Refuse a required name its file does not define, before a worker starts: pytest runs the
+    finish hooks of a refused collection too, and those fill the shared books for many minutes."""
+    files = {node.partition("::")[0] for node in required}
+    try:
+        defined = {
+            row.node
+            for path in files
+            if (root / path).is_file()
+            for row in requirements.file_holders(
+                path, (root / path).read_text("utf-8-sig"), size_scope=True
+            )
+        }
+    except (OSError, ValueError, SyntaxError):
+        return  # the collection names an unreadable file, with its line
+    if missing := sorted(node for node in required if node.partition("[")[0] not in defined):
+        raise pytest.UsageError(
+            f"test_size.required_selection_invalid: missing {', '.join(missing)}; "
+            "its file defines no such test, class included: correct the name or restore the test"
+        )
+
+
 def _session_footprint_enabled(config: Any) -> bool:
     """Recognize the suite plugin and its own product pytest session."""
     plugin = os.environ.get("WK_SUITE_PLUGIN", "")
@@ -864,6 +886,8 @@ def pytest_configure(config: Any) -> None:
             f"test_size.required_selection_invalid: {source}: {error}; restore the required list"
         ) from None
     required = _nested_required(required)
+    if not hasattr(config, "workerinput"):
+        _refuse_undefined(config.rootpath, required)
     deselect = tuple(config.option.deselect or ()) if required else ()
     if required:
         config.option.deselect = []

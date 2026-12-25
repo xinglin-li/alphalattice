@@ -65,7 +65,7 @@ function fixture(viewsSource = read('live-views')) {
     return html`${spec.items.map(item => {const markup = spec.row(item, {props: {}, group: 'time'}); rows.push({item, markup}); return markup;})}`;
   };
   vm.runInContext(viewsSource, c);
-  for (const name of ['data', 'pages-history', 'live-review', 'live-verdict']) vm.runInContext(read(name), c);
+  for (const name of ['data', 'board', 'pages-history', 'live-review', 'live-verdict']) vm.runInContext(read(name), c);
   vm.runInContext('globalThis.D=Data;globalThis.V=LiveViews;globalThis.H=History;globalThis.R=LiveReview;globalThis.F=LiveVerdict;globalThis.locale=I18N;', c);
   return {c, route, requests, rows, heads, inspectors};
 }

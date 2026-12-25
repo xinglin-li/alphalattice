@@ -600,8 +600,11 @@ def _setting(con: Con, e: Row, a: Attrs, text: str | None) -> None:
 
 @on("goal.set")
 def _goal(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    """A goal as it is opened; set again, it is the same goal. Its words of any moment are read
+    from the `goal.set` event that stood then, never from this row."""
     con.execute(
-        "INSERT INTO goal VALUES (?, ?, ?, 'open', ?, ?, NULL, NULL)",
+        "INSERT INTO goal VALUES (?, ?, ?, 'open', ?, ?, NULL, NULL)"
+        " ON CONFLICT (goal_id) DO NOTHING",
         (e["subject_id"], e["workspace_id"], a["title"], a.get("deadline_us"), e["seq"]),
     )
 

@@ -10,6 +10,61 @@
 "count": 1,
 "description": "Keep the existing 128 KiB limit for bundle workspace locators and earlier README markers."
 },
+"src/alphalattice/evidence/alternative_evidence/sources/filing_search.py::FIRST_YEAR::2001": {
+"class": "METHOD",
+"count": 1,
+"description": "The SEC's full-text search holds filings from 2001."
+},
+"src/alphalattice/evidence/alternative_evidence/sources/filing_search.py::HEADER_BYTES::1000000": {
+"class": "EXECUTION",
+"count": 1,
+"description": "The most bytes read of a filing's own header; one is about 16 KB."
+},
+"src/alphalattice/evidence/alternative_evidence/sources/filing_search.py::MAXIMUM_COMPANIES::520": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Companies one search address holds; 500 were answered whole on 2026-12-24."
+},
+"src/alphalattice/evidence/alternative_evidence/sources/filing_search.py::MAXIMUM_FILINGS::200": {
+"class": "EXECUTION",
+"count": 1,
+"description": "The most filings one search answers; how many more it found is said."
+},
+"src/alphalattice/evidence/alternative_evidence/sources/filing_search.py::MAXIMUM_PAGES::10": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Pages read for one phrase, a thousand documents; how many were not read is said."
+},
+"src/alphalattice/evidence/alternative_evidence/sources/filing_search.py::MAXIMUM_ROLL_ROUNDS::30": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Rounds of asking again without the companies already answered; those left are named as not settled."
+},
+"src/alphalattice/evidence/alternative_evidence/sources/filing_search.py::PAGE::100": {
+"class": "METHOD",
+"count": 1,
+"description": "The documents one page of the SEC's search holds."
+},
+"src/alphalattice/evidence/alternative_evidence/sources/filing_search.py::SEARCH_PAGE_BYTES::2000000": {
+"class": "EXECUTION",
+"count": 1,
+"description": "The most bytes read of one page of the search; a full one is about 100 KB."
+},
+"src/alphalattice/evidence/alternative_evidence/sources/filing_search.py::max_length::3": {
+"class": "METHOD",
+"count": 1,
+"description": "The forms a question may name: 10-K, 10-Q and 8-K."
+},
+"src/alphalattice/evidence/alternative_evidence/sources/filing_search.py::max_length::8": {
+"class": "EXECUTION",
+"count": 1,
+"description": "The most phrases one question words."
+},
+"src/alphalattice/evidence/alternative_evidence/sources/filing_search.py::sentences::2": {
+"class": "METHOD",
+"count": 1,
+"description": "A sentence begins two marks after the end of the one before: its full stop and the space."
+},
 "src/alphalattice/evidence/alternative_evidence/sources/contracts.py::_companyfact_fields::10": {
 "class": "LIMIT",
 "count": 1,
@@ -5410,6 +5465,21 @@
 "src/alphalattice/investment/alpha_research/evaluation/metrics.py::values::2": {
 "class": "METHOD",
 "count": 1
+},
+"src/alphalattice/investment/alpha_research/evaluation/record.py::_CHANCE::2.0": {
+"class": "METHOD",
+"count": 1,
+"description": "The t under which a model's mean rank IC, or a change of it, cannot be told from chance."
+},
+"src/alphalattice/investment/alpha_research/evaluation/record.py::_RECENT::6": {
+"class": "METHOD",
+"count": 1,
+"description": "How many of a model's last scored months say how it ranks now, beside those before them."
+},
+"src/alphalattice/investment/alpha_research/evaluation/record.py::_mean::2": {
+"class": "METHOD",
+"count": 1,
+"description": "The fewest sessions a mean and its t are read from; one session has no spread."
 },
 "src/alphalattice/investment/alpha_research/evaluation/stability.py::DEGENERATE_ABS_TOL::1e-12": {
 "class": "METHOD",
@@ -13936,6 +14006,11 @@
 "class": "METHOD",
 "count": 1,
 "description": "The admission commit info version from which its owed events are read as a list, one per admission."
+},
+"src/alphalattice/foundation/data_layer/history_entries.py::entries::3": {
+"class": "METHOD",
+"count": 1,
+"description": "The arguments of the SQL function that names a goal's kind."
 },
 "src/alphalattice/foundation/data_layer/root.py::SCHEMA_VERSION::17": {
 "class": "METHOD",

@@ -2882,6 +2882,21 @@
         "product_host.composition.portfolio_research_operations"
       ]
     },
+    "filing-searches": {
+      "summary": "each question asked of a list's SEC filings: the pages read, the filings opened and the sentences kept, so a stopped search goes on",
+      "class": "derived",
+      "tier": 4,
+      "home": "runtime/filing-searches/<search id>.json, with the words of each filing opened, under the digest that file names, in runtime/filing-searches/<search id>/<accession>.txt; an agent reads a copy in output/filing-searches/<search id>/<accession>.txt; each written beside itself and renamed whole",
+      "location": "workspace-file",
+      "bytes": null,
+      "retire": "the newest 20 searches stay; an older one goes with the words it opened and their copies when another ends",
+      "writers": [
+        "product_host.composition.filing_search_operations:_written"
+      ],
+      "readers": [
+        "product_host.composition.filing_search_operations"
+      ]
+    },
     "strategy-days": {
       "summary": "the days of a list as a strategy knows them, exported for the person's own research",
       "class": "derived",

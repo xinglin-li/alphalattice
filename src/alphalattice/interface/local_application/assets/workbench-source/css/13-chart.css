@@ -1,0 +1,134 @@
+/* 13-chart — the pictures in a figure's card, after MLflow's own charts: a scale of small grey words, no line behind but the
+ * one dashed, bars rounded at their end, lines with a dot on each of a few days, one legend centred under them, and a sheet for
+ * what stands under the pointer. A mark takes its colour from `--dot-ink`; one that brings none is the one series'. */
+.page-picture { container: picture / inline-size; min-width: 0; margin: 0; }
+.card-led + .page-picture { margin-top: var(--space-2); }
+.card-head + .page-picture { margin-top: var(--space-6); }
+.page-plot { position: relative; isolation: isolate; display: grid; gap: var(--space-4); cursor: crosshair; touch-action: pan-y; user-select: none; }
+.plot-part { position: relative; height: var(--plot-high); padding: 0 var(--plot-room) 0 var(--plot-tick); }
+.plot-part + .plot-part { height: var(--plot-under); margin-top: var(--space-4); }
+.plot-name { position: absolute; bottom: 100%; left: var(--plot-tick); color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
+.plot-scale { position: absolute; inset: 0 auto 0 0; width: calc(var(--plot-tick) - var(--space-2)); color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
+.plot-scale > i { position: absolute; right: 0; font-style: normal; white-space: nowrap; transform: translateY(-50%); }
+.plot-field { position: relative; height: 100%; }
+.plot-field > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.plot-field path { fill: none; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
+.page-axis { position: relative; height: var(--style-aside-leading); margin: var(--space-2) var(--plot-room) 0 var(--plot-tick); color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
+.page-axis > span { position: absolute; white-space: nowrap; transform: translateX(-50%); }
+.page-axis.is-few > span { max-width: calc(100% / var(--plot-of)); overflow: hidden; text-overflow: ellipsis; }
+/* The one dashed line; the legend names it. */
+.plot-mark { position: absolute; inset-inline: 0; height: 1px; background: repeating-linear-gradient(90deg, var(--muted) 0 var(--plot-dash), transparent 0 calc(2 * var(--plot-dash))); pointer-events: none; }
+/* ---- lines ---- */
+.page-picture .is-index { --dot-ink: var(--rest-ink); }
+.plot-line { stroke: var(--dot-ink, var(--line-ink)); stroke-width: var(--plot-line); }
+.plot-line.is-dashed { stroke-dasharray: var(--space-2) var(--space-1); }
+.plot-ends { stroke: var(--dot-ink, var(--line-ink)); stroke-width: var(--plot-end); }
+.is-long .plot-ends { stroke-width: var(--space-2); }
+.plot-field > svg > .plot-area { fill: color-mix(in srgb, var(--bar-ink), transparent var(--tint-soft)); }
+/* ---- bars ---- */
+body[data-page] .plot-bar { position: absolute; inset-block: 0; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; }
+.plot-bar::before { content: ""; position: absolute; top: var(--bar-from); right: var(--plot-gap); left: var(--plot-gap); height: var(--bar-high); min-height: 1px; max-width: var(--plot-bar-most); margin-inline: auto; border-radius: var(--radius-control) var(--radius-control) 0 0; background: var(--dot-ink, var(--bar-ink)); }
+.plot-bar.is-below::before { border-radius: 0 0 var(--radius-control) var(--radius-control); }
+.plot-bar.is-on::before { background: var(--line-ink); }
+:is(.plot-bar, .plot-spot).is-faded { opacity: var(--opacity-subtle); }
+:is(.plot-bar, .is-key).is-gain { --dot-ink: var(--gain-ink); }
+:is(.plot-bar, .is-key).is-loss { --dot-ink: var(--loss-ink); }
+:is(.is-key, .bar-track > i).is-watch { --dot-ink: var(--watch-ink); }
+:is(.plot-bar, .is-key, .bar-track > i):is(.is-rest, .is-beside) { --dot-ink: var(--rest-bar); }
+/* ---- dots, each one thing that is pressed ---- */
+.plot-way { stroke: var(--line-strong); }
+.plot-way.is-on { stroke: var(--line-ink); stroke-width: var(--plot-line); }
+.plot-level { stroke: var(--muted); stroke-dasharray: var(--plot-dash) var(--plot-dash); }
+body[data-page] .plot-spot { position: absolute; display: grid; place-items: center; width: var(--plot-press); height: var(--plot-press); min-height: 0; padding: 0; border: 0; border-radius: 50%; background: none; transform: translate(-50%, -50%); }
+.plot-spot::before { content: ""; box-sizing: border-box; width: var(--plot-spot); height: var(--plot-spot); border: var(--plot-line) solid var(--dot-ink, var(--rest-ink)); border-radius: 50%; background: var(--sheet); }
+.plot-spot.is-passed::before { border-color: var(--dot-ink, var(--line-ink)); background: var(--dot-ink, var(--line-ink)); }
+.plot-spot:is(.is-on, :hover, :focus-visible)::before { width: var(--plot-spot-on); height: var(--plot-spot-on); }
+/* ---- dots lying down: a row a group, one scale under them all and the dashed line across ---- */
+.is-spread > .page-axis { margin-left: var(--spread-names); }
+.spread { position: relative; padding-right: var(--plot-room); }
+.spread > ul { margin: 0; padding: 0; list-style: none; }
+.spread li { display: grid; grid-template-columns: var(--spread-names) minmax(0, 1fr); align-items: center; min-height: max(var(--plot-row), calc(var(--dot-lines) * var(--spread-press) + var(--space-3))); font-size: var(--style-text-size); line-height: var(--style-text-leading); }
+.spread-dots { position: relative; height: calc(var(--dot-lines) * var(--spread-press)); }
+.spread-dots > :is(.plot-spot, .spread-said) { top: calc((var(--dot-line) + 0.5) * var(--spread-press)); }
+.spread-dots > .plot-spot { width: var(--spread-press); height: var(--spread-press); }
+.spread-dots > .plot-spot:is(.is-on, :hover, :focus-visible) { z-index: var(--layer-raised); }
+.spread-said { position: absolute; padding-inline: var(--spread-press); color: var(--text); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); white-space: nowrap; pointer-events: none; transform: translateY(-50%); }
+.spread-said.is-before { transform: translate(-100%, -50%); }
+.spread-mark { position: absolute; inset: 0 var(--plot-room) 0 var(--spread-names); }
+.spread-mark > i { position: absolute; inset-block: 0; width: 1px; background: repeating-linear-gradient(var(--muted) 0 var(--plot-dash), transparent 0 calc(2 * var(--plot-dash))); }
+/* ---- rows lying down: a name, a bar from one line on one scale, and a figure; two bars where it is read against another ---- */
+.page-bars { display: grid; grid-template-columns: fit-content(var(--share-field)) minmax(0, 1fr) max-content; column-gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
+:is(.page-bars > li, .bar-row) { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+.bar-row { align-items: center; height: auto; min-height: var(--plot-row); margin-inline: calc(-1 * var(--space-2)); padding: 0 var(--space-2); border-radius: var(--radius-control); color: var(--text); font-size: var(--style-text-size); line-height: var(--style-text-leading); text-align: left; }
+button.bar-row:hover { background: var(--over); }
+.bar-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-row > .num { display: flex; align-items: baseline; justify-content: flex-end; gap: var(--space-2); text-align: right; }
+.bar-row > .num > small { min-width: var(--space-16); color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
+.bar-track > i { display: block; height: var(--plot-row-bar); border-radius: 0 var(--radius-control) var(--radius-control) 0; background: var(--dot-ink, var(--bar-ink)); }
+.is-two .bar-track > i { height: calc(var(--plot-row-bar) / 2); }
+.is-stack .bar-track { display: flex; gap: 1px; }
+.is-stack .bar-track > i:not(:last-child) { border-radius: 0; }
+/* ---- what moved: a ring where a weight was, a dot where it is; in a table on a scale with a mark at each point ---- */
+.page-road, .page-scale { position: relative; display: block; height: var(--space-5); margin-inline: calc(var(--page-dot) / 2); }
+.page-road { background: repeating-linear-gradient(to right, var(--line) 0 1px, transparent 1px calc(var(--road-one) / 2)) center / 100% var(--space-2) no-repeat; }
+.page-road.gain { color: var(--rise); }
+.page-road.loss { color: var(--fall); }
+.page-road::before { content: ""; position: absolute; inset: 50% 0 auto; border-top: 1px solid var(--line); }
+.page-road > * { position: absolute; top: 50%; box-sizing: border-box; }
+.page-road > b { left: var(--move-from); width: var(--move-span); height: var(--space-05); background: currentColor; transform: translateY(-50%); }
+.page-road > :is(i, em) { width: var(--page-dot); height: var(--page-dot); border-radius: 50%; transform: translate(-50%, -50%); }
+.page-road > i { left: var(--move-was); border: var(--page-stroke) solid currentColor; background: var(--sheet); }
+.page-road > em { left: var(--move-now); background: currentColor; }
+.page-road:not(.gain, .loss) { color: var(--muted); }
+.page-road:not(.gain, .loss) > i { display: none; }
+.page-scale { color: var(--muted); font-weight: var(--weight-body); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
+.page-scale > i { position: absolute; top: 50%; font-style: normal; transform: translate(-50%, -50%); }
+.is-moves .page-road { background: none; }
+.bar-name > small { color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
+.bar-row > .num > .gain { color: var(--rise); }
+.bar-row > .num > .loss { color: var(--fall); }
+/* ---- the legend, and what the days came to ---- */
+.page-picture > figcaption { display: grid; justify-items: center; gap: var(--space-1); margin-top: var(--space-2); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
+.plot-said { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 var(--space-3); }
+.plot-said b { font-weight: var(--weight-strong); }
+.plot-said b.gain { color: var(--rise); }
+.plot-said b.loss { color: var(--fall); }
+.plot-said > :is(.is-ours, .is-index, .is-line)::before { content: ""; display: inline-block; width: var(--space-4); margin-right: var(--space-1); border-top: var(--plot-line) solid var(--dot-ink, var(--line-ink)); vertical-align: middle; }
+.plot-said > :is(.is-dashed, .is-level)::before { border-top-style: dashed; }
+.plot-said > .is-key { display: inline-flex; align-items: center; gap: var(--space-1); }
+.plot-said > .is-key::before { content: ""; width: var(--space-3); height: var(--space-3); border-radius: var(--space-05); background: var(--dot-ink, var(--bar-ink)); }
+.plot-said > .is-key.is-level::before { width: var(--space-4); height: 0; border-top: 1px dashed var(--muted); border-radius: 0; background: none; }
+.plot-said > .is-key:is(.is-was, .is-now)::before { box-sizing: border-box; width: var(--page-dot); height: var(--page-dot); border: var(--page-stroke) solid var(--muted); border-radius: 50%; background: none; }
+.plot-said > .is-key.is-now::before { background: var(--muted); }
+.plot-said > .is-key:is(.is-passed, .is-failed)::before { box-sizing: border-box; width: var(--plot-spot); height: var(--plot-spot); border: var(--plot-line) solid var(--line-ink); border-radius: 50%; background: var(--line-ink); }
+.plot-said > .is-key.is-failed::before { border-color: var(--rest-ink); background: var(--sheet); }
+.plot-beside { display: inline-flex; flex-wrap: wrap; align-items: center; justify-self: start; gap: 0 var(--space-3); color: var(--muted); }
+.plot-held { height: calc(var(--plot-long) + var(--space-16)); }
+/* ---- under the pointer: a bar's place washed, or a line at the day and a dot on each line; and the sheet that says it ---- */
+.plot-over { position: absolute; inset: 0 var(--plot-room) 0 var(--plot-tick); pointer-events: none; }
+.plot-over > i { position: absolute; inset-block: 0; z-index: -1; display: none; }
+.plot-over > .plot-day { left: calc(var(--plot-at) - var(--plot-slot) / 2); width: max(1px, var(--plot-slot)); background: var(--line-strong); }
+.is-bands > .plot-over > .plot-day { background: var(--over); }
+[data-at] > .plot-over > .plot-day { display: block; }
+.plot-dot { position: absolute; top: var(--dot-at); left: var(--plot-at); display: none; width: var(--plot-spot); height: var(--plot-spot); border-radius: 50%; outline: var(--space-05) solid var(--sheet); background: var(--dot-ink, var(--line-ink)); transform: translate(-50%, -50%); pointer-events: none; }
+[data-at] .plot-dot { display: block; }
+.plot-tip { position: absolute; top: 0; z-index: var(--layer-raised); display: none; padding: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-block); background: var(--sheet); box-shadow: var(--shadow-float); color: var(--text); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); font-variant-numeric: tabular-nums; white-space: nowrap; }
+[data-at] .plot-tip { display: grid; left: calc(var(--plot-at) + var(--plot-slot) / 2 + var(--space-2)); }
+[data-at][data-side="before"] .plot-tip { right: calc(100% - var(--plot-at) + var(--plot-slot) / 2 + var(--space-2)); left: auto; }
+.plot-tip b { font-weight: var(--weight-strong); }
+.plot-tip > span { display: flex; align-items: center; gap: var(--space-1); }
+.plot-tip > span > span { color: var(--muted); }
+.plot-tip > :is(.is-key, .is-ours, .is-index, .is-line)::before { content: ""; width: var(--plot-spot); height: var(--plot-spot); border-radius: 50%; background: var(--dot-ink, var(--line-ink)); }
+.plot-tip > .is-key::before { background: var(--dot-ink, var(--bar-ink)); }
+.plot-tip > span > b { margin-left: auto; padding-left: var(--space-4); }
+[data-chosen] > .plot-over > .plot-span { display: block; right: calc(100% - var(--span-to)); left: var(--span-from); background: var(--chosen); }
+.is-drawn .plot-field > svg, .is-drawn .plot-bar { animation: page-drawn var(--plot-draw) var(--curve-arrive); }
+@keyframes page-drawn { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+/* In a narrow picture what moved stands on two lines, its name and weights over the line between them. */
+@container picture (width < 640px) {
+  .is-moves > li > .bar-row { grid-template-columns: minmax(0, 1fr) max-content; gap: 0 var(--space-3); padding-block: var(--space-1); }
+  .is-moves > li > .bar-row > .page-road { grid-area: 2 / 1 / auto / -1; }
+}
+/* Many days have more height where they have the width; a narrow picture says every other word under it. */
+@container picture (width >= 640px) { .is-long .plot-part:first-child { height: var(--plot-long); } }
+@container picture (width < 640px) { .page-axis:not(.is-few) > :nth-last-child(even), .spread-said { display: none; } }

@@ -148,8 +148,14 @@ def composed(monkeypatch):
         "holdings": [
             {"ticker": ticker, "name": name, "kind": "quiet"} for ticker, name in ENGLISH.items()
         ],
-        "watch": [{"ticker": ticker, "name": name} for ticker, name in ENGLISH.items()],
-        "risks": [{"tickers": [*ENGLISH], "names": [*ENGLISH.values()]}],
+        "watch": [
+            {"ticker": ticker, "tickers": [ticker], "name": name, "line": ""}
+            for ticker, name in ENGLISH.items()
+        ],
+        "risks": [
+            {"tickers": [*ENGLISH], "names": [*ENGLISH.values()], "serious": False, "stances": []}
+        ],
+        "filings": {},
     }
     monkeypatch.setattr(workbench_review, "review_page", lambda _review, _reading: page)
     monkeypatch.setattr(committee, "published_floor", lambda *_: None)
@@ -241,9 +247,9 @@ def test_an_open_committee_is_named_and_not_read(composed, monkeypatch, decided)
     monkeypatch.setattr(committee, "published_floor", lambda *_: floor)
     monkeypatch.setattr(committee, "verdict", lambda *_: decided)
     host = _host(LISTED, [])
-    for language, words in (("zh", "通过"), ("en", "Passed"), ("zh", "通过")):
+    for language, words in (("zh", "要重新复核"), ("en", "Review again"), ("zh", "要重新复核")):
         answer = read_workbench_review(host, {"language": [language]})
-        assert answer["verdict"]["words"].startswith(words)
+        assert answer["says"] == words  # its evidence ran out before the entry
         names = [*(CHINESE if language == "zh" else ENGLISH).values()]
         assert [row["name"] for row in answer["holdings"]] == names
         assert [risk["names"] for risk in answer["risks"]] == [names]

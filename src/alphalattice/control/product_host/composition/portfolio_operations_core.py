@@ -26,6 +26,7 @@ from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
+from alphalattice.control.product_host.composition.goal_ends import GoalEnds
 from alphalattice.control.product_host.composition.goals import GoalApplication
 from alphalattice.control.product_host.composition.research_review_outcome import (
     _review_outcome_body as _review_outcome_body,
@@ -500,6 +501,7 @@ class _PortfolioOperationsCore:
     )
     _file_scrub: IdleFileTrustScrub | None = field(init=False, default=None, repr=False)
     _first_use_packs: FirstUsePacks | None = field(init=False, default=None, repr=False)
+    goal_ends: GoalEnds = field(init=False, repr=False)
     _activation_task: StrategyActivationCommand | None = field(
         init=False, default=None, repr=False, metadata={"owner": "activation_task"}
     )
@@ -547,6 +549,7 @@ class _PortfolioOperationsCore:
             update_names=self._update_names,
             schedule=lambda: self.automation,
         )
+        self.goal_ends = GoalEnds(self.goals.store)
         self.dispatcher.on_idle, self.dispatcher.timers = self._worker_idle, self.timers
         self._packages = {}
         if self.portfolio_factory is not None:

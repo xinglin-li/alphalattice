@@ -13,7 +13,7 @@ import math
 import re
 import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager, nullcontext, suppress
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
@@ -164,6 +164,7 @@ from alphalattice.evidence.alternative_evidence.sources.admission import (
     evidence_source_consent,
     official_source_state,
 )
+from alphalattice.evidence.alternative_evidence.sources.sec_edgar import SecEdgarSource
 from alphalattice.interface.local_application.cli_contract import refusal_words, task_exit_words
 from alphalattice.interface.local_application.dispatcher import (
     CommandAdmission,
@@ -1346,6 +1347,26 @@ class EvidenceReviewApplication:
             detail=str(refusal_words(code)["detail"]),
             failure_code=code,
         )
+
+    @contextmanager
+    def lent_source(self) -> Iterator[SecEdgarSource]:
+        """Lend the admitted official source to one reader, whose requests spend its campaign.
+
+        No Evidence Task runs meanwhile, and one that runs already refuses the reader by name.
+        """
+        waits = "evidence_review.source_admission_waits_for_evidence_task"
+        if not self.refresh_source() or not self._source_turn.acquire(blocking=False):
+            raise PortfolioEvidenceReviewError(waits)
+        try:
+            admission = self._source_admission
+            source = None if admission is None else admission.source
+            if source is None or admission is None or admission.refusal_code is not None:
+                raise PortfolioEvidenceReviewError("evidence_search.source_not_open")
+            ledger = admission.campaign_ledger
+            with nullcontext() if ledger is None else ledger.holding():
+                yield source
+        finally:
+            self._source_turn.release()
 
     def source_refusal(self) -> str | None:
         """Why the official source is not admitted, when it is not the consent still to give."""

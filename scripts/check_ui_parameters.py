@@ -18,8 +18,9 @@ check fails when:
   only go away; a category the gate newly counts may be recorded once (`--update-baseline`
   widens the list by that category's literals only);
 - a breakpoint that is not a registered step, or one written as `min-`/`max-width`;
-- a value of the glass (`material.glass`, law 150) without its `opaque` value -- the configuration
-  Opaque controls switches to is recorded for every one, but for those only a glass rule reads.
+- a type size, a weight, a control's height, a corner, a shadow or a colour that is not the settled
+  ground's (`GROUND`): one a token holds, by the token, or one a sheet writes or reads from
+  anywhere else, by its file and line. A chart's own marks are outside it.
 
     uv run python scripts/check_ui_parameters.py                    # exit 1 on a problem
     uv run python scripts/check_ui_parameters.py --update-baseline  # shrink it after a cleanup
@@ -51,13 +52,52 @@ VAR = re.compile(r"var\(\s*--([A-Za-z0-9-]+)")
 SET_PROPERTY = re.compile(r"setProperty\(\s*['\"]--([A-Za-z0-9-]+)")
 # a text that sits on a grid of its own keeps the grid's line: the code editor's numbers
 LINE_GRIDS = {"var(--editor-line)"}
-# law 150: the glass's values that need no `opaque` value -- a shape, and the tints only a rule
-# gated on the glass (`body:not(.opaque-controls)`) reads; any other records its opaque value
-GLASS_WITHOUT_OPAQUE = {
-    "glass-rim-mask": "the ring's mask is a shape, the same in every configuration",
-    "glass-control": "read only while the glass is on; opaque, a control keeps its own face",
-    "glass-control-edge": "read only while the glass is on; opaque, a control keeps its own edge",
-    "glass-control-hover": "read only while the glass is on; opaque, a control keeps its own hover",
+# The settled ground (LAWS.md, "The ground"): all a page is drawn with. One more value enters it
+# there first, with its reason.
+GROUND = {
+    "type": {"13px/20px", "12px/20px", "16px/24px", "14px/20px", "18px/24px"},
+    "weight": {"400", "600"},
+    "control": {"24px", "32px"},
+    "corner": {"4px", "8px", "999px"},
+    "shadow": {
+        "0 2px 3px -1px rgba(0,0,0,.05)",
+        "0 6px 20px rgba(0,0,0,.08)",
+        "0 8px 24px rgba(0,0,0,.45)",
+    },
+    "light": {
+        *("#ffffff", "#f7f7f7", "#ebebeb", "#cbcbcb", "#161616", "#6f6f6f"),
+        *("#2272b4", "#0e538b", "rgba(34,114,180,.16)", "#117a58", "#c43636", "#975a0c"),
+    },
+    "dark": {
+        *("#11171c", "#1f272d", "#28333b", "#37444f", "#e8ecf0", "#92a4b3"),
+        *("#4299e0", "#bae1fc", "rgba(138,202,255,.16)", "#41b88a", "#ec6a6a", "#dd9a42"),
+    },
+}
+LAW = "LAWS.md, The ground"
+# the groups that hold the ground's colours; the wash behind the frame is one value of its own
+COLOURS = ("role.ground", "role.ink", "role.line", "role.fill", "role.tone")
+WASH = "wash"
+CHARTS = ("component.chart", "component.picture", "component.tries")
+CHART_SHEET = "13-chart.css"
+# a page printed, or read in the system's own forced colours, takes the system's
+SYSTEM_SHEET = "11-accessibility.css"
+RISES = re.compile(r"\.(?:gain|loss|pos|neg)\b")
+A_CONTROL = re.compile(r"\[data-control|\.(?:button|icon-btn|ui-field|text-btn|picker-trigger)\b")
+A_TICK = re.compile(r"checkbox|radio|\.is-box")
+DECLARED = re.compile(r"([A-Za-z-]+)\s*:\s*([^;{}]+)(?=[;}])")
+HEIGHTS = {"height", "min-height"}
+WORDS = {"font-size", "line-height", "font-weight", "font"}
+CORNER = re.compile(r"border(?:-[a-z]+)*-radius")
+COLOURED = re.compile(
+    r"color|background(?:-color|-image)?|outline(?:-color)?|fill|stroke|caret-color|accent-color"
+    r"|border(?:-(?:top|right|bottom|left|block|inline)(?:-(?:start|end))?)?(?:-color)?"
+    r"|text-decoration(?:-color)?"
+)
+# what a colour's place may say beside a colour
+BESIDE = {
+    *("none", "transparent", "inherit", "currentColor", "var", "calc", "color-mix", "in", "srgb"),
+    *("solid", "dashed", "dotted", "underline", "padding-box", "no-repeat", "center", "deg"),
+    *("linear-gradient", "repeating-linear-gradient", "to", "top", "right", "bottom", "left"),
 }
 
 
@@ -119,6 +159,110 @@ def rules(text: str) -> list[tuple[str, str, list[tuple[str, str]]]]:
             i = j + 1
 
     walk(0, len(masked), "")
+    return out
+
+
+def _subjects(selector: str) -> list[str]:
+    """What each selector of a list ends on: the thing itself, never what holds it."""
+    ends = []
+    for one in _split_top(selector, ","):
+        spaced = one.replace(">", " ").replace("+", " ").replace("~", " ")
+        ends.append(_split_top(spaced.strip(), " ")[-1])
+    return ends
+
+
+def declared(text: str) -> list[tuple[int, str, str, str]]:
+    """(line, selector, property, value) of every declaration of a sheet's rules."""
+    masked = re.sub(r"@font-face\s*\{[^}]*\}", lambda m: " " * len(m.group(0)), _masked(text))
+    out = []
+    for m in DECLARED.finditer(masked):
+        opened = masked.rfind("{", 0, m.start())
+        start = max(masked.rfind(mark, 0, opened) for mark in "{};") + 1
+        selector, value = (" ".join(x.split()) for x in (masked[start:opened], m.group(2)))
+        out.append((text.count("\n", 0, m.start()) + 1, selector, m.group(1), value))
+    return out
+
+
+def off_the_ground(groups: dict[str, dict], css: dict[str, str]) -> list[str]:
+    """What a token holds, or a sheet writes or reads, that the settled ground does not name."""
+    of = {name: group for group, body in groups.items() for name in body["tokens"]}
+    values = {
+        name: {mode: value for mode, value in held.items() if mode != "about"}
+        for body in groups.values()
+        for name, held in body["tokens"].items()
+    }
+    kinds = {"weight-": "weight", "control-": "control", "radius-": "corner", "shadow-": "shadow"}
+    out: list[str] = []
+
+    def named(name: str, mode: str, value: str) -> bool:
+        if size := re.fullmatch(r"style-([a-z]+)-size", name):
+            leading = values.get(f"style-{size.group(1)}-leading", {}).get(mode)
+            return f"{value}/{leading}" in GROUND["type"]
+        kind = next((k for start, k in kinds.items() if name.startswith(start)), None)
+        if kind and of[name].startswith(("scale.", "role.depth")):
+            return value in GROUND[kind] or value.startswith("calc(")
+        if name == WASH or of[name] in CHARTS or not COLOUR.search(value):
+            return True
+        themes = [mode] if mode in ("light", "dark") else ["light", "dark"]
+        return of[name] in COLOURS and all(value in GROUND[theme] for theme in themes)
+
+    for name, held in values.items():
+        out += [
+            f"parameters.json: --{name} holds {value}, which the ground does not name ({LAW})"
+            for mode, value in held.items()
+            if not named(name, mode, value)
+        ]
+
+    def control_height(value: str) -> bool:
+        names = VAR.findall(value)
+        return value in {"0", "auto", "100%", "inherit"} or (
+            bool(names)
+            and all(
+                of.get(n) == "scale.control"
+                or all(map(control_height, values.get(n, {"": ""}).values()))
+                for n in names
+            )
+        )
+
+    def stands(sheet: str, selector: str, prop: str, value: str) -> bool:
+        names = VAR.findall(value)
+        read = {of.get(n, "") for n in names}
+        said = set(re.findall(r"[A-Za-z-]+|[\d.]+(?:%|[a-z]+)?", re.sub(r"--[\w-]+", "", value)))
+        if prop in WORDS:
+            on_a_grid = any(line in value for line in LINE_GRIDS)
+            return on_a_grid or (read <= {"scale.type"} and said <= {"var", "inherit"})
+        if sheet == CHART_SHEET:
+            return True
+        if CORNER.fullmatch(prop):
+            return read <= {"scale.radius"} and said <= {"var", "0", "50%", "inherit"}
+        if prop == "box-shadow":  # a shadow is a token; a line drawn as one has no blur
+            layers = [
+                [part for part in _split_top(layer.strip(), " ") if part and part != "inset"]
+                for layer in _split_top(value, ",")
+            ]
+            line = all(len(one) == 3 or (len(one) > 3 and one[2] == "0") for one in layers)
+            return line or (read <= {"role.depth"} and said <= {"var", "none", "important"})
+        ends = _subjects(selector) if prop in HEIGHTS else []
+        if any(A_CONTROL.search(end) and not A_TICK.search(end) for end in ends):
+            return control_height(value)
+        if COLOURED.fullmatch(prop):
+            marks = any(
+                COLOUR.search(ink)
+                for n in names
+                if of.get(n) in CHARTS
+                for ink in values[n].values()
+            )
+            moves = {"rise", "fall"} & set(names) and not RISES.search(selector)
+            return not ({w for w in said if w[0].isalpha()} - BESIDE or marks or moves)
+        return True
+
+    for sheet, text in css.items():
+        for line, selector, prop, value in declared(text) if sheet != SYSTEM_SHEET else ():
+            if not stands(sheet, selector, prop, value):
+                out.append(
+                    f"{sheet}:{line}: `{selector}` {{ {prop}: {value} }} -- the ground has a token "
+                    f"for it ({LAW})"
+                )
     return out
 
 
@@ -200,12 +344,6 @@ def problems(update_baseline: bool = False) -> list[str]:
     for name in overrides:
         if name not in tokens:
             out.append(f"parameters.json: the override --{name} names no parameter")
-    for name, values in p["groups"].get("material.glass", {}).get("tokens", {}).items():
-        if "opaque" not in values and name not in GLASS_WITHOUT_OPAQUE:
-            out.append(
-                f"parameters.json: --{name} has no `opaque` value -- law 150 records the "
-                "configuration without the glass for every value of it"
-            )
     try:
         generated = parameters_css(p)
     except SystemExit as error:
@@ -219,6 +357,7 @@ def problems(update_baseline: bool = False) -> list[str]:
         for path in sorted((SRC / "js").rglob("*.js"))
     }
     known = set(tokens) | set(arguments)
+    out += off_the_ground(p["groups"], css)
 
     for name, text in css.items():
         for _media, selector, decls in rules(text):

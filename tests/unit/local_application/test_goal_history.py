@@ -65,7 +65,9 @@ def test_a_goal_its_conclusion_and_the_persons_responses(monkeypatch) -> None:
         goal_history.prepare_note({"kind": "HYPOTHESIS", "statement_id": "named"})["statement_id"]
         == "named"
     )
-    declaration = SimpleNamespace(title="A study", objective="Does it survive costs?")
+    declaration = SimpleNamespace(
+        title="A study", objective="Does it survive costs?", kind="RESEARCH"
+    )
     goal: Any = SimpleNamespace(goal_id="g1", declaration=declaration, statements=())
     goal_history.saved(None, goal, "HUMAN")
     known: Any = SimpleNamespace(goal_id="g-known", declaration=declaration)

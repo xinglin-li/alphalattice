@@ -6,8 +6,7 @@ import json
 import os
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from contextlib import nullcontext, suppress
-from datetime import UTC, datetime
+from contextlib import nullcontext
 from pathlib import Path
 from secrets import token_hex
 from threading import RLock
@@ -88,20 +87,24 @@ def session_work_declaration(operation: str, vendor: str) -> dict[str, object]:
 SESSION_WORK_TITLE = "Session work: "
 
 
+def session_work_named(title: str | None) -> str | None:
+    """The operation a title names as a session's own work; None for any other title."""
+    command = (title or "").removeprefix(SESSION_WORK_TITLE)
+    if command == title:
+        return None
+    return next((o for o, g in GRAMMAR.items() if f"{g.noun} {g.verb}" == command), None)
+
+
 def session_work_operation(declaration: GoalDeclaration) -> str | None:
     """The operation whose automatic declaration this exactly is, for its display; None for
     any other. The record keeps its declaration as written: a page says it in the operation's
     own words, never its command."""
-    command = declaration.title.removeprefix(SESSION_WORK_TITLE)
-    if command == declaration.title:
+    if (operation := session_work_named(declaration.title)) is None:
         return None
-    for operation, grammar in GRAMMAR.items():
-        if f"{grammar.noun} {grammar.verb}" != command:
-            continue
-        for vendor in ("codex", "claude-code"):
-            automatic = session_work_declaration(operation, vendor)
-            if declaration == GoalDeclaration.model_validate(automatic):
-                return operation
+    for vendor in ("codex", "claude-code"):
+        automatic = session_work_declaration(operation, vendor)
+        if declaration == GoalDeclaration.model_validate(automatic):
+            return operation
     return None
 
 
@@ -283,7 +286,6 @@ class GoalStore:
         self.decisions = Decisions(self.workspace / DECISIONS_DATABASE, lambda: UUID(uuid7()))
         # HTTP handlers share this one store under the existing process writer lease.
         self.lock = RLock()
-        self._asked: dict[UUID, datetime] = {}  # when a goal from before ids named a time was asked
 
     def load(self, goal_hash: str) -> Goal:
         """One exact revision, verified by its content hash."""
@@ -297,6 +299,12 @@ class GoalStore:
         if value.workspace_id != self.workspace_id:
             raise ValueError("goal.workspace_mismatch")
         return value
+
+    def declaration_of(self, goal_id: UUID | None) -> GoalDeclaration | None:
+        """What a goal is declared to be by its last revision, whose words are the ones a person
+        reads; nothing for no goal, or for one this store does not hold."""
+        goal = None if goal_id is None else self.head(goal_id)
+        return None if goal is None else goal.declaration
 
     def head(self, goal_id: UUID) -> Goal | None:
         """A goal's current revision, or nothing when no such goal was opened."""
@@ -358,6 +366,11 @@ class GoalStore:
 
     def bound(self, session: GoalSession) -> Goal | None:
         """The open goal a session is bound to, if any; a closed goal binds no more work."""
+        goal = self.named(session)
+        return goal if goal is not None and goal.state == "OPEN" else None
+
+    def named(self, session: GoalSession) -> Goal | None:
+        """The goal a session's binding names, whatever its state, for a read of it alone."""
         path = self._session_path(session)
         if not path.is_file():
             return None
@@ -365,9 +378,7 @@ class GoalStore:
             goal_id = UUID(json.loads(path.read_bytes())["goal_id"])
         except (KeyError, ValueError, OSError) as error:
             raise ValueError("goal.session_binding_invalid") from error
-
-        head = self.head(goal_id)
-        return head if head is not None and head.state == "OPEN" else None
+        return self.head(goal_id)
 
     def _declarations(self) -> Path:
         return self.content.root / "declarations" / f"v{DECLARATION_ENCODING}"
@@ -584,45 +595,6 @@ class GoalStore:
         records = self.content.root / "attribution"
         kept = {UUID(path.name) for path in records.iterdir()} if records.is_dir() else set()
         return tuple(sorted(kept - set(self.goal_ids())))
-
-    def newest_first(self, limit: int, before: UUID | None = None) -> tuple[list[UUID], bool]:
-        """One page of the goals after `before`, the newest first, and whether more follow; no
-        goal's record is opened to choose it.
-
-        A Host's id names its time. One made before ids did names none: those stand last, by when
-        each was asked as its own record says, which no later revision moves. That is read once
-        for each and only for a page that reaches them; no such id is made any more.
-
-        Args:
-            limit: How many ids the page holds at most.
-            before: The id the last page ended with; None for the first page.
-
-        Returns:
-            The page's ids, and whether another page follows.
-        """
-        ids = self.goal_ids()
-        dated = [i for i in reversed(ids) if i.version == 7]
-        undated = [i for i in ids if i.version != 7]
-        if before is None or before.version == 7:
-            page = [i for i in dated if before is None or i < before]
-            if len(page) >= limit:
-                return page[:limit], len(page) > limit or bool(undated)
-            page += self._as_asked(undated)
-        else:
-            older = self._as_asked(undated)
-            page = older[older.index(before) + 1 :] if before in older else []
-        return page[:limit], len(page) > limit
-
-    def _as_asked(self, undated: list[UUID]) -> list[UUID]:
-        """These goals by when each was asked, the newest first; one whose record cannot be read
-        stands last, and is asked again."""
-        for goal_id in undated:
-            if goal_id not in self._asked:
-                with suppress(ValueError, OSError):
-                    if (goal := self.head(goal_id)) is not None:
-                        self._asked[goal_id] = goal.intent_registered_at
-        never = datetime.min.replace(tzinfo=UTC)
-        return sorted(undated, key=lambda i: (self._asked.get(i, never), i), reverse=True)
 
     def tryout(self) -> Goal | None:
         """The workspace's one five-minute trial goal, if already opened."""

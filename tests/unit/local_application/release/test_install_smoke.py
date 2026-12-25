@@ -253,7 +253,7 @@ def test_the_cut_pins_the_checkout_to_its_wheels_published_release(
             "[mcp_servers.alphalattice]\n"
             'command = "alphalattice-mcp"\n'
             'enabled_tools = ["wait_task", "serve_workspace", "bundle_submit"]\n'
-            "tool_timeout_sec = 540\n\n[after]\nkept = 1\n"
+            'tool_timeout_sec = 540\nenv_vars = ["CODEX_HOME"]\n\n[after]\nkept = 1\n'
         ),
     }
     for name, text in files.items():
@@ -284,7 +284,9 @@ def test_the_cut_pins_the_checkout_to_its_wheels_published_release(
         "command": "uv",
         "args": args,
         "startup_timeout_sec": server["startup_timeout_sec"],
+        "tool_timeout_sec": server["tool_timeout_sec"],
         "enabled_tools": server["enabled_tools"],
+        "env_vars": server["env_vars"],
     }
     assert args[boot + 1] == "alphalattice==9.8.7" and "--python" in args[:boot]
     assert args[args.index("--python") + 1] == "3.14"

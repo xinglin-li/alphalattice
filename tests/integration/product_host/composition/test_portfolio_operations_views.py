@@ -98,6 +98,7 @@ def _asked(books, reviewed, still_open, day, monkeypatch, of=None, update=None):
     host = SimpleNamespace(
         dispatcher=SimpleNamespace(serving_request=_nothing_held, clock=lambda: NOW),
         goals=SimpleNamespace(store=None),
+        activations=None,
         _research_history=lambda: SimpleNamespace(listing=listing, checkpoint=_sealed),
         _first_screen=lambda entry, standing, review, _language, _now, floor: {
             "floor": floor(*entry["book"].values()),
@@ -329,7 +330,9 @@ def test_a_day_is_composed_once_until_its_words_change(monkeypatch):
     line = [
         {"date": day, "ours": n / 100, "index": 0.0} for n, day in enumerate(["12-14", "12-15"])
     ]
-    facts = iter([{"result": {"line": line}, "first": None}])  # and no second read
+    known = {"result": {"line": line}, "first": None, "picked": "2026-12-22", "chosen": {}}
+    known |= {"sectors": {}, "listed": {}}
+    facts = iter([known])  # and no second read
     monkeypatch.setattr(workbench_review, "workbench_review", lambda *_: None)
     monkeypatch.setattr(day_facts, "day_facts", lambda _host, _readback: next(facts))
     monkeypatch.setattr(
@@ -341,6 +344,7 @@ def test_a_day_is_composed_once_until_its_words_change(monkeypatch):
                 "names": reading.companies,
                 "compared": None,
                 "holdings": [],
+                "top": {"now": "0.0%", "before": ""},
             }
         ),
     )
@@ -390,44 +394,34 @@ const assert=require('node:assert/strict');const {chromium}=require('playwright-
 (async()=>{
  const [launch,books]=process.argv.slice(1),sealed=Object.entries(JSON.parse(books));
  const browser=await chromium.launch({headless:true});
- const at=(page,address)=>
-  page.goto(new URL('/workbench.html'+address,launch).href).then(()=>page.reload());
- const named=page=>page.locator('.page-card .page-name').evaluateAll(all=>
-  all.map(one=>(one.querySelector('small')||one).textContent.trim()));
+ const rows=(page,table,cell)=>page.locator(`[data-table="${table}"] tr[data-key]`).evaluateAll(
+  (all,cell)=>Object.fromEntries(all.map(row=>
+   [row.dataset.key.split(':')[1],row.querySelector(cell).textContent.trim()])),cell);
  try {
   const page=await browser.newPage();await page.goto(launch.replace(/#.*/,'')+'#page=overview');
   const failures=[];page.on('pageerror',error=>failures.push(error.message));
-  for (const [day,held] of sealed) {
-   const rows=Object.entries(held).map(([ticker,[was,now]])=>({ticker,was,now}));
-  const now=rows.filter(row=>row.now!=='0.00%'),tickers=some=>some.map(row=>row.ticker).sort();
-  const moved=rows.filter(row=>(row.was==='0.00%')!==(row.now==='0.00%'));
-   // Each list of the day is whole on a press, and names what the day's own sealed update records.
-   for (const key of ['holdings','changes']) {
-    await at(page,'#page=overview&card='+key+'&date='+day);
-    await page.waitForSelector('.page-card[data-card="'+key+'"]');
-    const rest=page.locator('[data-action="today-all"]');if (await rest.count()) await rest.click();
-    await rest.waitFor({state:'detached'});
-    const names=(await named(page)).sort();
-    assert.deepEqual(names,tickers(key==='changes'?moved:now),day+': each of '+key);
-    if (key==='changes') continue;
-    const weights=await page.locator('.page-card .page-figure').allTextContents();
-    assert.deepEqual(weights.sort(),now.map(row=>row.now).sort(),day+': at its own weight');
-   }
+  const at=address=>page.goto(new URL('/workbench.html#'+new URLSearchParams(address),launch).href)
+   .then(()=>page.reload());
+  for (const [day,book] of sealed) {
+   const of=shares=>Object.fromEntries(Object.entries(book).flatMap(shares));
+   await at({page:'overview',date:day});
+   await page.waitForFunction(day=>window.AlphaLattice.data.today().value?.date===day,day);
    const said=await page.evaluate(()=>window.AlphaLattice.data.today().value);
-   assert.deepEqual([said.date,said.review,said.cards.watch],[day,'REVIEW_UNFINISHED',null]);
-   // The book's own page stands at the same day, each share before and now the update's.
-   await at(page,'#'+new URLSearchParams({page:'portfolio',book:said.book_task_id,
-    performance:'forward',date:day,forward_update:said.earlier_update||''}));
-   await page.waitForSelector('.holdings-page:not([aria-busy]) .hold-row');
-   const read=await page.evaluate(()=>({day:window.AlphaLattice.data.today().value.date,
-    rows:[...document.querySelectorAll('.hold-row')].map(row=>
-     [row.dataset.value,...['.today-was','.today-share'].map(share=>
-      row.querySelector(share).textContent.trim())])}));
-   assert.equal(read.day,day);
-   assert.ok(read.rows.length>9,'its holdings are listed: '+JSON.stringify(read.rows.slice(0,2)));
-   const shown=read.rows.map(([ticker,was,now])=>[ticker,[was,now.endsWith('%')?now:'0.00%']]);
-   assert.deepEqual(Object.fromEntries(shown),held,
+   assert.deepEqual([said.review,said.reviewed_as],['REVIEW_UNFINISHED',null]);
+   // Its own pages stand at the same day: every holding at its weight, and every change of it.
+   const place={page:'portfolio',book:said.book_task_id,performance:'forward',date:day,
+    forward_update:said.earlier_update||''};
+   await at(place);await page.waitForSelector('[data-table="held"] tr[data-key]');
+   assert.deepEqual(await rows(page,'held','td.is-number'),
+    of(([name,[,now]])=>now==='0.00%'?[]:[[name,now]]),day+': each holding at its own weight');
+   await at({...place,list:'changes'});
+   await page.waitForSelector('[data-table="moved"] tr[data-key]');
+   const moved=await rows(page,'moved','td.is-figures');
+   const side=(share,bare)=>share==='0.00%'?'\u2013':bare?share.replace('%',''):share;
+   assert.deepEqual(moved,of(([name,[was,now]])=>name in moved||(was==='0.00%')!==(now==='0.00%')
+    ?[[name,side(was,true)+' \u2192 '+side(now)]]:[]),
     day+': each share before and now is the one its own sealed update records');
+   assert.ok(Object.keys(moved).length,day+': something changed');
    // A page of the same group keeps the day, and never shows another.
    await page.evaluate(()=>window.AlphaLattice.navigate('performance'));
    await page.waitForSelector('.performance-page:not([aria-busy])');
@@ -435,13 +429,6 @@ const assert=require('node:assert/strict');const {chromium}=require('playwright-
     window.AlphaLattice.data.raw().forward_holdings.entry_session]);
    assert.deepEqual(kept,[day,day],'Performance stands at the same day');
   }
-  // Beside a conversation the list keeps each holding's sector and its order.
-  await page.setViewportSize({width:560,height:900});await page.goBack();
-  const sector=page.locator('.hold-row .hold-sector').first();
-  await sector.waitFor({state:'attached'});
-  assert.notEqual(await sector.evaluate(cell=>getComputedStyle(cell).display),'none');
-  const order='[data-action="holding-sort"][data-value="sector"]';await page.locator(order).click();
-  await page.locator(order+'[aria-pressed="true"]').waitFor();
   assert.deepEqual(failures,[]);console.log('Each list tells its own day');
  } finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

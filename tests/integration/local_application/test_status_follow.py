@@ -68,6 +68,7 @@ from alphalattice.interface.local_application.cli_contract import (
 )
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.interface.local_application.portfolio_research import (
+    LEAD_STEP_OPERATIONS,
     LocalApplicationError,
     PortfolioResearchOperationRequest,
 )
@@ -3014,19 +3015,19 @@ def test_a_literal_follower_asks_then_goes_on_to_the_review(
 def test_an_open_workbench_asks_and_the_first_use_goes_on(
     asking: _AskingHost, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Home shows the questions, so the early answer points there and its command needs no
+    """Overview shows the questions, so the early answer points there and its command needs no
     reply; the person answers on the page while it runs."""
     asking.workbench_open = True
     answer = _printed(asking, _FIRST_USE_WORDS, capsys)
     first = answer["data"]
     assert (first["status"], asking.now) == ("STILL_RUNNING", 0.0)
     assert first["next_action"] != _ASK and first["first_use"]["ask_now"] == []
-    assert "on Home" in first["detail"] and "needs no reply" in first["detail"]
+    assert "on Overview" in first["detail"] and "needs no reply" in first["detail"]
 
     asking.replies_at = 600.0
     onward = _onward(answer)
     while (answer := _printed(asking, onward, capsys))["status"] == "STILL_RUNNING":
-        assert "on Home" not in str(answer.get("detail"))  # said once
+        assert "on Overview" not in str(answer.get("detail"))  # said once
         onward = _onward(answer)
     assert answer["status"] == "JUDGEMENT" and asking.now == asking.PREPARES
 
@@ -3122,6 +3123,7 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
         answer = _first_use(host, bundle_root=tmp_path / "analysts")
 
     sent = [d["operation"] for d in host.sent]
+    assert {*sent} <= LEAD_STEP_OPERATIONS  # as the server sends it for a lead that only reads
     road = ("RESEARCH_STRATEGY_INSTALL", "RUN", "STRATEGY_ACTIVATE_RUN", "ROAD_RUN")
     assert [sent.index(operation) for operation in road] == sorted(
         sent.index(operation) for operation in road
@@ -4424,6 +4426,9 @@ def test_a_strategy_build_takes_each_offered_step_as_its_owner_admits_it_and_ins
     host = _BuildHost(tmp_path / "workspace", missing=missing, done=done or frozenset())
     answer = _build(host)
 
+    assert {
+        step["sent"] for step in answer["steps"]
+    } <= LEAD_STEP_OPERATIONS  # a first use builds it too
     assert answer["status"] == "STRATEGY_INSTALLED"
     assert answer["book_weight_rules"] == {"BAL": "ew", "G6": "mu.iv0"}
     assert "frozen book" in answer["detail"]

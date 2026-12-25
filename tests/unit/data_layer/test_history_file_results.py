@@ -27,6 +27,7 @@ RESULT = FileResult(
     years=[(2024, {"strategy": 0.11, "list": 0.09})],
     months=["2024-12"],
     monthly_returns=[0.02],
+    sessions=504,
     tells=True,
 )
 
@@ -36,7 +37,11 @@ def test_the_lead_and_its_error_are_of_neither_book() -> None:
     """They set the two books apart, so they are kept with no book named."""
     alone = {name: value for name, _, whose, value in measures_of(RESULT) if not whose}
 
-    assert alone == {"strategy_lead": 0.031, "strategy_lead_error": 0.012}
+    assert alone == {
+        "strategy_lead": 0.031,
+        "strategy_lead_error": 0.012,
+        "strategy_judged_sessions": 504,
+    }
 
 
 @pytest.mark.proves("data_layer.a_files_measures_say_whose_they_are")

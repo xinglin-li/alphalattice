@@ -11,7 +11,7 @@ import pytest
 
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.portfolio_inputs.benchmark import build_portfolio_benchmark_surface
-from alphalattice.control.product_host.composition import day_facts
+from alphalattice.control.product_host.composition import day_facts, portfolio_result_context
 from alphalattice.control.product_host.composition.day_facts import (
     index_returns,
     replayed_days,
@@ -122,7 +122,7 @@ def _operations(cost, tmp_path):
         load_result=lambda name: SimpleNamespace(economic_ledger_hash=f"{name} economics"),
         load_economics={"result economics": SimpleNamespace(cost_bps_per_side=cost)}.get,
     )
-    manifests = {UUID(int=7): SimpleNamespace(result_hash="result")}
+    manifests = {UUID(int=7): SimpleNamespace(result_hash="result", program_hash="program")}
     return SimpleNamespace(
         application=SimpleNamespace(
             ledger=ledger, pipeline=SimpleNamespace(find_for_task=manifests.get)
@@ -171,11 +171,12 @@ def test_an_update_of_no_saved_book_has_no_result(tmp_path):
     settled = {"5": {"series": [{"net_simple_return": 0.01}]}}
     readback = {
         "realized_performance": {"source_book_task_id": None, "cost_lanes": settled},
-        "schedule": {"holding_end_session": "2026-12-24"},
-        "publication": {"active_entry": None},
+        "schedule": {"formation_session": "2026-12-22", "holding_end_session": "2026-12-24"},
+        "publication": {"active_entry": None, "pending_proposal": None},
     }
     said = day_facts.day_facts(_operations("5", tmp_path), readback)
-    assert said == {"result": None, "first": "2026-12-24"}
+    none = {"sectors": {}, "listed": {}, "chosen": {}}
+    assert said == {"result": None, "first": "2026-12-24", "picked": "2026-12-22"} | none
 
 
 @pytest.mark.proves("product_host.a_day_says_its_result_against_the_index")
@@ -189,3 +190,92 @@ def test_a_workspace_without_a_price_store_has_no_index(tmp_path):
     assert day_facts.index_sessions(tmp_path) == ()
     assert day_facts.index_returns(tmp_path, [settled]) == {}
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.proves("product_host.a_days_holdings_stand_beside_the_whole_list")
+def test_each_industry_says_its_part_of_the_list_the_book_chooses_from(monkeypatch, tmp_path):
+    """The list is the book's own on the session its weights were formed, by its companies."""
+    known = {"a": "Energy", "b": "Technology", "c": "Technology", "d": ""}
+    asked = []
+    monkeypatch.setattr(
+        portfolio_result_context,
+        "saved_portfolio_sectors",
+        lambda **named: asked.append(named["session"]) or {"by_listing": known},
+    )
+    operations = _operations("5", tmp_path)
+    operations.workspace_manifest = "manifest"
+    operations.application.ledger.load_program = lambda name: name
+    readback = {
+        "realized_performance": {"source_book_task_id": str(UUID(int=7))},
+        "schedule": {"formation_session": "2026-12-18"},
+        "position_rows": [{"listing_id": listing, "name": listing.upper()} for listing in "ad"],
+    }
+    held, listed = day_facts.day_sectors(operations, readback)
+    assert (asked, held) == ([date(2026, 12, 18)], {"A": "Energy"})
+    assert listed == {"Energy": 25.0, "Technology": 50.0}
+
+
+AXIS = ("a", "b", "c", "d")
+
+
+def _chosen(*parts, position=3, **checkpoint):
+    """Why a day's positions changed, of a book two scores choose one of by turns in two parts:
+    `parts` holds each score's own (component, scores, the part due today, the other part)."""
+    rules = {"top_k": 1, "exit_rank": 2, "tranches": 2, "review_phase": 0}
+    components = tuple(SimpleNamespace(component_id=name) for name, *_ in parts)
+    held = {None: (0.0,) * 4} | {a: tuple(0.5 * (a == b) for b in AXIS) for a in AXIS}
+    sealed = SimpleNamespace(
+        recipe=SimpleNamespace(**rules, components=components),
+        ordered_listing_ids=AXIS,
+        selected_book=None,
+    )
+    vars(sealed).update(checkpoint)
+    proposal = {
+        "input": {
+            "components": [
+                {
+                    "ordered_listing_ids": list(scores),
+                    "scores": list(scores.values()),
+                    "decision_eligible": [listing != "d" for listing in scores],
+                }
+                for _, scores, _, _ in parts
+            ]
+        },
+        "book": {
+            "next_position": position,
+            "sleeves": [held[one] for _, _, due, other in parts for one in (other, due)],
+        },
+    }
+    history = SimpleNamespace(checkpoint={"sealed": sealed}.get)
+    readback = {
+        "publication": {"checkpoint_hash": "sealed", "pending_proposal": proposal},
+        "listing_labels": {listing: listing.upper() for listing in AXIS},
+    }
+    return day_facts.day_chosen(SimpleNamespace(_research_history=lambda: history), readback)
+
+
+@pytest.mark.proves("product_host.a_days_change_names_the_score_that_made_it")
+def test_a_change_names_the_score_and_the_rank_that_made_it():
+    """Only the part of the book due that day is chosen again: who enters it and who leaves it, by
+    the engine's own choice over the day's sealed scores."""
+    trend = ("TREND", {"a": 1.0, "b": 9.0, "c": 5.0, "d": 8.0}, "a", "c")
+    rebound = ("REBOUND", {"c": 9.0, "a": 7.0, "d": None}, "d", "c")
+    said = _chosen(trend, rebound)
+    assert said["rule"] == {"picks": 1, "leaves": 2, "parts": 2}
+    assert said["ranks"] == {
+        "B": {"in": ("TREND", 1)},
+        "A": {"out": ("TREND", 3)},
+        "C": {"in": ("REBOUND", 1)},
+        "D": {"out": ("REBOUND", None)},
+    }
+    holds = {"B": [("TREND", 1)], "C": [("TREND", 2), ("REBOUND", 1)]}
+    assert said["holds"] == holds, "what each score holds once the day is done"
+    kept = ("TREND", {"a": 5.0, "b": 9.0, "c": 1.0, "d": None}, "a", None)
+    assert _chosen(kept)["ranks"] == {}, "one still inside its limit stays"
+
+
+@pytest.mark.proves("product_host.a_days_change_names_the_score_that_made_it")
+def test_a_book_weighed_whole_and_a_day_without_a_proposal_name_no_score():
+    one = ("TREND", dict.fromkeys(AXIS, 1.0), "a", "c")
+    assert _chosen(one, selected_book="a whole one") == {}
+    assert day_facts.day_chosen(None, {"publication": {"pending_proposal": None}}) == {}

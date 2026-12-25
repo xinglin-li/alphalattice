@@ -339,8 +339,8 @@ async function check(name,fn){await fn();checks.push(name);}
     const visit=async(left,mode)=>{const ctx=context(empty,{address:'',mode});if(left)vm.runInContext(`savePreference('entry',${JSON.stringify(left)})`,ctx.c);
       ctx.boot();const first=ctx.renders[0];await until(()=>ctx.p.Data.workspaceStatus==='ready','the visit connects');await settle();return [first,ctx.p.app.page,q(ctx).get('list')||''];};
     assert.deepEqual(await visit(''),['overview','overview','']);assert.deepEqual(await visit('today'),['overview','overview','']);
-    assert.deepEqual(await visit('strategies'),['strategies','strategies','']);assert.deepEqual(await visit('record'),['requests','requests','']);
-    for(const gone of ['holdings','changes'])assert.deepEqual(await visit(gone),['overview','overview',''],'an entry that is no more opens Today');
+    assert.deepEqual(await visit('strategies'),['strategies','strategies','']);assert.deepEqual(await visit('requests'),['requests','requests','']);
+    for(const gone of ['holdings','record'])assert.deepEqual(await visit(gone),['overview','overview',''],'an entry that is no more opens Today');
     assert.deepEqual(await visit('review'),['overview','overview',''],'Review waits on Today, which says why, while no day is read');
     assert.deepEqual((await visit('strategies','UPGRADE')).slice(1),['upgrade',''],'an upgrade that waits comes before the entry');
   });

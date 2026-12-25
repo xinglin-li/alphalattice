@@ -1150,6 +1150,7 @@ class Roads:
         wake: Mapping[str, Any] | None,
         wait_seconds: float | None,
         caller: OperationCaller,
+        unasked: bool = False,
     ) -> dict[str, Any]:
         """Approve or join the road, let it advance, and answer at its checkpoint or at the bound.
 
@@ -1163,7 +1164,10 @@ class Roads:
         answers once the road moves past it, or STILL_RUNNING at its bound, so a lead that sent
         every answer a checkpoint awaits waits in one call for the next. Named while the road
         still waits on the caller's own step there, it answers the stall `road.caller_step_owed`
-        with that step."""
+        with that step.
+
+        A step nobody was asked to approve (`unasked`) moves the first use's own review alone:
+        any other, or a new one, is refused before anything is written."""
         deadline = monotonic() + min(wait_seconds or _WAIT_SECONDS, CEILING)
         past = checkpoint if decision is None else None
         requester = declared_sender()
@@ -1188,11 +1192,16 @@ class Roads:
                     if joined is not None
                     else self.ledger.selected(spec, inputs, requester)
                 )
-                if fresh := road_id is None:
-                    road_id = self.ledger.approve(
-                        spec, inputs, caller=caller, wake=wake, requester=requester, advancing=True
-                    )
+                fresh = road_id is None
                 late = {k: v for k, v in inputs.items() if k in spec.late}  # a join's late ones
+            if unasked and not self.operations.goals.own_review(
+                None if road_id is None else self.ledger.read(road_id)
+            ):
+                return refused("goal.lead_step_not_covered")
+            if road_id is None:
+                road_id = self.ledger.approve(
+                    spec, inputs, caller=caller, wake=wake, requester=requester, advancing=True
+                )
             if not fresh and late and (stopped := self._amend(road_id, late)) is not None:
                 return stopped
             state = self.ledger.read(road_id)
@@ -2465,6 +2474,7 @@ def route(call: WorkspaceOperationCall[Any]) -> dict[str, object]:
                     wake=wake,
                     wait_seconds=request.wait_seconds,
                     caller=call.caller,
+                    unasked=(sent := REQUEST_PROVENANCE.get()) is not None and sent.lead_step,
                 )
                 given = request.road_inputs or {}
                 road_id = answer.get("road_id")

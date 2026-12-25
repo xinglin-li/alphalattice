@@ -1,9 +1,10 @@
-/* The review's two pages. Review says what a published review came to and names each company to watch: a row pressed
- * opens in place with the filing's own sentence and what each reviewer holds. Sources, at its own address, says what was
- * read of every company. Both draw the Host's one value (`/api/workbench/review`); every figure is the value's own. */
+/* Risk notices: which of the companies held need care. How the book stands in five figures; a picture of what the risks are
+ * about by weight, those to watch in the one colour, each kind pressed for its companies; and the companies, each opened in the panel:
+ * at the left who read it and what was said, in order, at the right the risk with the filing's own words. It draws the Host's
+ * one value (`/api/workbench/review`); every figure is the value's own. */
 const LiveVerdict = (() => {
   const pages = new Set(['books', 'evidence', 'evidence-stream']); // `books`: the old list of books; the day's picker lists them
-  const S = {key: '', named: '', value: null, error: null, loading: false, again: 0, held: '', reading: null, all: false, found: 'with', query: '', sheet: null, unsure: ''};
+  const S = {key: '', named: '', value: null, error: null, loading: false, again: 0, held: '', reading: null};
   const say = (key, slots) => t('workbench.page.review_' + key, slots);
   const many = (n, key, slots = {}) => pluralText(n, 'workbench.page.review_' + key + '_one', 'workbench.page.review_' + key, {n: count(n), ...slots});
   const shows = () => pages.has(app.page) && !onDesk();
@@ -16,9 +17,8 @@ const LiveVerdict = (() => {
     return {...selector, ...(publication ? {review_publication_hash: publication} : {})};
   }
   const recorded = () => Data.history().filter((x) => x.raw?.book);
-  /* A published review never changes, so one read serves both pages in one language; one that is not named by its
+  /* A published review never changes, so one read serves the page in one language; one that is not named by its
    * publication is read again when History records another. */
-  const shut = () => { if (S.sheet) queueMicrotask(() => Window.closeInspector(false)); }; // a sheet is of the review it was opened from
   function read() {
     if (Data.workspaceStatus !== 'ready') return;
     let query;
@@ -27,10 +27,10 @@ const LiveVerdict = (() => {
     const key = JSON.stringify([named, language, newest, S.again]);
     if (S.key === key) return;
     if (S.value?.publication && query.review_publication_hash === S.value.publication && S.held === language + S.again) { Object.assign(S, {key, named, error: null, loading: false, reading: null}); return; }
-    if (S.named !== named && query.review_publication_hash !== S.value?.publication) { S.value = null; S.all = false; shut(); }
+    if (S.named !== named && query.review_publication_hash !== S.value?.publication) S.value = null;
     const reading = S.reading = {}, again = S.again;
     Object.assign(S, {key, named, error: null, loading: true});
-    const settle = (found) => { if (S.reading !== reading) return; if (found.value && found.value.publication !== S.value?.publication) shut(); Object.assign(S, {loading: false, held: language + again}, found); if (shows()) patchMain(); };
+    const settle = (found) => { if (S.reading !== reading) return; Object.assign(S, {loading: false, held: language + again}, found); if (shows()) patchMain(); };
     void Data.read('/api/workbench/review?' + new URLSearchParams({...query, language})).then((value) => settle({value}))
       .catch((error) => settle(error.name === 'AbortError' ? {key: ''} : {error}));
   }
@@ -56,13 +56,10 @@ const LiveVerdict = (() => {
     const all = days(), here = all.find((b) => same(b.selector) === same(v?.selector)), date = v?.date || here?.date;
     if (!all.length && !date) return '';
     const several = new Set(all.map((b) => b.strategy)).size > 1;
-    const choices = all.flatMap((b) => (b.reviews.length ? b.reviews : [null]).map((review, i) => ({value: at(b, review || undefined), title: titleOf(b),
+    const choices = all.flatMap((b) => (b.reviews.length ? b.reviews : [null]).map((review, i) => ({value: at(b, review || undefined), title: titleOf(b), again: i > 0,
       meta: [several && b.date ? b.strategy : '', review ? (i ? say('published', {date: when(review.at)}) : '') : say('none')].filter(Boolean).join(' · ')})));
-    const [before, words, after] = date ? LiveToday.dayWords(date) : ['', here ? titleOf(here) : t('Choose a saved book'), ''], wide = (part) => part ? html`<span class="today-wide">${part}</span>` : '';
-    const line = all.filter((b) => b.date && b.strategy === here?.strategy), i = line.indexOf(here);
-    const step = (book, ic, word) => btnAttrs(icon(ic), 'verdict-day', book ? at(book) : '', 'icon-btn compact', html`aria-label="${say(word)}" data-tip="${book ? titleOf(book) : say(word)}"${book ? '' : ' disabled'}`);
-    const chosen = here && at(here, here.reviews.find((r) => r.publication === v?.publication));
-    return html`<span class="verdict-days">${picker('verdictDay', choices, {kind: 'text', selected: chosen, label: say('day'), face: html`${wide(before)}${words}${wide(after)}`})}${step(i < 0 ? null : line[i + 1], 'back', 'earlier')}${step(i < 0 ? null : line[i - 1], 'arrow', 'later')}</span>`;
+    const chosen = here ? at(here, here.reviews.find((r) => r.publication === v?.publication)) : '';
+    return Board.days('verdictDay', 'verdict-day', choices, chosen, date || (here ? titleOf(here) : t('Choose a saved book')));
   }
   const DESK = {again: ['evidence', 'refresh', 'evidence_reading'], hand: ['handoff', 'edit', 'handoff'], export: ['report', 'file', 'report'], runs: ['evidence', 'history', 'review_runs']};
   const tools = () => Object.entries(DESK).map(([value, [, ic, word]]) => ({ic, action: 'verdict-desk', value, word: t('workbench.page.' + word)}));
@@ -73,159 +70,162 @@ const LiveVerdict = (() => {
     navigate(page, {...to, review_publication: way === 'export' ? to.review_publication : '', desk: page === 'evidence' ? '1' : '', parts: way === 'export' ? '1' : ''});
   }
 
-  const named = (name, ticker) => name && name !== ticker ? name : ticker;
-  const company = (name, ticker) => html`<span class="today-company"><span>${named(name, ticker)}</span>${named(name, ticker) === ticker ? '' : html`<small>${ticker}</small>`}</span>`;
-  const part = (v, reached) => v.totals.find((x) => x.reached === reached);
-  const filingWords = (f) => f.filed ? say('filing', {form: f.form, date: day(f.filed)}) : f.form;
-
-  /* A passage's filing, by the passage's handle. */
-  function sourceOf(v, id) {
-    for (const filings of Object.values(v.filings)) for (const filing of filings) if (filing.passages.some((p) => p.id === id)) return filing;
-    return null;
-  }
-
-  /* ---- Review: one line, then a row for each company to watch, in the review's own order; pressed, a row is its own card ---- */
-  const MOST = 4; // the companies shown before the rest is asked for
-  const worries = (v, h) => v.risks.filter((r) => r.serious && r.tickers.includes(h.ticker));
-  const objects = (s) => s.position === 'OBJECT' || s.position === 'CHALLENGE';
-  /* What the reviewers hold of this company: each who objects on one line; the unsure together on one that opens theirs.
-   * One who holds is not on the card, and with no objection nobody is. */
-  function voices(said, h) {
-    const against = said.filter(objects), unsure = said.filter((s) => s.position === 'RESERVE'), {ticker} = h, open = S.unsure === ticker;
-    const line = (s, word) => html`<li><b>${say(SEATS[s.member])}</b><span>${word}</span><span class="page-line">${h.tickers.length > 1 ? html`<small>${s.on.join(', ')}</small> ` : ''}${s.line || ''}</span></li>`;
-    if (!against.length) return '';
-    return html`<ul class="page-seats">${against.map((s) => line(s, say('said_' + s.position.toLowerCase())))}</ul>${unsure.length ? html`<p class="page-way">${btnAttrs(say('unsure', {n: count(unsure.length)}), 'verdict-unsure', ticker, 'text-btn', html`aria-expanded="${open}"`)}</p>${open ? html`<ul class="page-seats">${unsure.map((s) => line(s, ''))}</ul>` : ''}` : ''}`;
-  }
-  /* What stands behind a risk: its title, unless an objection's own line is all of it; the filing's words, a passage of prose
-   * before a table's; and what the reviewers hold of this company. */
-  function behind(v, r, h) {
-    const held = r.stances.filter((s) => h.tickers.includes(s.ticker)), voice = (s) => JSON.stringify([s.member, s.position, s.ruling, s.line]);
-    // one line says what is on several of its holdings only where who said it, how it was ruled and every word are the same
-    const said = held.filter((s, i) => held.findIndex((x) => voice(x) === voice(s)) === i).map((s) => ({...s, on: held.filter((x) => voice(x) === voice(s)).map((x) => x.ticker)})), quoted = r.passages.map((id) => { const f = sourceOf(v, id); return f && {text: f.passages.find((p) => p.id === id).text, form: f.form, filed: f.filed, address: f.address}; }).filter(Boolean);
-    const passage = quoted.find((x) => !x.text.startsWith('Columns: ')) || quoted[0];
-    return html`${r.title && !said.some((s) => objects(s) && s.line === r.title) ? html`<p class="page-why">${r.title}</p>` : ''}${passage ? Cards.quote(passage) : ''}${voices(said, h)}`;
-  }
-  function watched(v, h) {
-    const risks = worries(v, h), open = Cards.opened() === h.ticker, key = html`data-card="${h.ticker}"`;
-    const face = html`${Cards.name(h)}<span class="page-line">${open ? '' : h.line || t('workbench.page.today_disputed')}</span><span class="page-figure num">${h.share}</span>`;
-    const row = btnAttrs(face, 'card', h.ticker, 'page-row is-company is-line', html`${open ? '' : key} aria-expanded="${open}"`);
-    return open ? html`<li class="page-card" ${key}>${row}${risks.map((r) => behind(v, r, h))}</li>` : html`<li>${row}</li>`;
-  }
-  function answer(v) {
-    const all = v.watch, whole = S.all || all.findIndex((h) => h.ticker === Cards.opened()) >= MOST, shown = whole ? all : all.slice(0, MOST);
-    const rest = all.length - shown.length;
-    return html`${Cards.first(v.says)}${shown.length ? html`<ul class="page-rows">${shown.map((h) => watched(v, h))}</ul>` : ''}${rest ? html`<p class="page-way">${btn(say('rest', {n: count(rest)}), 'verdict-all', '', 'text-btn')}</p>` : ''}`;
-  }
-
-  /* ---- Sources: three totals choose the one list below them ---- */
-  const KEPT = 4; // filings a row names before it counts the rest; a narrow row shows half
-  const CHOSEN = {calm: [(h) => h.kind === 'read', 'nothing_major'], partly: [(h) => h.partly, 'partly_only']}; // the parts of the companies read that a figure on Verdict leads to
-  const reachOf = (v) => { const kind = hashParams().get('reach'); return ['read', 'quiet', 'missed', ...Object.keys(CHOSEN)].includes(kind) ? kind : part(v, 'missed').count ? 'missed' : 'read'; };
+  /* ---- what it says ---- */
+  const LEVELS = ['watch', 'minor', 'calm', 'quiet', 'missed']; // how a holding stands, the gravest first
+  const topicWord = (topic) => topic ? say('topic_' + topic.toLowerCase()) : say('topic_none');
+  const known = (h) => h.name && h.name !== h.ticker ? h.name : h.ticker;
   const filingsOf = (v, h) => v.filings[h.entity] || [];
-  const reason = (f) => say('unread_' + f.unread, {filing: filingWords(f)});
-  const gap = (n) => t(n === 1 ? 'evidence.review.passage_missing' : 'evidence.review.passages_missing', {n: count(n)});
-  const gapOf = (f) => f.unread || f.missing === 0 ? '' : html`<p class="verdict-note">${f.missing === null ? say('gaps_unrecorded') : gap(f.missing)}</p>`;
-  /* What a company's review left out: its filings not read and its passages missing. A text read before passages were
-   * counted has no count, and a review made before then has none at all (`missing` is null): the pages say it is not
-   * recorded, never that nothing is missing. */
-  function unrecorded(v) {
-    const read = v.holdings.filter((h) => h.reached === 'read'), some = read.filter((h) => h.missing === null || h.uncounted).length;
-    if (!some) return '';
-    return read.every((h) => h.missing === null) ? say('gaps_unrecorded') : many(some, 'gaps_unrecorded_for');
+  const filingWords = (f) => f.filed ? say('filing', {form: f.form, date: day(f.filed)}) : f.form;
+  const watched = (v, h) => v.companies.find((x) => x.tickers.includes(h.ticker)), against = (v, h) => Board.against(watched(v, h), h.ticker);
+  const source = (v, h) => { const x = watched(v, h) || filingsOf(v, h).find((f) => !f.unread && f.passages.length); return x?.form ? `${x.form}${x.filed ? ' ' + day(x.filed) : ''}` : ''; };
+  const unread = (v, h) => filingsOf(v, h).filter((f) => f.unread).map((f) => say('unread_' + f.unread, {filing: filingWords(f)}));
+  const withRisk = (h) => h.level === 'watch' || h.level === 'minor';
+  /* One line on a holding: its risk, what else was found, or why nothing could be. */
+  const lineOf = (v, h) => watched(v, h)?.line || h.found.find((f) => !f.eases)?.words || h.found[0]?.words || (h.level === 'missed' ? unread(v, h).join(I18N.zh ? '；' : '; ') || say('no_record') : '');
+
+  /* How far the verdict goes: when it was given, how much of the book it read in full and in part, and that the entry it was made for has passed. */
+  function extent(v) {
+    const part = ({count: n, share}) => ({n: count(n), share});
+    return html`<span>${v.times?.published ? `${say('reviewed', {date: when(v.times.published)})} \u00b7 ` : ''}${say('in_full', part(v.whole))}</span>${v.partly.count ? link(say('in_part', part(v.partly)), 'evidence', '', {...context(), reach: 'partly'}) : ''}${v.entry_passed ? html`<span class="page-chip">${say('past')}</span>` : ''}`;
   }
-  const gapsOf = (h) => [h.unread ? many(h.unread, 'files_unread') : '', h.missing ? gap(h.missing) : '', h.uncounted ? t(h.uncounted === 1 ? 'evidence.review.filing_uncounted' : 'evidence.review.filings_uncounted', {n: count(h.uncounted)}) : ''].filter(Boolean).join(' · ');
-  function readable(v) {
-    const kind = reachOf(v), all = v.holdings.filter((h) => h.reached === 'read' && (!CHOSEN[kind] || CHOSEN[kind][0](h))), q = S.query.trim().toLocaleLowerCase();
-    const found = all.filter((h) => h.findings).sort((a, b) => b.findings - a.findings || b.weight - a.weight), without = all.filter((h) => !h.findings);
-    const rows = (kind === 'partly' ? all : S.found === 'without' ? without : found).filter((h) => !q || `${h.ticker} ${h.name}`.toLocaleLowerCase().includes(q));
-    return {kind, all, found, without, rows};
+  function figures(v) {
+    const cell = ({level, count: n, share}) => ({name: Board.levelWord(level), value: n ? link(count(n), 'evidence', '', {...context(), reach: level}) : count(0), note: n ? say('of_book', {share}) : ''});
+    return Board.strip(v.levels.map(cell), say('stands'));
   }
-  const listed = (v) => { const kind = reachOf(v); return kind === 'read' || CHOSEN[kind] ? readable(v).rows : v.holdings.filter((h) => h.reached === kind); };
-  function readRows(v) {
-    const rows = readable(v).rows, rest = (n, cls) => n > 0 ? html`<small class="${cls} num">+${count(n)}</small>` : '';
-    const files = (h) => { const read = filingsOf(v, h).filter((f) => !f.unread); return html`${read.slice(0, KEPT).map((f) => html`<span class="verdict-file">${f.form} <small class="num">${day(f.filed)}</small></span>`)}${rest(read.length - KEPT, 'is-wide')}${rest(read.length - KEPT / 2, 'is-narrow')}${gapsOf(h) ? html`<small class="verdict-gap">${gapsOf(h)}</small>` : ''}`; };
-    return rows.length ? html`<div class="verdict-cols" aria-hidden="true"><span>${say('company')}</span><span>${say('filings')}</span><span>${S.found === 'without' ? '' : say('findings')}</span><span>${say('weight')}</span></div><ul class="today-rows">${rows.map((h) => html`<li>${btnAttrs(html`${company(h.name, h.ticker)}<span class="verdict-what">${files(h)}</span><span class="verdict-count num">${h.findings ? html`${count(h.findings)}<span class="is-narrow"> ${pluralText(h.findings, 'workbench.page.review_found_one', 'workbench.page.review_found')}</span>` : ''}</span><span class="verdict-share num">${h.share}</span>`, 'verdict-holding', h.ticker, 'verdict-row')}</li>`)}</ul>` : html`<p class="verdict-note">${say(S.query ? 'not_found' : 'no_company')}</p>`;
+
+  /* ---- the picture: what the risks are about ---- */
+  const inOrder = (v, topic) => ['watch', 'minor'].flatMap((level) => v.holdings.filter((h) => h.level === level && h.topic === topic));
+  const OTHER = 'none', keyOf = (topic) => topic || OTHER, topicAsked = () => hashParams().get('topic') || '';
+  /* A row a kind, as long as what its companies weigh: those to watch in amber, the minor after them. A press shows them. */
+  function picture(v) {
+    if (!v.topics.length) return '';
+    const asked = topicAsked(), weigh = (held, level) => held.reduce((all, h) => all + (h.level === level ? h.weight : 0), 0);
+    const row = (x) => { const held = inOrder(v, x.topic); return {key: keyOf(x.topic), name: topicWord(x.topic), part: weigh(held, 'watch'), beside: weigh(held, 'minor'), said: x.share, besides: say('companies', {n: count(x.count)}), on: keyOf(x.topic) === asked, tip: held.map((h) => `${known(h)} ${h.share}`).join(' \u00b7 ')}; };
+    return Board.card('topics', {ic: 'bars', name: say('by_topic')}, html`<p class="card-led"><span>${say('by_topic_note')}</span></p>${Chart.rows({label: say('by_topic'), names: [Board.levelWord('watch'), Board.levelWord('minor')], stack: true, kind: 'watch', act: 'verdict-topic', rows: v.topics.map(row)})}`);
   }
-  function sources(v) {
-    const kind = reachOf(v), total = (reached) => { const x = part(v, reached); return html`<button type="button" role="tab" class="verdict-total" data-action="verdict-reach" data-value="${reached}" aria-selected="${reached === (CHOSEN[kind] ? 'read' : kind)}"><span>${say(reached)} <b class="num">${count(x.count)}</b></span><small class="num">${x.share}</small></button>`; };
-    const totals = html`<div class="verdict-totals" role="tablist" aria-label="${say('reach')}">${['read', 'quiet', 'missed'].map(total)}</div>`;
-    if (kind === 'missed' || kind === 'quiet') {
-      const rows = listed(v), head = html`<div class="verdict-cols" aria-hidden="true"><span>${say('company')}</span><span>${kind === 'missed' ? say('reason') : ''}</span><span>${say('weight')}</span></div>`;
-      const why = (h) => { const unread = filingsOf(v, h).filter((f) => f.unread); return unread.length ? unread.map(reason).join(I18N.zh ? '；' : '; ') : say('no_record'); };
-      const row = (h) => { const words = html`${company(h.name, h.ticker)}<span class="verdict-what">${kind === 'missed' ? why(h) : ''}</span><span class="verdict-share num">${h.share}</span>`; return html`<li>${kind === 'missed' ? btnAttrs(words, 'verdict-holding', h.ticker, 'verdict-row') : html`<div class="verdict-row is-still">${words}</div>`}</li>`; };
-      const note = kind === 'quiet' && rows.length ? say('quiet_note') : rows.length ? '' : kind === 'quiet' ? say('no_company') : v.partly.count ? many(v.partly.count, 'partly_said', {share: v.partly.share}) : say('all_read');
-      return html`${totals}<section class="verdict-list is-${kind}" aria-label="${say(kind)}">${note ? html`<p class="verdict-note">${note}</p>` : ''}${rows.length ? html`${head}<ul class="today-rows">${rows.map(row)}</ul>` : ''}</section>`;
+
+  /* ---- the companies ---- */
+  const SHOWS = {all: () => true, read: (h) => h.reached === 'read', partly: (h) => h.partly, ...Object.fromEntries(LEVELS.map((level) => [level, (h) => h.level === level]))};
+  const CHOICES = ['watch', 'minor', 'all'];
+  function kindOf(v) {
+    const asked = hashParams().get('reach');
+    return SHOWS[asked] ? asked : v.companies.length ? 'watch' : 'all';
+  }
+  /* The whole table, or while the review is read its columns alone. */
+  function table(v) {
+    const kind = v ? kindOf(v) : 'watch', topic = topicAsked(), of = (which) => v.holdings.filter((h) => SHOWS[which](h) && (!topic || withRisk(h) && keyOf(h.topic) === topic));
+    const state = {key: 'state', word: say('stands'), width: 'state', say: (h) => Board.level(h.level), by: (h) => -LEVELS.indexOf(h.level)};
+    const objects = {key: 'against', word: say('against'), width: 'count', least: 1, say: (h) => against(v, h) ? count(against(v, h)) : '', by: (h) => against(v, h) || null};
+    const columns = [
+      {key: 'name', word: say('company'), say: (h) => html`${known(h)}${known(h) === h.ticker ? '' : html`<small>${h.ticker}</small>`}`, by: known},
+      kind === 'all' && state,
+      {key: 'topic', word: say('topic'), width: 'state', least: 2, say: (h) => withRisk(h) ? topicWord(h.topic) : '', by: (h) => withRisk(h) ? topicWord(h.topic) : ''},
+      {key: 'line', word: say('risk'), say: (h) => lineOf(v, h)},
+      kind !== 'minor' && v?.companies.some((x) => x.against) && objects,
+      {key: 'share', word: say('weight'), width: 'number', say: (h) => h.share, by: (h) => h.weight},
+      {key: 'filing', word: say('source'), width: 'date', least: 1, say: (h) => source(v, h), by: (h) => source(v, h).split(' ')[1]},
+    ].filter(Boolean);
+    const other = !CHOICES.includes(kind) && {read: 'read', partly: 'partly_only'}[kind];
+    const chip = CHOICES.includes(kind) ? '' : btnAttrs(html`${other ? say(other) : Board.levelWord(kind)} <b class="num">${count(of(kind).length)}</b>${icon('close')}`, 'verdict-reach', '', 'button', html`aria-label="${say('show_watched')}"`), about = topic ? btnAttrs(html`${topicWord(topic === OTHER ? '' : topic)}${icon('close')}`, 'verdict-topic', topic, 'button', html`aria-label="${say('every_topic')}"`) : '';
+    const lead = v ? html`${Board.choose(say('stands'), 'verdict-reach', kind, CHOICES.map((x) => [x, x === 'all' ? say('every') : Board.levelWord(x), of(x).length]))}${chip}${about}` : '';
+    const quiet = kind === 'quiet' || kind === 'all' && v.levels.some((x) => x.level === 'quiet' && x.count);
+    return html`<div>${DataTable.render('review', {label: say('company'), rows: v ? of(kind) : null, key: (h) => h.ticker, columns, order: ['share'], unit: say('unit'), lead, open: true, find: {word: say('find'), of: (h) => `${h.name} ${h.ticker} ${withRisk(h) ? topicWord(h.topic) : ''}`}, empty: html`<p class="page-none">${say(kind === 'watch' ? 'nothing_watch' : 'no_company')}</p>`})}${quiet ? html`<p class="page-note">${say('quiet_note')}</p>` : ''}</div>`;
+  }
+
+  /* ---- one company, opened ---- */
+  /* A text with its marked places; the paragraphs that hold none wait until it is unfolded. */
+  function marked(text, places = []) {
+    const at = [...text], cut = (from, to) => at.slice(from, to).join(''), paragraphs = [];
+    for (let from = 0; from < at.length;) {
+      const next = at.indexOf('\n', from), to = next < 0 ? at.length : next;
+      if (cut(from, to).trim()) paragraphs.push({from, to, own: places.filter(([a, b]) => a < to && b > from)});
+      from = to + 1;
     }
-    const {all, found, without} = readable(v), chip = CHOSEN[kind] ? btnAttrs(html`${say(CHOSEN[kind][1])} <span class="num">${count(all.length)}</span>${icon('close')}`, 'verdict-reach', 'read', 'button compact', html`aria-label="${say('show_all')}"`) : '';
-    const search = html`<label class="search-field today-search">${icon('search')}<span class="sr-only">${say('find')}</span><input id="verdictSearch" class="search-input" type="search" value="${S.query}" placeholder="${say('find')}" autocomplete="off"></label>`;
-    const choice = (value, rows) => segBtn(`${say(value)} ${count(rows.length)}`, 'verdict-found', value, S.found === value);
-    return html`${totals}<section class="verdict-list is-read" aria-label="${say('read')}"><header class="today-head">${chip}${search}${kind === 'partly' ? '' : html`<div class="ui-segments today-sort" role="group" aria-label="${say('findings')}">${choice('with', found)}${choice('without', without)}</div>`}</header>${unrecorded(v) ? html`<p class="verdict-note">${unrecorded(v)}</p>` : ''}<div id="verdictMatches">${readRows(v)}</div></section>`;
+    function draw({from, to, own}) {
+      let here = from;
+      const parts = own.map(([a, b]) => { const start = Math.max(a, here), end = Math.min(b, to), part = html`${cut(here, start)}<mark>${cut(start, end)}</mark>`; here = end; return part; });
+      return html`${parts}${cut(here, to)}`;
+    }
+    const some = paragraphs.some((x) => x.own.length);
+    return html`${paragraphs.map((x) => html`<p${some && !x.own.length ? html` class="is-apart"` : ''}>${draw(x)}</p>`)}`;
+  }
+  const way = (f) => f.address ? html`<a class="text-btn compact" href="${f.address}" target="_blank" rel="noopener noreferrer">${say('open')}${icon('outside')}</a>` : '';
+  /* The passages named, a card a filing, each with the words the reviewer repeats marked. */
+  function quotes(v, ids, marks = {}) {
+    const every = Object.values(v.filings).flat(), files = new Map();
+    for (const id of new Set(ids)) {
+      const filing = every.find((f) => f.passages.some((p) => p.id === id));
+      if (filing) files.set(filing, [...files.get(filing) || [], filing.passages.find((p) => p.id === id)]);
+    }
+    return [...files].map(([f, passages]) => html`<figure class="risk-quote"><figcaption><b>${f.form}${f.filed ? html` <span class="num">${f.filed}</span>` : ''}</b>${way(f)}</figcaption>${passages.sort((a, b) => Boolean(marks[b.id]) - Boolean(marks[a.id])).map((p) => Board.fold(marked(p.text, marks[p.id])))}</figure>`);
+  }
+  const part = (title, body) => body.length ? Panel.section(title, html`${body}`) : '';
+  /* What the filings hold on it: the risk, what to watch next, the filing's own words, what else was found, which others were read and what was left out. */
+  function reading(v, h) {
+    const risks = v.risks.filter((r) => r.serious && r.tickers.includes(h.ticker)), cited = new Set(risks.flatMap((r) => r.passages)), marks = {};
+    for (const [id, places] of risks.flatMap((r) => Object.entries(r.marks))) marks[id] = [...marks[id] || [], ...places].sort((a, b) => a[0] - b[0]);
+    const after = (words, said) => String(words || '').startsWith(said) ? words.slice(said.length).trim() : words;
+    const told = risks.map((r) => html`<div class="risk-told">${r.title ? html`<p><b>${r.title}</b></p>` : ''}${after(r.why, r.title) ? html`<p>${after(r.why, r.title)}</p>` : ''}</div>`);
+    const others = h.found.filter((f) => !f.passages.length || f.passages.some((id) => !cited.has(id)));
+    const other = (f) => html`<li><p><span class="page-chip">${f.eases ? say('eased') : topicWord(f.topic)}</span> ${f.words}</p>${risks.length ? '' : quotes(v, f.passages)}</li>`;
+    const shown = new Set([...cited, ...(risks.length ? [] : others.flatMap((f) => f.passages))]), files = filingsOf(v, h).filter((f) => !f.unread && !f.passages.some((p) => shown.has(p.id)));
+    const missing = [...unread(v, h), h.missing ? t(h.missing === 1 ? 'evidence.review.passage_missing' : 'evidence.review.passages_missing', {n: count(h.missing)}) : ''].filter(Boolean);
+    const plain = h.level === 'quiet' ? `${say('kind_quiet', {n: count(v.window)})}${I18N.zh ? '。' : '. '}${say('quiet_note')}` : h.level === 'calm' && !h.found.length ? say('read_nothing') : h.level === 'missed' && !missing.length ? say('no_record') : '';
+    return html`<div class="risk-one">${plain ? html`<p>${plain}</p>` : ''}${part(say('risk'), told)}${part(t('workbench.board.next'), risks.filter((r) => r.next).map((r) => html`<p>${r.next}</p>`))}${part(say('quotes'), quotes(v, cited, marks))}${others.length ? Panel.section(say(risks.length ? 'also' : 'findings'), html`<ul class="risk-found">${others.map(other)}</ul>`) : ''}${Panel.facts([{title: say(shown.size ? 'files_also' : 'files'), rows: files.map((f) => [`${f.form} ${f.filed || ''}`, way(f)])}])}${part(say('left_out'), missing.map((x) => html`<p class="page-note">${x}</p>`))}</div>`;
+  }
+  /* The committee's own record of a company as a tree: who read it, in the order it happened, and each objection and each answer
+   * under the one it answers. */
+  const SEAT = {ALPHA: 'seat_alpha', RISK: 'seat_risk', CRO: 'seat_cro', PM: 'seat_pm'};
+  const STEPS = {object: 'ban', reserve: 'partial', support: 'checkcircle', challenge: 'warning', reply: 'note', adopt: 'approve', reject: 'ban'};
+  const didOf = (x) => ({STANCE: x.position, RULING: x.outcome}[x.kind] || x.kind).toLowerCase();
+  const doneBy = (x) => `${say(SEAT[x.member])} · ${say('did_' + didOf(x))}`;
+  const clock = (iso) => new Date(iso).toLocaleTimeString(I18N.locale, {hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
+  const later = (seconds) => seconds < 60 ? say('seconds_later', {n: count(seconds)}) : say('minutes_later', {n: count(Math.round(seconds / 60))});
+  function steps(turns) {
+    const placed = [];
+    const put = (x, deep) => {
+      placed.push({key: x.id, ic: STEPS[didOf(x)] || 'review', name: doneBy(x), time: x.under ? later(x.seconds) : clock(x.at), deep});
+      for (const y of turns) if (y.under === x.id) put(y, deep + 1);
+    };
+    for (const x of turns) if (!x.under) put(x, 0);
+    return placed;
+  }
+  function turn(v, x) {
+    const own = x.words && x.whole.length > 1.3 * x.words.length, // what it says of this company stands first where the rest is of others
+       repeated = Object.keys(x.marks), doubts = ['object', 'challenge'].includes(didOf(x));
+    return html`<div class="risk-one"><p class="page-judged">${Board.state(doubts ? 'watch' : 'none', doneBy(x))}<span class="num">${when(x.at)}</span></p>${own ? html`<div class="risk-told"><p>${x.words}</p></div>` : ''}${Panel.section(say(own ? 'whole' : 'said'), Board.fold(marked(x.whole)))}${part(say('quotes'), quotes(v, repeated, x.marks))}</div>`;
+  }
+  function opened(v, key) {
+    const h = v.holdings.find((x) => x.ticker === key.replace(/^w:/, ''));
+    if (!h) return null;
+    const turns = v.turns[h.ticker] || [], at = turns.find((y) => y.id === Panel.part()), body = at ? turn(v, at) : reading(v, h);
+    const all = [{key: '', ic: 'file', name: say('step_read'), time: source(v, h), deep: 0}, ...steps(turns)];
+    return {name: known(h), state: Board.level(h.level), body: turns.length ? Panel.parts(Panel.tree(say('tree'), all, at ? at.id : ''), body) : body,
+      measures: [[say('weight'), h.share], ...(against(v, h) ? [[say('against'), count(against(v, h))]] : [])]};
   }
 
-  /* ---- Sources' sheet: one company's filings, stepping through the list it was opened from ---- */
-  const original = (f) => f.address ? html`<a class="text-btn" href="${f.address}" target="_blank" rel="noopener noreferrer">${say('open')}${icon('arrow')}</a>` : '';
-  const SEATS = {ALPHA: 'seat_alpha', RISK: 'seat_risk', CRO: 'seat_cro', PM: 'seat_pm'};
-  function holdingBody(v, h) {
-    const filings = filingsOf(v, h);
-    if (!filings.length) return html`<p>${h.reached === 'quiet' ? html`${say('kind_quiet', {n: count(v.window)})}${I18N.zh ? '。' : '. '}${say('quiet_note')}` : say('no_record')}</p>`;
-    return html`${filings.map((f) => html`<h3>${filingWords(f)}</h3>${gapOf(f)}${f.unread ? html`<p>${reason(f)}</p>` : f.passages.length ? f.passages.map((p) => Cards.fold(p.text)) : html`<p>${say('read_nothing')}</p>`}${original(f)}`)}`;
-  }
-  function subject(v, id) {
-    const h = v.holdings.find((x) => x.ticker === id);
-    return h && {title: named(h.name, h.ticker) === h.ticker ? h.ticker : `${h.name} ${h.ticker}`, kind: `${say('weight')} ${h.share}`, body: holdingBody(v, h), ids: listed(v).map((x) => x.ticker)};
-  }
-  function sheet(id) {
-    const v = S.value, shown = v?.status === 'REVIEW' && subject(v, id);
-    if (!shown) return;
-    const i = shown.ids.indexOf(id), step = (to, cls, word) => btnAttrs(icon('chevron'), 'verdict-step', to, `icon-btn compact ${cls}`, html`aria-label="${say(word)}" data-tip="${say(word)}"${shown.ids[i + Number(to)] ? '' : ' disabled'}`);
-    const steps = i < 0 ? '' : html`<span class="object-step">${step('-1', 'step-up', 'previous')}${step('1', '', 'following')}</span>`;
-    const head = () => { const x = S.value && subject(S.value, id) || shown; return {title: x.title, kind: x.kind, tools: steps}; };
-    Window.openInspector({mode: 'detail', ...head(), readHeader: head, body: html`<section class="inspector-section verdict-sheet">${shown.body}</section>`, by: ['verdict-holding', id], onClose: () => { S.sheet = null; }});
-    S.sheet = {id, ids: shown.ids, locale: I18N.locale};
-    const row = i < 0 ? null : [...document.querySelectorAll('#main .verdict-row')].find((x) => x.dataset.value === id);
-    row?.scrollIntoView({block: 'nearest'});
-    Cards.markCut();
-  }
-  function step(by) {
-    const x = S.sheet, next = x && x.ids[x.ids.indexOf(x.id) + Number(by)];
-    if (next) sheet(next);
-    return Boolean(next);
-  }
-  /* The arrows walk the list behind an open sheet, as its two buttons do. */
-  function keys(e) {
-    const by = {ArrowDown: 1, ArrowUp: -1}[e.key];
-    if (!by || !shows() || !S.sheet || e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input, textarea, [role=dialog], [data-relief]')) return false;
-    return step(by);
-  }
-
-  /* ---- the pages ---- */
+  /* ---- the page ---- */
   function none(v) {
     if (!v.selector && !days().length) return emptyState(t('No saved book yet'), link(t('New experiment'), 'lab', 'button primary'), 'page-empty');
-    return html`<section class="verdict-none"><strong>${say('none')}</strong><p>${say('none_said')}</p>${btnAttrs(say('start'), 'verdict-desk', 'again', 'button primary')}</section>`;
+    return emptyState(say('none_said'), btnAttrs(say('start'), 'verdict-desk', 'again', 'button primary'), 'page-empty');
+  }
+  function answer(v) {
+    Panel.follow({tables: ['review'], list: v.topics.flatMap((x) => inOrder(v, x.topic)).map((h) => h.ticker), read: (key) => opened(v, key)});
+    return html`<div>${Board.title(v.says, extent(v))}${v.said ? html`<div class="risk-said">${Board.fold(html`<p class="is-apart">${v.said}</p>`, say('said_whole'))}</div>` : ''}</div>${figures(v)}${picture(v)}${table(v)}`;
   }
   function page() {
-    if (app.page === 'books') { app.page = 'evidence'; replaceHash({page: 'evidence', ...OFF_DESK}); }
+    if (app.page !== 'evidence') { app.page = 'evidence'; replaceHash({page: 'evidence', ...OFF_DESK}); } // the pages it was are one
     read();
-    const v = S.value, shown = v?.status === 'REVIEW', sourced = app.page === 'evidence-stream', word = t(dockWord(app.page)), busy = S.loading ? ' aria-busy="true"' : '';
-    if (S.sheet && S.sheet.locale !== I18N.locale && !S.loading) queueMicrotask(() => { if (S.sheet) sheet(S.sheet.id); }); // its words follow the page's language
-    if (!sourced) {
-      const body = S.error ? notRead(say('not_read'), S.error, '', btn(t('Try again'), 'verdict-again')) : shown ? answer(v) : v ? Cards.first(say('none')) : html`<p class="sr-only" role="status">${say('reading')}</p>`;
-      return html`${objectHead(word, '', '', '', [], {day: v?.date || ''})}<div class="page-column${v || S.error ? '' : ' is-reading'}"${busy}><section class="page-body">${body}</section></div>`;
-    }
-    const body = S.error ? notRead(say('not_read'), S.error, '', btn(t('Try again'), 'verdict-again')) : shown ? sources(v) : v ? none(v) : html`<div class="is-reading" role="status"><p class="verdict-note">${say('reading')}</p>${skeleton('head')}${skeleton('rows', 9)}</div>`;
-    return html`${objectHead(word, '', shown && v.entry_passed ? html`<span class="verdict-past">${say('past')}</span>` : '', dayPicker(v), tools())}<div class="verdict-page"${busy}>${body}</div>`;
-  }
-  function search(value) {
-    S.query = value;
-    const place = document.getElementById('verdictMatches');
-    if (place && S.value?.status === 'REVIEW') place.innerHTML = markupOf(readRows(S.value));
+    const v = S.value, busy = S.loading ? ' aria-busy="true"' : '';
+    const body = S.error ? notRead(say('not_read'), S.error, '', btn(t('Try again'), 'verdict-again')) : v?.status === 'REVIEW' ? answer(v) : v ? none(v) : table(null);
+    return html`${objectHead(t(dockWord('evidence')), '', '', dayPicker(v), tools())}<div class="page-column${v || S.error ? '' : ' is-reading'}"${busy}>${body}</div>`;
   }
   const facts = () => S.value?.status === 'REVIEW' ? [{title: t('The review'), body: proof()}] : [];
   const proof = () => kv([[t('Book'), html`<span class="mono">${S.value?.selector?.update_task_id || S.value?.selector?.experiment_task_id || ''}</span>`], [t('Holdings date'), S.value?.date || ''], [t('Review publication'), html`<span class="mono">${S.value?.publication || ''}</span>`], [t('Evidence as-of'), S.value?.times?.as_of || ''], [t('Evidence expiry'), S.value?.times?.expires || '']]);
-  return {pages, shows, page, desk, sheet, step, keys, search, facts, proof, routeContext: () => ({...context(), reach: ''}),
-    choose: (value) => navigate(app.page, {...JSON.parse(value), reach: ''}),
-    whole: () => { S.all = true; patchMain(); }, unsure: (ticker) => { S.unsure = S.unsure === ticker ? '' : ticker; patchMain(); }, find: (kind) => { S.found = kind; patchMain(); },
-    reach: (kind) => { S.query = ''; S.found = 'with'; replaceHash({reach: kind}); patchMain(); },
+  return {pages, shows, page, desk, facts, proof, routeContext: () => ({...context(), reach: '', topic: ''}),
+    choose: (value) => navigate('evidence', {...JSON.parse(value), reach: '', topic: '', card: '', part: ''}),
+    reach: (kind) => { replaceHash({reach: kind}); patchMain(); },
+    topic: (key) => { const again = topicAsked() === key; replaceHash({topic: again ? '' : key, reach: again ? '' : 'all'}); patchMain(); },
     again: () => { S.again++; patchMain(); },
     shown: () => S.value?.selector || null,
     context: () => ({selector: S.value?.selector || null, review_publication_hash: S.value?.publication || null, pinned: Boolean(hashParams().get('review_publication'))})};

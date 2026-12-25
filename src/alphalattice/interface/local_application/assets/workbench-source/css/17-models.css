@@ -1,0 +1,4 @@
+/* 17-models — a model in use: the line on what it does, and the first card's figures beside one another. */
+.model-said { margin-top: var(--space-1); }
+.page-card > .card-leads { display: flex; flex-wrap: wrap; gap: 0 var(--space-8); margin-block: 0 var(--space-6); }
+.card-leads > .card-led { margin: 0; }

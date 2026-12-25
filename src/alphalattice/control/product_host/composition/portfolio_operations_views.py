@@ -40,6 +40,7 @@ from alphalattice.interface.local_application.portfolio_research import (
     OperationCaller,
     PortfolioResearchOperationRequest,
 )
+from alphalattice.interface.local_application.strategy_page import strategy_name
 from alphalattice.interface.local_application.today_page import today_page
 
 if TYPE_CHECKING:
@@ -334,6 +335,13 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             "activation": activation,
         }
 
+    def review_page(self, publication: str, language: Language) -> dict[str, object]:
+        """What the review of that publication shows, for a reader that holds only its hash."""
+        from .workbench_review import workbench_review  # lazy: the review's own records
+
+        shown: dict[str, object] = workbench_review(self, None, publication, language)
+        return shown
+
     def today(
         self,
         day: str | None,
@@ -439,6 +447,8 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             ]
             days = sorted({str(e["positions_session"]) for e in own}, reverse=True)
             answer["days"] = days
+            running = () if self.activations is None else self.activations.running()
+            answer["running"] = package in running
             if shown is not own[0] or shown["positions_session"] < days[0]:
                 answer["earlier_update"] = shown["book"]["update_task_id"]
             try:  # a record the unnamed ask cannot read leaves the day standing under its own name
@@ -503,7 +513,8 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                     )
                 else:
                     shown["verdict"] = None
-                shown |= today_page(shown, facts["result"], facts["first"], read, language)
+                shown |= today_page(shown, facts, read, language)
+                shown["strategy"] = strategy_name(entry["strategy_package_id"], language)
                 # the saved book this day extends, as its own reading names it
                 shown["book_task_id"] = parts["readback"]["realized_performance"][
                     "source_book_task_id"

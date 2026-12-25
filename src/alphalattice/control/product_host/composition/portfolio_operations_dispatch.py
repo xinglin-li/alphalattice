@@ -379,6 +379,18 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         name the goal. Reads and the goal's own operations are never attributed.
         """
         provenance = REQUEST_PROVENANCE.get()
+        if provenance is not None and provenance.lead_step:
+            if not self.goals.covers_lead_step(request):
+                return worded_refusal(refused("goal.lead_step_not_covered"))
+            if request.operation != "ROAD_RUN":  # whose review it runs is read at its road
+                # Judged once, as it arrives: what the Host sends to serve it is the Host's own.
+                scope = REQUEST_PROVENANCE.set(replace(provenance, lead_step=False))
+                try:
+                    return self._execute_request(
+                        request, caller=caller, agent_execution=agent_execution
+                    )
+                finally:
+                    REQUEST_PROVENANCE.reset(scope)
         try:
             request, issued_key = self.goals.identify_relay(
                 request, caller, provenance, self.roads.asks

@@ -5,8 +5,11 @@ from __future__ import annotations
 import math
 from collections import defaultdict
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any, Literal, TypedDict
+from typing import TYPE_CHECKING, Any, Final, Literal, TypedDict
 
+from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
+    TRADING_SESSIONS_PER_YEAR,
+)
 from alphalattice.interface.local_application.person_report import Move, day_counts, moved
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
     HELD_WEIGHT_EPSILON,
@@ -17,6 +20,16 @@ if TYPE_CHECKING:
         PortfolioDecisionCheckpoint,
         PortfolioUpdatePublication,
     )
+
+
+_YEARLY: Final = frozenset(
+    {
+        *("annualized_return", "annualized_volatility", "sharpe", "sortino"),
+        *("information_ratio", "tracking_error", "zero_cash_jensen_alpha"),
+    }
+)
+"""A report's figures that are of a year; a report of fewer days shows none of them."""
+_UNDER_A_YEAR: Final = {"status": "WITHHELD", "reason": "SPAN_UNDER_A_YEAR"}
 
 
 class HoldingDisplay(TypedDict):
@@ -374,6 +387,11 @@ def portfolio_view(body: dict[str, Any], sectors: dict[str, Any] | None = None) 
             }
         )
 
+    absences = dict(body.get("selected_window_metric_absences") or {})
+    if len(body["series"]) < TRADING_SESSIONS_PER_YEAR:
+        yearly = _YEARLY & result.keys()
+        result = {name: value for name, value in result.items() if name not in yearly}
+        absences |= dict.fromkeys(yearly, _UNDER_A_YEAR)
     # A chart coordinate system, not a new performance metric. Values are
     # indexed from 100 immediately before the first published return interval.
     # A missing return breaks the index; it is never treated as a zero return.
@@ -459,7 +477,7 @@ def portfolio_view(body: dict[str, Any], sectors: dict[str, Any] | None = None) 
         # The shown session's own facts (the book at one date), apart from the whole-report
         # metrics above: what the policy decided that day, how much it turned over, what the
         # cost fraction and returns of that one session were. Absent facts stay absent.
-        "metricAbsences": body.get("selected_window_metric_absences", {}),
+        "metricAbsences": absences,
         "metricProvenance": body.get("selected_window_metric_provenance"),
         "position": {
             "session": position.get("session"),

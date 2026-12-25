@@ -37,7 +37,7 @@ html {
 html[data-theme=dark],
 html[data-theme=dark] :is(input,select,textarea) {
   color-scheme: dark;
-  scrollbar-color: var(--scroll-thumb) var(--scroll-track);
+  scrollbar-color: var(--line-strong) var(--scroll-track);
   scrollbar-width: thin;
 }
 html[lang=zh-CN] body {
@@ -48,7 +48,6 @@ html[lang=zh-CN] body[data-page][data-reading] :is(h1,h2,h3) {
   letter-spacing: 0;
 }
 html[lang=zh-CN] body :is(.object-heading h1) {
-  font-size: var(--style-large-title-size);
-  line-height: var(--style-large-title-leading);
-  letter-spacing: var(--style-large-title-tracking);
+  font-size: var(--style-name-size);
+  line-height: var(--style-name-leading);
 }

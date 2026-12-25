@@ -607,7 +607,8 @@ def agent_session_values(environ: Mapping[str, str]) -> dict[str, str]:
     return {vendor: environ.get(name, "") for vendor, name in AGENT_SESSION_VARIABLES}
 
 
-def _settings() -> dict[str, str]:
+def caller_settings() -> dict[str, str]:
+    """The settings a command carries to where it runs, its own launch among them."""
     values = process_config().public
     named = {key: values[key] for key in CLI_ENVIRONMENT if key in values}
     named["TMPDIR"] = os.path.abspath(tempfile.gettempdir())  # "." too, in the caller
@@ -1459,7 +1460,7 @@ def send(
             "cwd": str(cwd),
             "stdin": None,  # Admitted one-response forms consume no input.
             "streams": _styles(),
-            "environment": _settings(),
+            "environment": caller_settings(),
         }
     )
     if len(body) > MAXIMUM_REQUEST_BODY_BYTES:

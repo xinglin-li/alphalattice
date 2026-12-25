@@ -226,8 +226,8 @@ def test_completed_alpha_hands_off_to_portfolio_without_refitting(
             task_id,
             "saved",
         )  # a policy of one's own stands too
-        annual = next(one["value"] for one in card["opened"] if one["name"] == "Annual")
-        assert annual.lstrip("\u2212") == f"{abs(100 * body['result']['annualized_return']):.1f}%"
+        fallen = next(one["value"] for one in card["opened"] if one["name"] == "Max drawdown")
+        assert fallen.lstrip("\u2212") == f"{abs(100 * body['result']['maximum_drawdown']):.0f}%"
         holds = [r for r in body["series"] if r["decision_mode"] == "HOLD"]
         assert len(holds) == body["execution_preview"]["hold_session_count"] > 0
         assert all(r["one_way_turnover"] == 0 for r in holds)
@@ -1699,6 +1699,9 @@ def test_bound_input_runs_reopens_and_replays_the_real_factor_owner(
             )
             == 1
         )
+        page = _json(reopened, "/api/workbench/factors")["test"]
+        asked = report["document"]["factor"]["factor_ids"]
+        assert (page["study"], {one["factor"] for one in page["factors"]}) == (task_id, set(asked))
 
 
 def test_controls_and_a_missing_prerequisite_name_the_flows_way_on(

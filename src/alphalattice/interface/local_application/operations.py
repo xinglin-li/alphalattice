@@ -361,6 +361,18 @@ GRAMMAR: Final[dict[str, Command]] = {
         "refresh",
         "Requests an evidence refresh; the product runs no model, so use `bundle prepare`.",
     ),
+    "EVIDENCE_SEARCH": Command(
+        "evidence",
+        "search",
+        "Asks the SEC's own full-text search which filings of a list of companies hold a phrase; "
+        "opens none.",
+    ),
+    "EVIDENCE_QUOTE": Command(
+        "evidence",
+        "quote",
+        "Opens filings a search found, or places a company on its list by a sentence its filing "
+        "holds letter for letter.",
+    ),
     "EVIDENCE_SELECT": Command(
         "evidence",
         "select",
@@ -819,6 +831,22 @@ GRAMMAR: Final[dict[str, Command]] = {
         "Lists past studies, installed results, updates and CRO reviews, a page at a time.",
         collection=True,
     ),
+    "RECORD_LIST": Command(
+        "record",
+        "list",
+        "Lists everything done in the workspace, the last moved first and a page at a time: each "
+        "entry's id and title, what was asked, what it came to, what it taught, how it stands and "
+        "how many files it tried.",
+        collection=True,
+    ),
+    "RECORD_SHOW": Command(
+        "record",
+        "show",
+        "Shows one entry whole by its id, or the id's last eight characters: what it rests on, "
+        "what was not done, what it taught, what comes next, and where it stopped with the "
+        "request that goes on; with --export, its report as one page too.",
+        "record_id",
+    ),
     "EXPERIENCE_READ": Command(
         "experience",
         "list",
@@ -849,9 +877,9 @@ GRAMMAR: Final[dict[str, Command]] = {
     "EXPERIENCE_RESEARCH": Command(
         "experience",
         "research",
-        "Reads a goal's research whole, as known at a time: its question, and each strategy file "
-        "tried for it, in order, with its lead, the bar it had to pass and its deepest fall; "
-        "without a goal, the tries made for none.",
+        "Reads a goal's research whole, as known at a time: its question, what it taught, and each "
+        "strategy file or study tried for it, in order, with what it came to and the mark it had "
+        "to pass; without a goal, the tries made for none.",
     ),
     "EXPERIENCE_SQL": Command(
         "experience",
@@ -1166,6 +1194,8 @@ PRIMARY: Final[tuple[str, ...]] = (
     "analysis_answer",
     "review_answer",
     "review_note",
+    "filing_question",
+    "filing_quotes",
     "event",
     "committee_message",
 )
@@ -1237,6 +1267,8 @@ FLAGS: Final[dict[str, str]] = {
     "foundation_admission_hash": "admission",
     "goal_hash": "revision",
     "goal_reference_id": "reference",
+    "filing_quotes": "quotes",
+    "filing_search_id": "search",
     "goal_id": "goal",
     "handoff_hash": "handoff",
     "history_cursor": "cursor",
@@ -1244,6 +1276,11 @@ FLAGS: Final[dict[str, str]] = {
     "history_kind": "kind",
     "history_as_of": "as-of",
     "history_limit": "limit",
+    "record_id": "id",
+    "record_kind": "kind",
+    "record_state": "state",
+    "record_words": "words",
+    "record_export": "export",
     "experience_hypothesis": "hypothesis",
     "experience_method": "method",
     "experience_workspace": "from-workspace",
@@ -1524,6 +1561,7 @@ HELP_GROUPS: Final[tuple[tuple[str, tuple[tuple[str, str], ...]], ...]] = (
             ("calibration", "The calibration of a package's Portfolio input."),
             ("portfolio-update", "A Portfolio update settling observed sessions."),
             ("automation", "The daily research update, on or off."),
+            ("record", "Everything done in the workspace, each by its id."),
             ("history", "Past studies, results, updates and reviews."),
             ("experience", "Trials, measures and conclusions from recorded research."),
         ),

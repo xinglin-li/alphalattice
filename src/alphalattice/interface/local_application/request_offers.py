@@ -9,7 +9,7 @@ import shlex
 from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 from alphalattice.interface.local_application.cli_invocation import environment
 from alphalattice.interface.local_application.thin_cli import WORKSPACE_OPTION
@@ -151,6 +151,23 @@ def join(parts: list[str], quoting: str, *, native: bool = False) -> str:
     if parts and os.name == "nt":
         parts = [str(parts[0]).replace("\\", "/"), *parts[1:]]
     return " ".join(shlex.quote(str(part)) for part in parts)
+
+
+_POWERSHELL_WORD: Final = re.compile(r"'((?:[^'\u2018-\u201b]|(['\u2018-\u201b])\2)*)'|(\S+)")
+
+
+def split(line: str, quoting: str) -> list[str] | None:
+    """The parts of a line `join` made, as its shell reads them back; None for any other line, or
+    one these rules would not write again letter for letter."""
+    if quoting == "powershell":
+        found = _POWERSHELL_WORD.finditer(line.removeprefix("& "))
+        parts = [word[3] or re.sub(r"(['\u2018-\u201b])\1", r"\1", word[1] or "") for word in found]
+    else:
+        try:
+            parts = shlex.split(line)
+        except ValueError:
+            return None
+    return parts if parts and join(parts, quoting) == line else None
 
 
 _STAND_IN = re.compile(r"<[^<>]+>")

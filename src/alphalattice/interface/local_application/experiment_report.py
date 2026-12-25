@@ -16,6 +16,7 @@ from alphalattice.capabilities.domain_contracts.page_frame import (
 from alphalattice.interface.local_application.cli_contract import ANSWER_LANGUAGE, worded
 from alphalattice.interface.local_application.evidence_cro import render_review_export
 from alphalattice.interface.local_application.person_report import Reading, person_page
+from alphalattice.interface.local_application.record_report import entry_page
 from alphalattice.investment.portfolio_strategy_lab.reporting.static import (
     DECISION_WORDS,
     format_book_change,
@@ -181,13 +182,24 @@ def _facts(values: dict[str, Any]) -> str:
 
 
 def render_goal(body: dict[str, Any], *, workspace: Path) -> str:
-    """A goal's reading surface: its declaration, evidence, statements and end; no winner."""
-    return page_frame(workspace, _goal_page(body))
+    """A goal's report in the one form every finished work has, with its declaration, evidence,
+    statements and end whole below it; no winner."""
+    return render_entry(body["entry"], _goal_page(body), workspace=workspace)
+
+
+def render_entry(entry: dict[str, Any], record: str = "", *, workspace: Path) -> str:
+    """An entry's report in the one form, with its own record shown closed below it."""
+    return page_frame(workspace, entry_page(entry, record))
+
+
+def record_facts(values: dict[str, Any]) -> str:
+    """An owner's record as its own facts, for an entry's report to show closed."""
+    return _facts(values)
 
 
 def matches_research_goal_page(body: dict[str, Any], document: str) -> bool:
     """Check the exact archived Goal document used by the ordinary Daily grader."""
-    return matches_research_page(document, _goal_page(body))
+    return matches_research_page(document, entry_page(body["entry"], _goal_page(body)))
 
 
 def _goal_page(body: dict[str, Any]) -> str:

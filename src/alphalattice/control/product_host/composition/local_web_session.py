@@ -1220,6 +1220,7 @@ class LocalPortfolioWebSession:
             self.operations.sweep_if_due()
         self.operations.supervisor.start()
         self.forward_prewarm.start()
+        self.operations.goal_ends.start()
         # Older renderer versions are refreshed after the full Host starts serving.
         render_in_background()
         return url
@@ -1537,6 +1538,7 @@ class LocalPortfolioWebSession:
             self.operations.supervisor.stop()
             quiet = self.operations.stop_file_scrub(remaining()) and quiet
             quiet = self.operations.stop_first_use_packs(remaining()) and quiet
+            quiet = self.operations.goal_ends.close(remaining()) and quiet
         if self.operations is not None and (automation := self.operations._automation) is not None:
             quiet = automation.close(timeout=remaining()) and quiet
         if self._timers is not None:
@@ -1755,6 +1757,8 @@ OPERATION_ROUTES: Final[tuple[tuple[str, str, str], ...]] = (
     ("GET", "/api/evidence/packet", "EVIDENCE_PACKET"),
     ("GET", "/api/evidence-cro/ledger", "EVIDENCE_LEDGER"),
     ("GET", "/api/evidence/documents", "EVIDENCE_DOCUMENTS"),
+    ("POST", "/api/evidence/search", "EVIDENCE_SEARCH"),
+    ("POST", "/api/evidence/quote", "EVIDENCE_QUOTE"),
     ("POST", "/api/evidence/continue", "EVIDENCE_CONTINUE"),
     ("POST", "/api/evidence/analysis", "EVIDENCE_ANALYSIS_SUBMIT"),
     ("GET", "/api/cro/dossier", "CRO_REVIEW_DOSSIER"),
@@ -1766,6 +1770,8 @@ OPERATION_ROUTES: Final[tuple[tuple[str, str, str], ...]] = (
     ("GET", "/api/tasks/recovery", "TASK_RECOVERY"),
     ("GET", "/api/tasks/guardian", "TASK_GUARDIAN"),
     ("GET", "/api/research-history", "RESEARCH_HISTORY"),
+    ("GET", "/api/record", "RECORD_LIST"),
+    ("GET", "/api/record/entry", "RECORD_SHOW"),
     ("GET", "/api/experience", "EXPERIENCE_READ"),
     ("GET", "/api/experience-brief", "EXPERIENCE_BRIEF"),
     ("GET", "/api/experience-class", "EXPERIENCE_CLASS"),
@@ -2165,11 +2171,57 @@ def build_local_web_application(
 
         return read_workbench_strategies(operations, query)
 
+    @web.route("GET", "/api/workbench/models")
+    def _workbench_models(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        from .workbench_models import read_workbench_models  # lazy: the studies' records, on use
+
+        return read_workbench_models(operations, query)
+
+    @web.route("GET", "/api/workbench/data")
+    def _workbench_data(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        from .workbench_data import read_workbench_data  # lazy: the market store, on use
+
+        return read_workbench_data(operations, query)
+
     @web.route("GET", "/api/workbench/history")
     def _workbench_history(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
         from .workbench_history import read_workbench_history  # lazy: the requests' records, on use
 
         return read_workbench_history(operations, query)
+
+    @web.route("GET", "/api/workbench/record")
+    def _workbench_record(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        from .record_operations import read_workbench_record  # lazy: the entries' records, on use
+
+        return read_workbench_record(operations, query)
+
+    @web.route("GET", "/api/workbench/researches")
+    def _workbench_researches(_query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        from .strategy_judge_task import read_researches  # lazy: the researches' records, on use
+
+        return read_researches(session.workspace, operations.goals.store)
+
+    @web.route("GET", "/api/workbench/try")
+    def _workbench_try(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        from .strategy_judge_task import read_opened_try  # lazy: a judged file's record, on use
+
+        return read_opened_try(query, session.workspace)
+
+    @web.route("GET", "/api/workbench/factors")
+    def _workbench_factors(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        from .research_experiment_projection import read_workbench_factors  # lazy: on use
+
+        return read_workbench_factors(operations, query)
+
+    @web.route("GET", "/api/workbench/compare")
+    def _workbench_compare(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        if strategies := query.get("strategy"):
+            from .strategy_board import compared_strategies  # lazy: the books' ledgers, on use
+
+            return compared_strategies(operations, strategies)
+        from .strategy_judge_task import read_compared  # lazy: judged files' records, on use
+
+        return read_compared(query.get("trial") or [], session.workspace)
 
     @web.route("GET", "/api/workbench/review")
     def _workbench_review(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:

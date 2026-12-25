@@ -9,8 +9,8 @@ references. Workbench PR1-PR7 are distinct from the product law book's ids.
 
 | Source | Laws |
 |---|---|
-| Classic principles | `MA2`, `MA4`, `MA6`, `TY2`, `TY4`, `TY5`, `TY6`, `CO1`, `CT3`, `CT6`, `CT7`, `CT8`, `ST2`, `ST4`, `ST5`, `ST6`, `ST8`, `ST10`, `FT1`, `FT2`, `FT6`, `FT7`, `FT8`, `PG3`, `PG4`, `PG6`, `PG8`, `PG9`, `PG11`, `LS3`, `LS5`, `LY4`, `LY7`, `LY8`, `WD1`, `WD2`, `WD4`, `WD5`, `WD7`, `AC2`, `AC3`, `AC4`, `PR1`, `PR2`, `PR3`, `PR4` |
-| Borrowed products and standards | `MA1`, `MA3`, `MA5`, `TY1`, `TY3`, `CO2`, `CO4`, `CO5`, `CT1`, `CT2`, `CT4`, `CT5`, `FT3`, `FT4`, `FT5`, `PG1`, `PG5`, `PG7`, `PG13`, `LS1`, `LS2`, `LS7`, `LY1`, `LY2`, `LY3`, `LY5`, `LY6`, `WD3`, `AC1`, `AC5` |
+| Classic principles | `MA2`, `MA4`, `MA6`, `TY2`, `TY4`, `TY5`, `TY6`, `CT3`, `CT6`, `CT7`, `CT8`, `ST2`, `ST4`, `ST5`, `ST6`, `ST8`, `ST10`, `FT1`, `FT2`, `FT6`, `FT7`, `FT8`, `PG3`, `PG4`, `PG6`, `PG8`, `PG9`, `PG11`, `LS3`, `LS5`, `LY4`, `LY7`, `LY8`, `WD1`, `WD2`, `WD4`, `WD5`, `WD7`, `AC2`, `AC3`, `AC4`, `PR1`, `PR2`, `PR3`, `PR4` |
+| Borrowed products and standards | `MA1`, `MA3`, `MA5`, `TY1`, `TY3`, `CO1`, `CO2`, `CO4`, `CO5`, `CT1`, `CT2`, `CT4`, `CT5`, `FT3`, `FT4`, `FT5`, `PG1`, `PG5`, `PG7`, `PG13`, `LS1`, `LS2`, `LS7`, `LY1`, `LY2`, `LY3`, `LY5`, `LY6`, `WD3`, `AC1`, `AC5` |
 | Product-specific rules | `CO3`, `CO6`, `ST1`, `ST3`, `ST7`, `ST9`, `ST11`, `PG2`, `PG10`, `PG12`, `LS4`, `LS6`, `LS8`, `LS9`, `WD6`, `PR5`, `PR6`, `PR7` |
 
 Holders identify a parameter, builder, owner table, check or review. The product
@@ -20,23 +20,40 @@ Borrowed sources identify provenance, not wholesale adoption or a claim of
 standards conformance. Dimensions and timing thresholds in adaptations are
 Workbench choices unless explicitly attributed to a standard.
 
-The Workbench is a desktop research workstation. Its visual system uses cool light
-grounds, readable typography, semantic colour and one material for floating
-surfaces. Owners supply research facts and state; the interface does not infer them.
+The Workbench is a desktop research workstation. Its pages are drawn on one settled
+ground (MA1): one ladder of type, two control heights, two corners, two shadows and one blue. Owners supply research facts and state; the interface does not infer them.
 
 ## MA. Material and ground
 
-**MA1. Cool grounds and appearances.**
+**MA1. The ground.**
 
-*Source:* ours\
-*Adapted:* Host-following appearances use role.ground; the window and the page's panel each carry one slow wash (`ground-window`, `ground-sheet`); group heads rise above the ground, recessed wells below it.\
-*Why:* The approved look of 2026-12-24 sets one white sheet on a pale cool ground, near black in dark, with one hue of grey through both.
+*Source:* borrowed: MLflow's pages and design system (Apache-2.0)\
+*Adapted:* its measures over our own content, with the navigation at the right, as the person settled them on 2026-12-24.
 
-Each page has one ground. Its wash is the ground's own colour, a little lighter where the light
-falls; less transparency and increased contrast, as the system asks, take the plain colour. No other surface of a page
-carries a gradient, and none a glow, texture or artwork.
+A page is drawn with these values and no other, each from its token in `design/parameters.json`:
 
-*Held by:* `role.ground`, `role.ink`, `edge_contrast_census` (the plain grounds under increased contrast).
+| | Light | Dark |
+|---|---|---|
+| The sheet; the ground behind it | `#ffffff`; `#f7f7f7` | `#11171c`; `#1f272d` |
+| A line; a control's line | `#ebebeb`; `#cbcbcb` | `#28333b`; `#37444f` |
+| Ink; what stands beside it | `#161616`; `#6f6f6f` | `#e8ecf0`; `#92a4b3` |
+| The one blue; its ink on what is chosen | `#2272b4`; `#0e538b` | `#4299e0`; `#bae1fc` |
+| What is chosen | the blue at 16 percent | `#8acaff` at 16 percent |
+| A rise; a fall | `#117a58`; `#c43636` | `#41b88a`; `#ec6a6a` |
+| What needs the person | `#975a0c` | `#dd9a42` |
+
+- Type on its line: 13/20 the text, 12/20 what stands beside it, 14/20 a card's name, 16/24 a page's name, 18/24 a figure; weights 400 and 600.
+- A control is 32 px high and a small one 24. A corner is 4 px, and 8 on the sheet, a card and what floats; only a dot, a switch and a scrollbar's thumb are round.
+- Two shadows: the sheet's, and a floating layer's.
+- A distance is 4, 8, 12, 16, 24 or 32 px. The older sheets still hold 2 and 20.
+
+The wash of colour lies on the whole window, behind the sheet and the navigation alike, with no seam between them.
+The frame never scrolls: only the sheet's content does. A chart's own marks have inks of their own
+(`component.picture`). One more value enters this law first, with its reason.
+
+*Held by:* `scripts/check_ui_parameters.py` (`GROUND`: a token with another value, and a rule that writes one or reads one
+from elsewhere, each by its file and line), `test_workbench_parameters.py::test_a_sheet_takes_its_look_from_the_settled_ground_alone`,
+`test_a_token_holds_no_value_the_ground_does_not_name`, `edge_contrast_census` (increased contrast).
 
 **MA2. Canvas by default.**
 
@@ -48,25 +65,25 @@ hairline second and containment last.
 
 *Held by:* `box_budget_census`, `box_purpose_audit`.
 
-**MA3. One box material.**
+**MA3. One card.**
 
-*Source:* ours\
-*Adapted:* The page's panel alone carries depth. A [data-box] on it draws no face, edge, radius or shadow; inside a raised layer it takes --edge-card, --radius-card and --shadow-rest.\
-*Why:* The approved Workbench picture of 2026-12-21 lays every section on one sheet of paper; a shadow under each read as many floating windows.
+*Source:* borrowed: MLflow's overview charts\
+*Adapted:* `Board.card` draws every card: a line of 1 px, corner 8, 24 px inside and 24 between two, no shadow.\
+*Why:* A figure alone on a page has no place to say its name, its span and the way on (the person, 2026-12-24).
 
-Components never define independent box material. A section stands apart by --gap-block and its
-label, both on the sheet's content edge; only a chosen row, a pinned cell and a recessed well draw
-a face there.
+A card's head is a grey 16 px icon and its name at 14/600; at its right stand its choices and the way to its page, a blue
+word. Under it stands one number at 18/600 with a grey line beside it, and then the picture or the rows. A number stands
+once on a page. Two cards share a row and its edges, an odd last one takes the whole row, and the page's one large
+picture leads alone. Elsewhere a section stands apart by --gap-block and its name, on the sheet itself.
 
-*Held by:* `role.depth`, `box_material_census`.
+*Held by:* `Board.card`, `box_material_census`, `workbench_today.cjs` (each number of the day stands once).
 
 **MA4. Containment depth.**
 
 *Source:* classic: Gestalt common region\
-*Adapted:* Two depths on the window's ground: the page's panel and a raised layer over it; a chosen chip is lifted (--shadow-raised) and a track recessed (--shadow-well) on either. A box that draws an edge keeps insets of at least 8 px horizontally and 4 px vertically.
+*Adapted:* Two depths: the sheet, and what floats over it. A box that draws an edge keeps insets of at least 8 px horizontally and 4 px vertically.
 
-A box never contains another card: an inset detail is a --surface-well. Its contents never
-spill or clip.
+A box never contains another card, and its contents never spill or clip.
 
 *Held by:* `box_inset_census`, `control_spill_census`, `clip_census`,
 `test_workbench_readback.py::test_collection_box_census_reads_decision_ancestry_in_the_pinned_browser`
@@ -75,20 +92,20 @@ spill or clip.
 **MA5. Hairlines.**
 
 *Source:* borrowed: WCAG 2.2 Non-text Contrast\
-*Adapted:* Rows use --edge-hair; increased contrast requires 3:1 against the actual ground, including composited alpha.
+*Adapted:* Rows use --line and controls --line-strong; increased contrast requires 3:1 against the actual ground, including composited alpha.
 
 An interior line is never stronger than its box edge. A matching token alone does not prove
 contrast.
 
 *Held by:* `role.line`, `edge_contrast_census` (theme tokens matching their
 declarations does not prove the alpha-composited edge reaches 3:1 on its ground),
-`workbench_minor_ui.cjs` (weak solid and glass edges fail;
+`workbench_minor_ui.cjs` (a weak edge on the sheet and on a floating layer fails;
 an undecidable backdrop is named, never certified).
 
 **MA6. Radii.**
 
 *Source:* classic: design tokens\
-*Adapted:* scale.radius assigns card, dialog, row, control, inset-box, micro and pill shapes.
+*Adapted:* scale.radius holds two corners: a control's, and a block's, which is the sheet's, a card's and a floating layer's.
 
 Roles select the shared radius; pages never adjust it.
 
@@ -101,9 +118,7 @@ Roles select the shared radius; pages never adjust it.
 *Source:* borrowed: Apple HIG\
 *Adapted:* scale.type pairs size and leading by role, in Inter for Latin and digits and Noto Sans SC for Chinese, both shipped (a character outside the common 3,755 takes the system's face); Chinese increases leading and removes tracking.
 
-Every text run uses one shared style of five sizes: 12, 13, 15, 24 and 38 px. A row's name and a
-section's label are 15, the page's name 24 (15 in a narrow window). Nothing is uppercase. A page's
-answer alone is larger: 38 for a figure, 24 for words.
+Every text run uses one of the ground's five styles (MA1). Nothing is uppercase, and no page has a size of its own.
 
 *Held by:* `scale.type`, `component.today`, `component.holdings`, `pages_walk` R5,
 `ink_census`.
@@ -111,7 +126,7 @@ answer alone is larger: 38 for a figure, 24 for words.
 **TY2. Weight by role.**
 
 *Source:* classic: typographic hierarchy\
-*Adapted:* --weight-* assigns three weights, in Chinese and Latin alike: 400 for text, a row's name and a large figure, 500 for a label and the share now, 600 for a title.
+*Adapted:* --weight-* assigns two weights, in Chinese and Latin alike: 400 for text and 600 for a name, a figure and a column's head.
 
 Apply semantic weights consistently. Bold is not an extra emphasis style.
 
@@ -120,7 +135,7 @@ Apply semantic weights consistently. Bold is not an extra emphasis style.
 **TY3. Readable content.**
 
 *Source:* borrowed: Apple HIG and Linear\
-*Adapted:* Read content has a 13 px floor; 12 px is chrome and a row's identifier and time, in --ink-quiet at 4.5:1 or better. --muted-mix is 70%, stronger in increased contrast and remixed per box; notices use min(--width-xs, available column).
+*Adapted:* Read content has a 13 px floor; 12 px is what stands beside it, in --muted at 4.5:1 or better, stronger in increased contrast; notices use min(--width-xs, available column).
 
 Content is never small and grey together; density uses wrapping or disclosure. Actions wrap
 before squeezing explanations, and short labels keep their natural measure.
@@ -167,15 +182,15 @@ within 1 px of their line's middle).
 
 ## CO. Colour
 
-**CO1. Semantic colour.**
+**CO1. The one blue.**
 
-*Source:* classic: semantic encoding\
-*Adapted:* Seven role.tone pairs. The accent is the deep ink (--accent), so focus, switches, selection and links carry no hue; a link is the text over a line (--edge-link).
+*Source:* borrowed: MLflow's design system\
+*Adapted:* `--accent` marks what is chosen, what can be pressed and what passed; `--rise` and `--fall` mark rises and falls alone; `--warning` marks a company to watch, a failure and what needs the person.
 
-Use colour on semantic marks, charts, badge tints and signed performance. Never tone grounds,
-borders, body text, controls, links or unsigned numbers.
+Everything else is ink on the ground. Never tone grounds, borders, body text or unsigned numbers, and never mark
+what passed in green: green says that something rose.
 
-*Held by:* `role.tone`, `role.fill`, `color_census`.
+*Held by:* the gate (`--rise` and `--fall` stand only in rules named gain, loss, pos or neg), `role.tone`, `role.fill`, `color_census`.
 
 **CO2. Colour on marks.**
 
@@ -204,7 +219,7 @@ Apply role colour to marks, never whole rows; replies retain their speaker's ava
 
 Marks and words carry meaning together. Notice grounds never communicate tone.
 
-*Held by:* `box_material_census`, `glass_census`.
+*Held by:* `box_material_census`.
 
 **CO5. Code in GitHub's colours.**
 
@@ -218,35 +233,34 @@ Paint beneath the textarea, retaining it as the editor.
 **CO6. A colour is a meaning.**
 
 *Source:* ours\
-*Adapted:* role.meaning/TONE: failure red, attention amber, decision purple, done green, active the deep ink, stopped grey dot, rest uncoloured. The accent is our own line and the chosen thing. Money made is green and lost red; a change of weight is neither, so more is ink and less a hatched grey.\
+*Adapted:* role.meaning/TONE: failure, attention and a decision amber, done and active blue, stopped a grey dot, rest uncoloured. Money made and a weight that rose are green, money lost and a weight that fell red.\
 *Why:* A valid stop needing attention differs from failed execution.
 
-Callers name meanings, not colours. Red is failed work, read, render or check; blocked/refused
+Callers name meanings, not colours. Failure is failed work, read, render or check; blocked/refused
 work, refused steps, blocking findings, incompatible comparisons, exceeded budgets and HIGH
-severity are attention.
+severity are attention. Its mark and its word tell the two apart, not its colour.
 
 *Held by:* `role.meaning`,
-`test_workbench_parameters.py::test_red_is_failure_alone`.
+`test_workbench_parameters.py::test_a_state_names_its_meaning_and_no_page_names_a_tone`.
 
 ## CT. Controls
 
 **CT1. One control ladder.**
 
-*Source:* borrowed: GitHub Primer\
-*Adapted:* Primer heights 24, 28, 32, 40 and 48 px, and the 34 px search well; context selects. Fitts's law motivates usable target sizes.
+*Source:* borrowed: MLflow's design system\
+*Adapted:* Two heights, 32 px and 24 for a small one (MA1). Fitts's law motivates usable target sizes.
 
 No other rule sets control height, and longer words never increase it. The workshop shows each
 component at its step.
 
-*Held by:* `scale.control`, `component.sizes`, `workbench_dom.cjs` (a control off the ladder fails).
+*Held by:* the gate (a control's height is one of `scale.control`), `workbench_dom.cjs` (a control off the ladder fails).
 
 **CT2. Buttons.**
 
-*Source:* ours\
-*Adapted:* Buttons are 32 px high with an 8 px radius at every width (28 and 7 compact) and answer a finger over 40 px; each is a chip of paper lifted off its ground that goes in under the press; primary ink works on both grounds, one per page/region; a critical action's words take the danger ink; panel confirmation is plain.\
-*Why:* The approved Workbench picture of 2026-12-21 says what can be pressed by its lift.
+*Source:* borrowed: MLflow's design system\
+*Adapted:* A button is 32 px high (24 compact) with corner 4 and a control's line; the one primary of a page or region is the blue; a critical action's words are amber; panel confirmation is plain.
 
-Icon buttons are bare glyphs with neutral hover. Boxes have no local Refresh, and hover never
+Icon buttons are bare glyphs that fill under the pointer. Boxes have no local Refresh, and hover never
 flashes.
 
 *Held by:* `workbench_dom.cjs` (one primary per page).
@@ -254,7 +268,7 @@ flashes.
 **CT3. Choosing.**
 
 *Source:* classic: Hick–Hyman law\
-*Adapted:* Booleans use 36 × 22 switches, accent when on, whole at 60% when held; few values use segments in a recessed track, the chosen one lifted. Linear's filter begins above eight rows; the 120-row window is a rendering bound, not a choice-law threshold; sheets follow BREAKPOINTS.window.phone.
+*Adapted:* Booleans use 36 × 22 switches, accent when on, whole at 60% when held; few values use buttons joined edge to edge, the chosen one in the blue. Linear's filter begins above eight rows; the 120-row window is a rendering bound, not a choice-law threshold; sheets follow BREAKPOINTS.window.phone.
 
 Other choices use picker(), never select: value trigger, left-aligned layer, one-line rows and
 selected check; empty pickers stay held, explain dependent verbs and open no empty list. Open
@@ -287,7 +301,7 @@ Menu scrolling never closes it.
 **CT6. Dark controls.**
 
 *Source:* classic: Nielsen consistency and standards\
-*Adapted:* Dark pickers, buttons, stepper buttons and chips use --ui-line and --ui-face; text fields use the face only.
+*Adapted:* Dark pickers, buttons, stepper buttons, chips and fields use --line-strong on the sheet, as light ones do.
 
 A chip is a control, never a box.
 
@@ -306,12 +320,12 @@ control).
 **CT8. Visible feedback.**
 
 *Source:* classic: Nielsen visibility of system status\
-*Adapted:* Tinted controls define hover fill/edge; feedback moves fill luminance at least 2% or edge 4%; glass state uses outline.
+*Adapted:* A press answers the pointer with its ink or its fill (`--over`), what is chosen by a deeper fill; a fill moves by at least 2% of luminance and an edge by 4%.
 
 Interactions give visible feedback without altering material-owned properties. Resting
 controls do not use hover or selected styling.
 
-*Held by:* `--glass-control-hover`, `glass_hover_census`.
+*Held by:* `--over`, `hover_census`, `workbench_pointer_and_copy.cjs` (chosen and other choices answer, a held one does not).
 
 ## ST. States and truth
 
@@ -609,21 +623,22 @@ of the plot. Crosshair and hover give the readings; inline meters remain part of
 
 **PG1. The frame.**
 
-*Source:* ours\
-*Adapted:* `role.frame` owns the sheet's and the navigation's measures; `ENTRIES` and `PAGE_GROUPS` in `js/app/window.js` its rows and what stands under each.\
-*Why:* The page is one raised sheet beside a conversation, with four places to open (2026-12-24: what is not one of them is taken away).
+*Source:* borrowed: MLflow's sheet and navigation\
+*Adapted:* `role.frame` owns the sheet's and the navigation's measures; `ENTRIES` and `PAGE_GROUPS` in `js/app/window.js` its rows and what stands under each. The navigation stands at the right.\
+*Why:* The page is one raised sheet beside a conversation, and every department's page is one press away (the person, 2026-12-24).
 
 The page is one sheet: its top row, then the lane, which scrolls inside it while the window stays still.
-The navigation holds four places -- Today, Strategies, Review, Record -- and Settings at its foot; there is no fifth and no
-list of every page. Today and Review open on the day in view. Every other page keeps its address, stands under one of
-the five, which it lights, and is reached from there or by the search; an object's own pages are its tabs. The
-navigation stands at the sheet's right from the `pane` width up, with the search above it, and is the page's tabs below
-it, where the search and Settings are each a glyph. Nothing folds, resizes or moves it. Settings opens on six things
-and no line about them: the workspace by its folder with the two ways to another, the daily update, the network, appearance,
-language and text size. Any other setting stands there only at its own address (`row`). Review asked for before a day is read waits on Today, then opens that day's review and no other.
-A page opened with no address starts at the entry last left. The top row holds path, adjacent page menu and at most one quiet glyph-and-word verb; every page
-is titled there, an entry's page by its entry, any other under a quiet path that folds first. Content
-starts with views/search/filters/display, and the page never scrolls sideways.
+The navigation holds eleven entries: Overview and Research log; under Research, Backtests, Factor tests and Models; under
+Portfolio, Strategies, Holdings, Rebalance and Risks; Data and Settings at its foot. It shows no count and no badge, and
+nothing in it unfolds. At 1000 px and under the same rows are icons. A comparison and a report have no entry: marked rows
+open the one, and a row of the research log the other. Every other page keeps its address, stands under one of
+the eleven, which it lights, and is reached from there or by the search; an object's own pages are its tabs.
+Settings opens on the workspace by its folder with the two ways to another, the daily update, the network, appearance,
+language and text size. Any other setting stands there only at its own address (`row`). Risks asked for before a day is read waits on Overview, then opens that day's review and no other.
+A page opened with no address starts at the entry last left. The top row says where the page stands, its list and its own
+name, with the day it is of and the way to the day's report on the same line; its other presses wait behind one glyph.
+Content starts with the page's figures or its picture, then a line to filter, sort and compare, then its table, and the
+page never scrolls sideways.
 
 *Held by:* `role.frame`, `places_probe`, `tabs_probe` (the places), `workbench_side_dock.cjs` (every page
 stands under one), `overflow_probe`.
@@ -735,9 +750,9 @@ notice and properties to context or Properties, with nothing stacked below conte
 *Adapted:* Desktop application panes define narrow width.\
 *Why:* Phone width would test a different use from the desktop split pane; the approved drawing of 2026-12-23 draws the pane at 600 to 1100.
 
-Design at 1000 and 640 CSS px first, the in-app browser's widths, with full width their extension and
-560 the narrowest; the navigation is the page's tabs below 900. Narrow never means phone width: walk at 900,
-and at 1100 for a dense page. QA viewport widths lie in 560-1673 CSS px. Container queries use the breakpoint ladder at component width; dense lists drop a
+Design at 1280 and 540 CSS px first, the in-app browser's widths, and 540 is the narrowest. A page holds the same at
+both: a narrow table leaves only the columns its rows say again when opened. Narrow never means phone width: walk at 900,
+and at 1100 for a dense page. QA viewport widths lie in 540-1673 CSS px. Container queries use the breakpoint ladder at component width; dense lists drop a
 property before truncation.
 
 *Held by:* the gate
@@ -753,35 +768,50 @@ standing; its Report owns the sealed deliverable.
 
 *Held by:* review.
 
-**PG12. Visual and outcome hierarchy.**
+**PG12. One page, one question.**
 
 *Source:* ours\
-*Adapted:* The dated outcome anchors Portfolio and Home.\
-*Why:* Home explains outcomes and decisions without duplicating execution.
+*Adapted:* Each page is one department's finished report to the person who owns the fund.\
+*Why:* The person decides on what is finished, never on how it was made (2026-12-24).
 
-Use one dominant viewport anchor and one dominant action per region. Unchosen options are text
-and resting Tasks rows; hover, selection, activity, warning or focus supplies emphasis. The
-portfolio's pages open the running strategy's book on its latest day, and one switcher changes the
-day for all of them. Holdings is one list of that day, whether the book ran it or a replay holds
-it: the largest first, what left the book last, then what the day is exposed to. Performance says
-how the book did: its realized days as figures, drawn from the fifth on, and the past replay
-under its own name, never beside them as one record. Today opens on the last settled day's result
-beside the S&P 500's, the line of both since the first day held, and three things to press, each
-with its count: what was bought and sold, the companies to watch, the holdings. A press brings its
-list in the picture's place and the presses never move; what waits on the person is one more press,
-counted only once the Host has answered. Before a day has settled it says when the first result
-comes. Its figures are the Host's one value for the day, and a later day is named beside an earlier.
-Strategies is a card a strategy, what runs first: its line beside the index and three figures;
-pressed, it grows where it stands with six figures, its rules in a line and what the backtest is of.
-A place opens inside its limit of visible characters (`sheet_words`): a number, a picture or a
-standard term before a sentence, a term's meaning on its hover. Research deliveries, positions and reports
-appear once; intermediate Tasks belong in Tasks and History. Authorization or retained
-Sessions do not establish running work. A day's whole report opens in the Workbench as the page its
-export gives, in a frame that runs no script and fills the sheet: from Today, from a day's row in
-History and from the Goal it completed, with Today lit. Save gives that day's export, and the menu
-the review it rests on, that review's parts and their exports.
+| Page | Its question | What leads |
+|---|---|---|
+| Overview | how is today, and what needs me | the strategy beside the index |
+| Strategies | how does it earn, and how steadily | its course beside the index, with its falls |
+| Holdings | where is the money | the weight by industry and the ten largest |
+| Rebalance | what moved, and why | what each industry held before and holds now |
+| Risks | which holdings need care | what the risks are about, by weight |
+| Models | does its ranking hold | its rank IC, month by month |
+| Data | is it fresh and whole | how much of the list each kind of data covers |
+| Settings | what runs by itself | the switches |
+| Research log | what was done, and what it came to | a row a work |
+| Backtests | did any version pass, and what led there | every try by its t value, under the mark that rises with them |
+| Compare | which of these, on the same days | their courses over the days they share |
+| Factor tests | which factors still tell what follows | every factor by its t value, a row a family |
 
-*Held by:* review, `sheet_words`, `workbench_portfolio_layout.cjs`, `workbench_today.cjs`, `workbench_strategies.cjs`,
+A page answers its question in its first line of figures and its picture before its table, and no page repeats another's
+head. A figure stands under its own name with its benchmark, its span and whether costs are taken off; a term's meaning is
+on its hover. Beside any return stand how it was judged, among how many tries and over which days, and one measured on
+less than a year is never turned into a yearly one. What a list came to stands on the page, one part of it a press away;
+code, logs and file names stand on none, and an id in the details of a work alone. Nothing is bought or sold on a page: a weight is new, added to, cut or
+exited. One thing is coloured and the rest is grey. A page with nothing yet says in one line what will stand there and
+gives the sentence to say to the agent.
+Overview follows the strategy with the agent's own work, what needs a yes first, then what is worth a look; then the
+rebalance, the risks, the holdings and the ten largest, each with the way to its page. A day's whole report opens in the
+Workbench as the page its export gives, in a frame that runs no script and fills the sheet: from the top row of the day's
+pages and from its row in the research log.
+The research log lists everything done in the workspace, a row a work of whatever kind, the last moved first: its name over
+its kind and what was asked, what it came to in one sentence, how it ended and when. What is under way stands above the list
+and in no count of it. A finished day opens that day's own report; any other work opens its report beside the list, in one
+order of parts named by nouns, and the parts nobody wrote are named on one line; what it rests on opens on its picture. Why a
+work stopped is said by its kind in a person's words, never by a code, with the sentence that has it go on, by its name, its
+day and the end of its id. The details give that end with the way to copy the whole. Overview and a strategy read their days
+and their counts from the same list, so that a number is the same on every page.
+
+*Held by:* `page_lists` (`tests/portfolio_strategy_lab/page_lists.cjs` says what each page must hold), `workbench_today.cjs`,
+`workbench_strategies.cjs`, `workbench_portfolio_layout.cjs`,
+`workbench_verdict.cjs`, `workbench_models.cjs`, `workbench_prices.cjs`, `workbench_record.cjs` (the log and its reports),
+`test_message_catalog.py::test_no_word_of_the_product_buys_or_sells`,
 `workbench_handoffs.cjs` (the person's decisions), `workbench_goal_follow.cjs` (the ways to a report)
 and `test_a_days_report_shows_in_the_workbenchs_own_frame_alone`.
 
@@ -852,7 +882,7 @@ hash and line-by-line logs folded to a grey count.
 *Source:* classic: Nielsen's recognition rather than recall\
 *Adapted:* `detailSplit` and `component.detail` retain the list and a single level-up trail.
 
-One glass detail opens whole beside its own list at `--detail-width`, overlays under 900 px,
+One detail opens whole beside its own list at `--detail-width`, overlays under 900 px,
 closes on repeat press/X/Esc and hosts Facts or Record beneath the head, while saved objects
 never open in dialogs. Nested objects add one level with the inset `←` tab visible on
 hover/focus or without hover, naming its previous level in the tip and returning one level per
@@ -920,41 +950,39 @@ hooks/messages, never session-wide usage.
 *Held by:* `workbench_team.cjs`, `test_a_codex_lead_names_its_children_in_its_own_rollout`,
 `test_the_host_reads_the_lead_and_the_children_its_own_session_records`.
 
-## LY. Layers and glass
+## LY. Layers
 
-**LY1. Shared floating material.**
+**LY1. One floating surface.**
 
-*Source:* borrowed: Apple HIG materials\
-*Adapted:* One material.glass; outlined boxes, tinted fields/chips, glass wells and flat warnings; primary actions, marks and keys stay solid.
+*Source:* borrowed: MLflow's design system\
+*Adapted:* A detail, a dialog, a menu, a tip and a toast are the sheet's own ground with a line, corner 8 and `--shadow-float`.
 
-Every floating surface and its contents use one glass material. Glass is default; saved Opaque
-controls disables it.
+What floats looks the same everywhere, and nothing shows through it.
 
-*Held by:* `material.glass`, `glass_census`.
+*Held by:* `role.depth`, the gate (a shadow is one of the ground's two).
 
-**LY2. Material and positioning.**
+**LY2. Position on a floating surface.**
 
-*Source:* borrowed: CSS Filter Effects\
-*Adapted:* Glass hosts preserve fixed descendants' viewport positioning and frost throughout entrance.
+*Source:* borrowed: CSS containing blocks\
+*Adapted:* A floating surface is no containing block for what is fixed in it.
 
 A detail, dialog or drawer never changes the positioning frame of its fixed menus or pickers.
-Glass remains visible through its entrance.
 
-*Held by:* `glass_census`, `glass_fade_probe`.
+*Held by:* `workbench_pointer_and_copy.cjs` (a menu stands whole over what opened it).
 
 **LY3. Material inside floating surfaces.**
 
-*Source:* borrowed: Apple HIG materials\
-*Adapted:* Retained alias; glass-parts belongs to LY1.
+*Source:* borrowed: MLflow's design system\
+*Adapted:* Retired with the glass on 2026-12-24; what stands inside a floating surface is drawn as on the sheet.
 
 See LY1.
 
-*Held by:* mode `glass-parts`, `glass_census`.
+*Held by:* LY1's holders.
 
 **LY4. Content visibility.**
 
 *Source:* classic: Nielsen user control and freedom\
-*Adapted:* Decision modals use half opaque dim and 10 px --backdrop-blur; read-only sheets have no scrim and close on outside press; details frost their background, and ST5 dims slow rereads.
+*Adapted:* Decision modals dim the page behind them (`--backdrop`); read-only sheets have no scrim and close on outside press; ST5 dims slow rereads.
 
 Resting content is never dimmed, masked or covered, and a page's scroller edges never fade.
 Hover actions take their own slot.
@@ -976,7 +1004,7 @@ stating what it admits. Keep its exact request folded inside.
 *Source:* borrowed: WCAG 2.2 Content on Hover or Focus\
 *Adapted:* Existing dismissible, focus-triggered tips; Workbench timing and placement.
 
-The shared glass tooltip appears after 400 ms, or immediately within 300 ms of another tooltip
+The shared tooltip appears after 400 ms, or immediately within 300 ms of another tooltip
 or on focus, closes on leave, blur, Escape, press or scroll, is at most 320 px wide and uses
 layout coordinates. It does not repeat visible words.
 
@@ -995,13 +1023,11 @@ A followed Task announces its own ending. Agent events are unseen counts, never 
 **LY8. Opaque material.**
 
 *Source:* classic: graceful degradation\
-*Adapted:* Glass-dependent values record opaque counterparts, with the gate's declared shape and control-tint exceptions; less transparency, as the system asks, keeps the solid dim without fog.
+*Adapted:* Retired with the glass on 2026-12-24; every surface is opaque.
 
-Keep both configurations together and apply the declared reading changes.
+See LY1.
 
-*Held by:* the gate,
-`test_workbench_parameters.py::test_the_gate_refuses_a_glass_value_without_its_opaque_one`,
-`reading_switches_probe`.
+*Held by:* LY1's holders.
 
 ## WD. Words
 
@@ -1141,7 +1167,7 @@ Use product zoom for text and compensated variables for viewport lengths.
 **AC4. Reading preferences.**
 
 *Source:* classic: Nielsen user control and freedom\
-*Adapted:* The system's own settings decide: less transparency takes the glass and its fog off, less motion the entrances, more contrast deepens inks and edges.
+*Adapted:* The system's own settings decide: less motion takes the entrances off, more contrast deepens inks and edges.
 
 No page asks again for what the system already says.
 
@@ -1213,11 +1239,11 @@ See PR1.
 **PR5. Visual validation.**
 
 *Source:* ours\
-*Adapted:* Stills use the desktop matrix (1470 / 1180 / 900 wide, Light / Dark, en / zh, 100 / 125 %) and the person's window (1673 x 1186 at 125 %), with classic Windows scrollbars and real Chrome for glass.\
+*Adapted:* Stills use the desktop matrix (1470 / 1180 / 900 wide, Light / Dark, en / zh, 100 / 125 %) and the person's window (1673 x 1186 at 125 %), with classic Windows scrollbars.\
 *Why:* Split panes and real scrollbars reveal layout defects.
 
-See PG10; walk at 900, and at 1100 for a dense page. Headless device scale 2 frost and
-scrollbar differences do not replace real-Chrome proof.
+See PG10; walk at 900, and at 1100 for a dense page. A headless scrollbar does not replace
+real-Chrome proof.
 
 *Held by:* the kit's
 stills and `viewport_widths`.

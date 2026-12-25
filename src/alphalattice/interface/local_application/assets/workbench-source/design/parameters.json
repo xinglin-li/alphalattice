@@ -53,27 +53,14 @@
    "selector": ":root"
   },
   {
-   "name": "below-dock",
+   "name": "root-rail",
    "selector": ":root",
-   "media": "(width < 1180px)"
-  },
-  {
-   "name": "below-pane",
-   "selector": ":root",
-   "media": "(width < 900px)"
+   "media": "(width < 1001px)"
   },
   {
    "name": "root-narrow",
    "selector": ":root",
    "media": "(width < 768px)"
-  },
-  {
-   "name": "opaque",
-   "selector": "html body.opaque-controls"
-  },
-  {
-   "name": "glass-parts",
-   "selector": "body:not(.opaque-controls) :is([data-layer=detail], dialog, .menu)"
   }
  ],
  "breakpoints": {
@@ -97,15 +84,15 @@
    },
    "dock": {
     "width": 1180,
-    "about": "Below this breakpoint the navigation is 190 px wide, 204 in English (216 at and above it)."
+    "about": "Below this breakpoint the lane keeps smaller gutters."
    },
    "wide": {
     "width": 1440,
     "about": "the frame at its full width"
    },
    "rail": {
-    "width": 500,
-    "about": "Below this breakpoint the navigation stands as its icons until its button opens it; at and above it, with its words (the approved picture, 2026-12-21)."
+    "width": 1001,
+    "about": "At 1,000 px and under the navigation is a rail of icons, its words beside them on hover."
    }
   },
   "container": {
@@ -143,7 +130,6 @@
   "width-xs",
   "width-sm",
   "width-md",
-  "control-xl",
   "row-regular",
   "space-4",
   "chart-width",
@@ -219,7 +205,7 @@
    }
   },
   "scale.type": {
-   "about": "Shared typography scale (law 75), expressed as font size / line height: chrome 12 / 16 for captions, badges, keycaps and chart ticks; UI 13 / 18 for callouts, row text, labels, controls and field values; reading 14 / 22 for introductory text, fact values and table cells, with prose using its dedicated line height; title-3 15 / 20; title-2 17 / 22; title-1 22 / 28 for figure values; large title 26 / 32. Footnote and headline are aliases of the UI style; heading emphasis uses font weight. Font size and line height come from the same style, enforced by the parameter gate. Chinese typography (2026-09-20) accounts for CJK glyphs filling the em box: section title 18, body 15, every line height increased by 2, and no letter spacing. Strong text uses weight 600 because the Windows CJK face supplies Regular and Bold only.",
+   "about": "Shared typography scale (law 75), as font size / line height: 12.5 for captions, identifiers and chart ticks, the least a page writes; 13 for callouts, controls, field values and a section's label; 14 for text and a row's name; 18 for a page's name and a figure; 28 for the one figure a page leads with. The person chose it on 2026-12-24: text of 14, nothing under 12.5.",
    "tokens": {
     "font-ui": {
      "base": "\"Inter\",\"Noto Sans SC\",-apple-system,BlinkMacSystemFont,\"Segoe UI Variable\",\"Segoe UI\",\"Noto Sans CJK SC\",\"PingFang SC\",\"Hiragino Sans GB\",\"Microsoft YaHei UI\",\"Microsoft YaHei\",Arial,sans-serif",
@@ -228,200 +214,56 @@
     "font-mono": {
      "base": "\"Geist Mono\",\"Noto Sans SC\",ui-monospace,SFMono-Regular,Consolas,\"Liberation Mono\",\"PingFang SC\",\"Hiragino Sans GB\",\"Microsoft YaHei UI\",\"Microsoft YaHei\",\"Noto Sans CJK SC\",monospace"
     },
-    "style-large-title-size": {
-     "base": "24px"
-    },
-    "style-large-title-leading": {
-     "base": "32px"
-    },
-    "style-large-title-tracking": {
-     "base": "-.5px",
-     "zh": "0"
-    },
-    "style-title-1-size": {
-     "base": "24px"
-    },
-    "style-title-1-leading": {
-     "base": "30px",
-     "zh": "32px"
-    },
-    "style-title-1-tracking": {
-     "base": "-.3px",
-     "zh": "0"
-    },
-    "style-title-2-size": {
-     "base": "15px",
-     "zh": "15px"
-    },
-    "style-title-2-leading": {
-     "base": "22px",
-     "zh": "24px"
-    },
-    "style-title-2-tracking": {
-     "base": "-.2px",
-     "zh": "0"
-    },
-    "style-title-3-size": {
-     "base": "15px"
-    },
-    "style-title-3-leading": {
-     "base": "20px",
-     "zh": "22px"
-    },
-    "style-title-3-tracking": {
-     "base": "-.1px",
-     "zh": "0"
-    },
-    "style-headline-size": {
-     "base": "var(--style-callout-size)"
-    },
-    "style-headline-leading": {
-     "base": "var(--style-callout-leading)"
-    },
-    "style-headline-tracking": {
-     "base": "0"
-    },
-    "style-body-size": {
-     "base": "15px",
-     "zh": "15px"
-    },
-    "style-body-leading": {
-     "base": "22px",
-     "zh": "24px"
-    },
-    "style-callout-size": {
+    "style-text-size": {
      "base": "13px"
     },
-    "style-callout-leading": {
-     "base": "18px",
-     "zh": "20px"
+    "style-text-leading": {
+     "base": "20px"
     },
-    "style-footnote-size": {
-     "base": "var(--style-callout-size)",
-     "about": "Minimum readable font size for facts, timestamps, identifiers and notes, based on Apple's 13 pt footnote style."
-    },
-    "style-footnote-leading": {
-     "base": "var(--style-callout-leading)"
-    },
-    "style-footnote-tracking": {
-     "base": "0"
-    },
-    "style-caption-size": {
+    "style-aside-size": {
      "base": "12px"
     },
-    "style-caption-leading": {
-     "base": "16px",
-     "zh": "18px"
+    "style-aside-leading": {
+     "base": "20px"
     },
-    "style-caption-tracking": {
-     "base": ".5px",
-     "zh": "0"
+    "style-name-size": {
+     "base": "16px"
     },
-    "style-figure-size": {
+    "style-name-leading": {
      "base": "24px"
     },
+    "style-part-size": {
+     "base": "14px"
+    },
+    "style-part-leading": {
+     "base": "20px"
+    },
+    "style-figure-size": {
+     "base": "18px"
+    },
     "style-figure-leading": {
-     "base": "30px",
-     "zh": "32px"
-    },
-    "style-figure-tracking": {
-     "base": "-.2px",
-     "zh": "0"
-    },
-    "style-prose-leading": {
-     "base": "24px",
-     "zh": "28px"
+     "base": "24px"
     },
     "weight-body": {
      "base": "400"
     },
-    "weight-label": {
-     "base": "500"
-    },
     "weight-strong": {
-     "base": "600",
-     "zh": "600"
-    },
-    "weight-title": {
-     "base": "600",
-     "about": "the page's name in the top row"
-    },
-    "weight-section": {
-     "base": "600",
-     "about": "a section's label"
-    },
-    "weight-row": {
-     "light": "400",
-     "dark": "400",
-     "about": "a row's name: light ink on a dark sheet draws heavier"
-    },
-    "weight-quiet": {
-     "base": "400",
-     "about": "an identifier and a time"
-    },
-    "section-size": {
-     "root": "15px",
-     "root-narrow": "15px",
-     "about": "a section's label"
-    },
-    "section-leading": {
-     "root": "24px",
-     "root-narrow": "22px"
-    },
-    "row-name-size": {
-     "root": "15px",
-     "root-narrow": "15px",
-     "about": "a row's name in a list"
-    },
-    "row-name-leading": {
-     "root": "22px",
-     "root-narrow": "22px"
-    },
-    "quiet-size": {
-     "base": "12px",
-     "about": "an identifier and a time beside a row's name"
-    },
-    "quiet-leading": {
-     "base": "16px"
-    },
-    "side-name-size": {
-     "base": "15px",
-     "about": "the product's name in the navigation"
-    },
-    "side-row-size": {
-     "base": "13px",
-     "about": "an entry's word"
+     "base": "600"
     }
    }
   },
   "scale.radius": {
    "about": "Shared radius scale, from the approved picture: micro 4 for keycaps, code and placeholders; control 8 for buttons, fields and row highlights; block 10 for nested boxes, tracks and tiles; card 14 for cards, panels, menus and details; lg 18 for the page's sheet and dialogs (14 in a narrow window); pill for chips, badges, switches and primary buttons; rule 2 for the rounded end of a 2 px rule.",
    "tokens": {
-    "radius-micro": {
+    "radius-control": {
      "base": "4px"
     },
-    "radius-control": {
+    "radius-block": {
      "base": "8px"
     },
-    "radius-row": {
-     "base": "9px",
-     "about": "a row under the pointer or the focus"
-    },
-    "radius-block": {
-     "base": "10px"
-    },
-    "radius-card": {
-     "base": "14px"
-    },
-    "radius-pill": {
-     "base": "999px"
-    },
-    "radius-lg": {
-     "base": "18px"
-    },
-    "radius-rule": {
-     "base": "2px",
-     "about": "a 2 px rule's round end (the exchange rail, the lab start)"
+    "radius-round": {
+     "base": "999px",
+     "about": "a dot, a switch and a scrollbar's thumb"
     }
    }
   },
@@ -429,33 +271,16 @@
    "about": "Control-height scale: 24, 28, 32, 40 and 48, based on GitHub Primer (MIT; law 106, P2). The control context determines its height step. Vertical padding is derived as (height step - UI line height - two 1 px borders) / 2, so label length does not change control height.",
    "tokens": {
     "control-xs": {
-     "base": "24px",
-     "about": "a control inside a row or a table cell, a chip, a menu's step"
-    },
-    "control-sm": {
-     "base": "28px",
-     "about": "a toolbar's control, a filter, a segment, a compact button, a sidebar row"
+     "base": "24px"
     },
     "control-md": {
-     "base": "32px",
-     "about": "a button, a field, a picker, an icon button, a menu row"
-    },
-    "control-lg": {
-     "base": "40px",
-     "about": "a first-use or empty-state action, a narrow screen's touch size"
-    },
-    "control-xl": {
-     "base": "48px",
-     "about": "the command menu's field"
+     "base": "32px"
     },
     "control-pad-xs": {
-     "base": "calc((var(--control-xs) - var(--style-callout-leading) - 2px) / 2)"
-    },
-    "control-pad-sm": {
-     "base": "calc((var(--control-sm) - var(--style-callout-leading) - 2px) / 2)"
+     "base": "calc((var(--control-xs) - var(--style-text-leading) - 2px) / 2)"
     },
     "control-pad-md": {
-     "base": "calc((var(--control-md) - var(--style-callout-leading) - 2px) / 2)"
+     "base": "calc((var(--control-md) - var(--style-text-leading) - 2px) / 2)"
     }
    }
   },
@@ -494,7 +319,7 @@
    }
   },
   "role.frame": {
-   "about": "The frame, from the approved picture (2026-12-21): the page is one raised panel 10 px inside the window (6 below 900 px), its corners 18 px (14), its top row 66 px (60 below 768 px), the navigation beside it. The page scrolls inside the panel, never the window. Text lines stop at 1440 px, inset 42 px, 30 below 1180 and 14 below 768. Viewport lengths are divided by the text-size scale because root CSS zoom does not scale viewport units; applyZoom sets --zoom on the root only.",
+   "about": "The frame (the person, 2026-12-24): the navigation on the side, 212 px wide with its words and 52 px as icons in a window of 1,000 px or less; beside it the page, on one ground, in one column of at most 1,132 px. The page scrolls inside its lane, never the window.",
    "tokens": {
     "vh": {
      "base": "calc(100dvh / var(--zoom, 1))"
@@ -503,45 +328,13 @@
      "base": "calc(100vw / var(--zoom, 1))"
     },
     "layout-max": {
-     "root": "1440px"
+     "root": "1680px",
+     "about": "the page's column with its side padding: the sheet's whole width on all but the widest screens"
     },
     "layout-pad": {
-     "root": "42px",
-     "below-dock": "30px",
-     "root-narrow": "14px"
-    },
-    "panel-gap": {
-     "root": "10px",
-     "below-pane": "8px",
-     "about": "the window's ground shown around the page's panel"
-    },
-    "panel-radius": {
-     "root": "18px",
-     "below-pane": "16px",
-     "about": "the panel's corners"
-    },
-    "side-width": {
-     "base": "clamp(170px, calc(var(--vw) * .178), 216px)",
-     "about": "The navigation beside the page: between 170 px and 216 px of the window. The approved drawing's value (2026-12-23)."
-    },
-    "side-pad": {
-     "root": "12px",
-     "below-pane": "7px",
-     "about": "the navigation's side inset"
-    },
-    "side-gap": {
-     "root": "17px",
-     "below-pane": "14px",
-     "about": "between the navigation's name, its search, its entries and its foot"
-    },
-    "side-icon-gap": {
-     "root": "11px",
-     "below-pane": "6px",
-     "about": "between an entry's icon and its word"
-    },
-    "side-tabs-height": {
-     "base": "53px",
-     "about": "the navigation's height where it is the page's tabs"
+     "root": "32px",
+     "root-rail": "20px",
+     "root-narrow": "16px"
     },
     "viewport-inset": {
      "base": "16px",
@@ -578,255 +371,91 @@
     "quick-top": {
      "base": "calc(var(--vh) * .2)",
      "about": "Top offset positioning Quick Open in the upper viewport."
+    },
+    "side-width": {
+     "root": "200px",
+     "root-rail": "48px",
+     "about": "the navigation at the window's right; a rail of icons in a narrow window"
+    },
+    "side-pad": {
+     "root": "8px",
+     "root-rail": "6px"
+    },
+    "sheet-gap": {
+     "base": "8px",
+     "about": "the strip of ground around the sheet"
     }
    }
   },
   "role.ground": {
-   "about": "Cool grounds in both appearances: the window behind, the page as one raised sheet, a box on it, an overlay over it. Light: window #eef0f5, every surface on it white. Dark: window #0a0b0d, sheet #131419, box #1b1d24, raised #1f2129, overlay #21232c. The window and the sheet each carry one slow wash of light; Opaque controls and increased contrast take the plain colour. Wells use translucent ink to appear inset; group headers sit between the sheet and a box.",
+   "about": "One ground in each appearance (the chosen design's code, 2026-12-24): #fafaf9 in Light, #0c0d0e in Dark, the page straight on it; a layer above it, a menu, a dialog or a pressed segment, is a sheet of its own; a band is #f2f2ef or #17191c.",
    "tokens": {
-    "surface-page": {
-     "base": "var(--bg)",
-     "dark": "var(--bg)"
-    },
-    "surface-face": {
-     "base": "#ffffff",
-     "dark": "var(--content-surface)"
-    },
-    "surface-box": {
-     "base": "var(--surface-raised)",
-     "dark": "#1b1d24",
-     "glass-parts": "transparent",
-     "about": "Shared box fill (law 147). In Dark, L 24 lies above the lane at L 20 and below the raised surface at L 26; the border and resting shadow preserve separation. Inside glass layers, the fill is transparent so boxes share the surrounding glass material and retain only their outlines (law 150)."
-    },
-    "surface-raised": {
-     "base": "#ffffff",
-     "dark": "#1f2129"
-    },
-    "surface-overlay": {
-     "base": "#ffffff",
-     "dark": "#21232c"
-    },
-    "surface-well": {
-     "base": "rgba(18,26,58,.045)",
-     "dark": "rgba(2,3,6,.4)"
-    },
-    "surface-bar": {
-     "base": "rgba(18,26,58,.035)",
-     "dark": "rgba(255,255,255,.05)",
-     "about": "Group-header surface for list groups and table group rows. It is brighter than its background to distinguish a header from an inset well: translucent white below the 6% hover level in Dark, and 4% text ink in Light (2026-09-25)."
-    },
-    "field-face": {
-     "base": "#ffffff",
-     "dark": "rgba(255,255,255,.06)",
-     "glass-parts": "var(--glass-control)",
-     "about": "Field tint inside glass layers, including details, dialogs and menus. It shares the glass material rather than introducing an opaque white field (law 150)."
-    },
-    "content-surface": {
-     "base": "var(--surface-face)",
-     "dark": "#131419"
+    "sheet": {
+     "light": "#ffffff",
+     "dark": "#11171c"
     },
     "ground": {
-     "base": "var(--surface-face)",
-     "about": "Local background used by elements that must cover underlying content, including chart markers, navigator handles, map nodes and exchange marks. The lane is the default; boxes, overlays and panels define their own background. Ordinary elements remain transparent to prevent mismatched surfaces, such as a lane-colored table inside a white box (2026-09-23)."
+     "light": "#f7f7f7",
+     "dark": "#1f272d"
     },
-    "subtle-surface": {
-     "base": "color-mix(in srgb,#f5f6f9 60%,var(--surface-face))",
-     "dark": "color-mix(in srgb,white 4%,var(--content-surface))"
-    },
-    "ui-face": {
-     "body": "var(--surface-face)",
-     "dark": "rgba(255,255,255,.08)",
-     "glass-parts": "var(--glass-control)",
-     "about": "Shared control tint inside glass layers. Chips and control faces retain the surrounding translucent material (law 150)."
-    },
-    "bg": {
-     "light": "#eef0f5",
-     "dark": "#0a0b0d"
-    },
-    "ground-window": {
-     "light": "radial-gradient(ellipse at 90% -4%,#f8f9fc 0,transparent 48%),linear-gradient(144deg,#f0f1f6,#e8eaf1 74%,#eff0f6)",
-     "dark": "radial-gradient(ellipse at 80% 0%,#171920 0,transparent 44%),linear-gradient(158deg,#0d0e12,#08090b 79%,#0b0c0f)",
-     "opaque": "none",
-     "contrast": "none",
-     "about": "The window's wash behind the page and the navigation: light from the top right, as drawn. The plain window colour under Opaque controls and increased contrast."
-    },
-    "ground-sheet": {
-     "light": "linear-gradient(162deg,#ffffff,#fdfdff 66%,#ffffff)",
-     "dark": "radial-gradient(ellipse at 10% -10%,#1c1e27 0,transparent 55%),linear-gradient(129deg,#14151b,#111217 65%,#101116)",
-     "opaque": "none",
-     "contrast": "none",
-     "about": "The page's wash: the sheet's own colour, a little lighter where the light falls. The plain sheet colour under Opaque controls and increased contrast."
+    "wash": {
+     "base": "linear-gradient(197deg, rgba(66,153,224,.07) 12%, rgba(120,90,220,.055) 38%, rgba(40,180,150,.05) 60%, transparent 85%)",
+     "about": "the colour over the whole window, under the sheet and the side alike"
     }
    }
   },
   "role.ink": {
-   "about": "Text and interface inks, cool. The text ink is #101218 in Light and #f6f7fb in Dark. Muted ink mixes text ink into the local ground using --muted-mix, one step deeper than drawn so that it keeps 4.5:1 on the window's own ground too. A link is the text ink under a line: the picture spends colour on meaning alone. Primary buttons use text ink.",
+   "about": "Text and interface inks: #111110 in Light and #f1f2f4 in Dark. Muted ink mixes the text ink into the local ground by --muted-mix, so it keeps 4.5:1 on the page.",
    "tokens": {
-    "faint": {
-     "base": "color-mix(in srgb,var(--muted) 94%,var(--surface-face))"
-    },
-    "disabled-ink": {
-     "base": "color-mix(in srgb,var(--text) 58%,var(--surface-page))"
-    },
-    "disabled-surface": {
-     "base": "var(--subtle-surface)"
-    },
-    "ink-link": {
-     "base": "var(--text)",
-     "light": "var(--text)",
-     "dark": "var(--text)",
-     "light-contrast": "var(--text)",
-     "about": "a link reads as the text under a line; --edge-link draws the line"
-    },
-    "action-bg": {
-     "base": "color-mix(in srgb,var(--accent) 80%,#081125)",
-     "light": "var(--text)",
-     "dark": "var(--text)"
-    },
-    "action-ink": {
-     "base": "white",
-     "light": "#ffffff",
-     "dark": "#0a0b0d"
-    },
-    "counter-ink": {
-     "base": "oklch(24% 0.05 var(--hue-warning))",
-     "about": "Ink for attention counters: dark amber-black on the solid warning mark in both appearances, providing clear separation on the Dark dock."
-    },
-    "muted-mix": {
-     "base": "70%",
-     "contrast": "80%",
-     "light": "70%",
-     "light-contrast": "86%",
-     "about": "Text-ink mix for muted words. At 70% they read 4.5:1 on the window, the sheet and a box in both appearances; the drawn #696b66 read 4.2:1 on the window."
+    "text": {
+     "light": "#161616",
+     "dark": "#e8ecf0"
     },
     "muted": {
-     "base": "color-mix(in srgb, var(--text) var(--muted-mix), var(--surface-page))"
-    },
-    "text": {
-     "light": "#101218",
-     "dark": "#f6f7fb",
-     "about": "the picture's ink"
-    },
-    "title-ink": {
-     "light": "#101218",
-     "dark": "var(--text)",
-     "about": "an object's title: the text ink; its size and weight set it apart"
+     "light": "#6f6f6f",
+     "dark": "#92a4b3",
+     "contrast": "color-mix(in srgb, var(--text) 80%, var(--sheet))"
     },
     "accent": {
-     "light": "#354fff",
-     "dark": "#6682ff",
-     "about": "what is chosen, focused or moving: the picture's deep ink, no hue of its own"
+     "light": "#2272b4",
+     "dark": "#4299e0",
+     "about": "the one blue: what is chosen, what can be pressed and what passed"
+    },
+    "chosen-ink": {
+     "light": "#0e538b",
+     "dark": "#bae1fc"
     }
    }
   },
   "role.line": {
    "about": "The lines: a hairline of the text ink between rows (7 %) and a box's edge (7 % in Light; in Dark a lit 4 % hairline over the box's ring); the strong edge for a hover or a chosen outline; increased contrast makes every edge read (>= 3:1). Light needs 55%; the 45% contrast floor also covers a Dark field composited over the overlay ground (42% read 2.977:1).",
    "tokens": {
-    "edge-card": {
-     "base": "color-mix(in srgb,var(--text) 7%,transparent)",
-     "dark": "rgba(255,255,255,.04)",
-     "contrast": "color-mix(in srgb, var(--text) 45%, transparent)",
-     "light-contrast": "color-mix(in srgb, var(--text) 55%, transparent)",
-     "about": "a box's and the lane's hairline; Dark's a step lighter than the fill (Linear's dark theme, measured: lch +4.3 on the lane, +3.7 on a box)"
-    },
-    "edge-hair": {
-     "base": "color-mix(in srgb,var(--text) 7%,transparent)",
-     "dark": "rgba(255,255,255,.06)",
-     "contrast": "color-mix(in srgb, var(--text) 45%, transparent)",
-     "light-contrast": "color-mix(in srgb, var(--text) 55%, transparent)"
-    },
-    "edge-strong": {
-     "base": "color-mix(in srgb,var(--text) 14%,transparent)",
-     "dark": "rgba(255,255,255,.12)",
-     "contrast": "color-mix(in srgb, var(--text) 60%, transparent)"
-    },
-    "edge-stat": {
-     "base": "color-mix(in srgb, var(--edge-hair) var(--tint-strong), transparent)",
-     "contrast": "var(--edge-hair)",
-     "about": "the statistic's ordinary soft divider keeps its tint; increased contrast reads the hairline without a second alpha reduction"
-    },
-    "edge-row": {
-     "base": "color-mix(in srgb, var(--text) var(--tint-faint), transparent)",
-     "contrast": "var(--edge-hair)",
-     "about": "a table's inset row divider keeps its ordinary tint; increased contrast reads the same hairline as every row"
-    },
-    "thread-axis": {
-     "base": "color-mix(in srgb,var(--text) 10%,transparent)",
-     "dark": "rgba(255,255,255,.09)",
-     "contrast": "color-mix(in srgb, var(--text) 45%, transparent)",
-     "light-contrast": "color-mix(in srgb, var(--text) 55%, transparent)",
-     "about": "a conversation's one axis down its marks and replies (law 139; C0: YouTube's thread line, measured 1 px #e5e5e5 on white, at the comment avatar's centre) -- lighter than a box's edge, darker than a row's hairline"
-    },
-    "rim-top": {
-     "base": "inset 0 1px 0 rgba(255,255,255,.6)",
-     "dark": "0 0 0 0 transparent",
-     "glass-parts": "0 0 0 0 transparent",
-     "contrast": "0 0 0 0 transparent",
-     "about": "Decorative inner highlight. Glass layers provide their own illumination, so this highlight is removed there (law 150). Increased contrast removes it while preserving the outer edge at 3:1."
-    },
-    "ui-line": {
-     "body": "var(--edge-card)",
-     "dark": "rgba(255,255,255,.12)",
-     "contrast": "var(--edge-card)"
-    },
-    "ui-soft-line": {
-     "body": "var(--edge-hair)",
-     "dark": "rgba(255,255,255,.07)",
-     "contrast": "var(--edge-hair)"
-    },
     "line": {
-     "light": "color-mix(in srgb,var(--text) 8%,transparent)",
-     "dark": "rgba(255,255,255,0.08)",
-     "contrast": "var(--edge-hair)"
+     "light": "#ebebeb",
+     "dark": "#28333b",
+     "contrast": "var(--muted)"
+    },
+    "line-strong": {
+     "light": "#cbcbcb",
+     "dark": "#37444f",
+     "contrast": "var(--text)",
+     "about": "the edge of a control"
     },
     "rule-width": {
-     "base": "2px",
-     "about": "a rule: the current tab's indicator, a quote's left rule"
-    },
-    "edge-link": {
-     "base": "color-mix(in srgb,var(--text) 42%,transparent)",
-     "contrast": "var(--text)",
-     "about": "the line under a link's words, which is what tells a link from the text it stands in"
-    },
-    "panel-edge": {
-     "base": "transparent",
-     "contrast": "var(--edge-card)",
-     "about": "the page's panel: its bevel draws its edge; increased contrast draws a line"
+     "base": "2px"
     }
    }
   },
   "role.fill": {
-   "about": "The fills: the current row and a pressed segment are a lit chip of paper, as drawn; the row under the pointer a faint shade of the ink; the option under the keys in a picker the same shade, deeper.",
+   "about": "The fills: a pressed segment is a chip of paper on its band; a row under the pointer a faint shade of the ink; a chosen one the same shade, deeper.",
    "tokens": {
-    "ds-control-hover": {
-     "body": "rgba(18,26,58,.05)",
-     "dark": "rgba(214,220,255,.06)"
+    "chosen": {
+     "light": "rgba(34,114,180,.16)",
+     "dark": "rgba(138,202,255,.16)"
     },
-    "fill-selected": {
-     "light": "rgba(18,26,58,.07)",
-     "dark": "rgba(214,220,255,.09)"
-    },
-    "fill-highlight": {
-     "light": "rgba(18,26,58,.08)",
-     "dark": "rgba(214,220,255,.12)",
-     "about": "the option under the pointer or the keys, in a picker only"
-    },
-    "switch-knob": {
-     "base": "#ffffff",
-     "about": "a switch's knob is white in both appearances"
-    },
-    "fill-current": {
-     "light": "#ffffff",
-     "dark": "#23252e",
-     "contrast": "var(--surface-raised)",
-     "about": "the navigation's current place and a pressed segment: a chip of paper"
-    },
-    "wash-current": {
-     "light": "linear-gradient(to bottom,rgba(255,255,255,.9),transparent)",
-     "dark": "linear-gradient(160deg,#2d303b,#23252e)",
-     "opaque": "none",
-     "contrast": "none",
-     "about": "the light from above on that chip"
+    "over": {
+     "base": "color-mix(in srgb, var(--chosen) 50%, transparent)",
+     "about": "under the pointer: half of what is chosen"
     }
    }
   },
@@ -842,7 +471,7 @@
      "about": "the bar's distance from the row's top and bottom: the row's own pad, so it spans the words"
     },
     "rail-on": {
-     "base": "var(--ink-link)",
+     "base": "var(--accent)",
      "about": "the chosen row's bar: the link blue"
     }
    }
@@ -903,31 +532,15 @@
    }
   },
   "role.depth": {
-   "about": "Surface shadows and stacking levels, from the approved picture: the sheet and a box carry a bevel (a lit top edge, a hairline, a short shadow), a chosen chip a lift, a recessed track a well, an overlay a cast. Named z-index levels are raised 1, sticky 2, float 3, top 5, side 6, inspector 30, menu 40, toast 80, peek 96 and skip 100.",
+   "about": "Hairlines first: the page and its parts carry no shadow, a pressed segment a ring, a layer over the page a ring and one cast. Named z-index levels follow.",
    "tokens": {
-    "shadow-rest": {
-     "base": "inset 0 1px 0 rgba(255,255,255,.94),inset 0 0 0 1px rgba(255,255,255,.48),0 0 0 1px rgba(39,41,25,.043),0 1px 3px rgba(24,32,72,.043),0 6px 20px rgba(24,32,72,.043)",
-     "dark": "inset 0 1px 0 rgba(255,255,255,.06),inset 0 0 0 1px rgba(255,255,255,.02),0 0 0 1px rgba(0,0,0,.2),0 1px 4px rgba(0,0,0,.2),0 10px 25px rgba(0,0,0,.13)",
-     "glass-parts": "0 0 0 0 transparent",
-     "about": "the bevel of the sheet and of a box at rest",
-     "contrast": "0 0 0 0 transparent"
+    "shadow-sheet": {
+     "base": "0 2px 3px -1px rgba(0,0,0,.05)"
     },
-    "shadow-raised": {
-     "base": "inset 0 1px 0 rgba(255,255,255,.85),0 0 0 1px rgba(24,32,72,.063),0 1px 3px rgba(24,32,72,.106),0 5px 12px rgba(24,32,72,.047)",
-     "dark": "inset 0 1px 0 rgba(255,255,255,.08),0 0 0 1px rgba(0,0,0,.075),0 1px 3px rgba(0,0,0,.27),0 4px 14px rgba(0,0,0,.13)",
-     "about": "the lift of a chosen chip, a pressed segment, a menu's trigger",
-     "contrast": "0 0 0 1px var(--edge-card)"
-    },
-    "shadow-well": {
-     "base": "inset 0 1px 2px rgba(24,32,72,.1),0 1px 0 rgba(255,255,255,.53)",
-     "dark": "inset 0 1px 3px rgba(0,0,0,.27),0 1px 0 rgba(255,255,255,.05)",
-     "contrast": "inset 0 0 0 1px var(--edge-card)",
-     "about": "a recessed track: the search field, a segmented control"
-    },
-    "shadow-overlay": {
-     "base": "0 0 0 1px rgba(24,32,72,.075),0 1px 3px rgba(24,32,72,.07),0 7px 15px -7px rgba(24,32,72,.28),0 25px 55px -16px rgba(24,32,72,.22)",
-     "dark": "0 0 0 1px rgba(6,6,6,.35),0 3px 5px rgba(0,0,0,.13),0 16px 36px -6px rgba(7,7,7,.45),0 50px 80px -15px rgba(0,0,0,.2)",
-     "contrast": "0 0 0 1px var(--edge-card)"
+    "shadow-float": {
+     "light": "0 6px 20px rgba(0,0,0,.08)",
+     "dark": "0 8px 24px rgba(0,0,0,.45)",
+     "about": "what floats over the page: a menu, a dialog, a tip"
     },
     "layer-raised": {
      "base": "1"
@@ -960,165 +573,26 @@
      "base": "100"
     },
     "backdrop": {
-     "light": "rgba(18,25,38,.12)",
-     "dark": "rgba(0,0,0,.22)",
-     "opaque": "var(--backdrop-solid)",
-     "about": "Backdrop for modal dialogs such as the research map, confirmations and Quick Open. Glass uses half the opaque configuration's dimming with backdrop-blur to separate the dialog from underlying content (2026-09-24). With less transparency the full dimming stands and the blur is off. Read-only sheets such as Keyboard shortcuts use neither."
-    },
-    "backdrop-solid": {
-     "light": "rgba(18,25,38,.24)",
-     "dark": "rgba(0,0,0,.42)",
-     "about": "Full modal-backdrop dimming, with less transparency."
-    },
-    "backdrop-blur": {
-     "base": "blur(10px) saturate(115%)",
-     "opaque": "none",
-     "about": "Background blur behind a modal dialog, preserving page structure while obscuring underlying text. Off with less transparency."
+     "light": "color-mix(in srgb, var(--text) 24%, transparent)",
+     "dark": "color-mix(in srgb, var(--sheet) 64%, transparent)"
     }
    }
   },
   "role.tone": {
-   "about": "The tones, from the approved picture: green for up and done, a brick red for down and refused, amber for what needs attention; violet, cyan and grey keep the kinds and the neutral state at the same quiet strength. Each is a mark (a dot, a glyph, a chart series) and an ink (the same hue, reading 4.5:1 as text); a tint is the mark at 12 %. Colour gives meaning and appears nowhere else. Increased contrast deepens the inks. Code: a key in the green, a string in a deep blue, a constant in the brighter blue. Chart series: the deep ink, then a second hue per appearance, validated for colour vision.",
+   "about": "The tones (the chosen design of 2026-12-24): green and red say rose and fell, more and less, and nothing else on a page of figures; what passed takes the accent; amber is what to look at. Violet, cyan and grey keep the kinds and the neutral state. Each is a mark (a dot, a line) and an ink for words.",
    "tokens": {
-    "hue-good": {
-     "base": "147"
+    "rise": {
+     "light": "#117a58",
+     "dark": "#41b88a"
     },
-    "hue-warning": {
-     "base": "65"
-    },
-    "hue-danger": {
-     "base": "29"
-    },
-    "hue-review": {
-     "base": "312"
-    },
-    "hue-neutral": {
-     "base": "286"
-    },
-    "hue-code": {
-     "base": "257"
-    },
-    "hue-cyan": {
-     "base": "230"
-    },
-    "good-soft": {
-     "base": "color-mix(in srgb, var(--good) 12%, transparent)"
-    },
-    "danger-soft": {
-     "base": "color-mix(in srgb, var(--danger) 12%, transparent)"
-    },
-    "series-1": {
-     "light": "var(--accent)",
-     "dark": "var(--accent)",
-     "about": "every chart's first series and the covered part of a meter; its legend key takes the same colour"
-    },
-    "series-2": {
-     "light": "#6f778a",
-     "dark": "#9da3ae",
-     "about": "what the first series is compared with, dashed"
-    },
-    "series-3": {
-     "light": "#795991",
-     "dark": "#c3a5db",
-     "about": "a third series, square marks"
-    },
-    "series-4": {
-     "light": "#3f7f8f",
-     "dark": "#86c3d1",
-     "about": "a fourth series, diamond marks"
-    },
-    "series-rest": {
-     "light": "#d5dae4",
-     "dark": "#3b4150",
-     "about": "the part of a whole not covered"
-    },
-    "ink-quiet": {
-     "light": "#656c78",
-     "dark": "#9da3ae",
-     "light-contrast": "var(--muted)",
-     "dark-contrast": "var(--muted)",
-     "about": "the path above a page's name, an identifier, a time, a field's placeholder: 5.1:1 on the light sheet, 6.6:1 on the dark"
-    },
-    "good": {
-     "light": "#15795a",
-     "dark": "#5fcb9f"
+    "fall": {
+     "light": "#c43636",
+     "dark": "#ec6a6a"
     },
     "warning": {
-     "light": "#e07b1f",
-     "dark": "#ff9956"
-    },
-    "danger": {
-     "light": "#c23a43",
-     "dark": "#ff8f8f"
-    },
-    "review": {
-     "light": "oklch(52% 0.09 312)",
-     "dark": "oklch(76% 0.08 312)"
-    },
-    "neutral": {
-     "light": "#6b7280",
-     "dark": "#9da3ae"
-    },
-    "good-ink": {
-     "light": "#15795a",
-     "dark": "#5fcb9f",
-     "light-contrast": "oklch(40% 0.12 var(--hue-good))",
-     "dark-contrast": "oklch(88% 0.15 var(--hue-good))"
-    },
-    "warning-ink": {
-     "light": "#b04a08",
-     "dark": "#ffa869",
-     "light-contrast": "oklch(42% 0.11 var(--hue-warning))",
-     "dark-contrast": "oklch(88% 0.13 var(--hue-warning))"
-    },
-    "danger-ink": {
-     "light": "#c23a43",
-     "dark": "#ff8f8f",
-     "light-contrast": "oklch(42% 0.17 var(--hue-danger))",
-     "dark-contrast": "oklch(86% 0.10 var(--hue-danger))"
-    },
-    "review-ink": {
-     "light": "oklch(46% 0.1 312)",
-     "dark": "oklch(78% 0.08 312)",
-     "light-contrast": "oklch(42% 0.17 var(--hue-review))",
-     "dark-contrast": "oklch(86% 0.09 var(--hue-review))"
-    },
-    "neutral-ink": {
-     "light": "#535966",
-     "dark": "#afb4bf",
-     "light-contrast": "oklch(40% 0.03 var(--hue-neutral))",
-     "dark-contrast": "oklch(88% 0.03 var(--hue-neutral))"
-    },
-    "cyan": {
-     "light": "oklch(54% 0.07 215)",
-     "dark": "oklch(78% 0.07 215)"
-    },
-    "cyan-ink": {
-     "light": "oklch(46% 0.07 215)",
-     "dark": "oklch(80% 0.07 215)",
-     "light-contrast": "oklch(42% 0.12 var(--hue-cyan))",
-     "dark-contrast": "oklch(88% 0.10 var(--hue-cyan))"
-    },
-    "role-alpha": {
-     "base": "var(--cyan-ink)"
-    },
-    "code-key": {
-     "light": "oklch(45% 0.12 var(--hue-good))",
-     "dark": "oklch(82% 0.14 var(--hue-good))",
-     "light-contrast": "oklch(38% 0.12 var(--hue-good))",
-     "dark-contrast": "oklch(90% 0.13 var(--hue-good))"
-    },
-    "code-string": {
-     "light": "oklch(40% 0.10 var(--hue-code))",
-     "dark": "oklch(85% 0.07 var(--hue-code))",
-     "light-contrast": "oklch(32% 0.10 var(--hue-code))",
-     "dark-contrast": "oklch(92% 0.06 var(--hue-code))"
-    },
-    "code-constant": {
-     "light": "oklch(50% 0.16 var(--hue-code))",
-     "dark": "oklch(78% 0.13 var(--hue-code))",
-     "light-contrast": "oklch(42% 0.16 var(--hue-code))",
-     "dark-contrast": "oklch(88% 0.11 var(--hue-code))"
+     "light": "#975a0c",
+     "dark": "#dd9a42",
+     "about": "a company to watch, a failure and what needs the person"
     }
    }
   },
@@ -1158,27 +632,12 @@
   "role.scroll": {
    "about": "The scrollbar's thumb, its hover and (Dark) its track.",
    "tokens": {
-    "scroll-thumb": {
-     "light": "#bfc4cf",
-     "dark": "#474c59"
-    },
-    "scroll-hover": {
-     "light": "#6b7280",
-     "dark": "#9da3ae"
-    },
     "scroll-track": {
      "dark-fields": "transparent"
     },
     "scrollbar-size": {
      "base": "8px",
      "about": "a scrollbar's thickness"
-    },
-    "sheet-thumb": {
-     "base": "color-mix(in srgb,var(--ink-quiet) 28%,transparent)",
-     "about": "the page's own scrollbar, inside its sheet"
-    },
-    "sheet-thumb-hover": {
-     "base": "color-mix(in srgb,var(--ink-quiet) 65%,transparent)"
     },
     "sheet-bar": {
      "base": "10px",
@@ -1198,9 +657,6 @@
    "tokens": {
     "grid-equal": {
      "every-element": "repeat(var(--cols, 2), minmax(0, 1fr))"
-    },
-    "grid-aside": {
-     "every-element": "minmax(0, 1fr) var(--aside, var(--width-sm))"
     },
     "grid-master": {
      "every-element": "var(--lead, 240px) minmax(0, 1fr)"
@@ -1222,10 +678,6 @@
     },
     "grid-5": {
      "base": "repeat(5, minmax(0, 1fr))"
-    },
-    "grid-health": {
-     "base": "minmax(0, 1fr) 64px 88px",
-     "about": "the daily health on a narrow sheet: the check, its state, its count"
     },
     "grid-facts": {
      "base": "fit-content(40%) minmax(0, 1fr)"
@@ -1269,33 +721,18 @@
    "about": "Rows (P2): a dense row 36 (one UI line + 9 + 9: a list row, a disclosure, a menu section), a regular row 44 (a table row, a form row: one line + 13 + 13, or a medium control + 6 + 6), a table's head 44; a row of two lines takes its lines and the same pads. The icon ladder 12 / 14 / 16 / 18 / 20 (icon-xs, icon-sm, icon-size, icon-lg, icon-lead -- the 20 lead a row's glyph sits in).",
    "tokens": {
     "row-dense": {
-     "base": "36px"
+     "base": "32px"
     },
     "row-head": {
-     "base": "44px"
-    },
-    "icon-xs": {
-     "base": "12px"
-    },
-    "icon-sm": {
-     "base": "14px"
+     "base": "36px",
+     "about": "a table's head"
     },
     "icon-size": {
      "base": "16px"
     },
-    "icon-lg": {
-     "base": "18px"
-    },
-    "icon-lead": {
-     "base": "20px"
-    },
-    "row-stacked": {
-     "base": "48px",
-     "about": "a row whose name stands over its identifier"
-    },
     "row-regular": {
-     "base": "44px",
-     "about": "a table row, a form row, a comfortable list row: one UI line + 13 + 13, or a medium control + 6 + 6"
+     "base": "34px",
+     "about": "a form row, a comfortable list row: a control and its breath"
     },
     "row-title-floor": {
      "base": "96px",
@@ -1334,10 +771,6 @@
     "meter-height": {
      "base": "6px",
      "about": "every meter's bar; an unknown extent's dashes are one bar-length each"
-    },
-    "meter-radius": {
-     "base": "var(--radius-pill)",
-     "about": "a meter's ends and every segment's"
     },
     "meter-track": {
      "base": "var(--series-rest)",
@@ -1403,6 +836,49 @@
     "table-min": {
      "base": "660px",
      "about": "a table rolls sideways under this width (law 90)"
+    },
+    "table-ended": {
+     "base": "148px"
+    },
+    "table-name": {
+     "base": "28%"
+    },
+    "table-name-narrow": {
+     "base": "36%"
+    },
+    "table-wide": {
+     "base": "30%"
+    },
+    "table-road": {
+     "base": "20%"
+    },
+    "table-number": {
+     "base": "88px"
+    },
+    "table-number-narrow": {
+     "base": "72px"
+    },
+    "table-figures": {
+     "base": "128px"
+    },
+    "table-figures-narrow": {
+     "base": "108px"
+    },
+    "table-date": {
+     "base": "104px"
+    },
+    "table-state": {
+     "base": "124px"
+    },
+    "table-look": {
+     "base": "120px",
+     "about": "the least a filter's field takes before its line of controls wraps"
+    },
+    "table-count": {
+     "base": "52px"
+    },
+    "table-judged": {
+     "base": "288px"
     }
    }
   },
@@ -1410,7 +886,7 @@
    "about": "Text-region heights derived from the number of visible lines and the corresponding line height (S1, 2026-09-22). This replaces independent pixel heights, including nine log heights from 210 to 450 px and four editor heights.",
    "tokens": {
     "log-line": {
-     "base": "calc(var(--style-footnote-leading) + 2 * var(--space-1))",
+     "base": "calc(var(--style-aside-leading) + 2 * var(--space-1))",
      "about": "a log line: the footnote's line and its pad"
     },
     "log-lines": {
@@ -1503,17 +979,6 @@
     }
    }
   },
-  "component.controls": {
-   "about": "The control faces of the v3.12 contract: a pill face, a quiet control's radius.",
-   "tokens": {
-    "ui-control-radius": {
-     "body": "var(--radius-control)"
-    },
-    "ui-quiet-radius": {
-     "body": "var(--radius-control)"
-    }
-   }
-  },
   "component.tabs": {
    "about": "Underline-tab geometry for alternate views of one object (law 110). The 2026-09-22 revision replaced pill-shaped view selectors. The current tab uses text ink and a 2 px indicator; other tabs use muted ink. Measurements reference GitHub UnderlineNav, Vercel and Sentry. Height follows the dense-row parameter, with derived vertical padding and 24 px between adjacent labels including inline padding.",
    "tokens": {
@@ -1526,7 +991,7 @@
      "about": "the current tab's underline"
     },
     "tab-pad-block": {
-     "base": "calc((var(--tab-height) - var(--style-callout-leading) - var(--tab-indicator-width)) / 2)"
+     "base": "calc((var(--tab-height) - var(--style-text-leading) - var(--tab-indicator-width)) / 2)"
     },
     "tab-pad-inline": {
      "base": "var(--space-05)",
@@ -1577,35 +1042,23 @@
   "component.sizes": {
    "about": "Each component's height as a step of the control ladder or the row ladder (P2; item 3 of 2026-09-22 put the frame's and the marks' heights on them). Two keep a size of their own, said beside them: the switch's track and the pipeline's odd node. A square control's width reads the same parameter as its height.",
    "tokens": {
-    "shell-tool-size": {
-     "base": "var(--control-sm)"
-    },
     "rail-item-size": {
      "base": "var(--control-md)"
     },
     "badge-height": {
      "base": "var(--control-xs)"
     },
-    "counter-height": {
-     "base": "18px",
-     "about": "a count in the dock (Primer's Counter): its pill's height and least width, one digit a round pill"
-    },
-    "counter-pad": {
-     "base": "6px",
-     "about": "Inline padding for dock counters, maintaining pill proportions for two-digit counts."
-    },
     "toast-button-size": {
      "base": "var(--control-xs)"
     },
     "switch-height": {
-     "base": "22px",
-     "about": "a switch is its own geometry: a 22 track, 36 wide, the 16 knob inset 3 on every side and travelling the width less the height"
+     "base": "var(--control-xs)"
     },
     "filter-chip-height": {
-     "base": "var(--control-sm)"
+     "base": "var(--control-xs)"
     },
     "filter-chip-part-height": {
-     "base": "calc(var(--control-sm) - 2px)"
+     "base": "calc(var(--control-xs) - 2px)"
     },
     "icon-button-size": {
      "base": "var(--control-md)"
@@ -1620,11 +1073,7 @@
      "base": "var(--control-md)"
     },
     "segment-height": {
-     "base": "var(--control-sm)"
-    },
-    "segment-pad": {
-     "base": "3px",
-     "about": "a segmented control's track around its segments"
+     "base": "var(--control-md)"
     },
     "navigation-height": {
      "base": "var(--control-md)"
@@ -1638,14 +1087,8 @@
     "icon-button-compact-size": {
      "base": "var(--control-xs)"
     },
-    "quick-search-narrow-height": {
-     "base": "var(--control-lg)"
-    },
-    "segment-narrow-height": {
-     "base": "var(--control-md)"
-    },
     "button-hit": {
-     "base": "var(--control-lg)",
+     "base": "40px",
      "about": "a command's least height under a finger; its drawn height stays"
     },
     "button-pad": {
@@ -1654,15 +1097,11 @@
     "button-compact-pad": {
      "base": "10px"
     },
-    "button-compact-radius": {
-     "base": "7px"
-    },
     "search-height": {
-     "base": "34px",
-     "about": "a page's search field, the navigation's well"
+     "base": "var(--control-md)"
     },
     "search-pad": {
-     "base": "9px"
+     "base": "12px"
     },
     "form-row-height": {
      "base": "var(--row-regular)"
@@ -1687,10 +1126,10 @@
      "base": "var(--control-xs)"
     },
     "quick-search-height": {
-     "base": "var(--control-xl)"
+     "base": "var(--row-regular)"
     },
     "display-prop-height": {
-     "base": "var(--control-sm)"
+     "base": "var(--control-xs)"
     },
     "quick-result-height": {
      "base": "var(--row-dense)"
@@ -1702,21 +1141,17 @@
      "base": "var(--row-regular)"
     },
     "metric-open-height": {
-     "base": "var(--control-lg)"
-    },
-    "editor-header-height": {
-     "base": "var(--row-head)",
-     "about": "Height of the editor header containing the filename and two tabs, replacing the previous independently selected 55 px height."
+     "base": "var(--control-md)"
     },
     "stage-mark-size": {
-     "base": "var(--control-lg)"
+     "base": "var(--control-md)"
     },
     "pipeline-node-size": {
      "base": "27px",
      "about": "Odd node dimension aligning the 1 px connector with an integer-pixel center."
     },
     "exchange-mark-height": {
-     "base": "var(--control-sm)"
+     "base": "var(--control-xs)"
     },
     "reply-mark-size": {
      "base": "20px",
@@ -1725,14 +1160,6 @@
     "mark-size": {
      "base": "var(--slot-lead)",
      "about": "a row's mark fills the lead column (law 107)"
-    },
-    "empty-mark-size": {
-     "base": "56px",
-     "about": "Shared empty-state mark size (N6, law 130). It preserves separation between the mark's twenty lines at 1x, which was lost at the earlier 44 px size (2026-09-23)."
-    },
-    "empty-mark-line": {
-     "base": "1.25px",
-     "about": "Non-scaling stroke width for empty-state marks, preserving line clarity at 1x across display sizes."
     },
     "empty-top": {
      "base": "180px",
@@ -1746,10 +1173,6 @@
      "base": "var(--space-4)",
      "about": "a search's or a filter's empty result: a line under the field"
     },
-    "empty-gap": {
-     "base": "var(--space-3)",
-     "about": "the mark to the line"
-    },
     "empty-way-gap": {
      "base": "var(--space-4)",
      "about": "the line to its one way"
@@ -1758,64 +1181,30 @@
      "base": "var(--control-md)"
     },
     "button-compact-height": {
-     "base": "var(--control-sm)"
+     "base": "var(--control-xs)"
     },
     "menu-row-height": {
      "base": "var(--control-md)"
     },
     "shell-top-height": {
-     "root": "66px",
-     "root-narrow": "60px",
-     "about": "the panel's top row"
-    },
-    "shell-title-size": {
-     "root": "24px",
-     "root-narrow": "15px",
-     "about": "the page's name in the top row"
-    },
-    "shell-title-leading": {
-     "root": "30px",
-     "root-narrow": "24px"
-    },
-    "shell-title-tracking": {
-     "base": "-0.035em"
-    },
-    "side-head-height": {
-     "root": "62px",
-     "below-pane": "48px"
+     "root": "64px",
+     "root-narrow": "52px"
     },
     "side-mark-size": {
-     "root": "27px",
-     "below-pane": "24px"
-    },
-    "side-row-height": {
-     "root": "38px",
-     "below-pane": "32px",
-     "about": "one entry, beside the page and as a tab"
+     "base": "24px"
     },
     "switch-width": {
-     "base": "36px"
+     "base": "40px"
     },
     "switch-inset": {
-     "base": "3px"
-    },
-    "switch-radius": {
-     "base": "12px"
-    },
-    "switch-track": {
-     "light": "#c9ceda",
-     "dark": "#3f4553",
-     "light-contrast": "var(--edge-strong)",
-     "dark-contrast": "var(--edge-strong)",
-     "about": "a switch that is off"
+     "base": "4px"
     },
     "switch-disabled": {
      "base": ".6",
      "about": "a switch that cannot change keeps its whole shape, fainter"
     },
-    "next-step-narrow-height": {
-     "base": "var(--control-xl)",
-     "about": "a two-line study handoff at a narrow reading column"
+    "editor-header-height": {
+     "base": "var(--row-regular)"
     }
    }
   },
@@ -1847,10 +1236,6 @@
     },
     "sheet-inset": {
      "base": "24px"
-    },
-    "ds-edge": {
-     "body": "var(--edge-card)",
-     "contrast": "var(--muted)"
     },
     "ds-prose-measure": {
      "body": "68ch",
@@ -1916,90 +1301,19 @@
    }
   },
   "component.detail": {
-   "about": "Shared floating-detail geometry beside a list, or over the lane when no list hosts it (law 149, 2026-09-24). Parameters define the top and edge clearances and the width limit. Text wraps at that limit; wider non-wrapping content scrolls horizontally. Height follows content up to the available viewport below the top row, then scrolls. Floating details use material.glass (law 150).",
+   "about": "What stands over the sheet at its right edge: a thing opened from a table, or the facts of a page. The page it was opened from keeps its place.",
    "tokens": {
-    "detail-gap": {
-     "base": "var(--space-2)",
-     "about": "the layer's distance from the window's edges, the top row and the lane"
-    },
     "detail-width": {
-     "base": "min(var(--width-md), 40%)",
-     "about": "Shared detail width: the smaller of 480 px and 40% of its host, leaving at least 60% for an adjacent list. The 480 px limit accommodates a 40-digit version or binding and a readable passage. Overlay details use the viewport as their host. This scales with text size and available width, including 125% text size. Width is independent of arriving content so opening a detail and loading its record do not resize the list twice (2026-09-24)."
-    }
-   }
-  },
-  "material.glass": {
-   "about": "Shared glass material for both appearances, floating layers and warning boxes (law 150, 2026-09-24). It combines a translucent fill, backdrop blur, internal illumination, an inward perimeter highlight, a 1 px rim, an outer hairline and a floating shadow, with shared control tints and inset surfaces. Glass is enabled by default. Opaque controls selects each token's recorded opaque value, retaining a complete non-glass configuration.",
-   "tokens": {
-    "glass-fill": {
-     "base": "rgba(255,255,255,.76)",
-     "dark": "rgba(24,26,33,.8)",
-     "opaque": "var(--surface-overlay)",
-     "about": "The glass's tint, cool in both appearances, at 76 % (Light) and 80 % (Dark): over a page of text a thinner one lets the small words on it fall under 4.5:1."
+     "base": "min(var(--width-md), 100%)"
     },
-    "glass-blur": {
-     "base": "blur(21px) saturate(155%) contrast(103%)",
-     "dark": "blur(23px) saturate(155%)",
-     "opaque": "none",
-     "about": "Backdrop blur for glass layers, obscuring underlying text while preserving background definition and color saturation. The Light material also uses layered ambient shadows and translucent internal surfaces. Opaque: none."
+    "panel-width": {
+     "base": "calc((var(--vw) - var(--side-width) - var(--sheet-gap)) * .72)"
     },
-    "glass-glow": {
-     "base": "radial-gradient(ellipse 105% 42% at 7% 0%,rgba(255,255,255,.94) 0%,rgba(255,255,255,.4) 31%,transparent 90%),linear-gradient(128deg,rgba(255,255,255,.28),rgba(255,255,255,.06) 45%,rgba(255,255,255,.29))",
-     "dark": "radial-gradient(ellipse 115% 65% at 12% 0%,rgba(255,255,255,.09) 0%,rgba(255,255,255,.05) 41%,transparent 95%),linear-gradient(129deg,rgba(255,255,255,.016),transparent 55%,rgba(219,242,255,.027))",
-     "opaque": "none",
-     "about": "Internal illumination: Light uses a white central highlight with illumination from above; Dark uses restrained upper-left illumination and a weaker lower-right highlight. Opaque: none."
+    "panel-side": {
+     "base": "280px"
     },
-    "glass-sheen": {
-     "base": "inset 0 1px 0 rgba(255,255,255,.93),inset 1px 0 0 rgba(255,255,255,.63),inset 0 -1px 0 rgba(255,255,255,.49),inset -1px 0 0 rgba(255,255,255,.35),inset 0 0 15px rgba(255,255,255,.29)",
-     "dark": "inset 0 1px 0 rgba(255,255,255,.21),inset 1px 0 0 rgba(255,255,255,.09),inset -1px 0 0 rgba(255,255,255,.06),inset 0 -1px 0 rgba(228,243,255,.08),inset 0 0 20px rgba(255,255,255,.024)",
-     "opaque": "var(--rim-top)",
-     "about": "Perimeter highlight extending inward beneath content. Dark uses stronger white illumination at the upper left. Light uses a bright inner rim and silver shading that fades in three steps toward the white center, avoiding the inset appearance of shading starting directly at the outer edge. Opaque: the overlay's top rim."
-    },
-    "glass-rim": {
-     "base": "linear-gradient(150deg,rgba(255,255,255,1),rgba(255,255,255,.95) 20%,rgba(194,208,226,.8) 50%,rgba(176,190,208,.85) 80%,rgba(255,255,255,.95))",
-     "dark": "linear-gradient(150deg, rgba(255,255,255,.22), rgba(255,255,255,.1) 16%, rgba(255,255,255,.045) 38%, rgba(255,255,255,.02) 64%, rgba(255,255,255,.03) 86%, rgba(255,255,255,.1))",
-     "opaque": "linear-gradient(var(--edge-card), var(--edge-card))",
-     "contrast": "linear-gradient(var(--edge-card), var(--edge-card))",
-     "about": "A 1 px rim brightest at the upper left, decreasing along the edge, with a secondary lower-right highlight. Light uses a silver rim with white highlights. Opaque: a uniform overlay edge."
-    },
-    "glass-rim-mask": {
-     "base": "linear-gradient(#000 0 0)",
-     "about": "an opaque layer the rim's mask cuts its 1 px ring from (content box out of border box)"
-    },
-    "glass-edge": {
-     "base": "0 0 0 1px rgba(24,32,72,.075)",
-     "dark": "0 0 0 1px rgba(6,6,6,.35)",
-     "opaque": "0 0 0 0 transparent",
-     "contrast": "0 0 0 1px var(--edge-card)",
-     "about": "Outer glass hairline separating the layer from its background. On light backgrounds, a dark line complements the illuminated inner rim; on dark backgrounds, an outer shadow defines the perimeter. Opaque: none; the rim provides the edge."
-    },
-    "glass-shadow": {
-     "base": "0 1px 3px rgba(24,32,72,.07),0 7px 15px -7px rgba(24,32,72,.28),0 25px 55px -16px rgba(24,32,72,.22)",
-     "dark": "0 3px 5px rgba(0,0,0,.13),0 16px 36px -6px rgba(7,7,7,.45),0 50px 80px -15px rgba(0,0,0,.2)",
-     "opaque": "var(--shadow-overlay)",
-     "about": "Floating shadow: Light uses a contact line, a near shadow and a broad cool ambient layer to convey separation and thickness. Dark uses the shared floating-layer shadow for previews, menus and dialogs. Opaque: the overlay shadow."
-    },
-    "glass-control": {
-     "base": "rgba(24,32,72,.04)",
-     "dark": "rgba(255,255,255,.06)",
-     "about": "Low-opacity control tint inside glass layers, preserving translucent material. Opaque: this rule is inactive and controls retain their own surfaces."
-    },
-    "glass-control-edge": {
-     "base": "rgba(0,0,0,.06)",
-     "dark": "rgba(255,255,255,.08)",
-     "contrast": "var(--edge-card)",
-     "about": "a control's edge on the glass. increased contrast consumes role.line's edge-card, including its Light contrast value, without a second alpha reduction. Opaque: the control's own"
-    },
-    "glass-control-hover": {
-     "base": "rgba(24,32,72,.09)",
-     "dark": "rgba(255,255,255,.12)",
-     "about": "Glass-control hover surface with a clear luminance change from the resting tint. The earlier Light .04/.03 and Dark .06/.06 hover/rest pairs provided insufficient distinction (2026-09-24). Opaque: this rule is inactive and controls retain their own hover styles."
-    },
-    "glass-well": {
-     "base": "transparent",
-     "dark": "var(--surface-well)",
-     "opaque": "var(--surface-well)",
-     "about": "Inset excerpt surface on glass: Light uses the glass material itself, avoiding a separate opaque white card; Dark uses the lane well. Opaque: the lane well."
+    "panel-key": {
+     "base": "minmax(96px, 160px)"
     }
    }
   },
@@ -2075,142 +1389,198 @@
     "chart-marks": {
      "base": "10px",
      "about": "the most marks a series draws along its line"
+    },
+    "series-1": {
+     "base": "var(--text)"
+    },
+    "series-2": {
+     "base": "var(--muted)"
+    },
+    "series-3": {
+     "base": "var(--accent)"
+    },
+    "series-4": {
+     "base": "var(--warning)"
+    },
+    "series-rest": {
+     "base": "var(--line-strong)"
+    }
+   }
+  },
+  "component.picture": {
+   "about": "A picture in the form of MLflow's own charts (its experiment overview, read on 2026-12-24): bars, a few lines, rows lying down and dots, in a figure's card. No line stands behind but one dashed.",
+   "tokens": {
+    "plot-high": {
+     "base": "200px",
+     "about": "a picture in a card"
+    },
+    "plot-long": {
+     "base": "clamp(200px, calc(var(--vh) * .32), 300px)",
+     "about": "one of many days"
+    },
+    "plot-under": {
+     "base": "72px",
+     "about": "the lower field, under the same days"
+    },
+    "plot-tick": {
+     "base": "48px",
+     "about": "the room of its scale, at its left"
+    },
+    "plot-gap": {
+     "base": "10%",
+     "about": "between a bar and the next, at each side of a bar's place"
+    },
+    "plot-bar-most": {
+     "base": "96px",
+     "about": "the widest a bar stands, where there are few"
+    },
+    "plot-row": {
+     "base": "32px",
+     "about": "a row lying down: its name, its bar and its figure"
+    },
+    "plot-row-bar": {
+     "base": "16px",
+     "about": "its bar; two stand in it as halves"
+    },
+    "plot-line": {
+     "base": "2px",
+     "about": "a line"
+    },
+    "plot-end": {
+     "base": "4px",
+     "about": "a dot on a line, its whole width"
+    },
+    "plot-dash": {
+     "base": "4px",
+     "about": "a dash of the one line behind, and the room after it"
+    },
+    "plot-spot": {
+     "base": "8px",
+     "about": "a dot that stands for one thing"
+    },
+    "plot-spot-on": {
+     "base": "12px",
+     "about": "the one that is open, or under the pointer"
+    },
+    "plot-press": {
+     "base": "24px",
+     "about": "how wide a dot is pressed"
+    },
+    "spread-press": {
+     "base": "12px",
+     "about": "a dot of a row lying down with the room around it, so that two never cover one another"
+    },
+    "spread-names": {
+     "base": "112px",
+     "about": "the names of those rows, at their left"
+    },
+    "plot-draw": {
+     "base": "420ms",
+     "about": "the picture is drawn once"
+    },
+    "bar-ink": {
+     "base": "#8acaff",
+     "about": "one series: MLflow's light blue"
+    },
+    "line-ink": {
+     "base": "#4299e0",
+     "about": "its line, a step stronger, since a line is thin"
+    },
+    "gain-ink": {
+     "base": "#8ddda8",
+     "about": "a gain's bar: MLflow's green"
+    },
+    "loss-ink": {
+     "base": "#f792a6",
+     "about": "a loss's bar: MLflow's red"
+    },
+    "watch-ink": {
+     "base": "#f2be88",
+     "about": "a company to watch: MLflow's amber"
+    },
+    "rest-ink": {
+     "light": "#939393",
+     "dark": "#8396a5",
+     "about": "what the one series is read against"
+    },
+    "rest-bar": {
+     "light": "#d8d8d8",
+     "dark": "#445461",
+     "about": "a bar beside it"
+    },
+    "plot-room": {
+     "base": "16px",
+     "about": "the room at its right end, where the last word under it reaches past its place"
     }
    }
   },
   "component.page": {
-   "about": "The pieces the four places share (2026-12-24): one column, a first line, a picture of two lines, rows, and the card a press brings in place.",
+   "about": "The pieces the four places are made of (the chosen design of 2026-12-24): a strip of figures, a section under its hairline, a row with the line from one weight to the other, a picture of two lines, and what opens in place.",
    "tokens": {
-    "page-top": {
-     "base": "28px",
-     "about": "from the head to the first sentence"
-    },
     "page-held": {
      "base": "480px",
-     "about": "the day's own height, kept while it is first read"
+     "about": "the page's own height, kept while it is first read"
     },
-    "page-plot": {
-     "base": "clamp(170px, calc(var(--vh) * .27), 260px)",
-     "about": "the picture's height, so that half of the sheet stays empty"
+    "page-gap": {
+     "base": "24px",
+     "about": "between two sections, one above the other"
+    },
+    "page-row": {
+     "base": "48px",
+     "about": "a company's row: its name over its ticker"
+    },
+    "page-dot": {
+     "base": "8px",
+     "about": "where a weight stands on its line"
     },
     "page-stroke": {
-     "base": "2.25px",
+     "base": "1.75px",
      "about": "our line"
     },
-    "page-stroke-index": {
-     "base": "1.5px",
-     "about": "the index's line, and a company's month"
+    "page-stat": {
+     "base": "132px",
+     "about": "the least width of a figure in the strip"
     },
-    "page-draw": {
-     "base": "610ms",
-     "about": "the picture is drawn once"
+    "page-split": {
+     "base": "36px",
+     "about": "between two columns"
     },
-    "page-press": {
-     "base": "38px",
-     "about": "a thing to press"
+    "page-mark": {
+     "base": "14%",
+     "about": "how much of a tone stands behind a word in it"
+    }
+   }
+  },
+  "component.tries": {
+   "about": "A research's tries: the picture of each one's t value under the mark that rises with their count, and the few compared, each in one colour in the table, the picture and the comparison; and a factor study's picture.",
+   "tokens": {
+    "try-1": {
+     "base": "var(--text)",
+     "about": "the first compared, which the others are measured from"
     },
-    "page-figure": {
-     "base": "76px",
-     "about": "a row's figure"
+    "try-2": {
+     "base": "var(--accent)"
     },
-    "page-day": {
-     "base": "108px",
-     "about": "a day's date, the first word of its line"
+    "try-3": {
+     "light": "#c98a00",
+     "dark": "#d28e05"
     },
-    "page-said": {
-     "base": "15px",
-     "about": "the sentences under the first"
+    "try-4": {
+     "light": "#d6457f",
+     "dark": "#e24d8b"
     },
-    "page-said-leading": {
-     "base": "24px"
-    },
-    "page-fill": {
-     "base": "color-mix(in srgb,var(--series-1) 7%,transparent)",
-     "about": "the ground under our line"
-    },
-    "page-board": {
-     "base": "300px",
-     "about": "the least width of a strategy's card on the board"
-    },
-    "page-small": {
-     "base": "88px",
-     "about": "a closed card's picture"
-    },
-    "page-total": {
-     "base": "60px",
-     "about": "where a line ends, the room for what it came to"
+    "try-5": {
+     "base": "var(--muted)",
+     "about": "the fifth, which is dashed too: no fifth hue is told apart by every eye"
     }
    }
   },
   "component.today": {
    "about": "Holdings: a row's two shares on one scale, what was added green, what was taken away hatched.",
    "tokens": {
-    "today-gem": {
-     "base": "11px",
-     "about": "the amber mark of what needs the person"
-    },
     "today-row": {
      "base": "44px",
      "about": "a holding's row, in every list of them"
-    },
-    "today-share-col-small": {
-     "base": "60px"
-    },
-    "today-dot": {
-     "base": "8px",
-     "about": "where a share that changed stands now, on its row's scale"
-    },
-    "today-dot-quiet": {
-     "base": "6px",
-     "about": "where it stood before, and a share that did not change"
-    },
-    "row-was-weight": {
-     "light": "400",
-     "dark": "400",
-     "about": "a figure of the day before"
-    },
-    "row-now-weight": {
-     "light": "500",
-     "dark": "500",
-     "about": "a figure of the day itself"
-    },
-    "row-note-weight": {
-     "light": "400",
-     "dark": "400",
-     "about": "a word beside the figures: a sector, a state, a caption"
-    },
-    "today-track": {
-     "base": "color-mix(in srgb,currentColor 48%,transparent)",
-     "about": "a row's move, from the share before to the share now"
-    },
-    "today-glow": {
-     "base": "0 0 0 var(--space-05) color-mix(in srgb,var(--warning) 22%,transparent)"
-    },
-    "relief-hatch": {
-     "base": "5px"
-    },
-    "relief-rest": {
-     "light": "#c3cad8",
-     "dark": "#4a5162",
-     "about": "a holding"
-    },
-    "relief-add": {
-     "light": "#22283a",
-     "dark": "#eef0f7",
-     "about": "what was added"
-    },
-    "relief-less": {
-     "light": "#6f778a",
-     "dark": "#9da3ae",
-     "about": "what was taken away: grey and hatched, since a smaller weight is no loss"
-    },
-    "relief-hatching": {
-     "base": "repeating-linear-gradient(135deg,var(--relief-less) 0 1px,color-mix(in srgb,var(--relief-less) 14%,transparent) 1px var(--relief-hatch))",
-     "about": "what was taken away"
-    },
-    "today-figure-weight": {
-     "light": "400",
-     "dark": "400"
     }
    }
   },
@@ -2220,9 +1590,6 @@
     "hold-top": {
      "base": "10px",
      "about": "from the top bar to the summary"
-    },
-    "hold-share-col": {
-     "base": "80px"
     },
     "band-heading": {
      "base": "24px",
@@ -2237,21 +1604,6 @@
     },
     "risk-strip-gap": {
      "base": "3px"
-    },
-    "risk-strip-radius": {
-     "base": "1px"
-    },
-    "risk-weight": {
-     "light": "#98a3b7",
-     "dark": "#77849d",
-     "about": "a share held, beside its share of the risk"
-    },
-    "risk-share": {
-     "base": "var(--series-1)"
-    },
-    "risk-light": {
-     "light": "rgba(255,255,255,.22)",
-     "dark": "rgba(255,255,255,.14)"
     },
     "risk-company": {
      "base": "244px"
@@ -2268,25 +1620,6 @@
     "risk-share-col": {
      "base": "64px"
     },
-    "risk-lead": {
-     "base": "38px"
-    },
-    "risk-figure": {
-     "base": "24px"
-    },
-    "risk-lead-weight": {
-     "light": "400",
-     "dark": "400"
-    },
-    "risk-figure-weight": {
-     "light": "400",
-     "dark": "400"
-    },
-    "risk-ink": {
-     "light": "#3c4456",
-     "dark": "#d0d6e0",
-     "about": "the figures that break the first one down"
-    },
     "risk-fact-col": {
      "base": "184px",
      "about": "from one figure of the risk to the next"
@@ -2297,62 +1630,15 @@
     "perf-gap": {
      "base": "76px",
      "about": "between the headline and the days it comes from"
-    },
-    "perf-total": {
-     "base": "38px"
-    },
-    "perf-total-small": {
-     "base": "38px"
-    },
-    "perf-total-leading": {
-     "base": "48px"
-    },
-    "perf-total-tracking": {
-     "base": "-.047em"
-    },
-    "perf-count-weight": {
-     "light": "500",
-     "dark": "500"
     }
    }
   },
-  "component.verdict": {
-   "about": "Verdict and Sources (the approved picture of 2026-12-22): the review's word beside what limits it, every holding as one column in four groups, and rows that open a sheet.",
+  "component.risk": {
+   "about": "Risk notices: the reviewer's own conclusion, and one company opened.",
    "tokens": {
-    "verdict-word": {
-     "base": "38px",
-     "about": "what the review came to, in one word"
-    },
-    "verdict-word-leading": {
-     "base": "48px"
-    },
-    "verdict-word-weight": {
-     "base": "400"
-    },
-    "verdict-company": {
-     "base": "268px"
-    },
-    "verdict-from": {
-     "base": "128px"
-    },
-    "verdict-share": {
-     "base": "72px"
-    },
-    "verdict-company-mid": {
-     "base": "212px"
-    },
-    "verdict-from-mid": {
-     "base": "92px"
-    },
-    "verdict-share-mid": {
-     "base": "64px"
-    },
-    "verdict-row-small": {
-     "base": "60px"
-    },
-    "verdict-held": {
-     "base": "750px",
-     "about": "the page's own height, kept while it is first read"
+    "risk-said": {
+     "base": "760px",
+     "about": "the longest line of the reviewer's own conclusion"
     }
    }
   },
@@ -2360,7 +1646,7 @@
    "about": "A page's quiet rows and what it says above them (the approved picture of 2026-12-23): Data, Settings and Upgrade.",
    "tokens": {
     "plain-press": {
-     "base": "44px",
+     "base": "var(--control-md)",
      "about": "the least height of a press on a phone"
     },
     "plain-wide": {
@@ -2390,12 +1676,10 @@
   }
  },
  "arguments": {
-  "reach-count": "How many holdings a group of the reach chart holds: its share of the chart's width.",
-  "relief-peak": "a named column's height (live-today.js)",
-  "move-from": "where a row's move starts on its scale (live-today.js)",
-  "move-span": "how long a row's move is on its scale (live-today.js)",
-  "move-was": "a share before, on its row's scale (live-today.js)",
-  "move-now": "a share now, on its row's scale (live-today.js)",
+  "move-from": "where a row's move starts on its scale (board.js)",
+  "move-span": "how long a row's move is on its scale (board.js)",
+  "move-was": "a weight before, on its row's scale (board.js)",
+  "move-now": "a weight now, on its row's scale (board.js)",
   "sheet-pad": "the page's side padding, given to the framed report (day-report.js)",
   "zoom": "the text-size scale; `applyZoom` (window.js) and the prelude set it on the root",
   "empty-shift": "a page's empty state's move down to `--empty-center` (components.js, `placeEmpty`)",
@@ -2406,9 +1690,6 @@
   "menu-x": "a menu's position (components.js)",
   "menu-y": "a menu's position (components.js)",
   "menu-limit": "a menu's height limit (components.js)",
-  "detail-top": "a lane reading's top in the window, its height limit until it pins (controls.js, Geometry; law 149)",
-  "detail-under": "the page head's foot in the window, where a detail over the lane stands until the head scrolls away (controls.js, Geometry; law 149)",
-  "detail-at": "a detail over the lane's top: under the page's head, then under the top row (02-shell; law 149)",
   "lead": "a grid family's lead column",
   "aside": "a grid family's aside column",
   "cols": "a grid family's column count",
@@ -2419,7 +1700,6 @@
   "tone-ink": "a mark's ink",
   "role-ink": "a team role's ink",
   "tile-ink": "a tile's ink",
-  "icon-stroke": "an icon's stroke width",
   "row-indent": "a list row's indent after its lead",
   "fv-step-pad": "a pipeline step's pad",
   "fv-node": "a pipeline node's size",
@@ -2433,32 +1713,31 @@
   "exchange-pad": "a conversation's space above and below each comment (07-tasks.css): the Display's density sets it, the hairlines and the axis read it (law 142)",
   "fade-above": "the navigation tree's upper edge, transparent while rows stand above it",
   "fade-below": "its lower edge, transparent while rows stand below it",
-  "plot-at": "the day under the pointer, as a share of the picture's width (live-today.js)"
+  "plot-at": "the place under the pointer, as a share of the picture's width (chart.js)",
+  "plot-slot": "how wide a bar's place is, as a share of the picture's width; nothing under a line (chart.js)",
+  "plot-of": "how many places have a word under them, where they are few (chart.js)",
+  "dot-at": "how high a line stands at that place, as a share of its field's height from the top (chart.js)",
+  "bar-from": "where a bar starts, as a share of its field's height from the top (chart.js)",
+  "bar-high": "how high it stands, as a share of the same (chart.js)",
+  "dot-ink": "the one colour of a thing, in its table, its picture and its comparison (data-table.js)",
+  "dot-line": "the line of its row a dot lies on, from the top (chart.js)",
+  "dot-lines": "how many lines that row holds (chart.js)",
+  "dot-at": "how high one of a few lines stands on the day under the pointer, as a share of the picture's height from its top (board.js)",
+  "deep": "how far in a step stands in its tree (panel.js)",
+  "road-one": "one point of weight on a row's scale (board.js)",
+  "span-from": "where the chosen span starts, as a share of the picture's width (chart.js)",
+  "span-to": "where the chosen span ends, as a share of the picture's width (chart.js)",
+  "bar-at": "an industry's place in the bar, the largest first (live-today.js)",
+  "column": "the page's column inside what stands over the lane (02-shell.css)",
+  "dot-line": "the line of its row a dot lies on, from the top (chart.js)",
+  "dot-lines": "how many lines that row holds (chart.js)"
  },
  "overrides": {
-  "muted": {
-   "files": [
-    "04-surfaces.css",
-    "07-tasks.css",
-    "12-material.css"
-   ],
-   "why": "a box re-mixes the muted ink against its own ground"
-  },
   "layout-max": {
    "files": [
     "04-surfaces.css"
    ],
    "why": "a page of forms is one column centred in the lane"
-  },
-  "ground": {
-   "files": [
-    "02-shell.css",
-    "04-surfaces.css",
-    "05-overlays.css",
-    "07-tasks.css",
-    "12-material.css"
-   ],
-   "why": "a box, an overlay and a panel returned to the lane name the ground their parts stand on (2026-09-23)"
   }
  }
 }

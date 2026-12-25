@@ -7,10 +7,19 @@ judged and, beside it, the one its lead would get now.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime
 from typing import Any, Final
 
+import numpy as np
+
+from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
+    TRADING_SESSIONS_PER_YEAR,
+)
+from alphalattice.capabilities.portfolio_backtesting.contracts import FloatArray
+from alphalattice.capabilities.portfolio_backtesting.metrics import (
+    evaluate_net_simple_return_path,
+)
 from alphalattice.foundation.data_layer.history_file_results import StandingResult, TryResult
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import (
     SPOKEN_FROM,
@@ -19,6 +28,9 @@ from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead impo
     bar,
     word,
 )
+from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import (
+    lead as lead_over,
+)
 
 ONE_LIST: Final = "on one list only"
 """What stands beside "better" until another list agrees."""
@@ -26,6 +38,12 @@ OPENED_OUTSIDE: Final = (
     "this span was also opened outside the ledger; tries made there are not counted"
 )
 """What a scorecard says of a span that was exported for research."""
+_RETURNS: Final = ("yearly_return", "yearly_volatility", "sharpe", "deepest_fall")
+"""What a path of returns says of itself, on any days."""
+_HELD: Final = ("traded_a_year", "costs_a_year", "names_held", "largest_name", "cash")
+"""What only the whole span a book was judged on says."""
+_FIGURES: Final = ("yearly_return", "yearly_volatility", "deepest_fall", *_HELD)
+"""What an opened try shows of each book; the yearly ones only of a span of a year or more."""
 
 
 def read_scorecard(
@@ -87,28 +105,122 @@ def read_scorecard(
 def read_try(
     scorecard: Mapping[str, Any], result: TryResult, *, files_then: int, files_now: int
 ) -> dict[str, Any]:
-    """One line of a research: the word a try had when it was judged, its lead with the error and
-    the bar it had to pass, and the deepest fall; for a file that did not run, what to change. The
-    lead in errors is its `t`, beside the mark it had to pass then and the one of today; a book
-    that earned what its list did each day has an error of zero, and no `t`."""
+    """One line of a research: the span a try was measured on, the word it had when it was judged
+    and the one it has today, its lead with the error and the bar it had to pass, and the deepest
+    fall; for a file that did not run, what to change. The lead in errors is its `t`, beside the
+    mark it had to pass then and the one of today. Over less than a year the lead is the span's own
+    and is never made a yearly one."""
     lead = None if result.lead is None else Lead(result.lead, result.error)
-    sessions = scorecard["span"].get("sessions", 0)
+    span = scorecard["span"]
+    sessions = span.get("sessions", 0)
     then = word(lead, files_then, sessions)
+    said = {
+        "from": span["first"],
+        "to": span["last"],
+        # a judge that takes each day's own members writes so; every earlier one took today's
+        "todays_members": span.get("todays_members", True),
+        "word": then.value,
+        "word_today": word(lead, files_now, sessions).value,
+    }
     if lead is None:
-        return {"word": then.value, "failed": scorecard["failed"]}
+        return said | {"failed": scorecard["failed"]}
     shown = _lead_shown(lead, then, files_then, sessions)
+    if (years := sessions / TRADING_SESSIONS_PER_YEAR) < 1.0:
+        shown = {"over_the_span": lead.yearly * years}
     marked = (
         {}
         if lead.error is None or "error" not in shown
         else {"mark": bar(files_then, sessions), "mark_today": bar(files_now, sessions)}
         | ({"t": lead.yearly / lead.error} if lead.error else {})
     )
-    return {
-        "word": then.value,
+    return said | {
         "lead": shown,
         **marked,
         "deepest_fall": scorecard["strategy"]["deepest_fall"],
     }
+
+
+def read_books(scorecard: Mapping[str, Any]) -> dict[str, Any]:
+    """What a judged file's book and its list's came to on the same days, for a person who opens
+    the try: the figures of each, both returns of every calendar year, and what each had come to
+    by every day of the span, after costs. No yearly figure is given of a span under a year."""
+    daily = scorecard["daily"]
+    whole = scorecard["span"]["sessions"] >= TRADING_SESSIONS_PER_YEAR
+    shown = _FIGURES if whole else tuple(name for name in _FIGURES if "year" not in name)
+    books = {}
+    for book, kept in (("strategy", "strategy"), ("list", "held_list")):
+        books[book] = {name: scorecard[kept][name] for name in shown}
+        if whole:
+            books[book]["sharpe"] = _measured(daily[book])["sharpe"]
+    return {
+        **books,
+        "years": scorecard["years"],
+        "days": daily["sessions"],
+        "came_to": {book: _came_to(daily[book]) for book in ("strategy", "list")},
+        "basis_points_a_side": scorecard["costs"]["basis_points_a_side"],
+    }
+
+
+def read_beside(scorecards: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Several books on the days every one of them holds, each measured on those days alone and
+    beside its own list on them. What only a whole span says, its trading, its costs and the names
+    it held, stands where all were judged on one span and is left out where they were not. A saved
+    strategy brings its days alone: no judge scored it, so it has no `t`."""
+    spans = [scorecard["daily"]["sessions"] for scorecard in scorecards]
+    shared = sorted(set(spans[0]).intersection(*spans[1:]))
+    same = all(days == spans[0] for days in spans)
+    return {
+        "days": shared,
+        "same_span": same,
+        "tries": [_beside(scorecard, shared, same) for scorecard in scorecards] if shared else [],
+    }
+
+
+def _beside(scorecard: Mapping[str, Any], days: Sequence[str], same: bool) -> dict[str, Any]:
+    daily = scorecard["daily"]
+    held = np.isin(np.asarray(daily["sessions"]), np.asarray(days))
+    ours, listed = (np.asarray(daily[book])[held] for book in ("strategy", "list"))
+    said = {"from": daily["sessions"][0], "to": daily["sessions"][-1], "came_to": _came_to(ours)}
+    whole = len(days) >= TRADING_SESSIONS_PER_YEAR
+    if len(days) > 1:
+        measured = _measured(ours)
+        named = _RETURNS if whole else ("deepest_fall",)
+        said |= {name: measured[name] for name in named}
+    if whole and "strategy" not in scorecard:
+        said["lead"] = said["yearly_return"] - _measured(listed)["yearly_return"]
+    elif whole:
+        ahead = lead_over(ours, listed)
+        said["lead"] = ahead.yearly
+        if ahead.error and len(days) >= SPOKEN_FROM:
+            said["t"] = ahead.yearly / ahead.error
+        if same:
+            said |= {name: scorecard["strategy"][name] for name in _HELD}
+    years = np.asarray([int(day[:4]) for day in days])
+    said["years"] = [
+        {
+            "year": int(year),
+            "sessions": int(np.count_nonzero(years == year)),
+            "strategy": float(np.prod(1.0 + ours[years == year]) - 1.0),
+        }
+        for year in np.unique(years)
+    ]
+    return said
+
+
+def _measured(net: Sequence[float] | FloatArray) -> dict[str, float]:
+    """A path's yearly return, its roughness, the two together and its deepest fall, below zero."""
+    found = evaluate_net_simple_return_path(net_simple_returns=np.asarray(net, dtype=np.float64))
+    return {
+        "yearly_return": found.annualized_return,
+        "yearly_volatility": found.annualized_volatility,
+        "sharpe": found.sharpe,
+        "deepest_fall": -found.maximum_drawdown,
+    }
+
+
+def _came_to(net: Sequence[float] | FloatArray) -> list[float]:
+    came: list[float] = (np.cumprod(1.0 + np.asarray(net, dtype=np.float64)) - 1.0).tolist()
+    return came
 
 
 def _lead_shown(lead: Lead, then: Word, files_then: int, sessions: int) -> dict[str, float]:
@@ -173,4 +285,4 @@ def _points(share: float) -> str:
     return f"{100 * share:.1f} points"
 
 
-__all__ = ["ONE_LIST", "OPENED_OUTSIDE", "read_scorecard", "read_try"]
+__all__ = ["ONE_LIST", "OPENED_OUTSIDE", "read_beside", "read_books", "read_scorecard", "read_try"]

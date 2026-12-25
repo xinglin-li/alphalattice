@@ -188,6 +188,37 @@ person deactivates in one click. A deactivation, a model's
 or Feature's activation, a storage decision, an automation, a revocation and anything paid stay a
 person's."""
 
+LEAD_STEP_OPERATIONS: Final[frozenset[str]] = FIRST_USE_STEPS | {
+    # What a step reads on its way.
+    "CONTROLS",
+    "DATA_ISSUES",
+    "EVIDENCE_CRO",
+    "EXPERIMENT_CONTROLS",
+    "GOAL_SHOW",
+    "RESEARCH_STRATEGY_CONTROLS",
+    "RESEARCH_STRATEGY_READBACK",
+    "ROAD_PROPOSE",
+    "STATUS",
+    "WORKSPACE_SHOW",
+    # `first-use prepare` joining its own goal, then its data, studies, strategy and book.
+    "GOAL_OPEN",
+    "WORKSPACE_PREPARE_PLAN",
+    "MODEL_TRAINING_INPUT_PLAN",
+    "MODEL_TRAINING_INPUT_PREPARE",
+    "EXPERIMENT_PLAN",
+    "EXPERIMENT_RUN",
+    "RESEARCH_STRATEGY_PLAN",
+    "RESEARCH_STRATEGY_PREPARE",
+    "RESEARCH_STRATEGY_INSTALL",
+    "RUN",
+    # Its own review alone.
+    "ROAD_RUN",
+    "AGENT_ANSWER_SUBMIT",
+}
+"""Every operation a first use's lead may send with nobody asked, by the steps that send it
+(`lead_steps.STEPS`). The Host refuses any other by name (`covers_lead_step`): an operation that
+no line here names is let through by nothing."""
+
 TRYOUT_STEPS: Final[frozenset[str]] = frozenset(
     {
         "NETWORK_ACCESS_SET",
@@ -226,6 +257,11 @@ class PortfolioResearchOperationRequest:
     history_entry_id: str | None = None
     history_kind: str | None = None
     history_as_of: str | None = None
+    record_id: str | None = None
+    record_export: bool | None = None
+    record_kind: str | None = None
+    record_state: str | None = None
+    record_words: str | None = None
     experience_hypothesis: str | None = None
     experience_method: str | None = None
     experience_workspace: str | None = None
@@ -356,6 +392,11 @@ class PortfolioResearchOperationRequest:
     """The page of a book ledger's groups (`EVIDENCE_LEDGER`), from 1."""
     documents_page: int | None = None
     """The page of the workspace's retained documents (`EVIDENCE_DOCUMENTS`), from 1."""
+    filing_question: dict[str, Any] | None = None
+    filing_search_id: UUID | None = None
+    filing_quotes: dict[str, str | None] | None = None
+    """What a list's filings are asked (`EVIDENCE_SEARCH`), and the sentences that answer it
+    (`EVIDENCE_QUOTE`)."""
     citation_entity_id: str | None = None
     citation_unit_id: str | None = None
     citation_page: int | None = None

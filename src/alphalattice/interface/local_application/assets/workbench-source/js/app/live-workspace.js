@@ -161,12 +161,9 @@ const LiveWorkspace = (() => {
         if(page==='welcome' && body.inputs?.length && !get('inputs')) await refresh('inputs','',true);
       }
       state.loading=false;
-      // the Data overview's figures read the cases and the storage beside the update, quietly --
+      // the Data overview's figures read the cases beside the update, quietly --
       // on an explicit read, and again when the update's lifecycle moved (a stop raises a case)
-      if(page==='data' && (!quiet || !states.get('issues') || state.view?.lifecycle!==previous?.view?.lifecycle)) {
-        void refresh('issues','',true);
-        if(!awaitingPreparation(state) && (!quiet || !states.get('storage'))) void refresh('storage','',true);
-      }
+      if(page==='data' && (!quiet || !states.get('issues') || state.view?.lifecycle!==previous?.view?.lifecycle)) void refresh('issues','',true);
       // Data issues' next page joins the cases read before it (F2: the lobby holds every case read)
       if(page==='issues' && cursor && previous?.body?.issues) body.issues=[...previous.body.issues.filter(x=>!(body.issues || []).some(y=>y.case.case_token===x.case.case_token)),...(body.issues || [])];
       if(page==='issues')S.options=new Map([...S.options].filter(([key])=>body.issues?.some(v=>v.case.case_token===key)));
@@ -931,55 +928,6 @@ const LiveWorkspace = (() => {
     if(ask.decided) return {title:t('Your decision is recorded'),next:t('continue the update on the Data page'),code};
     return {title:code ? codeWords(code) : t(stateOf(life).word),next:wayOn(code,life),code};
   }
-  /* The membership's facts (N6): the Listings and Market sessions figures open them in the Facts
-   * pane -- the bootstrap cohort and its history, the sessions, the assumption, the journal. */
-  function membershipFacts(b) {
-    const m=b.membership, i=b.inputs || {}, sessions=get('storage')?.budget?.research_session_count;
-    const rows=m ? [[t('Membership checked'),when(i.sources_checked_at)],[t('Bootstrap cohort'),html`${countText(m.bootstrap.cohort_size,'{n} listing','{n} listings')} · <span class="numeric">${m.bootstrap.t0_session}</span>`],[t('History from'),html`<span class="numeric">${m.bootstrap.history_start}</span>`],...(sessions ? [[t('Market sessions'),count(sessions)]] : []),[t('Assumption'),t(m.bootstrap.initialization_assumption==='INITIAL_COHORT_BACKFILL_NOT_POINT_IN_TIME' ? 'The initial cohort is backfilled; it is not point-in-time membership.' : m.bootstrap.initialization_assumption)],[t('Membership journal'),m.journal_sequence ? pluralText(m.journal_sequence,'{n} event, latest effective {d}','{n} events, latest effective {d}',{n:count(m.journal_sequence),d:m.latest_effective_session || ''}) : t('no membership event since the bootstrap')]] : [[t('Membership checked'),when(i.sources_checked_at)],[t('Journal'),t('not readable')]];
-    if(b.sector_reference) rows.push([t('Sector reference'),html`<span class="mono">${short(b.sector_reference.revision || JSON.stringify(b.sector_reference),SHORT.hash)}</span>`]);
-    const body=html`${kv(rows)}${m ? detail({membership:m},'Membership journal and source observations') : ''}`;
-    const id='facts-membership'; // one membership a page
-    return {id,template:html`<template data-facts-id="${id}" data-facts-title="${t('Sources & membership')}">${body}</template>`};
-  }
-  /* The Data overview's figures (N6, the user's Sentry reading): the as-of, the listings, the
-   * sessions, the open cases, the input versions and the storage used, each opening its page --
-   * the as-of the update that set it, the listings and sessions the membership's facts. A figure
-   * an owner has not answered yet is its skeleton, never a guess. */
-  // Keep the inert membership facts with the figures that open them; it cannot interrupt
-  // the shared stack between the following visible sections.
-  function dataFigures(b, membership) {
-    const i=b.inputs || {}, m=b.maintenance, store=get('storage'), storeFailed=Boolean(states.get('storage')?.error);
-    // a figure whose owner is still being read is its skeleton; one whose read failed is an empty slot (ST7)
-    const pending=(x)=>x==null ? storeFailed ? '' : html`<span class="ph ph-short" aria-label="${t('Reading')}"></span>` : x;
-    const listings=m?.counts?.listings ?? b.membership?.bootstrap?.cohort_size ?? store?.budget?.active_listing_count;
-    const sessions=store ? (store.budget?.research_session_count != null ? count(store.budget.research_session_count) : '') : null;
-    const asOf=i.data_through || i.panel_through; // the market data's session, as Home's Data through; Features beside it when behind
-    const asOfWords=i.data_through && i.panel_through && i.data_through!==i.panel_through ? t('Features through {f}; market data through {d}',{f:i.panel_through,d:i.data_through}) : t('Market data and Features through this session');
-    return measureStrip(html`${figureTile(t('As of'),asOf || '',b.task_id ? {action:'workspace-task',value:b.task_id} : null,asOfWords)}${figureTile(t('Listings'),listings==null ? '' : count(listings),{action:'facts-open',value:membership.id},t('The listings the data owner maintains; the initial cohort is backfilled, not point-in-time membership.'))}${store && store.budget?.research_session_count == null ? '' : figureTile(t('Market sessions'),pending(sessions),{action:'facts-open',value:membership.id},b.membership?.bootstrap?.history_start ? t('Market sessions from {d}',{d:b.membership.bootstrap.history_start}) : '')}${membership.template}`, t('Data figures'), 'data-figures');
-  }
-  const HEALTH_CHECK = {
-    source_freshness: 'data.health.source_freshness',
-    not_null: 'data.health.not_null',
-    unique: 'data.health.unique',
-    accepted_values: 'data.health.accepted_values',
-    relationships: 'data.health.relationships'
-  };
-  const HEALTH_STATUS = {PASS:'data.health.passed',FAIL:'Failed',UNAVAILABLE:'Unavailable'};
-  function dataHealth(receipt) {
-    if (!receipt?.checks?.length) return '';
-    const rows=receipt.checks.map(row=>tr([
-      t(HEALTH_CHECK[row.id] || row.id),
-      html`<code>${row.id}</code>`,
-      t(HEALTH_STATUS[row.status] || row.status),
-      row.count==null ? '—' : count(row.count)
-    ]));
-    return panel(t('data.health.title'),receipt.target_session || '',table([
-      {label:t('Check'),type:'text',absorb:true},
-      {label:t('data.health.check_id'),type:'text'},
-      {label:t('Status'),type:'text'},
-      {label:t('data.health.failure_count'),type:'num'}
-    ],rows,'',{report:true,countLine:false,classes:'compact health-table'}),'','data-box="table"');
-  }
   /* What the last update did to each listing (N6; the user, 2026-09-24: the figure, its legend and
    * the update were one update's facts in three places): the maintenance runner's own counts, said
    * on the completed update itself under its row -- a count of none is not said; the (i) says whose
@@ -1027,14 +975,18 @@ const LiveWorkspace = (() => {
   const askingYou=()=>(states.get('issues')?.body?.issues || []).filter(v=>['AWAITING_CHOICE','OPTION_REFUSED'].includes(v.status) && v.options_current && !issueAgent(v) && !issueReading(v));
   /* With the Daily's schedule unread the headline says what the prices are and no more; each price keeps its own box below. */
   function dataAnswer(b, v, between) {
-    const i=b.inputs || {}, through=i.data_through || i.panel_through, companies=b.maintenance?.counts?.listings ?? b.membership?.bootstrap?.cohort_size, checks=b.daily_health?.checks || [], failed=checks.filter(x=>x.status!=='PASS').length;
+    const i=b.inputs || {}, through=i.data_through || i.panel_through, checks=b.daily_health?.checks || [], failed=checks.filter(x=>x.status!=='PASS').length, late=LivePrices.late();
     const asks=askingYou(), held=Data.dailyHeld(Settings.dailyUpdate()), life=v?.lifecycle || '', settled=!v || SETTLED.has(life);
-    const [tone,word]=stateMoving(life) ? ['moves','updating'] : asks.length && held!==null ? ['waits',held ? 'daily_held' : 'waits'] : stateHeld(life) ? ['stopped','stopped'] : asks.length || b.current_input_failure || between || !through ? ['waits','not_ready'] : failed ? ['waits','checks_failed'] : ['good','ready'];
-    const reach=[through ? sayData('through',{day:LiveToday.dayOnly(through)}) : '',companies==null ? '' : countText(companies,'workbench.page.data_companies_one','workbench.page.data_companies')].filter(Boolean).join(' · ');
-    const names=asks.slice(0,3).flatMap(subjectsOf).join(I18N.zh ? '、' : ', ')+(asks.length>3 ? '…' : '');
-    const said=word==='waits' || word==='daily_held' ? pluralText(asks.length,`workbench.page.data_${word}_one`,`workbench.page.data_${word}`,{n:count(asks.length),names}) : sayData(word,{n:count(failed),m:count(checks.length)});
-    const again=settled && !between ? action(sayData('update'),'preview','update','','text-btn') : '';
-    return html`<section class="data-answer is-${tone}"><div><h2>${tone==='good' ? icon('check') : html`<i class="answer-dot" aria-hidden="true"></i>`}<span>${said}</span></h2><p>${reach}</p></div>${again}</section>${asks.slice(0,3).map(askBox)}${asks.length>3 ? html`<p class="verdict-note">${sayData('more_asks',{n:count(asks.length-3)})}</p>` : ''}`;
+    const word=stateMoving(life) ? 'updating' : asks.length && held!==null ? held ? 'daily_held' : 'waits' : stateHeld(life) ? 'stopped' : asks.length || b.current_input_failure || between || !through ? 'not_ready' : failed ? 'checks_failed' : late===null ? 'ready' : late ? 'late' : 'fresh';
+    const names=asks.slice(0,3).flatMap(subjectsOf).join(I18N.zh ? '、' : ', ')+(asks.length>3 ? '…' : ''), several=(n,slots)=>pluralText(n,`workbench.page.data_${word}_one`,`workbench.page.data_${word}`,{n:count(n),...slots});
+    const said=word==='waits' || word==='daily_held' ? several(asks.length,{names}) : word==='late' ? several(late) : sayData(word,{n:count(failed),m:count(checks.length)});
+    const again=settled && !between ? action(sayData('update'),'preview','update','','button') : '';
+    return html`${Board.title(said,[b.receipt?.completed_at ? sayData('updated',{date:when(b.receipt.completed_at)}) : '',checks.length && !failed ? sayData('checks_passed',{n:count(checks.length)}) : ''].filter(Boolean).join(' \u00b7 '),again)}${asks.slice(0,3).map(askBox)}${asks.length>3 ? html`<p class="page-note">${sayData('more_asks',{n:count(asks.length-3)})}</p>` : ''}`;
+  }
+  /* What the page's figures say beside the data: the issues that wait and those settled. */
+  function dataAround(b) {
+    const known=states.get('issues')?.body;
+    return {waits:known ? (known.issues || []).length : null,settled:(known?.recorded_decisions || []).length,backfilled:b.membership?.bootstrap?.initialization_assumption==='INITIAL_COHORT_BACKFILL_NOT_POINT_IN_TIME'};
   }
   function askBox(issue) {
     const c=issue.case, m=firstMove(c), e=(c.evidence || [])[0] || {}, name=subjectsOf(issue).join(', '), change=m ? Number(m.close)/Number(m.previous_close)-1 : NaN;
@@ -1042,35 +994,42 @@ const LiveWorkspace = (() => {
     const yours=(c.options || []).filter(o=>issue.confirmable_option_ids.includes(o.option_id));
     return html`<section class="data-ask" data-box="decision" aria-label="${name}"><p>${what}${e.action_explained===false ? html`${I18N.zh ? '' : ' '}${sayData('unexplained')}` : ''}</p>${btn(sayData('why'),'workspace-issue-open',c.case_token,'text-btn')}<div class="flow">${yours.map(o=>action(optionText(o),'answer',JSON.stringify([c.case_token,o.option_id]),'','button'))}</div></section>`;
   }
-  /* The rest, folded: the research data's own page, then the records -- the checks, the price issues, the updates, the sources. */
+  /* The records, a row each: a check that did not pass, the data the studies stand on, the price issues, the updates and
+   * where it all comes from. */
+  const CHECKS={source_freshness:'data.health.source_freshness',not_null:'data.health.not_null',unique:'data.health.unique',accepted_values:'data.health.accepted_values',relationships:'data.health.relationships'};
   function dataRows(b, v, updates, settled) {
-    const cutoff=Data.inputs().map(x=>x.cutoff).filter(Boolean).sort().at(-1), through=b.inputs?.data_through, checks=b.daily_health?.checks || [], passed=checks.filter(x=>x.status==='PASS').length;
-    const st=states.get('issues'), known=st?.body, settledIssues=(known?.recorded_decisions || []).length, open=(known?.issues || []).length, membership=membershipFacts(b);
+    const cutoff=Data.inputs().map(x=>x.cutoff).filter(Boolean).sort().at(-1), through=b.inputs?.data_through, failed=(b.daily_health?.checks || []).filter(x=>x.status!=='PASS');
+    const st=states.get('issues'), known=st?.body, open=(known?.issues || []).length;
     const waits=!known || (known.refused_cases || []).length || (known.task_refusals || []).length || (known.continuations || []).some(c=>c.operation!=='DATA_UPDATE_RUN');
-    const research=plainRow({name:sayData('research'),line:!askingYou().length && cutoff && through && through>cutoff ? sayData('newer',{day:LiveToday.dayOnly(through)}) : '',end:cutoff ? sayData('published',{day:LiveToday.dayOnly(cutoff)}) : sayData('none_published'),to:'inputs'});
-    const records=html`${checks.length ? plainRow({id:'dataChecks',name:sayData('checks'),end:passed===checks.length ? sayData('passed',{n:count(passed)}) : `${count(passed)} / ${count(checks.length)}`,body:dataHealth(b.daily_health)}) : ''}${known || st?.error ? plainRow({id:'dataIssues',name:sayData('issues'),end:!known ? '' : open ? sayData('issues_open',{n:count(open)}) : sayData('issues_settled',{n:count(settledIssues)}),open:Boolean(waits),body:known ? issues(known) : notRead(t('Data issues not read'),st.error)}) : ''}${settled ? plainRow({id:'dataUpdates',name:sayData('updates'),end:b.receipt?.completed_at ? when(b.receipt.completed_at) : '',body:updates}) : ''}${plainRow({id:'dataSources',name:sayData('sources'),body:html`${dataFigures(b,membership)}${detail({readback:b,recovery:v},'Exact identity, scope and receipt')}`})}`;
-    return html`${plainRows('',research)}${plainRows(sayData('records'),records)}`;
+    const rows=[
+      failed.length ? plainRow({id:'dataChecks',name:sayData('checks'),open:true,body:kv(failed.map(x=>[t(CHECKS[x.id] || x.id),x.count==null ? t('Unavailable') : count(x.count)]))}) : '',
+      plainRow({name:sayData('research'),line:!askingYou().length && cutoff && through && through>cutoff ? sayData('newer',{day:LiveToday.dayOnly(through)}) : '',end:cutoff ? sayData('published',{day:LiveToday.dayOnly(cutoff)}) : sayData('none_published'),to:'inputs'}),
+      known || st?.error ? plainRow({id:'dataIssues',name:sayData('issues'),end:open ? sayData('issues_open',{n:count(open)}) : '',open:Boolean(waits),body:known ? issues(known) : notRead(t('Data issues not read'),st.error)}) : '',
+      settled ? plainRow({id:'dataUpdates',name:sayData('updates'),body:updates}) : '',
+      plainRow({id:'dataSources',name:sayData('sources'),line:sayData('sources_said')}),
+    ];
+    return plainRows(sayData('records'),rows.filter(Boolean));
   }
   /* The Data overview (N6; law 129: the top row's one verb, not while an update runs or waits --
    * its way on is under its row): the figures, then the updates -- the last one with its counts. */
   function data(state) {
     const b=state.body, v=state.view;
     if(refusalOf(state.error)) return refusedScene(state,'data');
-    const info=html`<p class="lede">${t('The working store: one explicit update at a time; publishing an input and selecting one are separate steps.')}</p>`;
     if(awaitingPreparation(state)) {
       // whether the workspace can be prepared is Home's owner's answer, read quietly here where it is not yet
       if(!states.get('welcome')) void refresh('welcome','',true);
       if(!states.get('issues')) void refresh('issues','',true);
       const preparation=states.get('welcome');
-      return html`${objectHead(t(dockWord('data')),info)}${LiveTasks.currentGroup?.() || ''}${prepareRefused() ? cannotPrepare() : preparation?.body?.task_id ? firstUse() : !preparation?.body ? skeleton('rows') : emptyState(codeWords(b.status),link(t('Prepare workspace'),'overview','button primary'),'page-empty')}${issuesSection(true)}`;
+      return html`${objectHead(t(dockWord('data')))}${LiveTasks.currentGroup?.() || ''}${prepareRefused() ? cannotPrepare() : preparation?.body?.task_id ? firstUse() : !preparation?.body ? skeleton('rows') : emptyState(codeWords(b.status),link(t('Prepare workspace'),'overview','button primary'),'page-empty')}${issuesSection(true)}`;
     }
     const settled=!v || SETTLED.has(v.lifecycle), between=b?.next_action==='DATA_UPDATE_PLAN';
-    const head=html`${objectHead(t(dockWord('data')),info)}${LiveTasks.currentGroup?.() || ''}`;
+    const head=html`${objectHead(t(dockWord('data')))}${LiveTasks.currentGroup?.() || ''}`;
     const notices=html`${S.error||(state.error && !state.stale)?notRead(t('Workspace action needs attention'),S.error||state.error):''}${noticeFor('data')?noteLine(t('Last operation'),t(noticeFor('data'))):''}${state.loading && !b ? skeleton('head') : ''}`;
     if(!b) return html`${head}${notices}`;
     const blocker=between ? banner(t('The workspace is between states'),t('The data owner asks for a new update plan before anything else; previewing one names the pending transition.'),'warning',primary('Preview update','preview','update')) : b.current_input_failure ? notRead(t('Current inputs not readable'),b.current_input_failure,t('The working store\'s current inputs could not be read; the update owner names the cause. Nothing is inferred from it.')) : '';
     const updates=!b.task_id ? updateRecord(b) : v ? updateRows(b,v,state) : notRead(t('Task not read'),state.viewError,t('The update owner names a Task, but its recovery view was not read. Tasks and the activity feed are unaffected; refresh to ask again.'));
-    return html`${head}${notices}${dataAnswer(b,v,between)}${blocker}${removedMemberTails(b)}${settled ? '' : updates}${dataRows(b,v,updates,settled)}`;
+    LivePrices.read();
+    return html`${head}${notices}<div class="page-column"><div>${dataAnswer(b,v,between)}</div>${blocker}${removedMemberTails(b)}${settled ? '' : updates}${LivePrices.report(dataAround(b))}${dataRows(b,v,updates,settled)}</div>`;
   }
   /* The data's last update when no update Task of its own names it (ST1): the update owner's receipt
    * (one a research update ran, say), else the first use's preparation that brought the data in; only
@@ -1092,14 +1051,13 @@ const LiveWorkspace = (() => {
     return {...b,issues:open(b.issues),recorded_decisions:open(b.recorded_decisions),continued_dispositions:open(b.continued_dispositions)};
   }
   function leftOut(b) { return (b.left_out || []).map(x=>noteLine(t(x.message,{reason:t(x.why),companies:x.companies.join(', ')}),'','neutral')); }
-  function issueRecord(b) { return detail({recorded_decisions:b.recorded_decisions,continued_dispositions:b.continued_dispositions,claim:b.claim_limit},'Exact decision records'); }
   // `onEmpty`: a page whose own empty state already stands (no maintained data yet) shows the issues only when there are some (ST8)
   function issuesSection(onEmpty=false) {
     const st=states.get('issues'), record=st?.body, b=record && askedOnly(record);
     if(!b) return st?.error && !onEmpty ? notRead(t('Data issues not read'),st.error) : '';
     const empty=!(b.issues || []).length && !(b.refused_cases || []).length && !(b.task_refusals || []).length && !(b.continuations || []).length && !(b.recorded_decisions || []).length && !(b.continued_dispositions || []).length;
-    if(empty) return onEmpty ? '' : html`${leftOut(b)}${noteLine(t('No open data issue'),t('One appears when the data owner cannot resolve evidence alone.'),'neutral','','checkcircle')}${record.recorded_decisions?.length ? issueRecord(record) : ''}`;
-    return html`${leftOut(b)}${panel(html`${t('Data issues')} <span class="num">${count(b.issues.length)}</span>`,t('Current cases read'),issues(b,record),'',html`id="dataIssues"`)}`;
+    if(empty) return onEmpty ? '' : html`${leftOut(b)}${noteLine(t('No open data issue'),t('One appears when the data owner cannot resolve evidence alone.'),'neutral','','checkcircle')}`;
+    return html`${leftOut(b)}${panel(html`${t('Data issues')} <span class="num">${count(b.issues.length)}</span>`,t('Current cases read'),issues(b),'',html`id="dataIssues"`)}`;
   }
 
   /* ---- the issues page (N6): the data owner's cases, each read as an issue is read -- the move as a
@@ -1197,12 +1155,12 @@ const LiveWorkspace = (() => {
     const items=[...cases.map(x=>({kind:'case',key:x.case.case_token,status:x.status,agent:issueAgent(x),reading:issueReading(x),subjects:subjectsOf(x),code:x.case.failure_code,move:firstMove(x.case),more:(x.case.evidence || []).length-1})),
       ...standing.map(d=>({kind:'standing',key:'q:'+d.listing_id,subjects:[d.symbol || t('Unnamed listing')],d})),
       ...history.map(h=>({kind:'recorded',key:h.case_token,subjects:(h.listing_ids || []).map(id=>listingName(names,id)),code:h.failure_code,option:h.resolution?.receipt?.policy_decision?.option_id}))];
-    const group=(x)=>x.kind==='standing' ? {key:'standing',label:t('Standing quarantine'),rank:4,open:true} : x.kind==='recorded' ? {key:'recorded',label:t('Recorded'),rank:5,open:false} : {key:x.status+(x.agent ? ':agent' : ''),label:t(x.reading ? 'decisions.decider_reading' : x.agent ? 'Agent is deciding data issues' : (ISSUE_STATUS[x.status] || ['',x.status])[1]),rank:LIFECYCLE[x.status] ?? 3.5,open:true};
+    const group=(x)=>x.kind==='standing' ? {key:'standing',label:t('Standing quarantine'),rank:4,open:true} : x.kind==='recorded' ? {key:'recorded',label:sayData('settled'),rank:5,open:false} : {key:x.status+(x.agent ? ':agent' : ''),label:t(x.reading ? 'decisions.decider_reading' : x.agent ? 'Agent is deciding data issues' : (ISSUE_STATUS[x.status] || ['',x.status])[1]),rank:LIFECYCLE[x.status] ?? 3.5,open:true};
     const to=(x)=>({action:'workspace-issue-open',value:x.key});
-    const row=(x)=>x.kind==='case' ? objectRow({lead:statusDot((ISSUE_STATUS[x.status] || ['review_pending'])[0]),ref:short(x.key,SHORT.id),name:issueName(x.subjects,x.code),to:to(x),cls:'issue-row'},{key:x.key,columns:['price-change','session','disposition'],props:[x.move ? html`<span class="num">${pct(Number(x.move.close),Number(x.move.previous_close))}</span>` : '',x.move?.session || '',x.more>0 ? countText(x.more,'{n} more listing','{n} more listings') : '']})
-      : x.kind==='recorded' ? objectRow({ref:short(x.key,SHORT.id),name:issueName(x.subjects,x.code),to:to(x),cls:'issue-row'},{key:x.key,columns:['price-change','session','disposition'],props:['','',x.option ? optionText({option_id:x.option}) : '']})
+    const row=(x)=>x.kind==='case' ? objectRow({lead:statusDot((ISSUE_STATUS[x.status] || ['review_pending'])[0]),name:issueName(x.subjects,x.code),to:to(x),cls:'issue-row'},{key:x.key,columns:['price-change','session','disposition'],props:[x.move ? html`<span class="num">${pct(Number(x.move.close),Number(x.move.previous_close))}</span>` : '',x.move?.session || '',x.more>0 ? countText(x.more,'{n} more listing','{n} more listings') : '']})
+      : x.kind==='recorded' ? objectRow({name:issueName(x.subjects,x.code),to:to(x),cls:'issue-row'},{key:x.key,columns:['price-change','session','disposition'],props:['','',x.option ? optionText({option_id:x.option}) : '']})
       : objectRow({name:`${x.subjects[0]} · ${t('standing quarantine')}`,to:to(x),cls:'issue-row'},{key:x.key,columns:['price-change','session','disposition'],props:['','',x.d.recheck_after_at ? html`${t('Next recheck')} ${when(x.d.recheck_after_at)}` : '']});
-    return Lobby.render('issues',{items,row,axes:[{key:'state',label:t('State'),group}],words:(x)=>[...x.subjects,codeWords(x.code),x.key].join(' '),placeholder:t('Listing or case'),
+    return Lobby.render('issues',{items,row,axes:[{key:'state',label:t('State'),group}],words:(x)=>[...x.subjects,codeWords(x.code)].join(' '),placeholder:t('workbench.page.review_find'),
       foot:b.next_cursor ? Lobby.older(b.case_count!=null ? t('{n} of {total} current cases read',{n:count(cases.length),total:count(b.case_count)}) : t('More cases are not read yet'),'workspace-more',b.next_cursor,S.busy,t('Read more')) : ''});
   }
   /* A Task that waits for the reader to continue it (N6): named once, in words -- a decision
@@ -1219,7 +1177,7 @@ const LiveWorkspace = (() => {
     const original=d.original || {}, chain=d.continuations || [];
     return panel(html`${d.symbol || t('Unnamed listing')} · ${t('standing quarantine')}`,t('A recheck re-examines the evidence at its due time; an unchanged anomaly continues under the original decision and is not asked again. Nothing here recovers the listing automatically.'),kv([...(d.recheck_after_at ? [[t('Next recheck'),when(d.recheck_after_at)]] : []),[t('Original decision'),html`${original.option_id ? optionText({option_id:original.option_id}) : t('recorded without a case')}${(original.reason_codes || []).length ? html` · ${original.reason_codes.map(x=>codeWords(x)).join(', ')}` : ''}`],[t('Continuations'),chain.length ? html`${chain.map(x=>html`${when(x.observed_at)} · ${t(x.rule || 'continued')} · ${countText((x.unexplained_sessions || []).length,'{n} unexplained session','{n} unexplained sessions')}<br>`)}` : t('none yet')]]));
   }
-  function issues(b, record=b) {
+  function issues(b) {
     const cases=b.issues || [], conts=b.continuations || [], history=b.recorded_decisions || [], standing=b.continued_dispositions || [];
     const taskRefusals=(b.task_refusals || []).map(r=>refusal(r,'warning',{catalog:true,more:html`<p>${t('Task')} ${hashCell(r.task_id)}</p>`,next:prerequisiteWays(r.next_requests)}));
     const refusedCases=(b.refused_cases || []).map(r=>refusal(r,'warning',{catalog:true,more:html`<p>${t('Case')} ${hashCell(r.case_token)}</p>`,next:prerequisiteWays(r.next_requests)}));
@@ -1227,7 +1185,7 @@ const LiveWorkspace = (() => {
     if(!cases.length && !refusedCases.length && !taskRefusals.length && !conts.length && !history.length && !standing.length && !b.delegations?.length) return emptyState(html`${t('No open cases')}${infoMark(t('No open cases; one appears when the data owner cannot resolve evidence alone.'))}`);
     // a Task waiting for the reader is offered only when no case asks first (N6); the cases are the lobby
     // the update's own stop notice above says its continuation with the same way (law 143, one fact once): the list offers only what the page does not already say
-    return html`${taskRefusals}${refusedCases}${asking ? '' : conts.map((c,i)=>c.operation==='DATA_UPDATE_RUN' ? '' : continuationCard(c,i,decided))}${cases.length || history.length || standing.length ? issuesLobby(b) : refusedCases.length || taskRefusals.length ? '' : emptyState(html`${t('No open cases')}${infoMark(t('No open cases; one appears when the data owner cannot resolve evidence alone.'))}`)}${delegationRows(b.delegations || [])}${issueRecord(record)}`;
+    return html`${taskRefusals}${refusedCases}${asking ? '' : conts.map((c,i)=>c.operation==='DATA_UPDATE_RUN' ? '' : continuationCard(c,i,decided))}${cases.length || history.length || standing.length ? issuesLobby(b) : refusedCases.length || taskRefusals.length ? '' : emptyState(html`${t('No open cases')}${infoMark(t('No open cases; one appears when the data owner cannot resolve evidence alone.'))}`)}${delegationRows(b.delegations || [])}`;
   }
 
   function delegationRows(grants) {

@@ -1,8 +1,8 @@
 /* 09-records — Chain records: report, handoff, archive replay.
    Files are concatenated in name order by build.py; that order is the cascade order. Edit by hand — the generator in qa/parity/css only did the migration from v3.13. */
 .record-statement {
-  font-size: var(--style-body-size);
-  line-height: var(--style-body-leading);
+  font-size: var(--style-text-size);
+  line-height: var(--style-text-leading);
   color: var(--muted);
   margin-top: var(--space-3);
 }
@@ -21,9 +21,9 @@
   min-width: 0;
 }
 .record-bundle strong {
-  font-size: var(--style-callout-size);
+  font-size: var(--style-text-size);
   display: block;
-  line-height: var(--style-callout-leading);
+  line-height: var(--style-text-leading);
   overflow-wrap: anywhere;
 }
 .record-bundle small {
@@ -36,11 +36,11 @@
   height: var(--icon-size);
   flex: none;
   align-self: flex-start;
-  margin-top: calc((var(--style-callout-leading) - var(--icon-size)) / 2);
+  margin-top: calc((var(--style-text-leading) - var(--icon-size)) / 2);
 }
 @media (width < 640px) {
 .record-statement {
-    font-size: var(--style-body-size);
-    line-height: var(--style-body-leading);
+    font-size: var(--style-text-size);
+    line-height: var(--style-text-leading);
   }
 }

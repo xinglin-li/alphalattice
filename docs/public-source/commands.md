@@ -778,6 +778,12 @@ Previews a book's evidence preparation: scope, sources and prerequisites; no Tas
 
 - Optional `--receipt`, `--study`, `--handoff`, `--session`, `--basis`, `--recovery-task-hash`, `--recovery-task-id`, `--result`, `--update-publication`, `--update`.
 
+### evidence quote
+
+Opens filings a search found, or places a company on its list by a sentence its filing holds letter for letter.
+
+- Required `--file`, `--search`.
+
 ### evidence refresh
 
 Requests an evidence refresh; the product runs no model, so use `bundle prepare`.
@@ -789,6 +795,12 @@ Requests an evidence refresh; the product runs no model, so use `bundle prepare`
 Prepares Evidence for a book or the five-minute trial's ranked holdings as a Task: acquires, reads and seals sources; no findings.
 
 - Optional `--as-of`, `--receipt`, `--study`, `--handoff`, `--session`, `--basis`, `--preparation`, `--recovery-task-hash`, `--recovery-task-id`, `--result`, `--tryout-ranking`, `--update-publication`, `--update`.
+
+### evidence search
+
+Asks the SEC's own full-text search which filings of a list of companies hold a phrase; opens none.
+
+- Required `--file`.
 
 ### evidence select
 
@@ -945,7 +957,7 @@ Records a review's note on an ended trial or Task, or on a goal, with its verdic
 
 ### experience research
 
-Reads a goal's research whole, as known at a time: its question, and each strategy file tried for it, in order, with its lead, the bar it had to pass and its deepest fall; without a goal, the tries made for none.
+Reads a goal's research whole, as known at a time: its question, what it taught, and each strategy file or study tried for it, in order, with what it came to and the mark it had to pass; without a goal, the tries made for none.
 
 - Optional `--known-at`, `--goal`.
 
@@ -1064,6 +1076,19 @@ Shows what a running preparation has so far: its universe, then a preliminary ma
 Shows the latest preparation Task, or the one named, and the inputs it published.
 
 - Optional `--task`.
+
+### record list
+
+Lists everything done in the workspace, the last moved first and a page at a time: each entry's id and title, what was asked, what it came to, what it taught, how it stands and how many files it tried.
+
+- Optional `--cursor`, `--limit`, `--kind`, `--state`, `--words`.
+
+### record show
+
+Shows one entry whole by its id, or the id's last eight characters: what it rests on, what was not done, what it taught, what comes next, and where it stopped with the request that goes on; with --export, its report as one page too.
+
+- Required `<id>`.
+- Optional `--export`.
 
 ### research-update plan
 

@@ -87,19 +87,24 @@ def test_a_file_two_researches_share_is_one_try_of_each(two: HostLog) -> None:
 
 @pytest.mark.proves("data_layer.a_research_is_read_as_it_was_known")
 def test_a_research_reads_as_it_stood_at_an_earlier_moment(two: HostLog) -> None:
-    """Between the first try's start and its end it is running, with no result, and what came
-    after is not there. A person's stop ends the second. Before its goal, or for a goal of another
-    workspace, there is no research, and nothing is entered or joined."""
+    """Between the first try's start and its end it runs, with no result; what came after is not
+    there, and a goal renamed since has its old words. Before its goal, or for another workspace's,
+    there is no research, and nothing is entered or joined."""
     judged(two, "first", CALM)
     stopped = entered(two, "second", CALM)
     under = {"judge": ENTRY.judge, "costs": ENTRY.costs}
     tries.start(two, "w1", stopped, "blake3:second", **under, actor=AGENT)
     tries.cancel(two, "w1", stopped, person="p1")
+    renamed, asks = {"title": "Quiet names"}, "Do quiet names last?"
+    two.record("goal.set", ("goal", CALM), renamed, text=asks, workspace="w1")
     started = "SELECT recorded_us FROM event WHERE type = 'trial' AND phase = 'started'"
     running = two.read(started + " ORDER BY seq")[0][0]
 
     then, now = research(two, "w1", CALM, known_us=running), research(two, "w1", CALM)
 
+    assert (then.title, then.objective) == ("Calm names", "Do Calm names last?")
+    assert (now.title, now.objective) == ("Quiet names", asks)
+    assert then.began_us == now.began_us
     assert shown(then) == [("first", "running", False)]
     assert (then.tries[0].result, then.files_now) == (None, 1)
     assert shown(now) == [("first", "completed", False), ("second", "cancelled", False)]
