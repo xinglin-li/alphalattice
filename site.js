@@ -6,12 +6,10 @@ const study = STUDY[zh ? 'zh' : 'en'], tests = study.rows.filter((x) => x.deep =
 const icon = (name) => `<svg aria-hidden="true"><use href="#${name}"/></svg>`, clamp = (v) => Math.min(1, Math.max(0, v));
 const safe = (text) => String(text).replace(/[&<>"]/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'})[c]);
 const write = (node, html) => { if (node.kept !== html) node.innerHTML = node.kept = html; };
-/* A date never breaks at the end of a line. A time, a share and a t value are written as the Workbench writes them. */
 const dated = (text) => safe(text).replace(/\d{4}-\d\d-\d\d/g, '<span class="whole-word">$&</span>');
 const lasted = (seconds) => { const all = Math.round(seconds), m = Math.floor(all / 60); return m ? tr(`${m} min ${all % 60} s`, `${m} 分 ${all % 60} 秒`) : tr(`${all} s`, `${all} 秒`); };
 const share = (v, places = 1) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(places)}%`, plainly = (v) => (v < 0 ? '−' : '') + Math.abs(v).toFixed(2);
 
-/* ---- the research log ---- */
 const TILE = {other: 'w-settings', note: 'w-researchlog', work: 'w-researchlog', person: 'w-person', backtest: 'w-backtests', strategy: 'w-strategies', rebalance: 'w-rebalance', research: 'w-researchlog', factor: 'w-factortests', day: 'w-day'};
 const KINDS = {research: tr('Research', '研究'), backtest: tr('Backtest', '回测'), factor: tr('Factor test', '因子检验'), day: tr('Daily update', '每日更新')}, RUNNING = tr('Running', '进行中');
 const tile = (kind) => `<i class="tile">${icon(TILE[kind])}</i>`, named = (kind, name) => `<span class="name">${tile(kind)}<b>${safe(name)}</b></span>`;
@@ -25,7 +23,6 @@ function logged(on) {
   write($('#foot'), `<span>${tr(`${all} of ${all} entries`, `${all} / ${all} 条`)}</span>`);
 }
 
-/* ---- the study's steps ---- */
 const line = (x, i) => {
   const last = i === study.rows.length - 1, end = last || x.deep === 1 && study.rows[i + 1]?.deep === 2;
   const joins = x.deep === 0 ? '' : x.deep === 1 ? `<i class="in last${end ? ' end' : ''}"></i>` : `<i class="in off"></i><i class="in last${last ? ' end' : ''}"></i>`;
@@ -42,7 +39,6 @@ function choose(i) {
   write(chosen, x ? `<b>${safe(x.name)}</b>${x.passed || none && x === best ? verdict(x.passed) : ''}<p>${safe(result(x))}</p>` : '');
 }
 
-/* ---- two courses side by side: ours and what it is held against ---- */
 function course({curve, days, years, names, H}) {
   const small = phone.matches, W = small ? 330 : 744, L = small ? 42 : 62, R = small ? 324 : 560, T = small ? 44 : 12, B = H - 30, all = curve.flatMap((p) => p.slice(1)), most = Math.max(...all), low = Math.min(0, ...all), by = [10, 25, 50, 100, 200, 500].find((v) => (most - low) / v <= 4) || 1000, top = most + (most - low) * .04;
   const x = (i) => L + (R - L) * i / (days - 1), y = (v) => B - (B - T) * (v - low) / (top - low), path = (at) => 'M' + curve.map((p) => `${x(p[0]).toFixed(1)} ${y(p[at]).toFixed(1)}`).join('L'), end = curve.at(-1);
@@ -54,7 +50,6 @@ function course({curve, days, years, names, H}) {
     + `<g class="ends"><circle cx="${R}" cy="${y(end[2])}" r="4"/><g class="own"><circle cx="${R}" cy="${y(end[1])}" r="4"/></g>${told}</g></svg>`;
 }
 
-/* ---- the tests: each by its t value, in the order they were made, under the mark that rises with their count ---- */
 function road() {
   const small = phone.matches, W = small ? 330 : 744, H = small ? 230 : 258, L = small ? 20 : 40, R = small ? 310 : 566, T = 32, B = H - 34, n = tests.length, high = Math.ceil(Math.max(...tests.flatMap((x) => [x.t, x.mark]))), low = Math.floor(Math.min(0, ...tests.map((x) => x.t))), letter = zh ? 12 : 6.7;
   const x = (i) => L + 14 + (R - L - 14) * i / (n - 1), y = (v) => B - (B - T) * (v - low) / (high - low), own = new Set(); for (let i = study.best; i >= 0 && !own.has(i); i = tests[i].way) own.add(i);
@@ -79,7 +74,6 @@ function road() {
   return `<svg class="plot" viewBox="0 0 ${W} ${H}" role="img" aria-label="${tr(`${n} tests by t value. ${study.passed} stand above the threshold of ${study.mark.toFixed(2)}.`, `${n} 次检验的 t 值，${study.passed} 次高于临界值 ${study.mark.toFixed(2)}。`)}">${out}</svg>`;
 }
 
-/* ---- the pages that are drawn for the room they have ---- */
 const crumb = (word, rest = '') => `<div class="crumb"><span>${tr('S&amp;P 500 + Nasdaq-100', '标普 500 + 纳指 100')}</span>${icon('chevron')}<b>${word}</b><span class="when">${rest}<time>${day.date}</time></span></div>`;
 function moves() {
   const top = Math.ceil(Math.max(...day.changes.flatMap((x) => [x.was, x.now]))), at = (v) => (100 * v / top).toFixed(2), part = (v) => `${v.toFixed(2)}%`;
@@ -110,7 +104,6 @@ $('#tests').onpointerover = (e) => { const at = e.target.closest('[data-test]')?
 $('#tests').onpointerleave = () => { $$('#tests .lit').forEach((one) => one.classList.remove('lit')); $('#tests .plot').classList.remove('asked'); };
 $('#risks').onclick = (e) => { const at = e.target.closest('[data-watch]')?.dataset.watch; if (at !== undefined) concern(+at); };
 
-/* ---- which of its pages is read ---- */
 let read = '';
 const drawn = new Set(), ALONE = ['log', 'day', 'risks'], RAIL = {day: 'Overview', risks: 'Risks'};
 function open(name) {
@@ -123,7 +116,6 @@ function open(name) {
   if (name !== 'steps') drawn.add(name);
 }
 
-/* ---- the first stop: one clock, and everything drawn from what it reads ---- */
 const TYPED = 2000, CAME = 2350, OPENS = 3500, RUN = 8600, END = OPENS + RUN, tick = 1000 / 30, apart = zh ? '' : ' ';
 let now = 0, going = false, picked = false, before = 0;
 function draw() {
@@ -146,7 +138,6 @@ function draw() {
   const log = ended.slice(-4).map((x) => `<li><span>${safe(x.name)}</span><span>${lasted(x.lasts)}</span></li>`).join('');
   if (!STOPS[Math.max(0, stop)].talk || held === 'again') write(said, `<p class="ask">${safe(study.asked.slice(0, words))}</p>` + (now >= CAME ? `<p class="worked"><i></i>${over ? tr('Worked for', '用时') : tr('Working for', '进行中')} ${lasted(over ? study.session : at)}</p>` + (tested ? `<p class="answer">${safe(answer.slice(0, Math.ceil(answer.length * told)).join(apart))}</p>` : `<ol class="log">${log}</ol>`) : ''));
 }
-/* The later stops go on with the conversation: what was asked next, and what came of it. */
 function speak() {
   const talk = STOPS[stop].talk; if (!talk || held === 'again') return draw();
   write(said, `<div class="turn"><p class="ask">${dated(talk[0])}</p>${talk[1] ? `<p class="worked"><i></i>${tr('Worked for', '用时')} ${talk[1]}</p>` : ''}<p class="answer">${dated(talk[2])}</p></div>`);
@@ -165,8 +156,6 @@ function go(from = now) { now = from; going = true; before = performance.now(); 
 function halt() { going = false; control(); }
 const finish = () => { if (now < END) { now = END; draw(); } halt(); };
 
-/* ---- the stage: the window stays while the page goes by, and each stretch of it is one stop of the story.
-   After archify's pinned stage (github.com/tt-a1i/archify, Apache-2.0). On a phone nothing is pinned: a stop is swiped to. ---- */
 const word = (n, first) => { const said = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split(' ')[n] || String(n); return first ? said[0].toUpperCase() + said.slice(1) : said; };
 const first = day.watch[0], counts = day.counts, ALL = tests.every((x) => x.yearly > 0), FLATTERS = tr('Companies that failed or dropped out earlier are missing, which flatters the past.', '名单取自今天的成分股，退市和落选的公司不在其中，历史成绩因此偏高。'), STUDIED = tr(`A real study of ${study.tried} tests on ${study.span} prices, replayed faster than it ran. ${FLATTERS}`, `真实研究：${study.span} 年行情，${study.tried} 次检验，加速回放。${FLATTERS}`);
 const STOPS = [
@@ -205,7 +194,6 @@ let asked = false;
 const soon = () => { if (!asked) { asked = true; requestAnimationFrame(() => { asked = false; tell(); }); } };
 addEventListener('scroll', soon, {passive: true}); addEventListener('resize', soon);
 phone.addEventListener('change', () => { pages(); swiped = 0; stop = -1; read = ''; tell(); });
-/* On a phone the second stop turns from the report to the tests by itself, once. */
 function swipe(to) {
   if (to < 0 || to >= STOPS.length || to === swiped) return;
   swiped = to; turned = 0; clearTimeout(later); tell();
@@ -220,7 +208,6 @@ let from = null;
 frame.addEventListener('touchstart', (e) => { from = e.target.closest('#watch, .kinds') ? null : [e.touches[0].clientX, e.touches[0].clientY]; }, {passive: true});
 frame.addEventListener('touchend', (e) => { if (!from || !phone.matches) return; const dx = e.changedTouches[0].clientX - from[0], dy = e.changedTouches[0].clientY - from[1]; if (Math.abs(dx) > 44 && Math.abs(dx) > 1.6 * Math.abs(dy)) swipe(swiped + (dx < 0 ? 1 : -1)); from = null; }, {passive: true});
 
-/* A visitor who presses anything has taken over: the replay waits, and the page stays until the next stop. */
 function again() { picked = false; held = ''; if (where().at) held = 'again'; now = 0; if (still.matches) finish(); else go(0); tell(); }
 $('#play').onclick = () => { if (now >= END) again(); else if (going) halt(); else go(); };
 $('#again').onclick = again;
@@ -228,41 +215,49 @@ rows.onclick = (e) => { const face = e.target.closest('.face'); if (!face) retur
 $('.tabs').onclick = (e) => { const tab = e.target.closest('[data-tab]'); if (!tab) return; clearTimeout(later); if (tab.dataset.tab !== 'steps') finish(); held = tab.dataset.tab; open(held); };
 $('.tabs').onkeydown = (e) => { const by = {ArrowRight: 1, ArrowLeft: 2}[e.key], all = $$('[data-tab]'); if (!by) return; const next = all[(all.indexOf(document.activeElement) + by) % 3]; next.click(); next.focus(); };
 
-/* The site's earlier links to a part of its example lead to the stop that shows it. */
 function linked() { const at = {'#report': 1, '#holdings': 2, '#review': 3, '#filing': 3}[location.hash]; if (at === undefined) return; if (phone.matches) stage.scrollIntoView(); visit(at); }
 addEventListener('hashchange', linked);
 
-/* ---- what is seen for the first time moves once ---- */
 const seen = (node, part, then) => { if (!node) return; if (still.matches || !('IntersectionObserver' in window)) return then(); const eye = new IntersectionObserver((all) => { if (all.some((one) => one.isIntersecting)) { eye.disconnect(); then(); } }, {threshold: part}); eye.observe(node); };
 
-/* ---- the bar: how high a result has to stand after so many versions, by the product's own rule, and the chance the rule guards against:
-   that at least one of n unrelated versions without any skill clears what a single one would have to ---- */
 (function bar() {
-  const range = $('#tried'), W = 620, H = 236, L = 6, R = 612, T = 16, B = 226, high = 3.3, low = 1.5, x = (n) => L + (R - L) * (n - 1) / (study.bars.length - 1), y = (v) => B - (B - T) * (v - low) / (high - low);
-  const path = 'M' + study.bars.map((v, i) => `${x(i + 1).toFixed(1)} ${y(v).toFixed(1)}`).join('L');
-  $('#rise').innerHTML = `<defs><linearGradient id="under" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".09"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient></defs><path fill="url(#under)" d="${path}V${B}H${L}Z"/><path class="best-line" d="M${L} ${y(best.t)}H${R}"/><path class="curve" d="${path}"/><g id="bead"><path class="drop"/><circle r="6"/></g>`;
-  $('#rise').setAttribute('viewBox', `0 0 ${W} ${H}`);
-  function set(n) {
-    const need = study.bars[n - 1], passes = n < study.turns, chance = Math.round(100 * (1 - (1 - study.luck) ** n));
-    range.value = n; range.style.setProperty('--at', (100 * (n - 1) / (study.bars.length - 1)).toFixed(2) + '%');
-    range.setAttribute('aria-valuetext', tr(`${n} versions, ${chance}%`, `${n} 个版本，${chance}%`));
-    $('#need').textContent = chance + '%'; $('#many').textContent = $('#count').textContent = n; $('#bead .drop').setAttribute('d', `M0 0V${B - y(need)}`);
-    $('#bead').setAttribute('transform', `translate(${x(n)} ${y(need)})`);
-    const needs = study.error * need, near = Math.abs(needs - study.lead) < .05 ? 2 : 1;
-    write($('#stands'), `<span>${none ? n !== study.tried ? tr(`After ${n} ${n > 1 ? 'tries' : 'try'}, the same ${study.lead.toFixed(near)} points a year would have to be ${needs.toFixed(near)}.`, `试到 ${n} 个，同样每年领先 ${study.lead.toFixed(near)} 个百分点，就须达到 ${needs.toFixed(near)}。`) : tr(`After ${n} tries, the best lead was ${study.lead.toFixed(near)} points a year. It needed ${needs.toFixed(near)}.`, `试到 ${n} 个，最好的每年领先 ${study.lead.toFixed(near)} 个百分点，要排除运气须达到 ${needs.toFixed(near)}。`) : passes ? tr(`After ${n} ${n > 1 ? 'tries' : 'try'}, this study’s best result still holds up.`, `试到 ${n} 个，最好的结果仍然站得住。`) : tr(`After ${n} ${n > 1 ? 'tries' : 'try'}, the same result would not hold up.`, `试到 ${n} 个，同样的结果就站不住了。`)}</span>`);
+  const {line, rise, tries, best: top, luck} = study.reach, range = $('#tried'), svg = $('#rise'), tip = $('#tip'), N = line.length, H = 262, B = 230, T = 24, L = 30, lead = tries[top][1], all = tries.map((x) => x[1]), ahead = all.filter((v) => v > 0).length;
+  const most = Math.max(...line, ...all), unit = [1, 2, 3, 5, 10].find((u) => most < u * 3.2), low = Math.floor(Math.min(0, ...all) / unit) * unit, y = (v) => B - (B - T) * (v - low) / (unit * 3.2 - low), p = line.map(y);
+  const count = (n, first) => zh ? n === 2 ? '两' : (n > 9 ? n > 19 ? '二十' : '十' : '') + ' 一二三四五六七八九'[n % 10].trim() : word(n, first), told = ([name, came, asked]) => tr(`${came.toFixed(1)} ahead, needed ${asked.toFixed(1)}`, `领先 ${came.toFixed(1)}，须达到 ${asked.toFixed(1)}`);
+  const d = (i) => p[i + 1] - p[i], m = p.map((_, i) => i && i < N - 1 ? 2 * d(i - 1) * d(i) / (d(i - 1) + d(i)) : 0); m[0] = y(rise) - y(0); m[N - 1] = (3 * d(N - 2) - m[N - 2]) / 2;
+  let own = false, at = tries.length, W, step; const x = (n) => L + step * (n - 1), clear = (rect, text) => { const {x, y, width, height} = $(text, svg).getBBox(); for (const [k, v] of Object.entries({x: x - 5, y, width: width + 10, height})) $(rect, svg).setAttribute(k, v); };
+  function draw() {
+    if (W === svg.clientWidth) return; W = svg.clientWidth; step = (W - 10 - L) / (N - 1); svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    let ground = ''; for (let v = low; v < unit * 3.2; v += unit) ground += `<path d="M${L} ${y(v)}H${W - 10}"/><text x="14" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+    svg.innerHTML = `<mask id="gap" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><path fill="#fff" d="M0 0H${W}V${H}H0Z"/><rect class="g1"/><rect class="g2"/><rect class="g3"/></mask><g mask="url(#gap)">${ground}<path class="drop"/></g>`
+      + [1, 5, 10, 15, 20].map((n) => `<text x="${x(n)}" y="${B + 28}" text-anchor="middle">${n}</text>`).join('')
+      + `<path class="curve" d="M${L} ${p[0]}${p.slice(1).map((v, i) => `C${x(i + 1) + step / 3} ${p[i] + m[i] / 3} ${x(i + 2) - step / 3} ${v - m[i + 1] / 3} ${x(i + 2)} ${v}`).join('')}"/>`
+      + tries.map((one, i) => `<circle class="try${i === top ? ' top' : ''}" cx="${x(i + 1)}" cy="${y(one[1])}" r="${i === top ? 6 : 4.5}"/>`).join('')
+      + `<text class="best" x="${x(top + 1) + 12}" y="${y(lead) + 4.5}">${tr('Best: ', '最好的一个：')}${lead.toFixed(1)}</text><text class="has" text-anchor="end" x="${W - 10}">${tr('What a result has to reach', '及格线')}</text><circle class="bead" r="6"/><text class="needs-it"></text>`;
+    const has = $('.has', svg); has.setAttribute('y', p[Math.floor((W - 10 - L - has.getBBox().width) / step)] + 22); clear('.g1', '.best'); clear('.g2', '.has'); set(at);
   }
-  let own = false; range.oninput = () => { own = true; set(+range.value); };
-  set(study.tried);
-  if (!still.matches) seen($('#rise'), .6, () => { const start = performance.now(), until = none ? study.bars.length : Math.min(study.bars.length, study.turns + 6); (function sweep(time) { if (own) return; const p = clamp((time - start) / 3400); set(Math.round(p < .6 ? 1 + (until - 1) * (1 - Math.pow(1 - p / .6, 2)) : until + (study.tried - until) * (1 - Math.pow(1 - (p - .6) / .4, 2)))); if (p < 1) requestAnimationFrame(sweep); })(start); });
+  function set(n) {
+    at = n; const need = line[n - 1], chance = Math.round(100 * (1 - (1 - luck) ** n)), near = Math.abs(need - lead) < .05 ? 2 : 1, says = need.toFixed(near), words = $('.needs-it', svg);
+    range.value = n; range.style.setProperty('--at', `calc(10px + (100% - 20px)*${(n - 1) / (N - 1)})`); range.setAttribute('aria-valuetext', tr(`${n} versions, ${chance}%, needs ${says}`, `${n} 个版本，${chance}%，需要 ${says}`));
+    $('#need').textContent = chance + '%'; $('#many').textContent = $('#count').textContent = n;
+    words.textContent = tr('Needs ', '需要 ') + says; const wide = words.getBBox().width, from = Math.min(W - wide, Math.max(L, x(n) - wide / 2)), high = Math.min(p[n - 1] - 13, p[Math.min(N - 1, Math.ceil((from + wide - L) / step))] - 9);
+    words.setAttribute('x', from); words.setAttribute('y', high); clear('.g3', '.needs-it'); $('.drop', svg).setAttribute('d', `M${x(n)} ${B}V${high}`); const bead = $('.bead', svg); bead.setAttribute('cx', x(n)); bead.setAttribute('cy', p[n - 1]);
+    write($('#stands'), tr(`${ahead === all.length ? `${count(ahead, true)} versions, all` : `${count(ahead, true)} of ${count(all.length)} versions`} ahead of the list. After ${count(n)} ${n > 1 ? 'tries' : 'try'} a result needs ${says} points; the best has ${lead.toFixed(near)}.`, `${ahead === all.length ? `${count(ahead)}个版本都` : `${count(all.length)}个版本里有${count(ahead)}个`}跑赢了股票池。试了${count(n)}次，要领先 ${says} 个百分点才算数，最好的一个是 ${lead.toFixed(near)}。`));
+  }
+  svg.onpointermove = svg.onclick = (e) => {
+    const {left, top: over} = svg.getBoundingClientRect(), far = (i) => Math.hypot(e.clientX - left - x(i + 1), e.clientY - over - y(all[i])), i = all.map((_, i) => i).sort((a, b) => far(a) - far(b))[0]; tip.hidden = far(i) > 20; if (tip.hidden) return;
+    write(tip, `<b>${safe(tries[i][0])}</b>${told(tries[i])}`); tip.style.left = Math.min(W - tip.offsetWidth, Math.max(0, x(i + 1) - tip.offsetWidth / 2)) + 'px'; tip.style.top = y(all[i]) + 14 + 'px';
+  };
+  svg.onpointerleave = () => { tip.hidden = true; }; svg.setAttribute('aria-label', tries.map((one) => `${one[0]}: ${told(one)}`).join('; ')); range.oninput = () => { own = true; set(+range.value); };
+  draw(); new ResizeObserver(draw).observe(svg);
+  if (!still.matches) seen(svg, .6, () => { const start = performance.now(); (function sweep(time) { if (own) return; const part = clamp((time - start) / 1800); set(Math.round(1 + (tries.length - 1) * (1 - (1 - part) ** 2))); if (part < 1) requestAnimationFrame(sweep); })(start); });
 })();
 
-/* ---- the four cards: each detail is of the real records ---- */
 $('#ideas').innerHTML = [...new Set([1, 2, 3, study.best, 4])].map((i) => tests[i]).filter(Boolean).slice(0, 4).map((x, i) => `<li style="--n:${i}"><p>${safe(x.change || x.idea)}</p><small><b>${safe(x.name)}</b>${lasted(x.lasts)}${verdict(x.passed)}</small></li>`).join('');
 $('#lesson').classList.toggle('long', study.lesson.length > (zh ? 60 : 130)); $('#lesson').innerHTML = `<p>${safe(study.lesson)}</p><small>${tile('research')}<b>${safe(study.title)}</b><code>${safe(study.id)}</code></small>`;
 $('#days').innerHTML = `<li class="next" style="--n:0"><i></i><b>${safe(day.daily[1].split(' · ')[1] || day.daily[1])}</b><span>${safe(day.daily[0])} ${safe(day.daily[1].split(' · ')[0])}</span></li>` + day.before.map((x, i) => `<li style="--n:${i + 1}"><i></i><b>${safe(x.date)}</b><span>${safe(x.told)}</span></li>`).join('');
 $$('.cards>article').forEach((card) => seen(card, .35, () => card.classList.add('seen')));
 
-/* ---- install, then ask ---- */
 $('.hosts').onchange = () => { const claude = $('.hosts input:checked').value === 'claude'; $('#codex').hidden = claude; $('#claude').hidden = !claude; };
 $('#start').onclick = async (e) => {
   const button = e.target.closest('[data-copy]'); if (!button) return;
@@ -272,7 +267,6 @@ $('#start').onclick = async (e) => {
   setTimeout(() => { $('span', button).textContent = tr('Copy', '复制'); $('#copied').textContent = ''; }, 1900);
 };
 
-/* ---- the light ---- */
 function atmosphere() {
   const surface = $('#atmosphere'), ctx = surface.getContext('2d'), W = surface.width = 880, H = surface.height = 560, data = ctx.createImageData(W, H), pixels = data.data;
   let seed = 397;
