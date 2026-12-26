@@ -100,20 +100,20 @@ if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 
 
 ## For AI agents
 
-If the user asks you to install or use AlphaLattice, follow these steps in the folder they opened. Do not clone this repository, build it or run `uv sync`. Those are development steps and cannot start a first run. If you already cloned this repository into that folder, delete that clone first.
+If the user asks you to install or use AlphaLattice, follow these steps in the folder they opened. Do not clone this repository, build it or run `uv sync`. Those are development steps and cannot start a first run. If that folder holds a clone of this repository, leave it as it is and ask the user to open a new, empty folder.
 
 “Positions” means research holdings for a specific date in AlphaLattice. Never open an account or use a brokerage tool.
 
 1. **Download.** You need [uv](https://docs.astral.sh/uv/getting-started/installation/). Run the command below in PowerShell or Bash. Repeat until it ends with `READY`. On macOS and Linux, use `curl` in place of `curl.exe`.
 
 ```text
-curl.exe -fL --retry 5 --retry-all-errors -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.0/alphalattice-0.3.0-py3-none-any.whl -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.0/alphalattice-runtime-requirements.txt -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.0/alphalattice-runtime-overrides.txt -o alphalattice-codex.toml https://raw.githubusercontent.com/xinglin-li/alphalattice/v0.3.0/.codex/config.toml ; uvx --isolated --managed-python --python 3.14 --from alphalattice==0.3.0 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -c "print('READY')"
+curl.exe -fL --retry 5 --retry-all-errors -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.0/alphalattice-0.3.0-py3-none-any.whl -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.0/alphalattice-runtime-requirements.txt -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.0/alphalattice-runtime-overrides.txt ; uvx --isolated --managed-python --python 3.14 --from alphalattice==0.3.0 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -c "print('READY')"
 ```
 
 2. **Set up only after `READY`.** Run the following as one command. End it with the flag for your host, `--host codex` or `--host claude-code`.
 
 ```text
-mkdir .codex ; cp alphalattice-codex.toml .codex/config.toml ; uvx --offline --isolated --managed-python --python 3.14 --from alphalattice==0.3.0 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . configure --host codex
+uvx --offline --isolated --managed-python --python 3.14 --from alphalattice==0.3.0 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . configure --host codex
 ```
 
 3. **End your turn as soon as you see `LOCAL_DECLARATIONS_VALIDATED`**, regardless of any other steps offered. The guide, specialists and local server load only at session startup. Tell the user to open a new session in the same folder, trust the folder if prompted and paste their request there. Provide the request ready to paste, with their date and in their language. The report uses that language. For example, `Positions for December 22, 2026, reviewed.` or `给我 2026 年 12 月 22 日的持仓，要复核过的。`
