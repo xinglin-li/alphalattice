@@ -10,9 +10,9 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/cover-zh-dark.webp">
-    <img width="100%" src="docs/assets/readme/cover-zh-light.webp" alt="左侧在 Codex 或 Claude Code 里提问：在美国大公司里，买过去一年涨得最多的，能不能跑赢等权持有全部？试八个版本，每次只改一处。右侧是工作台里的研究报告：8 个版本，0 个通过；最好的一个去掉了波动门控，每年领先 8.1 个百分点，t 值 1.66，临界值 2.54。">
+    <img width="100%" src="docs/assets/readme/cover-zh-light.webp" alt="左侧在 Codex 或 Claude Code 里提问：在美国大公司里，买入过去一年涨幅最大的股票，能跑赢等权持有吗？试八个版本，每次只改一个条件。右侧是工作台里的研究报告：八个版本均未通过；最好的一个年化超额 8.1%，t 值 1.66，低于临界值 2.54。">
   </picture>
-  <br><sub>Codex 完成的一项真实研究：八个版本，2017–2025 年行情，含幸存者偏差。问答取自这次运行，有删节。仅作示例，不构成投资建议。</sub>
+  <br><sub>Codex 完成的一项真实研究：八个版本，2017–2025 年行情，含幸存者偏差。文字经过整理。仅作示例，不构成投资建议。</sub>
 </p>
 
 <p align="center">策略试得多了，总有一个碰巧好看。<br>AlphaLattice 负责验证是否有效，每一步都有据可查。支持 Claude Code 和 Codex。</p>
