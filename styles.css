@@ -1,5 +1,5 @@
 @font-face{font-family:Inter;src:url("assets/inter.woff2") format("woff2");font-weight:100 900;font-display:swap}
-@font-face{font-family:Han;src:url("assets/han.woff2?v=a95155a05a") format("woff2");font-weight:100 900;font-display:swap;unicode-range:U+2E80-9FFF,U+FF00-FFEF}
+@font-face{font-family:Han;src:url("assets/han.woff2?v=c1ed6a8819") format("woff2");font-weight:100 900;font-display:swap;unicode-range:U+2E80-9FFF,U+FF00-FFEF}
 @font-face{font-family:GeistMono;src:url("assets/mono.woff2") format("woff2");font-weight:100 900;font-display:swap}
 :root{color-scheme:dark;--page:#0d0e0e;--ink:#f3f4ef;--soft:#d3dcdc;--dim:#a5aaa8;--hair:#ffffff1c;--live:#84c4ad;--ease:cubic-bezier(.18,.73,.24,1);
 --font:Inter,Han,"PingFang SC","Microsoft YaHei",sans-serif;--mono:GeistMono,Han,monospace;--wide:min(1180px,100vw - 2*clamp(24px,5vw,72px));--tall:clamp(560px,100svh - 236px,672px);
@@ -92,7 +92,7 @@ mark{padding:1px 2px;border-radius:3px;background:linear-gradient(#84c4ad40,#84c
 .worked,.log,.tabs small,.kinds b,.table,.crumb time,.moves,#watch span,#watch small{font-variant-numeric:tabular-nums}
 @media(prefers-reduced-motion:no-preference){#concern mark{animation:lit .55s calc(.55s + var(--n)*420ms) var(--ease) both}@keyframes lit{from{background-size:0 100%;color:inherit}}#concern>*{animation:come-up .4s var(--ease) both}}
 .turn{animation:come-up .45s var(--ease) both}
-.pane h3{font-size:13px;font-weight:600;line-height:20px}#report>h3{margin-top:14px}#report>p{max-width:74ch;margin-top:4px}#report>p+p{margin-top:0}.quiet{color:var(--w-dim)}
+.pane h3{font-size:13px;font-weight:600;line-height:20px}#report>.best{margin-top:14px}#report>p{max-width:74ch;margin-top:4px}#report>p+p{margin-top:0}.quiet{color:var(--w-dim)}
 .best{gap:14px;height:28px;margin-top:14px;font-weight:600}.best b{font-weight:420}
 .passed{display:inline-flex;flex:none;white-space:nowrap;align-items:center;gap:5px;height:22px;padding:0 8px 0 6px;border-radius:4px;background:var(--data-soft);color:#d6f1e6;font-weight:420}.passed.no{background:#ffffff0c;color:var(--w-dim)}.passed svg{width:14px;height:14px}
 .card{margin-top:8px;border:1px solid var(--w-line);border-radius:8px}.strip{align-items:stretch;border-bottom:1px solid var(--w-line)}.strip div{flex:1;padding:10px 16px;color:var(--w-dim);font-size:12px;line-height:18px}.strip div+div{border-left:1px solid var(--w-line)}.strip b{display:block;font-size:19px;font-weight:600;line-height:26px;color:var(--w-ink)}
