@@ -394,8 +394,9 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
         """What Home shows of a date: the latest delivered one, or the day named.
 
         A date is delivered once its review is published and its committee, if one opened, has
-        closed. Until then its book stands alone, with what it still waits for (`review`) and no
-        verdict. A later date that has a book and no delivery yet is named beside it (`newer`).
+        closed. Until then its book stands alone, with what it still waits for (`review`, and
+        `review_begun` where that is a review) and no verdict. A later date that has a book and no
+        delivery yet is named beside it (`newer`).
 
         Args:
             day: The holding day, or None for the latest delivered.
@@ -469,6 +470,15 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                 waits = stood is not None and committee.verdict(stood, now) is None
                 return "COMMITTEE_OPEN" if waits else "DELIVERED"
 
+            def awaited(book: dict[str, Any], stood: str) -> dict[str, object]:
+                """What a date's positions wait for, and of a review whether one was ever begun: an
+                update is reviewed by its road alone."""
+                said: dict[str, object] = {"review": stood}
+                if stood == "REVIEW_UNFINISHED":
+                    road = self.roads.ledger.update_road(book["book"]["update_task_id"])
+                    said["review_begun"] = road is not None
+                return said
+
             def stands(book: dict[str, Any]) -> _Stands:
                 review = reviews.get(book["book"]["update_publication_hash"])
                 return book, standing(book, review), review
@@ -487,7 +497,7 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                 newest, chosen = newest_and_latest(books)
             else:
                 newest = chosen = stands(books[0])
-            answer = self._first_screen(*chosen, language, now, floor)
+            answer = self._first_screen(*chosen, language, now, floor) | awaited(*chosen[:2])
             # the book's page shows its last computed day, when none is later; else name the update
             shown, package = chosen[0], chosen[0]["strategy_package_id"]
             own = [
@@ -508,7 +518,7 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             except ValueError:
                 answer["latest"] = False
             if chosen is not newest:
-                answer["newer"] = {"date": newest[0]["positions_session"], "review": newest[1]}
+                answer["newer"] = {"date": newest[0]["positions_session"], **awaited(*newest[:2])}
             return answer
 
     def _first_screen(
@@ -760,11 +770,16 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             self.goals.first_use_delegation(first)["active"]
         )
         named = first.declaration.target_date if first is not None and road else None
+        own: frozenset[str] = frozenset()
+        if first is not None and named is not None:
+            from .first_use_road import first_use_strategies  # lazy: an open first use with a date
+
+            own = first_use_strategies(self, first)
 
         def update(package: str) -> dict[str, object]:
-            """The plan of its update, on the open first use's own date where one stands."""
+            """The plan of its update, on the open first use's own date where it serves this one."""
             plan = {"operation": "RESEARCH_UPDATE_PLAN", "strategy_package_id": package}
-            return update_offers(plan, named, None)
+            return update_offers(plan, named if package in own else None, None)
 
         files: list[dict[str, object]] = [
             {

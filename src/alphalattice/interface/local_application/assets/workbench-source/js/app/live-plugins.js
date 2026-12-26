@@ -84,10 +84,12 @@ const LivePlugins = (() => {
     try {
       await Data.post(Data.route(request.operation), request);
       notify(t('plugins.activation.recorded'));
-    } finally {
-      await Data.refreshDecisions();
-      render();
+    } catch (e) { // as a question's answer: why it was not taken is said before the rows are read again
+      void Data.refreshDecisions().then(() => render());
+      throw e;
     }
+    await Data.refreshDecisions();
+    render();
   }
   function open(id) { S.receipt = null; S.refused = ''; navigate('plugins', {capability: id}, {replace: true}); }
   return {pages, all: () => S.body ? S.body.capabilities || [] : S.error ? [] : null, ensure, leave, refresh, page, open, run, answer, list: () => navigate('plugins', {capability: ''})};

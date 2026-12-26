@@ -1210,6 +1210,24 @@ class WorkspaceDataUpdateReceipt(_SealedDataUpdate):
 
 
 @dataclass(frozen=True)
+class MembershipWork:
+    """What a maintenance cycle is about to change of the stock list's journal, said before it does:
+    the quarantines it ends, or the events it appends."""
+
+    cycle_id: str
+    sequence: int
+    manifest_revision: str
+    owner_task: str | None
+    recorded_at: datetime
+    listings: tuple[str, ...]
+    """The listings whose being set aside ends."""
+    quarantines: tuple[str, ...]
+    """The hashes of the quarantines that end."""
+    events: tuple[str, ...]
+    """The hashes of the journal's events."""
+
+
+@dataclass(frozen=True, slots=True)
 class WorkingManifestBind:
     """One membership a maintenance cycle made active: by which authority, under whose Task."""
 

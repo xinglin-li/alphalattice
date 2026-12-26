@@ -1068,6 +1068,13 @@
       "layer": "integration",
       "seconds": 10
     },
+    "composition.a_resumed_dated_update_can_be_waited_for": {
+      "description": "A resumed provider-deferred dated update shows its Task as work in flight with a bounded wait.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The command combines the dispatcher queue state with the dated owner's readback, which neither owner can prove alone."
+    },
     "composition.a_stopped_judgement_goes_on_under_its_own_try": {
       "description": "If a stop began another try, a file could be run until chance favoured it, and each stop would raise the bar for every later file.",
       "owner": "alphalattice.control.product_host.composition",
@@ -1150,6 +1157,13 @@
       "owner": "alphalattice.control.product_host.composition",
       "layer": "integration",
       "seconds": 2
+    },
+    "composition.an_overtaken_update_offers_its_dates_positions": {
+      "description": "An overtaken dated update identifies the winning publication and offers the exact reported positions for the requested date.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The same publication must appear through the planning command and stopped Task recovery with a validated delivery request."
     },
     "composition.authored_declarations_cannot_move_identity": {
       "description": "An authored identity or a foreign schema name is refused before planning decides an identity.",
@@ -1578,6 +1592,12 @@
     },
     "data_layer.a_file_is_judged_again_after_a_month": {
       "description": "If a judged file were never judged again its result would go stale, and if a day more were enough every request would be a new run; a span that ends a calendar month later renews it.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "data_layer.a_file_knows_which_were_judged_before_it": {
+      "description": "If a file were set against its own earlier try, or against files of another list or workspace, what it adds would be of nothing it was made from.",
       "owner": "alphalattice.foundation.data_layer",
       "layer": "unit",
       "seconds": 1
@@ -2863,6 +2883,12 @@
         "decided": "2026-11-18: over the medium admission seconds as on develop; its process cases fall 9 -> 8 and its seconds stay at or below 60"
       }
     },
+    "data_platform.a_choice_not_yet_in_effect_waits_for_its_prices": {
+      "description": "If a choice made on a day whose update never ran again were forgotten, the person would be asked the same question on the next day.",
+      "owner": "alphalattice.control.data_platform",
+      "layer": "unit",
+      "seconds": 1
+    },
     "data_platform.a_completed_cycle_cannot_be_cancelled": {
       "description": "A completed maintenance cycle refuses a cancellation.",
       "owner": "alphalattice.control.data_platform",
@@ -2875,6 +2901,21 @@
         ],
         "why": "Its shared resumed seed runs a full data update Task after a cancel, measured at 15.5 s quiet and 24.3 s loaded beside a 7 s Host start.",
         "decided": "2026-12-18: registered large and nightly_only with its two siblings, which restore the same seed."
+      }
+    },
+    "data_platform.a_decided_row_never_stops_the_next_day": {
+      "description": "If a person who had set a company aside for a refused price row were asked about that row again the next day, their daily use would stop on it every day.",
+      "lower_layer": "It crosses the refresh that names the row, the governance that keeps the decision and the next days' Tasks on real stores; the comparison itself is proved below it.",
+      "owner": "alphalattice.control.data_platform",
+      "layer": "integration",
+      "seconds": 300,
+      "exception": {
+        "kinds": [
+          "large",
+          "over_budget"
+        ],
+        "why": "Setting one company aside needs sixty names for the Panel's floors, and the question comes back only on a day after the decision.",
+        "decided": "2026-12-26: nightly-only beside its sibling days in the same file."
       }
     },
     "data_platform.a_decision_rule_bounds_cases_and_listing_share_apart": {
@@ -2998,6 +3039,13 @@
       "owner": "alphalattice.control.data_platform",
       "layer": "unit",
       "seconds": 1
+    },
+    "data_platform.another_price_row_is_another_question": {
+      "description": "If a corrected row that is refused again stood under the decision on the first, a person's yes to one price would admit another.",
+      "owner": "alphalattice.control.data_platform",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The coordinator and the waiting rule it calls import the workspace store, which the unit layer refuses."
     },
     "data_platform.recording_a_cancellation_twice_adds_nothing": {
       "description": "Recording the cancellation of an already cancelled maintenance cycle again returns that cycle unchanged.",
@@ -4131,6 +4179,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "feature_engine.a_choice_waits_only_while_its_prices_are_asked_of": {
+      "description": "If a choice stayed open past a day on which its prices were good, a later fault would be settled by an answer the person gave to an earlier one.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "unit",
+      "seconds": 1
+    },
     "feature_engine.a_composition_opens_each_part_once": {
       "description": "If a day's Panel composition admitted a part again for each read, a reused year would pay its catalog admission three or four times in every Daily; its axis, identity rows and schema share one open.",
       "owner": "alphalattice.foundation.feature_engine",
@@ -4157,6 +4211,12 @@
       "layer": "integration",
       "seconds": 3,
       "lower_layer": "The export writes real Parquet files and marks the machine's log."
+    },
+    "feature_engine.a_decision_on_a_refused_row_holds_for_that_row": {
+      "description": "If a decision on a price row its refresh refused held for one day only, the same row would stop every later day until it left the window.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "unit",
+      "seconds": 1
     },
     "feature_engine.a_failure_as_wide_as_the_source_is_the_sources": {
       "description": "If a day its source has not answered for counted as its listings' own failures, each listing asked again that day would be sent out for it and come back a session late, for no fault of its own.",
@@ -5217,6 +5277,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.bundle_indexes_name_available_personal_cards": {
+      "description": "The local bundle index offers a personal role card only when the invoking project has it.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The client reads a real project folder and writes a real prepared bundle whose index is read back."
+    },
     "local_application.checkout_retrieval_setup_builds_beside_its_lock": {
       "description": "An editable checkout builds its retrieval environment beside its lock: its own locked sync, then the pinned retrieval lock.",
       "owner": "alphalattice.interface.local_application",
@@ -5650,6 +5717,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.the_codex_opening_claim_requires_the_workspace_tool": {
+      "description": "The Codex guide only reports a server launch when the workspace tool is listed and stays within its byte budget.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The test reads the shipped guide at its real path under the checkout, which the isolated unit layer refuses."
+    },
     "local_application.the_first_answers_are_the_servers_own": {
       "description": "If the hosts' start command answered an opening question otherwise than the release's server does, a host would keep a wrong tool list for its whole session.",
       "owner": "alphalattice.interface.local_application",
@@ -5760,6 +5834,12 @@
       "layer": "integration",
       "seconds": 5,
       "lower_layer": "The proof walks the real Host's composed route table and uses the installed refusal catalog."
+    },
+    "market_data_ops.a_cancelled_updates_list_change_is_taken_back": {
+      "description": "If the stock list's change that a cancelled update had recorded stayed in the journal, a company no Panel holds would count as a member, in the workspace and in the machine's store.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1
     },
     "market_data_ops.a_chunk_gives_each_unit_its_own_quality_verdict": {
       "description": "Units read together as one table each get the quality verdict and refusal code they get alone, whatever form their rows take.",
@@ -5888,6 +5968,12 @@
     },
     "market_data_ops.a_refused_audit_group_is_retried_by_halves": {
       "description": "A refused audit publish is retried by halves, so each unit publishes once and each refused unit is audited alone, ending as it does alone.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "market_data_ops.a_refused_row_is_named_by_itself_alone": {
+      "description": "If the signature of a refused price row held the day it was asked on, the same row would be a new question every day.",
       "owner": "alphalattice.foundation.market_data_ops",
       "layer": "unit",
       "seconds": 1
@@ -6901,6 +6987,12 @@
       "seconds": 10,
       "lower_layer": "The span is cut from the sessions a real workspace holds, which its market tables alone can say."
     },
+    "portfolio_strategy_lab.a_file_is_set_against_those_before_it": {
+      "description": "If a judged file were not set against the days of those before it, one joined from the luckiest of them would be called better.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "unit",
+      "seconds": 1
+    },
     "portfolio_strategy_lab.a_file_says_the_days_it_could_not_be_fitted_to": {
       "description": "If a day before a file was written counted among those since, or a figure were given over too few of them, a fitted lead would pass for a proved one.",
       "owner": "alphalattice.investment.portfolio_strategy_lab",
@@ -7082,6 +7174,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "portfolio_strategy_lab.a_name_nobody_traded_is_neither_bought_nor_sold": {
+      "description": "An order booked in a name nobody traded that day would record a purchase or a sale that could not have happened, and refusing the day would stop every other name's.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The entry settles a whole sealed book against its prepared scores and market snapshot; no unit owns them together."
+    },
     "portfolio_strategy_lab.a_name_that_left_the_list_is_still_told": {
       "description": "If a run lost what the file calls a name that has left its list, a file that holds on to it would stop with an error of the platform's own.",
       "owner": "alphalattice.investment.portfolio_strategy_lab",
@@ -7249,6 +7348,12 @@
       "layer": "integration",
       "seconds": 5
     },
+    "portfolio_strategy_lab.luck_passes_a_study_as_rarely_as_it_says": {
+      "description": "A study's t, mark and word take the error of days whose returns are shared, so luck passes one in twenty, and too few sessions get no word.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "unit",
+      "seconds": 1
+    },
     "portfolio_strategy_lab.one_half_of_the_pair_as_a_file_is_the_same_book": {
       "description": "If a file and the installed book of the same rule held different names, a file's past would not be what the platform's own engine gives.",
       "owner": "alphalattice.investment.portfolio_strategy_lab",
@@ -7362,6 +7467,13 @@
       "layer": "integration",
       "seconds": 20,
       "lower_layer": "The run crosses the served Host's HTTP route, its kept worker and the real CLI entry, which no unit can compose."
+    },
+    "product_host.a_change_of_the_strategies_waits_for_a_running_update_alone": {
+      "description": "A strategy started, stopped or installed while a daily update runs would refuse that update midway, and one that waited for a day put off or stopped could wait for good.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The update's plan is sealed by its real planner and read back from its Task; no unit owns both."
     },
     "product_host.a_chinese_viewer_reads_company_names_beside_the_record": {
       "description": "A Chinese viewer reads each company's Chinese name beside a delivery's or a book's record, which stays the same in every language, and no other read opens the review for it.",
@@ -7517,6 +7629,13 @@
       "lower_layer": "Only a Host with a published update, its Evidence and its review can let that Evidence run out.",
       "seconds": 10
     },
+    "product_host.a_days_risk_is_derived_once_while_its_market_data_stands": {
+      "description": "A day's risk derives its later returns once while the market data they follow from stands, and derives them anew, to the answer a fresh Host gives, when any of it moves.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "lower_layer": "The risk is asked through the Host's composition over a return surface and the market store, which the unit layer may not import.",
+      "seconds": 5
+    },
     "product_host.a_days_service_answer_is_kept_with_it": {
       "description": "If a published day's answer were worked out at each ask, its page would open in seconds; if one that lacks a part or was made by older code were kept, the page would go on showing it.",
       "owner": "alphalattice.control.product_host",
@@ -7643,6 +7762,13 @@
         "why": "One recorded first use and the days after it, whose steps only a real Host joins, and which found two faults no smaller test had shown",
         "decided": "2026-12-25: the test manager grants one journey, nightly only, shared by its seven cases"
       }
+    },
+    "product_host.a_first_uses_date_is_its_own_strategys": {
+      "description": "An open first use's named date stands in the update offers of the strategies it activated, holds an update of or updated on that date, and in no other strategy's.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "lower_layer": "The rule reads the Host's own record of a first use and its Task contracts, which unit tests may not import.",
+      "seconds": 1
     },
     "product_host.a_first_uses_yes_turns_the_daily_update_on": {
       "description": "A person's yes to the first use's question turns their daily update on once, when that first use is over, and their stop ends it.",
@@ -7833,7 +7959,7 @@
       "seconds": 30
     },
     "product_host.a_pending_backup_is_taken_at_the_next_writers_end": {
-      "description": "A published update's backup left PENDING is taken at the end of the writer it waited for, a Task left DEFERRED or a request that held the gate, and never stays PENDING with no mover.",
+      "description": "A published update's backup left PENDING is taken at the end of the writer it waited for, or behind the stopped work a starting Host takes up first, and never stays PENDING with no mover.",
       "owner": "alphalattice.control.product_host",
       "layer": "integration",
       "seconds": 6,
@@ -7917,6 +8043,13 @@
       "seconds": 2,
       "lower_layer": "The unit layer may not import product_host.composition (testing.layer_contract), whose planner reads the workspace's row and the retained history together."
     },
+    "product_host.a_report_and_the_reviews_lists_open_from_published_records": {
+      "description": "A day's report and its review's page open from the published records, say what the export says, refuse an altered record and prove no analysis again, while an agent's own read still proves the day.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "lower_layer": "The day is opened by the Host's composition over its ledger and its evidence store, which the unit layer may not import.",
+      "seconds": 30
+    },
     "product_host.a_research_update_plan_binds_only_the_fields_it_reads": {
       "description": "A research update's plan binds only the manifest fields its stages read, so an Evidence binding leaves it startable while a field it reads refuses it.",
       "owner": "alphalattice.control.product_host",
@@ -7951,6 +8084,13 @@
       "layer": "integration",
       "seconds": 1,
       "lower_layer": "The unit layer may not import product_host.composition (testing.layer_contract), and the moves are the decision-advancement owner's own ledger rows."
+    },
+    "product_host.a_review_not_begun_is_not_called_unfinished": {
+      "description": "If a day whose positions the daily update has just made read as an unfinished review, a newcomer would look for what went wrong where nothing did.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "lower_layer": "The day is chosen by the Host's own operations, and the unit layer may not import product_host.composition.",
+      "seconds": 1
     },
     "product_host.a_review_page_reads_its_filings_from_their_records": {
       "description": "Each filing behind a review is read once however many analyses hold it, with its form, day, official address, quoted passages and how many it is missing, and is unread only when no analysis read it.",
@@ -8104,7 +8244,8 @@
       "owner": "alphalattice.control.product_host",
       "layer": "integration",
       "seconds": 5,
-      "lower_layer": "The update's plan is sealed by its real planner and read back from its Task; no unit owns both."
+      "lower_layer": "The update's plan is sealed by its real planner and read back from its Task; no unit owns both.",
+      "retired": "2026-12-26: a day put off or stopped holds nobody, since the next plan takes its place; product_host.a_change_of_the_strategies_waits_for_a_running_update_alone holds a running one"
     },
     "product_host.a_step_nobody_approved_is_the_open_first_uses_own": {
       "description": "A request sent without the person's approval could carry their answer, a step only they decide, or another session's work into the open first use.",
@@ -8119,6 +8260,13 @@
       "owner": "alphalattice.control.product_host",
       "layer": "integration",
       "seconds": 20
+    },
+    "product_host.a_stopped_day_ends_with_the_one_that_does_it": {
+      "description": "If a stopped daily update stayed owed a recovery beside the one that did its day, a person would be asked to recover finished work and every later day would wait on it.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "One transaction of Task Control ends the one and admits the other; only its own registry shows that."
     },
     "product_host.a_stopped_update_holding_the_list_offers_its_cancel": {
       "description": "If a stopped update still held the stock list and no answer named it, the next day's plan would send the person to a new workspace, though its cancel gives the list back.",
@@ -8245,12 +8393,26 @@
       "seconds": 10,
       "lower_layer": "The read is held on the Host's own event while the page's requests say the Workbench is open; a unit test has neither."
     },
+    "product_host.a_waiting_day_only_others_changed_is_planned_anew": {
+      "description": "A day put off or stopped would refuse every later day of its strategy for good once another strategy was installed, started or stopped beside it, until somebody cancelled its Task.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The waiting Task is cancelled and named by Task Control's own registry and dispatcher; no unit owns both."
+    },
     "product_host.a_walk_ends_at_one_answer_the_agent_acts_on": {
       "description": "If a walk's final answer were projected to the wrong kind, the agent would ask the person nothing, dispatch no Analyst or wait on a Task left for recovery.",
       "owner": "alphalattice.control.product_host",
       "layer": "integration",
       "seconds": 1,
       "lower_layer": "The test layer places every module under the Host's package at integration, so even its pure road functions are tested there."
+    },
+    "product_host.a_worker_provider_stop_keeps_its_code": {
+      "description": "A worker's provider stop reports its registered failure code without showing its exception detail.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 20,
+      "lower_layer": "The provider exception crosses a running Host dispatcher and is read through the actual Task recovery command."
     },
     "product_host.an_agent_settles_no_case_on_a_holding": {
       "description": "A data case the rule left is the agent's under its open Goal when no book holds the company, and the person's when one does.",
@@ -8363,6 +8525,13 @@
       "layer": "integration",
       "seconds": 10,
       "lower_layer": "Its run is the plugin's guarded child process, whose audit hook and confinement a test in the test process cannot install."
+    },
+    "product_host.each_strategy_keeps_its_own_last_refusal": {
+      "description": "One record of the schedule's last attempt lets a second strategy's day cover the first one's refusal, so a strategy left behind for a whole session is named nowhere.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The schedule's own cycles over its real settings index refuse and run each strategy's day; no unit owns both."
     },
     "product_host.failed_start_reaps_its_owner": {
       "description": "A refused or timed-out Workbench check reaps the exact launched scene child and clears only that child's current Storage owner record.",
@@ -8581,6 +8750,13 @@
       "seconds": 2,
       "lower_layer": "The real manifest reader opens a file and must preserve its exact bytes on refusal."
     },
+    "product_host.preparation_retries_source_transport_on_the_same_plan": {
+      "description": "A source transport deferral names the wait and retries the exact preparation Task without writing an unverified checkpoint.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "The Host has to keep and resume the same sealed Task across a provider deferral before it publishes a checkpoint."
+    },
     "product_host.prepared_score_read_reuses_its_capture_world": {
       "description": "A prepared score read takes the capture's world at its formation, or projects it to an earlier one, while world is unmoved; each projection equals a fresh read, the values equal the full reader's, and a changed store is refused.",
       "owner": "alphalattice.control.product_host",
@@ -8672,6 +8848,13 @@
       "layer": "integration",
       "seconds": 2,
       "lower_layer": "The controls and the plan read the workspace manifest and the plan previews the Host owns, which the layer contract keeps out of a unit test."
+    },
+    "product_host.strategy_preparation_reports_only_its_own_resume": {
+      "description": "A repeated strategy preparation reports work in flight only when the dispatcher took up its own Task.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The preparation owner rereads the exact admitted Task contract before using the dispatcher's resumption report."
     },
     "product_host.the_alpha_strength_reads_its_books_study": {
       "description": "The committee's ALPHA strength reads the sealed rank IC, folds and out-of-sample R2 of the study a book was selected from, naming a reversing fold weak and an unreadable record or another Program's study by reason.",
@@ -10018,6 +10201,12 @@
     },
     "validation.a_correction_says_the_same_as_a_value_and_as_a_mark": {
       "description": "The false-discovery correction for dependent tests lets the same hypotheses pass whether it is read as adjusted values or as the largest p value that passes.",
+      "owner": "alphalattice.capabilities.validation",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "validation.a_file_made_of_earlier_ones_adds_nothing": {
+      "description": "If what a file adds to those before it were read wrong, luck joined from many tries would pass for an edge, or a true edge for luck.",
       "owner": "alphalattice.capabilities.validation",
       "layer": "unit",
       "seconds": 1

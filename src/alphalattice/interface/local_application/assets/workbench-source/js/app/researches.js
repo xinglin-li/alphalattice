@@ -11,7 +11,11 @@ const Researches = (() => {
   let round = 0;
   /* The last time a goal was opened, closed or dropped, or the person's directions changed. */
   const GOALS = new Set(['GOAL_OPEN', 'GOAL_SUBMIT', 'GOAL_ABANDON', 'DIRECTION_KEEP', 'DIRECTION_TAKE_BACK']);
-  const moved = () => (LiveActivity.retained?.() || []).flatMap((group) => group.items || []).filter((x) => GOALS.has(x.payload?.operation)).reduce((most, x) => Math.max(most, x.ordinal), 0);
+  const lastOf = (all) => all.reduce((most, x) => Math.max(most, x.ordinal), 0), fed = () => (LiveActivity.retained?.() || []).map((group) => group.items || []);
+  const moved = () => lastOf(fed().flat().filter((x) => GOALS.has(x.payload?.operation)));
+  /* The last the activity feed holds of a work, by its goal, its update or its Task, with what a Task of it did since. */
+  const isOf = (id) => ({task_id, payload: p}) => [task_id, p?.goal_id, p?.task_id, p?.subject?.goal_id, p?.subject?.update_task_id].includes(id);
+  const heard = (id) => lastOf(fed().filter((items) => items.some(isOf(id))).flat());
   const moment = (counts = () => true) => JSON.stringify([round, I18N.zh, moved(), Data.tasks().filter(counts).map((x) => x.task_id + x.lifecycle)]), once = () => 'once ' + round;
   /* What a path answered: its value, or its error, or neither while it is on its way. The value read last stands until the
    * next one comes, asked for once the moment it was read at (`now`) has gone; the page that asked last is drawn again then. */
@@ -44,9 +48,16 @@ const Researches = (() => {
   /* A page of every work, by what is asked of it, the empty left out; one whole; and the days of the updates named. */
   const record = (asked = {}) => { const said = new URLSearchParams(Object.entries(asked).filter(([, value]) => value)).toString(); return ask('/api/workbench/record' + (said && '?' + said), `${moment()} ${Math.floor(Date.now() / QUIET)}`); };
   const directions = () => ask('/api/tools/directions'); // what the person said of how research should go
-  const entry = (id) => ask('/api/workbench/record?' + new URLSearchParams({id}));
-  const steps = (goal) => ask('/api/workbench/process?' + new URLSearchParams({goal_id: goal})); // how it was done
-  const step = (goal, key) => ask('/api/workbench/process?' + new URLSearchParams({goal_id: goal, step: key})); // one step, its texts whole
+  /* The last move of a work under way that has been still for so long: the Host may call it finished by now, with nothing in the feed. */
+  const stilled = new Map(), still = (id) => {
+    const {state, moved_at: at} = kept.get(pathOf('record', {id}))?.value || {};
+    if (state === 'running' && Date.now() - Date.parse(at) > QUIET) stilled.set(id, at);
+    return stilled.get(id) || '';
+  };
+  const pathOf = (path, more) => `/api/workbench/${path}?` + new URLSearchParams(more), work = (path, id, more) => ask(pathOf(path, more), `${moment()} ${heard(id)} ${still(id)}`);
+  const entry = (id) => work('record', id, {id});
+  const steps = (goal) => work('process', goal, {goal_id: goal}); // how it was done
+  const step = (goal, key) => work('process', goal, {goal_id: goal, step: key}); // one step, its texts whole
   /* How many steps each of these goals took and how many were lost, by its id: a few goals at a time from the first. */
   function walked(works) {
     const goals = works.filter((x) => x.source === 'goal').map((x) => x.id), came = {};
@@ -74,7 +85,7 @@ const Researches = (() => {
 
   /* ---- a try in words ---- */
   /* How it ended, by the count of tries of today: what passed the day it was judged may not pass now. */
-  const ENDED = {better: 'passed', 'cannot be told on this list': 'untold', worse: 'failed', 'cannot be told from luck': 'failed', 'the span is too short to tell': 'short', 'did not run': 'stopped', 'not measured': 'none'};
+  const ENDED = {better: 'passed', 'cannot be told on this list': 'untold', 'cannot be told from the files before it': 'repeats', worse: 'failed', 'cannot be told from luck': 'failed', 'the span is too short to tell': 'short', 'did not run': 'stopped', 'not measured': 'none'};
   const endedAs = (word) => ENDED[word] || 'none';
   const kindOf = (x) => ENDED[x.word_today] || (x.state === 'unreadable' ? 'elsewhere' : x.state === 'damaged' ? 'lost' : x.state === 'running' ? 'running' : x.state === 'registered' ? 'queued' : 'none');
   const MOVING = {running: 'running', queued: 'waiting'}; // the shape of a try that has not ended

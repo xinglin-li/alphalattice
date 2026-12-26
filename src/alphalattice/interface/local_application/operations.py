@@ -19,7 +19,18 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, get_args
 
-from alphalattice.interface.local_application.activity import READ_OPERATIONS
+from pydantic.json_schema import GenerateJsonSchema, JsonSchemaValue
+from pydantic_core import core_schema
+
+from alphalattice.interface.local_application.activity import READ_OPERATIONS, WORKSPACE_SETTINGS
+from alphalattice.interface.local_application.goals import (
+    GoalDeclaration,
+    GoalEnding,
+    GoalReferenceRequest,
+)
+from alphalattice.interface.local_application.portfolio_request_fields.contracts import (
+    EMBEDDED_OPERATION,
+)
 from alphalattice.interface.local_application.portfolio_research import (
     FIRST_USE_STEPS,
     PERSON_ONLY,
@@ -365,8 +376,8 @@ GRAMMAR: Final[dict[str, Command]] = {
     "EVIDENCE_SEARCH": Command(
         "evidence",
         "search",
-        "Asks the SEC's own full-text search which filings of a list of companies hold a phrase; "
-        "opens none.",
+        "Asks the SEC's own full-text search which filings of a list of companies hold a phrase, "
+        "and reads when each was accepted; opens the text of none.",
     ),
     "EVIDENCE_QUOTE": Command(
         "evidence",
@@ -789,7 +800,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "decision",
         "answer",
         "Records the person's answer to a question an agent asked or to a pending plugin "
-        "activation.",
+        "activation; an agent that relays it gives the person's own words in `--person-said`.",
     ),
     "PLAN": Command(
         "strategy-book",
@@ -905,8 +916,9 @@ GRAMMAR: Final[dict[str, Command]] = {
     "DATA_TAKE": Command(
         "data",
         "take",
-        "Writes a whole table of prices, companies, lists or filings to one CSV file that any "
-        "script or spreadsheet opens: one SELECT's, or that of the names, fields and days given.",
+        "Writes a whole table of prices, companies, lists or filings to one CSV file, or Parquet "
+        "with `--as parquet`: one SELECT's, or that of `--names` or `--list` with the fields and "
+        "days given.",
         "experience_statement",
     ),
     "EXPERIENCE_RECORD": Command(
@@ -1491,21 +1503,63 @@ def _types(spec: dict[str, Any], definitions: dict[str, Any]) -> list[str]:
 
 
 def _reference(spec: dict[str, Any]) -> bool:
-    """Whether the contract types a field as a hash or an id, or a list of them, or
-    names it an id the Host issues around one (`reference: issued`)."""
-    if spec.get("reference") == "issued":
-        return True
-    options = (spec, *spec.get("anyOf", []))
-    for option in options:
-        if not isinstance(option, dict):
+    """Whether this shape types a value as a hash or an issued id."""
+    return (
+        spec.get("reference") == "issued"
+        or spec.get("format") == "uuid"
+        or spec.get("pattern")
+        in (
+            BLAKE3_PATTERN,
+            r"^[0-9a-f]{64}$",
+            r"^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
+        )
+    )
+
+
+_DOCUMENTS: Final = {
+    "goal_declaration": GoalDeclaration,
+    "goal_reference": GoalReferenceRequest,
+    "goal_submission": GoalEnding,
+}
+"""The Host's typed document for each field transported as a dictionary."""
+
+
+class _ReferenceSchema(GenerateJsonSchema):
+    """Expose operation request roots only to the reference table generator."""
+
+    def model_schema(self, schema: core_schema.ModelSchema) -> JsonSchemaValue:
+        shown = super().model_schema(schema)
+        for name, field in schema["cls"].model_fields.items():
+            if EMBEDDED_OPERATION in field.metadata:
+                shown["properties"][name][EMBEDDED_OPERATION] = True
+        return shown
+
+
+def _field_paths(
+    spec: dict[str, Any],
+    definitions: dict[str, Any],
+    path: str,
+    parents: frozenset[int] = frozenset(),
+) -> Iterator[tuple[str, bool, bool]]:
+    """Yield each path and whether it holds an issued reference or an embedded request."""
+    for option in _schema_options(spec, definitions):
+        if id(option) in parents:
             continue
-        for typed in (option, option.get("items")):
-            if isinstance(typed, dict) and (
-                typed.get("format") == "uuid"
-                or typed.get("pattern") in (BLAKE3_PATTERN, r"^[0-9a-f]{64}$")
-            ):
-                return True
-    return False
+        seen = parents | {id(option)}
+        items = option.get("items")
+        yield (
+            path,
+            _reference(option)
+            or (
+                isinstance(items, dict)
+                and any(_reference(item) for item in _schema_options(items, definitions))
+            ),
+            option.get(EMBEDDED_OPERATION, False),
+        )
+        for name, child in option.get("properties", {}).items():
+            yield from _field_paths(child, definitions, f"{path}.{name}", seen)
+        if isinstance(items, dict):
+            yield from _field_paths(items, definitions, f"{path}[]", seen)
 
 
 def _first_sentence(text: str) -> str:
@@ -1760,6 +1814,21 @@ def table() -> dict[str, Any]:
     properties = document["properties"]
     definitions = document.get("$defs", {})
     contracts = {operation: fields(operation) for operation in OPERATIONS}
+    paths = set()
+    # These legacy contracts name the artifact hashes in their field descriptions.
+    references = {"experiment_receipt_hash", "risk_report_hash", "upgrade_set_hash"}
+    request_roots = set()
+    for name, spec in properties.items():
+        schema_definitions = definitions
+        if shape := _DOCUMENTS.get(name):
+            spec = shape.model_json_schema(schema_generator=_ReferenceSchema)
+            schema_definitions = spec.get("$defs", {})
+        for path, issued, embedded in _field_paths(spec, schema_definitions, name):
+            paths.add(path)
+            if issued and not path.endswith("[]"):
+                references.add(path)
+            if embedded:
+                request_roots.add(path)
     return {
         "schema": "alphalattice.local-application.operations",
         "commands": {f"{noun} {verb}": list(ops) for (noun, verb), ops in sorted(COMMANDS.items())},
@@ -1790,7 +1859,10 @@ def table() -> dict[str, Any]:
         "inner_required": _inner_required(document),
         # Each field the contract types as a hash or an id: the only ones where the client reads
         # a beginning the compact view shows back as the whole value.
-        "references": sorted(name for name, spec in properties.items() if _reference(spec)),
+        "references": sorted(references),
+        "request_paths": sorted(paths - properties.keys()),
+        "request_roots": sorted(request_roots),
+        "workspace_settings": sorted(WORKSPACE_SETTINGS),
         "person_only": sorted(PERSON_ONLY),
         "first_use": sorted(FIRST_USE_STEPS),
         # The first use's own operations, which the MCP server offers as tools.

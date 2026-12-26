@@ -584,6 +584,7 @@ def _universe_records_follow_their_rows(
     from alphalattice.foundation.market_data_ops.sources.membership import (
         MembershipEvent,
         UniverseBootstrapRecord,
+        withdrawal_events,
     )
 
     profile = manifest.profile.market_profile_id
@@ -810,6 +811,30 @@ def _universe_records_follow_their_rows(
     assert sorted(
         pq.read_table(held / "universe_membership_event.parquet")["event_hash"].to_pylist()
     ) == sorted((event[0].event_hash, reentry.event_hash))
+    # An update cancelled before its Panel takes both changes back: the interval the exit had
+    # closed is open again, the one the re-entry opened never stood, and a read as of before
+    # the cancel still sees what was known then.
+    cancelled = datetime(2026, 8, 3, 23, tzinfo=UTC)
+    withdrawn = withdrawal_events(
+        (*event, reentry),
+        recorded={event[0].event_hash, reentry.event_hash},
+        observed_at=cancelled,
+    )
+    writer.append_membership_events(withdrawn)
+    assert store.membership_events(profile) == (*event, reentry, *withdrawn)
+    intervals = (
+        "SELECT valid_from, valid_to FROM universe_member_asof(?) WHERE universe_id = ?"
+        " AND listing_id = ? ORDER BY valid_from"
+    )
+    known = int(cancelled.timestamp() * 1_000_000)
+    seen = [
+        port.lake.execute(intervals, (at, identity, world.world_listing("listing-msft"))).fetchall()
+        for at in (known - 1, known)
+    ]
+    assert seen == [[(DAYS[0], DAYS[2]), (NEW, None)], [(DAYS[0], None)]]
+    held = store.membership_schedule(profile, sessions=(*DAYS, NEW), fallback_listing_ids=())
+    assert held.union == held.members(NEW) == ("listing-aapl", "listing-msft")
+    assert (len(held.epochs), held.journal_sequence) == (1, 0)
     history.release_history()
     history.open_history("w2", "moved", moved.workspace, root=root / "other")
     assert world.carry_workspace(root / "data", moved.path) > 0

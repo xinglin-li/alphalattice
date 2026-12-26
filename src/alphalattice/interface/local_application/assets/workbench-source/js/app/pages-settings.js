@@ -50,7 +50,7 @@ const Settings = (() => {
     const about = [words, c?.estimate_limit ? t(c.estimate_limit) : '', c?.automatic_basis ? t(c.automatic_basis) : ''].filter(Boolean).join(' ');
     const control = html`<div class="flow">${field(t('Bytes'), 'storageCap', storageCapDraft ?? c?.setting?.cap_bytes ?? '', 'text', '', html`inputmode="numeric" aria-label="${t('Storage cap in bytes')}"`, {inline: true})}${btn(t('Set'), 'storage-cap-set', '', 'button compact')}${btn(t('Auto'), 'storage-cap-set', 'auto', 'button compact')}</div>`;
     const reading = c && c.cap_bytes < 1024 ? html`${count(c.cap_bytes)} ${t('Bytes')}` : v?.display?.cap?.split(' (')[0] || '';
-    return formRow({title: hint(t('Storage cap'), about), line: cause ? html`${t('Not set')} · ${cause}` : '', detail: reading, control});
+    return formRow({title: hint(t('Storage cap'), about), line: cause ? html`${unsettled(storageCap.refused, t('Not set'))} · ${cause}` : '', detail: reading, control});
   }
   /* Whether this workspace may reach anything outside the machine, the person's own switch (CLI-15): read from its owner
    * as the page opens, written by a press, and the row says what the owner answered. */
@@ -72,7 +72,7 @@ const Settings = (() => {
     if (!v) return formRow({title: t('Network access'), line: cause ? html`${t('Not read')} · ${cause}` : ''}); // reading: no switch until the owner answers (ST7)
     // held for the whole process, the workspace's own choice decides nothing: the switch is held too, and says why (CT7)
     const held = v.decided_by === 'OPERATOR_OFFLINE_SWITCH';
-    return switchRow('networkAccess', v.network_allowed === true, t('Network access'), cause ? html`${t('Not set')} · ${cause}` : say(held ? 'network_held' : 'network_for'), {disabled: held});
+    return switchRow('networkAccess', v.network_allowed === true, t('Network access'), cause ? html`${unsettled(network.refused, t('Not set'))} · ${cause}` : say(held ? 'network_held' : 'network_for'), {disabled: held});
   }
   let usage = {value: null, error: null, read: false}, usageReading = null, usageTicket = 0, usageBusy = false;
   const repaintUsage = () => { if (app.page === 'settings') repaint(); };
@@ -111,6 +111,13 @@ const Settings = (() => {
   const UPDATE_STATES = {DISABLED: '', ENABLED_SERVICE_LIFETIME: '', AUTOMATION_CHECK_FAILED: 'Its last check failed'};
   let update = {value: null, refused: '', read: false};
   let updateReading = null, updateTicket = 0, updateBusy = false;
+  /* The strategies at work by the schedule's last answer, which `held` of a list may no longer be: one is put to work or stopped with
+   * no Task to tell of it. The list that holds others is asked for once more for that answer (`state.told`, a part of its key). */
+  function told(state, held) {
+    const now = update.value?.runs_forward?.filter((x) => x.status === 'ACTIVE').map((x) => x.strategy_package_id).filter((id) => !state.name || id === state.name).sort().join();
+    if (held && now !== undefined && now !== [...held].sort().join()) state.told = now;
+    return state.told;
+  }
   function readUpdate(again = false) {
     if (updateReading) return updateReading;
     if (updateBusy || (update.read && !again)) return Promise.resolve();
@@ -137,7 +144,7 @@ const Settings = (() => {
   }
   const rereadUpdate = () => updateReading ? updateReading.then(() => readUpdate(true)) : readUpdate(true);
   // Activation and schedule changes can happen without a Task transition, so the existing activity cadence reads them too.
-  const observeUpdate = () => ['overview', 'settings'].includes(app.page) && !updateReading && !updateBusy ? readUpdate(true) : undefined;
+  const observeUpdate = () => ['overview', 'strategies', 'settings'].includes(app.page) && !updateReading && !updateBusy ? readUpdate(true) : undefined;
   if (typeof Data !== 'undefined' && Data.followTasks) Data.followTasks(rereadUpdate);
   // the daily update's answer, read once for every page that shows it (Settings' switch, Home's Running forward)
   const dailyUpdate = () => { if (!update.read && typeof queueMicrotask === 'function') queueMicrotask(() => void readUpdate()); return update; };
@@ -156,11 +163,12 @@ const Settings = (() => {
     // on again. Only a strategy whose activation is ACTIVE runs forward.
     const forward = (v.runs_forward || []).filter((f) => f.status === 'ACTIVE'), on = ['ENABLED_SERVICE_LIFETIME', 'AUTOMATION_CHECK_FAILED'].includes(v.status);
     const way = on ? v.next_requests?.disable : forward.length ? v.next_requests?.enable : null;
-    const names = forward.map((f) => codeWords(f.strategy_package_id)).join(I18N.zh ? '、' : ', '), stands = updateState(v) || (on ? '' : say('daily_does'));
+    const nameOf = (f) => f.name || codeWords(f.strategy_package_id); // a strategy file says its own name; an installed one has its label
+    const names = forward.map(nameOf).join(I18N.zh ? '、' : ', '), stands = updateState(v) || (on ? '' : say('daily_does'));
     const words = forward.length ? [names, stands].filter(Boolean).join(' · ') : say('daily_held');
     // on, while a strategy it does not cover runs forward too: the Host offers `enable` for them all
     const covered = new Set(v.settings?.package_ids || []), added = on && v.next_requests?.enable ? forward.filter((f) => !covered.has(f.strategy_package_id)) : [];
-    return html`${failed}${switchRow('researchUpdate', on, title, words, {disabled: !way})}${added.length ? formRow({title: t('Also running forward'), line: added.map((f) => codeWords(f.strategy_package_id)).join(' · '), control: btn(t('Include them'), 'research-update-enable', '', 'button compact')}) : ''}`;
+    return html`${failed}${switchRow('researchUpdate', on, title, words, {disabled: !way})}${added.length ? formRow({title: t('Also running forward'), line: added.map(nameOf).join(' · '), control: btn(t('Include them'), 'research-update-enable', '', 'button compact')}) : ''}`;
   }
   /* A link to one row (`row=<control id>`, the preparation's refusal names the network switch): once the row
    * is drawn it is brought into view and focused, and the address lets the key go */
@@ -274,5 +282,5 @@ const Settings = (() => {
     const groups = [asked && ['', asked()], [say('runs'), html`${updateRow()}${noticeRow()}${networkRow()}`, 'clock'], [say('workspace'), workspaceRow(), 'cube'], [say('look'), html`${look()}${tools}`, 'sun']].filter(Boolean);
     return html`${objectHead(t('Settings'), '', '', '', [], {plain: true})}${rooms(groups.map(([title, rows, ic]) => plainRows(title, rows, {ic})))}`;
   }
-  return {page, rooms, size, version, setStorageCap, editStorageCap, observeStorageCap, setNetwork, setUsage, rereadUsage, observeUsage, setUpdate, upgrade: upgradePage, readUpgrade, acknowledge, dailyUpdate, rereadUpdate, observeUpdate, updateState};
+  return {page, rooms, size, version, setStorageCap, editStorageCap, observeStorageCap, setNetwork, setUsage, rereadUsage, observeUsage, setUpdate, upgrade: upgradePage, readUpgrade, acknowledge, dailyUpdate, rereadUpdate, observeUpdate, told, updateState};
 })();

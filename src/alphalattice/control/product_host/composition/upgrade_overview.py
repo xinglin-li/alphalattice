@@ -129,10 +129,11 @@ def upgrade_overview(
     studies = [_study(task, identities, failed) for task in tasks if _is_study(task)]
     reviews = [] if review is None else _reviews(review, analyses)
     waiting = [
-        _waiting(task, resume_refusal(task))
+        _waiting(task, refusal)
         for task in tasks
         if task.lifecycle in {TaskLifecycle.RECOVERY_REQUIRED, TaskLifecycle.QUEUED}
         and not command_running(task.task_id)
+        and (refusal := resume_refusal(task)) != "task_control.task_superseded"  # it is over
     ]
     set_hash = str(canonical_hash(identities))
     acknowledged, unreadable = _acknowledged(workspace)

@@ -574,8 +574,11 @@ class ExperienceAnswer(_Answer):
     choose its first names well and order the others no better than chance; `n_obs` counts the
     sessions of each apart, `counted` for the order and `held` for those names),
     COULD_NOT_BE_MEASURED, NOT_MEASURED (an older study, or a factor, risk or portfolio one) or
-    PREDICTS_NOTHING. A t between about -2 and 2 cannot be told from chance, one below -2 says
-    that the score ranks backwards, and the bar rises with the number of studies compared."""
+    PREDICTS_NOTHING. A t with `sessions_together` keeps that many sessions together in its error,
+    and over fewer than four times as many, or two years, says nothing; one without is an older
+    study's, whose error lets luck pass more often than it says. A t between about -2 and 2 cannot
+    be told from chance, one below -2 says that the score ranks backwards, and the bar rises with
+    the number of studies compared."""
     notes: list[dict[str, Any]]
     """Bounded conclusions and lessons recorded about goals, including those without trials."""
     experiences: list[dict[str, Any]] = Field(default_factory=list)
@@ -681,8 +684,11 @@ class ExperienceResearchAnswer(_Answer):
     tries: list[dict[str, Any]]
     """Each try, in the order this research asked it. A study has its method, its list and its span
     in place of a file; one that ended has its word and its `measure`: how its score ranked the
-    returns that followed, that measure in errors as `t`, and the `mark` it had to pass, which
-    counts the tries of its own idea alone. A file has its number here and among every file this
+    returns that followed, that measure in errors as `t`, the `mark` it had to pass, which counts
+    the tries of its own idea alone, and its `sessions`: how many were `read` `of` those it scored,
+    on how many `names_at_least`, and how many its error kept `together`; an older study has no
+    `sessions`. Where they are too few to tell, `sessions_missing` says how many more it needs.
+    A file has its number here and among every file this
     machine tried; its trial, its label and its idea, and its `name`: the label where that names it
     alone, what its file calls itself where versions share one; the trial it was changed from; when
     it was asked, and whether another research had tried it before; and its state, `unreadable`
@@ -1057,7 +1063,8 @@ class StrategyJudgeAnswer(_Answer):
     """The read that follows it."""
     word: str | None = None
     """What the result means for the number of files tried when it was judged: `better`; `cannot be
-    told on this list`, where it leads as far on a list of today's members; `worse`; `cannot be told
+    told on this list`, where it leads as far on a list of today's members; `cannot be told from
+    the files before it`, where files judged earlier had shown its lead; `worse`; `cannot be told
     from luck`; `the span is too short to tell`; or `did not run`."""
     in_words: list[str] | None = None
     """The scorecard in a few sentences, for the person who asked."""
@@ -1068,6 +1075,11 @@ class StrategyJudgeAnswer(_Answer):
     lead: dict[str, float] | None = None
     """Its yearly return less holding its list, after costs; that number's error; and the lead it
     needed to be called better, then and today. A span too short to tell has the first alone."""
+    before_it: dict[str, Any] | None = None
+    """What a strategy's file adds a year to those judged before it on its list, with the error:
+    its daily lead set against theirs. How many were `judged`, how many it was set `against`, and
+    the three that had `shown_by` far most of its lead, each with its part and whether it was
+    `better` itself when judged. Absent from a verdict kept before that was asked."""
     ahead: int | None = None
     """For a model, how many sessions its scores look forward, from the next open."""
     ranking: dict[str, float] | None = None

@@ -6,9 +6,10 @@ order: days that follow each other are kept together, `TOGETHER` sessions at a t
 book holds today it mostly held yesterday.
 
 Trying many files finds one that led by luck. So the lead a file must show rises with the number of
-files tried before it: with `bar`, the chance that any of them is called better by luck alone is
-one in twenty, however many they are. It rises, too, as the span gets shorter, since fewer blocks
-know their own spread less well.
+files tried before it: `bar` aims at five in a hundred for the chance that any of them is called
+better by luck alone, however many they are, and came to between 1.0 and 6.5 where it was measured
+(`chance`). It rises, too, as the span gets shorter, since fewer blocks know their own spread less
+well.
 
 A model is read by the same words: its mean rank correlation in the lead's place, and more days
 kept together, since the returns two days foretell share most of their sessions (`together`).
@@ -21,6 +22,12 @@ Better is said only where each past day was read on the members the list had tha
 holds a company through the years whose rise put it there, and has lost those that failed, so a file
 that finds such companies leads by far more than luck gives and has found nothing. There the lead
 and its error stand as they are, and the word is that it cannot be told (`UNTOLD_SAID`).
+
+The bar counts files and does not see what they are made of. A file joined from the best of those
+before it leads by the luck they were chosen for, so better is said only where what it adds to them
+(`spanning.added`) passes the bar as well, by the error of its whole lead at the least: files joined
+into one trade less, and what that saves is as steady as it is small. Where only the whole lead
+passes, the word is that it cannot be told from the files before it (`REPEATS_SAID`).
 """
 
 from __future__ import annotations
@@ -34,18 +41,7 @@ from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
     TRADING_SESSIONS_PER_YEAR,
 )
 from alphalattice.capabilities.portfolio_backtesting.contracts import FloatArray
-
-TOGETHER: Final = 21
-"""The sessions kept together when the error is worked out: a month, as the engine's own."""
-SPOKEN_FROM: Final = 504
-"""The fewest sessions a word is spoken over, two years: the shortest of the spans measured, on
-made-up and on real returns, where the error covers what it says, as it does on every longer one."""
-RUN: Final = 4
-"""How many times the sessions a model looks ahead are kept together in its error."""
-LEAST_RUNS: Final = 4
-"""The fewest runs of days kept together that an error is trusted over."""
-_LUCK: Final = 0.05
-"""The chance taken of calling a file better, or worse, by luck alone."""
+from alphalattice.capabilities.validation.chance import TOGETHER, bar, error_of, spoken_from
 
 
 class Word(StrEnum):
@@ -56,6 +52,8 @@ class Word(StrEnum):
     BETTER = "better"
     UNTOLD = "cannot be told on this list"
     """It leads as a better one would, on a list of today's members."""
+    REPEATS = "cannot be told from the files before it"
+    """It leads as a better one would, by what files judged before it had already shown."""
     WORSE = "worse"
     LUCK = "cannot be told from luck"
 
@@ -71,6 +69,14 @@ UNTOLD_WAY: Final = (
 )
 """Where it can be told. The sectors of those earlier days are not known, which a file that learns
 needs; a model and a study read today's members on every list."""
+
+
+REPEATS_SAID: Final = (
+    "A file joined from the best of earlier ones looks like this whether it is good or not. What"
+    " can tell is the year kept shut, which is opened when it is put to work, and the days from"
+    " then on."
+)
+"""What a person or an agent reads where the word is `REPEATS`, the same everywhere."""
 
 
 class Lead(NamedTuple):
@@ -99,28 +105,17 @@ def lead(strategy: FloatArray, held_list: FloatArray) -> Lead:
     )
 
 
-def error_of(days: FloatArray, *, together: int = TOGETHER) -> float | None:
-    """How far the mean of `days` would move had they come in another order, `together` of them at
-    a time kept as they are; None for `together` days or fewer."""
-    if days.size <= together:
-        return None
-    around = np.concatenate((days, days[:together])) - float(days.mean())
-    total = np.concatenate(([0.0], np.cumsum(around)))
-    runs = (total[together : together + days.size] - total[: days.size]) / together
-    return float(np.sqrt(np.mean(np.square(runs)) * together / days.size))
+def added_needs(found: Lead, adds: Lead, files: int, sessions: int) -> float:
+    """What a file must add to those before it, once `files` were tried, for its lead to be more
+    than theirs.
 
-
-def bar(files: int, sessions: int, *, together: int = TOGETHER) -> float:
-    """How many errors above zero a lead over `sessions` must stand to be called better, once
-    `files` were tried (Šidák, one-sided, by Student's t of the blocks the span holds): over nine
-    years 1.66 for the first, 2.61 for the tenth and 3.38 for the hundredth; over two, 1.71, 2.80
-    and 3.76. By the normal curve's bar, luck alone called one of a hundred files better in 13% of
-    a thousand made-up sets of two years; by this one, in 4%."""
-    if files < 1:
-        raise ValueError("a file that was tried is one of the files tried")
-    from scipy.special import stdtrit  # lazy: not at the Host's start
-
-    return float(stdtrit(sessions / together - 1.0, (1.0 - _LUCK) ** (1.0 / files)))
+    That it is asked at all is the published spanning test; that it is held to the wider of its own
+    error and the whole lead's is ours. By its own error alone, the ten best of a hundred files
+    joined into one that saved 0.3 points a year of trading passed in 78 to 100% of the trials, on
+    real returns with no edge: the saving is tiny, and so steady that no error is left. By the
+    wider, none did, and a true edge of two deviations a year was still found in 86.5% of them over
+    five years, where its own error alone found 88%."""
+    return bar(files, sessions) * max(adds.error or 0.0, found.error or 0.0)
 
 
 def word(
@@ -128,48 +123,36 @@ def word(
     files: int,
     sessions: int,
     *,
+    adds: Lead | None,
     todays_members: bool,
     together: int = TOGETHER,
 ) -> Word:
     """What a lead over `sessions` means once `files` were tried; None is a file that did not
-    run. `todays_members` says whether past days were read on the list as it is today, which its
-    reader learns from what was kept of it: where nothing says, they were."""
+    run. `adds` is what it adds to the files judged before it, and None where nothing was set
+    against them: a model, a study, and a file judged before that was asked. `todays_members`
+    says whether past days were read on the list as it is today, which its reader learns from what
+    was kept of it: where nothing says, they were."""
     if found is None:
         return Word.DID_NOT_RUN
     if found.error is None or sessions < spoken_from(together):
         return Word.TOO_SHORT
     if found.yearly > bar(files, sessions, together=together) * found.error:
-        return Word.UNTOLD if todays_members else Word.BETTER
+        if todays_members:
+            return Word.UNTOLD
+        repeats = adds is not None and adds.yearly <= added_needs(found, adds, files, sessions)
+        return Word.REPEATS if repeats else Word.BETTER
     if found.yearly < -bar(1, sessions, together=together) * found.error:
         return Word.WORSE
     return Word.LUCK
 
 
-def kept_together(ahead: int) -> int:
-    """How many sessions stay together in the error of a model that looks so many ahead: the
-    returns of two days share most of their sessions, so days nearer than that say the same thing
-    twice. Of a hundred models whose scores say nothing, read over nine years at 21 sessions
-    ahead, luck alone called one better in 4% of made-up sets; by a study's own t and the normal
-    curve, in 36%."""
-    return max(TOGETHER, RUN * ahead)
-
-
-def spoken_from(together: int) -> int:
-    """The fewest sessions a word is spoken over when so many days are kept together."""
-    return max(SPOKEN_FROM, LEAST_RUNS * together)
-
-
 __all__ = [
-    "SPOKEN_FROM",
-    "TOGETHER",
+    "REPEATS_SAID",
     "UNTOLD_SAID",
     "UNTOLD_WAY",
     "Lead",
     "Word",
-    "bar",
-    "error_of",
-    "kept_together",
+    "added_needs",
     "lead",
-    "spoken_from",
     "word",
 ]

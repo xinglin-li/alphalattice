@@ -5,17 +5,20 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from alphalattice.interface.local_application.message_catalog import catalog_words
-from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import (
+from alphalattice.capabilities.validation.chance import (
     SPOKEN_FROM,
     TOGETHER,
+    bar,
+    error_of,
+    kept_together,
+)
+from alphalattice.interface.local_application.message_catalog import catalog_words
+from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import (
+    REPEATS_SAID,
     UNTOLD_SAID,
     UNTOLD_WAY,
     Lead,
     Word,
-    bar,
-    error_of,
-    kept_together,
     lead,
     word,
 )
@@ -54,7 +57,7 @@ def test_a_span_of_one_block_has_a_lead_and_no_error(sessions: int) -> None:
 
     assert found.yearly == pytest.approx(ahead.mean() * 252)
     assert (found.error is None) == (sessions <= TOGETHER)
-    assert word(found, 1, sessions, todays_members=False) is Word.TOO_SHORT
+    assert word(found, 1, sessions, adds=None, todays_members=False) is Word.TOO_SHORT
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_leads_error_is_the_block_bootstraps_own")
@@ -87,8 +90,8 @@ def test_a_model_that_looks_far_ahead_is_given_the_error_its_shared_sessions_lea
 def test_the_bar_rises_with_the_files_tried_and_on_a_shorter_span(
     sessions: int, bars: list[float]
 ) -> None:
-    """At every count the chance that one of them passes by luck alone is one in twenty: Student's
-    t with 23 and with 107 degrees of freedom, as its printed tables have it."""
+    """At every count the chance aimed at that one passes by luck alone is five in a hundred:
+    Student's t with 23 and with 107 degrees of freedom, as its printed tables have it."""
     assert [round(bar(files, sessions), 2) for files in (1, 10, 100, 1000)] == bars
 
 
@@ -110,9 +113,36 @@ def test_the_word_a_lead_is_given(found: Lead | None, files: int, missing: int, 
     """A lead of 1.715 errors passes for one file and not for two; however large, it has no word
     on a span one session too short. On today's members the one word that changes is better."""
     sessions = SPOKEN_FROM - missing
-    assert word(found, files, sessions, todays_members=False) is said
+    assert word(found, files, sessions, adds=None, todays_members=False) is said
+    assert word(found, files, sessions, adds=found, todays_members=False) is said
     on_todays = Word.UNTOLD if said is Word.BETTER else said
-    assert word(found, files, sessions, todays_members=True) is on_todays
+    assert word(found, files, sessions, adds=None, todays_members=True) is on_todays
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_files_word_follows_its_lead_and_the_files_tried")
+@pytest.mark.parametrize(
+    ("adds", "said"),
+    [
+        pytest.param(Lead(0.0272, 0.0158), Word.BETTER, id="all-its-own"),
+        pytest.param(Lead(0.0270, 0.0158), Word.REPEATS, id="a-hair-under-the-bar"),
+        pytest.param(Lead(0.0, 0.0), Word.REPEATS, id="a-mix-of-them"),
+        pytest.param(Lead(-0.01, 0.0158), Word.REPEATS, id="less-than-they-give"),
+        pytest.param(Lead(0.003, 0.0001), Word.REPEATS, id="a-small-steady-saving"),
+        pytest.param(Lead(0.0400, 0.0250), Word.REPEATS, id="its-own-and-too-uncertain"),
+    ],
+)
+def test_a_lead_that_earlier_files_had_shown_is_not_better(adds: Lead, said: Word) -> None:
+    """What it adds passes the same bar by the wider of its own error and the whole lead's, or it is
+    no edge: a small steady saving is none. A lead that is luck or worse stays so whatever it adds,
+    and a list of today's members still says first that it cannot tell."""
+    lead_, sessions = Lead(0.0600, 0.0158), SPOKEN_FROM
+
+    assert word(lead_, 1, sessions, adds=adds, todays_members=False) is said
+    assert word(lead_, 1, sessions, adds=adds, todays_members=True) is Word.UNTOLD
+    for other in (Lead(0.0, 0.0158), Lead(-0.09, 0.0158)):
+        assert word(other, 1, sessions, adds=adds, todays_members=False) is word(
+            other, 1, sessions, adds=None, todays_members=False
+        )
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_files_word_follows_its_lead_and_the_files_tried")
@@ -121,5 +151,8 @@ def test_the_reason_nobody_can_tell_is_one_sentence_wherever_it_is_read() -> Non
     words = catalog_words()
     assert words["report.strategy.untold"]["en"] == UNTOLD_SAID
     assert words["report.strategy.untold_way"]["en"] == UNTOLD_WAY
-    asked = words["strategy_deploy.past_of_a_file_untold"]
-    assert all(asked[tongue].endswith(words["report.strategy.untold"][tongue]) for tongue in asked)
+    assert words["report.strategy.repeats"]["en"] == REPEATS_SAID
+    for why in ("untold", "repeats"):
+        asked = words[f"strategy_deploy.past_of_a_file_{why}"]
+        said = words[f"report.strategy.{why}"]
+        assert all(asked[tongue].endswith(said[tongue]) for tongue in asked)

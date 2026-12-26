@@ -16,14 +16,20 @@ from alphalattice.control.product_host.composition.evidence_review_delivery impo
 )
 from alphalattice.control.product_host.composition.workbench_review import read_workbench_review
 from alphalattice.control.workspace_runtime.verified_readbacks import VerifiedReadbacks
+from alphalattice.evidence.alternative_evidence.publication.analysis import (
+    AlternativeEvidenceAnalysisPublicationService,
+)
 from alphalattice.evidence.alternative_evidence.publication.contracts import (
     AlternativeEvidenceAnalysisPublication,
 )
 from alphalattice.evidence.alternative_evidence.runtime.coverage import coverage_units
+from alphalattice.evidence.alternative_evidence.runtime.identity import HistoricalEvidenceBindings
+from alphalattice.interface.local_application.cli_contract import BROWSER_LANGUAGE
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
     PortfolioResearchRequestDocument,
 )
+from alphalattice.interface.local_application.web import AdmittedRequest
 from alphalattice.investment.portfolio_strategy_lab.policies.installed_strategies import (
     REBOUND_RETURN_BOOK_RECIPE,
 )
@@ -31,6 +37,7 @@ from alphalattice.kernel.identity import blake3_filename
 from alphalattice.oversight.chief_risk_officer.decision import book_evidence
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import BookSelector
 from tests._support.altered_files import altered
+from tests._support.identity_fixtures import fixture_digest
 from tests.alternative_evidence_desk.planted_corpus import _NOW, review_store
 from tests.integration.portfolio_strategy_lab.test_updated_recommendation_review import (
     numerical_of,
@@ -91,6 +98,59 @@ def _review_pages(c):
     return read_workbench_review(_unopened(c), {})
 
 
+def _asked(c, **named):
+    """An address's fields: the day and its review, or the other day or review `named`."""
+    fields = {**c.selector, "review_publication_hash": c.review, **named}
+    return {key: str(value) for key, value in fields.items() if value is not None}
+
+
+def _report(c, **named):
+    """The day's report as the Workbench's frame opens it."""
+    return _opened(c, "/report/day", _asked(c, **named))
+
+
+def _lists(c, **named):
+    """The published review as the review page's lists read it."""
+    return json.loads(_opened(c, "/api/workbench/published-review", _asked(c, **named)))
+
+
+def _said_of_the_review(export):
+    """An export without its portfolio, its own page and the hash that binds the three."""
+    return {k: v for k, v in export.items() if k not in {"portfolio", "html", "export_hash"}}
+
+
+def _opened(c, address, query):
+    """What a page's own read answers, from a Host that has opened no day yet."""
+    _unopened(c)
+    web = c.service.session.web.application
+    admitted = AdmittedRequest(
+        route=web.routes[("GET", address)],
+        asset=None,
+        query={key: [value] for key, value in query.items()},
+        content_length=0,
+        issues_session=False,
+    )
+    answer = web.dispatch(admitted, b"")
+    if answer.status != 200:
+        raise ValueError(answer.body.decode("utf-8"))
+    return answer.body.decode("utf-8")
+
+
+def _saved(c, language=None, **named):
+    """The page Save writes of the day, every part of it proved, as its viewer reads it."""
+    fields = _asked(c, **named)
+    asked = PortfolioResearchOperationRequest(
+        operation="EXPERIMENT_DELIVERY_EXPORT",
+        **{**fields, "update_task_id": UUID(fields["update_task_id"])},
+    )
+    viewer = BROWSER_LANGUAGE.set(language)
+    try:
+        delivery = _unopened(c)._delivery_export(asked, "HUMAN")
+    finally:
+        BROWSER_LANGUAGE.reset(viewer)
+    return delivery.get("presentation", delivery)["html"]
+
+
 @contextmanager
 def _reworded(path, words):
     """`path` with one letter of the text it quotes changed, and nothing else."""
@@ -124,6 +184,9 @@ def _file(c, kind):
         "reading": (evidence, "retrieval-access-receipts", analysis.access_receipt_hash),
         "answer": (evidence, "analyst-brief-receipts", analysis.analyst_brief_receipt_hash),
         "issuers": (evidence, "registries", analysis.registry_hash),
+        "question": (evidence, "requests", analysis.request_hash),
+        "index": (evidence, "retrieval-generations", analysis.retrieval_generation_hash),
+        "findings": (evidence, "analyst-briefs", analysis.analyst_brief_hash),
     }[kind]
     return store.root / category / f"{blake3_filename(digest)}.json"
 
@@ -144,6 +207,106 @@ def test_an_altered_published_file_refuses_on_the_page(day, kind, pages):
         for page in pages:
             with pytest.raises(ValueError, match=r"tampered|identity"):
                 page(day)
+
+
+@pytest.mark.proves("product_host.a_report_and_the_reviews_lists_open_from_published_records")
+@pytest.mark.parametrize("page", [_report, _lists], ids=["day_page", "review_page"])
+@pytest.mark.parametrize(
+    "kind",
+    [
+        *("update", "checkpoint", "review", "dossier", "verdict", "analysis", "question"),
+        *("issuers", "filings", "documents", "index", "reading", "answer", "findings", "passages"),
+    ],
+    ids=str,
+)
+def test_an_altered_record_refuses_the_report_and_the_lists(day, kind, page):
+    """Each record an analysis was published with, those no page prints among them: by its digest,
+    or by its form where the change leaves none."""
+    refused = r"tampered|identity|request_refused:\S*(value_error|json_invalid)"
+    with altered(_file(day, kind)), pytest.raises(ValueError, match=refused):
+        page(day)
+
+
+@pytest.mark.proves("product_host.a_report_and_the_reviews_lists_open_from_published_records")
+def test_a_report_and_the_lists_say_what_leaves_the_workspace(day, monkeypatch):
+    """The report is the saved page letter for letter and the lists are the export's own words,
+    in both languages, with no analysis proved again; what an export left proved stands."""
+    saved, chinese = _saved(day), _saved(day, language="zh")
+    export = day.service.get(f"/api/evidence-cro/export?{urlencode(_asked(day))}")
+    analyses = day.service.review.evidence_publications
+    with monkeypatch.context() as page:
+        for proves in ("verify", "replay"):
+            page.setattr(analyses, proves, lambda *_a, **_k: pytest.fail("proved again"))
+        assert _report(day) == saved
+        assert _report(day, language="zh") == chinese != saved
+        assert _lists(day) == _said_of_the_review(export)
+        kept, basis = EvidenceReviewDelivery(day.service.review).export_page_source(
+            BookSelector(**{**day.selector, "update_task_id": day.task}), day.review
+        )
+    assert (kept["export_hash"], basis[:13]) == (export["export_hash"], "SEALED_EXPORT")
+
+
+def _exported(c, **named):
+    """What the export of the day's review says of it."""
+    exported = c.service.get(f"/api/evidence-cro/export?{urlencode(_asked(c, **named))}")
+    return _said_of_the_review(exported)
+
+
+@pytest.mark.proves("product_host.a_report_and_the_reviews_lists_open_from_published_records")
+def test_a_persons_review_page_says_what_an_agents_proved_read_says(day, monkeypatch):
+    """The page's first read, of the book now and of a review named, whole and by its passages:
+    from the published records alone, where an agent's own read still proves each stage."""
+    book = BookSelector(**{**day.selector, "update_task_id": day.task})
+    asked = [(None, {}), (day.review, {}), (day.review, {"evidence_detail": "time_view"})]
+    proved = [_unopened(day).evidence_cro(book, name, **view) for name, view in asked]
+    current, named = (
+        f"/api/evidence-cro?{urlencode(fields)}" for fields in (day.selector, _asked(day))
+    )
+    agents = {"operation": "EVIDENCE_CRO", **day.selector}
+    observed = day.operations.updates.store.root / "decision-observation-parts"
+    monkeypatch.setattr(
+        EvidenceReviewDelivery, "verified_read_view", lambda *_a, **_k: pytest.fail("proved again")
+    )
+    with altered(min(observed.glob("*.json"))):
+        for (name, view), whole in zip(asked, proved, strict=True):
+            assert _unopened(day).evidence_cro(book, name, page=True, **view) == whole
+        for address in (current, named):
+            _unopened(day)
+            assert day.service.get(address)["state"] == "REVIEW_PUBLISHED"
+        _unopened(day)
+        refused = day.service.agent(PortfolioResearchRequestDocument(**agents))
+        assert refused == {"refused": "content_store.artifact_tampered"}
+
+
+@pytest.mark.proves("product_host.a_report_and_the_reviews_lists_open_from_published_records")
+def test_a_review_of_an_earlier_version_reads_as_its_export_does(day, monkeypatch):
+    """Under an earlier policy or earlier bindings it reads as recorded and says so; under bindings
+    no longer known the export refuses it, and so do both pages."""
+    review = day.service.review
+    known = review.evidence_publications
+    sealed = HistoricalEvidenceBindings(*known.expected_bindings)
+    names = ("acquisition", "canonicalization", "retrieval", "analysis", "decision", "publication")
+    kinds = ("binding", "binding", "binding", "policy", "policy", "binding")
+    moved = {
+        f"{name}_{kind}_hash": fixture_digest(("moved", name))
+        for name, kind in zip(names, kinds, strict=True)
+    }
+
+    def under(*earlier):
+        made = AlternativeEvidenceAnalysisPublicationService(
+            known.store, **moved, supported_historical_bindings=earlier
+        )
+        monkeypatch.setattr(review, "evidence_publications", made)
+
+    monkeypatch.setattr(review.review_publications, "under_installed_policy", lambda _hash: False)
+    under(sealed)
+    assert _lists(day) == _exported(day)
+    assert _lists(day)["review_under_installed_policy"] is False
+    assert _report(day) == _saved(day)
+    under()
+    for page in (_lists, _report, _exported):
+        with pytest.raises((ValueError, AssertionError), match="authority_mismatch"):
+            page(day)
 
 
 @pytest.mark.proves("product_host.a_page_opens_a_day_from_its_published_files")
@@ -237,12 +400,12 @@ def test_a_day_is_found_again_by_its_id(day):
 def test_a_page_says_of_a_review_what_its_export_says(day):
     book = BookSelector(**{**day.selector, "update_task_id": day.task})
     opened = _unopened(day)._published_day(book)
-    shown, _analyses = EvidenceReviewDelivery(day.service.review).published_read_view(
+    shown, _view, _analyses = EvidenceReviewDelivery(day.service.review).published_read_view(
         opened, day.review
     )
     export = urlencode({**day.selector, "review_publication_hash": day.review})
     exported = day.service.get(f"/api/evidence-cro/export?{export}")
-    assert shown == {"review": exported["review"], "evidence": exported["evidence"]}
+    assert shown == _said_of_the_review(exported)
 
 
 @pytest.mark.proves("product_host.a_page_opens_a_day_from_its_published_files")
@@ -294,6 +457,39 @@ def test_a_page_reads_each_days_update_as_its_proof_reads_it(own_day):
     ):
         read = _unopened(own_day)._read_review_update
         assert read(task, name, proved=False) == read(task, name)
+
+
+@pytest.mark.proves("product_host.a_report_and_the_reviews_lists_open_from_published_records")
+def test_a_review_that_a_later_one_replaced_is_the_one_shown(own_day, monkeypatch):
+    """The review named is the one the report and the lists show, in either language, once a later
+    one of the same day stands beside it."""
+    service, first = own_day.service, own_day.review
+    monkeypatch.setattr(service.review, "clock", lambda: _NOW + timedelta(days=3))
+    service.post("/api/evidence-refresh", own_day.selector)
+    service.drain()
+    service.post("/api/cro-review", own_day.selector)
+    service.drain()
+    current = f"/api/evidence-cro?{urlencode(own_day.selector)}"
+    second = service.get(current)["review_publication_hash"]
+    assert second != first
+    for name in (first, second):
+        named = {"review_publication_hash": name}
+        assert _lists(own_day, **named) == _exported(own_day, **named)
+        assert _lists(own_day, **named)["review"]["publication"]["publication_hash"] == name
+        assert _report(own_day, **named) == _saved(own_day, **named)
+    assert _report(own_day, language="zh") == _saved(own_day, language="zh")
+
+
+@pytest.mark.proves("product_host.a_report_and_the_reviews_lists_open_from_published_records")
+def test_a_report_reads_a_day_without_a_review_and_beside_a_running_update(own_day):
+    """A day no review names, and a reviewed day while a later update publishes, read as Save
+    writes them."""
+    later, selector = seed_update(own_day.service, own_day.n, previous=own_day.value, observed=True)
+    alone = {**selector, "review_publication_hash": None}
+    assert _report(own_day, **alone) == _saved(own_day, **alone)
+    seed_update(own_day.service, own_day.n, previous=later, day=1, finished=False)
+    for named in (alone, {}):
+        assert _report(own_day, **named) == _saved(own_day, **named)
 
 
 @pytest.mark.proves("product_host.a_days_own_read_keeps_its_review")

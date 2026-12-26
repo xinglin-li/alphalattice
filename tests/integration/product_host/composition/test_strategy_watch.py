@@ -67,6 +67,7 @@ class Desk:
             ]
         )
         self.unpriced: set[str] = set()
+        self.refused: dict[str, Any] = {}
         self.record: dict[str, Any] = {"status": "AVAILABLE"}
         monkeypatch.setattr(
             "alphalattice.control.product_host.composition.strategy_board.book_series", self.series
@@ -99,6 +100,7 @@ class Desk:
         )
         records = [{"chain": self.book.history_hash, "days": self.days}]
         return SimpleNamespace(
+            automation=SimpleNamespace(refused_days=lambda: self.refused),
             activations=SimpleNamespace(
                 running=lambda: ("trend",),
                 ledger=store,
@@ -300,3 +302,5 @@ def test_what_cannot_be_read_is_said_with_its_reason(
     assert said["reason"]["detail"] and said["reason"]["next_action"]
     assert said.keys() == {"strategy_package_id", "runs", "began", "state", "reason"}
     assert desk.ask("another")["failure_code"] == "strategy_watch.not_at_work"
+    desk.refused = {"another": {"outcome": {}}, "trend": {"outcome": {"failure_code": "a.b"}}}
+    assert desk.one("trend") == said | {"refused_day": desk.refused["trend"]}  # its day's own

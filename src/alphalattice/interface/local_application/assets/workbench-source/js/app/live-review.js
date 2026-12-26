@@ -11,7 +11,7 @@ const LiveReview = (() => {
   const DRAFT_CONTEXTS=16;
   const S={key:null,selector:null,pin:'',view:null,readPage:'',ledgers:new Map(),ledgerTopic:'',status:'empty',error:'',refusal:'',revision:0,bundleRev:0,busy:'',bookDate:'',
     preview:null,packet:null,dossier:null,role:'analyst',drafts:{analyst:'',cro:''},draftEdit:{analyst:0,cro:0},draftsPersisted:true,draftsNote:'',editorNote:'',lastRefusal:null,packetTask:'',packetUnit:'',finding:null,exportRequest:null,unitless:null,
-    item:'',collections:{},reportCount:'',reportConclusion:'',folded:new Set(),foldKey:'',viewKey:'',viewPin:'',sourceQuery:'',sourcePage:0,issuerQuery:'',issuerState:'',issuerPage:0,checksPage:0,findingPage:0,findingOpen:new Set(),runPage:0,runsOpen:false,citePages:new Map(),packetPage:0,unitPage:0,previewPending:false,docsOpen:new Set(),storage:null,storagePending:false,exportPending:false,ledgerOpen:new Set(),ledgerQuery:'',ledgerPage:0,autoDossier:'',autoPacket:'',roleChosen:'',reading:null,excerpts:new Map(),documents:new Map(),packetDelivery:null,viewFilter:{entity:'',topic:'',days:''},spanQuery:'',spanPage:0,pending:null,work:null,unresolved:null,exportDoc:null,delivery:null,riskLinks:null,risk:'',comparison:'',question:'',nav:0,routeSig:'',readGen:0,editSeq:0,held:new Map(),legacy:null,
+    item:'',collections:{},reportCount:'',reportConclusion:'',folded:new Set(),foldKey:'',viewKey:'',viewPin:'',sourceQuery:'',sourcePage:0,issuerQuery:'',issuerState:'',issuerPage:0,checksPage:0,findingPage:0,findingOpen:new Set(),runPage:0,runsOpen:false,citePages:new Map(),packetPage:0,unitPage:0,previewPending:false,docsOpen:new Set(),storage:null,storagePending:false,exportPending:false,published:null,publishedPending:false,ledgerOpen:new Set(),ledgerQuery:'',ledgerPage:0,autoDossier:'',autoPacket:'',roleChosen:'',reading:null,excerpts:new Map(),documents:new Map(),packetDelivery:null,viewFilter:{entity:'',topic:'',days:''},spanQuery:'',spanPage:0,pending:null,work:null,unresolved:null,exportDoc:null,delivery:null,riskLinks:null,risk:'',comparison:'',question:'',nav:0,routeSig:'',readGen:0,editSeq:0,held:new Map(),legacy:null,
     // what this page itself recorded for each exact book: Tasks the owner admitted for the
     // selector it was sent, prepared Tasks whose packet the owner returned for that book, and
     // the answers this page imported (their attribution is known because the page sent them)
@@ -83,7 +83,8 @@ const LiveReview = (() => {
   const requiredActions=()=> (S.view?.required_actions || []).filter(a=>a.action!=='NONE');
   // NONE carries the review's limits; it asks for no decision or next action.
   const actionStanding=a=>a.action==='NONE' ? {state:null,tone:TONE.rest,word:codeWords(a.action)} : {state:a.blocking ? 'blocked' : 'deferred',tone:TONE.attention,word:t(a.blocking ? 'Blocking' : 'Advisory')};
-  const bundleOf=(role)=>{if(role==='cro' && continuationRequired()) return null;const x=role==='analyst' ? S.packet : S.dossier;return x && x.key===S.key ? x.value : null;};
+  // what a turn was given answers for no older publication of the same book
+  const bundleOf=(role)=>{if(role==='cro' && (historical() || continuationRequired())) return null;const x=role==='analyst' ? S.packet : S.dossier;return x && x.key===S.key ? x.value : null;};
   const dossierOf=()=>bundleOf('cro')?.dossier || null;
   function currentIdentity() {
     const v=S.view || {}, d=inThisRead(S.dossier) ? S.dossier.value?.dossier : null;
@@ -139,7 +140,7 @@ const LiveReview = (() => {
       S.readPage='';
       if(S.status==='loading' || S.status==='refreshing' || !here())S.status='empty';
     }
-    S.previewPending=false;S.storagePending=false;S.exportPending=false;S.retainedPending=false;
+    S.previewPending=false;S.storagePending=false;S.exportPending=false;S.publishedPending=false;S.retainedPending=false;
     if(S.work)S.work.reading=false;
     S.ledgerSig='';if(S.ledgerRead?.status==='reading')S.ledgerRead=null;if(S.reading?.status==='reading')S.reading=null;
     if(['part','bundle','read','finding','sources','export','links'].includes(S.busy))S.busy='';
@@ -149,7 +150,7 @@ const LiveReview = (() => {
     const sig=routeSignature(); if(sig===S.routeSig) return false;
     S.routeSig=sig; S.nav+=1; return true;
   }
-  function reset() {S.collections={};S.reportCount='';S.reportConclusion='';S.previewPending=false;S.storagePending=false;S.exportPending=false;S.retainedPending=false;S.pending=null; S.retained=null; S.revision++; S.bundleRev++; S.packet=null; S.dossier=null; S.exportDoc=null; S.exportRequest=null; S.finding=null; S.roleChosen=''; S.autoDossier=''; S.autoPacket=''; S.ledgers=new Map(); S.ledgerOpen=new Set(); S.ledgerQuery=''; S.ledgerPage=0; S.sourceQuery=''; S.sourcePage=0; S.issuerQuery=''; S.issuerState=''; S.issuerPage=0; S.docsOpen=new Set(); S.reading=null; S.excerpts=new Map(); S.documents=new Map(); S.packetDelivery=null; S.spanQuery=''; S.spanPage=0; S.preview=null; S.delivery=null; S.deliveryAttempt=''; S.deliveryRefusal=null; S.question=''; S.riskLinks=null; S.risk=''; S.comparison=''; S.lastRefusal=null; S.refusal='';}
+  function reset() {S.collections={};S.reportCount='';S.reportConclusion='';S.previewPending=false;S.storagePending=false;S.exportPending=false;S.publishedPending=false;S.retainedPending=false;S.pending=null; S.retained=null; S.revision++; S.bundleRev++; S.packet=null; S.dossier=null; S.exportDoc=null; S.published=null; S.exportRequest=null; S.finding=null; S.roleChosen=''; S.autoDossier=''; S.autoPacket=''; S.ledgers=new Map(); S.ledgerOpen=new Set(); S.ledgerQuery=''; S.ledgerPage=0; S.sourceQuery=''; S.sourcePage=0; S.issuerQuery=''; S.issuerState=''; S.issuerPage=0; S.docsOpen=new Set(); S.reading=null; S.excerpts=new Map(); S.documents=new Map(); S.packetDelivery=null; S.spanQuery=''; S.spanPage=0; S.preview=null; S.delivery=null; S.deliveryAttempt=''; S.deliveryRefusal=null; S.question=''; S.riskLinks=null; S.risk=''; S.comparison=''; S.lastRefusal=null; S.refusal='';}
   /* ---- drafts, kept under the exact workspace/book/prepared-Task(/unit) context and role ---- */
   const draftContext=(unit=S.packetUnit)=>workspaceId()+'|'+S.key+'|'+S.packetTask+(unit ? '|'+unit : '');
   /* The viewer store: contexts keyed by workspace, book and prepared Task, plus a legacy
@@ -232,7 +233,7 @@ const LiveReview = (() => {
   /* Open one exact book (or the owner's default book when none is named yet), working or
    * pinned to one historical publication; the page named stays the page shown. */
   /* The same book opened under another reading (working or a pinned publication) keeps what the page painted -- the view, the report, the bundles -- until their successors arrive; only what belongs to the reading itself (a pending confirmation, a composed request, a refusal, the auto-reads' marks) is cleared. Another book resets the page. */
-  function softReset() {S.deliveryAttempt='';S.deliveryRefusal=null;S.previewPending=false;S.storagePending=false;S.exportPending=false;S.retainedPending=false;S.pending=null; S.revision++; S.bundleRev++; S.exportRequest=null; S.finding=null; S.roleChosen=''; S.autoDossier=''; S.autoPacket=''; S.ledgerPage=0; S.spanQuery=''; S.spanPage=0; S.sourcePage=0; S.issuerPage=0; S.findingPage=0; S.findingOpen=new Set(); S.runPage=0; S.citePages=new Map(); S.packetPage=0; S.unitPage=0; S.riskLinks=null; S.risk=''; S.comparison=''; S.lastRefusal=null; S.refusal='';}
+  function softReset() {S.deliveryAttempt='';S.deliveryRefusal=null;S.previewPending=false;S.storagePending=false;S.exportPending=false;S.publishedPending=false;S.retainedPending=false;S.pending=null; S.revision++; S.bundleRev++; S.exportRequest=null; S.finding=null; S.roleChosen=''; S.autoDossier=''; S.autoPacket=''; S.ledgerPage=0; S.spanQuery=''; S.spanPage=0; S.sourcePage=0; S.issuerPage=0; S.findingPage=0; S.findingOpen=new Set(); S.runPage=0; S.citePages=new Map(); S.packetPage=0; S.unitPage=0; S.riskLinks=null; S.risk=''; S.comparison=''; S.lastRefusal=null; S.refusal='';}
   async function open(selector,pin='',page='evidence') {
     S.nav+=1; closeDialog(); if(S.selector && key(selector)===S.key) softReset(); else reset();
     S.unresolved=null; if(key(selector)!==S.key)S.bookDate='';S.selector=selector ? {...selector} : null;S.pin=pin || '';S.key=key(selector);
@@ -241,7 +242,7 @@ const LiveReview = (() => {
   }
   async function refresh() {
     if(!S.selector && S.unresolved) return; // an unresolved Task names no book; the owner's default is not guessed for it
-    S.readPage=app.page;S.previewPending=false;S.storagePending=false;S.exportPending=false;S.retainedPending=false;S.pending=null;S.error='';S.refusal='';S.busy='';
+    S.readPage=app.page;S.previewPending=false;S.storagePending=false;S.exportPending=false;S.publishedPending=false;S.retainedPending=false;S.pending=null;S.error='';S.refusal='';S.busy='';
     // the shown view stays painted while the next one loads (status `refreshing`: no read starts against it); a skeleton only when the owner takes longer than 400 ms
     const stale=Boolean(S.view), sameBook=stale && S.viewKey===S.key; if(stale)S.status='refreshing'; else S.status='loading';
     // the same book under another reading (a pin) keeps its page painted until the next view arrives -- the lane dims, nothing collapses (the user's reading, 2026-09-22); another book's view holds 400 ms, then the skeleton
@@ -300,7 +301,8 @@ const LiveReview = (() => {
     if(work && work!==(S.work?.task || '') && !S.work?.reading){void watch(work,true);}
     if(ready() && app.page==='report' && isUpdateBook() && S.deliveryAttempt!==deliveryAttemptKey()) void assembleDelivery(true);
     if(ready() && pages.has(app.page) && !S.preview && !S.previewPending && !historical() && !S.refusal) inspectSources(null,app.page!=='evidence-stream'); // every page's rail reads the store's state; one read at a time, or the patch -> ensure -> read chain never ends
-    if(ready() && (app.page==='report' || (app.page==='handoff' && (reviewPublished() || historical()))) && !S.error && (!S.exportDoc || S.exportDoc.hash!==(S.pin || workingPublication())) && (workingPublication() || S.pin)) readExport(null,app.page!=='report'); // a painted report of another reading stays until this one's arrives; the Review page reads the published dispositions from it
+    if(ready() && app.page==='report' && !S.error && (!S.exportDoc || S.exportDoc.hash!==(S.pin || workingPublication())) && (workingPublication() || S.pin)) readExport(); // a painted report of another reading stays until this one's arrives
+    if(ready() && app.page==='handoff' && (reviewPublished() || historical()) && !S.error && !heldReview()) readPublished(); // the Review page reads the published findings and dispositions from it
   }
   /* ---- the exact book, its date, its evidence version and the review the page reads ---- */
   function books() {
@@ -429,7 +431,7 @@ const LiveReview = (() => {
     if(!v) return out;
     for(const r of v.issuer_rows || []) out.push({type:'issuer',id:r.entity_id,x:r,issuer:r.entity_id});
     for(const c of v.issue_cards || []) out.push({type:'issue',id:c.issue_handle,x:c,issuer:(c.affected_entities || [])[0] || ''});
-    for(const f of dossierOf()?.findings || reportOf()?.review?.dossier?.findings || []) out.push({type:'finding',id:f.finding_handle,x:f,issuer:(f.affected_entities || [])[0] || ''});
+    for(const f of foundIn()?.findings || []) out.push({type:'finding',id:f.finding_handle,x:f,issuer:(f.affected_entities || [])[0] || ''});
     const pkg=findingPackage(); if(pkg && !out.some(o=>o.type==='finding' && o.id===pkg.finding.finding_handle)) out.push({type:'finding',id:pkg.finding.finding_handle,x:pkg.finding,issuer:(pkg.affected_entities || [])[0] || ''});
     for(const c of v.citations || []) out.push({type:'citation',id:c.span_handle,x:spanOf(c.span_handle) || c,issuer:c.entity_id || ''});
     return out;
@@ -503,7 +505,7 @@ const LiveReview = (() => {
   const findingPackage=()=>S.finding && S.finding.key===S.key && S.finding.value?.finding ? S.finding.value : null;
   function spanOf(handle) {
     const pkg=findingPackage();
-    return S.exportDoc?.value?.evidence?.verified_spans?.find(v=>v.span_handle===handle) || (packetJson()?.spans || []).find(v=>v?.span_handle===handle) || [...(pkg?.support || []),...(pkg?.contrary || [])].find(v=>v?.span_handle===handle && v.excerpt) || S.view?.citations?.find(v=>v.span_handle===handle) || (dossierOf()?.findings || S.exportDoc?.value?.review?.dossier?.findings || []).find(f=>f.finding_handle===handle) || null;
+    return exportSpans().find(v=>v.span_handle===handle) || (packetJson()?.spans || []).find(v=>v?.span_handle===handle) || [...(pkg?.support || []),...(pkg?.contrary || [])].find(v=>v?.span_handle===handle && v.excerpt) || S.view?.citations?.find(v=>v.span_handle===handle) || (dossierOf()?.findings || S.exportDoc?.value?.review?.dossier?.findings || []).find(f=>f.finding_handle===handle) || null;
   }
   function citation(handle) {
     const span=spanOf(handle), verified=Boolean(span?.excerpt);
@@ -1200,8 +1202,13 @@ const LiveReview = (() => {
    * its findings as threads on the passages (each with the CRO's disposition as its resolution),
    * the CRO's assessment with its material issues, the verdict -- and the editor in the slot of
    * the role whose turn it is. Every row its owner's words. ---- */
-  // A retained export establishes an assessment only for the publication this reading names.
-  const publishedReceipt=()=>{const hash=S.pin || workingPublication();return hash && S.exportDoc?.hash===hash ? reportOf()?.review?.receipt || null : null;};
+  // What is held of the publication this reading names, and of no other: its export where the report read it, else the review as it was published.
+  const heldReview=()=>{const hash=S.pin || workingPublication();return hash ? [S.exportDoc,S.published].find(d=>d?.hash===hash)?.value || null : null;};
+  const publishedReview=()=>heldReview()?.review || null;
+  const publishedReceipt=()=>publishedReview()?.receipt || null;
+  /* What was found, as the lists read it: what the turn now open was given, else a published review's own, which a turn over it is
+   * only where a person writes its answer; and whether that is still on its way. */
+  const foundIn=()=>(reviewPublished() && S.roleChosen!=='cro' ? null : dossierOf()) || publishedReview()?.dossier || null, findingsComing=()=>!foundIn() && !S.error && (reviewPublished() || historical()) && !heldReview();
   const publishedAssessment=()=>publishedReceipt()?.submission || null;
   // each finding's disposition: as sealed, or -- a review answered in the judgment-only format asks
   // for none -- as the Host derives it (contract 10.1): a finding a named risk cites is a material
@@ -1274,7 +1281,7 @@ const LiveReview = (() => {
    * its findings, its topics without evidence, why it was selected; what is missing, by issuer and
    * topic, folded under the table. */
   function checksSection() {
-    const d=dossierOf(); if(!d || !analysisPublished()) return '';
+    const d=foundIn(); if(!d || !analysisPublished()) return '';
     const missing=(d.coverage?.missing_evidence || []), missingOf=(id)=>missing.filter(line=>String(line).replace(/^u\d+:\s*/,'').startsWith(id+' ')).length; // a book of several groups prefixes each line with its group (10.8)
     const issuers=[...(d.issuers || [])].sort((x,y)=>(x.weight_rank || 0)-(y.weight_rank || 0));
     if(!issuers.length) return '';
@@ -1350,7 +1357,8 @@ const LiveReview = (() => {
   /* The list's section (B2): the issues and their findings once a review is published, else the
    * findings; its way on is the Reading's every passage. */
   function reviewList() {
-    const d=dossierOf(); if(!d || !analysisPublished()) return '';
+    if(findingsComing()) return skeleton('rows');
+    const d=foundIn(); if(!d || !analysisPublished()) return '';
     const issues=reviewPublished() || historical() ? (S.view?.issue_cards || []) : [];
     const way=btnAttrs(html`${t('Read the passages')}${icon('arrow')}`,'review-step','evidence-reading','text-btn compact');
     if(!issues.length) return panel(html`${t('Findings')} <span class="num">${count((d.findings || []).length)}</span>`,t('A finding opens its passages beside the list.'),findingsTable(d),way,'data-review="findings" data-box="table"');
@@ -1364,7 +1372,7 @@ const LiveReview = (() => {
   /* The open questions (B2; item 9), named by whose they are -- the Analyst's, the CRO's -- each its
    * own count, folded; the question whole at its measure (a unit said where they span more than one). */
   function openQuestions() {
-    const d=dossierOf(), pub=publishedAssessment();
+    const d=foundIn(), pub=publishedAssessment();
     const analyst=(d?.unresolved_questions || []).map(q=>({unit:q.unit_id || '',text:q.text || ''})), cro=(pub?.unresolved_questions || []).map(q=>({unit:'',text:typeof q==='string' ? q : q.text || ''}));
     if(!analyst.length && !cro.length) return '';
     const units=new Set(analyst.map(q=>q.unit)).size>1;
@@ -1758,16 +1766,26 @@ const LiveReview = (() => {
     return watch(pending.task,true);
   }
   /* ---- the report and the delivery ---- */
-  async function readExport(request=null,quiet=false) { // quiet: the Review page reads the published dispositions in the background; the page is never busy for it
+  /* The review as it was published, for the lists and the passages: what its export says of it, read in the background from its own
+   * records. The export (`readExport`) proves everything, for the report and for what is saved. */
+  async function readPublished() {
+    const hash=S.pin || workingPublication();
+    if(!ready() || S.publishedPending || !hash || heldReview()) return;
+    S.publishedPending=true;S.error='';const ticket=S.revision, asked=S.key;repaintMain();
+    try {const value=await Data.read('/api/workbench/published-review?'+query({review_publication_hash:hash}));if(ticket===S.revision && S.key===asked && (S.pin || workingPublication())===hash)S.published={value,hash};}
+    catch(e){if(ticket===S.revision)S.error=e.message;}
+    finally{if(ticket===S.revision){S.publishedPending=false;repaintMain();}}
+  }
+  async function readExport(request=null) {
     if(!ready() || S.exportPending || (app.page==='report' && isUpdateBook())) return;
     // the report the page shows is the request's when one was captured for it, else the pin's
     const captured=request || (S.exportRequest && S.exportRequest.key===S.key && S.exportRequest.request.review_publication_hash===(S.pin || workingPublication()) ? S.exportRequest.request : null);
     const hash=captured ? captured.review_publication_hash : (S.pin || workingPublication());
     if(!hash){S.exportDoc=null;render();return;}
-    if(!quiet)S.busy='export';S.exportPending=true;S.error='';const ticket=S.revision, asked={key:S.key,hash};repaintMain();
+    S.busy='export';S.exportPending=true;S.error='';const ticket=S.revision, asked={key:S.key,hash};repaintMain();
     try {const doc=await Data.readDocument(Data.route('EVIDENCE_CRO_EXPORT')+'?'+(captured ? new URLSearchParams(requestFields(captured)) : query({review_publication_hash:hash})));if(ticket===S.revision && S.key===asked.key && (S.pin || workingPublication())===asked.hash)S.exportDoc={...doc,hash};}
     catch(e){if(ticket===S.revision)S.error=e.message;}
-    finally{if(ticket===S.revision){S.exportPending=false;if(!quiet)S.busy='';repaintMain();}}
+    finally{if(ticket===S.revision){S.exportPending=false;S.busy='';repaintMain();}}
   }
   async function deliveryOptions() {
     if(!ready() || !S.selector?.experiment_task_id)return;
@@ -2453,7 +2471,7 @@ const LiveReview = (() => {
    * and the distributions read in the Facts panel, `Read more` is the one lever. No chooser: the
    * packet the owner names is read; a wide book's groups are one picker; a published book that
    * names no packet reads the export's citations; else one sentence and the way in. ---- */
-  const exportSpans=()=>S.exportDoc?.value?.evidence?.verified_spans || [];
+  const exportSpans=()=>heldReview()?.evidence?.verified_spans || [];
   const groupWords=(r)=>{ const p=r.evidence_unit_id ? unitProgress(r.evidence_unit_id) : null; const n=p ? (p.entity_ids || []).length : 0; return (r.evidence_unit_id || short(r.task_id,SHORT.id))+(n ? ' · '+countText(n,'{n} issuer','{n} issuers') : '')+(p?.state ? ' · '+t(stateOf(String(p.state).toLowerCase()).word) : ''); };
   function readingWords() {
     const v=S.view, e=evOf(), rd=S.reading;
@@ -2507,7 +2525,7 @@ const LiveReview = (() => {
     const foot=pager({total:found.length,one:'{n} entry',many:'{n} entries',page,pages,prev:['review-span-page','prev'],next:['review-span-page','next']});
     // E3: a passage is its document over its words (two lines; whole in the pane), the issuer, the day and the state one word each
     // a passage names the findings that cite it, each the way to it (read beside the list)
-    const findings=dossierOf()?.findings || reportOf()?.review?.dossier?.findings || [];
+    const findings=foundIn()?.findings || [];
     const citing=(h)=>findings.filter(f=>[...(f.supporting_span_handles || []),...(f.contradicting_span_handles || [])].includes(h));
     const cited=(h)=>{ const list=citing(h); return list.length ? html`${list.map((f)=>btnAttrs(codeWords(f.topic),'review-live-item',f.finding_handle,'text-btn inline-link',html`data-tip="${f.summary || ''}"`))}` : html`<span class="muted">${t('none')}</span>`; }; // one topic a line (the cell's links are blocks)
     const passages=shown.map(x=>({handle:x.span_handle,document:x.document_handle || '',type:x.document_type || '',excerpt:String(x.excerpt || '').replace(/\s+/g,' '),issuer:names[x.entity_id] || x.entity_id || '',day:x.available_at ? dayOf(x.available_at) : '',state:stateLine('verified',{next:''}),cited:findings.length ? cited(x.span_handle) : null,action:'review-live-item',value:'span:'+x.span_handle,selected:S.item==='span:'+x.span_handle}));
@@ -2525,7 +2543,7 @@ const LiveReview = (() => {
         return html`<div data-overview="reading">${map}${skeleton('rows')}</div>`;
       }
       const published=reviewPublished() || historical();
-      if(published && !S.exportDoc && !S.error && ready() && typeof queueMicrotask==='function') queueMicrotask(()=>void readExport(null,true));
+      if(published && !heldReview() && !S.error && ready() && typeof queueMicrotask==='function') queueMicrotask(()=>void readPublished());
       const spans=exportSpans();
       if(spans.length){
         queueMicrotask(()=>void readView());
@@ -2533,7 +2551,7 @@ const LiveReview = (() => {
         const list=!rd || rd.status==='reading' ? skeleton('rows') : rd.status==='refused' ? notRead(t('The view was not read'),rd.code,explain(rd.code) || rd.message) : citationsTable(spans);
         return html`<div data-overview="reading">${map}${list}</div>`;
       }
-      if(S.busy==='export' || (published && !S.exportDoc && !S.error)) return html`<div data-overview="reading">${map}${skeleton('rows')}</div>`;
+      if(published && !heldReview() && !S.error) return html`<div data-overview="reading">${map}${skeleton('rows')}</div>`;
       const holds=ledgerHolds(); // the map is the page while the ledger holds a group
       if(holds==='groups' || holds==='failed') return html`<div data-overview="reading">${map}</div>`;
       if(holds==='reading') return html`<div data-overview="reading">${map}${skeleton('rows')}</div>`;
@@ -2673,7 +2691,7 @@ const LiveReview = (() => {
     // the page as its reader reads it stands beside the record, in the language it was asked in
     download((isHtml && doc.zh===I18N.zh && doc.value.presentation?.html) || body,name+'.'+format,isHtml ? 'text/html' : 'application/json');
   }
-  return {pages,ensure,page,open,refresh,leaveReads,routeContext,collectionQuery,collectionPage,inspectSources,getBundle,confirm,commit,readExport,setItem,setFilter,clearFilter,addClause,next,evidenceReading,file,reply,formatDraft,observe,watch,dismissWork,openTask,spanOf,fold:(id)=>{if(S.folded.has(id))S.folded.delete(id);else S.folded.add(id);patchMain();},
+  return {pages,ensure,page,open,refresh,leaveReads,routeContext,collectionQuery,collectionPage,inspectSources,getBundle,confirm,commit,readExport,readPublished,setItem,setFilter,clearFilter,addClause,next,evidenceReading,file,reply,formatDraft,observe,watch,dismissWork,openTask,spanOf,fold:(id)=>{if(S.folded.has(id))S.folded.delete(id);else S.folded.add(id);patchMain();},
     choose,working:()=>reread(''),selectPublication:v=>reread(v),
     // choosing a prepared Task is a new context: the pending confirmation, the read packet and
     // any in-flight packet answer are superseded, the drafts of the new context are loaded
@@ -2685,7 +2703,7 @@ const LiveReview = (() => {
     observeRoute,
     showRuns:()=>{S.runsOpen=true;S.runsFocus=true;}, // the runs' own way in: the list opens whole and comes into view when it is drawn
     role:v=>{S.role=v==='cro' ? 'cro' : 'analyst';S.roleChosen=S.role;S.pending=null;render();},
-    source:async h=>{const ticket=S.revision;if(!S.exportDoc)await readExport();if(ticket===S.revision)setItem(h);},
+    source:async h=>{const ticket=S.revision;if(!heldReview())await readPublished();if(ticket===S.revision)setItem(h);},
     dismissConfirmation:()=>{S.pending=null;},dismissRefusal:()=>{S.lastRefusal=null;render();},settleLegacy,settleUnitless,clearDraft:()=>{S.drafts[S.role]='';S.draftEdit[S.role]=++S.editSeq;saveDrafts();S.pending=null;render();},
     reconcile:async()=>{await Promise.all([Data.refreshHistory(),refresh()]);},
     taskFinished:id=>{if(S.work?.task===id)void readWork(true);},readWork:()=>S.unresolved ? openTask(S.unresolved.task) : readWork(false),
@@ -2704,7 +2722,7 @@ const LiveReview = (() => {
     context:()=>({selector:S.selector,review_publication_hash:S.pin || workingPublication() || null,pinned:historical(),prepared_task:S.packetTask,prepared_unit:S.packetUnit,work:S.work?.task || null}),
     facts:()=>({reading:S.reading ? {status:S.reading.status,code:S.reading.code || '',selected:evOf()?.selected ?? null} : null,excerpts:S.excerpts.size,packetPart:S.packetDelivery?.part ?? null,pending:S.pending ? {operation:S.pending.operation,payload:{...S.pending.payload}} : null,ledgers:[...S.ledgers.entries()].map(([k,l])=>[k,l.status,l.code || '',l.coverage ? (l.coverage.cells || []).length : 0]),state:S.view?.state || null,refusal:S.refusal,error:S.error,busy:S.busy,pinned:historical(),publication:S.pin || workingPublication() || '',nav:S.nav,readGen:S.readGen,dossierRead:S.dossier ? S.dossier.readGen : null,taskFacts:Object.fromEntries(S.taskFacts),packetTask:S.packetTask,packetUnit:S.packetUnit,packet:S.packet ? {key:S.packet.key,task:S.packet.task,unit:S.packet.unit || ''} : null,pending:S.pending ? {path:S.pending.path,kind:S.pending.kind,operation:S.pending.operation || '',payload:S.pending.payload,task:S.pending.task,unit:S.pending.unit ?? ''} : null,finding:S.finding ? {key:S.finding.key,handle:S.finding.handle} : null,exportRequest:S.exportRequest ? S.exportRequest.request : null,unitless:S.unitless ? {id:S.unitless.id,analyst:S.unitless.analyst,cro:S.unitless.cro} : null,dossier:S.dossier ? {key:S.dossier.key} : null,role:S.role,drafts:{...S.drafts},draftsPersisted:S.draftsPersisted,draftsNote:S.draftsNote,editorNote:S.editorNote,held:Object.fromEntries([...S.held].map(([k,h])=>[k,{analyst:h.analyst,cro:h.cro}])),legacy:S.legacy ? {key:S.legacy.key,analyst:S.legacy.analyst,cro:S.legacy.cro} : null,refusalKept:S.lastRefusal ? {role:S.lastRefusal.role,kind:S.lastRefusal.kind,code:S.lastRefusal.code,fields:S.lastRefusal.fields.length} : null,work:S.work ? {task:S.work.task,kind:S.work.kind,lifecycle:S.work.view?.lifecycle || null,done:S.work.done,book:S.taskBooks.get(S.work.task) || null,parallel:workView()?.parallel || null,current_scope:S.work.view?.current_scope || null} : null,unresolved:S.unresolved,bound:Object.fromEntries([...S.bound].map(([k,b])=>[k,{prepare:[...b.prepare],analysis:[...b.analysis],review:[...b.review],imported:[...b.imported]}]))}),
     // the book's tabs count their objects where the owner records them -- the documents the inventory holds, the published review's citations, the findings
-    counts:()=>{ const v=S.view, inv=inventory(), d=dossierOf(), published=Boolean(v) && (reviewPublished() || historical());
+    counts:()=>{ const v=S.view, inv=inventory(), d=foundIn(), published=Boolean(v) && (reviewPublished() || historical());
       return {documents:inv ? inv.rows.reduce((a,r)=>a+r.held,0) : undefined,citations:published && Array.isArray(v.citations) ? v.citations.length : undefined,findings:Array.isArray(d?.findings) ? d.findings.length : published && Array.isArray(v.issuer_rows) ? v.issuer_rows.reduce((a,r)=>a+(Number(r.finding_count) || 0),0) : undefined}; },
     overviewFacts,pctText,pct};
 })();

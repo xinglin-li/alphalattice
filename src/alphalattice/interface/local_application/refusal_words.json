@@ -1385,7 +1385,7 @@
   "next_action": "READ_THE_TASK"
  },
  "research_update.binding_changed": {
-  "detail": "The update was planned on bindings that have changed since -- the strategy's activation or models, its catalog or the workspace's declaration -- so it no longer runs or resumes, and no later update of the strategy is planned while it waits; cancel its Task (the research-update command's show action with the package in --package names it), then plan the update again.",
+  "detail": "The update was planned on bindings that have changed since -- the strategy's activation or models, its catalog or the workspace's declaration -- so it no longer runs or resumes. Plan the same day again: where only other work moved them, that plan ends this Task and takes its place. Where the strategy's own rows moved, cancel this Task first (the research-update command's show action with the package in --package names it).",
   "next_action": "CANCEL_THE_UPDATE_AND_PLAN_AGAIN"
  },
  "research_update.features_binding_invalid": {

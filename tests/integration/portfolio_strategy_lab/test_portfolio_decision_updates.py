@@ -585,6 +585,7 @@ def test_axis_transition_settles_sealed_intent_before_reindexing(numerical):
     assert old.model_dump_json() == original
 
 
+@pytest.mark.proves("portfolio_strategy_lab.a_name_nobody_traded_is_neither_bought_nor_sold")
 def test_unheld_ineligible_coverage_needs_no_price_but_held_exposure_still_does(numerical):
     from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
         settle_entry,
@@ -641,6 +642,26 @@ def test_unheld_ineligible_coverage_needs_no_price_but_held_exposure_still_does(
     )
     assert expected.entry.weights[chosen] > 0 == missed.entry.weights[chosen]
     assert missed.missed_executions == expected.missed_executions + 1
+
+    def quoted(names, **bar):  # a bar with a price and no volume: nobody traded it
+        bars = tuple(
+            replace(v, **{"volume": 0, **bar})
+            if v.session_date == full_entry.through and v.listing_id in names
+            else v
+            for v in full_entry.bars
+        )
+        observed = LocalQAMarketSnapshot.create(**_fields_without_hash(full_entry, bars=bars))
+        return settle_entry(checkpoint=n.checkpoint, proposal=full, observed=observed)
+
+    sold = int(np.argmin(np.subtract(expected.entry.weights, expected.pretrade_weights)))
+    axis = n.checkpoint.ordered_listing_ids
+    quiet = quoted((axis[sold], stopped))
+    assert quiet.entry.weights[sold] == expected.pretrade_weights[sold] > 0
+    assert quiet.entry.weights[chosen] == 0
+    assert quiet.missed_executions == expected.missed_executions + 2
+    for names, fault in ((axis[sold], {"open": 0.0}), (axis, {})):  # unread, or nobody at all
+        with pytest.raises(ValueError, match="held_return_missing"):
+            quoted(names, **fault)
 
 
 def _stopped_after(n, index, listing, last, *, back=None):

@@ -209,6 +209,19 @@ run('workbench_record',async()=>{
     r.p.LiveActivity.retained=()=>[{items:[{ordinal:7,payload:{operation:'GOAL_SUBMIT'}}]}];r.in('LiveRecord').observe();await settle();assert.equal(lists(),4,'and with no visit between');
     vm.runInContext("I18N.set('zh-CN');",r.c);const markup=await r.open();assert.equal(lists(),5,'why a work stopped is said by the Host');assert.deepEqual(rows(markup)[6].slice(0,2),['Trend Rebound','12-23 \u65b0\u589e 2 \u53ea\uff0c\u9000\u51fa 1 \u53ea\uff0c\u5171 5 \u53ea \u00b7 \u65e0\u9700\u5173\u6ce8']);
   });
+  await check('an opened work is read again with whatever the activity feed holds of it, a Task or none, and with nothing of another\u2019s',async()=>{
+    const r=opened(6,whole(MANY),{},'steps'),reads=()=>r.reads.filter(url=>url===one(6)||url.startsWith('/api/workbench/process?goal_id=')).length,feed=(...groups)=>{r.p.LiveActivity.retained=()=>groups;r.in('LiveRecord').observe();return settle();};
+    await r.open();const first=reads();await feed();assert.equal(reads(),first);
+    const judged=(ordinal,goal_id)=>({ordinal,payload:{operation:'STRATEGY_JUDGE',phase:'RETURNED',subject:{goal_id}}});
+    await feed({items:[judged(7,idOf(5))]});assert.equal(reads(),first,'another work');
+    await feed({items:[judged(8,idOf(6))]});const second=reads();assert.ok(second>first,'a kept result, read with no Task');await feed({items:[judged(8,idOf(6))]});assert.equal(reads(),second,'once');
+    await feed({task_id:'t',items:[judged(8,idOf(6)),{ordinal:9,task_id:'t',payload:{task_class:'strategy_judge'}}]});assert.ok(reads()>second,'and its Task\u2019s own stages');
+  });
+  await check('an opened work under way is read again when it has been quiet for as long as the Host waits, once, and a finished one never for that',async()=>{
+    for(const [state,again] of [['running',true],['finished',false]]) { const came=work(6,'factor','Reversal',{state,moved_at:NOW,...(state==='running'?{finished_at:null}:{})}),r=opened(6,whole(came),{},'steps'),reads=()=>r.reads.filter(url=>url===one(6)||url.startsWith('/api/workbench/process?goal_id=')).length;
+      const at=async minutes=>{vm.runInContext(`Date.now=()=>${Date.parse(NOW)+minutes*6e4};`,r.c);r.in('LiveRecord').observe();await settle();};
+      await at(1);await r.open();await at(14);const first=reads();await at(14.9);assert.equal(reads(),first,state);await at(15.1);assert.equal(reads()>first,again,state+' past its quiet deadline');const after=reads();await at(15.2);await at(29);assert.equal(reads(),after,'once'); }
+  });
   await check('with nothing done the page says what will stand there and what to say, and one not read is asked again',async()=>{
     const empty=await reader({'/api/workbench/record':listing([])}).open();assert.ok(markupNodes(empty).some(n=>n.attrs['data-action']==='copy-text'));assert.ok(!empty.includes('data-table="record"'));
     const r=reader({'/api/workbench/record':Error('fixture.unreadable: Not read.')});assert.ok(words(await r.open()).includes('Try again'));

@@ -56,6 +56,18 @@
   background: var(--sheet);
   box-shadow: var(--shadow-sheet);
 }
+/* The page has lost its Host: one line under the top row, over all the page still shows. */
+.host-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--column);
+  color: var(--text);
+  font-size: var(--style-text-size);
+  line-height: var(--style-text-leading);
+}
+.host-line > .icon { flex: none; color: var(--muted); }
 .lane {
   position: relative; /* what the page places is measured and clipped by the page's scroller */
   flex: 1 1 auto;

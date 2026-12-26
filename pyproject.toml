@@ -356,8 +356,8 @@ module = [
 follow_imports = "normal"
 
 [[tool.mypy.overrides]]
-# Read BaseModel's types through the module that defines it.
-module = "pydantic.main"
+# Read Pydantic model and JSON schema types from their defining modules.
+module = ["pydantic.main", "pydantic.json_schema"]
 follow_imports = "silent"
 
 [tool.pytest.ini_options]

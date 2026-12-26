@@ -42,6 +42,13 @@ run('workbench_models',async()=>{
     assert.deepEqual(names(markup),['IC by month','Return by decile','Factor contribution','Top scores','Trainings','Monthly excess of the top 20']);assert.equal(asked(r),1);
     const about=decode(words(markup.split('<aside')[1].split('</aside>')[0]));for(const one of ['Features 12','Training window 5 years \u00b7 2021-10 \u2013 2026-10','return over the next 5 sessions','Last trained 2026-07','Next training 2027-01','IC, all stocks 0.020 \u00b7 t 1.40','Used by Trend Rebound'])assert.ok(about.includes(one),one+' in '+about);
   });
+  await check('a model scored on too few days says how many more it needs in place of a verdict',async()=>{
+    for(const [n,words_] of [[108,'The days it was scored on are too few to tell: 108 more are needed.'],[1,'The days it was scored on are too few to tell: 1 more is needed.']]){
+      const markup=await reader({models:[{...WEAK,standing:'short',ic_t:null,sessions_missing:n}]}).open();
+      assert.deepEqual(list(markup),[['weak',true,'Reversal ranking Insufficient sample IC 0.010']]);assert.ok(decode(words(markup)).includes(words_));assert.deepEqual(figuresOf(markup),[['IC','0.010']]);
+    }
+    assert.ok(!decode(words(await reader().open())).includes('too few to tell'));
+  });
   await check('each part opens with its answer: how many months it ranked right, what the top tenth earned and whether they rise in order',async()=>{
     const markup=await reader().open(),mixed=await reader({models:[{...USED,record:{...RECORD,horizon:1,tenths:MIXED}}]}).open();
     assert.deepEqual(said(markup,'IC by month'),['','2 months with a positive IC, 1 negative']);assert.deepEqual(barsIn(part(markup,'IC by month')),['','is-below',''],'the order of its scores in one colour');

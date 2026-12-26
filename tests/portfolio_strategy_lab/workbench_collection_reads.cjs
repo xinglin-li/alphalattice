@@ -66,7 +66,7 @@ function environment(transport) {
     }};
   }
   const c = {...library.clock, console, URLSearchParams, Date, Number, Math, Set, Map, Object, Array,
-    String, Promise, JSON, Boolean, Error, AbortController,
+    String, Promise, JSON, Boolean, Error, AbortController, AbortSignal,
     app:{page:'books',book:null,session:null,input:null,tasks:[],inputs:[],compareOther:null},
     window:{ALPHA_PRODUCT:true,FIXTURES:null,addEventListener(){}},
     document:{body:{dataset:{page:'books'}}},
@@ -480,8 +480,9 @@ async function servedWire(launch) {
     const headers={...init.headers,Cookie:cookie,...(method==='POST' ? {Origin:origin} : {})};
     if(legacyOnly)headers.Accept='application/json';
     const response=await fetch(origin+url,{...init,headers});
-    // The decisions' own read answers in its own time, beside these exchanges.
-    if(url!=='/api/decisions')exchanges.push({url,method,accept:init.headers.Accept,media:response.headers.get('content-type'),status:response.status});
+    // The decisions' own read answers in its own time, beside these exchanges; so does the question who answers on the
+    // port, which a command asks first and which carries no headers.
+    if(!['/api/decisions','/api/liveness'].includes(url))exchanges.push({url,method,accept:init.headers.Accept,media:response.headers.get('content-type'),status:response.status});
     if(url!=='/api/session?context=1')return response;
     // Hold the valid launch cookie while the Workbench starts with an older write token.
     const session=await response.json();

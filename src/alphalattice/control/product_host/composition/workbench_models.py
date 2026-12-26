@@ -47,6 +47,7 @@ from alphalattice.investment.alpha_research.evaluation.record import (
     model_record,
     model_standing,
     months_after,
+    sessions_missing,
 )
 from alphalattice.investment.alpha_research.experiments.authoring import ALPHA_EXPERIMENT_KIND
 from alphalattice.investment.alpha_research.experiments.development_artifacts import (
@@ -123,7 +124,8 @@ def read_workbench_models(
         or its try, what it is, the days it was scored on, the running strategies it serves, its
         figures and where it stands by them. One in use is read from the strategy's own record,
         month by month and to its last settled day; one from a file from its scorecard; another has
-        what its study measured, each figure None where it recorded none. `trainings`, the newest
+        what its study measured, each figure None where it recorded none. One read on too few days
+        for a word says how many more it needs (`sessions_missing`). `trainings`, the newest
         first, are a trained one's months with what each learned from and how the months after it
         came out; `leans` the factors its newest training leaned on, each with its share, the
         largest first; and `first` the ten companies one in use rates highest on its last day. A
@@ -171,7 +173,7 @@ def read_workbench_models(
                 "record": own["record"] and own["record"] | stands,
                 "first": _first(own["updates"], companies) if own["updates"] else None,
                 **stands,
-                **{name: told[name] for name in _MEASURED},
+                **{name: told[name] for name in (*_MEASURED, "sessions_missing")},
                 "leans": own["leans"],
                 "trainings": own["trainings"],
                 "unread": own["unread"],
@@ -293,18 +295,24 @@ def _measured(
     key = ("study_measures", studies)
     found: dict[str, dict[str, float | None]] | None = operations.todays.get(key)
     if found is None:
-        found = history.read_study_measures(tuple(_MEASURED.values()))
+        found = history.read_study_measures((*_MEASURED.values(), "n_obs"))
         if found.keys() >= {*studies}:
             operations.todays[key] = found
     return found
 
 
 def _told(measured: Mapping[str, float | None]) -> dict[str, Any]:
-    """A model's figures as its study measured them, each None where it recorded none, and where it
-    stands by them."""
+    """A model's figures as its study measured them, each None where it recorded none, where it
+    stands by them, and how many more sessions it needs where they are too few for a word."""
     own = {name: measured.get(metric) for name, metric in _MEASURED.items()}
-    unknown = own["ic"] is None
-    return {**own, "standing": None if unknown else model_standing((own["ic"], own["ic_t"]))}
+    counted, together = measured.get("n_obs.counted"), measured.get("sessions_together")
+    # a study that does not say how many it kept together is older, and stands by its own t
+    read = None if counted is None or together is None else (int(counted), int(together))
+    return {
+        **own,
+        "standing": None if own["ic"] is None else model_standing(own["ic_t"], read),
+        "sessions_missing": 0 if own["ic"] is None or read is None else sessions_missing(*read),
+    }
 
 
 def _used(operations: _PortfolioOperationsCore) -> dict[str, _Use]:

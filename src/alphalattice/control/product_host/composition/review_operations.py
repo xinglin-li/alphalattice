@@ -254,6 +254,7 @@ def execute(
                 view_entity_id=request.view_entity_id,
                 view_topic=request.view_topic,
                 view_last_days=request.view_last_days,
+                page=caller == "HUMAN",
             )
             if not _pages_citations(request):  # an agent's dated review offers its committee
                 return committee.offer(operations, section, selector, caller)

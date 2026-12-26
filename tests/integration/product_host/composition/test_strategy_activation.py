@@ -118,8 +118,8 @@ def test_a_refused_swap_leaves_the_manifest_as_it_was(tmp_path: Path, refused: s
 
 
 def test_no_start_writes_while_a_daily_update_is_bound_to_the_rows(tmp_path: Path) -> None:
-    """An unfinished update could not go on once the rows its plan names had moved: the start is
-    refused before it writes, naming the update, and goes through once that has ended."""
+    """A running update could not go on once the rows its plan names had moved: the start or stop
+    is refused before it writes, naming the update, and goes through once that has ended."""
     owner = _owner(tmp_path, _closed(book(BOOK, "first")), book(DRAFTED, "second"))
     before = owner.manifest()
     owner.updating = lambda: RUN
@@ -127,6 +127,8 @@ def test_no_start_writes_while_a_daily_update_is_bound_to_the_rows(tmp_path: Pat
         owner.resume(BOOK, lambda _: _taken(DRAFTED))
     with pytest.raises(ValueError, match=rf"strategy_activation\.update_unfinished:{RUN}"):
         owner.start_file("mine-1", lambda _at: None, lambda _: _taken(DRAFTED))
+    with pytest.raises(ValueError, match=rf"strategy_activation\.update_unfinished:{RUN}"):
+        owner.deactivate(DRAFTED)
     assert owner.manifest() == before
     way = explain(f"strategy_activation.update_unfinished:{RUN}")
     assert str(RUN) in way["detail"] and way["next_requests"]["task"]["task_id"] == str(RUN)

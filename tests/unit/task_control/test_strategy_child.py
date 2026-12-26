@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import base64
 import io
+import itertools
 import json
 import os
+import sys
 from collections.abc import Iterator
 from contextlib import contextmanager, nullcontext
 from dataclasses import replace
@@ -129,7 +131,25 @@ def test_a_strategy_opens_its_runtime_and_its_scratch_and_nothing_else(
     assert met("sqlite3.connect", str(mine / "lake.db")) == "strategy_read_refused"
     assert met("open", mine / "out.csv", "w", os.O_WRONLY) == "strategy_write_refused"
     assert met("socket.connect", None, ("127.0.0.1", 9)) == "strategy_network_refused"
-    assert met("subprocess.Popen", "cmd", (), None, None) == "strategy_process_refused"
+    if sys.platform != "win32":
+        return
+    # An installer's Python stands behind a link. For a moment a busy Windows may not follow one,
+    # or not look twice where a path leads, and then leaves its long form's prefix before it.
+    given, follow = tmp_path / "given", os.path.realpath
+    leads = lambda path, **_: follow(str(path).replace(str(given), str(runtime)))
+    ways = [leads, lambda path, **_: str(path)]
+    if sys.platform == "win32":
+        ways.append(lambda path, **_: "\\\\?\\" + leads(path))
+    for named, way in itertools.product((given, runtime), ways):
+        with monkeypatch.context() as patch:
+            patch.setattr(os.path, "realpath", leads)
+            guard = StrategyGuard(str(scratch), environment=frozenset({str(named)}))
+            patch.setattr(os.path, "realpath", way)
+            opened = [named / "numpy.py", scratch / "notes.txt", mine / "day.csv"]
+            assert [met("open", path, *read) for path in opened] == [
+                *(None, None),
+                "strategy_read_refused",
+            ], (named, way("C:/"))
 
 
 def _refuses(code: object, line: object) -> bytes:

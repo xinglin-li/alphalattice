@@ -968,6 +968,7 @@ class _PortfolioOperationsCore:
                         self.data_update,
                         selected_sizing=DailyPortfolioSizing(updates.session.workspace),
                         file_days=StrategyFileDays(updates.session.workspace, updates.clock),
+                        cancel=self.cancel,
                     )
         return self._research_updates
 
@@ -998,7 +999,7 @@ class _PortfolioOperationsCore:
                         clock=self.dispatcher.clock,
                         hold=self._hold_activation,
                         owes=lambda name: self.updates is not None and self.updates.owes(name),
-                        updating=self._unfinished_update,
+                        updating=self._running_update,
                     )
         return self._activations
 
@@ -1201,10 +1202,10 @@ class _PortfolioOperationsCore:
     def research_strategies(self, owner: ResearchStrategyPreparation) -> None:
         self._research_strategies = owner
 
-    def _unfinished_update(self) -> UUID | None:
-        """The daily update that has not ended here, by its Task."""
+    def _running_update(self) -> UUID | None:
+        """The daily update that runs here or is about to, by its Task."""
         updates = self.research_updates
-        return None if updates is None else updates.unfinished()
+        return None if updates is None else updates.running()
 
     def _closing_strategies(self) -> tuple[str, ...]:
         """The replaced strategies that still have a session to decide, enter or settle."""
@@ -1301,6 +1302,10 @@ class _PortfolioOperationsCore:
         # Members one responsibility calls in another, declared for the type checker.
 
         def _worker_idle(self) -> None: ...
+
+        def cancel(
+            self, task_id: UUID, *, expected_task_hash: str | None = None
+        ) -> dict[str, object]: ...
 
         def _source_consent(self) -> EvidenceSourceConsent: ...
 
@@ -1436,6 +1441,7 @@ class _PortfolioOperationsCore:
             *,
             committee_context: dict[str, Any] | None = None,
             before: dict[str, str] | None = None,
+            day: PublishedDay | None = None,
         ) -> dict[str, object]: ...
 
         def pending_decisions(self, *, caller: OperationCaller = "HUMAN") -> dict[str, object]: ...
@@ -1507,6 +1513,8 @@ class _PortfolioOperationsCore:
             self,
             selector: BookSelector,
             floor: Callable[[str, str], Floor | None] | None = None,
+            *,
+            every_record: bool = False,
         ) -> PublishedDay: ...
 
         def _bind_evidence_storage_admission(self) -> None: ...

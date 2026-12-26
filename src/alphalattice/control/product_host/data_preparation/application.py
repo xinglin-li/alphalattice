@@ -17,6 +17,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationErro
 
 from alphalattice.capabilities.causal_inputs.availability import information_available_at
 from alphalattice.capabilities.data.enums import UniverseIndex
+from alphalattice.capabilities.data.errors import DataProviderError
 from alphalattice.capabilities.data.universe import FROZEN_UNIVERSE_SOURCES
 from alphalattice.capabilities.domain_contracts import host_stop
 from alphalattice.capabilities.domain_contracts.domain.errors import (
@@ -123,9 +124,11 @@ from alphalattice.foundation.market_data_ops.runtime.universe_onboarding import 
     DataTargetSessionLag,
     ListingUnitObservation,
     listing_outcome_category,
+    provider_retry_at,
 )
 from alphalattice.foundation.market_data_ops.sources.manifest import UniverseManifest
 from alphalattice.foundation.market_data_ops.sources.providers import (
+    DEFERRED_PROVIDER_CODES,
     MarketDataProvider,
     YFinanceMarketDataProvider,
 )
@@ -136,7 +139,10 @@ from alphalattice.foundation.market_data_ops.sources.universe import (
     bootstrap_from_candidate_manifest_document,
     candidate_manifest_document,
 )
-from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.foundation.market_data_ops.storage.duckdb import (
+    MarketDataRepository,
+    holds_market,
+)
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
 from alphalattice.interface.local_application.goals import NASDAQ_100
 from alphalattice.kernel import storage
@@ -722,7 +728,7 @@ class WorkspacePreparationApplication:
             if latest
             else workspace_inputs
         )
-        local_data = (self.session.workspace / "market-data.duckdb").is_file()
+        local_data = holds_market(self.session.workspace)
         successor = next(
             (
                 task
@@ -881,7 +887,7 @@ class WorkspacePreparationApplication:
             MarketDataRepository(self.session.workspace).onboarding_preview(
                 str(owned["onboarding_id"])
             )
-            if owned is not None and (self.session.workspace / "market-data.duckdb").is_file()
+            if owned is not None and holds_market(self.session.workspace)
             else None
         )
         ready = task.lifecycle is TaskLifecycle.SUCCEEDED
@@ -1060,9 +1066,7 @@ class WorkspacePreparationApplication:
             existing_inputs, named_list = predecessor.existing_inputs, predecessor.first_use_list
         elif (held := self._restored_through(manifest)) is not None:
             named_list = self._held_list(manifest)
-        elif (self.session.workspace / "market-data.duckdb").exists() and not self._restored_empty(
-            manifest
-        ):
+        elif holds_market(self.session.workspace) and not self._restored_empty(manifest):
             if manifest.data_update is None:
                 raise ValueError("workspace_preparation.existing_data_requires_explicit_binding")
             try:
@@ -1141,7 +1145,7 @@ class WorkspacePreparationApplication:
         producer = self.session.task_control_registry.pending_task_for_kind(DATA_UPDATE_TASK_KIND)
         if producer is not None:
             task_id = str(producer.task_id)
-            local_data = (self.session.workspace / "market-data.duckdb").is_file()
+            local_data = holds_market(self.session.workspace)
             return {
                 "status": producer.lifecycle.value,
                 "task_id": task_id,
@@ -2144,7 +2148,26 @@ class WorkspacePreparationApplication:
                 }
             self._sources_allowed()
             captured = self.clock()
-            bootstrap = gate.source_loader(observed_at=captured, **list_named(plan.standard))
+            try:
+                bootstrap = gate.source_loader(observed_at=captured, **list_named(plan.standard))
+            except DataProviderError as error:
+                if not error.failure.retryable or error.failure.code not in DEFERRED_PROVIDER_CODES:
+                    raise
+                progress = self._load(task.task_id, "progress", optional=True) or {}
+                count = int(progress.get("source_deferrals", 0))
+                backoff = provider_retry_at(self.clock(), str(task.task_id), count)
+                retry_at = max(backoff, error.retry_after_at or backoff)
+                self._listings_progress(
+                    task,
+                    {
+                        "phase": stage,
+                        "retry_after_at": retry_at.isoformat(),
+                        "source_deferrals": count + 1,
+                    },
+                )
+                return StageExecutionResult(
+                    StageDisposition.DEFERRED, failure_code=error.failure.code
+                )
             if bootstrap.standard.construction_rule != plan.standard.construction_rule:
                 raise ValueError(
                     "candidate manifest does not match the workspace preparation scope"
@@ -2199,7 +2222,8 @@ class WorkspacePreparationApplication:
             retained = onboarding.runner.retained_progress()
             activity = self._bound_listing_observer(task, execution, stage, retained)
             onboarding.runner.listing_observer = activity.observe
-            if self._load(task.task_id, "progress", optional=True) is None:
+            progress = self._load(task.task_id, "progress", optional=True) or {}
+            if progress.get("phase") != stage:
                 # The denominator is known once the sources are captured and the
                 # units admitted: say "0 of N" (or a continuation's retained counts)
                 # before the first chunk returns, not after it.

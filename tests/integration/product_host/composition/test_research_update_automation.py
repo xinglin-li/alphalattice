@@ -34,6 +34,7 @@ from alphalattice.control.product_host.composition.decision_advancement import (
     DecisionAdvancementApplication,
 )
 from alphalattice.control.product_host.composition.goals import GoalApplication
+from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.composition.portfolio_research_operations import (
     PortfolioResearchOperations,
 )
@@ -61,6 +62,7 @@ from alphalattice.control.workspace_runtime.content_store import (
 )
 from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.interface.local_application.cli_contract import refusal_words
 from alphalattice.interface.local_application.goals import (
     DAILY_NETWORK_ASK,
     DAILY_NETWORK_ASKS,
@@ -392,7 +394,7 @@ def test_a_schedule_another_strategy_had_stopped_goes_on_from_the_next_session(
         assert running.close(timeout=None)
 
 
-@pytest.mark.parametrize("ended", ["SUCCEEDED", "CANCELLED"])
+@pytest.mark.parametrize("ended", ["SUCCEEDED", "CANCELLED", "BY_ITS_OWN_PLAN", "BY_ANOTHER"])
 def test_a_schedule_that_goes_on_again_never_runs_an_earlier_day_still_open(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ended: str
 ) -> None:
@@ -404,15 +406,20 @@ def test_a_schedule_that_goes_on_again_never_runs_an_earlier_day_still_open(
 
     def answer(operation: str) -> dict[str, object]:
         """As the plan's owner does, an undated plan answers an open day first."""
-        is_open = state[0] == "DEFERRED"
+        is_open = state[0] in {"DEFERRED", "BY_ITS_OWN_PLAN"}
         target = "2026-09-08" if is_open else hosts.now.date().isoformat()
         if operation == PLAN:
             owner = {"in_flight": {"task_id": str(open_day), "lifecycle": state[0]}}
             plan = {"update_plan_hash": "a" * 64, "target_session": target}
+            if state[0] == "BY_ITS_OWN_PLAN":  # only other work had moved it: planned anew, once
+                state[0], is_open = "CANCELLED", False
             return {"status": "PLANNED", **plan, **(owner if is_open else {})}
         if operation == RUN:
             ran.append(target)
             return {"status": "REUSED_EXACT", "task_id": None}
+        if state[0] == "BY_ANOTHER":  # it stopped, and another update did its day since
+            led = {"operation": "STATUS", "task_id": str(UUID(int=9))}
+            return {"status": "RECOVERY_REQUIRED", "next_requests": {"successor": led}}
         return {"status": state[0], "update": {"target_session": "2026-09-08"}}
 
     hosts.answer = answer
@@ -442,6 +449,25 @@ def test_a_schedule_that_goes_on_again_never_runs_an_earlier_day_still_open(
     for _ in range(3):
         running._cycle()
     assert (ran, running.held_by_earlier_days()) == (["2026-09-11"], {})
+
+
+@pytest.mark.proves("product_host.each_strategy_keeps_its_own_last_refusal")
+def test_each_strategys_refused_day_is_told_until_it_runs(tmp_path: Path) -> None:
+    """A second strategy's day covers no refusal of the first; a new Host knows none yet."""
+    hosts, moved = _Hosts(tmp_path), "research_update.binding_changed"
+    turns: dict[str | None, dict[str, object]] = {BOOK: refused(moved)}
+    running = hosts.host(BOTH)
+    running.execute = lambda asked: turns.get(asked.strategy_package_id, {"status": "NOTHING_DUE"})
+    running.configure(enabled=True, package_ids=(BOOK, DRAFTED), chosen_by="HUMAN")
+    hosts.next_day(running)
+    outcome = {**refusal_words(moved), **turns[BOOK]}
+    told = {BOOK: {"observed_at": hosts.now.isoformat(), "outcome": outcome}}
+    assert running.readback()["refused_days"] == told and outcome["detail"]
+    assert hosts.host(BOTH).refused_days() == {}
+    turns.clear()
+    running.command_completed()  # the work under way ended: the day is asked again
+    running._cycle()
+    assert running.refused_days() == {}
 
 
 @pytest.mark.parametrize(

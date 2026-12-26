@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING, Literal, NamedTuple, Protocol, Self, cast, run
 from uuid import UUID
 
 import numpy as np
+import numpy.typing as npt
+import pyarrow as pa
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.data.enums import ExecutionSessionStatus
@@ -1026,11 +1028,12 @@ def _holding_returns(
     A listing held with no bar at an end of the holding is valued there at its last official
     close: its return is to that close on the session it stops, zero while no bar comes, and from
     that close once one does. A dividend dated while it has no price counts once, in the window
-    it trades again or leaves the book. A bar that is there and cannot be read stays without a
-    return.
+    it trades again or leaves the book. At an end whose bar has a price and no volume it is valued
+    at that price (`_untraded`). A bar that is there and cannot be read stays without a return.
     """
     observed = market_on_axis(snapshot, axis)
     rows = local_qa_point_rows(observed, schedule)
+    untraded_entry, untraded_end = _untraded(rows, "entry"), _untraded(rows, "holding_end")
     returns = np.array(rows.column("simple_return").to_numpy(zero_copy_only=False), dtype=float)
     unpriced = np.flatnonzero(np.isnan(returns) & (np.asarray(weights) > 0))
     if not unpriced.size:
@@ -1042,22 +1045,37 @@ def _holding_returns(
     for index, row in zip(unpriced, rows.take(unpriced).to_pylist(), strict=True):
         listing, no_open = axis[index], ExecutionSessionStatus.NO_OFFICIAL_OPEN
         first, last = row["entry_open_split_adjusted"], row["holding_end_open_split_adjusted"]
-        paid = 0.0
+        paid, since = 0.0, None
+        priced = row["holding_end_status"] in _ELIGIBLE or bool(untraded_end[index])
         if row["entry_status"] == no_open:
             since, first = entry.get(listing, (None, None))
-            if since is not None and (row["holding_end_status"] in _ELIGIBLE or listing in leaving):
-                paid = _dividends_after(market, listing, since, schedule.holding_end_session)
+        elif untraded_entry[index] or (row["entry_status"] in _ELIGIBLE and untraded_end[index]):
+            since = schedule.entry_session
         elif row["entry_status"] not in _ELIGIBLE:
             continue
+        if since is not None and (priced or listing in leaving):
+            paid = _dividends_after(market, listing, since, schedule.holding_end_session)
         if row["holding_end_status"] == no_open:
             _, last = end.get(listing, (None, None))
-        elif row["holding_end_status"] not in _ELIGIBLE:
+        elif not priced:
             continue
         if first is not None and last is not None:
             returns[index] = admitted_open_to_open_simple_returns(
                 *(np.array([value]) for value in (first, last, paid))
             )[0]
     return returns
+
+
+def _untraded(rows: pa.Table, end: Literal["entry", "holding_end"]) -> npt.NDArray[np.bool_]:
+    """Where a listing's bar at that end of the holding has a price and no volume: a session
+    nobody traded it in, so no order is made and a holding stays at that price, as a list is
+    judged (`list_book._over_windows`). None where no listing at all has a volume in the session:
+    that is a fault of the data, not a quiet day."""
+    status = rows.column(f"{end}_status").to_numpy(zero_copy_only=False)
+    price = rows.column(f"{end}_open_split_adjusted").to_numpy(zero_copy_only=False).astype(float)
+    untraded = (status == ExecutionSessionStatus.ELIGIBILITY_UNKNOWN) & (price > 0.0)
+    traded = np.isin(status, [v.value for v in _ELIGIBLE]).any()
+    return np.asarray(untraded & np.isfinite(price) & traded, dtype=np.bool_)
 
 
 def _dividends_after(
@@ -1563,6 +1581,7 @@ def settle_entry(
 
     A listing with no bar on the entry session has no order: a holding stays as it is carried, or
     after SESSIONS_WITHOUT_A_BAR such sessions in a row leaves for cash, and nothing new is bought.
+    One whose bar has a price and no volume has none either, and its holding stays at that price.
 
     Args:
         checkpoint: Exact policy/component and listing authority.
@@ -1584,7 +1603,8 @@ def settle_entry(
         or proposal.book.schedule.holding_end_session != proposal.schedule.entry_session
     ):
         raise ValueError("portfolio_update.entry_observation_or_state_invalid")
-    rows = local_qa_point_rows(observed, proposal.schedule).to_pylist()
+    table = local_qa_point_rows(observed, proposal.schedule)
+    rows, untraded = table.to_pylist(), _untraded(table, "entry")
     eligible_statuses = {v.value for v in _ELIGIBLE}
     pretrade, cash, _ = _drift_to_exit(proposal.book, observed)
     provider = _provider(checkpoint, proposal.book, proposal.input, open_selected_book)
@@ -1596,7 +1616,7 @@ def settle_entry(
     )
     eligible = _decision_eligible_listings(proposal.input)
     for index, row in enumerate(rows):
-        if row["entry_status"] == ExecutionSessionStatus.NO_OFFICIAL_OPEN:
+        if row["entry_status"] == ExecutionSessionStatus.NO_OFFICIAL_OPEN or untraded[index]:
             continue  # no order is made in it: a holding stays, and nothing new is bought
         if (
             checkpoint.ordered_listing_ids[index] in eligible

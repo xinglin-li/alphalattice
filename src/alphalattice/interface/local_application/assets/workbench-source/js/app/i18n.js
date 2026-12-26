@@ -201,9 +201,9 @@ const I18N = (() => {
   }
   /* A failed dictionary load resolves too: the product paints in English rather than not at all. */
   let loading = null;
+  const waits = (next) => ['zh', 'cn', 'zh-CN'].includes(next) && !window.ALPHA_ZH_READY;
   function ensure(next) {
-    const zh = ['zh', 'cn', 'zh-CN'].includes(next);
-    if (!zh || window.ALPHA_ZH_READY) return null;
+    if (!waits(next)) return null;
     if (loading) return loading;
     loading = new Promise((resolve) => {
       let tag = document.querySelector('script[data-alpha-zh]');
@@ -226,7 +226,7 @@ const I18N = (() => {
     said: (text) => validCatalog() ? message(text, null, said) : '',
     plural: (count, one, many, vars) => validCatalog() ? composed(vars, (v) => plural(count, one, many, v)) : '',
     set,
-    ensure,
+    ensure, waits,
     get locale() {
       return locale;
     },
@@ -274,12 +274,12 @@ const I18N = (() => {
       'research_workspace.manifest_refused', 'storage.input_binding_missing',
       'task_control.wake_task_stopped', 'research_history.saved_result_unreadable',
       'strategy_deploy.not_judged', 'strategy_deploy.file_did_not_run',
-      'strategy_activation.another_runs', 'strategy_activation.update_unfinished',
+      'strategy_activation.another_runs', 'strategy_activation.book_too_short', 'strategy_activation.update_unfinished',
       'strategy_activation.still_settling', 'portfolio_results.saved_risk_link_missing', 'portfolio_results.saved_risk_link_unverified',
       'data.issues.decided_by_rule']) {
       const words = MESSAGE_WORDS[id];
       if (!words) continue;
-      // Every slot the sentence names is captured, and each Chinese slot takes its own value.
+      // Every slot the sentence names is captured, and each Chinese slot takes its own value, one named twice in its turn.
       const pieces = words.en.split(/(\{\w+\})/), slots = pieces.filter((_, i) => i % 2);
       const parts = pieces.filter((_, i) => !(i % 2));
       if (slots.length === 1 && !parts[1] && s === parts[0].trimEnd()) {
@@ -289,8 +289,12 @@ const I18N = (() => {
       const pattern = '^' + parts.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('(.*?)') + '$';
       const match = s.match(new RegExp(pattern));
       if (match) {
-        return words['zh-CN'].replace(/\{\w+\}/g,
-          (slot) => slots.includes(slot) ? lookup(match[slots.indexOf(slot) + 1]) : slot);
+        const next = {};
+        return words['zh-CN'].replace(/\{\w+\}/g, (slot) => {
+          const turn = slots.indexOf(slot, next[slot]), at = turn < 0 ? slots.lastIndexOf(slot) : turn;
+          next[slot] = at + 1;
+          return at < 0 ? slot : lookup(match[at + 1]);
+        });
       }
     }
     // The unit's recorded cause and way on follow this registered sentence.

@@ -55,6 +55,7 @@ from alphalattice.interface.local_application.cli_contract import (
     RequestProvenance,
     command,
     entry,
+    refusal_words,
     worded,
 )
 from alphalattice.interface.local_application.dispatcher import LocalBackgroundDispatcher
@@ -367,6 +368,12 @@ OVERTAKEN: Final = frozenset(
 planned again reads what moved."""
 
 
+def _before(plan: Mapping[str, object], first: date | None) -> bool:
+    """Whether a plan is of a day before the first one the schedule may run."""
+    target = plan.get("target_session")
+    return first is not None and target is not None and str(target) < first.isoformat()
+
+
 def _refused(answer: Mapping[str, object]) -> bool:
     """Whether a plan or run was refused, by its owner or at the dispatcher's admission, which
     says how in the status itself (`REFUSED_INVALID_COMMAND`, `REFUSED_QUEUE_FULL`)."""
@@ -473,6 +480,8 @@ class ResearchUpdateAutomation:
         """What was run to settle the index's list this session: each once."""
         self._earlier: dict[str, dict[str, object]] = {}
         """The strategies an earlier day still open holds back, each by its refused attempt."""
+        self._refusals: dict[str, dict[str, object]] = {}
+        """Each strategy's last refused attempt, until its day runs or the next session begins."""
 
     @property
     def manifest(self) -> ResearchWorkspaceManifest:
@@ -595,6 +604,16 @@ class ResearchUpdateAutomation:
                 return {}
             return dict(self._earlier)
 
+    def refused_days(self) -> dict[str, dict[str, object]]:
+        """Each strategy whose day the schedule could not run, by its last attempt.
+
+        Returns:
+            When it was asked and the refusal it met, by strategy; empty while the schedule is off.
+            A service started since has not asked yet, and learns it as it asks the day again.
+        """
+        with self._lock:
+            return dict(self._refusals)
+
     def readback(self) -> dict[str, object]:
         """Read scheduling status, admission, last attempt and maintenance failure.
 
@@ -624,6 +643,7 @@ class ResearchUpdateAutomation:
                 else self._next_due.isoformat(),
                 "failure_code": self.host.last_error_code,
                 "last_attempt_in_service": self._last_attempt,
+                "refused_days": self.refused_days(),
                 "source_or_fit_authority_granted": False,
                 "detail": (
                     "Runs only while this Local Web service is running. Closing the browser "
@@ -860,6 +880,7 @@ class ResearchUpdateAutomation:
         self._after.clear()
         self._set_aside.clear()
         self._earlier.clear()
+        self._refusals.clear()
 
     def _arm(self, value: datetime | None) -> None:
         self._next_due = value
@@ -1097,6 +1118,7 @@ class ResearchUpdateAutomation:
                 self._set_aside.clear()  # its own plan, never the stopped day's again
                 self._lists.clear()
                 self._pauses.clear()
+                self._refusals.clear()
                 # What a replaced one still owes settles after them, on the data they brought.
                 due = (*settings.package_ids, *self._closing_ones())
                 self._pending += [p for p in due if p not in self._pending]
@@ -1130,18 +1152,24 @@ class ResearchUpdateAutomation:
                 plan.get("plan_hash"), schedule_version, plan
             ):
                 return self._next_on_its_list(package, idles)
+            if _before(plan, first) and "in_flight" not in plan:
+                # It was the person's, and this plan ended it (`DecisionAdvancementApplication`).
+                plan = self.execute(
+                    PortfolioResearchOperationRequest(
+                        operation="RESEARCH_UPDATE_PLAN", strategy_package_id=package
+                    )
+                )
         with self._lock:
             # Disabling while PLAN is opening artifacts prevents admission.
             if self._closing or self._schedule_version != schedule_version:
                 return
             result = plan
             self._earlier.pop(package, None)
-            target = plan.get("target_session")
-            if first is not None and target is not None and str(target) < first.isoformat():
+            if _before(plan, first):
                 # An earlier day still open answers for the strategy: it is the person's to finish
                 # or cancel, never the schedule's to run. It is read at each idle until it ends.
                 result = {
-                    **refused(f"research_update.date_behind_update:{target}"),
+                    **refused(f"research_update.date_behind_update:{plan['target_session']}"),
                     "next_requests": {
                         **_in_flight_task_step(plan),
                         "plan": {
@@ -1155,12 +1183,16 @@ class ResearchUpdateAutomation:
             elif plan.get("status") == "PLANNED" and self.manifest.manifest_hash == manifest_hash:
                 with self._kept(package, idles, schedule_version):
                     result = self._run(package, plan, settings)
+            asked = {"observed_at": now.isoformat(), "outcome": result}
             self._last_attempt = {
                 "strategy_package_id": package,
                 "settings_hash": settings.content_hash,
-                "observed_at": now.isoformat(),
-                "outcome": result,
+                **asked,
             }
+            self._refusals.pop(package, None)
+            if _refused(result):
+                words = refusal_words(str(result.get("failure_code")))
+                self._refusals[package] = {**asked, "outcome": {**words, **result}}
             if result.get("task_id"):
                 self._watched[package] = str(result["task_id"])
             elif self.manifest.manifest_hash != manifest_hash:
@@ -1322,14 +1354,18 @@ class ResearchUpdateAutomation:
         overtook, as often as a refused day is asked again on a pause: planned beside the update
         that moved the data, it is refused or overtaken once more inside that one bound, and an
         idle asks again however often. An earlier open day it only waited for has ended once it
-        neither moves nor waits: the newest due session is planned at once.
+        neither moves nor waits, and so has one another update does in its place (`successor`):
+        the newest due session is planned at once, which joins that update or finds its day done.
         """
         status = read.get("status")
-        if status in _MOVING | {"REFUSED"} or self._watched.get(package) != task_id:
+        done = "successor" in cast("dict[str, object]", read.get("next_requests") or {})
+        moves = status in _MOVING | {"REFUSED"} and not done
+        if moves or self._watched.get(package) != task_id:
             return
-        if package in self._earlier:
+        if package in self._earlier or done:
             if status != "DEFERRED":
-                del self._watched[package], self._earlier[package]
+                del self._watched[package]
+                self._earlier.pop(package, None)
                 self._pending += [package] if package not in self._pending else []
             return
         del self._watched[package]
@@ -1537,10 +1573,10 @@ def dated_plan(
         answer = _with_later_plan(answer, package, later)
         next_requests = cast("dict[str, object]", answer["next_requests"])
         next_requests.update(_in_flight_task_step(answer))
+        first = "Follow this one's Task to its end" if "in_flight" in answer else "Run this one"
         answer["detail"] = (
             f"This is the update for the {target} close, and it has not finished. The {later} "
-            f"close comes after it. Follow this one's Task to its end, then send the plan for "
-            f"{later}."
+            f"close comes after it. {first}, then send the plan for {later}."
         )
     found = named or _as_of(target)
     if found is None or answer.get("status") == "REFUSED":
@@ -1674,9 +1710,10 @@ def first_update(
 ) -> dict[str, object]:
     """The activated strategy's first update, admitted in the activation's own act.
 
-    The person's activation and the first use's agent's alike plan the update for the first use's
-    named date while its goal delegates, else for the latest completed session, and admit its run,
-    so neither waits on the other. It is recorded under the first use, whose lead's goal wait sees
+    For the first use's own strategy (`first_use_serves`), the person's activation and its agent's
+    alike plan the update for its named date while its goal delegates; for any other, and with none
+    open, for the latest completed session. Its run is admitted at once, so neither waits on the
+    other. The first use's is recorded under it, whose lead's goal wait sees
     it end, and the Host wakes a Codex lead's session when it does. A named date whose information
     is not yet available is held until it is (`ResearchUpdateAutomation.hold`) and then run once,
     recorded under the goal while it stays open (`held`); the delegation still ends on time. The
@@ -1690,11 +1727,13 @@ def first_update(
             return {}
     else:
         first_use = host.goals.first_use()
-    live = (
-        first_use
-        if first_use is not None and (host.goals.first_use_delegation(first_use)["active"] or held)
-        else None
-    )
+    live = None
+    if first_use is not None and (held or host.goals.first_use_delegation(first_use)["active"]):
+        from .first_use_road import first_use_serves  # lazy: a start beside an open first use
+
+        under = None if provenance is None else provenance.goal_id
+        if held or first_use_serves(host, first_use, activated, under):
+            live = first_use
     named = None if live is None else live.declaration.target_date
     scope = (
         REQUEST_PROVENANCE.set(

@@ -228,6 +228,7 @@ PUBLIC_SEAMS = frozenset(
     {
         "execute",
         "session_projection",
+        "admit_reader",
         "today",
         "day_report",
         "listing",
@@ -245,6 +246,7 @@ PUBLIC_SEAMS = frozenset(
         "read_workbench_process",
         "named_days",
         "workbench_review",
+        "read_published_review",
         "open_html",
         "page_frame",
         "load_authoring_document",
@@ -403,7 +405,13 @@ def registered_route_probes(live: Any) -> tuple[RouteProbe, ...]:
                 None,
             ),
             ("GET", "/api/workbench/review"): ({}, "workbench_review", None),
+            ("GET", "/api/workbench/published-review"): (
+                {"review_publication_hash": HASH},
+                "read_published_review",
+                None,
+            ),
             ("GET", "/api/session"): ({}, "session_projection", None),
+            ("POST", "/api/session/reading"): ({}, "admit_reader", None),
             ("POST", WORKBENCH_LINK_PATH): ({}, "token_urlsafe", None),
             ("GET", "/"): ({}, "page_frame", None),
             ("GET", "/workbench.html"): ({}, "page_frame", None),
@@ -525,7 +533,7 @@ def public_seam(live: Any, seam: str) -> tuple[Any, str, Any | None]:
         from alphalattice.control.product_host.composition import record_operations
 
         return record_operations, seam, None
-    if seam == "workbench_review":
+    if seam in {"workbench_review", "read_published_review"}:
         from alphalattice.control.product_host.composition import workbench_review
 
         return workbench_review, seam, None
@@ -535,6 +543,8 @@ def public_seam(live: Any, seam: str) -> tuple[Any, str, Any | None]:
         owner = live.service
     elif seam in {"read", "read_external"}:
         owner = live.activity
+    elif seam == "admit_reader":
+        owner = live.dispatcher
     elif seam == "receive":
         owner = live.native_usage_reader
     elif seam in {"activate", "deactivate"}:

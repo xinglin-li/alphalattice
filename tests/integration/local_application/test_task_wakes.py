@@ -506,7 +506,8 @@ def test_a_host_that_cannot_reach_codex_refuses_the_wake_and_waits_in_the_turn(
         assert reachable["status"] == "WAKE_REGISTERED"
         assert reachable["wake"]["thread_id"] == THREAD
         assert codex.probes() == [THREAD, THREAD]
-        assert list(inside_home.iterdir()) == []
+        # The Host serves in this process, whose stores may hold a temporary file of their own here.
+        assert list(inside_home.glob(".codex-thread-probe-*")) == []
         monkeypatch.setenv("CODEX_HOME", str(live.workspace))
         assert client.request(registration)["failure_code"] == "local_client.codex_unreachable"
         assert codex.probes() == [THREAD, THREAD]

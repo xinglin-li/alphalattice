@@ -893,20 +893,32 @@ _BOOKS = (
 
 
 _STUDY_MEASURES: Final = (
-    "SELECT CAST(e.task_id AS VARCHAR) AS task, m.metric, arg_min(m.value, m.recorded_seq) AS value"
+    "SELECT CAST(e.task_id AS VARCHAR) AS task, m.metric,"
+    " json_extract_string(m.dims, '$.sessions') AS counts, m.value,"
+    " json_extract_string(m.dims, '$.sessions_together') AS together"
     " FROM trial_measure m JOIN experience e USING (trial_id)"
-    " WHERE e.workspace_id = $w AND list_contains($metrics, m.metric) GROUP BY ALL"
+    " WHERE e.workspace_id = $w AND list_contains($metrics, m.metric)"
+    " AND coalesce(json_extract_string(m.dims, '$.names'), 'ranked') = 'ranked'"
+    " QUALIFY dense_rank() OVER (PARTITION BY e.task_id ORDER BY m.recorded_seq, m.artifact_id,"
+    " coalesce(json_extract_string(m.dims, '$.candidate'), '')) = 1"
 )
 
 
 def study_measures(
     con: Any, *, workspace: str, metrics: list[str]
 ) -> dict[str, dict[str, float | None]]:
-    """What each study `workspace` ran measured of itself, by its Task: the first value recorded of
-    each metric named. A study that measured none has no entry."""
+    """What each study `workspace` ran measured of itself, over the names its model ranked, by its
+    Task: the metrics named, all of one candidate, the first recorded and by its name the first of
+    those recorded at once. A figure it has no value for is None, never another's. A count of
+    sessions has what it counts after its metric's name (`n_obs.counted`), and `sessions_together`
+    is what the study's t kept together, where it says so. A study that measured none has no
+    entry."""
     found: dict[str, dict[str, float | None]] = {}
     for row in _rows(con, _STUDY_MEASURES, {"w": workspace, "metrics": metrics}):
-        found.setdefault(row["task"], {})[row["metric"]] = row["value"]
+        own = found.setdefault(row["task"], {})
+        own[".".join(filter(None, (row["metric"], row["counts"])))] = row["value"]
+        if row["together"] is not None:
+            own["sessions_together"] = float(row["together"])
     return found
 
 

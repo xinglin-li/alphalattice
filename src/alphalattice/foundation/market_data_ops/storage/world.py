@@ -69,11 +69,13 @@ from alphalattice.foundation.market_data_ops.sources.manifest import (
     UniverseManifest,
 )
 from alphalattice.foundation.market_data_ops.sources.membership import (
+    WITHDRAWN,
     MembershipEpoch,
     MembershipEvent,
     MembershipSchedule,
     UniverseBootstrapRecord,
     resolve_membership_schedule,
+    standing_events,
 )
 from alphalattice.foundation.market_data_ops.storage.universe_workspace import (
     UniverseWorkspaceReader,
@@ -456,10 +458,12 @@ def _commit_universe_members(
     intervals: Iterable[tuple[str, date, date | None]],
     provider: str,
     known: Sequence[int] = (),
+    retracted: Mapping[tuple[str, date], int] | None = None,
 ) -> None:
     """Admit one universe's legacy intervals through its registered StorePort, under
     MARKET_OBSERVED; each interval known at its `known` time, in microseconds, when given: when
-    its membership was decided."""
+    its membership was decided. `retracted` names intervals that never stood, by listing and
+    first day, each with the time that was decided."""
     port = history.store()
     if port is None:
         raise DataError(
@@ -475,6 +479,18 @@ def _commit_universe_members(
         for listing, start, end in intervals
     ]
     rows = [row | _known(at) for row, at in zip(rows, known, strict=True)] if known else rows
+    if retracted:
+        rows = [row | {"retracted": False} for row in rows] + [
+            {
+                "universe_id": identity,
+                "listing_id": world_listing(listing),
+                "valid_from": start.isoformat(),
+                "valid_to": None,
+                "retracted": True,
+            }
+            | _known(at)
+            for (listing, start), at in retracted.items()
+        ]
     if rows:
         lineage = port.log.require_lineage("provider", provider)
         port.publish("universe_member", lineage, _arrow(rows), MARKET_OBSERVED)
@@ -932,9 +948,11 @@ def membership_schedule(
     # each decision time, including decisions after that close. Apply its facts only once known,
     # so the interval projection cannot move a historical selection before the decision.
     journal = membership_events(market_profile_id, workspace_id=workspace_id, connection=connection)
-    by_listing: dict[str, list[Any]] = {}
-    for event in sorted(journal, key=lambda item: (item.effective_session, item.sequence)):
-        by_listing.setdefault(event.listing_id, []).append(event)
+    by_listing: dict[str, list[Any]] = {event.listing_id: [] for event in journal}
+    for event in sorted(
+        standing_events(journal), key=lambda item: (item.effective_session, item.sequence)
+    ):
+        by_listing[event.listing_id].append(event)
     cohort = set(bootstrap.cohort_listing_ids)
     selected_at = datetime(1970, 1, 1, tzinfo=UTC) + timedelta(microseconds=cutoff_us)
     members = []
@@ -995,7 +1013,9 @@ def _admit_universe_intervals(
 ) -> None:
     """Admit the bootstrap cohort and its journal as legacy membership intervals, each known
     when its membership was decided, never before it took effect (MARKET_OBSERVED): the cohort's
-    when the bootstrap was admitted, an entry's and an exit's when their events were."""
+    when the bootstrap was admitted, an entry's and an exit's when their events were. What a
+    withdrawn event had changed is put right as of its withdrawal: an interval it opened is
+    retracted, one it closed is open again."""
     identity = history.definition_lineage(
         "universe", universe_name(workspace_id, bootstrap.market_profile_id)
     )
@@ -1007,7 +1027,8 @@ def _admit_universe_intervals(
     }
     intervals: list[tuple[str, date, date | None]] = []
     known: list[int] = []
-    for event in sorted(events, key=lambda item: (item.effective_session, item.sequence)):
+    standing = standing_events(events)
+    for event in sorted(standing, key=lambda item: (item.effective_session, item.sequence)):
         decided = max(_us(event.observed_at), _us(event.decided_at), _us(event.effective_session))
         if event.kind == "ENTRY":
             if event.listing_id in active:
@@ -1023,7 +1044,22 @@ def _admit_universe_intervals(
     for listing, (start, at) in active.items():
         intervals.append((listing, start, None))
         known.append(at)
-    _commit_universe_members(identity, intervals, provider, known)
+    withdrawals = {e.reference_hash: _us(e.decided_at) for e in events if e.authority == WITHDRAWN}
+    opened = {(listing, start) for listing, start, _ in intervals}
+    retracted: dict[tuple[str, date], int] = {}
+    for event in events:
+        if (at := withdrawals.get(event.event_hash)) is None:
+            continue
+        listing, day = event.listing_id, event.effective_session
+        known = [
+            max(when, at)
+            if name == listing and start <= day and (end is None or day < end)
+            else when
+            for (name, start, end), when in zip(intervals, known, strict=True)
+        ]
+        if event.kind == "ENTRY" and (listing, day) not in opened:
+            retracted[listing, day] = at
+    _commit_universe_members(identity, intervals, provider, known, retracted)
 
 
 def admit_universe(database: Path, workspace_id: str) -> None:

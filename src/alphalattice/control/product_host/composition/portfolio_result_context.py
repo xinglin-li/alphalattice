@@ -5,15 +5,17 @@ from __future__ import annotations
 import json
 from bisect import bisect_left
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import astuple, dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 from uuid import UUID
 
 import numpy as np
+import pyarrow as pa
 from numpy.typing import NDArray
 
+from alphalattice.capabilities.domain_contracts.arrow_identity import arrow_ipc_table_change_hash
 from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
@@ -137,6 +139,13 @@ from alphalattice.protocols.plugin_contract.readers import BookDay
 
 from .research_experiments import review_requests
 from .strategy_activation import position_basis
+
+if TYPE_CHECKING:
+    from alphalattice.foundation.market_data_ops.sources.contracts import CorporateActionEvent
+    from alphalattice.foundation.market_data_ops.sources.manifest import (
+        ManifestListing,
+        UniverseManifest,
+    )
 
 
 def position_rows(
@@ -991,8 +1000,9 @@ def book_sectors(workspace: Path, body: Mapping[str, Any]) -> dict[str, Any]:
     return value
 
 
-_DATE_RISK: BoundedMemo[tuple[str, ...], risk_desk.BookRisk] = BoundedMemo()
-"""Each book's Risk, bound to its authority, recipe, positions and current carried rows."""
+_DATE_RISK: BoundedMemo[tuple[str, ...], _WorkedOut | dict[str, Any]] = BoundedMemo()
+"""What each book's Risk came to, or why it could not be worked out, bound to its authority, recipe
+and positions and to the market data its later returns follow from, as that was read."""
 
 
 def date_risk(
@@ -1036,7 +1046,7 @@ def book_day(operations: Any, task: UUID) -> BookDay:
     publication = PortfolioUpdatePublication.model_validate(raw)
     positions = portfolio_update_positions(publication, earlier)
     workspace, manifest = operations.workspace_session.workspace, operations.manifests.current
-    book = _dated_book(workspace, manifest, body, positions)
+    book = _dated_book(workspace, manifest, body, positions).book()
     if isinstance(book, dict):
         raise ValueError(str(book["reason"]))
     model = book.model()
@@ -1066,42 +1076,24 @@ def _risk_session_gap(start: date, through: date) -> int:
     )
 
 
-def _dated_risk_inputs(
-    workspace: Path,
-    surface: CausalRiskReturnSurface,
-    classification: SectorRevisionMap,
-    sessions: tuple[date, ...],
-    session: date,
-    readback: Mapping[str, Any],
-    positions: PortfolioUpdatePositions,
-) -> tuple[
-    date,
-    NDArray[np.float64],
-    list[str],
-    tuple[str, ...],
-    set[str],
-    dict[str, float],
-    float,
-    tuple[date, ...],
-]:
-    """Prepare the covered listing axis and return history for one dated position."""
-    classified = {entry.listing_id for entry in classification.entries}
-    listings = tuple(v for v in surface.epoch.ordered_listing_ids if v in classified)
-    calendar = (
-        [p.formation_session for p in planned_local_qa_schedule(sessions[-1], session)]
-        if session > sessions[-1]
-        else [session]
-    )
-    gap = tuple(v for v in calendar if sessions[-1] < v < session)
-    carried = _carried_returns(workspace, surface, listings, (sessions[-1], *gap))
-    formation, forward, hashes = (
-        (session, *carried) if carried else (calendar[1], np.empty((0, len(listings))), [])
-    )
-    missing = {v for v, column in zip(listings, forward.T, strict=True) if np.isnan(column).any()}
-    held = dict(zip(readback["listing_labels"], positions.weights, strict=True))
-    total = sum(abs(w) for w in held.values())
-    covered = sum(abs(held.get(v, 0.0)) for v in listings if v not in missing) / (total or 1.0)
-    return formation, forward, hashes, listings, missing, held, covered, gap
+@dataclass(frozen=True, slots=True)
+class _Later:
+    """The market data a surface's later returns are derived from, as it was read."""
+
+    universe: UniverseManifest
+    scope: tuple[ManifestListing, ...]
+    sessions: tuple[date, ...]
+    sources: Mapping[str, tuple[pa.Table, tuple[CorporateActionEvent, ...]]]
+
+    def content(self) -> list[object]:
+        """Everything the returns follow from, by its value: the bars by their change hash."""
+        read = [self.sources[listing.listing_id] for listing in self.scope]
+        return [
+            self.universe.revision_sha256,
+            [[listing.listing_id, listing.symbol] for listing in self.scope],
+            arrow_ipc_table_change_hash(pa.concat_tables([bars for bars, _actions in read])),
+            [[str(part) for part in astuple(action)] for _bars, held in read for action in held],
+        ]
 
 
 @dataclass(frozen=True, slots=True)
@@ -1109,17 +1101,25 @@ class _DatedBook:
     """A dated book on the listing axis of its day's model, and how that model is asked for."""
 
     formation: date
-    exact: bool
-    """Whether the model stands at the book's own session and covers every listing."""
     listings: tuple[str, ...]
     weights: NDArray[np.float64]
     uncovered: Mapping[str, float]
     covered: float
     source: str
-    bound: tuple[str, str]
-    """The authority and the recipe the model answers for."""
+    bound: tuple[object, ...]
+    """The authority and the recipe the model answers for, and the returns it is fitted on with
+    their sessions where nothing else names them."""
     sectors: SectorHistory
     model: Callable[[], FactorIdiosyncraticRiskSurface]
+
+
+@dataclass(frozen=True, slots=True)
+class _DatedSources:
+    """A dated book by what was read for it, and how it is worked out from that."""
+
+    bound: tuple[object, ...]
+    """All that the book and its Risk follow from, by value."""
+    book: Callable[[], _DatedBook | dict[str, Any]]
 
 
 def _dated_book(
@@ -1127,8 +1127,9 @@ def _dated_book(
     manifest: ResearchWorkspaceManifest,
     readback: Mapping[str, Any],
     positions: PortfolioUpdatePositions,
-) -> _DatedBook | dict[str, Any]:
-    """The book beside its day's model, or the answer that says why no model fits it."""
+) -> _DatedSources:
+    """What the book is worked out from beside its day's model, or the answer that says why no
+    model fits it."""
     session = positions.schedule.formation_session
     # A drafted strategy's positions read its own authority's Risk; the installed books', the
     # research slot's.
@@ -1143,7 +1144,13 @@ def _dated_book(
     )
     installed = installed_authority(workspace, manifest, drafted)
     if installed is None:
-        return _listed_book(workspace, readback, positions)
+        listed = _listed_book(workspace, readback, positions)
+        given = (
+            (listed["reason"], listed["covered_weight"])
+            if isinstance(listed, dict)
+            else (*listed.bound, listed.listings, listed.weights.tolist(), listed.source)
+        )
+        return _DatedSources((positions.position_hash, session, *given), lambda: listed)
     root, authority = installed
     surface = RiskReturnArtifactStore(root).load_manifest(authority.risk_return_surface_hash)
     reader = CausalRiskReturnReader(root)
@@ -1154,40 +1161,61 @@ def _dated_book(
             category="sector-maps", content_hash=authority.sector_map_hash, model=SectorRevisionMap
         )
     )
-    formation, forward, hashes, listings, missing, held, covered, gap = _dated_risk_inputs(
-        workspace, surface, classification, sessions, session, readback, positions
+    classified = {entry.listing_id for entry in classification.entries}
+    listings = tuple(v for v in surface.epoch.ordered_listing_ids if v in classified)
+    calendar = (
+        [p.formation_session for p in planned_local_qa_schedule(sessions[-1], session)]
+        if session > sessions[-1]
+        else [session]
     )
+    gap = tuple(v for v in calendar if sessions[-1] < v < session)
+    later = _later_market(workspace, surface, listings, (sessions[-1], *gap)) if gap else None
+    held = dict(zip(readback["listing_labels"], positions.weights, strict=True))
     recipe_hash, required = risk_desk.day_model()
-    stop = bisect_left(sessions, formation)  # the rows a formation reads end before it
-    kept = sessions[max(0, stop - required + len(forward)) : stop]
-    if not covered or len(kept) + len(forward) != required:
-        why = "return_surface_short_of_the_date" if covered else "positions_outside_the_risk_axis"
-        return _unevaluated(f"risk_research.{why}", covered)
-    columns = [surface.epoch.ordered_listing_ids.index(v) for v in listings]
-    source = canonical_hash({"surface": surface.surface_hash, "carried": hashes})
-    sectors = sector_history_as_of(closure, classification.sector_revision).subset(listings)
+    bound = (authority.authority_hash, recipe_hash)
 
-    def model() -> FactorIdiosyncraticRiskSurface:
-        returns = np.vstack([reader.read_sessions(surface, kept)[:, columns], forward])
-        held_sessions = (*kept, *gap[: len(forward)])
-        days = (formation,)
-        models = risk_desk.day_risks(
-            days, held_sessions, returns, listings, classification, source, sectors
+    def book() -> _DatedBook | dict[str, Any]:
+        carried = (np.empty((0, len(listings))), []) if not gap else _carried(later, listings)
+        formation, (forward, hashes) = (
+            (session, carried) if carried else (calendar[1], (np.empty((0, len(listings))), []))
         )
-        return models[formation].surface
+        missing = {v for v, row in zip(listings, forward.T, strict=True) if np.isnan(row).any()}
+        total = sum(abs(w) for w in held.values())
+        covered = sum(abs(held.get(v, 0.0)) for v in listings if v not in missing) / (total or 1.0)
+        stop = bisect_left(sessions, formation)  # the rows a formation reads end before it
+        kept = sessions[max(0, stop - required + len(forward)) : stop]
+        if not covered:
+            return _unevaluated("risk_research.positions_outside_the_risk_axis", covered)
+        if len(kept) + len(forward) != required:
+            return _unevaluated("risk_research.return_surface_short_of_the_date", covered)
+        columns = [surface.epoch.ordered_listing_ids.index(v) for v in listings]
+        source = canonical_hash({"surface": surface.surface_hash, "carried": hashes})
+        sectors = sector_history_as_of(closure, classification.sector_revision).subset(listings)
 
-    return _DatedBook(
-        formation=formation,
-        exact=formation == session and not missing,
-        listings=listings,
-        weights=np.asarray([0.0 if v in missing else held.get(v, 0.0) for v in listings]),
-        uncovered={v: w for v, w in held.items() if w and (v in missing or v not in listings)},
-        covered=covered,
-        source=source,
-        bound=(authority.authority_hash, recipe_hash),
-        sectors=sectors,
-        model=model,
-    )
+        def model() -> FactorIdiosyncraticRiskSurface:
+            returns = np.vstack([reader.read_sessions(surface, kept)[:, columns], forward])
+            held_sessions = (*kept, *gap[: len(forward)])
+            days = (formation,)
+            models = risk_desk.day_risks(
+                days, held_sessions, returns, listings, classification, source, sectors
+            )
+            return models[formation].surface
+
+        return _DatedBook(
+            formation=formation,
+            listings=listings,
+            weights=np.asarray([0.0 if v in missing else held.get(v, 0.0) for v in listings]),
+            uncovered={v: w for v, w in held.items() if w and (v in missing or v not in listings)},
+            covered=covered,
+            source=source,
+            bound=bound,
+            sectors=sectors,
+            model=model,
+        )
+
+    read = None if later is None else later.content()
+    follows = (*bound, positions.position_hash, [*held.items()], surface.surface_hash)
+    return _DatedSources((*follows, session, sessions[-1], gap, read), book)
 
 
 def _listed_book(
@@ -1236,9 +1264,10 @@ def _listed_book(
     if not covered:
         return _unevaluated("risk_research.positions_outside_the_risk_axis")
     source, sectors = str(asked["content_hash"]), history.subset(listings)
+    fitted = simple[:, whole]
 
     def model() -> FactorIdiosyncraticRiskSurface:
-        returns = np.log1p(simple[:, whole])
+        returns = np.log1p(fitted)
         days = (day,)
         models = risk_desk.day_risks(
             days, axis[1:], returns, listings, classification, source, sectors
@@ -1247,13 +1276,15 @@ def _listed_book(
 
     return _DatedBook(
         formation=day,
-        exact=True,
         listings=listings,
         weights=np.asarray([held.get(name, 0.0) for name in listings]),
         uncovered={name: weight for name, weight in held.items() if name not in listings},
         covered=covered,
         source=source,
-        bound=(state.sector_revision, recipe_hash),
+        bound=(
+            *(state.sector_revision, recipe_hash),
+            *(axis[1:], change_xxh3_128_hex(fitted.tobytes())),
+        ),
         sectors=sectors,
         model=model,
     )
@@ -1275,9 +1306,22 @@ class DatedRisk:
     does not cover is not named."""
 
 
-def _told(book: _DatedBook, risk: risk_desk.BookRisk) -> DatedRisk:
-    parts = zip(book.listings, book.weights, risk.shares, strict=True)
-    return DatedRisk(
+@dataclass(frozen=True, slots=True)
+class _WorkedOut:
+    """What a book's Risk came to. It holds no company's name, which may change under it."""
+
+    told: DatedRisk
+    specific: float
+    largest: tuple[str, ...]
+    """The listings of the five largest parts, a holding each, the largest first."""
+    covered: float
+    source: str
+
+
+def _worked_out(book: _DatedBook) -> _WorkedOut:
+    risk, w = risk_desk.book_risk(book.model(), book.weights), book.weights
+    parts = zip(book.listings, w, risk.shares, strict=True)
+    told = DatedRisk(
         as_of=book.formation,
         volatility=float(np.sqrt(risk.variance)),
         annualized=float(np.sqrt(risk.variance * TRADING_SESSIONS_PER_YEAR)),
@@ -1285,6 +1329,14 @@ def _told(book: _DatedBook, risk: risk_desk.BookRisk) -> DatedRisk:
         shares={
             listing: (float(weight), float(share)) for listing, weight, share in parts if weight
         },
+    )
+    five = np.argsort(-risk.shares, kind="stable")[:5]
+    return _WorkedOut(
+        told=told,
+        specific=risk.specific / risk.variance,
+        largest=tuple(book.listings[i] for i in five if w[i]),
+        covered=book.covered,
+        source=book.source,
     )
 
 
@@ -1294,36 +1346,32 @@ def _evaluated(
     readback: Mapping[str, Any],
     positions: PortfolioUpdatePositions,
 ) -> dict[str, Any]:
-    book = _dated_book(workspace, manifest, readback, positions)
-    if isinstance(book, dict):
-        return book
-    formation, listings, w = book.formation, book.listings, book.weights
-    names = {row["listing_id"]: row for row in holdings(readback)}
-    risk = _date_risk(book, positions)
-    told = _told(book, risk)
+    risk = _date_risk(_dated_book(workspace, manifest, readback, positions))
+    if isinstance(risk, dict):
+        return dict(risk)
+    names, told = {row["listing_id"]: row for row in holdings(readback)}, risk.told
     return {
         "risk_status": "EVALUATED",
-        "risk_as_of": formation.isoformat(),
+        "risk_as_of": told.as_of.isoformat(),
         "sessions_before_the_positions": _risk_session_gap(
-            formation, positions.schedule.entry_session
+            told.as_of, positions.schedule.entry_session
         ),
         "volatility_per_session": told.volatility,
         "volatility_annualized": told.annualized,
         "systematic_share": told.systematic,
-        "specific_share": risk.specific / risk.variance,
+        "specific_share": risk.specific,
         "top_contributors": [
             {
-                "listing_id": listings[i],
-                "alias": names[listings[i]]["alias"],
-                "name": names[listings[i]]["name"],
-                "weight": float(w[i]),
-                "share": float(risk.shares[i]),
+                "listing_id": listing,
+                "alias": names[listing]["alias"],
+                "name": names[listing]["name"],
+                "weight": told.shares[listing][0],
+                "share": told.shares[listing][1],
             }
-            for i in np.argsort(-risk.shares, kind="stable")[:5]
-            if w[i]
+            for listing in risk.largest
         ],
-        "covered_weight": book.covered,
-        "source_hash": book.source,
+        "covered_weight": risk.covered,
+        "source_hash": risk.source,
         "claim": "REPORT_ONLY_NEVER_USED_FOR_WEIGHTS",
     }
 
@@ -1337,59 +1385,52 @@ def dated_risk(
     """What `date_risk` answers, with every holding's part where that names the largest five; the
     reason it gives where the positions are not evaluated."""
     try:
-        book = _dated_book(workspace, manifest, readback, positions)
-        if isinstance(book, dict):
-            return str(book["reason"])
-        return _told(book, _date_risk(book, positions))
+        risk = _date_risk(_dated_book(workspace, manifest, readback, positions))
+        return str(risk["reason"]) if isinstance(risk, dict) else risk.told
     except (ValueError, OSError, KeyError, IndexError, RuntimeError) as error:
         return safe_failure_code(str(error)) or "risk_research.date_risk_unavailable"
 
 
-def _date_risk(book: _DatedBook, positions: PortfolioUpdatePositions) -> risk_desk.BookRisk:
+def _date_risk(sources: _DatedSources) -> _WorkedOut | dict[str, Any]:
     """What the day's model says of the book, worked out once while its sources stand."""
-    canonical = json.dumps(
-        [
-            *book.bound,
-            positions.position_hash,
-            book.formation.isoformat(),
-            book.listings,
-            book.weights.tolist(),
-            book.source,
-        ],
-        allow_nan=False,
-        separators=(",", ":"),
-    )
+    canonical = json.dumps(sources.bound, allow_nan=False, separators=(",", ":"), default=str)
     key = (change_xxh3_128_hex(canonical.encode("utf-8")), canonical)
     cached = _DATE_RISK.get(key)
     if cached is not None:
         return cached
-    risk = risk_desk.book_risk(book.model(), book.weights)
-    if book.exact:
-        _DATE_RISK[key] = risk
+    book = sources.book()
+    risk = _DATE_RISK[key] = book if isinstance(book, dict) else _worked_out(book)
     return risk
 
 
-def _carried_returns(
+def _later_market(
     workspace: Path, surface: CausalRiskReturnSurface, listings: tuple[str, ...], sessions: Any
-) -> tuple[NDArray[np.float64], list[str]] | None:
-    """The returns of `sessions` after the first, derived as the surface's own from market data.
-
-    A listing the workspace's market data lacks stays NaN; None when none derives.
-    """
-    if len(sessions) < 2:
-        return np.empty((0, len(listings))), []
+) -> _Later | None:
+    """The market data of `sessions`, the surface's last and those since; None when the workspace
+    holds no such universe or listing."""
     market = MarketDataRepository(workspace)
     try:
         universe = market.load_universe_manifest_revision(surface.epoch.universe_manifest_revision)
         scope = market.listing_scope(universe, listing_ids=listings)
     except (ValueError, OSError, KeyError):
         return None
-    returns = np.full((len(sessions) - 1, len(listings)), np.nan)
+    return _Later(universe, scope, sessions, listing_sources(market, scope, sessions))
+
+
+def _carried(
+    later: _Later | None, listings: tuple[str, ...]
+) -> tuple[NDArray[np.float64], list[str]] | None:
+    """The returns of the sessions after the surface's last, derived as the surface's own.
+
+    A listing the workspace's market data lacks stays NaN; None when none derives.
+    """
+    if later is None:
+        return None
+    returns = np.full((len(later.sessions) - 1, len(listings)), np.nan)
     hashes: list[str] = []
-    sources = listing_sources(market, scope, sessions)
-    for listing in scope:
+    for listing in later.scope:
         try:
-            rows = listing_returns(universe, listing, sessions, sources)
+            rows = listing_returns(later.universe, listing, later.sessions, later.sources)
         except RiskReturnSurfaceError:
             continue
         returns[:, listings.index(listing.listing_id)] = [r["open_total_return_log"] for r in rows]

@@ -31,7 +31,7 @@ from alphalattice.kernel.execution import (
     failing_loops,
 )
 from tests._support.portfolio_strategy_lab_fixtures import live  # noqa: F401
-from tests.integration.product_host.test_local_web_service import _json
+from tests.integration.product_host.test_local_web_service import _json, _request
 
 TEST_SOURCE = "src/alphalattice/control/product_host/serving.py"
 WAIT = 20.0
@@ -281,3 +281,46 @@ def test_an_idle_stop_waits_for_the_request_being_answered(live, monkeypatch) ->
         ticks[0] += 40
         assert not live.dispatcher._idle_expired(900, lambda: False)
     assert live.dispatcher._idle_expired(900, lambda: False)
+
+
+@pytest.mark.proves("product_host.no_background_failure_ends_the_host")
+def test_a_persons_input_keeps_the_host_and_moves_no_trim(live, monkeypatch) -> None:  # noqa: F811
+    """What a person does on the page holds the Host for one idle span. A read holds nothing, the
+    trims come when they would have, no writer opens for it, and a Host that stops refuses it."""
+    held = live.dispatcher
+    ticks = [held._last_needed]
+    monkeypatch.setattr(dispatcher, "monotonic", lambda: ticks[0])
+    assert _json(live, "/api/session")["instance"] == live.web.application.external_instance
+
+    def quiet() -> float:
+        """The next trim's moment, once the last request has ended."""
+        wait_until(lambda _: held._foreground_idle(suspended=True), timeout=20, what="its end")
+        return cast(float, held.seconds_to_trim(120, 1800))
+
+    def reads() -> None:
+        assert _json(live, "/api/session/reading", method="POST", payload={}) == {
+            "status": "READING"
+        }
+
+    # A Host that stays puts its writer away at two idle minutes, whatever is done on the page.
+    due = quiet()
+    ticks[0] += 100
+    reads()
+    assert quiet() == pytest.approx(due - 100), "the trim did not move"
+    ticks[0] += 21
+    assert live.trim_idle() and not live.session.writer_lease.held
+    reads()
+    assert not live.session.writer_lease.held, "and the writer stays away"
+    # One that does not stay ends 900 s after the last input, whatever is only read.
+    _json(live, "/api/session")
+    assert quiet() == pytest.approx(120)
+    ticks[0] += 100
+    reads()
+    ticks[0] += 899
+    assert _json(live, "/api/session")["session_token"]
+    quiet()
+    assert not held._idle_expired(900, lambda: False)
+    ticks[0] += 1
+    assert held._idle_expired(900, lambda: False)
+    status, _, raw = _request(live, "/api/session/reading", method="POST", payload={})
+    assert status == 400 and b"local_application.dispatcher_closed" in raw

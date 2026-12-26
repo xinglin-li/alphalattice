@@ -15,7 +15,8 @@ const LiveToday = (() => {
     return I18N.zh ? [`${year} 年 `, `${month} 月 ${date} 日 ${weekday}`, ''] : [`${weekday}, `, `${at.toLocaleDateString('en-US', {month: 'short', timeZone: 'UTC'})} ${date}`, `, ${year}`];
   }
   const dayOnly = (iso) => (iso ? dayWords(String(iso).slice(0, 10))[1].replace(/ 周\S+$/, '') : ''); // the day alone, without its weekday
-  const unfinished = (review) => say(review === 'COMMITTEE_OPEN' ? 'committee_open' : 'review_unfinished');
+  /* What a day still waits for: a review nobody has begun is only pending. */
+  const unfinished = (v) => say(v.review === 'COMMITTEE_OPEN' ? 'committee_open' : v.review_begun === false ? 'review_pending' : 'review_unfinished');
   /* One state for the date, the most useful one: what the day came to. A review stands for its day however many hours pass;
    * the Host says `expired` only of one made on evidence that had run out already, which has to be made again before the open. */
   function verdictOf(v) {
@@ -71,7 +72,7 @@ const LiveToday = (() => {
   /* ---- the verdict, and the report ---- */
   function verdict(v) {
     if (v?.status !== 'TODAY') return '';
-    if (!v.verdict) return html`<span class="page-verdict">${unfinished(v.review)}</span>`;
+    if (!v.verdict) return html`<span class="page-verdict">${unfinished(v)}</span>`;
     const {words, tone} = verdictOf(v), to = reviewAt(v);
     return link(html`<i class="is-${tone}" aria-hidden="true"></i>${words}`, to.page, 'page-verdict', to.extra);
   }
@@ -83,7 +84,7 @@ const LiveToday = (() => {
   /* The day's other states and dates, and what the report tells its reader of the review, for the facts panel. */
   function facts(v) {
     if (v?.status !== 'TODAY') return [];
-    return [{title: say('review'), body: html`${kv([[say('state'), v.verdict ? v.verdict.words : unfinished(v.review)], ...(v.reviewed ? [[say('reviewed_at'), aged(v.reviewed.at)]] : [])])}${[...v.late.map((one) => one.words), ...(v.read_to ? [v.read_to] : []), ...v.notices].map((one) => html`<p class="caption">${one}</p>`)}`}];
+    return [{title: say('review'), body: html`${kv([[say('state'), v.verdict ? v.verdict.words : unfinished(v)], ...(v.reviewed ? [[say('reviewed_at'), aged(v.reviewed.at)]] : [])])}${[...v.late.map((one) => one.words), ...(v.read_to ? [v.read_to] : []), ...v.notices].map((one) => html`<p class="caption">${one}</p>`)}`}];
   }
 
   /* ---- the day's companies in the shared table: every one held, and those it changed; one opens in the panel ---- */
@@ -196,7 +197,7 @@ const LiveToday = (() => {
   /* A later day still under review, or an older one in view. */
   function near(v) {
     const other = (words, date) => btn(words, 'today-day', date, 'text-btn');
-    const words = v.newer ? other(say('newer', {date: dayOnly(v.newer.date)}), v.newer.date) : v.latest === false ? link(say('older'), 'overview', 'text-btn', {date: '', forward_update: '', performance: '', book: ''}) : '';
+    const words = v.newer ? other(say(v.newer.review_begun === false ? 'newer_pending' : 'newer', {date: dayOnly(v.newer.date)}), v.newer.date) : v.latest === false ? link(say('older'), 'overview', 'text-btn', {date: '', forward_update: '', performance: '', book: ''}) : '';
     return words ? html`<p class="page-way">${words}</p>` : '';
   }
   const set = (name) => (value) => { S[name] = value; patchMain(); };

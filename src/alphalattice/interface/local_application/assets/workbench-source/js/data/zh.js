@@ -4666,8 +4666,6 @@ window.ALPHA_ZH = {
   "Items dropped": "舍弃的条目",
   "Already in flight": "已在处理中",
   "Admitted for earlier book": "已为先前的书受理",
-  "Open from the launch link": "从启动链接打开",
-  "The Host gives this page a session only through the link it printed when it started. Open the Workbench again from that link; a Host started again printed a new one.": "Host 只通过它启动时打印的链接为此页面提供会话。请从该链接重新打开工作台；重新启动的 Host 会打印新的链接。",
   "Waited in queue": "排队等待",
   "Running for": "已运行",
   "Ran for": "运行时长",
@@ -6151,7 +6149,6 @@ window.ALPHA_ZH = {
   // a strategy plan refuses a Risk study short of the history its materialization needs
   "Each formation of a strategy's book needs its Risk study's returns to hold the installed decomposition's initialization and factor-fit history before it ({subject}), and the Risk study named does not, so nothing was planned. Study Risk on the same input from the start named, then plan the strategy again with that Risk study.": "策略之书的每个形成日之前，其风险研究的收益都需要具备已安装分解的初始化和因子拟合历史（{subject}），所指的风险研究不满足，因此没有生成计划。请在同一输入上从所给的起点研究风险，然后用该风险研究重新规划策略。",
   // an update planned on bindings that changed since; a score held by the workspace's data (the fork's claude/v604-deferral-holds-the-place)
-  "The update was planned on bindings that have changed since -- the strategy's activation or models, its catalog or the workspace's declaration -- so it no longer runs or resumes, and no later update of the strategy is planned while it waits; cancel its Task (`alphalattice research-update show --package <package>` names it), then plan the update again.": "这次更新所依据的绑定此后已经改变（策略的激活或模型、其目录或工作区的声明），因此它不再运行或恢复，并且在它等待期间不会规划该策略的后续更新；请取消其任务（`alphalattice research-update show --package <package>` 会给出它），然后重新规划更新。",
   "The workspace's data is not ready to score on ({subject}): a provider's deferral or a data case holds it, an update of it has not finished, or its features are being built. The Task that holds it goes on by its own way, a deferral once its retry time has passed; with none, a data update settles it (`alphalattice data-update plan`, then run its plan) and its read names any data case. Then plan again.": "工作区的数据尚未就绪，无法据此评分（{subject}）：提供方的延迟或某个数据案例使其暂停、其更新尚未完成，或其特征正在构建。暂停它的任务会按其自身的方式继续，延迟则在其重试时间过后继续；若没有这样的任务，数据更新会解决它（`alphalattice data-update plan`，然后运行其计划），其读取会指出任何数据案例。然后重新规划。",
   "Performance source": "绩效来源",
   "Historical report": "历史报告",

@@ -164,9 +164,11 @@ def bystander_threads(tmp_path: Path) -> None:
     running when the contract was made (the process timer, a kept pool): that thread reads outside
     the test's root and lives on. A thread started in setup and read in call, or started in call and
     read in teardown, is refused by name; an integration contract refuses an older thread's
-    non-loopback socket."""
+    non-loopback socket. Its CPU seconds are its own and its threads', no bystander's."""
+    import gc
     import socket
     import threading
+    import time
     from types import SimpleNamespace
 
     from devtools.testing.contracts import LayerContract
@@ -204,6 +206,25 @@ def bystander_threads(tmp_path: Path) -> None:
         call_go.set()
         from_call.join(30)
     assert outcomes["bystander"] is True, outcomes
+
+    def burn() -> None:  # a quarter of a CPU second, whatever the machine's load
+        began = time.thread_time()
+        while time.thread_time() - began < 0.25:
+            pass
+
+    older_go.clear()
+    older = later("busy-bystander", older_go, burn)
+    guard = LayerContract("unit", tmp_path, ({"kind": "module", "name": "refused_backend"},))
+    with guard.active(), guard.own_cpu():  # an older thread's work, and a pass of the collector's
+        older_go.set()
+        older.join(30)
+        gc.collect()
+    assert guard.cpu_seconds < 0.15, guard.cpu_seconds
+    with guard.active(), guard.own_cpu():
+        own = threading.Thread(target=burn)
+        own.start()
+        own.join(30)
+    assert guard.cpu_seconds >= 0.25, guard.cpu_seconds
     refused = "testing.layer_contract: unit file outside temporary root"
     assert refused in str(outcomes["setup-in-call"]), outcomes
     assert refused in str(outcomes["call-in-teardown"]), outcomes
@@ -664,7 +685,7 @@ def _memory_checks_read_no_host():
         }.get(case, "0.4")
         # Wall over with CPU under (own-over) passes in line: the solo admission judges it. Here
         # the test's threads spend 1.1 CPU seconds, within 0.8 wall seconds for own-cpu-over.
-        cpu = "item.stash[collection.CPU] = {'setup': 0.2, 'call': 0.7, 'teardown': 0.2}\n"
+        cpu = "item.stash[collection.CONTRACT].cpu_seconds = 1.1\n"
         (tmp_path / "phase_probe.py").write_text(
             "import pytest\nfrom devtools.testing import collection\n"
             "@pytest.hookimpl(wrapper=True, tryfirst=True)\n"

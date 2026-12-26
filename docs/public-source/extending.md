@@ -125,13 +125,15 @@ The scorecard opens with one word for the difference between the two, after cost
 |---|---|
 | better | The lead is larger than luck gives, counting every file you tried, on a list whose members are known for each day. |
 | cannot be told on this list | The lead is as large, on a list of today's companies. The scorecard shows it with its error and says why it proves nothing. |
+| cannot be told from the files before it | The lead is as large, and files you judged earlier had already shown it. The scorecard says how much of it is the file's own, which files showed most of the rest, and what can tell. |
 | worse | The file fell behind its list by more than luck gives. |
 | cannot be told from luck | Most files end here, good ideas included. |
 | the span is too short to tell | Fewer than two years were judged. You see the measures, and how many more sessions a verdict needs. |
 | did not run | The file stopped on a day; the scorecard says which and what to change. |
 
 - **Better needs the members of each day.** The large list is today's S&P 500, Nasdaq-100 and Dow, read back over the past. It holds companies in years before they joined it, often the years whose rise brought them in, and those that left are missing. A file that finds such companies leads by far and has found nothing. The Nasdaq-100's members are known for each day, so there a file can be called better, unless it learns: the sectors of the earlier days are not known. A model and a factor study read today's companies on every list. A verdict from before 0.3.1 is read by the same rule.
-- **Every file you try raises the bar.** Among a hundred ideas a few look good by luck alone. The scorecard shows how many files this computer has tried, the word the file had when it was judged, and the word its lead would get today.
+- **A file made of earlier ones is no new find.** Joining the best of the files you tried gives a file that leads by the luck they were picked for, and counting files does not show it. So each file's daily lead is also set against those of the files judged before it on the same list. `before_it` on the scorecard is what is left: the file's own lead a year, with its error, and it has to pass the same bar. What can tell of such a file is the last year, which opens when you put it to work, and the days after.
+- **Every file you try raises the bar.** Among a hundred ideas a few look good by luck alone. The bar aims at calling any of them better by luck five times in a hundred; on made-up returns that know nothing it came to between 1.0 and 6.5. The scorecard shows how many files this computer has tried, the word the file had when it was judged, and the word its lead would get today.
 - **A verdict needs four years of prices in your workspace:** one to show the file on its first day, two to judge it on, since a shorter span cannot tell luck from skill, and the last, which stays shut.
 - **What costs would leave of it.** `at_costs` is the lead had every trade cost 10 and 15 basis points a side, the list's own trades too, each with its error. It changes no word. A verdict from before 0.3.1 does not have it, and neither has a span too short to tell.
 - **The days nobody could have fitted it to.** `since_written` counts the sessions since the day these exact bytes were first entered to be judged. What a file's own date says is not read, since a copy can carry any. Once the file is judged on 504 of them, about two years, it gives the lead over those days with its error, for the whole of them and never a yearly one. An edit makes another file, so its count starts again. The last year stays shut, so judge the file again as the years pass.
@@ -152,7 +154,7 @@ A scorecard describes the past on one list. It is no promise, and nothing stops 
 alphalattice --workspace "<dir>" strategy deploy my-idea
 ```
 
-- **Your yes also opens the year that stayed shut, once.** The file is run over it before its first day, and you are shown what it and its list earned there. The result does not take your yes back: it is yours to weigh, and `strategy deactivate` stops the file.
+- **Your yes also opens the year that stayed shut, once.** The file is run over it before its first day, and you are shown what it and its list earned there. The result does not take your yes back: it is yours to weigh. To stop this file alone, take the deactivation your answer offers, or run `alphalattice strategy deactivate <package>` with the package it names; without a name the command stops every strategy at work.
 - **It is a yes to those exact bytes.** An edited file is another strategy: check it, judge it and ask again. The one that ran settles what it decided, under its own name.
 - **The old strategy comes back the same way,** by `strategy deploy` with its name.
 - **A file needs prices up to the last session.** If they end earlier, the answer says so and names the data update.
@@ -207,7 +209,7 @@ A name you leave out, or whose number is missing, has no score that day. `model 
 - **A day is read when enough of the list has a score and a return:** a hundred names, or four fifths of a shorter list. `names_read` and `days_left_out` say how many had them.
 - **`since_written`** counts the sessions since its bytes were first entered, as a strategy's does, and gives its ranking over those it was judged on once there are enough.
 - **It is one of the files tried.** A model and a strategy count together, since a strategy built on the best of fifty models is the fifty-first look at the same years.
-- **Looking further ahead needs more years.** The returns after two neighbouring days share most of their sessions, so days are kept together in runs of four times `ahead`, and a word needs at least four such runs. We simulated a hundred models whose scores say nothing, over nine years at 21 sessions ahead: this rule called one of them better in 4 simulations of 100, and the t value an Alpha study prints would have in 36.
+- **Looking further ahead needs more years.** The returns after two neighbouring days share most of their sessions, so days are kept together in runs of 21 sessions, or of four times `ahead` where that is longer. A word needs at least 504 sessions and four such runs. We simulated a hundred models whose scores say nothing, over nine years at 21 sessions ahead: this rule called one of them better in 4 simulations of 100, and the t value an Alpha study prints would have in 36.
 
 A scorecard says how a model ranked the past on one list. A book pays costs, which this does not count. The Workbench's Models page lists it beside the models a study trained, with each of its months.
 

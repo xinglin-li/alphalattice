@@ -43,7 +43,7 @@ const LiveRecord = (() => {
   const joined = (all) => all.filter(Boolean).map((said, i) => i && !I18N.zh ? said[0].toLowerCase() + said.slice(1) : said).join(I18N.zh ? '\uff0c' : ', ');
   /* A finding out of the record's own figures: how many of its tries passed and what the best earned above its list, and of a day
    * what it changed and what to watch. */
-  const UNTOLD = new Set(['short', 'untold']); // a verdict nothing gave
+  const UNTOLD = new Set(['short', 'untold', 'repeats']); // a verdict nothing gave
   function tested(x) {
     if (x.source === 'file') return joined([t('workbench.page.judged_' + x.word), measured(x)]);
     const how = UNTOLD.has(x.word) ? joined([t('workbench.page.judged_tries', {n: count(x.tries)}), t('workbench.page.judged_' + x.word)]) : x.passed || x.tries === 1 ? triedOf(x) : say('none_passed', {n: count(x.tries)});
@@ -202,7 +202,7 @@ const LiveRecord = (() => {
     if (!files && error) return unread(error);
     const rows = files && [...files.tries].sort((a, b) => (scoreOf(b).score ?? -Infinity) - (scoreOf(a).score ?? -Infinity)), years = rows ? alike(rows, (one) => one.from && Researches.years(one.from, one.to)) : '', mark = rows ? alike(rows, Researches.markSaid) : '';
     return html`${files ? LiveTries.roads(files) : ''}${Panel.section(say('each_try'), DataTable.render('record-tries', {label: say('each_try'), rows, plain: true, key: (one) => one.trial, open: (one) => ({page: 'portfolio-studies', extra: {goal, card: one.trial, part: ''}}),
-      columns: [{key: 'name', word: Researches.say('name'), say: Researches.nameOf}, {key: 'state', word: Researches.say('ended'), width: 'state', say: Researches.stateOf}, {key: 'excess', word: Researches.say('excess'), width: 'figures', sum: years, say: Researches.excess}, {key: 't', word: Researches.say('t'), width: 'number', sum: mark, say: (one) => fmt(scoreOf(one).score, 2)}, {key: 'fall', word: Researches.say('fall'), width: 'number', least: 1, say: (one) => Researches.share(one.deepest_fall)}]}), {tools: link(say('beside'), 'portfolio-studies', 'text-btn', {goal, card: '', part: ''})})}`;
+      columns: [{key: 'name', word: Researches.say('name'), say: Researches.nameOf}, {key: 'state', word: Researches.say('ended'), width: 'state', say: Researches.stateOf}, {key: 'excess', word: Researches.say('excess'), width: 'figures', sum: years, say: Researches.excess}, {key: 't', word: Researches.say('t'), width: 'figures', sum: mark, say: (one) => fmt(scoreOf(one).score, 2)}, {key: 'fall', word: Researches.say('fall'), width: 'number', least: 1, say: (one) => Researches.share(one.deepest_fall)}]}), {tools: link(say('beside'), 'portfolio-studies', 'text-btn', {goal, card: '', part: ''})})}`;
   }
 
   /* ---- a work opened, on a page of its own ---- */

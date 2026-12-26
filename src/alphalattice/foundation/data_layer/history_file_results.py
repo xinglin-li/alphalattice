@@ -165,6 +165,19 @@ _JUDGED: Final = (
     " WHERE family = 'artifact_type' AND name = ?) AND s.workspace_id = ? AND t.state = 'completed'"
     " ORDER BY t.registered_seq DESC"
 )
+_JUDGED_FILES: Final = (
+    "SELECT t.trial_id, json_extract(r.params, '$.file') AS file, s.universe_id AS universe,"
+    " json_extract(t.context, '$.label') AS label, a.content_digest AS scorecard"
+    " FROM trial own JOIN selection asked ON asked.selection_id = own.selection_id"
+    " JOIN selection s ON s.workspace_id = asked.workspace_id"
+    " JOIN trial t ON t.selection_id = s.selection_id"
+    " JOIN recipe r ON r.recipe_key = t.recipe_key"
+    " LEFT JOIN artifact a ON a.trial_id = t.trial_id AND t.state = 'completed'"
+    " AND a.type_id = (SELECT definition_id FROM definition_name"
+    " WHERE family = 'artifact_type' AND name = ?)"
+    " WHERE own.trial_id = ? AND (a.artifact_id IS NOT NULL OR t.trial_id = own.trial_id)"
+    " ORDER BY t.ended_seq"
+)
 
 
 @dataclass(frozen=True)
@@ -492,6 +505,38 @@ def judged(log: HostLog, workspace: str, kind: str) -> list[JudgedTry]:
     return [JudgedTry(*row) for row in log.read(_JUDGED, (SCORECARDS[kind].type, workspace))]
 
 
+class EarlierFile(NamedTuple):
+    """A strategy file's try as another file is set against it."""
+
+    trial: str
+    file: str
+    universe: str
+    label: str | None
+    scorecard: str | None
+    """Its document, by its content's digest; None until it has its verdict."""
+
+
+def judged_earlier(log: HostLog, trial: str) -> list[EarlierFile]:
+    """The strategy files whose verdict was kept by now in the workspace of `trial`, on its list
+    (`others_on_its_list`)."""
+    kept = SCORECARDS["strategy"].type
+    return others_on_its_list(
+        trial, [EarlierFile(*row) for row in log.read(_JUDGED_FILES, (kept, trial))]
+    )
+
+
+def others_on_its_list(trial: str, tries: Sequence[EarlierFile]) -> list[EarlierFile]:
+    """Of a workspace's `tries`, in the order they ended, every other file judged on the list of
+    `trial`: once each, by its newest verdict, so a file is never set against its own bytes."""
+    (own,) = (one for one in tries if one.trial == trial)
+    newest = dict[str, EarlierFile]()
+    for one in tries:
+        if one.scorecard and one.universe == own.universe and one.file != own.file:
+            newest.pop(one.file, None)
+            newest[one.file] = one
+    return list(newest.values())
+
+
 def try_result(con: sqlite3.Connection, trial: str) -> TryResult | None:
     """What a try came to, or None while it is open and when a person stopped it."""
     cards = SCORECARDS.values()
@@ -528,6 +573,7 @@ __all__ = [
     "SESSIONS",
     "TOO_SHORT",
     "Chance",
+    "EarlierFile",
     "FileResult",
     "JudgedTry",
     "ScoresResult",
@@ -536,9 +582,11 @@ __all__ = [
     "file_result",
     "first_entered",
     "judged",
+    "judged_earlier",
     "measures_of",
     "newest_try",
     "open_year",
+    "others_on_its_list",
     "record_failure",
     "record_result",
     "record_year",

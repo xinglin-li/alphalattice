@@ -348,9 +348,11 @@ class ResearchFeatureBuildApplication:
                 )
             if task.lifecycle in {TaskLifecycle.BLOCKED, TaskLifecycle.RECOVERY_REQUIRED}:
                 # This build's Task only, never another of its kind.
-                dispatcher.resume(
+                resumed = dispatcher.resume(
                     {TASK_KIND: ResearchFeatureBuildCommand(self)}, only_task_id=task.task_id
                 )
+                if task.task_id in resumed:
+                    return {"status": "REUSED_IN_FLIGHT", "task_id": str(task.task_id)}
             return self.readback(task.task_id)
         sent = dispatcher.submit(ResearchFeatureBuildCommand(self, payload))
         return sent.answer(

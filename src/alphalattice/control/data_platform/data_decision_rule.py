@@ -19,6 +19,7 @@ from alphalattice.foundation.feature_engine.inputs.gateway import (
     WITHOUT_BARS_CODES,
     FeatureInputAgentCase,
     ListingQualityEvidence,
+    sets_aside_by_choice,
 )
 from alphalattice.foundation.market_data_ops.runtime.remediation import canonical_hash
 from alphalattice.foundation.market_data_ops.sources.contracts import DataRemediationProposal
@@ -390,6 +391,41 @@ def held_decisions(
     return {
         key: one for key, one in held.items() if one.option != QUARANTINE or key[0] in quarantined
     }
+
+
+def choice_in_waiting(
+    choices: Iterable[tuple[Any, Mapping[str, Any]]],
+    case: FeatureInputAgentCase,
+    policy_hash: str,
+    *,
+    waiting: Collection[str],
+) -> tuple[FeatureInputAgentCase, Mapping[str, Any]] | None:
+    """The case and the saved choice to set these companies aside for the same prices, made on an
+    earlier day whose update never ran again to put it into effect; None where the newest choice on
+    them has had its effect, was the rule's own, was made on another list or under another policy,
+    or where its case was cleared or replaced since: the prices were good on a day between.
+
+    Args:
+        choices: Every saved choice with its case, oldest first.
+        case: The day's own case.
+        policy_hash: The policy a choice is executed under now.
+        waiting: The documents of the cases of the day's own list whose choice still waits.
+    """
+    if not case.prices:
+        return None
+    newest, own = None, ""
+    for document, saved in choices:
+        earlier = FeatureInputAgentCase.read_document(document)
+        if earlier.prices == case.prices:
+            newest, own = (earlier, saved), document
+    if newest is None or newest[1].get("effect") or not (receipt := newest[1].get("receipt")):
+        return None
+    stands = (
+        sets_aside_by_choice(receipt)
+        and receipt["execution_policy_hash"] == policy_hash
+        and own in waiting
+    )
+    return newest if stands else None
 
 
 Segments = tuple[tuple[str, str, float], ...]

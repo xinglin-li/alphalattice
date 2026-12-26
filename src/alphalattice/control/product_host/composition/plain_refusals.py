@@ -1402,6 +1402,12 @@ def preparation_deferral(
     message = (
         "workspace_preparation.resume_at" if retry else "workspace_preparation.resume_when_ready"
     )
+    code = answer.get("failure_code")
+    if retry and isinstance(code, str) and (answer.get("progress") or {}).get("source_deferrals"):
+        message = {
+            "data.provider_timeout": "workspace_preparation.source_timeout_at",
+            "data.rate_limited": "workspace_preparation.source_limited_at",
+        }.get(code, message)
     detail = str(worded(message)).replace("{subject}", str(retry))
     return {
         **answer,

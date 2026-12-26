@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.composition.portfolio_operations_core import (
@@ -142,7 +142,11 @@ def _recover(
         # Resume confirms the reopened version, the confirmed version's successor.
         confirmed = str(retry["task_record_hash"])
         before = operations.status(request.task_id)
-    if before["lifecycle"] not in {"RECOVERY_REQUIRED", "QUEUED"}:
+    done = cast(dict[str, object], before.get("attention") or {})
+    if (
+        before["lifecycle"] not in {"RECOVERY_REQUIRED", "QUEUED"}
+        or done.get("resolution") == "SUCCESSOR_SUCCEEDED"  # answered with its successor's read
+    ):
         return {**before, "disposition": "NOT_RECOVERY_REQUIRED"}
     if before["resume_refusal"] is not None:
         return operations._resume_refused(before)

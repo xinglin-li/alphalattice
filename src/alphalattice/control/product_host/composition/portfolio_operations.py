@@ -147,9 +147,11 @@ def execute(
                         operations._research_update_readback(chosen), caller
                     )
                 assert request.update_plan_hash is not None
-                plan = operations.research_updates.resuming(request.update_plan_hash)
-                reused_task = operations.research_updates.reusable(plan)
-                if reused_task is not None:
+                updates = operations.research_updates
+                did = updates.did_instead(request.update_plan_hash)
+                asked = None if did else updates.resuming(request.update_plan_hash)
+                reused_task = did if asked is None else updates.reusable(asked)
+                if asked is None or reused_task is not None:
                     return {
                         "status": "REUSED_EXACT",
                         "task_id": None,
@@ -161,9 +163,7 @@ def execute(
                             }
                         },
                     }
-                sent = operations.dispatcher.submit(
-                    DecisionAdvancementCommand(operations.research_updates, plan)
-                )
+                sent = operations.dispatcher.submit(DecisionAdvancementCommand(updates, asked))
                 if sent.disposition == "JOINED":
                     way_on = sent.answer().get("next_requests")  # a stopped Task's recovery
                     return {
@@ -176,11 +176,11 @@ def execute(
                     "operation": request.operation,
                     "update_plan_hash": request.update_plan_hash,
                 }
-                answer = operations._run_answer(sent, plan.data_plan, again=again)
+                answer = operations._run_answer(sent, asked.data_plan, again=again)
                 if sent.refusal_detail is None:
                     return answer
                 # A refused admission in its code's words, with its way on where it names none.
-                return explain(sent.refusal_detail, strategy_package_id=plan.package_id) | answer
+                return explain(sent.refusal_detail, strategy_package_id=asked.package_id) | answer
             except RecoveryStartHeld as error:
                 offer = operations._task_replan(error.stopped) or {}
                 return {
@@ -463,6 +463,7 @@ def route(call: WorkspaceOperationCall[PortfolioResearchOperations]) -> dict[str
             "next_due_at": None,
             "failure_code": None,
             "last_attempt_in_service": None,
+            "refused_days": {},
             "source_or_fit_authority_granted": False,
             "detail": "No strategy is installed yet, so nothing runs each day.",
             "runs_forward": [],

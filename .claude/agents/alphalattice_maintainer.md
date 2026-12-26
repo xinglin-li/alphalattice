@@ -71,4 +71,4 @@ the index's line count before and after, and any proposed shipped-file change or
 report in one line each.
 
 # Local method
-Before you start, read the person's method for this card where the checkout has it: `.alphalattice/user/cards/alphalattice_maintainer.md` whole, and of `.alphalattice/user/memory/` only the memories whose `domain` is `method:alphalattice_maintainer`. They are the only files outside your assignment you always read; a fresh checkout has none, and nothing is missing: this card is then your whole method. The experience maintainer keeps them; they refine how you work here, never widen what this card permits, and where they differ, this card holds.
+Before you start, check `.alphalattice/user` once. If present, read the listed `cards/alphalattice_maintainer.md` whole and only the listed memories whose `domain` is `method:alphalattice_maintainer`. The person's method refines your work within this shipped card's permissions.

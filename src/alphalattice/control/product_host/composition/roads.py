@@ -63,6 +63,9 @@ from alphalattice.interface.local_application.review_evidence import (
     REVIEW_DETAIL,
     analyst_dispatch_invocation,
 )
+from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
+    ADVANCEMENT_TASK_KIND,
+)
 from alphalattice.kernel.execution import EVENTS, EventDeadline
 from alphalattice.protocols.actor_execution.answers import answer_digest
 from alphalattice.protocols.actor_execution.bundles import answer_read
@@ -143,9 +146,10 @@ REFUSED_AT_START: Final = "REFUSED_AT_START"
 REFUSED: Final = "REFUSED"
 """A road's end at a refusal no walk of it can pass (`RoadSpec.way_on`, END)."""
 REFUSED_AT_START_DETAIL: Final = (
-    "The Task this road was given was refused at its start and will never run: what it was "
-    "planned against changed before it could start. The road has ended here. Plan the work "
-    "again with `replan`, which starts a new Task, and review that one. A start refusal ends a "
+    "The Task this road was given will never finish: what it was planned against changed before "
+    "it could start, or it is a dated update that was cancelled, as the plan that takes a "
+    "waiting day's place cancels it. The road has ended here. Plan the work again with "
+    "`replan`, which leads to the Task in its place, and review that one. A start refusal ends a "
     "Task only where its owner names it permanent: a research update's "
     "research_update.binding_changed. Any other start refusal leaves the Task queued for the "
     "worker's retry."
@@ -1810,8 +1814,8 @@ class Roads:
         """A Task the road waited on that ended without succeeding, answered as its step's stop
         (None once it succeeded): a blocked install's remedy is its caller's step, so the road
         never walks that step again on its own wake, which would admit the Task again. A Task the
-        road was given that was refused at its start ends the road: no walk of it moves that
-        Task, and the road takes no other in its place."""
+        road was given that will never finish ends the road: no walk of it moves that Task, and
+        the road takes no other in its place."""
         if self.operations.dispatcher.status(UUID(task)).lifecycle is TaskLifecycle.SUCCEEDED:
             return None
         inputs = self._walk_inputs(spec, state.inputs)
@@ -1825,7 +1829,7 @@ class Roads:
         ended = walk.chain.send(step + "_task", {"operation": "STATUS", "task_id": task})
         final = walk.chain.stop(step, ended)
         kind, code = answer_of(final)
-        if task in state.inputs.values() and refused_at_start(ended):
+        if task in state.inputs.values() and never_finishes(ended):
             replan = (ended.get("next_requests") or {}).get("replan")
             owed = {"replan": replan} if isinstance(replan, dict) else {}
             return self._answered(state, "ENDED", code, final, walk, spec, refused=owed)
@@ -2195,10 +2199,14 @@ class Roads:
         return answer
 
 
-def refused_at_start(status: Mapping[str, Any]) -> bool:
-    """Whether a Task's STATUS answer names one refused at its start for good: BLOCKED, it never
-    ran (`running_since`), and its owner's code is one that ends a start (`START_REFUSALS`). A
-    lost store's Task listed again is BLOCKED and never ran too, and keeps its own way on."""
+def never_finishes(status: Mapping[str, Any]) -> bool:
+    """Whether a Task's STATUS answer names one that no request moves any more. One is refused at
+    its start for good: BLOCKED, it never ran (`running_since`), and its owner's code is one that
+    ends a start (`START_REFUSALS`). The other is a dated update cancelled, whose day another
+    Task takes. A lost store's Task listed again is BLOCKED and never ran too, and keeps its own
+    way on."""
+    if status.get("lifecycle") == TaskLifecycle.CANCELLED.value:
+        return status.get("task_kind") == ADVANCEMENT_TASK_KIND
     return (
         status.get("lifecycle") == TaskLifecycle.BLOCKED.value
         and "running_since" in status

@@ -22,7 +22,7 @@ const LiveRanking = (() => {
 
   /* ---- a model in words and figures ---- */
   const nameOf = (m) => m.name || methodWords(m.method), keyOf = (m) => m.task_id || m.trial; // a model's own file is judged, never trained by a study
-  const MARKS = {holds: 'passed', fading: 'watch', untold: 'untold', unproven: 'short'};
+  const MARKS = {holds: 'passed', fading: 'watch', untold: 'untold', unproven: 'short', short: 'short'};
   const kindOf = (m) => m.unread ? 'lost' : MARKS[m.standing] || 'none', standOf = (m) => m.unread ? t('workbench.page.judged_lost') : say(m.standing || 'no_record');
   const days = (n) => pluralText(n, 'workbench.page.model_day_one', 'workbench.page.model_day', {n: count(n)}), every = (n) => pluralText(n, 'workbench.page.model_every_one', 'workbench.page.model_every', {n: count(n)});
   const ic = (value) => fmt(value, 3), scoreOf = (value) => say('t', {t: fmt(value, 2)});
@@ -124,7 +124,7 @@ const LiveRanking = (() => {
       r && {name: say('recent'), value: ic(r.recent), note: r.before === null ? '' : say('before', {ic: ic(r.before)})},
       m.excess !== null && {name: r ? pluralText(r.horizon, 'workbench.page.model_excess_day', 'workbench.page.model_excess_days', {n: count(v.names), days: count(r.horizon)}) : say('excess', {n: count(v.names)}), value: earned(m.excess), tone: Board.toneOf(earned(m.excess)), note: m.excess_t === null ? '' : scoreOf(m.excess_t)},
       r && {name: say('scored'), value: count(r.days), note: say('scored_from', {month: r.start.slice(0, 7)})}], nameOf(m));
-    const missing = m.standing === 'untold' && !m.unread ? html`<p>${t('report.strategy.untold')}</p>` : m.unread ? notRead(say('records_not_read'), {body: m.unread}, '', btn(t('Try again'), 'ranking-again')) : m.standing ? '' : emptyState(say('no_record_said'), '', '', '', {ask: say('no_record_ask', {name: nameOf(m)})});
+    const missing = m.standing === 'untold' && !m.unread ? html`<p>${t('report.strategy.untold')}</p>` : m.unread ? notRead(say('records_not_read'), {body: m.unread}, '', btn(t('Try again'), 'ranking-again')) : m.standing === 'short' ? html`<p>${pluralText(m.sessions_missing, 'workbench.page.model_short_one', 'workbench.page.model_short_said', {n: count(m.sessions_missing)})}</p>` : m.standing ? '' : emptyState(say('no_record_said'), '', '', '', {ask: say('no_record_ask', {name: nameOf(m)})});
     const said = r ? html`<p>${say('said', {n: count(r.names), days: days(r.horizon)})}</p>` : '', pair = (...all) => all.some((x) => !isBlank(x)) ? html`<div class="reader-pair">${all}</div>` : '';
     const parts = html`${r ? pair(byMonth(m), tenths(m)) : ''}${pair(leans(m), first(m))}${trainings(m)}${r ? excess(v, m) : ''}`;
     return html`<div class="reader-parts">${missing}${said}${m.ic === null && m.excess === null ? '' : figures}${Panel.beside(parts, facts(m))}</div>`;

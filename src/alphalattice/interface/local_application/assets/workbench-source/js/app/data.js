@@ -5,7 +5,7 @@ const Data = (() => {
   let portfolioUpdate = ''; // the earlier update whose day the forward reading stands at
   let accepted = {mode: 'historical', update: ''}; // the reading `source` holds, which an abandoned open leaves standing
   let status = source ? 'ready' : 'empty', error = '', generation = 0, loader = null;
-  let workspaceStatus = 'loading', workspaceError = '', workspaceReopen = false;
+  let workspaceStatus = 'loading', workspaceError = '';
   const REOPEN = 'REOPEN_FROM_LAUNCH_URL'; // HB: the Host issues a session only through the URL it printed at launch
   let historyError = null; // a failed collection read stays on History, never the workspace gateway
   let historyGeneration = 0, historyPaging = null, historyInitialized = false;
@@ -145,9 +145,9 @@ const Data = (() => {
     if(riskLinks.links===null)riskLinks={task:null,links:null,error:''};
   }
   const cancelled = () => Object.assign(new Error('Read cancelled'), {name: 'AbortError'});
-  async function pageRead(path, allowUnavailable = false) {
+  async function pageRead(path, allowUnavailable = false, press = false) {
     const visit = visitPage();
-    const value = await read(path, allowUnavailable, visit.controller?.signal);
+    const value = await read(path, allowUnavailable, visit.controller?.signal, press);
     if (visit !== readVisit || visit.controller?.signal.aborted) throw cancelled();
     return value;
   }
@@ -174,31 +174,140 @@ const Data = (() => {
     };
     return answer;
   }
-  async function request(path, payload, allowUnavailable = false, representation = 'json', signal = undefined) {
+  /* ---- the Host of this page ----
+   * A page is one Host's: the instance its session answer names. A Host ends, and another program may take its port. So a
+   * page that has heard nothing for a while asks who answers there, with no credentials, before it sends anything that
+   * carries its session, and a command always asks first. What leaves in the seconds between may still reach that
+   * program: the session in it opens no other Host, since each draws its own as it starts and holds it in memory alone.
+   * A page that has lost its Host keeps all it has read: its reads wait, no command leaves it, nor what a person's press
+   * begins with a read, and the same instance alone ends that (`Window.syncHost` says it in one line). */
+  const host = {instance: '', heard: 0, lost: false, stopping: false, asking: null, seeking: null, back: null, found: null, timer: null};
+  const LOOK = {quiet: 5000, wait: 5000, again: [0, 500, 1500], lost: 10000, hidden: 15000, reading: 60000}; // ms
+  const UNREACHABLE = 'local_web.service_unreachable', UNKNOWN = 'local_web.outcome_unknown', SERVICE_ENDED = 'local_web.service_ended', STOPPING = 'local_application.dispatcher_closed';
+  const outcome = (code, more = {}) => Object.assign(new Error(code + ': ' + t(code)), {body: {refused: code, detail: t(code), ...more}});
+  const ended = () => outcome(SERVICE_ENDED);
+  async function whoAnswers() {
+    try {
+      const response = await fetch('/api/liveness', {credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(LOOK.wait)});
+      const {instance} = JSON.parse(await response.text());
+      host.instance ||= instance || ''; // a page that never had a session waits for the one that answers now
+      return instance && instance === host.instance ? 'ours' : 'another';
+    } catch (e) { return e.name === 'SyntaxError' ? 'another' : 'nobody'; }
+  }
+  /* Whether this page's Host is there. It is asked three times, so one that is slow for a moment loses nothing. */
+  function here() {
+    if (host.lost || !host.instance) return Promise.resolve(!host.lost);
+    return host.asking ||= (async () => {
+      for (const pause of LOOK.again) {
+        if (pause) await new Promise((go) => setTimeout(go, pause));
+        const who = await whoAnswers();
+        if (who === 'ours') { host.heard = Date.now(); return !host.lost; }
+        if (who === 'another') break;
+      }
+      lose();
+      return false;
+    })().finally(() => { host.asking = null; });
+  }
+  const quiet = () => host.lost || Boolean(host.instance) && Date.now() - host.heard > LOOK.quiet;
+  /* What a read waits for once its Host is quiet: until it is there again. */
+  async function attended(signal) {
+    while (host.lost || (quiet() && !(await here()))) {
+      await new Promise((go, stop) => {
+        const leave = () => stop(cancelled());
+        signal?.addEventListener('abort', leave, {once: true});
+        host.back.then(() => { signal?.removeEventListener('abort', leave); go(); });
+        if (signal?.aborted) leave();
+      });
+    }
+  }
+  /* A read that is no request of this module's (a frame's address): run now, or once the Host is there. */
+  const behind = (run) => { if (quiet()) void attended().then(run); else run(); };
+  const told = () => { if (typeof Window !== 'undefined') Window.syncHost?.(); };
+  /* `stopping`: the Host said it itself, so it is not looked for again. */
+  function lose(stopping = false) {
+    host.stopping ||= stopping;
+    if (host.lost) return;
+    Object.assign(host, {lost: true, back: new Promise((found) => { host.found = found; })});
+    told();
+    if (workspaceStatus === 'loading') refresh(); // what waited for its first read says no more that it is loading
+    later();
+  }
+  function later() {
+    clearTimeout(host.timer);
+    // Host timer: a Host that is gone holds no wait, so the same one is looked for at a slow pace until it answers.
+    host.timer = setTimeout(seek, document.hidden ? LOOK.hidden : LOOK.lost);
+  }
+  function seek() {
+    if (!host.lost || host.stopping) return Promise.resolve();
+    return host.seeking ||= (async () => {
+      if (await whoAnswers() !== 'ours' || !(await renewSession()).renewed || host.stopping) return later();
+      Object.assign(host, {lost: false, heard: Date.now()});
+      host.found();
+      told();
+    })().finally(() => { host.seeking = null; });
+  }
+  /* The person's own input keeps their Host. It is told at most once a minute, what came since as the minute ends unless
+   * the page was hidden meanwhile; no poll, hidden page or page merely in view tells it. */
+  let keptAt = 0, owed = null;
+  function keep(event) {
+    if (!event.isTrusted || document.hidden || host.lost || !host.instance || !sessionToken) return;
+    const left = keptAt + LOOK.reading - Date.now();
+    if (left <= 0) tell(); else owed ??= setTimeout(tell, left);
+  }
+  function tell() {
+    clearTimeout(owed); owed = null;
+    if (host.lost || document.hidden) return;
+    keptAt = Date.now();
+    void post('/api/session/reading', {}).catch(() => {}); // a refusal that ends the page is `request`'s
+  }
+  /* The page came into view, or left it: a lost Host is looked for at once, and what was noted to be told is dropped. */
+  const seen = (inView) => { if (inView) void seek(); else { clearTimeout(owed); owed = null; } };
+  const hear = (root, kinds = ['pointerdown', 'keydown', 'wheel', 'touchmove']) => { for (const kind of kinds) root.addEventListener(kind, keep, {capture: true, passive: true}); };
+  /* Every request of the page: behind its Host, and said to nobody else. `press`: a read that a person's press begins,
+   * refused at once where the Host is gone; a click never takes effect later. */
+  async function request(path, payload, allowUnavailable = false, representation = 'json', signal = undefined, press = false) {
+    const command = payload !== undefined;
+    for (let again = 0; ; again++) {
+      if (host.lost && (command || press)) throw ended();
+      if (command ? host.instance && !(await here()) : press && quiet() && !(await here())) throw ended();
+      if (!command && !press && quiet()) await attended(signal); // a Host just heard costs a read nothing, not a turn
+      try { return await send(path, payload, allowUnavailable, representation, signal); } catch (e) {
+        if (command && e.body?.failure_code === STOPPING) lose(true);
+        else if (!command && e.body?.next_action === REOPEN) { lose(); continue; } // the session is not known
+        else if (command && e.body?.refused === UNKNOWN) void here().then((there) => { if (there) void resync(); }); // what stands now tells
+        if (command || !host.instance || e.body?.refused !== UNREACHABLE) throw e;
+        if (await here() && again > 1) throw e;
+      }
+    }
+  }
+  async function send(path, payload, allowUnavailable, representation, signal) {
     if (payload !== undefined && !sessionToken) throw Error('local_web.session_required_refresh');
     const sentToken = sessionToken;
-    let response;
+    let response, text;
     try {
       response = payload === undefined ? await wireRead(path, signal) : await fetch(path, {credentials: 'same-origin', method: 'POST',
         headers: {Accept: acceptedMedia, 'Content-Type': jsonMedia, 'X-Alphalattice-Session': sessionToken,
           'X-Alphalattice-Language': viewerLanguage()}, body: JSON.stringify(payload)});
+      text = payload === undefined ? response.text : await response.text();
     } catch (e) {
       if (e.name === 'AbortError' || signal?.aborted) throw cancelled();
-      // No answer at all (the service stopped or is restarting, or the path to it is gone):
-      // nothing was read, and a mutation that never reached it admitted nothing. That is not
-      // an owner's refusal and is named apart from one, with the browser's own words kept.
-      const outage = new Error('local_web.service_unreachable: ' + (payload === undefined ? 'the service could not be reached, so nothing was read' : 'the service could not be reached, so the request was not delivered and nothing was admitted') + ' (' + e.message + '). Read again once the service answers.');
-      outage.body = {refused: 'local_web.service_unreachable', transport: e.message};
+      // No answer at all (the service stopped or is restarting, or the path to it is gone). That is not an owner's
+      // refusal and is named apart from one, with the browser's own words kept: nothing was read, but a command may
+      // have been taken before its answer was lost, and no browser says which.
+      if (payload !== undefined) throw outcome(UNKNOWN, {transport: e.message});
+      const outage = new Error(UNREACHABLE + ': the service could not be reached, so nothing was read (' + e.message + '). Read again once the service answers.');
+      outage.body = {refused: UNREACHABLE, transport: e.message};
       throw outage;
     }
-    const text = payload === undefined ? response.text : await response.text(), media = mediaType(response);
-    if (representation === 'html' && response.ok && media === 'text/html') return {value: null, text};
+    const media = mediaType(response);
+    if (representation === 'html' && response.ok && media === 'text/html') { host.heard = Date.now(); return {value: null, text}; }
     let value;
     try { value = decodeAnswer(text, media); } catch (e) {
       const unreadable = new Error('local_web.service_answer_unreadable: the service answered ' + response.status + ' with something other than JSON; nothing is inferred from it. Read again once the service answers.');
       unreadable.body = {refused: 'local_web.service_answer_unreadable', status: response.status};
       throw unreadable;
     }
+    host.heard = Date.now();
     // Negotiation can give an existing Task or descriptive unavailable answer an HTTP
     // error status. The legacy answer still drives the Task or unavailable view.
     const existingTask = typeof value.task_id === 'string' && value.task_id && typeof value.lifecycle === 'string';
@@ -212,12 +321,12 @@ const Data = (() => {
       // itself -- on success the person confirms again, on failure they reload the page.
       if (payload !== undefined && ['local_web.session_token_invalid', 'local_web.session_token_absent'].includes(value.refused)) {
         const renewal = await renewSession(sentToken);
+        if (renewal.reopen) lose();
+        if (host.lost) throw ended();
         const refused = value.refused + ': the request was sent and refused before dispatch; its session token was not accepted and nothing was admitted.';
         const outcome = new Error(renewal.renewed
           ? 'local_web.session_renewed: ' + refused + ' The session was renewed; confirm again to send it.'
-          : renewal.reopen
-            ? 'local_web.session_renewal_failed: ' + refused + ' The Host holds no session for this page (' + renewal.reason + '); open the Workbench again from the launch URL the Host printed, then confirm again.'
-            : 'local_web.session_renewal_failed: ' + refused + ' Renewing the session failed (' + renewal.reason + '); reload the page for a new session, then confirm again.');
+          : 'local_web.session_renewal_failed: ' + refused + ' Renewing the session failed (' + renewal.reason + '); reload the page for a new session, then confirm again.');
         outcome.body = value;
         throw outcome;
       }
@@ -232,7 +341,7 @@ const Data = (() => {
    * gave; the document route issues none (HB). Each answer is checked and the token must be a
    * non-empty string other than the one just refused; anything else is a failed renewal with its
    * reason, and the refused token is left as it is (never presented as new). A refusal naming
-   * `REOPEN_FROM_LAUNCH_URL` says the way: the launch URL the Host printed. No mutation is sent here. */
+   * `REOPEN_FROM_LAUNCH_URL` ends the page: the Host knows no session of it. No mutation is sent here. */
   async function renewSession(refusedToken) {
     let response;
     try {
@@ -246,10 +355,11 @@ const Data = (() => {
     const token = session && typeof session === 'object' ? session.session_token : undefined;
     if (typeof token !== 'string' || !token) return {renewed: false, reason: 'the session read carries no token'};
     if (token === refusedToken) return {renewed: false, reason: 'the session read returned the token that was refused'};
+    if (host.instance && session.instance !== host.instance) return {renewed: false, reopen: true, reason: 'another instance answered'};
     sessionToken = token;
     return {renewed: true};
   }
-  const read = async (path, allowUnavailable = false, signal = undefined) => (await request(path, undefined, allowUnavailable, 'json', signal)).value;
+  const read = async (path, allowUnavailable = false, signal = undefined, press = false) => (await request(path, undefined, allowUnavailable, 'json', signal, press)).value;
   /* an operation's route as the session names it -- the Host's one table (`local_web_session`); a page keeps
    * no map of its own. An operation the session does not name is refused by name, never guessed. */
   const offers = (operation) => Boolean(workspace?.routes?.[operation]?.path);
@@ -555,7 +665,7 @@ const Data = (() => {
     // repaints once the owners have answered, so nothing blinks or restarts.
     const again = workspaceStatus === 'ready';
     if (!again) { workspaceStatus = 'loading'; refresh(); }
-    workspaceError = ''; workspaceReopen = false; decisionsEntry = null; working = null;
+    workspaceError = ''; decisionsEntry = null; working = null;
     try {
       // (the latency table): the history and experiments reads need nothing from the
       // session and start beside it; the object's own read waits for it (the page's admission).
@@ -569,7 +679,9 @@ const Data = (() => {
       // so as the Host serves it to anyone: a trial's is asked for once more, and comes with its label.
       if (session.workspace_purpose === 'TRYOUT' && !document.getElementById('tryout-banner') && performance.getEntriesByType('navigation')[0]?.type !== 'reload') { location.reload(); return; }
       const {session_token: token, ...safe} = session;
+      if (host.instance && safe.instance !== host.instance) { lose(); return connect(); } // its token is not taken
       sessionToken = token;
+      host.instance = safe.instance || '';
       workspace = safe;
       const context = safe.research_context || {};
       setInputs(context.inputs);
@@ -635,7 +747,6 @@ const Data = (() => {
     } catch (reason) {
       if (ticket !== connectionGeneration) return;
       workspaceStatus = 'error'; workspaceError = String(reason?.message || reason);
-      workspaceReopen = reason?.body?.next_action === REOPEN; // U1: no session the Host accepts; the launch URL is the way
       refresh();
     }
   }
@@ -917,7 +1028,7 @@ const Data = (() => {
     refreshRiskLinks: async (task) => { await discoverRiskLinks(task, true); refresh(); },
     get status() { return status; }, get error() { return error; },
     get ready() { return status === 'ready'; },
-    get workspaceStatus() { return workspaceStatus; }, get workspaceError() { return workspaceError; }, get workspaceReopen() { return workspaceReopen; },
+    get workspaceStatus() { return workspaceStatus; }, get workspaceError() { return workspaceError; }, get lost() { return host.lost; }, here, behind, seen, hear,
     get comparisonStatus() { return comparisonStatus; }, get comparisonError() { return comparisonError; },
     // Reloading a book repeats the same open: book, shown date, page and comparison member.
     load, reload: () => workspaceStatus === 'error' ? connect() : opened ? openPortfolio(opened.task, source?.subject?.task_id === opened.task ? source.subject.session : opened.session, app.page, app.compareOther || null, null, opened.performanceMode || 'historical', null, opened.update || '') : (loader ? load(loader) : undefined),

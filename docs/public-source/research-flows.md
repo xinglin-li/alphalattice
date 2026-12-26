@@ -194,7 +194,7 @@ alphalattice data take "SELECT day, avg(total_return) AS market FROM price GROUP
 `--names "NVDA, Coca-Cola"` takes companies in place of a list, and `--as parquet` writes Parquet.
 The answer names any requested company with no rows in the requested dates. It gives the
 file, what each column holds, the SELECT behind it and a line of Python that
-opens it with nothing installed. Days are in ISO form, numbers are in full and an empty field is
+opens it: a CSV with Python's own library, a Parquet file with DuckDB. Days are in ISO form, numbers are in full and an empty field is
 no value. A file holds up to 5,000,000 rows in the workspace's `output/taken` folder; it is yours,
 and nothing deletes it. Factors are not here: `strategy days` writes them, up to a year ago.
 
@@ -235,9 +235,9 @@ opened.
 
 ## Read an installed strategy's book and positions
 
-A date's positions are reviewed on their own publication. Use `strategy-book review --update` to start or join the open review, then follow the directory and next step in the answer. The Host carries the review through Analysts and the CRO to publication and answers at each checkpoint. For historical evidence, the whole-support book's review replays the complete supported interval. [Review guide](../../AGENTS.md#review-the-dates-positions)
+A date's positions are reviewed on their own publication. Take the review the published date offers: `strategy-book review`, with the package in `--package`, its folder in `--dir` and the date's Task in `--update`, starts it or joins the open one. Then follow the directory and next step in the answer. The Host carries the review through Analysts and the CRO to publication and answers at each checkpoint. For historical evidence, the whole-support book's review replays the complete supported interval. [Review guide](../../AGENTS.md#review-the-dates-positions)
 
-An open first-use goal delegates activation within 24 hours of opening, and activation admits the first update for the first use's date in the same act; the [guide](../../AGENTS.md#run-the-first-use-from-the-persons-sentence) explains the delegation and the person's decisions. The person stops it by telling their agent, or with **Stop** on the Workbench's **Performance** page. Activation of an installed strategy binds the component models, required calibration and sealed last book state; it performs no fit and publishes no future result, and a changed package needs a new whole book and activation. A judged file starts another way: the year kept from the judge is run first, then its first day.
+An open first-use goal delegates activation within 24 hours of opening, and activation admits the first update for the first use's date in the same act; the [guide](../../AGENTS.md#run-the-first-use-from-the-persons-sentence) explains the delegation and the person's decisions. The person stops it by telling their agent, which runs `alphalattice strategy deactivate`; **Daily update** in Settings turns the automatic updates off. Activation of an installed strategy binds the component models, required calibration and sealed last book state; it performs no fit and publishes no future result, and a changed package needs a new whole book and activation. A judged file starts another way: the year kept from the judge is run first, then its first day.
 
 Before activation, inspect `strategy_dates.information_cutoff` and the conditional `first_actionable_session`. The cutoff combines required component information; an unknown cutoff stays `null`, with sources, detail and a known lower bound. The first forward decision can precede actionability. The first actionable session is the planned entry strictly after activation, or after the current clock in a conditional offer. Earlier forward sessions through the cutoff are causal replay inside the research window, never out-of-sample evidence.
 

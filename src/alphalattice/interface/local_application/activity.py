@@ -179,10 +179,24 @@ usage reading files its readings, a review is its note, a finding and a correcte
 events, so the observer records no operation beside them."""
 
 
+WORKSPACE_SETTINGS: frozenset[str] = frozenset(
+    {
+        "COMMITTEE_DAILY_ASK",
+        "COMMITTEE_DAILY_SET",
+        "CPU_BUDGET_SET",
+        "STORAGE_CAP_SET",
+        "USAGE_READING_SET",
+    }
+)
+"""Workspace settings whose commands carry no goal. The Daily relay takes any first-use
+scope from the question it answers."""
+
+
 OPENS_NO_GOAL: frozenset[str] = (
     RECORDS_ITSELF
     | OBSERVED_READ_OPERATIONS
-    | {"USAGE_READING_SET", "COMMITTEE_DAILY_ASK", "COMMITTEE_DAILY_SET", "COMMITTEE_SUBMIT"}
+    | WORKSPACE_SETTINGS
+    | {"COMMITTEE_SUBMIT"}
     | {"DIRECTION_KEEP", "DIRECTION_TAKE_BACK"}
 )
 """Research that never opens a goal of its own: a record of itself, workspace settings, what the

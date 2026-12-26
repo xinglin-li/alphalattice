@@ -605,8 +605,10 @@ class PortfolioOperationsResults(_PortfolioOperationsCore):
         view_entity_id: str | None = None,
         view_topic: str | None = None,
         view_last_days: int | None = None,
+        page: bool = False,
     ) -> dict[str, object]:
-        """The Evidence & CRO section for one sealed book, or the default book."""
+        """The Evidence & CRO section for one sealed book, or the default book. A person's `page`
+        takes the book and a named review as they were published; an agent's read proves them."""
         assert self.review is not None
         if evidence_detail is not None and evidence_detail != "time_view":
             from ....oversight.chief_risk_officer.decision import (  # lazy: invalid view filter
@@ -622,8 +624,10 @@ class PortfolioOperationsResults(_PortfolioOperationsCore):
             EvidenceCroProjector,
         )
 
+        chosen = self.review.default_selector(selector) if page else None
+        day = None if chosen is None else self._published_day(chosen, every_record=True)
         body = evidence_cro_body(
-            EvidenceCroProjector(self.review).projection(
+            EvidenceCroProjector(self.review, day=day).projection(
                 selector,
                 publication_hash=publication_hash,
                 reading=evidence_detail == "time_view"
@@ -656,12 +660,14 @@ class PortfolioOperationsResults(_PortfolioOperationsCore):
         self,
         selector: BookSelector,
         floor: Callable[[str, str], Floor | None] | None = None,
+        *,
+        every_record: bool = False,
     ) -> PublishedDay:
         """A day as a page opens it: its update as published, no stage of it proved again."""
         from .published_day import PublishedDay  # lazy: a page's own read of a day
 
         read = partial(self._read_review_update, floor=floor, proved=False)
-        return PublishedDay(selector, self.review, read)
+        return PublishedDay(selector, self.review, read, every_record)
 
     def evidence_refresh(
         self, selector: BookSelector | None, *, caller: str = "HUMAN"

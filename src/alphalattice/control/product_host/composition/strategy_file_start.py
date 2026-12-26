@@ -29,6 +29,7 @@ from alphalattice.control.task_control.strategy_authoring import (
     EXAMPLE,
     check_example,
     example,
+    runs_as,
 )
 from alphalattice.control.task_control.strategy_file import STRATEGY, StrategyFile
 from alphalattice.control.workspace_runtime.paths import resolve_confined
@@ -48,7 +49,6 @@ from alphalattice.investment.portfolio_strategy_lab.application.file_book import
 )
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_book import LastBook
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import Word
-from alphalattice.kernel.identity import blake3_filename
 
 if TYPE_CHECKING:
     from alphalattice.foundation.market_data_ops.sources.manifest import UniverseManifest
@@ -62,6 +62,7 @@ if TYPE_CHECKING:
 _SAID = {
     Word.BETTER: "strategy_deploy.past_of_a_file_better",
     Word.UNTOLD: "strategy_deploy.past_of_a_file_untold",
+    Word.REPEATS: "strategy_deploy.past_of_a_file_repeats",
     Word.WORSE: "strategy_deploy.past_of_a_file_worse",
     Word.LUCK: "strategy_deploy.past_of_a_file_luck",
     Word.TOO_SHORT: "strategy_deploy.past_of_a_file_too_short",
@@ -116,12 +117,8 @@ def named_file(host: FileHost, name: str) -> NamedFile | None:
         return None
     strategy = checked_file(workspace, stem, STRATEGY)
     # The same bytes under another file's name are the strategy that already has a record.
-    held = next((runs_as for runs_as, file in files.items() if file == strategy.hash), None)
-    return NamedFile(name, strategy, held or _runs_as(stem, strategy))
-
-
-def _runs_as(stem: str, strategy: StrategyFile) -> str:
-    return f"{stem}-{blake3_filename(strategy.hash).rpartition('-')[2][:12]}"
+    held = next((name for name, file in files.items() if file == strategy.hash), None)
+    return NamedFile(name, strategy, held or runs_as(stem, strategy))
 
 
 def file_opening(host: FileHost, file: NamedFile, *, asked: bool = False) -> Opening:
@@ -199,7 +196,7 @@ def file_opening(host: FileHost, file: NamedFile, *, asked: bool = False) -> Ope
 def example_file() -> NamedFile:
     """The example a first use begins with, as it ships, whatever the workspace's copy says."""
     strategy = example()
-    return NamedFile(EXAMPLE, strategy, _runs_as(EXAMPLE, strategy))
+    return NamedFile(EXAMPLE, strategy, runs_as(EXAMPLE, strategy))
 
 
 def example_opening(host: FileHost, *, asked: bool = False) -> Opening:

@@ -625,6 +625,7 @@ def test_every_documented_command_line_parses(
     ).read_text(encoding="utf-8")
     for text in (guide, operating):
         words = " ".join(text.split())
+        assert "On Windows Codex, if `serve_workspace` is absent, end your turn" in words
         assert "Skip `uv tool install`, `uv tool dir` and doctor there." in words
         assert (
             "prefix before `--workspace` from `STARTED`'s printed `host stop` "
@@ -819,6 +820,18 @@ def test_every_documented_command_line_parses(
             commands.append((location, normalized))
     assert all(any(root == path or root in path.parents for path in covered) for root in roots)
     _assert_commands_parse(commands, monkeypatch, capsys)
+
+
+@pytest.mark.proves("local_application.the_codex_opening_claim_requires_the_workspace_tool")
+def test_the_first_reply_only_reports_a_server_when_serve_workspace_is_listed() -> None:
+    """A missing MCP server follows its recovery instructions without a launch claim."""
+    guide = Path(__file__).resolve().parents[2] / "AGENTS.md"
+    source = guide.read_bytes()
+    assert len(source) <= 30_720
+    opening = source.decode("utf-8").split("## Open the workspace", 1)[1]
+    sentence = next(line for line in opening.splitlines() if "first reply says" in line)
+    condition = sentence.partition("first reply says")[0]
+    assert "serve_workspace" in condition and "listed" in condition
 
 
 def test_an_incomplete_offer_names_its_missing_required_choice(tmp_path: Path) -> None:

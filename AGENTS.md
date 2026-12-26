@@ -4,7 +4,7 @@ Last checked: 2026-12-25 against 0.3.0 at develop `86dae6bb858cb3f2b372f4b6e79fa
 **Once a session, at its start:** run `Get-Content
 .alphalattice/user/memory/MEMORY.md, .alphalattice/user/guide.md` (or `cat`),
 then open each memory the request touches; Claude Code imports both files.
-Missing files mean no personal instructions yet. Reopen a file only after it
+Missing files mean no instructions yet. Reopen a file only after it
 changes. A checkpoint opens only its new role's instructions. On Codex, set
 `max_output_tokens` to 10000 on a product command so its answer arrives whole.
 
@@ -16,7 +16,7 @@ only to its own part.
 ## Read the person's layer
 
 `.alphalattice/user/` is the person's memory, guide and tuning for cards and Skills.
-No release ships or writes it. Read its index and guide first, plus
+No release ships or writes it. Read
 `agent-notes/INDEX.md` when continuing a workspace that has one. This layer refines
 this guide without widening permissions. Verify what a memory names before acting.
 With the alphalattice-maintenance Skill, record the person's corrections verbatim at once and
@@ -129,7 +129,7 @@ request, repair the fields, and replan with the same research choices.
 
 In a release folder, run inside it, naming the wheel and both `.txt` files by
 relative path (uv splits an absolute `--overrides` path at spaces); write nothing outside it.
-On Codex, your first reply says the server launched at session start.
+On Codex, if `serve_workspace` is listed, your first reply says it launched at session start.
 Skip `uv tool install`, `uv tool dir` and doctor there. On Windows with Codex, call `serve_workspace`, naming none.
 Take the prefix before `--workspace` from `STARTED`'s printed `host stop` or `ALREADY_SERVING`'s
 `workbench link` in `next_commands`. Replace only `alphalattice` in your command.
@@ -168,7 +168,7 @@ On Claude Code desktop, use `run_in_terminal`; after a refused detach, follow
 `terminal_routes`. Only without a Terminal panel route, offer the command for the person's terminal.
 In other Windows Codex folders, use a serve refusal's
 `mcp_tool` arguments with `serve_workspace` and retry.
-If `serve_workspace` is absent, end your turn with one line: open a new session in this folder
+On Windows Codex, if `serve_workspace` is absent, end your turn with one line: open a new session in this folder
 and send the request; without the plugin, trust the folder first. Then check the network.
 
 Use a new workspace for new research. Read or restore a store this release refuses in its

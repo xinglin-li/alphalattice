@@ -12,7 +12,7 @@
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/cover-en-dark.webp">
     <img width="100%" src="docs/assets/readme/cover-en-light.webp" alt="On the left, a question in Codex or Claude Code: does buying the past year’s winners beat holding every large US company? On the right, the report in the Workbench: eight versions tested, none passed. The best one beat the list by 8.1 points a year, and its t value stays under the threshold.">
   </picture>
-  <br><sub>A real study: 8 tests on 2017–2025 prices, with survivorship bias. The question and the answer are the run’s own, shortened. An example, not investment advice.</sub>
+  <br><sub>A real study: 8 tests on 2017–2025 prices, with survivorship bias. The question and the answer are the run’s own, shortened; Codex was asked once to go on. An example, not investment advice.</sub>
 </p>
 
 <p align="center">Try enough strategies and one will look good by chance. AlphaLattice checks whether it was skill or luck,<br>and keeps every step on record. Works in Claude Code and Codex.</p>
@@ -208,13 +208,13 @@ The report opens in the Workbench. You can also save it as one HTML file that op
 2. **Calculate factors and train models.** On the S&P 500 list, the example strategy retrains quarterly on about five years of data, using only prices available at the time.
 3. **Build the portfolio.** AlphaLattice selects stocks by score, assigns weights by rule, accounts for trading costs and estimates risk.
 4. **Read filings.** Your agent checks each company’s new filings for events that could affect holdings.
-5. **Convene the committee.** Four roles cover portfolio management, stock selection, risk and review. Each writes independently before the group debates the findings.
+5. **Convene the committee.** On a first use, four roles cover portfolio management, stock selection, risk and review. Each writes independently before the group debates the findings. Later days carry a review of the new filings, and the committee too when you ask for it.
 6. **Deliver the report.** You get the verdict, objections and evidence. You decide what to do next.
 
 ## How we research, and how we test
 
 - **The more you try, the higher the bar.** Every strategy tried is counted, and the one you pick has to beat the best that luck alone would give among that many.
-- **Only what was known that day.** Prices stand as of the close of the day a decision is made. A filing counts from the day the SEC published it, and each review says how late it read.
+- **Only what was known that day.** Prices stand as of the close of the day a decision is made. A filing counts from the time the SEC accepted it, and each review says how late it read.
 - **Measured against doing nothing.** Each strategy is compared with simply holding the same list, after the same costs.
 - **Overlapping days are not counted twice.** Errors are estimated over blocks of 21 days, so many days do not look like much evidence.
 - **"We cannot tell" is an answer.** A result no different from luck says so.
@@ -238,7 +238,7 @@ See the [design principles](docs/public-source/design-principles.md) for details
 - **Daily downloads require your consent.** Your agent asks once. Approval lasts until you withdraw it. Default limits are 3 filings per company and 20 MB each, up to 600 filings and 3 GB overall.
 - **A data issue no rule settles is yours to decide when it touches a company you hold or are about to hold.** By default, each update settles up to 10 data issues touching at most 2% of the stocks by rule. Past that, your agent chooses for the other companies while its goal is open. You are also asked when your holdings cannot be checked.
 - **The committee can decline to endorse the entire portfolio** or leave a decision to you. It can’t change the numbers.
-- **Stop at any time.** Tell your agent, or press **Stop** on the Workbench’s **Performance** page, under **Diagnostics and sources**. Press Ctrl K and type the page’s name to open it. **Daily update** turns off in **Settings**. Asking your agent to turn the network off ends it too.
+- **Stop at any time.** Tell your agent to stop the strategy, or turn **Daily update** off in **Settings**. Asking your agent to turn the network off ends it too.
 - [See which decisions require your approval](AGENTS.md#what-only-a-person-decides).
 
 ## The Workbench

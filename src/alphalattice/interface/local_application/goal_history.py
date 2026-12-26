@@ -150,30 +150,31 @@ class Ending:
     model: str | None = None
     directions: Mapping[str, GoalDirection] = MappingProxyType({})
 
-    def given(self) -> dict[str, Any]:
-        """Who ended it, what nobody knows left out."""
-        said = {"host": self.host, "model": self.model}
-        return {name: value for name, value in said.items() if value is not None}
-
 
 def saved(
     prior: Goal | None, goal: Goal, caller: str, beside: Opening | Ending | None = None
 ) -> str | None:
     """A new goal's title, with its objective as its text, and again when a revision words it
     otherwise; a statement a revision adds; its end."""
-    known = {} if beside is None else beside.given()
     if prior is None:
+        known = beside.given() if isinstance(beside, Opening) else {}
         opened(goal, caller, known)
     elif len(goal.statements) > len(prior.statements):
         return noted(str(goal.goal_id), goal.statements[-1])
     elif goal.state != "OPEN":
-        closed(goal, known)
+        closed(goal)
     elif _said(goal) != _said(prior):
         _set(goal)
     return None
 
 
-def opened(goal: Goal, caller: str, known: Mapping[str, Any] = MappingProxyType({})) -> None:
+def opened(
+    goal: Goal,
+    caller: str,
+    known: Mapping[str, Any] = MappingProxyType({}),
+    *,
+    recovering: bool = False,
+) -> None:
     """A goal id is its declaration's and opener's digest, so a goal the history already holds
     (another workspace's same declaration, or a workspace made again) is not recorded twice."""
     goal_id, (said, text) = str(goal.goal_id), _said(goal)
@@ -189,7 +190,12 @@ def opened(goal: Goal, caller: str, known: Mapping[str, Any] = MappingProxyType(
     try:
         begin({**said, **known})
     except DataError as error:
-        if error.failure.code != _SECRET or "sentence" not in known:
+        if error.failure.code != _SECRET:
+            raise
+        if recovering:
+            begin({**said, "title": "Goal details withheld"}, text=None)
+            return
+        if "sentence" not in known:
             raise
         kept = {name: value for name, value in known.items() if name != "sentence"}
         begin({**said, **kept})  # a sentence that holds a credential is never written
@@ -389,23 +395,30 @@ def _teach(goal: Goal) -> None:
             raise  # else the goal's own record alone has the words
 
 
-def prepare_end(goal: Goal, ending: Ending) -> None:
-    """Remember the private answers for the candidate revision, before its head is visible."""
+def prepare_end(goal: Goal, ending: Ending, *, prior: Goal | None = None) -> None:
+    """Remember the candidate's closing session and direction answers before its head is visible."""
     held = history.opened_log()
-    if held is not None:
+    if held is None:
+        return
+    log, workspace = held
+    with log.unit(durable=True) as con:
+        opening = prior if prior is not None else goal
+        opened(opening, opening.submitted_by, recovering=True)
         directions.prepare_end(
-            *held, str(goal.goal_id), goal.goal_hash,
+            con, workspace, str(goal.goal_id), goal.goal_hash,
             ((key, one.followed, one.why) for key, one in ending.directions.items()),
+            host=ending.host, model=ending.model,
         )  # fmt: skip
 
 
-def closed(goal: Goal, known: Mapping[str, Any] = MappingProxyType({})) -> None:
+def closed(goal: Goal) -> None:
     """Record a goal's end, lessons and private direction answers in the same unit."""
     held = history.opened_log()
     if held is None:
         return
     with held[0].unit() as con:
-        if _close(goal, known) is not None:
+        closing = directions.take_end(con, held[1], str(goal.goal_id), goal.goal_hash)
+        if _close(goal, closing or {}) is not None:
             _teach(goal)
             directions.finish_end(
                 held[0], con, held[1], str(goal.goal_id), goal.goal_hash, _actor(goal.submitted_by)

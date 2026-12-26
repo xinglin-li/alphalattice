@@ -683,6 +683,10 @@ class PortfolioOperationsRecovery(_PortfolioOperationsCore):
         way = self.review.next_install(way, task_id, code) if self.review else way
         task = self.workspace_session.task_control_registry.task(task_id)
         way = {**way, **self.goals.held_file_way(task)}
+        if code == "research_update.parent_advanced" and self.research_updates is not None:
+            published = self.research_updates.overtaken_positions(task)
+            if published:
+                return {**way, **published}
         request = self._task_replan(task) if replan is None else replan
         if request:
             offered = cast(dict[str, Any], way.get("next_requests") or {})

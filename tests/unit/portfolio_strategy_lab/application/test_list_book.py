@@ -443,9 +443,11 @@ def test_the_book_is_worth_what_its_shares_are(seed):
 @pytest.mark.proves("portfolio_strategy_lab.a_list_and_the_daily_share_one_rule")
 def test_each_holdings_return_is_the_dailys_own():
     """For every name and day a book could hold, the return is what the Daily settles for a book
-    of that name alone, through gaps, dividends and the fifth session."""
+    of that name alone, through gaps, dividends, the fifth session and bars without a trade."""
     prices, _ = _drawn(4, names=5, sessions=30)
     axis = tuple(sorted(prices.bars))
+    quiet = frozenset((name, n) for at, name in enumerate(axis[1:]) for n in range(3 + at, 30, 6))
+    prices = Prices(prices.days, prices.bars, prices.paid, quiet)
     points = _points(prices.days)
     market = prices.market([set(axis)] * 28)
     through = prices.days[27]
@@ -458,14 +460,16 @@ def test_each_holdings_return_is_the_dailys_own():
         ordered_listing_ids=axis,
         schedule=points,
         bars=tuple(
-            CapturedMarketBar(name, "p", day, bar[0], bar[0], bar[0], bar[1], 1000)
+            CapturedMarketBar(
+                name, "p", day, bar[0], bar[0], bar[0], bar[1], 0 if (name, n) in quiet else 1000
+            )
             for n, day in enumerate(prices.days[:28])
             for name in axis
             if (bar := prices.bars[name][n]) is not None
         ),
         actions=actions,
     )
-    compared, unpriced = 0, 0
+    compared, unpriced, untraded = 0, 0, 0
     for n, point in enumerate(points[:26]):
         for at in np.flatnonzero(
             np.isfinite(market.realized_simple_returns[n]) & ~market.leaves[n]
@@ -489,4 +493,6 @@ def test_each_holdings_return_is_the_dailys_own():
             assert market.realized_simple_returns[n, at] == pytest.approx(settled, abs=1e-14)
             compared += 1
             unpriced += not market.execution_available[n, at]
-    assert compared > 100 and unpriced > 5  # and some of them begin where there is no bar
+            untraded += not {(axis[at], n + 1), (axis[at], n + 2)}.isdisjoint(quiet)
+    # and some of them begin where there is no bar, or meet one nobody traded in
+    assert compared > 100 and unpriced > 5 and untraded > 20

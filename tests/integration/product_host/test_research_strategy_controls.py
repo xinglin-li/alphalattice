@@ -15,11 +15,17 @@ import pytest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceManifest,
+    manifest_fields_hash,
     publish_research_workspace_manifest,
+    read_research_workspace_manifest,
 )
 from alphalattice.control.product_host.data_preparation import research_strategy
 from alphalattice.control.product_host.data_preparation.research_strategy import (
+    ResearchStrategyPlan,
     ResearchStrategyPreparation,
+)
+from alphalattice.control.product_host.research_authoring.frozen_portfolio import (
+    FrozenPortfolioPreparationRequest,
 )
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.investment.portfolio_strategy_lab.policies.installed_strategies import (
@@ -52,6 +58,56 @@ def _alpha(component: str, **fields: object) -> dict[str, object]:
         "component_recipe_id": component,
         **fields,
     }
+
+
+@pytest.mark.parametrize("taken", [True, False], ids=["resumed", "still-stopped"])
+@pytest.mark.proves("product_host.strategy_preparation_reports_only_its_own_resume")
+def test_a_preparation_reports_in_flight_only_when_its_task_was_taken(tmp_path, monkeypatch, taken):
+    """Confirmation uses its Task's own resume result."""
+    owner = _owner(tmp_path, [])
+    tasks = []
+    plan = ResearchStrategyPlan.create(
+        workspace_manifest_hash=manifest_fields_hash(
+            read_research_workspace_manifest(tmp_path), research_strategy.PLAN_FIELDS
+        ),
+        request=FrozenPortfolioPreparationRequest(
+            input_binding_hash=canonical_hash({"input": "fixture"}),
+            alpha_task_ids=(UUID(int=2),),
+            risk_task_id=UUID(int=3),
+        ),
+        implementation_hash=research_strategy.implementation_hash(),
+    )
+
+    def admit(*, input_envelope, goal, plan, observed_at):
+        task = SimpleNamespace(
+            task_kind=research_strategy.TASK_KIND,
+            task_id=UUID(int=1),
+            lifecycle=TaskLifecycle.RECOVERY_REQUIRED,
+            input=input_envelope,
+            goal=goal,
+            plan=plan,
+        )
+        tasks.append(task)
+        return SimpleNamespace(record=task)
+
+    owner.session.mutation_gate = SimpleNamespace(hold=nullcontext)
+    owner.session.task_control_registry = SimpleNamespace(tasks=lambda: tuple(tasks), admit=admit)
+    owner.admit(plan, "EXTERNAL_AUTOMATION")
+    (task,) = tasks
+    monkeypatch.setattr(
+        owner, "readback", lambda task_id: {"status": "RECOVERY_REQUIRED", "task_id": str(task_id)}
+    )
+
+    def resume(commands, *, only_task_id):
+        assert tuple(commands) == (research_strategy.TASK_KIND,)
+        assert only_task_id == task.task_id
+        return (task.task_id,) if taken else ()
+
+    answer = owner.prepare(
+        plan.plan_hash, caller="EXTERNAL_AUTOMATION", dispatcher=SimpleNamespace(resume=resume)
+    )
+    assert answer["task_id"] == str(task.task_id)
+    assert answer["status"] == ("REUSED_IN_FLIGHT" if taken else "RECOVERY_REQUIRED")
 
 
 def test_strategy_controls_offer_each_missing_components_first_step(tmp_path: Path) -> None:

@@ -35,6 +35,7 @@ import numpy as np
 
 from alphalattice.capabilities.data.calendar import load_calendar_schedule
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.validation.chance import SPOKEN_FROM
 from alphalattice.control.task_control.authored_file import AuthoredFile
 from alphalattice.control.task_control.strategy_authoring import example
 from alphalattice.control.task_control.strategy_child import StrategyChild
@@ -93,7 +94,6 @@ from alphalattice.investment.portfolio_strategy_lab.application.strategy_run imp
     KeptAnswers,
     ListDays,
 )
-from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import SPOKEN_FROM
 
 if TYPE_CHECKING:
     from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog

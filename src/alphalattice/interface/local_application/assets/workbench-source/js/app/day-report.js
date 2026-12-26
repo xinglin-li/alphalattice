@@ -39,18 +39,28 @@ const DayReport = (() => {
     view.title = t('Report');
     view.setAttribute('sandbox', 'allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-modals');
     view.addEventListener('load', () => { if (frame() === view) settle(); });
-    view.src = src;
-    host.append(view);
+    // a frame's address carries the session as a read does
+    Data.behind(() => {
+      if (S.src !== src || host.firstElementChild) return;
+      view.src = src;
+      host.append(view);
+    });
   }
   const dayOf = (title) => /\d{4}-\d{2}-\d{2}/.exec(title || '')?.[0] || '';
   /* A page that did not come says so and is not asked for again by itself: composing it once is what a day costs. */
-  function settle() {
-    const page = inside();
+  async function settle() {
+    const page = inside(), view = frame();
     if (page?.querySelector('main > header')) {
       Object.assign(S, {state: 'shown', day: dayOf(page.title)});
       faces(frame().contentWindow);
       dress();
-    } else Object.assign(S, {state: 'refused', refused: Error('local_web.service_answer_unreadable')});
+      Data.hear(page, ['pointerdown', 'keydown', 'wheel', 'touchmove', 'scroll']); // no script moves this page, so its scroll is the reader's
+    } else {
+      const here = await Data.here();
+      if (frame() !== view) return; // another day was asked for meanwhile
+      if (!here) return again(); // it waits for its Host
+      Object.assign(S, {state: 'refused', refused: Error('local_web.service_answer_unreadable')});
+    }
     patchMain();
   }
   /* The faces the Workbench draws with, which a file that stands alone cannot carry. */

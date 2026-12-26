@@ -532,17 +532,25 @@ def truth_problems(host, operation, body, admits):
         ).to_operation_request(),
         admits=admits,
         failure_code=lambda error: public_failure(error, "operation.raised"),
-        dated_facts=lambda: _dated_truth_facts(host),
+        dated_facts=lambda offer: _dated_truth_facts(host, offer),
     )
 
 
-def _dated_truth_facts(host):
-    """Read delegation after admissions, which report mode can execute."""
+def _dated_truth_facts(host, offer):
+    """Read delegation after admissions, which report mode can execute. A strategy a person put to
+    work beside a first use is none of its own, and its update keeps no date of the goal's."""
+    if offer.get("operation") != "RESEARCH_UPDATE_PLAN":
+        return None, None
+    from alphalattice.control.product_host.composition.first_use_road import first_use_strategies
     from alphalattice.interface.local_application.goals import target_sessions
 
     first_use = getattr(getattr(host, "goals", None), "first_use", lambda: None)()
     date = None if first_use is None else first_use.declaration.target_date
-    if date is not None and host.goals.first_use_delegation(first_use)["active"]:
+    if (
+        date is not None
+        and host.goals.first_use_delegation(first_use)["active"]
+        and offer.get("strategy_package_id") in first_use_strategies(host, first_use)
+    ):
         try:
             formation = str(target_sessions(date)["formation_session"])
         except ValueError:

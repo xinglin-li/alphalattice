@@ -228,6 +228,14 @@ class HostLog:
                 WHERE type = 'product.operation';
 
                 -- Private working state, like the deletion queue. It is not replayed.
+                CREATE TABLE IF NOT EXISTS goal_end_pending (
+                    workspace_id TEXT NOT NULL REFERENCES workspace(workspace_id),
+                    goal_id TEXT NOT NULL REFERENCES goal(goal_id),
+                    revision TEXT NOT NULL,
+                    host TEXT,
+                    model TEXT,
+                    PRIMARY KEY (workspace_id, goal_id)
+                ) WITHOUT ROWID;
                 CREATE TABLE IF NOT EXISTS goal_direction_pending (
                     workspace_id TEXT NOT NULL REFERENCES workspace(workspace_id),
                     goal_id TEXT NOT NULL REFERENCES goal(goal_id),

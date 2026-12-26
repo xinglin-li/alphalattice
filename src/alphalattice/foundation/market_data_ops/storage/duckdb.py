@@ -95,6 +95,7 @@ from alphalattice.foundation.market_data_ops.sources.membership import (
     UniverseSourceObservation,
     membership_effective_session,
     resolve_membership_schedule,
+    standing_events,
 )
 from alphalattice.foundation.market_data_ops.sources.sanitization import (
     SanitizedBatch,
@@ -2460,9 +2461,10 @@ def _market_stands(connection: duckdb.DuckDBPyConnection) -> bool:
     return row is not None
 
 
-def holds_market(store: WorkspaceRepository) -> bool:
+def holds_market(workspace: Path | WorkspaceRepository) -> bool:
     """Whether a market was ever written here. The file alone does not say so: a read may leave its
     maintenance tables in a workspace before its first data."""
+    store = WorkspaceRepository(workspace) if isinstance(workspace, Path) else workspace
     if not store.path.is_file():
         return False
     with store.database.connect(read_only=True) as connection:
@@ -3262,7 +3264,8 @@ class MarketDataRepository(WorkspaceRepository):
             else {}
         )
         if bootstrap is not None:
-            for event in self.membership_events(manifest.profile.market_profile_id):
+            events = self.membership_events(manifest.profile.market_profile_id)
+            for event in standing_events(events):
                 if event.kind == "ENTRY":
                     sources[event.listing_id] = event.manifest_revision
         sources.update((item.listing_id, manifest.revision_sha256) for item in manifest.listings)

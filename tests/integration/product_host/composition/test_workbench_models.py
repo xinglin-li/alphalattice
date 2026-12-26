@@ -196,7 +196,8 @@ def test_a_model_written_as_a_file_stands_once_by_its_newest_judged_version(
     assert (sorted(here), count.call_count) == (sorted((kept["newer"], kept["older"])), 2)
     (own,) = [model for model in models if model["task_id"] is None]
     assert (own["trial"], own["goal"], own["name"]) == ("newer", "goal", "one")
-    assert own["ic"] == pytest.approx(0.055) and own["standing"] == "unproven"
+    assert own["ic"] == pytest.approx(0.055)
+    assert (own["standing"], own["sessions_missing"]) == ("short", 504 - 30)
     assert (own["first"], own["leans"], own["trainings"]) == (None, [], [])  # no study's
     assert [month["days"] for month in own["record"]["months"]] == [29, 1]
 
@@ -436,3 +437,26 @@ def test_a_study_is_asked_what_it_measured_until_it_has_said_so(measured, monkey
     told.clear()
     held = read_workbench_models(host, {})["models"]
     assert [(m["ic"], m["standing"]) for m in held] == [(0.0, "unproven"), (0.03, "untold")]
+
+
+@pytest.mark.proves("product_host.the_models_page_reads_a_model_where_it_is_used")
+@pytest.mark.parametrize(
+    ("t", "days", "standing", "missing"),
+    [
+        pytest.param(2.4, 1008, "untold", 0, id="past-the-bar"),
+        pytest.param(2.3, 1008, "unproven", 0, id="under-it-though-past-two"),
+        pytest.param(9.0, 1007, "short", 1, id="a-day-too-few"),
+        pytest.param(None, 200, "short", 808, id="fewer-than-are-kept-together"),
+    ],
+)
+def test_a_study_that_says_what_it_kept_together_stands_by_it(
+    measured, monkeypatch, t, days, standing, missing
+):
+    """At 63 sessions ahead 252 stay together, so four years are needed and the bar is 2.35."""
+    own = {"ic_mean": 0.03, "ic_t": t, "n_obs.counted": days, "sessions_together": 252.0}
+    monkeypatch.setattr(
+        workbench_models.history, "read_study_measures", lambda _: {str(TREND): own}
+    )
+    (_, trend) = read_workbench_models(_operations(), {})["models"]
+    assert (trend["standing"], trend["sessions_missing"]) == (standing, missing)
+    assert trend["ic_t"] == t

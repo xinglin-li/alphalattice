@@ -127,6 +127,9 @@ def _watched(
         "strategy_package_id": row.strategy_package_id,
         "runs": row.strategy_package_hash,
     }
+    asked = {} if operations.automation is None else operations.automation.refused_days()
+    if (refused := asked.get(row.strategy_package_id)) is not None:
+        said["refused_day"] = refused
     try:
         book = operations.activations.ledger.load_running_book(row.checkpoint_hash)
         said["began"] = book.decides[0].isoformat()

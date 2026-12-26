@@ -278,6 +278,9 @@ class EntryTry(NamedTuple):
     todays_members: bool = True
     """Whether it was judged on the list as it is today. The log does not say: a reader of the
     scorecard does, and a result nobody read it of counts as one that was."""
+    adds: tuple[float, float | None] | None = None
+    """What a strategy's file added to those judged before it, a year, with its error. Its
+    scorecard alone says it; None where nobody read it, or it was not asked then."""
 
 
 class EntryTask(NamedTuple):

@@ -21,6 +21,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from alphalattice.capabilities.data.calendar import next_us_session
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceSecurityError
+from alphalattice.capabilities.validation.chance import TOGETHER, bar
 from alphalattice.control.product_host.composition.goal_ends import UNREADABLE
 from alphalattice.control.product_host.composition.local_web_query import _optional, named
 from alphalattice.control.product_host.composition.plain_refusals import refused
@@ -70,6 +71,7 @@ from alphalattice.interface.local_application.record_report import (
     came_said,
     entry_language,
     entry_word,
+    factors_asked,
     files_said,
     go_on_said,
     short,
@@ -86,14 +88,9 @@ from alphalattice.interface.local_application.web import (
     DEFAULT_IDLE_TIMEOUT_SECONDS,
     LocalWebError,
 )
-from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import (
-    TOGETHER,
-    Lead,
-    Word,
-    bar,
-    word,
-)
+from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import Lead, Word, word
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_scorecard import (
+    adds_of,
     on_todays_members,
 )
 from alphalattice.kernel.clock import wall_time_ns
@@ -140,6 +137,7 @@ Host waits for more work before it stops."""
 WORDS: Final = {
     Word.BETTER: "passed",
     Word.UNTOLD: "untold",
+    Word.REPEATS: "repeats",
     Word.WORSE: "failed",
     Word.LUCK: "failed",
     Word.TOO_SHORT: "short",
@@ -147,7 +145,7 @@ WORDS: Final = {
     None: "none",
 }
 """A result's word as the list files it: the lead passed its bar, stood above it on a list that
-cannot tell, did not, or tells nothing."""
+cannot tell or by what earlier files had shown, did not, or tells nothing."""
 _DONE_KINDS: Final = ("day", "research", "backtest", "factor", "model")
 _DAYS_SHOWN: Final = 366
 _COUNTED: Final = 10
@@ -156,6 +154,7 @@ _COUNTED: Final = 10
 _LEFT: Final = {
     Word.BETTER: "passed",
     Word.UNTOLD: "untold",
+    Word.REPEATS: "repeats",
     Word.WORSE: "worse",
     Word.LUCK: "luck",
     Word.TOO_SHORT: "short",
@@ -163,7 +162,7 @@ _LEFT: Final = {
 """The sentence of why a try was left, by its word."""
 _REPORTS: Final = frozenset({"RESEARCH_UPDATE_READBACK", "EVIDENCE_CRO_EXPORT", "COMMITTEE_READ"})
 """The reads among a goal's evidence that are a day's; every other is a study."""
-_WORD_ORDER: Final = ("passed", "untold", "failed", "short", "none")
+_WORD_ORDER: Final = ("passed", "untold", "repeats", "failed", "short", "none")
 _OF_A_FILING: Final = ("form", "filed", "address", "accession")
 _OF_A_TRY: Final = ("word", "trial", "change")
 """What a try's line among the evidence carries of its own."""
@@ -533,8 +532,8 @@ def goal_entry(goal: Goal, workspace: Path) -> dict[str, Any]:
 def _measured(page: EntryPage, workspace: Path) -> EntryPage:
     """The page with what the log does not keep of a try, read from its scorecard: the days of one
     judged before the log had them, and of one that leads as a better one would, whether it was
-    judged on today's members. One whose scorecard cannot be read stays without: it has no word
-    for want of its days, and is never called better."""
+    judged on today's members and what it added to the files before it. One whose scorecard cannot
+    be read stays without: it has no word for want of its days, and is never called better."""
 
     def known(one: EntryTry) -> EntryTry:
         leads = one._replace(todays_members=False)
@@ -543,7 +542,9 @@ def _measured(page: EntryPage, workspace: Path) -> EntryPage:
         if (line := _line(workspace, one)) is None or "failed" in line:
             return one
         return one._replace(
-            sessions=int(line["span"]["sessions"]), todays_members=on_todays_members(line)
+            sessions=int(line["span"]["sessions"]),
+            todays_members=on_todays_members(line),
+            adds=adds_of(line),
         )
 
     held = (one._replace(tries=tuple(map(known, one.tries))) for one in page.entries)
@@ -734,15 +735,17 @@ def _by_itself(
         return said | {"title": named, "conclusion_in_report": _delivered(entry.day)}
     ran = studies(log, entry.subject)
     files = [(one.label, one.idea) for one in entry.tries]
-    said["title"] = work_name(files, ((one.study, one.horizon) for one in ran), language)
+    screens = [] if files else [one.task_id for one in ran if one.study.startswith("factor.")]
+    tests = [_tested(host, task) for task in screens]
+    asked = {asked_said(one, language): one for one in tests if one is not None}
+    studied = ((one.study, one.horizon) for one in ran)
+    said["title"] = work_name(files, studied, language, factors_asked(tests, language))
     if entry.tries:
         idea = (entry.tries[0].idea or "").strip()
         said["asked"] = None if idea.rstrip(".\u3002") == said["title"] else idea or None
         came = [_came(one, page.files_now) for one in entry.tries]
         said["conclusion"] = files_said(came, language)
         return said | {"lesson": next(iter(_lessons(entry)), None)}
-    tests = [_tested(host, one.task_id) for one in ran if one.study.startswith("factor.")]
-    asked = {asked_said(one, language): one for one in tests if one is not None}
     if asked:
         said["asked"] = ("\uff1b" if language == "zh" else "; ").join(asked)
         said["conclusion"] = came_said(asked.values(), language)
@@ -911,6 +914,7 @@ def _try_word(one: EntryTry, files: int) -> Word | None:
         Lead(one.lead, one.error),
         files,
         one.sessions,
+        adds=None if one.adds is None else Lead(*one.adds),
         todays_members=one.todays_members,
         together=one.together or TOGETHER,
     )
@@ -1164,7 +1168,11 @@ def _tries(
         held = [
             found and found.file for found in map(facts.get, (one.trial for one in entry.tries))
         ]
-        names = version_names(workspace, list(zip(names, held, strict=True)))
+        names = version_names(
+            workspace,
+            list(zip(names, held, strict=True)),
+            lambda: [_change(facts.get(one.trial), None)["change"] for one in entry.tries],
+        )
     return [
         {
             "trial": one.trial,

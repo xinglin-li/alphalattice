@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from datetime import date
 from types import SimpleNamespace
+from typing import Any
 
 import numpy as np
 import pytest
@@ -101,39 +102,48 @@ def _read(reading: RankReading, scores, returns) -> bool:
 
 
 @pytest.mark.proves("alpha_research.a_thin_session_is_left_out_of_a_score_reading")
-@pytest.mark.parametrize(
-    ("horizon", "t", "held_t"),
-    [(1, 3 / (2 * math.sqrt(2)), 4 / math.sqrt(7)), (3, 3 * math.sqrt(3) / 4, 2)],
-    ids=str,
-)
+@pytest.mark.parametrize(("horizon", "together"), [(1, 21), (5, 21), (6, 24), (21, 84)], ids=str)
 def test_a_reading_known_by_hand_leaves_a_thin_session_out_and_allows_for_overlap(
-    horizon, t, held_t
+    horizon, together
 ) -> None:
-    """Three sessions of 100 names read 1/3 by hand and one of 99 is counted out. A session whose
-    scores tie has no order to compare, and a book still holds its first 35 names."""
+    """Of 48 sessions of 100 names 32 rank right, and one of 99 is counted out. A session whose
+    scores tie has no order to compare, and a book still holds its first 35 names. Over no more
+    sessions than its error keeps together a mean has no t."""
     reading = RankReading(load_alpha_metric_policy())
-    score = np.arange(100.0)
-    assert [_read(reading, score, sign * score) for sign in (1, -1, 1)] == [True] * 3
+    score, signs = np.arange(100.0), [1] * 32 + [-1] * 16
+    assert all([_read(reading, score, sign * score) for sign in signs])
     assert not _read(reading, score[:99], score[:99])  # 99 names, however well they rank
     assert _read(reading, np.zeros(100), -score)
     names = {"horizon_sessions": horizon, "names": "ranked"}
-    measured = reading.measures(coverage=0.5, sessions={"scored": 5}, **names)
-    # Correlations 1, -1 and 1: mean 1/3, deviation 2/sqrt(3).
+    measured = reading.measures(coverage=0.5, sessions={"scored": 50}, **names)
+
+    def in_errors(days: list[float]) -> Any:
+        """The mean over how far runs of days, the last followed by the first, spread about it."""
+        if len(days) <= together:
+            return None
+        runs = [np.mean(np.roll(days, -start)[:together]) for start in range(len(days))]
+        return pytest.approx(np.mean(days) / (np.std(runs) * math.sqrt(together / len(days))))
+
+    # Names 65 to 99 earn 82 and the rest 32, so 50 above them, with the same two signs; of the
+    # tied session names 0 to 34 are held and earn 50 above the rest.
+    held = [50.0 * sign for sign in signs] + [50.0]
     assert {name: value for name, dims, value in measured if dims == names} == {
         "ic_mean": pytest.approx(1 / 3),
-        "ic_ir": pytest.approx(1 / (2 * math.sqrt(3))),
-        "ic_t": pytest.approx(t),
+        "ic_ir": pytest.approx(1 / 3 / math.sqrt(8 / 9 * 48 / 47)),
         "coverage": 0.5,
-        # Names 65 to 99 earn 82 and the rest 32, so 50 above them, with the same two signs; of
-        # the tied session names 0 to 34 are held and earn 50 above the rest: 50, -50, 50 and 50.
-        "held_excess": pytest.approx(25),
-        "held_excess_t": pytest.approx(held_t),
+        "held_excess": pytest.approx(np.mean(held)),
     }
-    assert [(dims["sessions"], value) for name, dims, value in measured if name == "n_obs"] == [
-        ("counted", 3),
+    kept = names | {"sessions_together": together}
+    assert {name: value for name, dims, value in measured if dims == kept} == {
+        "ic_t": in_errors(signs),
+        "held_excess_t": in_errors(held),
+    }
+    counts = [(dims, value) for name, dims, value in measured if name == "n_obs"]
+    assert counts[0] == (names | {"sessions": "counted", "names_at_least": 100}, 48)
+    assert [(dims["sessions"], value) for dims, value in counts[1:]] == [
         ("too_few_names", 1),
-        ("scored", 5),
-        ("held", 4),
+        ("scored", 50),
+        ("held", 49),
     ]
 
 
@@ -191,6 +201,14 @@ def test_a_fold_study_records_the_mean_it_sealed_and_every_session_it_left_out(
     assert recorded["ic_ir"] == pytest.approx(computed.metrics.icir.value)
     assert recorded["counted"] == len(computed.session_rank_ics) == scored - 2
     assert (recorded["too_few_names"], recorded["scored"]) == (1, scored)
+    (least,) = [dims["names_at_least"] for _, dims, _ in measured if "names_at_least" in dims]
+    read = [
+        int((v.fold.common_comparison_mask & np.isfinite(v.scores))[rows].sum())
+        for v in vectors
+        for session in v.fold.validation_sessions
+        for rows in [np.asarray(v.fold.validation_row_sessions) == session]
+    ]
+    assert least == min(n for n in read if n >= policy.minimum_cross_section)
     assert "held_excess" not in recorded  # the folds seal no name's return: absent, never a zero
     assert [facts["fold_index"] for facts in seen] == list(range(len(vectors)))  # passed on
 

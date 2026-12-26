@@ -110,13 +110,15 @@ function refusalParts(error) {
   if (match) return {code: match[1], detail: match[2]};
   return {code: body?.failure_code || body?.refusal_code || body?.refused || body?.disposition || text, detail: body?.message || body?.detail || body?.explanation || body?.refusal_detail || ''};
 }
+/* What heads a command that did not come through: `words`, or that nobody knows, where its answer was lost. */
+const unsettled = (code, words) => String(code).startsWith('local_web.outcome_unknown') ? t('local_web.outcome_unknown.word') : words;
 function notRead(title, error, words = '', action = '') {
   // law 17, a refusal in words: what could not be read, and why where its owner says it in the reader's language; a crash's name and
   // a sentence no catalog holds say nothing to a reader, so they wait under the details with the code, to be copied for a report
   const failure = refusalParts(error), own = said(failure.detail || (/\s/.test(failure.code) ? failure.code : '')), whole = [failure.code, failure.detail].filter(Boolean).join(': ');
   const foreign = /:[0-9a-f]{8}$/.test(failure.code) || (I18N.locale === 'zh-CN' && !/[\u4e00-\u9fff]/.test(own));
   const why = words || (own && !foreign ? own : '') || explainCode(failure.code) || t('workbench.page.read_failed_why');
-  return banner(title, why, 'warning', action, 'info', true, whole ? html`<details class="reveal-details refusal-more"><summary>${t('Details')}</summary><span class="mono refusal-code">${whole}</span>${btn(html`${icon('copy')}${t('Copy')}`, 'copy-text', whole, 'button compact')}</details>` : '');
+  return banner(unsettled(failure.code, title), why, 'warning', action, 'info', true, whole ? html`<details class="reveal-details refusal-more"><summary>${t('Details')}</summary><span class="mono refusal-code">${whole}</span>${btn(html`${icon('copy')}${t('Copy')}`, 'copy-text', whole, 'button compact')}</details>` : '');
 }
 /* The one instrument rail: facts side by side over a hairline, wrapping 4 → 2 → 1 by
  * the lane; each item is `stat()`'s label / value / note with an optional tile. `cls` names the page's rail for its own rules. */
@@ -765,7 +767,7 @@ function refusal(body, tone = 'warning', o = {}) {
   // 2026-09-26: `TASK_CANCELLED_BEFORE_START` beside the stop's own sentence)
   const cause = why ? html`${code && !known ? html`<span data-tip="${code}">${why}</span>` : why}${known ? html` · ${coded(code)}` : ''}` : code ? (known ? coded(code) : html`<span class="coded" data-tip="${code}">${codeWords(code)}</span>`) : '';
   const after = o.next !== undefined ? o.next : nextLine; // A state alone cannot name a route; the caller supplies its next press or command (ST6).
-  return html`<div class="banner ${tone} refusal${o.cls ? ' ' + o.cls : ''}"${tone === 'neutral' ? '' : ' data-box="decision"'} role="alert"${o.attrs ? html` ${o.attrs}` : ''}><div class="grow">${stateLine(state, {word: o.word, next: ''})}${why || code ? html`<p>${cause}</p>` : ''}${after ? html`<p class="refusal-next">${t('Next step')}: ${after}</p>` : ''}${errorInfoLines(b.error_info)}${o.more || ''}</div>${o.action || ''}</div>`;
+  return html`<div class="banner ${tone} refusal${o.cls ? ' ' + o.cls : ''}"${tone === 'neutral' ? '' : ' data-box="decision"'} role="alert"${o.attrs ? html` ${o.attrs}` : ''}><div class="grow">${stateLine(state, {word: unsettled(code, o.word), next: ''})}${why || code ? html`<p>${cause}</p>` : ''}${after ? html`<p class="refusal-next">${t('Next step')}: ${after}</p>` : ''}${errorInfoLines(b.error_info)}${o.more || ''}</div>${o.action || ''}</div>`;
 }
 /* An ordinary JSON refusal's registered error metadata (`error_info`), in the shared catalog's words in either locale:
  * its specific message, its category and exact reason as tokens, and each field path whole, eight at most with the

@@ -123,6 +123,18 @@ SCORE_METRICS: Final = {
 }
 """The metrics a study records beside its mean rank correlation; the Host registers them as its
 own, since a data root made before them holds only the metrics it was seeded with."""
+SCORE_T_VERSION: Final = 2
+"""The version of a study's two t's that is recorded now: the first is of another error, by which
+luck passed two or three times as often as it said for a score that looks a month ahead."""
+SCORE_T_METRICS: Final = {
+    "ic_t": (
+        "A score's mean rank correlation with the forward return, in its own errors: how far that"
+        " mean would move had the same days come in another order, `sessions_together` of them kept"
+        " as they are; dims carry the horizon and that number."
+    ),
+    "held_excess_t": "`held_excess` in its own errors, as `ic_t`; dims carry the same.",
+}
+"""What the two are in that version."""
 _RETURN_SERIES_TEXT: Final = "A trial's headline monthly return series, kept with its profile."
 _CONDITION_TEXT: Final = "A market's condition at a selection's cutoff, as registered metrics."
 STEPS: Final = {
@@ -1312,8 +1324,8 @@ def read_forward_record(cutoff_us: int | None = None) -> dict[str, Any] | None:
 
 def read_study_measures(metrics: Sequence[str]) -> dict[str, dict[str, float | None]]:
     """What each study of the open Host's workspace measured of itself, by its Task: the metrics
-    named, each its first recorded value. Nothing where the history is not open. A page reads it,
-    so no search of the experience is recorded."""
+    named, all of its first candidate (`reading.study_measures`). Nothing where the history is
+    not open. A page reads it, so no search of the experience is recorded."""
     opened = _reader()
     if opened is None or opened[2] is None:
         return {}

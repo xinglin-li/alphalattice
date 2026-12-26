@@ -55,6 +55,9 @@ from alphalattice.interface.local_application.questions import (
     ANALYST_READS_QUESTION,
     PersonConfirmation,
 )
+from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
+    ADVANCEMENT_TASK_KIND,
+)
 from alphalattice.kernel.door.decisions import question_key
 from alphalattice.protocols.actor_execution.bundles import bundle_directory_key
 from tests.alternative_evidence_desk.planted_corpus import _NOW, review_store
@@ -4236,26 +4239,31 @@ _REPLAN: Final = {"operation": "RESEARCH_UPDATE_PLAN", "strategy_package_id": "B
 
 
 @pytest.mark.proves("product_host.a_road_ends_where_its_given_task_was_refused_at_start")
-@pytest.mark.parametrize("when", ["refused-at-its-start", "blocked-after-it-ran", "rebuilt"])
+@pytest.mark.parametrize(
+    "when", ["refused-at-its-start", "ended-for-a-new-plan", "blocked-after-it-ran", "rebuilt"]
+)
 def test_a_literal_follower_meets_its_updates_refused_start_and_replans(
     scripted: Any, tmp_path: Path, when: str
 ) -> None:
-    """A follower sending only offered requests meets its update's refused start and replans."""
+    """A follower sending only offered requests meets its update's refused start or end, and
+    replans."""
     host, roads = scripted({"u01", "u02", "u03"}, {"u01", "u02", "u03"})
     answer = _approve(roads, tmp_path / "ws" / "review", host.book, wait_seconds=1)
     assert answer["status"] == "STILL_RUNNING", answer
     road = answer["road_id"]
 
-    host.states[host.update] = "BLOCKED"  # Task Control's end, as the worker met its start
-    host.started[host.update] = None if when != "blocked-after-it-ran" else "2026-12-07T20:01:00Z"
+    anew = when == "ended-for-a-new-plan"  # a waiting day's end by the cancel, else at its start
+    host.states[host.update] = "CANCELLED" if anew else "BLOCKED"
+    ran = anew or when == "blocked-after-it-ran"
+    host.started[host.update] = "2026-12-07T20:01:00Z" if ran else None
     code = "task_control.ledger_rebuilt" if when == "rebuilt" else _MOVED  # rebuilt: never ran
     way = {"replan": _REPLAN, "recovery": {"operation": "TASK_RECOVERY"}}  # as STATUS offers
-    host.stops[host.update] = {"failure_code": code, "latest_failure_code": code}
-    host.stops[host.update]["next_requests"] = way
-    host.unread = when != "refused-at-its-start"  # it published nothing: its readback refuses
+    said = {"failure_code": code, "latest_failure_code": code, "next_requests": way}
+    host.stops[host.update] = said | {"task_kind": ADVANCEMENT_TASK_KIND}
+    host.unread = not (ends := anew or when == "refused-at-its-start")
     assert roads.given(road, {"update_task_id": host.update}) is None
     answer = _ran(roads, road, None)
-    if when != "refused-at-its-start":  # the readback's own refusal, as before
+    if not ends:  # it published nothing: the readback's own refusal, as before
         assert (answer["status"], answer["step"]) == ("REFUSED", "briefs"), answer
         assert answer["failure_code"] != _MOVED, answer
         assert roads.ledger.read(answer["road_id"]).ended is None  # its caller's step moves it

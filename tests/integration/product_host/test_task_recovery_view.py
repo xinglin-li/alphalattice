@@ -114,6 +114,34 @@ def _only(readout: TaskHeartbeatReadout) -> TaskHeartbeatSignal | None:
     return readout.signals[0] if readout.signals else None
 
 
+@pytest.mark.parametrize("provider_code", ["data.provider_timeout", "data.rate_limited"])
+@pytest.mark.proves("product_host.a_worker_provider_stop_keeps_its_code")
+def test_a_workers_provider_stop_names_the_owners_failure(tmp_path: Path, provider_code: str):
+    """The recovery command says the provider's code without exposing its exception text."""
+    from alphalattice.capabilities.data.errors import DataProviderError
+
+    private_detail = "Provider could not answer this request."
+
+    class ProviderStopped(_Resolver):
+        def resolve(self, **_kwargs):
+            raise DataProviderError(private_detail, code=provider_code)
+
+    live = _service(tmp_path, ProviderStopped(_resolved()))
+    live.start()
+    try:
+        admitted = _json(live, "/api/run", method="POST", payload={})
+        task_id = admitted["task_id"]
+        dispatcher = live.dispatcher
+        assert dispatcher is not None
+        dispatcher.drain_for_tests()
+        stopped = _view(live, task_id)
+        assert stopped["worker_failure"]["code"] == provider_code
+        assert stopped["worker_failure"]["detail"]
+        assert private_detail not in stopped["worker_failure"]["detail"]
+    finally:
+        live.stop()
+
+
 def _actions(view: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return {item["action"]: item for item in view["actions"]}
 

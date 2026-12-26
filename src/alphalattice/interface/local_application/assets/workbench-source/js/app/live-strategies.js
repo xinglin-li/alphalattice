@@ -7,10 +7,10 @@ const LiveStrategies = (() => {
   const shows = () => app.page === 'strategies', stands = () => shows() || ['overview', 'alpha-compare'].includes(app.page); // the first page leads with one, and a few stand beside one another
   const RAN = 'ran', BESIDE = 3, FIGURES = 5; // the span since it began, how many strategies stand beside one another, and how many figures one opens on
 
-  /* ---- the read: again when a Task ends, since a finished book or study is a strategy here ---- */
+  /* ---- the read: again when a Task ends, since a finished book or study is a strategy here, and when one is put to work or stopped ---- */
   function read() {
     if (Data.workspaceStatus !== 'ready') return;
-    const language = I18N.zh ? 'zh' : 'en', key = JSON.stringify([language, S.again, Data.tasks().filter((x) => x.lifecycle === 'SUCCEEDED').map((x) => x.task_id)]);
+    const language = I18N.zh ? 'zh' : 'en', key = JSON.stringify([language, S.again, Settings.told(S, S.value?.strategies.filter((x) => x.forward).map((x) => x.runs_as)), Data.tasks().filter((x) => x.lifecycle === 'SUCCEEDED').map((x) => x.task_id)]);
     if (S.key === key) return;
     const reading = S.reading = {};
     Object.assign(S, {key, error: null, value: S.language === language ? S.value : null, language});
@@ -66,7 +66,7 @@ const LiveStrategies = (() => {
     const own = new Map(settled.map((one) => [one.date, one])), of = (row) => own.get(row.day) || {ours: row.net == null ? row.counts ? say('unsettled') : '' : signed(100 * row.net, 'ratio', 1).replace(/%?$/, '%')};
     const kind = (move) => ({key: move, word: LiveToday.say(move), width: 'count', least: 1, by: (row) => row.counts?.[move], say: (row) => row.counts?.before == null ? '' : count(row.counts[move] || 0)});
     return [{key: 'when', word: t('workbench.page.history_day'), say: (row) => row.day, by: (row) => row.day}, ...sides(S.value.names[1], of).map((x) => ({...x, by: undefined, least: x.key === 'index' ? 1 : undefined})), ...MOVES.map(kind),
-      {key: 'review', word: LiveToday.say('review'), say: (row) => row.verdict ? Board.state(TONES[row.verdict.tone], t('report.' + row.verdict.word, row.verdict.slots)) : row.waits ? LiveToday.unfinished(row.waits) : ''}];
+      {key: 'review', word: LiveToday.say('review'), say: (row) => row.verdict ? Board.state(TONES[row.verdict.tone], t('report.' + row.verdict.word, row.verdict.slots)) : row.waits ? LiveToday.unfinished({review: row.waits}) : ''}];
   }
   function periods(x, v) {
     const ran = x.forward ? LiveHistory.ran(x.key) : [], own = x.forward && v?.result?.days || [], days = ran && [...ran, ...own.filter(({date}) => !ran.some((row) => row.day === date)).map(({date}) => ({day: date}))].sort((a, b) => b.day.localeCompare(a.day)), kinds = [...['year', 'month'].filter((kind) => x.periods[kind].length), ...(x.forward && (!days || days.length) ? ['day'] : [])];
@@ -122,9 +122,19 @@ const LiveStrategies = (() => {
   }
   /* The others stand beside it while they are few, and in a list once they are many. */
   function others(all, x) {
-    if (all.length < 2) return '';
+    if (!all.some((one) => one.key !== x.key)) return '';
     if (all.length <= BESIDE) return Board.choose(say('choose'), 'strategy-choose', x.key, all.map((one) => [one.key, one.name]));
     return picker('strategyPick', all.map((one) => ({value: one.key, title: one.name, meta: one.standing})), {action: 'strategy-choose', kind: 'text', selected: x.key, label: say('choose'), face: say('choose')});
+  }
+
+  /* The one the address names where no backtest of it was read: what it came to in use, or that it is in use no more, and never
+   * another's page; null while neither is known. */
+  function alone(all, read) {
+    const id = hashParams().get('strategy'), at = {key: id, runs_as: id, forward: true}, runs = LiveWatch.runs(id);
+    if (!id || all.some((x) => x.key === id) || !runs && !read) return '';
+    const table = LiveWatch.table(all, at);
+    if (runs === undefined) return table || null;
+    return html`${table}${Board.title(LiveWatch.nameOf(null, id), runs ? html`<span class="page-running">${say('in_use')}</span>` : '', others(all, at))}<p class="page-note">${say(runs ? 'no_backtest' : 'not_at_work')}</p>${runs ? LiveWatch.cards(at) : ''}`;
   }
 
   const failed = () => S.error ? Board.unread(say('not_read'), 'strategies-again') : '';
@@ -135,6 +145,9 @@ const LiveStrategies = (() => {
     const {value: v} = S, again = failed();
     const head = objectHead(t('workbench.nav.strategies'), '', '', '', [], {plain: true});
     if (!v && !again) return html`${head}${waiting()}`;
+    const lone = alone(v?.strategies || [], Boolean(v));
+    if (lone === null) return html`${head}${waiting()}`;
+    if (lone) return html`${head}<div class="page-column">${lone}${v ? every(v.strategies, {}) : ''}${v ? Board.lost(v.lost) : ''}${again}</div>`;
     if (!v?.strategies.length) { const working = LiveWatch.table([]); return html`${head}${working && html`<div class="page-column">${working}</div>`}${v ? Board.lost(v.lost) : ''}${again || (working ? '' : emptyState(say('none'), '', 'page-empty', '', {ask: say('none_ask')}))}`; } // one at work has its own answer
     const x = chosen(v.strategies), day = running(x), book = Data.today().loading ? {} : bookOf(x, day), held = book.value?.status === 'COMPANIES' ? book.value : book.value || book.error ? {} : null, standing = html`<span class="page-running${x.forward ? '' : ' is-still'}">${x.standing}</span>${Board.judged(x.judged)}<span>${x.basis.join(' · ')}</span>`;
     return html`${head}<div class="page-column is-on-fifths">${LiveWatch.table(v.strategies, x)}${Board.title(x.name, standing, html`${others(v.strategies, x)}${holdings(x)}`)}<div class="page-said">${x.said}</div>${Board.strip(x.opened.filter((f) => f.key !== 'turnover').map((f) => ({name: f.name, value: f.value, tone: f.key === 'excess' || f.key === 'beyond' ? Board.toneOf(f.value) : '', note: f.note, tip: f.meaning})), x.name, true)}

@@ -35,7 +35,7 @@ from alphalattice.capabilities.portfolio_backtesting.contracts import FloatArray
 from alphalattice.capabilities.portfolio_backtesting.metrics import (
     evaluate_net_simple_return_path,
 )
-from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import TOGETHER
+from alphalattice.capabilities.validation.chance import TOGETHER
 
 NEEDED: Final = 20
 """The forward days before anything is said of the range or the alarm."""

@@ -192,6 +192,10 @@ def test_a_factor_test_is_named_by_the_days_it_looked_ahead(
     ran = [("factor.screening-development", one) for one in days]
 
     assert (work_name([], ran, "en"), work_name([], ran, "zh")) == (en, zh)
+    assert (
+        work_name([], [*ran, ("portfolio", None)], "zh", {"\u52a8\u91cf": {*days} - {None}})
+        == f"\u52a8\u91cf{zh} \u00b7 \u56de\u6d4b"
+    )
     files = [("10 names", None), ("10 names", None), (None, None)]
     both = work_name(files, [*ran, ("portfolio", None)], "en")
     assert both == f"10 names \u00b7 {en} \u00b7 Backtest"

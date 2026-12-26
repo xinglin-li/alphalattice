@@ -680,6 +680,83 @@ def test_history_book_discovery_offers_exact_reads_without_a_full_projection(fie
     assert "evidence_as_of" not in summary and "review_standing" not in summary
 
 
+@pytest.mark.proves("composition.a_resumed_dated_update_can_be_waited_for")
+@pytest.mark.parametrize("started", [False, True], ids=["queued", "running"])
+def test_a_daily_read_waits_for_a_provider_deferred_task_that_was_resumed(monkeypatch, started):
+    """Before and after execution starts, the dated read waits on this exact Task."""
+    from functools import partial
+
+    from alphalattice.control.product_host.composition import portfolio_operations
+    from alphalattice.control.product_host.composition.portfolio_operations_plans import (
+        PortfolioOperationsPlans,
+    )
+    from alphalattice.control.task_control.contracts import TaskLifecycle
+    from alphalattice.interface.local_application import dispatcher as local_dispatcher
+    from alphalattice.interface.local_application.portfolio_research import (
+        PortfolioResearchOperationRequest,
+    )
+
+    task = SimpleNamespace(
+        task_id=uuid4(),
+        task_kind="dated_update",
+        lifecycle=TaskLifecycle.RECOVERY_REQUIRED,
+        failure_code="data.rate_limited",
+    )
+    registry = SimpleNamespace(
+        tasks=lambda: (task,),
+        task=lambda _key: task,
+        daily_health=lambda _key: None,
+    )
+
+    def hold_pool(_workers):
+        return SimpleNamespace(submit=lambda *_args, **_kwargs: None)
+
+    monkeypatch.setattr(local_dispatcher, "ExecutionPool", hold_pool)
+    dispatcher = local_dispatcher.LocalBackgroundDispatcher(registry)
+    projection = SimpleNamespace(task_id=task.task_id, lifecycle=task.lifecycle)
+    projection.model_copy = lambda *, update: SimpleNamespace(task_id=task.task_id, **update)
+    registry.safe_projection = lambda _key: projection
+    nobody_did_it = SimpleNamespace(resolution="STOPPED", successor_task_id=None)
+    operations = SimpleNamespace(
+        service=True,
+        dispatcher=dispatcher,
+        research_updates=object(),
+        supervisor=SimpleNamespace(attention=lambda _tasks: {task.task_id: nobody_did_it}),
+        workspace_session=SimpleNamespace(task_control_registry=registry),
+        _strategy_task=lambda request: request.task_id,
+        _advancement_readback=lambda _key: {
+            "status": task.lifecycle.value,
+            "task_id": str(task.task_id),
+            "failure_code": task.failure_code,
+        },
+        _research_update_way=lambda _key, read: read,
+        _positions=lambda body, _caller: body,
+    )
+    operations._research_update_readback = partial(
+        PortfolioOperationsPlans._research_update_readback, operations
+    )
+    request = PortfolioResearchOperationRequest(
+        operation="RESEARCH_UPDATE_READBACK",
+        task_id=task.task_id,
+    )
+    before = portfolio_operations.execute(operations, request, caller="EXTERNAL_AUTOMATION")
+    assert before["status"] == "RECOVERY_REQUIRED"
+    assert dispatcher.resume({task.task_kind: object()}, only_task_id=task.task_id) == (
+        task.task_id,
+    )
+    if started:
+        projection.lifecycle = TaskLifecycle.RUNNING
+    waiting = portfolio_operations.execute(operations, request, caller="EXTERNAL_AUTOMATION")
+    expected = "RUNNING" if started else "QUEUED"
+    assert waiting["status"] == expected and waiting["task_id"] == str(task.task_id)
+    assert waiting.get("failure_code") is None
+    assert waiting["next_requests"]["wait"] == {
+        "operation": "STATUS",
+        "task_id": str(task.task_id),
+        "wait_seconds": 20,
+    }
+
+
 def test_a_provider_that_limits_or_changes_its_interface_is_worded_with_the_way_on():
     "A provider that limits or changes its interface is worded with the way on."
     from alphalattice.control.product_host.composition.plain_refusals import deferral, explain
@@ -922,6 +999,109 @@ def test_a_named_date_is_never_answered_with_another_dates_plan():
         "strategy_package_id": "p",
         "positions_date": "2026-09-10",
     }
+
+
+@pytest.mark.proves("composition.an_overtaken_update_offers_its_dates_positions")
+def test_an_overtaken_dated_plan_offers_the_update_that_published_its_positions(tmp_path):
+    """A refused plan for an older close points to the publication that holds the requested day."""
+    from alphalattice.control.product_host.composition import portfolio_operations
+    from alphalattice.control.product_host.composition.decision_advancement import (
+        SCHEMA,
+        DecisionAdvancementApplication,
+    )
+    from alphalattice.control.product_host.composition.portfolio_operations_recovery import (
+        PortfolioOperationsRecovery,
+    )
+    from alphalattice.interface.local_application.portfolio_research import (
+        PortfolioResearchOperationRequest,
+        validate_request_document,
+    )
+
+    winner = uuid4()
+    formation, trade = date(2026, 9, 14), date(2026, 9, 15)
+    clock = lambda: datetime(2026, 9, 16, 1, tzinfo=UTC)
+    exact = SimpleNamespace(
+        content_hash=fixture_digest("wanted publication"),
+        observed_through=formation,
+        pending_proposal=SimpleNamespace(
+            schedule=SimpleNamespace(formation_session=formation, entry_session=trade)
+        ),
+    )
+    later = SimpleNamespace(
+        content_hash=fixture_digest("later publication"),
+        observed_through=trade,
+        pending_proposal=None,
+        book=SimpleNamespace(
+            schedule=SimpleNamespace(formation_session=formation, entry_session=trade)
+        ),
+    )
+    updates = SimpleNamespace(
+        clock=clock,
+        running=lambda _package: SimpleNamespace(history_hash=fixture_digest("running book")),
+        store=SimpleNamespace(decision_history=lambda _root: (exact, later)),
+        session=SimpleNamespace(
+            workspace=tmp_path, task_control_registry=SimpleNamespace(tasks=tuple)
+        ),
+        calibration=SimpleNamespace(scoring=SimpleNamespace()),
+    )
+    data = SimpleNamespace(transition_owner=lambda: None, restored=lambda _cycle_owner: {})
+    owner = DecisionAdvancementApplication(updates, data)
+    owner.publication_task = lambda value: winner if value == exact.content_hash else None
+    operations = SimpleNamespace(
+        service=True,
+        research_updates=owner,
+        dispatcher=SimpleNamespace(clock=clock),
+    )
+    request = PortfolioResearchOperationRequest(
+        operation="RESEARCH_UPDATE_PLAN", strategy_package_id="p", positions_date=trade.isoformat()
+    )
+    answer = portfolio_operations.execute(operations, request, caller="EXTERNAL_AUTOMATION")
+    assert answer["failure_code"] == "research_update.target_before_publication"
+    assert answer.get("publication_task_id") == str(winner)
+    assert answer["publication_hash"] == exact.content_hash
+    assert formation.isoformat() in answer["detail"]
+    assert answer["next_requests"]["positions"] == {
+        "operation": "EXPERIMENT_DELIVERY_EXPORT",
+        "update_task_id": str(winner),
+        "update_publication_hash": exact.content_hash,
+        "position_basis": "CONDITIONAL_ESTIMATE",
+    }
+    offered = validate_request_document(answer["next_requests"]["positions"]).to_operation_request()
+    assert offered.update_publication_hash == exact.content_hash
+
+    stopped = SimpleNamespace(
+        task_id=uuid4(),
+        input=SimpleNamespace(input_schema_id=SCHEMA),
+        failure_code="research_update.parent_advanced",
+    )
+    owner.updates.history = lambda _checkpoint: (exact, later)
+    owner._plan_of = lambda _task, *, current: SimpleNamespace(
+        checkpoint_hash=fixture_digest("running book"), target=formation
+    )
+    operations.workspace_session = SimpleNamespace(
+        task_control_registry=SimpleNamespace(task=lambda _task: stopped)
+    )
+    operations._network = dict
+    operations.review = None
+    operations.goals = SimpleNamespace(held_file_way=lambda _task: {})
+    way = PortfolioOperationsRecovery._stopped_way(
+        operations,
+        stopped.task_id,
+        stopped.failure_code,
+        "BLOCKED",
+        replan={"operation": "RESEARCH_UPDATE_PLAN", "positions_date": trade.isoformat()},
+    )
+    assert way["next_requests"] == answer["next_requests"]
+    assert way["publication_hash"] == exact.content_hash
+
+    owner.updates.history = lambda _checkpoint: (later,)
+    owner.publication_task = lambda _value: winner
+    owner._plan_of = lambda _task, *, current: SimpleNamespace(
+        checkpoint_hash=fixture_digest("running book"), target=trade
+    )
+    missed = owner.overtaken_positions(stopped)
+    assert set(missed) == {"detail"}
+    assert trade.isoformat() in missed["detail"] and "has passed" in missed["detail"]
 
 
 def test_a_held_dated_update_runs_once_at_its_time_without_the_daily_setting(tmp_path):
@@ -1464,13 +1644,19 @@ def test_the_first_intent_is_the_way_forward_and_names_it_in_words() -> None:
     (bookless,) = forward(installed)
     assert (bookless["status"], bookless["detail"]) == ("NO_BOOK_YET", INSTALLED_BOOK_WORDS[False])
     # Under an open first use, the book is its numerical check, never a review before activation.
-    first = SimpleNamespace(declaration=SimpleNamespace(target_date=date(2026, 8, 12)))
+    declared = SimpleNamespace(target_date=date(2026, 8, 12))
+    first = SimpleNamespace(declaration=declared, goal_id=uuid4())
+    tasks = SimpleNamespace(task_control_registry=SimpleNamespace(task=None))
+    empty.workspace_session = installed.workspace_session = tasks
     road = SimpleNamespace(
         first_use=lambda: first, first_use_delegation=lambda _goal: {"active": True}
     )
     # The update a file or a book that runs is offered keeps the open first use's own date.
     plan = {"operation": "RESEARCH_UPDATE_PLAN", "strategy_package_id": "PKG"}
-    for goals, dated in ((shut, {}), (road, {"observed_through": "2026-08-11"})):
+    for goals, serves in ((shut, ()), (road, ("PKG",)), (road, ("ANOTHER",))):
+        dated = {"observed_through": "2026-08-11"} if serves == ("PKG",) else {}
+        record = [{"held_update": {"package": package}} for package in serves]
+        goals.store = SimpleNamespace(first_use_attributed=lambda _goal, kept=record: kept)
         empty.goals = goals
         empty.workspace_manifest = SimpleNamespace(running_files=("PKG",))
         assert forward(empty)[0]["next_requests"] == {"update": plan | dated}

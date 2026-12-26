@@ -1554,7 +1554,7 @@
       "consumers": [
         "cli:data take"
       ],
-      "description": "Writes a whole table of prices, companies, lists or filings to one CSV file that any script or spreadsheet opens: one SELECT's, or that of the names, fields and days given.",
+      "description": "Writes a whole table of prices, companies, lists or filings to one CSV file, or Parquet with `--as parquet`: one SELECT's, or that of `--names` or `--list` with the fields and days given.",
       "implementations": [
         "alphalattice.control.product_host.composition.data_take:route"
       ],
@@ -1657,7 +1657,7 @@
       "consumers": [
         "cli:decision answer"
       ],
-      "description": "Records the person's answer to a question an agent asked or to a pending plugin activation.",
+      "description": "Records the person's answer to a question an agent asked or to a pending plugin activation; an agent that relays it gives the person's own words in `--person-said`.",
       "implementations": [
         "alphalattice.control.product_host.composition.portfolio_research_operations:route_host"
       ],
@@ -2233,7 +2233,7 @@
       "consumers": [
         "cli:evidence search"
       ],
-      "description": "Asks the SEC's own full-text search which filings of a list of companies hold a phrase; opens none.",
+      "description": "Asks the SEC's own full-text search which filings of a list of companies hold a phrase, and reads when each was accepted; opens the text of none.",
       "implementations": [
         "alphalattice.control.product_host.composition.filing_search_operations:route"
       ],

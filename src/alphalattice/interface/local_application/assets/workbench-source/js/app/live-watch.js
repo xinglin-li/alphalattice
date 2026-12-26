@@ -6,10 +6,10 @@ const LiveWatch = (() => {
   const say = (key, slots) => t('workbench.page.watch_' + key, slots);
   let again = 0;
 
-  /* ---- the read: again when a Task ends, since a day it brought counts ---- */
+  /* ---- the read: again when a Task ends, since a day it brought counts, and when one is put to work or stopped ---- */
   function read(S, name = '') {
     if (Data.workspaceStatus !== 'ready') return S;
-    const key = JSON.stringify([name, again, Data.tasks().filter((x) => x.lifecycle === 'SUCCEEDED').map((x) => x.task_id)]);
+    const key = JSON.stringify([name, again, Settings.told(S, S.value?.map((x) => x.strategy_package_id)), Data.tasks().filter((x) => x.lifecycle === 'SUCCEEDED').map((x) => x.task_id)]);
     if (S.key === key) return S;
     const reading = S.reading = {};
     Object.assign(S, {key, error: null, value: S.name === name ? S.value : null, name});
@@ -32,6 +32,14 @@ const LiveWatch = (() => {
   /* The days that are none of its own, by why, so that few days beside a longer run are explained. */
   const uncounted = ({not_counted: others}) => Object.keys(others).length ? say('uncounted', {days: Object.entries(others).map(([kind, n]) => say('uncounted_' + kind.toLowerCase(), {n: count(n)})).join(' \u00b7 ')}) : '';
 
+  const way = (x, id) => ({page: 'strategies', extra: {strategy: x?.key || id}}); // and opens by that name
+
+  /* Why the schedule could not run its day, in the refusal's own words, until its day runs or the next session begins. */
+  const refusedDay = ({refused_day: day}) => {
+    if (!day) return '';
+    const {failure_code: code = '', detail = ''} = day.outcome, [name, subject] = code.split(':');
+    return say('refused_day', {why: catalogWord(name) ? t(name, {subject}) : detail ? t(detail) : code});
+  };
   const nameOf = (x, id) => x?.name || (labelOf(id) ? labelWords(labelOf(id)) : id); // one whose backtest was not read has its label, or the name it runs by
 
   /* ---- those at work, the one below its history first: by their own answer, whether or not a backtest of them was read ---- */
@@ -40,8 +48,8 @@ const LiveWatch = (() => {
     const rows = value ? [...value].sort((a, b) => (b.state === BELOW) - (a.state === BELOW)) : strategies.filter((x) => x.forward).map((x) => ({strategy_package_id: x.runs_as}));
     if (!rows.length && !error) return '';
     const told = (of) => (row) => value ? of(row) : Board.bar(), figure = (key, word, of, rest) => ({key, word, say: told(of), width: 'number', ...rest});
-    return Board.card('at_work', {name: say('at_work'), ic: 'layers'}, error ? Board.unread(say('not_read'), 'watch-again') : DataTable.render('at_work', {label: say('at_work'), rows, key: idOf, here: rows.length > 1 ? here?.runs_as : '', plain: true,
-      open: (row) => known.has(idOf(row)) && {page: 'strategies', extra: {strategy: known.get(idOf(row)).key}},
+    return Board.card('at_work', {name: say('at_work'), ic: 'layers'}, error ? Board.unread(say('not_read'), 'watch-again') : DataTable.render('at_work', {label: say('at_work'), rows, key: idOf, here: rows.length > 1 ? here?.runs_as : '', plain: true, ...(rows.some((row) => row.refused_day) && {under: refusedDay}),
+      open: (row) => way(known.get(idOf(row)), idOf(row)),
       columns: [{key: 'name', word: say('name'), say: (row) => nameOf(known.get(idOf(row)), idOf(row))},
         figure('days', say('days'), (row) => row.days ? count(row.days.counted) : ''), figure('month', say('month'), (row) => share(row.last_month?.excess), {width: 'figures', under: (row) => row.last_month?.usual ? html`${say('range_word')}<br>${range(row.last_month.usual)}` : ''}), figure('range', say('range_word'), (row) => range(row.last_month?.usual), {width: 'figures', least: 2}),
         figure('fall', say('fall'), (row) => share(row.fall?.now), {width: 'figures', under: (row) => row.fall ? say('deepest_is', {value: share(row.fall.deepest_of_history)}) : ''}), figure('deepest', say('deepest'), (row) => share(row.fall?.deepest_of_history), {least: 2}), {key: 'state', word: say('state'), say: told((row) => STATES[row.state](row))}]}));
@@ -65,6 +73,8 @@ const LiveWatch = (() => {
   }
 
   /* Those below their history, for what the first page says is worth a look; none while they are read. */
-  const below = (strategies) => (read(all).value || []).filter((row) => row.state === BELOW).map((row) => { const x = strategies.find((one) => one.runs_as === row.strategy_package_id); return {name: nameOf(x, row.strategy_package_id), said: STATES[BELOW](row), at: '', way: {page: 'strategies', extra: x ? {strategy: x.key} : {}}}; });
-  return {table, cards, below, again: () => { again++; patchMain(); }};
+  const below = (strategies) => (read(all).value || []).filter((row) => row.state === BELOW).map((row) => { const x = strategies.find((one) => one.runs_as === row.strategy_package_id); return {name: nameOf(x, row.strategy_package_id), said: STATES[BELOW](row), at: '', way: way(x, row.strategy_package_id)}; });
+  /* Whether one runs by this name: undefined while that is not known. */
+  const runs = (id) => { const {value} = read(all); return value ? value.some((row) => row.strategy_package_id === id) : undefined; };
+  return {table, cards, below, runs, nameOf, again: () => { again++; patchMain(); }};
 })();

@@ -225,6 +225,10 @@ type PortfolioResearchOperation = Literal[
 ]
 
 
+EMBEDDED_OPERATION = "embedded_operation_request"
+# Schema traversal treats this object as a new operation request at its own root.
+
+
 class RequestFieldModel(BaseModel):
     """The typed base for the request families and their nested documents."""
 

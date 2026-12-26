@@ -715,7 +715,7 @@ def update_delivery(
             raise AuthoringError("research_delivery.review_runtime_unavailable")
         delivery = EvidenceReviewDelivery(review)
         if day is not None:
-            review_export, analyses = delivery.published_read_view(
+            review_export, _published, analyses = delivery.published_read_view(
                 day, request.review_publication_hash
             )
         else:

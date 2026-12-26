@@ -1557,10 +1557,9 @@ _SCHEMA_DISPLAYS = frozenset(
         ("src/alphalattice/interface/local_application/cli.py", "full_request_document"),
         ("src/alphalattice/interface/local_application/cli.py", "RiskSection"),
         ("src/alphalattice/interface/local_application/cli.py", "answer"),
-        (
-            "src/alphalattice/interface/local_application/operations.py",
-            "full_request_document",
-        ),
+        # The command table is written from these two; it is read by the command line alone.
+        ("src/alphalattice/interface/local_application/operations.py", "full_request_document"),
+        ("src/alphalattice/interface/local_application/operations.py", "shape"),
         ("src/alphalattice/interface/local_application/portfolio_research.py", "_request_document"),
         ("src/alphalattice/capabilities/domain_contracts/identity.py", "cast"),
         ("src/alphalattice/capabilities/domain_contracts/identity.py", "schema"),

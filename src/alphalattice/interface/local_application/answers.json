@@ -10222,6 +10222,12 @@
     "meaning": "The latest settled session, as YYYY-MM-DD, when an undated plan answers with the unfinished update of an earlier one; `detail` says so in words."
    },
    {
+    "name": "ended_task_id",
+    "kind": "string",
+    "required": false,
+    "meaning": "The strategy's waiting update that this plan ended, by its Task: only other work had moved what it was planned on, so it could no longer run, and this plan is of the same session. Once this plan is run, that Task names the new one."
+   },
+   {
     "name": "decision_sessions",
     "kind": "array",
     "required": false,
@@ -10594,6 +10600,12 @@
     "meaning": "The service's latest scheduled attempt (`strategy_package_id`, `settings_hash`, `observed_at`, `outcome`); none before any."
    },
    {
+    "name": "refused_days",
+    "kind": "object",
+    "required": true,
+    "meaning": "Each strategy whose day the schedule could not run, to when it was last asked (`observed_at`) and its refusal (`outcome`), until its day runs or the next session begins; empty when none, and after the service starts until the day is asked again."
+   },
+   {
     "name": "source_or_fit_authority_granted",
     "kind": "boolean",
     "required": true,
@@ -10656,6 +10668,12 @@
     "kind": "object|null",
     "required": true,
     "meaning": "The service's latest scheduled attempt (`strategy_package_id`, `settings_hash`, `observed_at`, `outcome`); none before any."
+   },
+   {
+    "name": "refused_days",
+    "kind": "object",
+    "required": true,
+    "meaning": "Each strategy whose day the schedule could not run, to when it was last asked (`observed_at`) and its refusal (`outcome`), until its day runs or the next session begins; empty when none, and after the service starts until the day is asked again."
    },
    {
     "name": "source_or_fit_authority_granted",
@@ -12518,7 +12536,7 @@
     "name": "detail",
     "kind": "string",
     "required": false,
-    "meaning": "What that next action asks, the same as `checkpoint.detail`; absent where the checkpoint gives none. At a `REFUSED_AT_START` end, why the Task cannot run, its replan, and which start refusals are permanent. At a `REFUSED` end, why the road could not go on. For an update that published several days' books, it says first which day's this review reads."
+    "meaning": "What that next action asks, the same as `checkpoint.detail`; absent where the checkpoint gives none. At a `REFUSED_AT_START` end, why the Task will never finish, its replan, and which start refusals are permanent. At a `REFUSED` end, why the road could not go on. For an update that published several days' books, it says first which day's this review reads."
    },
    {
     "name": "checkpoint",
@@ -12542,7 +12560,7 @@
     "name": "failure_code",
     "kind": "string",
     "required": false,
-    "meaning": "A refusal's code, with the step's own answer under `checkpoint`; at a `REFUSED_AT_START` end, the code its Task was refused with at its start (`research_update.binding_changed`); at a `REFUSED` end, the code no walk of the road can pass (`alternative_evidence.preparation_of_a_replaced_day`)."
+    "meaning": "A refusal's code, with the step's own answer under `checkpoint`; at a `REFUSED_AT_START` end, the code its Task was refused with at its start (`research_update.binding_changed`), or a cancelled dated update's own last stop, `road.step_stopped` where it had none; at a `REFUSED` end, the code no walk of the road can pass (`alternative_evidence.preparation_of_a_replaced_day`)."
    },
    {
     "name": "running_task_id",
@@ -12566,7 +12584,7 @@
     "name": "outcome",
     "kind": "string",
     "required": false,
-    "meaning": "An ended road's end: `ENDED`, `CANCELLED`, `REFUSED_AT_START` where a Task the road was given was refused at its start for good and will never run, which offers `replan` when available, or `REFUSED` where no walk of it could pass the refusal, which offers `review`, the start that can. A normal end offers any recorded next requests at the top level, including a filled `complete` when the checkpoint has one."
+    "meaning": "An ended road's end: `ENDED`, `CANCELLED`, `REFUSED_AT_START` where a Task the road was given was refused at its start for good, or is a dated update that was cancelled, which offers `replan` when available, or `REFUSED` where no walk of it could pass the refusal, which offers `review`, the start that can. A normal end offers any recorded next requests at the top level, including a filled `complete` when the checkpoint has one."
    }
   ]
  },

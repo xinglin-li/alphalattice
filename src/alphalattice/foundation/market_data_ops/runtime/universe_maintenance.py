@@ -49,6 +49,7 @@ from alphalattice.foundation.market_data_ops.sources.price_integrity import (
     PriceActionIntegritySentinelReport,
     TradingSessionAuthority,
     evaluate_price_action_integrity_sentinels,
+    refused_rows_signature,
 )
 from alphalattice.foundation.market_data_ops.sources.providers import (
     DEFERRED_PROVIDER_CODES,
@@ -1158,6 +1159,7 @@ class CurrentUniverseMaintenance:
                 item,
                 code=code,
                 observed_at=observed_at,
+                refused_rows=refused_rows_signature(sentinel_report, batch.bars, batch.actions),
                 connection=connection,
             )
             return "FAILED"
@@ -1507,6 +1509,9 @@ class CurrentUniverseMaintenance:
                         item,
                         code=code,
                         observed_at=observed_at,
+                        refused_rows=refused_rows_signature(
+                            sentinel_report, full_batch.bars, full_batch.actions
+                        ),
                     )
                     return "FAILED"
                 full, _ = self._bars_to_write(
@@ -1861,6 +1866,7 @@ class CurrentUniverseMaintenance:
         row_count: int | None = None,
         rejected_history: HydrationEvidence | None = None,
         last_bar: date | None = None,
+        refused_rows: str | None = None,
         connection: DuckDBPyConnection | None = None,
     ) -> None:
         # Rejection is source evidence, never admitted bars. Keep the exact
@@ -1933,6 +1939,7 @@ class CurrentUniverseMaintenance:
                     else "UNKNOWN",
                 },
                 **({"rejected_history": rejected} if rejected is not None else {}),
+                **({"refused_rows": refused_rows} if refused_rows is not None else {}),
             },
             observed_at=observed_at,
             _connection=connection,

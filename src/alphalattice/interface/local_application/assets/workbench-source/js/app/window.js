@@ -376,6 +376,13 @@ const Window = (() => {
     if (r) r.dataset.inspector = S.inspector ? 'open' : 'closed';
     const main = $('#main'); if (main) main.inert = Boolean(S.inspector) && pane() && !S.inspector.hosted; // the lane waits under the layer (a detail its list hosts is the layer inside it)
   }
+  /* The page has lost its Host: one line over what it still shows, with the sentence to say to the agent beside it. */
+  function syncHost() {
+    const line = $('#hostLine');
+    if (!line) return;
+    line.hidden = !Data.lost;
+    line.innerHTML = Data.lost ? html`${icon('info')}<span>${t('local_web.service_ended')}</span>${btn(html`${icon('copy')}${t('Copy')}`, 'copy-text', t('local_web.open_again'), 'button compact')}` : '';
+  }
   // a width or a scale moves the detail between a layer and a column
   const syncLayout = syncFrame;
   /* The mounted entries follow the reader's current context: a page's in-place repaint replaces
@@ -391,6 +398,7 @@ const Window = (() => {
   }
   function render() {
     localizeChrome();
+    syncHost();
     renderSide();
     renderTop();
     syncFrame();
@@ -476,7 +484,7 @@ const Window = (() => {
     return tabStrip(t(place), set.tabs.filter(page => page !== 'team-committee' || page === app.page || LiveTeam.hasCommittee?.()).map((page) => ({word: t(set.words?.[page] || pageWord(page)), on: page === app.page, action: 'go', value: page, count: counted(page)})), 'page-tabs');
   }
   const leftAt = () => { const key = readPreference('entry'); return PLACED.has(key) ? key : 'overview'; };
-  return {entryUrlOf, leftAt, listsNow, render, afterRender, renderSide, renderTop, syncFrame, syncRoutes, pageTabs, openInspector, detailPane, inspectorTitle, setInspectorBody, redrawInspector, refreshInspectorHeader, closeInspector, toggleInspector, inspectorOpen, inspectorMode, detailOpen, openedBy, closeDetail, clearDetailTrail, markDetail, notePress, trailMark, trailAfter, backTo, back, backMarkup, returnFocus, focusAfterPaint, onNavigate, bind, pane, zoomLevel, setZoom, stepZoom, toggleProduct, about, hotkeys};
+  return {entryUrlOf, leftAt, listsNow, render, afterRender, renderSide, renderTop, syncHost, syncFrame, syncRoutes, pageTabs, openInspector, detailPane, inspectorTitle, setInspectorBody, redrawInspector, refreshInspectorHeader, closeInspector, toggleInspector, inspectorOpen, inspectorMode, detailOpen, openedBy, closeDetail, clearDetailTrail, markDetail, notePress, trailMark, trailAfter, backTo, back, backMarkup, returnFocus, focusAfterPaint, onNavigate, bind, pane, zoomLevel, setZoom, stepZoom, toggleProduct, about, hotkeys};
 })();
 
 /* Remember how the open dialog was produced so a language switch can rebuild it in place. */

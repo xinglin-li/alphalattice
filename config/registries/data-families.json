@@ -2510,7 +2510,7 @@
       "summary": "the Host's Goals",
       "class": "event-log",
       "tier": 3,
-      "home": "log goal and private, revision-bound direction answers held until its end is recorded",
+      "home": "log goal and private, revision-bound direction answers and closing session facts held until its end is recorded",
       "location": "workspace-artifacts",
       "bytes": null,
       "covers": [
@@ -3767,6 +3767,7 @@
       "bytes": null,
       "writers": [
         "local_application.client:_Chain",
+        "local_application.client:_replace_bundle_index",
         "local_application.client:_write_bundle",
         "local_application.client:_write_new",
         "local_application.client:publish_whole",

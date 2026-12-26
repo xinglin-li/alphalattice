@@ -45,6 +45,7 @@ from alphalattice.interface.local_application.questions import (
     network_question,
     runs_as,
 )
+from alphalattice.interface.local_application.task_folder import goes_with_its_task
 from alphalattice.kernel.door import AskedQuestion, Decisions, DoorRefusal
 from alphalattice.kernel.execution import EVENTS, EventDeadline
 
@@ -174,25 +175,38 @@ def waiting(host: _Host, caller: str) -> list[dict[str, Any]]:
     workspace setting are one row, and so is who reads the filings of one goal: while its first
     use's one question is open, a review's stands behind it. The page gets the click that takes
     each choice; an agent, which relays the person's words by the question's own request, gets
-    none."""
+    none. A first use's question says beside it that the workspace goes with its task, where its
+    folder was made for one."""
     rows: dict[str, dict[str, Any]] = {}
     found = _open(host)
-    first = {
-        asked.goal
-        for asked in found
-        if asked.request.get("first_use_analyst_question") or asked.code == "network.daily_updates"
-    }
+    first = {asked.goal for asked in found if _opens_a_first_use(asked)}
+    folder = goes_with_its_task(host.workspace_session.workspace) if first else None
     for asked in found:
         behind = asked.code == ANALYST_READS_QUESTION and asked.goal in first
         if behind and not asked.request.get("first_use_analyst_question"):
             continue
         row = rows.setdefault(
             asked.id if asked.code in HOST_WORDED else asked.code,
-            {**_row(asked, caller), "asked_for": []},
+            {
+                **_row(asked, caller),
+                **(
+                    {"beside": folder["en"], "beside_zh": folder["zh-CN"]}
+                    if folder is not None and _opens_a_first_use(asked)
+                    else {}
+                ),
+                "asked_for": [],
+            },
         )
         if asked.goal and asked.goal not in row["asked_for"]:
             row["asked_for"].append(asked.goal)
     return list(rows.values())
+
+
+def _opens_a_first_use(asked: AskedQuestion) -> bool:
+    """Whether it is the one question a first use opens with."""
+    return bool(
+        asked.request.get("first_use_analyst_question") or asked.code == "network.daily_updates"
+    )
 
 
 def _row(asked: AskedQuestion, caller: str) -> dict[str, Any]:

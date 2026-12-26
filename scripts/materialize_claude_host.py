@@ -826,17 +826,14 @@ STAGE_BOUNDARIES = "\n".join(
 """Every stage card's boundaries, one text: what a stage specialist never does, and its answer."""
 
 READ_LOCAL_METHOD = (
-    "read the person's method for this card where the checkout has it: "
-    "`.alphalattice/user/cards/{card}.md` whole, and of `.alphalattice/user/memory/` only the "
-    "memories whose `domain` is `method:{card}`. They are the only files outside your assignment "
-    "you always read; a fresh checkout has none, and nothing is missing: this card is then your "
-    "whole method. The experience maintainer keeps them; they refine how you work here, never "
-    "widen what this card permits, and where they differ, this card holds."
+    "check `.alphalattice/user` once. If present, read the listed "
+    "`cards/{card}.md` whole and only the listed memories whose `domain` is "
+    "`method:{card}`. The person's method refines your work within this shipped card's "
+    "permissions."
 )
 BUNDLE_LOCAL_METHOD = (
-    "For a prepared bundle, read `.alphalattice/user/cards/{card}.md` once if it exists in "
-    "your project folder. The person's method refines your work within this shipped card's "
-    "permissions."
+    "For a prepared bundle, read the person's method for this card only where the bundle's "
+    "README names it. The person's method refines your work within this shipped card's permissions."
 )
 
 _GENERATED = ("# CLI", "# Bundle", "CLI capability.", "Bundle capability.", "Your commands:")

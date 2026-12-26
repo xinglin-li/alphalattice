@@ -89,6 +89,8 @@ by words alone, and `searched_by` says which.
 ## Background Host residency
 
 Since 0.2.10, a detached Host stops after 15 idle minutes when it has no work due.
+A person who clicks, types or scrolls in the Workbench keeps it. A page left open after
+its Host has stopped keeps what it showed, and says how to open the Workbench again.
 To keep a Host resident for one launch, run:
 
 ```powershell
@@ -517,7 +519,7 @@ forms: [8-K]                # else 10-K and 10-Q
 press_releases: true        # an 8-K's exhibits count too
 ```
 
-`alphalattice evidence search --file "<workspace>/output/<session>/question.yaml"` answers each filing found with its company, form, dates and link, and names the companies it cannot speak for. It opens no filing. `alphalattice evidence quote` then opens at most 25 of them, by a file that names each with `null`:
+`alphalattice evidence search --file "<workspace>/output/<session>/question.yaml"` answers each filing found with its company, form, dates and link, and names the companies it cannot speak for. It reads the SEC's full-text index and the header of each filing, for the hour the SEC accepted it, and opens the text of none. The `open` request in its answer then opens at most 25 of them: `evidence quote`, which takes the search's id in `--search` and, in `--file`, a file that names each filing with `null`:
 
 ```yaml
 0000320193-26-000026: null
@@ -538,7 +540,8 @@ alphalattice research-update plan --package <package> --date <date> --output "<w
 `alphalattice network show` reads the effective control. `alphalattice network set --enabled true` and `alphalattice network set --enabled false` change it under the person's decision or a valid first-use delegation. A person's setting wins over a delegation; the operator's offline switch and a research run's offline hold win over either.
 
 The first-use opening asks one question, in `ask_now`: may AlphaLattice keep the workspace up
-to date each day, with up to three helpers reading the filings. Its `relay` comes first.
+to date each day, with up to three helpers reading the filings. In an app that starts no
+helpers, the question says that the same agent reads them itself. Its `relay` comes first.
 The compact view gives it priority over the continuation. If it alone
 cannot fit, its marker names the saved answer or `--view full` to read it whole.
 While the Workbench is open its Overview shows this question, so `ask_now` is empty: the agent
@@ -549,7 +552,7 @@ Relay only the person's words that answer it. If the person has not answered it,
 leave it open and ask it again. Either answer is one command,
 `decision answer --decision <id> --answer approve --person-said "<their words>"`, or `decline`.
 On a yes the Host records what the question named, in this order: the SEC budget
-(`evidence-consent set --per-issuer 3`), who reads (`analyst-reads set --mode SUBAGENTS --bundles 512`)
+(`evidence-consent set --per-issuer 3`), who reads (`analyst-reads set --mode SUBAGENTS --bundles 512`, or `IN_SESSION` where the app starts no helpers)
 and the network (`network set --enabled true`). The network is last because its record is what
 says the question was answered: a stop before it asks the same question again, and repeating the
 yes records only what is still missing. An earlier choice of who reads is kept. Once the first use

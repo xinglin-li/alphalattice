@@ -21,10 +21,8 @@ from alphalattice.capabilities.portfolio_backtesting.contracts import (
     PortfolioCostPolicy,
     PortfolioPerSideCostAssumption,
 )
-from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import (
-    SPOKEN_FROM,
-    lead,
-)
+from alphalattice.capabilities.validation.chance import SPOKEN_FROM
+from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import lead
 
 DEARER: Final = (2, 3)
 """How many times what a trade was charged the lead is worked out at besides."""

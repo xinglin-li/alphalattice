@@ -29,6 +29,7 @@ from alphalattice.control.data_platform.maintenance.contracts import (
     MaintenanceStatus,
     MaintenanceTrigger,
     MarketDataChangeSet,
+    MembershipWork,
     WorkingManifestBind,
     WorkspaceDataUpdateReceipt,
     WorkspaceMaintenanceCycle,
@@ -442,6 +443,49 @@ class DuckDbWorkspaceMaintenanceRegistry:
 
         self._write(operation)
 
+    MEMBERSHIP_WORK_EVENT = "workspace_maintenance.membership_work"
+
+    def record_membership_work(
+        self,
+        cycle_id: str,
+        *,
+        manifest_revision: str,
+        observed_at: datetime,
+        **about: Collection[str],
+    ) -> None:
+        """Say in the cycle's own log what it is about to change of the stock list's journal, so
+        a stop at any later step leaves whose it is on record (`membership_work`): the
+        `listings` whose `quarantines` end, or the hashes of its `events`."""
+        details: dict[str, object] = {"manifest_revision": manifest_revision}
+        details |= {name: sorted(values) for name, values in about.items()}
+        if self.owner_task is not None:
+            details["owner_task"] = self.owner_task
+        now = observed_at.astimezone(UTC).replace(tzinfo=None)
+        kind = self.MEMBERSHIP_WORK_EVENT
+        self._write(
+            lambda connection: self._append_event(
+                connection, cycle_id=cycle_id, kind=kind, details=details, observed_at=now
+            )
+        )
+
+    def membership_work(self) -> tuple[MembershipWork, ...]:
+        """What every cycle said it was about to change of the journal, in the order recorded."""
+        return tuple(
+            MembershipWork(
+                cycle_id=cycle,
+                sequence=sequence,
+                manifest_revision=str(details["manifest_revision"]),
+                owner_task=details.get("owner_task"),
+                recorded_at=recorded_at,
+                listings=tuple(details.get("listings", ())),
+                quarantines=tuple(details.get("quarantines", ())),
+                events=tuple(details.get("events", ())),
+            )
+            for cycle, sequence, details, recorded_at in self._events_of(
+                self.MEMBERSHIP_WORK_EVENT, None
+            )
+        )
+
     def record_membership_restored(
         self, cycle_id: str, *, details: Mapping[str, object], observed_at: datetime
     ) -> None:
@@ -597,6 +641,25 @@ class DuckDbWorkspaceMaintenanceRegistry:
     def working_binds(self, cycle_id: str | None = None) -> tuple[WorkingManifestBind, ...]:
         """Every membership one cycle (or every cycle) made active, in the order recorded."""
 
+        return tuple(
+            WorkingManifestBind(
+                cycle_id=cycle,
+                sequence=sequence,
+                manifest_revision=str(details["manifest_revision"]),
+                authority=str(details["authority"]),
+                owner_task=details.get("owner_task"),
+                recorded_at=recorded_at,
+            )
+            for cycle, sequence, details, recorded_at in self._events_of(
+                self.WORKING_MANIFEST_EVENT, cycle_id
+            )
+        )
+
+    def _events_of(
+        self, kind: str, cycle_id: str | None
+    ) -> list[tuple[str, int, dict[str, Any], datetime]]:
+        """One cycle's (or every cycle's) events of a kind, in the order recorded."""
+
         def operation(connection: duckdb.DuckDBPyConnection) -> Any:
             return connection.execute(
                 """
@@ -604,23 +667,13 @@ class DuckDbWorkspaceMaintenanceRegistry:
                 FROM workspace_maintenance_event WHERE kind = ? AND (? IS NULL OR cycle_id = ?)
                 ORDER BY recorded_at, cycle_id, sequence
                 """,
-                [self.WORKING_MANIFEST_EVENT, cycle_id, cycle_id],
+                [kind, cycle_id, cycle_id],
             ).fetchall()
 
-        binds = []
-        for cycle, sequence, details_json, recorded_at in self._read(operation):
-            details = json.loads(str(details_json))
-            binds.append(
-                WorkingManifestBind(
-                    cycle_id=str(cycle),
-                    sequence=int(sequence),
-                    manifest_revision=str(details["manifest_revision"]),
-                    authority=str(details["authority"]),
-                    owner_task=details.get("owner_task"),
-                    recorded_at=recorded_at,
-                )
-            )
-        return tuple(binds)
+        return [
+            (str(cycle), int(sequence), json.loads(str(details)), recorded_at)
+            for cycle, sequence, details, recorded_at in self._read(operation)
+        ]
 
     AUDIT_SUPPLEMENT_EVENT = "workspace_maintenance.audit_supplement"
 

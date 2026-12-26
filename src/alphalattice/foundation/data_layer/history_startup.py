@@ -31,6 +31,8 @@ from alphalattice.foundation.data_layer.history_runtime import (
     EVIDENCE_TYPE,
     FACTS,
     SCORE_METRICS,
+    SCORE_T_METRICS,
+    SCORE_T_VERSION,
     STEPS,
     _held_log,
     _import_kept_files,
@@ -185,6 +187,8 @@ def open_history(
             score = {"unit": "ratio", "direction": "higher", "params": {"rank": True}}
             for metric, words in SCORE_METRICS.items():
                 define("metric", metric, words, score)
+            for metric, words in SCORE_T_METRICS.items():
+                define("metric", metric, words, score, version=SCORE_T_VERSION)
             kept = {"storage": "inline", "table": None, "measures": [], "keep": "forever"}
             define("artifact_type", return_series.TYPE, _RETURN_SERIES_TEXT, kept)
             for metric, (metric_spec, words) in CONDITION_METRICS.items():

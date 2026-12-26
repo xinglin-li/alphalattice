@@ -819,6 +819,32 @@ def test_authored_text_is_never_a_reference_and_one_reference_has_two_spellings(
         "notes": [task[:12]],
     }
     assert request["goal_submission"]["references"][0]["request"]["task_id"] == task
+    nested = {
+        "operation": "GOAL_SUBMIT",
+        "goal_submission": {
+            "references": [
+                {
+                    "reference_id": task,
+                    "request": {"operation": "EXPERIMENT_READBACK", "task_id": task},
+                }
+            ],
+        },
+    }
+    for document in (
+        nested,
+        {"operation": "GOAL_ATTACH", "goal_reference": nested["goal_submission"]["references"][0]},
+    ):
+        compact = short_references(document)
+        ref = (
+            compact["goal_reference"]
+            if "goal_reference" in compact
+            else compact["goal_submission"]["references"][0]
+        )
+        assert ref["reference_id"] == task
+        assert ref["request"]["task_id"] == task[:12]
+        whole_references(compact, tmp_path)
+        assert compact == document
+
     with pytest.raises(LocalResearchClientError, match="unknown"):
         whole_references({"task_id": "00000000-000"}, tmp_path)
     answer = tmp_path / "answer.json"

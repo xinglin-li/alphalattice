@@ -434,9 +434,9 @@
       "artifact_relationship": "NONE"
     },
     {
-      "tables": ["goal_direction_pending"],
+      "tables": ["goal_direction_pending", "goal_end_pending"],
       "database": "log",
-      "semantic_role": "private direction answers for one candidate Goal revision before publication",
+      "semantic_role": "private direction answers and closing session facts for one candidate Goal revision before publication",
       "generation_model": "SINGLE_CURRENT",
       "authority_owner": "data_layer.directions",
       "retention_owner": "data_layer.directions; replaced by the next attempt and removed when the published Goal end is recorded",

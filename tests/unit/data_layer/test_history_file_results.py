@@ -10,9 +10,11 @@ from alphalattice.foundation.data_layer.history_file_results import (
     BOOK_MEASURES,
     NOT_RUN,
     TOO_SHORT,
+    EarlierFile,
     FileResult,
     ScoresResult,
     measures_of,
+    others_on_its_list,
     settled,
 )
 
@@ -132,3 +134,29 @@ def test_a_chance_is_scored_by_the_lead_alone_and_unscored_by_name(
 
     assert (chance.given, chance.came_true, chance.unscored) == (0.3, came[0], came[2])
     assert chance.score == (None if came[1] is None else pytest.approx(came[1]))
+
+
+@pytest.mark.proves("data_layer.a_file_knows_which_were_judged_before_it")
+def test_a_file_is_set_against_the_others_judged_on_its_list() -> None:
+    """In the order they ended, a renewed file by its newest verdict alone. Its own bytes judged
+    before, a file of another list and one still running are none of them, and of two judged at
+    once the one that ends second finds the first."""
+
+    def tried(trial: str, file: str, scorecard: str | None, universe: str = "u") -> EarlierFile:
+        return EarlierFile(trial, file, universe, file, scorecard)
+
+    ended = [
+        tried("1", "renewed", "a"),
+        tried("2", "elsewhere", "b", universe="other"),
+        tried("3", "own", "c"),
+        tried("4", "second", "d"),
+        tried("5", "renewed", "e"),
+    ]
+    running = [tried("6", "own", None), tried("7", "first", None)]
+
+    held = [*running, *ended]
+    assert [one.trial for one in others_on_its_list("6", held)] == ["4", "5"]
+    assert [one.trial for one in others_on_its_list("7", held)] == ["3", "4", "5"]
+    held = [running[0], *ended, tried("7", "first", "f")]
+    assert [one.trial for one in others_on_its_list("6", held)] == ["4", "5", "7"]
+    assert others_on_its_list("2", held) == []

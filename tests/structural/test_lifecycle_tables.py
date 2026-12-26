@@ -102,10 +102,11 @@ REGISTER: dict[tuple[str, str, str], str] = {
     "deferred one too, whose run resumes it once due; a cancelling one is not pending",
     (
         "control/product_host/composition/decision_advancement.py",
-        "DecisionAdvancementApplication.unfinished",
-        "DEFERRED,QUEUED,RECOVERY_REQUIRED,RUNNING",
-    ): "a start waits for every update bound to the strategies' rows, one put off or owed its "
-    "recovery too, since each goes on with those rows; an ended or cancelling one holds none",
+        "DecisionAdvancementApplication.running",
+        "CANCEL_REQUESTED,QUEUED,RUNNING",
+    ): "a change of the strategies waits for the update that runs on their rows, one cancelling "
+    "until its worker lets go; one put off or stopped holds nobody, since the next plan of its "
+    "strategy ends it and plans its day anew",
     (
         "control/product_host/composition/decision_advancement.py",
         "DecisionAdvancementApplication._stopped.stops",
@@ -193,6 +194,12 @@ REGISTER: dict[tuple[str, str, str], str] = {
         "DEFERRED,QUEUED,RUNNING",
     ): "a busy queue puts the verification sweep and the held-state backup off, a deferral "
     "holding the running place too, which they would only queue behind",
+    (
+        "control/product_host/composition/portfolio_operations_plans.py",
+        "PortfolioOperationsPlans._research_update_readback",
+        "QUEUED,RUNNING",
+    ): "a resumed dated update offers a bounded wait while it is queued or running; other "
+    "states keep their own readback",
     (
         "control/product_host/composition/task_operations.py",
         "_recover",

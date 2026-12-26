@@ -86,6 +86,19 @@ from alphalattice.kernel.resources import worker_width
 DEFAULT_HYDRATION_WORKERS: Final = 6
 
 
+PROVIDER_RETRY_DELAYS = (300, 900, 2700)
+PROVIDER_RETRY_JITTER = 30
+
+
+def provider_retry_at(settled_at: datetime, unit: str, defer_count: int) -> datetime:
+    """When the next attempt is due after a provider transport deferral."""
+    backoff = PROVIDER_RETRY_DELAYS[min(defer_count, len(PROVIDER_RETRY_DELAYS) - 1)]
+    jitter = int(identity_blake3(f"{unit}:{defer_count}".encode()).hexdigest()[:8], 16) % (
+        PROVIDER_RETRY_JITTER + 1
+    )
+    return settled_at + timedelta(seconds=backoff + jitter)
+
+
 class CurrentUniverseOnboardingStatus(StrEnum):
     """Durable state of a current-universe onboarding operation."""
 
@@ -1572,22 +1585,14 @@ class CurrentUniverseOnboarding:
             affected = tuple(sorted(item.listing_id for item, _exc in failures))
         affected_hash = tagged_blake3(identity_blake3("|".join(affected).encode("utf-8")))
         defer_count = self.store.hydration_defer_count(self.onboarding_id)
-        backoff_seconds = (300, 900, 2700)[min(defer_count, 2)]
-        jitter_seconds = (
-            int(
-                identity_blake3(f"{self.onboarding_id}:{defer_count}".encode()).hexdigest()[:8],
-                16,
-            )
-            % 31
-        )
         policy = {
             "chunk_size": self.hydration_chunk_size,
-            "retry_delay_seconds": (300, 900, 2700),
-            "maximum_jitter_seconds": 30,
+            "retry_delay_seconds": PROVIDER_RETRY_DELAYS,
+            "maximum_jitter_seconds": PROVIDER_RETRY_JITTER,
             "degradation": "halve_to_one",
         }
         policy_hash = canonical_hash(policy)
-        retry_after = settled_at + timedelta(seconds=backoff_seconds + jitter_seconds)
+        retry_after = provider_retry_at(settled_at, self.onboarding_id, defer_count)
         retry_parts = (
             self.onboarding_id,
             failure_code,

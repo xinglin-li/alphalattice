@@ -39,6 +39,7 @@ from alphalattice.control.task_control.strategy_file import (
 )
 from alphalattice.control.task_control.strategy_guard import StrategyRefused
 from alphalattice.control.workspace_runtime.paths import make_confined_parents, resolve_confined
+from alphalattice.kernel.identity import blake3_filename
 
 EXAMPLE: Final = "strongest-twenty"
 """The file a first use on the Nasdaq-100 starts with."""
@@ -252,6 +253,11 @@ def _copy(file: StrategyFile, start: str, name: str) -> str:
 def example() -> StrategyFile:
     """The file a first use starts with, in the exact bytes it ships in."""
     return STRATEGY.read(STARTS[EXAMPLE].replace("{file}", EXAMPLE).encode())
+
+
+def runs_as(stem: str, strategy: StrategyFile) -> str:
+    """The name a file's days are kept and asked for under: its own beside its bytes'."""
+    return f"{stem}-{blake3_filename(strategy.hash).rpartition('-')[2][:12]}"
 
 
 def check_example(

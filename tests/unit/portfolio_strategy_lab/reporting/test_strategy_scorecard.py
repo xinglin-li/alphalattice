@@ -11,6 +11,7 @@ import pytest
 from alphalattice.capabilities.portfolio_backtesting.metrics import (
     evaluate_net_simple_return_path,
 )
+from alphalattice.capabilities.validation.chance import bar
 from alphalattice.foundation.data_layer.history_file_results import (
     NOT_RUN,
     TOO_SHORT,
@@ -21,12 +22,13 @@ from alphalattice.foundation.data_layer.history_file_results import (
 from alphalattice.investment.portfolio_strategy_lab.reporting import strategy_scorecard
 from alphalattice.investment.portfolio_strategy_lab.reporting.beside_a_word import Since
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import (
+    REPEATS_SAID,
     UNTOLD_SAID,
     UNTOLD_WAY,
-    bar,
     lead,
 )
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_scorecard import (
+    NOT_ASKED,
     ONE_LIST,
     OPENED_OUTSIDE,
     KeptShut,
@@ -97,6 +99,7 @@ def test_a_lead_of_two_errors_is_better_as_the_first_file_and_not_once_ten_were_
         "Its lead is 3.0 points a year: as the first file tried here it needed 2.5 points, so it"
         " is better than its list by more than luck gives, on one list only.",
         "Now that 10 files were tried, the same lead reads: cannot be told from luck.",
+        NOT_ASKED,
         "Before it ran it was given a 40% chance to end ahead of its list, and it did.",
         "At its deepest it fell 31%, its list 34%. It traded 3.1 times its size a year, which cost"
         " 0.3 points.",
@@ -110,6 +113,78 @@ def test_a_lead_of_two_errors_is_better_as_the_first_file_and_not_once_ten_were_
     assert said["files_tried"] == {"when_judged": 1, "now": 10, "counted_since": "2025-12-19"}
     assert (said["days_cut"], "daily" in said, "opened_outside" in said) == (3, False, False)
     assert said["kept_shut"]["after"] == "2025-12-23"
+
+
+def before(yearly: float, *better: bool, error: float = 0.004) -> dict[str, Any]:
+    """What a scorecard keeps of a file set against twelve, with as many named as `better` says."""
+    names = ("Winners", "Calm", "Cheap")
+    shown = [
+        {"trial": name.lower(), "name": name, "yearly": part, "better": held}
+        for name, part, held in zip(names, (0.03, 0.02, 0.01), better, strict=False)
+    ]
+    kept = {"yearly": yearly, "error": error, "judged": 13, "against": 12, "shown_by": shown}
+    return {"before_it": kept}
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
+def test_a_lead_shown_by_earlier_files_says_whose_it_was() -> None:
+    """Its word, how much of its lead is its own and how much it needed, the files that had shown
+    most of it, what can tell, and that it is no better than the one that was better. A line of a
+    research has the same word."""
+    kept = before(0.004, True, False, False)
+
+    said = read(0.06, then=13, now=20, **kept)
+    line = read_try(KEPT | kept, TryResult("blake3:a", 0.06, 0.015), files_then=13, files_now=20)
+
+    words = "cannot be told from the files before it"
+    assert (said["word"], said["word_today"], line["word"], line["word_today"]) == (words,) * 4
+    assert "only" not in said
+    assert said["in_words"][1:5] == [
+        "Its lead is 6.0 points a year: as file number 13 tried here it needed 4.1 points, and it"
+        " has that, but it cannot be told from the files judged before it.",
+        "Set against the 12 files judged before it on this list, 0.4 points of that lead are its"
+        " own, give or take 0.4 points, where it needed 4.1 points; most of the rest was shown by"
+        " Winners (3.0 points), Calm (2.0 points) and Cheap (1.0 points).",
+        REPEATS_SAID,
+        "Winners was better when judged: this one is no better than it.",
+    ]
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
+@pytest.mark.parametrize(
+    ("lead", "kept", "word", "beside"),
+    [
+        pytest.param(
+            0.06,
+            before(0.055, False),
+            "better",
+            [
+                "Set against the 12 files judged before it on this list, 5.5 points of that lead"
+                " are its own, give or take 0.4 points, where it needed 4.1 points."
+            ],
+            id="its-own",
+        ),
+        pytest.param(0.06, {}, "better", [NOT_ASKED], id="kept-before-it-was-asked"),
+        pytest.param(
+            0.06,
+            {"before_it": {"yearly": 0.06, "error": 0.015, "against": 0, "shown_by": []}},
+            "better",
+            [],
+            id="the-first",
+        ),
+        pytest.param(0.01, before(0.0), "cannot be told from luck", [], id="luck-anyway"),
+        pytest.param(-0.06, before(0.0), "worse", [], id="worse-anyway"),
+    ],
+)
+def test_what_a_file_adds_is_said_where_its_lead_passes(
+    lead: float, kept: dict[str, Any], word: str, beside: list[str]
+) -> None:
+    """Of a lead that passes no bar there is nothing to divide, and of the first file neither."""
+    said = read(lead, then=13, now=13, **kept)
+
+    assert said["word"] == word
+    assert [one for one in said["in_words"] if "Set against" in one or one == NOT_ASKED] == beside
+    assert REPEATS_SAID not in said["in_words"]
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")

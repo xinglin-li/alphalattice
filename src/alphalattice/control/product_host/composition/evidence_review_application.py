@@ -1479,10 +1479,13 @@ class EvidenceReviewApplication:
             return None
         return BookSelector(result_hash=latest)
 
-    def resolve_book(self, selector: BookSelector) -> ResolvedBookScope:
-        """Open the book and derive the issuer scope without inventing a cutoff."""
+    def resolve_book(
+        self, selector: BookSelector, *, book: SealedBook | None = None
+    ) -> ResolvedBookScope:
+        """Open the book, or take the one a page opened, and derive the issuer scope without
+        inventing a cutoff."""
         inputs = self.inputs()
-        book = self._open_book(inputs, selector)
+        book = self._open_book(inputs, selector) if book is None else book
         projection, scope = compile_portfolio_scope(inputs, book)
         return ResolvedBookScope(book=book, projection=projection, scope=scope)
 

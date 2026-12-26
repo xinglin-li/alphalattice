@@ -5,6 +5,9 @@ integration: the check's own child is a real process; here each file runs in thi
 
 from __future__ import annotations
 
+import json
+import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -37,13 +40,23 @@ class Scored(Here):
 
 
 @pytest.mark.proves("task_control.a_new_model_passes_its_check_as_it_stands")
-def test_the_file_to_start_from_passes_its_check_in_its_own_process(tmp_path: Path) -> None:
+def test_the_file_to_start_from_passes_its_check_in_its_own_process(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Written, fitted twice and asked twice behind its guard, a day without each factor among
-    its days: it scores every name, and its exact bytes are what is kept."""
+    its days: it scores every name, and its exact bytes are what is kept. The machine's temporary
+    folder stands behind a link, as macOS's does, or a Windows one with a short name."""
+    held, given = tmp_path / "held", tmp_path / "given"
+    held.mkdir()
+    if sys.platform == "win32":
+        __import__("_winapi").CreateJunction(str(held), str(given))
+    else:
+        given.symlink_to(held, target_is_directory=True)
+    monkeypatch.setattr(tempfile, "tempdir", str(given))
     written = new_model(tmp_path, "mine", FACTORS)
     answer = check_model_file(tmp_path, "mine", FACTORS, child=model_child)
 
-    assert answer["status"] == "PASSED", answer
+    assert answer["status"] == "PASSED", json.dumps(answer)  # whole: a refusal names its path
     assert answer["sample"] == {"days": 12 + len(FACTORS), "names": 100, "fewest_scored": 100}
     assert (answer["ahead"], answer["universe"], "fit" in answer) == (21, LIST, True)
     source = (tmp_path / written["file"]).read_bytes()

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Iterable, Sequence
+from contextlib import closing
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
 from alphalattice.capabilities.data.errors import DataError
@@ -196,25 +197,50 @@ def answer(
 
 
 def prepare_end(
-    log: HostLog,
+    con: sqlite3.Connection,
     workspace: str,
     goal: str,
     revision: str,
     answers: Iterable[tuple[str, bool, str | None]],
+    *,
+    host: str | None,
+    model: str | None,
 ) -> None:
-    """Durably replace the previous unpublished attempt for this Goal."""
-    with log.unit(durable=True) as con:
+    """Replace the previous unpublished attempt in the caller's durable log unit."""
+    con.execute(
+        "INSERT INTO goal_end_pending VALUES (?, ?, ?, ?, ?)"
+        " ON CONFLICT(workspace_id, goal_id) DO UPDATE SET"
+        " revision = excluded.revision, host = excluded.host, model = excluded.model",
+        (workspace, goal, revision, host, model),
+    )
+    con.execute(
+        "DELETE FROM goal_direction_pending WHERE workspace_id = ? AND goal_id = ?",
+        (workspace, goal),
+    )
+    con.executemany(
+        "INSERT INTO goal_direction_pending VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (
+            (workspace, goal, revision, pos, direction, followed, why)
+            for pos, (direction, followed, why) in enumerate(answers)
+        ),
+    )
+
+
+def take_end(
+    con: sqlite3.Connection, workspace: str, goal: str, revision: str
+) -> dict[str, str] | None:
+    """Take the closing session's facts for this revision inside the end's log unit."""
+    with closing(
         con.execute(
-            "DELETE FROM goal_direction_pending WHERE workspace_id = ? AND goal_id = ?",
-            (workspace, goal),
+            "DELETE FROM goal_end_pending WHERE workspace_id = ? AND goal_id = ? AND revision = ?"
+            " RETURNING host, model",
+            (workspace, goal, revision),
         )
-        con.executemany(
-            "INSERT INTO goal_direction_pending VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (
-                (workspace, goal, revision, pos, direction, followed, why)
-                for pos, (direction, followed, why) in enumerate(answers)
-            ),
-        )
+    ) as rows:
+        row = next(rows, None)
+    if row is None:
+        return None
+    return {key: row[key] for key in ("host", "model") if row[key] is not None}
 
 
 def finish_end(
@@ -278,4 +304,5 @@ __all__ = [
     "prepare_end",
     "standing",
     "take_back",
+    "take_end",
 ]

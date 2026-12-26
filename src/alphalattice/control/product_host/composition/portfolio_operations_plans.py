@@ -6,6 +6,7 @@ from contextlib import suppress
 from functools import partial
 from time import monotonic
 from typing import (
+    TYPE_CHECKING,
     Any,
     cast,
 )
@@ -22,6 +23,7 @@ from alphalattice.control.product_host.composition.plain_refusals import (
 )
 from alphalattice.control.product_host.composition.portfolio_operations_core import (
     _LIVE_LIFECYCLES,
+    _RECOVERY_SOURCES,
     _REVIEW_TASK_KIND,
     PORTFOLIO_RUN_COMMAND,
     PortfolioRunCommand,
@@ -75,6 +77,9 @@ from alphalattice.investment.portfolio_strategy_lab.application.task import (
     portfolio_research_task_input,
 )
 from alphalattice.kernel.execution import EVENTS, EventDeadline
+
+if TYPE_CHECKING:
+    from alphalattice.control.product_host.composition.published_day import PublishedDay
 
 
 class PortfolioOperationsPlans(_PortfolioOperationsCore):
@@ -419,12 +424,33 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
         )
 
         assert self.research_updates is not None and task_id is not None
-        return {
-            **self._research_update_way(task_id, self._advancement_readback(task_id)),
+        read = self._advancement_readback(task_id)
+        if read.get("status") == "RECOVERY_REQUIRED":
+            visible = self.dispatcher.status(task_id)
+            if visible.lifecycle in (TaskLifecycle.QUEUED, TaskLifecycle.RUNNING):
+                read = {
+                    **read,
+                    "status": visible.lifecycle.value,
+                    "failure_code": None,
+                    "next_requests": {
+                        **cast(dict[str, Any], read.get("next_requests") or {}),
+                        "wait": {
+                            "operation": "STATUS",
+                            "task_id": str(task_id),
+                            "wait_seconds": 20,
+                        },
+                    },
+                }
+        body = {
+            **self._research_update_way(task_id, read),
             "daily_health": daily_health_body(
                 self.workspace_session.task_control_registry, task_id
             ),
         }
+        if read.get("status") in _RECOVERY_SOURCES:
+            task = self.workspace_session.task_control_registry.task(task_id)
+            resolved_read(body, self.supervisor.attention((task,))[task_id])
+        return body
 
     def _advancement_readback(
         self, task_id: UUID, *, publication_hash: str | None = None
@@ -448,9 +474,11 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
         *,
         committee_context: dict[str, Any] | None = None,
         before: dict[str, str] | None = None,
+        day: PublishedDay | None = None,
     ) -> dict[str, object]:
         """Owner position rows and Committee context at the Host clock, and a caller's offer;
-        `before` takes each listing's share before the date (`position_rows`)."""
+        `before` takes each listing's share before the date (`position_rows`), and a page's `day`
+        says how its review stands."""
         # lazy: only this operation needs evidence review delivery.
 
         from . import committee  # lazy: this operation reads the committee
@@ -473,6 +501,7 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
                 partial(
                     EvidenceReviewDelivery(self.review).review_standing,
                     read_update=partial(self._read_review_update, readback=body),
+                    day=day,
                 )
                 if self.review is not None
                 else None

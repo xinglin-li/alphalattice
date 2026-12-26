@@ -1,8 +1,13 @@
 """Typed failures for deterministic data operations."""
 
-from typing import Final
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Final
 
 from alphalattice.capabilities.domain_contracts.domain.errors import AlphaLatticeError
+
+if TYPE_CHECKING:
+    from datetime import datetime
 
 DATA_EXECUTION_FAILURE_CODES: Final = frozenset(
     {
@@ -38,7 +43,18 @@ class DataError(AlphaLatticeError):
 class DataProviderError(DataError):
     """Failure while acquiring data from a provider."""
 
-    pass
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str,
+        retryable: bool = False,
+        cause_chain: tuple[str, ...] = (),
+        retry_after_at: datetime | None = None,
+    ) -> None:
+        """Keep the provider's earliest retry with its typed failure."""
+        super().__init__(message, code=code, retryable=retryable, cause_chain=cause_chain)
+        self.retry_after_at = retry_after_at
 
 
 class DataQualityError(DataError):

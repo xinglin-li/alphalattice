@@ -73,6 +73,7 @@ from alphalattice.interface.local_application.goals import (
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest as Request,
 )
+from alphalattice.interface.local_application.task_folder import goes_with_its_task
 from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
     PortfolioDecisionCheckpoint,
 )
@@ -141,6 +142,26 @@ def _asked(live: Any) -> dict[str, dict[str, Any]]:
 def _recorded(live: Any, agent: Agent) -> list[dict[str, Any]]:
     entries = live.operations.goals.store.attributed(agent.goal.goal_id)
     return [entry["answered"] for entry in entries if "answered" in entry]
+
+
+@pytest.mark.proves("product_host.a_persons_click_answers_the_asked_question")
+def test_the_page_says_beside_a_first_uses_question_that_its_folder_goes(live: Any) -> None:
+    """A person who answers on the page is told what the command tells its agent, in the same
+    words; beside any other question, and in a folder of their own, nothing is said."""
+    _first_use(live, Agent(live))
+    Agent(live, session="another").ask_network()
+
+    def beside() -> dict[str, tuple[str | None, str | None]]:
+        return {
+            code: (row.get("beside"), row.get("beside_zh")) for code, row in _asked(live).items()
+        }
+
+    asked = beside()
+    assert len(asked) == 2 and {*asked.values()} == {(None, None)}
+    (live.workspace / ".orca-task-folder.json").write_text("{}", encoding="utf-8")
+    told = goes_with_its_task(live.workspace)
+    assert told is not None
+    assert beside() == asked | {"network.daily_updates": (told["en"], told["zh-CN"])}
 
 
 @pytest.mark.proves("product_host.a_persons_click_answers_the_asked_question")

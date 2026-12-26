@@ -23,6 +23,12 @@ for(const [id,n,shown] of [['blake3:'+hex,8,hex.slice(0,8)],['blake3:'+hex,12,he
   ['fixture-workspace-of-the-reader',8,'fixture-workspace'],['goal:weekly-review',8,'goal:weekly-review']])
   assert.equal(library(appDir).short(id,n),shown,`short(${id}, ${n})`);
 assert.ok(String(w.hashCell('blake3:'+hex)).includes(`>${hex.slice(0,12)}…<`)&&String(w.hashCell('blake3:'+hex)).includes(`data-tip="blake3:${hex}"`),'a hash cell shows its hex and keeps the whole hash on hover');
+// A sentence that names one slot twice takes each value in its turn, and the data rule's reads in the reader's language.
+for(const [id,...values] of [['retrieval.legacy_canary_rebuild','2026-12-23','8'],['strategy_activation.book_too_short','41','252'],['data.issues.decided_by_rule','the rule','3','5','1%','2','4','515','518']]) {
+  const forms=w.MESSAGE_WORDS[id]||w.MESSAGES?.[id];assert.ok(forms,'the page holds the sentence: '+id);let i=0;
+  const said=forms.en.replace(/\{\w+\}/g,()=>values[i++]);w.I18N.set('zh-CN');const zh=String(w.t(said));w.I18N.set('en');assert.equal(String(w.t(said)),said);
+  assert.ok(/[\u3400-\u9fff]/.test(zh)&&zh!==said,id+': '+zh);for(const value of values.filter(v=>/\d/.test(v)))assert.ok(zh.includes(value),id+' keeps '+value+': '+zh);
+}
 // A sentence whose slot holds a fragment stays a fragment: its tags compose, its own words are escaped.
 for(const locale of ['en','zh-CN']) {
   w.I18N.set(locale);

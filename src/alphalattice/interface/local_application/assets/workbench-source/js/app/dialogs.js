@@ -13,7 +13,7 @@ function notify(message, vars = null, act = null) {
   toastVars = vars;
   toastAct = act;
   const failure=refusalParts(message), full=failure.detail ? `${failure.code}: ${said(failure.detail)}` : t(message,vars), source=String(message || '').toLowerCase();
-  const brief=source==='link copied' ? t('Link copied') : source.includes('copied') ? t('Copied') : source.includes('filter')&&source.includes('clear') ? t('Filters cleared') : source.includes('verified') ? t('Result verified') : source.includes('cancel') ? t('Task cancelled') : source.includes('export') ? t('Exported') : source.includes('refus') ? t('Action refused') : full.trim().split(/\s+/).length<=4 ? full : t('Action needs attention');
+  const brief=/^local_web\.(service_ended|outcome_unknown)/.test(source) ? full.replace(/^[a-z_.]+: /, '') : source==='link copied' ? t('Link copied') : source.includes('copied') ? t('Copied') : source.includes('filter')&&source.includes('clear') ? t('Filters cleared') : source.includes('verified') ? t('Result verified') : source.includes('cancel') ? t('Task cancelled') : source.includes('export') ? t('Exported') : source.includes('refus') ? t('Action refused') : full.trim().split(/\s+/).length<=4 ? full : t('Action needs attention');
   const ref = vars?.ref ? String(vars.ref) : '', name = vars?.name ? String(vars.name) : '';
   $('#toastText').innerHTML = ref ? html`<code class="line-cut">${ref}</code> ${brief.toLowerCase()}` : name ? html`<b class="line-cut toast-name">${name}</b> ${brief.toLowerCase()}` : html`${brief}`;
   $('#toastIcon').innerHTML = icon(/copied|verified|exported|completed/.test(source) ? 'check' : 'info');

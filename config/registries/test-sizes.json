@@ -2098,6 +2098,22 @@
       "timeout_seconds": 300
     },
     {
+      "pattern": "tests/integration/feature_engine/test_local_data_update_runs.py::test_a_person_is_asked_once_about_one_refused_row*",
+      "owner": "tests.workspace_maintenance",
+      "reason": "Runs three or four days over 60 registered sufficient-set members through the real Host, so that one listing set aside leaves the Panel above its floors.",
+      "size_contract": "nightly_only",
+      "admitted": "2026-12-26: Keep the decision, the days after it and its end together in the nightly; the comparison itself runs at every stage in the unit tests of the gateway and the rule.",
+      "timeout_seconds": 300
+    },
+    {
+      "pattern": "tests/integration/feature_engine/test_local_data_update.py::test_a_stopped_update_that_holds_the_stock_list_offers_its_cancel[[]holds-an-entry]",
+      "owner": "tests.workspace_maintenance",
+      "reason": "Three real-Host updates over three days, the stop, the cancel and the update after it, while the withdrawal's own proof runs at every stage in test_a_cancelled_tasks_orphaned_candidate_list_returns_to_its_panels_own.",
+      "size_contract": "nightly_only",
+      "admitted": "2026-12-26: beside its sibling holds-the-list, with one update more.",
+      "timeout_seconds": 300
+    },
+    {
       "pattern": "tests/integration/feature_engine/test_local_data_update.py::test_a_stale_member_on_the_entrant_recheck_day_is_governed_before_any_feature_work",
       "owner": "tests.workspace_maintenance",
       "reason": "Runs the entrant update, stale-member deferral and resumed Feature build through the real Host, taking 55.62 s on the Windows base and 49.85 s on head with one worker.",
@@ -2522,6 +2538,16 @@
       "budget": "large:tests/integration/feature_engine/test_local_data_update.py::test_an_excluded_new_candidate_keeps_every_current_member_and_its_audit*",
       "value": 300,
       "admitted": "2026-12-05: a Medium node moved to the nightly at its measured size keeps the Medium 300 s hang guard it had, so no kill bound rises."
+    },
+    {
+      "budget": "large:tests/integration/feature_engine/test_local_data_update_runs.py::test_a_person_is_asked_once_about_one_refused_row*",
+      "value": 300,
+      "admitted": "2026-12-26: three or four real days over sixty names, at the Medium 300 s hang guard, so no kill bound rises."
+    },
+    {
+      "budget": "large:tests/integration/feature_engine/test_local_data_update.py::test_a_stopped_update_that_holds_the_stock_list_offers_its_cancel[[]holds-an-entry]",
+      "value": 300,
+      "admitted": "2026-12-26: the hang guard its sibling holds-the-list carries, on one more real-Host update."
     },
     {
       "budget": "large:tests/integration/feature_engine/test_local_data_update_runs.py::test_a_member_with_a_bad_payment_is_set_aside_on_a_day_with_a_candidate_and_comes_back*",

@@ -45,6 +45,7 @@ from alphalattice.control.task_control.plugin_guard import (
     environment_folders,
     hold_system_facts,
     install,
+    leads_to,
 )
 from alphalattice.control.task_control.strategy_day import Day, FitDay
 
@@ -139,7 +140,7 @@ class StrategyGuard(Guard):
             return True
         if not isinstance(path, str | bytes | os.PathLike):
             return False
-        real = os.path.normcase(os.path.realpath(os.fsdecode(path)))  # where a link leads
+        real = leads_to(os.fsdecode(path))
         return any(real == root or real.startswith(root + os.sep) for root in self._roots)
 
 

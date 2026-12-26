@@ -86,6 +86,9 @@ from alphalattice.evidence.alternative_evidence.publication.artifacts import (
     AlternativeEvidenceArtifactStore,
 )
 from alphalattice.foundation.data_layer import history as data_history
+from alphalattice.foundation.feature_engine.runtime import strategy_days
+from alphalattice.foundation.market_data_ops.sources.contracts import CorporateActionEvent
+from alphalattice.foundation.market_data_ops.storage.market_moments import MarketAt
 from alphalattice.interface.local_application import cli_contract
 from alphalattice.interface.local_application.activity import (
     ExternalActivityEventDocument,
@@ -234,8 +237,10 @@ def risk_source(
             ordered_listing_ids=listings, universe_manifest_revision=manifest_revision
         ),
     )
+    state.epoch = surface.epoch
 
     def carried(_universe: Any, listing: Any, sessions: Any, _sources: Any) -> Any:
+        state.derived += 1
         if listing.listing_id not in state.bars:
             raise RiskReturnSurfaceError("risk_research.return_bars_missing")
         column = listings.index(listing.listing_id)
@@ -247,11 +252,28 @@ def risk_source(
             for d in sessions[1:]
         )
 
+    def bars(starts: Any, *, through: Any) -> Any:
+        state.reads += 1
+        kept = {v: [d for d in days if since <= d <= through] for v, since in starts.items()}
+        return {
+            v: pa.table(
+                {
+                    "listing_id": pa.array([v for _ in at], pa.string()),
+                    "session_date": pa.array(at, pa.date32()),
+                    "open": pa.array([table[rows[d], listings.index(v)] for d in at], pa.float64()),
+                }
+            )
+            for v, at in ((v, at if v in state.bars else []) for v, at in kept.items())
+        }
+
+    state.reads, state.derived, state.actions, state.symbols = 0, 0, {}, {}
     market = SimpleNamespace(
-        load_universe_manifest_revision=lambda _revision: "universe",
-        listing_scope=lambda _u, listing_ids: [SimpleNamespace(listing_id=v) for v in listing_ids],
-        raw_bar_tables=lambda starts, **_bounds: dict.fromkeys(starts, pa.table({})),
-        actions_by_listing=lambda ids: dict.fromkeys(ids, ()),
+        load_universe_manifest_revision=lambda revision: SimpleNamespace(revision_sha256=revision),
+        listing_scope=lambda _u, listing_ids: [
+            SimpleNamespace(listing_id=v, symbol=state.symbols.get(v, v)) for v in listing_ids
+        ],
+        raw_bar_tables=bars,
+        actions_by_listing=lambda ids: {v: state.actions.get(v, ()) for v in ids},
     )
     reader = SimpleNamespace(
         available_sessions=lambda _surface: tuple(state.sessions),
@@ -493,6 +515,117 @@ def test_a_dates_risk_stands_at_its_formation_or_dated_at_the_surfaces_next_sess
     stale = s.risk()
     assert stale["risk_as_of"] == s.days[s.k - 2].isoformat()
     assert stale["sessions_before_the_positions"] == 3
+
+
+@pytest.mark.proves("product_host.a_days_risk_is_derived_once_while_its_market_data_stands")
+def test_a_dates_risk_derives_its_returns_only_where_what_they_follow_from_moved(
+    risk_source: Any, request: pytest.FixtureRequest
+) -> None:
+    """An answer once worked out is given again with no return derived, a listing without bars among
+    them or not. Whatever its returns follow from derives them anew as it moves, and the answer is
+    the one a Host that holds none gives."""
+    s, held = risk_source, risk_source.listings
+    request.addfinalizer(context.configure_projection_memos)
+
+    def press() -> tuple[dict[str, Any], int]:
+        before = s.derived
+        return s.risk(), s.derived - before
+
+    s.sessions = s.days[: s.k - 2]
+    first, derived = press()
+    assert (first["risk_status"], derived) == ("EVALUATED", len(held))
+    split = CorporateActionEvent(held[1], "fixture", s.days[s.k - 1], "SPLIT", 2.0)
+    moves = {
+        "a corrected bar": lambda: s.table.__setitem__((s.k - 1, 0), 0.05),
+        "a new action": lambda: s.actions.update({held[1]: (split,)}),
+        "a listing without any": lambda: setattr(s, "bars", s.bars - {held[2]}),
+        "a new symbol": lambda: s.symbols.update({held[3]: "NEW"}),
+        "another day": lambda: setattr(s, "sessions", s.days[: s.k - 3]),
+        "another list": lambda: setattr(s.epoch, "ordered_listing_ids", held[:-1]),
+        "another universe": lambda: setattr(s.epoch, "universe_manifest_revision", "other"),
+    }
+    for moved, move in moves.items():
+        assert press()[1] == 0, f"before {moved}"
+        move()
+        answer, derived = press()
+        assert derived == len(s.epoch.ordered_listing_ids), moved
+        assert press() == (answer, 0), moved
+        context.configure_projection_memos()
+        assert press() == (answer, derived), moved
+
+
+@pytest.mark.proves("product_host.a_days_risk_is_derived_once_while_its_market_data_stands")
+def test_a_files_day_is_weighed_again_once_its_returns_are_read_on_another_basis(
+    risk_source: Any,
+    readback: dict[str, Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+) -> None:
+    """The day, its moment, its names and its weights stand while the workspace's prices turn from
+    raw to split-adjusted: a split among them is then not undone, so the returns are others, and
+    the answer is the one a Host that holds none gives. While the basis stands, no model is made."""
+    s, held = risk_source, risk_source.listings
+    request.addfinalizer(context.configure_projection_memos)
+    day = s.positions.schedule.formation_session
+    known = int(datetime(day.year, day.month, day.day, 23, tzinfo=UTC).timestamp()) * 1_000_000
+    body = json.loads(json.dumps(readback, default=str))
+    body["publication"]["pending_proposal"]["input"] |= {"kind": "FileDayAnswer", "known_us": known}
+    paths = np.cumprod(1.0 + s.table, axis=0)
+    split, largest = s.k - 40, int(np.argmax(s.positions.weights))
+    paths[split:, largest] /= 2.0
+    rows, columns = (at.ravel() for at in np.indices(paths.shape))
+    actions = dict.fromkeys(held, ())
+    actions[held[largest]] = (
+        CorporateActionEvent(held[largest], "fixture", s.days[split], "SPLIT", 2.0),
+    )
+    market = MarketAt(
+        dict(zip(held, held, strict=True)),
+        np.asarray(s.days, dtype="datetime64[D]")[rows],
+        columns,
+        paths.ravel(),
+        actions,
+    )
+    profile = SimpleNamespace(daily_price_basis="raw")
+    listed = SimpleNamespace(profile=profile)
+    sector = SimpleNamespace(sector_revision=fixture_digest("committee sector revision"))
+    holds = SimpleNamespace(
+        path=tmp_path, current_quality_filtered_research_manifest=lambda **_: listed
+    )
+    kept = context.PanelClosureArtifactStore.load_model()
+    for owner, name, answer in (
+        (context, "MarketDataRepository", holds),
+        (context, "FeatureStateRepository", SimpleNamespace(current_sector_state=lambda _: sector)),
+        (context, "sessions_held", (s.days[0], s.days[-1])),
+        (context, "listed", {day: held}),
+        (context.PanelClosureArtifactStore, "find_models", [kept]),
+        (strategy_days, "MarketDataRepository", holds),
+        (strategy_days, "workspace_manifest", listed),
+        (strategy_days, "markets_at", (market,)),
+    ):
+        monkeypatch.setattr(owner, name, lambda *_, answer=answer, **__: answer)
+    made, day_risks = [], context.risk_desk.day_risks
+    monkeypatch.setattr(
+        context.risk_desk, "day_risks", lambda *of: made.append(of) or day_risks(*of)
+    )
+    manifest: Any = SimpleNamespace(strategy_artifacts=(), research_strategies=None)
+
+    def press() -> tuple[Any, int]:
+        before = len(made)
+        told = context.dated_risk(tmp_path, manifest, body, s.positions)
+        return told, len(made) - before
+
+    raw, models = press()
+    assert (len(raw.shares), models) == (np.count_nonzero(s.positions.weights), 1)
+    assert press() == (raw, 0)
+    profile.daily_price_basis = "split_adjusted"
+    adjusted, models = press()
+    assert models == 1 and adjusted.volatility > raw.volatility
+    weights, *others = ({v: w for v, (w, _) in one.shares.items()} for one in (raw, adjusted))
+    assert others == [weights] and adjusted.shares != raw.shares
+    assert press() == (adjusted, 0)
+    context.configure_projection_memos()
+    assert press() == (adjusted, 1)
 
 
 def test_a_name_without_later_returns_is_uncovered_and_left_out(risk_source: Any) -> None:
@@ -1062,8 +1195,13 @@ def test_a_refused_floor_message_carries_its_repair(tmp_path, readback, vendor, 
     stance = request(role, "STANCE", "A reservation.", positions={"H1": "RESERVE"})
     answer, detail = refused(stance, "FACTS")
     assert answer["fact_aliases"] == aliases and "committee_message.text" in detail
-    stance["committee_message"]["text"] += f" {aliases[0]}"
-    assert send(stance)["status"] == "COMMITTEE_MESSAGE_ACCEPTED"
+    assert "stance" in (answer.get("next_templates") or {})
+    offered = answer["next_templates"]["stance"]
+    original = Request(**stance).committee_message
+    assert original is not None
+    assert offered["committee_message"] == original.model_dump(mode="json")
+    offered["committee_message"]["text"] += f" {aliases[0]}"
+    assert send(offered)["status"] == "COMMITTEE_MESSAGE_ACCEPTED"
     for other in committee.ROLES:
         if other != role:
             _say(store, now, other, "STANCE")
@@ -1114,6 +1252,13 @@ def test_a_refused_floor_message_carries_its_repair(tmp_path, readback, vendor, 
     typed = request("PM", "RULING", "头寸降至4%。", reply_to="M1", outcome="ADOPT")
     answer, detail = refused(typed, "REPLY_TO")
     assert "next_templates" not in answer and "NUMBER" in detail
+    asked = _say(store, now, "PM", "RULING", reply_to=unruled[1], outcome="FOR_THE_PERSON")
+    for rule, fields in (("SHAPE", {}), ("REPLY_TO", {"reply_to": challenge_id})):
+        answer, _ = refused(request("PM", "PERSON_ANSWER", "Proceed.", **fields), rule)
+        repair = answer["next_templates"]["corrected"]
+        assert repair["committee_message"]["reply_to"] == asked
+        assert repair["committee_message"]["text"] == "Proceed."
+    assert send(repair)["status"] == "COMMITTEE_MESSAGE_ACCEPTED"
 
 
 @pytest.mark.proves("product_host.a_short_line_stays_with_its_first_admitted_stance")
@@ -3718,7 +3863,8 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
         assert request.operation == "EVIDENCE_CRO"
         return review_operations.execute(app, request, **caller)
 
-    def current_standing(_, selector, *, read_update):
+    def current_standing(_, selector, *, read_update, day):
+        assert day is None, label  # no page asks
         exact = selector.update_publication_hash
         origin = read_update(selector.update_task_id, exact)
         assert PortfolioUpdatePublication.model_validate(origin["publication"]).names(exact), label

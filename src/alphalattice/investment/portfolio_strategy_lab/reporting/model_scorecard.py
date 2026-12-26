@@ -12,9 +12,9 @@ from typing import Any, Final
 
 import numpy as np
 
-from alphalattice.capabilities.portfolio_backtesting.contracts import FloatArray
+from alphalattice.capabilities.validation.chance import bar, error_of, fell, in_errors, spoken_from
 from alphalattice.foundation.data_layer.history_file_results import StandingResult, TryResult
-from alphalattice.investment.alpha_research.evaluation.record import CHANCE, by_month
+from alphalattice.investment.alpha_research.evaluation.record import by_month, sessions_missing
 from alphalattice.investment.portfolio_strategy_lab.reporting.beside_a_word import (
     Since,
     judged_since,
@@ -24,9 +24,6 @@ from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead impo
     UNTOLD_SAID,
     Lead,
     Word,
-    bar,
-    error_of,
-    spoken_from,
     word,
 )
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_scorecard import (
@@ -108,7 +105,7 @@ def line_of(scorecard: Mapping[str, Any]) -> dict[str, Any]:
         "names": scorecard["names_read"]["middle"],
         "days": len(days),
         "before": float(before.mean()) if before.size else None,
-        "fades": _fades(ranked, scorecard["ranking"]["sessions_together"]),
+        "fades": fell(before, ranked[-LATELY:], together=scorecard["ranking"]["sessions_together"]),
         "trained": made[-1][:7] if made else None,
         "months": by_month(days),
     }
@@ -155,12 +152,18 @@ def read_model(line: Mapping[str, Any], *, files_now: int) -> dict[str, Any]:
     ranking, first, span = line["ranking"], line["first_names"], line["span"]
     said = Word(_read(line, ranking["mean"], ranking["error"], files_now)["word"])
     stands = {Word.BETTER: "holds", Word.UNTOLD: "untold"}.get(said)
+    if said is Word.TOO_SHORT:
+        standing = "short"
+    else:
+        standing = "unproven" if stands is None else "fading" if line["fades"] else stands
+    missing = sessions_missing(span["sessions"], ranking["sessions_together"])
     figures = {
         "ic": ranking["mean"],
-        "ic_t": _in_errors(ranking["mean"], ranking["error"]),
+        "ic_t": in_errors(ranking["mean"], ranking["error"]),
         "excess": None if first is None else first["above_the_rest"],
-        "excess_t": None if first is None else _in_errors(first["above_the_rest"], first["error"]),
-        "standing": "unproven" if stands is None else "fading" if line["fades"] else stands,
+        "excess_t": None if first is None else in_errors(first["above_the_rest"], first["error"]),
+        "standing": standing,
+        "sessions_missing": missing,
     }
     return figures | {
         "name": line["name"],
@@ -178,22 +181,6 @@ def read_model(line: Mapping[str, Any], *, files_now: int) -> dict[str, Any]:
             "tenths": [],
         },
     }
-
-
-def _in_errors(mean: float, error: float | None) -> float | None:
-    return mean / error if error else None
-
-
-def _fades(ranked: FloatArray, together: int) -> bool:
-    """Whether its last six months ranked worse than the days before by more than chance; never
-    over too few of those, which no ranking called better has."""
-    recent, before = ranked[-LATELY:], ranked[:-LATELY]
-    if (error := error_of(before, together=together)) is None:
-        return False
-    # Six months hold too few runs for an error of their own: by it, luck alone called one model
-    # in seven fading at 21 sessions ahead; by that of the days before, one in thirty.
-    luck = error * float(np.sqrt(1 + before.size / recent.size))
-    return bool(before.mean() - recent.mean() > CHANCE * luck)
 
 
 def _spoken(scorecard: Mapping[str, Any]) -> int:
@@ -214,7 +201,8 @@ def _read(
         return {"word": Word.DID_NOT_RUN.value}
     sessions, together = scorecard["span"]["sessions"], scorecard["ranking"]["sessions_together"]
     todays = on_todays_members(scorecard)
-    said = word(Lead(mean, error), files, sessions, todays_members=todays, together=together)
+    found = Lead(mean, error)
+    said = word(found, files, sessions, adds=None, todays_members=todays, together=together)
     shown = {"mean": mean}
     if said is not Word.TOO_SHORT and error is not None:
         shown |= {

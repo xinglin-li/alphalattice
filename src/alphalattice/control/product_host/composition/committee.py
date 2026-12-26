@@ -1765,8 +1765,17 @@ def _corrected(
             | {"next_action": "REVISE_THE_MESSAGE"}
             | _shape_repair(floor, message, member, rule, now)
         )
-    if rule == "FACTS":
-        return words | {"next_action": "REVISE_THE_MESSAGE"}
+    if rule == "FACTS" and message is not None:
+        return words | {
+            "next_action": "REVISE_THE_MESSAGE",
+            "next_templates": {
+                "stance": {
+                    "operation": "COMMITTEE_SUBMIT",
+                    **member,
+                    "committee_message": message.model_dump(mode="json"),
+                },
+            },
+        }
     lead = {"MEMBER": "START_THE_MEMBER", "CLOSED": "EXPORT_THE_REPORT"}.get(
         rule, "SEND_THE_CORRECTED_MESSAGE" if "corrected" in owed else "READ_THE_FLOOR"
     )

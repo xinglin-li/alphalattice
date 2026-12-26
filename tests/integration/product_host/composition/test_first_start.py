@@ -38,7 +38,12 @@ from alphalattice.control.product_host.composition.research_workspace import (
 from alphalattice.control.product_host.storage.backup import WorkspaceBackups
 from alphalattice.control.workspace_runtime.database import WorkspaceDatabase
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
-from alphalattice.foundation.data_layer import history, history_execution_outcomes, history_startup
+from alphalattice.foundation.data_layer import (
+    history,
+    history_execution_outcomes,
+    history_startup,
+    risk_history,
+)
 from alphalattice.foundation.data_layer.upgrade import PROGRESS, Family, UpgradeRunner
 from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
@@ -49,6 +54,10 @@ from alphalattice.interface.local_application import cli
 from alphalattice.interface.local_application.client import (
     LocalResearchClient,
     LocalResearchConnection,
+)
+from alphalattice.investment.risk_research.experiments import development_artifacts
+from alphalattice.investment.risk_research.experiments.development_artifacts import (
+    risk_covariance_upgrade_family,
 )
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.identity import blake3_filename
@@ -479,7 +488,9 @@ def test_first_start_reuses_only_the_recorded_family_inputs(
 
 
 @pytest.mark.proves("product_host.first_start_asks_a_clean_workspace_once")
-def test_a_new_workspace_read_before_its_first_data_starts_again(tmp_path: Path) -> None:
+def test_a_new_workspace_read_before_its_first_data_starts_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A question about its data update, or its index, leaves maintenance tables and no market in a
     new workspace: its next start stands, and so does the one after its first market. One that
     holds a part of an older release's market tables is still refused."""
@@ -494,6 +505,9 @@ def test_a_new_workspace_read_before_its_first_data_starts_again(tmp_path: Path)
         client = LocalResearchClient(workspace)
         studies = client.request({"operation": "EXPERIMENT_CONTROLS"})
         assert "CatalogException" not in json.dumps(studies), studies
+        for operation in ("WORKSPACE_PREPARE_READBACK", "WORKSPACE_PREPARE_PLAN"):
+            prepared = json.dumps(client.request({"operation": operation}))
+            assert "PREVIEW_EXISTING_DATA_REUSE" not in prepared, prepared
         for operation in ("DATA_ISSUES", "PENDING_DECISIONS"):  # nothing waits, and it says so
             assert client.request({"operation": operation}).get("status") != "REFUSED", operation
     finally:
@@ -502,6 +516,19 @@ def test_a_new_workspace_read_before_its_first_data_starts_again(tmp_path: Path)
     assert store.path.is_file()
     assert store.source_admission_manifest(market_profile_id="no-market") is None
     assert not holds_market(store)
+    # A restored workspace's kept Risk covariances wait for its listings, which such a file has not.
+    restored = workspace / "held-state" / "generation.json"
+    restored.parent.mkdir()
+    restored.write_text("{}", encoding="utf-8")
+    kept = SimpleNamespace(coordinate_axis=lambda _chunk, axis: axis)
+    waits = risk_covariance_upgrade_family(lambda _workspace: None).deferred
+    assert waits is not None
+    with monkeypatch.context() as patch:
+        chunk = (kept, SimpleNamespace(content_hash="kept"), ("listing",), restored)
+        patch.setattr(development_artifacts, "covariance_chunks", lambda _: [chunk])
+        patch.setattr(risk_history, "unregistered_risk_listings", lambda axis: [axis])
+        assert waits(workspace)
+    restored.unlink()
     # A decision table that cannot be read is never taken for none.
     panel = PanelStateRepository(store.database, market_data=store)
     assert panel.feature_input_decisions() == ()

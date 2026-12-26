@@ -30,6 +30,7 @@ from __future__ import annotations
 from collections import deque
 from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime
+from itertools import takewhile
 from typing import Any, Final, Literal, cast
 from uuid import UUID
 
@@ -57,7 +58,10 @@ from alphalattice.control.product_host.composition.plain_refusals import (
     explain,
     refused,
 )
-from alphalattice.control.product_host.composition.task_kinds import DECISION_ADVANCEMENT_SCHEMA
+from alphalattice.control.product_host.composition.task_kinds import (
+    DECISION_ADVANCEMENT_SCHEMA,
+    does_its_work,
+)
 from alphalattice.control.task_control.contracts import (
     PLAN_WORK_ITEM_LIMIT,
     StageFailureCause,
@@ -617,20 +621,27 @@ def resolved_read(body: dict[str, object], fact: TaskAttentionFact | None) -> No
         body: A status or recovery read, rewritten in place.
         fact: The stop's attention.
     """
-    if fact is None or fact.resolution != "SUCCESSOR_SUCCEEDED":
+    if fact is None or fact.successor_task_id is None:
+        return
+    successor = fact.successor_task_id
+    led = {"successor": {"operation": "STATUS", "task_id": successor}}
+    if fact.resolution == "NOT_STOPPED":  # cancelled, and the Task in its place is on its way
+        body["next_requests"] = {**cast(dict[str, object], body.get("next_requests") or {}), **led}
+        return
+    if fact.resolution != "SUCCESSOR_SUCCEEDED":
         return
     for key in ("failure_code", "network_access", "next_command", "next_commands", "pack"):
         body.pop(key, None)
-    successor = fact.successor_task_id
     # Only the fields each read already carries, so a typed read keeps its shape.
     owned = {
         "detail": f"Continued by Task {successor}, which succeeded.",
         "next_action": "READ_THE_TASK_WITH_TASK_SHOW",
         "resume_refusal": None,
+        "worker_failure": None,
         "cancel_available": False,
     }
     body.update({key: value for key, value in owned.items() if key in body})
-    body["next_requests"] = {"successor": {"operation": "STATUS", "task_id": successor}}
+    body["next_requests"] = led
 
 
 def asked_work(task: TaskRecord) -> tuple[str, str]:
@@ -642,14 +653,18 @@ def asked_work(task: TaskRecord) -> tuple[str, str]:
     return task.task_kind, str(task.plan.plan_hash)
 
 
+def _owes_a_day(task: TaskRecord) -> bool:
+    """Whether a Task is a dated update stopped owing its recovery."""
+    dated = task.input.input_schema_id == DECISION_ADVANCEMENT_SCHEMA
+    return dated and task.lifecycle is TaskLifecycle.RECOVERY_REQUIRED
+
+
 def _does_its_work(task: TaskRecord, later: TaskRecord) -> bool:
     """Whether a later Task did this one's work: the same ask, a dated update's through its
     session at least."""
-    if asked_work(task) != asked_work(later):
-        return False
-    return task.input.input_schema_id != DECISION_ADVANCEMENT_SCHEMA or (
-        str(later.input.payload["plan"]["target"]) >= str(task.input.payload["plan"]["target"])
-    )
+    if task.input.input_schema_id == DECISION_ADVANCEMENT_SCHEMA:
+        return does_its_work(task.input, later.input)
+    return asked_work(task) == asked_work(later)
 
 
 def task_attention(
@@ -668,8 +683,9 @@ def task_attention(
     did (`_chain_end`). A pending, failed, unreadable or invalid child keeps the source stopped
     unless another exact-version child succeeded or a resolved incident gives independent evidence.
     A blocked request may also be superseded by a later successful admission with
-    its exact Task kind and ResearchPlan.plan_hash, and a dated update by a later one of its
-    strategy that published its session (`_does_its_work`). Any other changed plan stays
+    its exact Task kind and ResearchPlan.plan_hash, and a dated update, blocked or owed its
+    recovery, by a later one of its strategy that published its session (`_does_its_work`). Any
+    other changed plan stays
     distinct; it needs the owner's explicit recovery link. Successful unrelated Tasks are
     never considered. Ledger-rebuilt Tasks cannot resume and hold no decision.
 
@@ -731,13 +747,17 @@ def task_attention(
             )
 
     if task.lifecycle is TaskLifecycle.CANCELLED:
+        led = pending_successor
         return TaskAttentionFact(
             unresolved=False,
             resolution="NOT_STOPPED",
             task_record_hash=task.record_hash,
+            successor_task_id=led and led.successor_task_id,
+            successor_task_hash=led and led.successor_task_hash,
+            successor_lifecycle=led and led.successor_lifecycle,
         )
     if (
-        task.lifecycle is TaskLifecycle.BLOCKED
+        (task.lifecycle is TaskLifecycle.BLOCKED or _owes_a_day(task))
         and superseded_by is not None
         and superseded_by.task_id != task.task_id
         and _does_its_work(task, superseded_by)
@@ -1402,14 +1422,24 @@ def task_facts(registry: Any, task_id: UUID) -> tuple[Any, ...] | None:
     except TaskNotFoundError:
         return None
     facts = task.task_kind, task.lifecycle.value, task.updated_at
-    if task.lifecycle is not TaskLifecycle.BLOCKED:
+    if task.lifecycle is not TaskLifecycle.BLOCKED and not _owes_a_day(task):
         return (*facts, None, task.version, task.input.input_hash, task.failure_code)
     links = registry.recovery_links(task.task_id)
     successors = {}
     for link in links:
         if link.successor_task_id is not None:
             successors[link.successor_task_id] = registry.task(link.successor_task_id)
-    fact = task_attention(task, successors=successors, links=links)
+    dated = task.input.input_schema_id == DECISION_ADVANCEMENT_SCHEMA
+    newest_first = reversed(registry.tasks() if dated else ())
+    later = takewhile(lambda t: t.task_id != task.task_id, newest_first)
+    done = (t for t in later if t.lifecycle is TaskLifecycle.SUCCEEDED and _does_its_work(task, t))
+    fact = task_attention(
+        task,
+        successors=successors,
+        links=links,
+        superseded_by=next(done, None),
+        superseded_is_later=True,
+    )
     ended = fact.resolution == "SUCCESSOR_SUCCEEDED" and fact.successor_task_id
     return (
         *facts,

@@ -23,12 +23,17 @@ from alphalattice.evidence.alternative_evidence.analysis.contracts import (
     AlternativeEvidenceRetrievalAccessReceipt,
     CROAlternativeEvidencePackage,
 )
-from alphalattice.evidence.alternative_evidence.contracts import AlternativeEvidenceSnapshot
+from alphalattice.evidence.alternative_evidence.contracts import (
+    AlternativeEvidenceRequest,
+    AlternativeEvidenceSnapshot,
+    SecIssuerRegistrySnapshot,
+)
 from alphalattice.evidence.alternative_evidence.documents.contracts import (
     AlternativeEvidenceDocumentSet,
 )
 from alphalattice.evidence.alternative_evidence.publication.artifacts import (
     AlternativeEvidenceArtifactStore,
+    AlternativeEvidencePublicationError,
 )
 from alphalattice.evidence.alternative_evidence.publication.contracts import (
     AlternativeEvidenceAnalysisPublication,
@@ -59,6 +64,12 @@ class PublishedRecords:
 
     store: AlternativeEvidenceArtifactStore
     publication: AlternativeEvidenceAnalysisPublication
+
+    @cached_property
+    def request(self) -> AlternativeEvidenceRequest:
+        """What was asked, and the moment it was asked as of."""
+        name = self.publication.request_hash
+        return self.store.load("requests", name, AlternativeEvidenceRequest)
 
     @cached_property
     def snapshot(self) -> AlternativeEvidenceSnapshot:
@@ -100,6 +111,14 @@ class PublishedRecords:
         name = self.publication.cro_package_hash
         return self.store.load("cro-packages", name, CROAlternativeEvidencePackage)
 
+    def load_every(self) -> None:
+        """Hold every record the analysis was published with against its own digest, the two no
+        page prints among them: the issuers known and the passages searched."""
+        self.store.load("registries", self.publication.registry_hash, SecIssuerRegistrySnapshot)
+        self.store.load_retrieval_generation(self.publication.retrieval_generation_hash)
+        _ = (self.request, self.snapshot, self.document_set, self.access_receipt)
+        _ = (self.analyst_receipt, self.brief, self.cro_package)
+
 
 @dataclass(frozen=True)
 class PublishedAnalysis:
@@ -117,11 +136,14 @@ class PublishedDay:
         selector: The day's positions, as a review names them.
         application: The Host's review application; None where it runs none.
         read_update: The Host's read of an update as it was published.
+        every_record: Whether each analysis is read with every record it was published with, as
+            the day's report and the review's lists are; else a page reads those it shows.
     """
 
     selector: BookSelector
     application: EvidenceReviewApplication | None
     read_update: Callable[[UUID, str], dict[str, object]]
+    every_record: bool = False
 
     @cached_property
     def update(self) -> dict[str, object]:
@@ -143,11 +165,25 @@ class PublishedDay:
         return self.application._open_book(inputs, self.selector)
 
     def analyses(self, view: PortfolioReviewView) -> tuple[PublishedAnalysis, ...]:
-        """Each analysis a published review rests on, in the review's own order."""
+        """Each analysis a published review rests on, in the review's own order.
+
+        Raises:
+            AlternativeEvidencePublicationError: Every record is read, and one is not itself or no
+                contract this Host knows admits its analysis, as its export refuses too.
+        """
         assert self.application is not None
-        store = self.application._require_evidence_publications().store
+        publications = self.application._require_evidence_publications()
+        store = publications.store
         found = (
             store.load("analysis-publications", name, AlternativeEvidenceAnalysisPublication)
             for name in view.dossier.evidence_publication_hashes
         )
-        return tuple(PublishedAnalysis(value, PublishedRecords(store, value)) for value in found)
+        read = tuple(PublishedAnalysis(value, PublishedRecords(store, value)) for value in found)
+        if self.every_record:
+            for analysis in read:
+                if publications.binding_contract(analysis.publication) is None:
+                    raise AlternativeEvidencePublicationError(
+                        "alternative_evidence.analysis_publication_authority_mismatch"
+                    )
+                analysis.lineage.load_every()
+        return read

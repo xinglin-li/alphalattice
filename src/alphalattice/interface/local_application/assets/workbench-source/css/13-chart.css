@@ -66,8 +66,9 @@
 .is-bands .plot-line.is-index { stroke: var(--muted); }
 .plot-edge { stroke: var(--sheet); stroke-width: var(--plot-end); }
 .plot-line.is-dashed { stroke-dasharray: var(--space-2) var(--space-1); }
+.plot-line.is-edge { stroke-width: var(--plot-edge); }
 .plot-ends { stroke: var(--dot-ink, var(--line-ink)); stroke-width: var(--plot-end); }
-.plot-field > svg > .plot-area { fill: color-mix(in srgb, var(--dot-ink, var(--line-ink)) var(--plot-shade), transparent); }
+.plot-field > svg > .plot-area { fill: color-mix(in srgb, var(--dot-ink, var(--line-ink)) var(--plot-fallen), transparent); }
 .plot-field > svg > .plot-usual { fill: color-mix(in srgb, var(--muted) var(--plot-shade), transparent); }
 .page-picture:has(.plot-key:hover) :is(.plot-line, .plot-ends) { opacity: var(--plot-dim); }
 :is(.page-picture:has(.plot-key.is-nth-1:hover) .is-nth-1, .page-picture:has(.plot-key.is-nth-2:hover) .is-nth-2, .page-picture:has(.plot-key.is-nth-3:hover) .is-nth-3, .page-picture:has(.plot-key.is-nth-4:hover) .is-nth-4, .page-picture:has(.plot-key.is-nth-5:hover) .is-nth-5) { opacity: 1; }

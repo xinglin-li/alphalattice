@@ -24,9 +24,11 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
     RawDailyBar,
 )
 from alphalattice.foundation.market_data_ops.sources.price_integrity import (
+    REFUSED_ROW_CODES,
     KnownCorporateActionExpectation,
     build_trading_session_authority,
     evaluate_price_action_integrity_sentinels,
+    refused_rows_signature,
 )
 from alphalattice.foundation.market_data_ops.sources.sanitization import raw_bar_columns
 from tests._support.identity_fixtures import fixture_digest
@@ -134,6 +136,48 @@ def test_market_mark_publication_materializes_no_projected_bar_records(
     assert published["intraday_simple_return"].to_pylist() == [0.25, 0.0]
     assert set(published["action_set_hash"].to_pylist()) == {projection.action_set_hash(())}
     assert [surface.chunks[0].content_hash for surface in manifests] == [content_hash]
+
+
+@pytest.mark.proves("market_data_ops.a_refused_row_is_named_by_itself_alone")
+def test_a_refused_row_reads_the_same_on_a_later_day_and_not_once_it_changes() -> None:
+    """A real special dividend of 2007, $13.50 on a close near $30, is refused every day it is in
+    the window, and its signature names the row alone: not the day, the rest of the window nor the
+    day's volume. A corrected amount or price, or a second such row, is another question."""
+    paid = date(2007, 5, 7)
+    days = (date(2007, 5, 4), paid, date(2007, 5, 8), date(2007, 5, 9))
+
+    def signature(amount: float = 13.5, *, through: int = 1, close: float = 30.0, more=(), **row):
+        bars = tuple(
+            replace(_bar(day), close=close, open=close, high=close, low=close, **row)
+            for day in days[: through + 1]
+        )
+        actions = tuple(
+            CorporateActionEvent("listing-aapl", "fixture", day, "CASH_DIVIDEND", cash_amount=cash)
+            for day, cash in ((paid, amount), *more)
+        )
+        report = evaluate_price_action_integrity_sentinels(
+            bars=bars,
+            actions=actions,
+            provider="fixture",
+            as_of=days[through],
+            trading_sessions=None,
+        )
+        assert report.refusal_code in REFUSED_ROW_CODES
+        return refused_rows_signature(report, bars, actions)
+
+    first = signature()
+    assert (
+        first
+        == signature(through=3)
+        == signature(volume=7)
+        == signature(through=3, more=((days[2], 0.1),))
+    )
+    others = [
+        signature(13.4),
+        signature(close=30.1),
+        signature(through=3, more=((days[3], 12.0),)),
+    ]
+    assert len({first, *others}) == 4
 
 
 def test_price_action_sentinels_anchor_known_events_and_quarantine_extremes() -> None:

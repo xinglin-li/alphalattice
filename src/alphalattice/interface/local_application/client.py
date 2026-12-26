@@ -145,7 +145,13 @@ from alphalattice.interface.local_application.wire import request_body as reques
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.config import AGENT_HOSTS, longest_wait, one_agent
 from alphalattice.kernel.files import publish_new, replace_with_retry
-from alphalattice.kernel.identity import BLAKE3_TAG, blake3_digest, blake3_hex, is_blake3
+from alphalattice.kernel.identity import (
+    BLAKE3_TAG,
+    blake3_digest,
+    blake3_hex,
+    is_blake3,
+    seal_bytes,
+)
 
 REFERENCE_LEDGER_NAME = "reference-ledger.txt"
 """Issued hashes and ids beside the connection."""
@@ -871,6 +877,10 @@ HELD_BUNDLE: Final = "agent_bundle.directory_holds_another_bundle"
 """The Host's refusal of a bundle directory that already holds an earlier bundle."""
 RETRY_FOLDER: Final = re.compile(r"retry-[0-9]+")
 """A later attempt's bundle folder inside a CRO bundle's own (_cro_bundle)."""
+_BUNDLE_CARD_LINE: Final = re.compile(
+    rb"\ARead `\.alphalattice/user/cards/alphalattice_[a-z_]+\.md` once for the person's method\. "
+    + "请读一次本人的方法。\n".encode()
+)
 
 
 def _bundle_output(
@@ -902,17 +912,19 @@ def _bundle_output(
             if value is None:
                 valid = path.is_file() if mutable else path.is_dir()
             elif path.is_file():
-                actual = path.read_bytes()
+                from alphalattice.control.workspace_runtime.verified_facts import (  # lazy: I/O
+                    verified_bytes,
+                )
+
+                actual, digest = verified_bytes(path)
                 valid = actual == value.encode("utf-8")
                 if not valid and name == "README.md" and previous:
-                    from alphalattice.control.workspace_runtime.verified_facts import (  # lazy: I/O
-                        verified_bytes,
-                    )
-
-                    index, digest = verified_bytes(path)
+                    bare = _BUNDLE_CARD_LINE.sub(b"", actual, count=1)
+                    if bare != actual:
+                        digest = blake3_digest(bare)
                     limits = {proof["digest"]: proof["read_through"] for proof in previous}
                     if digest in limits:
-                        previous_index, valid = (index, limits[digest]), True
+                        previous_index, valid = (actual, limits[digest]), True
             else:
                 valid = False
             if not (name in expected or mutable) or not valid:
@@ -976,6 +988,47 @@ def _bundle_output_workspace(
     return origin or workspace
 
 
+def _bundle_personal_card(body: Mapping[str, Any]) -> Path | None:
+    """The optional method in the invoking project, by the bundle's shipped role."""
+    role = body.get("agent_role")
+    if not isinstance(role, str) or role not in {
+        "ALPHA",
+        "ANALYST",
+        "CRO",
+        "DATA",
+        "FACTOR",
+        "PORTFOLIO",
+        "RISK",
+    }:
+        return None
+    name = body.get("agent_type") or (
+        "alphalattice_evidence_analyst" if role == "ANALYST" else f"alphalattice_{role.lower()}"
+    )
+    if not isinstance(name, str) or not re.fullmatch(r"alphalattice_[a-z_]+", name):
+        return None
+    card = Path(".alphalattice/user/cards") / f"{name}.md"
+    return card if (cli_invocation.cwd() / card).is_file() else None
+
+
+def _replace_bundle_index(path: Path, admitted: bytes, updated: bytes) -> None:
+    """Replace a verified README atomically if its admitted bytes still stand."""
+    from alphalattice.control.workspace_runtime.verified_facts import (  # lazy: file placement
+        record_sealed_file,
+    )
+
+    def check_index() -> None:
+        if path.is_symlink() or path.is_junction() or path.read_bytes() != admitted:
+            raise LocalResearchClientError("local_client.bundle_directory_exists")
+
+    staged = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
+    try:
+        seal = seal_bytes(staged, updated)
+        replace_with_retry(staged, path, before_replace=check_index)
+        record_sealed_file(path, seal, durable=False)
+    finally:
+        staged.unlink(missing_ok=True)
+
+
 def _write_bundle(
     directory: Path,
     body: dict[str, Any],
@@ -992,14 +1045,34 @@ def _write_bundle(
     if any(not n or Path(n).name != n or not isinstance(t, str) for n, t in output.items()):
         raise LocalResearchClientError("local_client.bundle_response_invalid")
     original = _bundle_output_workspace(directory, workspace, body.get("bundle_reference"))
+    previous = body.get("previous_indexes") or () if workspace is not None else ()
+    limit = body.get("read_through")
+    if "README.md" in output:
+        digest = blake3_digest(output["README.md"].encode())
+        previous = (
+            *previous,
+            {"digest": digest, "read_through": limit},
+        )
     expected: dict[str, str] = dict(output)
     if original is not None:
         expected[BUNDLE_WORKSPACE] = json.dumps({"workspace": str(original.resolve())}) + "\n"
-    previous = body.get("previous_indexes") or () if workspace is not None else ()
     try:
         kept, previous_index = _bundle_output(
             directory, expected, retries=retries, previous=previous
         )
+        if "README.md" in output:
+            index, limit = previous_index or (output["README.md"].encode(), limit)
+            text = _BUNDLE_CARD_LINE.sub(b"", index, count=1).decode()
+            if (card := _bundle_personal_card(body)) is not None:
+                text = (
+                    f"Read `{card.as_posix()}` once for the person's method. 请读一次本人的方法。\n"
+                    + text
+                )
+                if limit is not None:
+                    limit += 1
+            output["README.md"] = expected["README.md"] = text
+            if "README.md" in kept and (updated := text.encode()) != index:
+                _replace_bundle_index(directory / "README.md", index, updated)
         directory.mkdir(parents=True, exist_ok=True)
         with ExitStack() as staged:
             for name, text in expected.items():
@@ -1025,13 +1098,13 @@ def _write_bundle(
         str(answer),
     ]
     command = bundle_command([*prefix[:width], *arguments], cwd=cli_invocation.cwd())
-    view = {key: value for key, value in body.items() if key not in {"files", "previous_indexes"}}
-    if previous_index is not None:
-        index, limit = previous_index
-        output["README.md"] = index.decode("utf-8")
-        view.pop("read_through", None)
-        if limit is not None:
-            view["read_through"] = limit
+    view = {
+        key: value
+        for key, value in body.items()
+        if key not in {"files", "previous_indexes", "read_through"}
+    }
+    if limit is not None:
+        view["read_through"] = limit
     return {
         **view,
         "files": [
@@ -1713,27 +1786,18 @@ def reference_field(name: str | None) -> bool:
 
     Schema-typed references and named locators, prefixed history entries and string ids, an
     authored selector such as a research input among them. Which of them the compact display
-    shortens and the client reads back is `_issued_reference`'s.
+    shortens and the client reads back comes from the request contract.
     """
     return name is not None and (
         name.endswith(_REFERENCE_KEYS) or name in command_table()["references"]
     )
 
 
-def _issued_reference(name: str) -> bool:
-    """Whether a request field holds only Host-issued values (a hash, a typed UUID or entry
-    id): only there a short value reads back as the one whole value it begins. An authored id
-    is sent as written."""
-    return name.endswith(("_hash", "_hashes")) or name in command_table()["references"]
-
-
-def _shortened(name: str | None) -> bool:
-    """Whether the compact display shortens a field's whole hashes and ids: an issued reference,
-    or an answer's own id the contract does not take (sent back through the typed field it
-    selects). An untyped request field holds an authored value, shown as written."""
-    if name is None or not reference_field(name):
-        return False
-    return _issued_reference(name) or name not in command_table()["types"]
+def _shortened(
+    path: str, name: str | None, request: bool, fields: set[str], references: set[str]
+) -> bool:
+    """Shorten typed references and answer-only ids, keeping authored request values whole."""
+    return path in references or (not request and path not in fields and reference_field(name))
 
 
 def short_references(value: Any, key: str | None = None) -> Any:
@@ -1753,25 +1817,50 @@ def short_references(value: Any, key: str | None = None) -> Any:
     Returns:
         The display with the references' whole hashes and UUIDs shortened.
     """
-    if isinstance(value, str):
-        if not _shortened(key):
-            return value
+    table = command_table()
+    nested = set(table["request_paths"])
+    request_roots = set(table["request_roots"])
+    fields = nested | table["types"].keys()
+    references = set(table["references"])
 
-        def shorten(match: re.Match[str]) -> str:
-            full = match.group(0)
-            return full[: 12 + (len(BLAKE3_TAG) if full.startswith(BLAKE3_TAG) else 0)]
+    def shorten(match: re.Match[str]) -> str:
+        full = match.group(0)
+        return full[: 12 + (len(BLAKE3_TAG) if full.startswith(BLAKE3_TAG) else 0)]
 
-        return _SHOWN_REFERENCE.sub(shorten, value)
-    if isinstance(value, dict):
-        if key == "next_templates":
-            return value  # a whole request template is accepted as printed
-        return {k: short_references(v, str(k)) for k, v in value.items()}
-    if isinstance(value, list):
-        return [short_references(item, key) for item in value]
-    return value
+    def shown(part: Any, path: str, name: str | None, request: bool) -> Any:
+        if isinstance(part, str):
+            if _shortened(path, name, request, fields, references):
+                return _SHOWN_REFERENCE.sub(shorten, part)
+            return part
+        if isinstance(part, dict):
+            if name == "next_templates":
+                return part  # a whole request template is accepted as printed
+            operation = part.get("operation")
+            if path in request_roots or (
+                not request
+                and isinstance(operation, str)
+                and operation in table["fields"]
+                and "schema_version" not in part
+            ):
+                path, request = "", True
+            result = {}
+            for field, item in part.items():
+                child = f"{path}.{field}" if path else str(field)
+                if not request and child not in nested:
+                    child = str(field)
+                result[field] = shown(item, child, str(field), request)
+            return result
+        if isinstance(part, list):
+            return [
+                shown(item, path if isinstance(item, str) else f"{path}[]", name, request)
+                for item in part
+            ]
+        return part
+
+    return shown(value, key or "", key, False)
 
 
-def whole_references(document: dict[str, Any], workspace: Path) -> None:
+def whole_references(document: dict[str, Any] | list[dict[str, Any]], workspace: Path) -> None:
     """Read each short reference in a request as its whole value, in place, before it is sent.
 
     A string of exactly the shape the compact display gives a hash or an id, standing in a
@@ -1784,7 +1873,7 @@ def whole_references(document: dict[str, Any], workspace: Path) -> None:
     for byte whatever the ledger holds, as is every other string, authored text included.
 
     Args:
-        document: The request; its short references are replaced.
+        document: A request or a batch of independent requests, each read at its own root.
         workspace: The served workspace, whose runtime holds the Host's ledger.
 
     Raises:
@@ -1792,6 +1881,9 @@ def whole_references(document: dict[str, Any], workspace: Path) -> None:
             `local_client.short_reference_unknown`.
     """
     ledger: list[str] = []  # read once, at the first short reference
+    table = command_table()
+    references = set(table["references"])
+    request_roots = set(table["request_roots"])
 
     def wholes(short: str, path: str) -> list[str]:
         if not ledger:
@@ -1806,9 +1898,9 @@ def whole_references(document: dict[str, Any], workspace: Path) -> None:
         own = {value for value, named in lines if named and named == kind}
         return sorted(own if len(own) == 1 else {value for value, _ in lines})
 
-    def whole(value: Any, path: str, typed: bool) -> Any:
+    def whole(value: Any, path: str, schema_path: str) -> Any:
         if isinstance(value, str):
-            if not typed:
+            if schema_path not in references:
                 return value
 
             def restore(match: re.Match[str]) -> str:
@@ -1828,17 +1920,29 @@ def whole_references(document: dict[str, Any], workspace: Path) -> None:
 
             return _SHOWN_SHORT_REFERENCE.sub(restore, value)
         if isinstance(value, dict):
+            if schema_path in request_roots:
+                schema_path = ""
             return {
                 name: whole(
-                    item, f"{path}.{name}" if path else str(name), _issued_reference(str(name))
+                    item,
+                    f"{path}.{name}" if path else str(name),
+                    f"{schema_path}.{name}" if schema_path else str(name),
                 )
                 for name, item in value.items()
             }
         if isinstance(value, list):
-            return [whole(item, f"{path}.{index}", typed) for index, item in enumerate(value)]
+            return [
+                whole(
+                    item,
+                    f"{path}.{index}",
+                    schema_path if isinstance(item, str) else f"{schema_path}[]",
+                )
+                for index, item in enumerate(value)
+            ]
         return value
 
-    document.update(whole(document, "", False))
+    for request in [document] if isinstance(document, dict) else document:
+        request.update(whole(request, "", ""))
 
 
 def _same(value: Any) -> Any:
@@ -5414,7 +5518,7 @@ def _carried(chain: _Chain, tasks: list[str]) -> list[dict[str, Any]]:
     workspace refuses the build."""
     carried = []
     references = [{"task_id": task} for task in tasks]
-    whole_references({"studies": references}, chain.client.workspace)
+    whole_references(references, chain.client.workspace)
     for task in dict.fromkeys(reference["task_id"] for reference in references):
         read = chain.send("carried_study", {"operation": "STATUS", "task_id": task})
         if read.get("task_kind") != "research_experiment":

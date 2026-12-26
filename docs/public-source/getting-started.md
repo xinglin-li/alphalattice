@@ -99,8 +99,9 @@ holds the installation and launch procedure.
    `terminal_command` once in a terminal you own, outside the agent's command
    shell. If the answer includes `terminal_environment`, set those environment
    variables in that terminal before running the command. Tell the agent when
-   the Host is running so it can continue. If Codex cannot
-   detach the Host, follow its offered terminal route as well. An app that runs its commands in a
+   the Host is running so it can continue. On Windows, Codex
+   starts it with the AlphaLattice tool `serve_workspace` and the arguments the answer gives. If
+   that tool is missing, open a new session in the folder and trust the folder when asked. An app that runs its commands in a
    sandbox on Windows, such as DeepSeek Harness, is refused the start and given the command to run
    outside the sandbox: approve it there, or run it in your own terminal. A detached Host
    stops after 15 idle minutes when no work is due. To keep it resident, add
@@ -189,7 +190,8 @@ both supported uses. To see one before you start, ask for the trial:
   It asks one question: whether to keep the workspace up to date each day. A yes
   allows market data and SEC filings within the default budget (3 per issuer, 600
   documents and 3 GB overall), and up to three helpers of your agent to read the
-  filings on your own plan's usage, until you tell it to stop. Once the first use is
+  filings on your own plan's usage, until you tell it to stop. In an app that starts no
+  helpers, the question says that the same agent reads the filings itself. Once the first use is
   over, the same yes turns the daily update on for the strategy that runs: each trading
   day, while AlphaLattice is running, it updates the data and the research positions by
   itself. The yes also covers the changes an index makes to its own companies: once two
@@ -216,9 +218,8 @@ it. The [agent guide](../../AGENTS.md) owns the flow and the list of
 [person decisions](../../AGENTS.md#what-only-a-person-decides).
 
 Follow Tasks, results and review in the Workbench. Ask the agent to stop the book or to
-run [another strategy in its place](cli.md#put-another-strategy-to-work). You can also press
-**Stop** on the **Performance** page, under **Diagnostics and sources**: press Ctrl K and type
-the page's name. To stop the goal, use **Stop** in Local Web or ask the agent to
+run [another strategy in its place](cli.md#put-another-strategy-to-work). **Daily update** in
+Settings turns the automatic updates off. To stop the goal, use **Stop** in Local Web or ask the agent to
 abandon it; cancel a running Task separately.
 
 An answer can name a next step. A refusal can identify a data shortfall, missing

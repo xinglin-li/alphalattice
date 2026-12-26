@@ -220,7 +220,12 @@
 "count": 1,
 "description": "Three times what a trade was charged: a cost the lead is worked out at besides, and no bar."
 },
-"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_lead.py::RUN::4": {
+"src/alphalattice/foundation/data_layer/history_runtime.py::SCORE_T_VERSION::2": {
+"class": "METHOD",
+"count": 1,
+"description": "The version of a study's two t's that is recorded now, by the error of a judged model; the first is not comparable with it."
+},
+"src/alphalattice/capabilities/validation/chance.py::RUN::4": {
 "class": "METHOD",
 "count": 1,
 "description": "How many times the sessions a model looks ahead are kept together in its error, so that luck calls a model better no more often than is said."
@@ -250,27 +255,42 @@
 "count": 1,
 "description": "The middle of the names read, halfway through them in order."
 },
-"src/alphalattice/investment/alpha_research/evaluation/record.py::CHANCE::2.0": {
+"src/alphalattice/capabilities/validation/chance.py::CHANCE::2.0": {
 "class": "METHOD",
 "count": 1,
 "description": "The t under which a mean, or a change of it, cannot be told from chance."
 },
-"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_lead.py::TOGETHER::21": {
+"src/alphalattice/capabilities/validation/chance.py::TOGETHER::21": {
 "class": "METHOD",
 "count": 1,
 "description": "Sessions kept together in the error of a lead, the engine's own block; they cover books of 21 parts over ten years."
 },
-"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_lead.py::SPOKEN_FROM::504": {
+"src/alphalattice/capabilities/validation/chance.py::SPOKEN_FROM::504": {
 "class": "METHOD",
 "count": 1,
 "description": "The fewest sessions a word is spoken over: the shortest of the spans measured at which luck passes the first file's bar as often as is said."
 },
-"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_lead.py::LEAST_RUNS::4": {
+"src/alphalattice/capabilities/validation/chance.py::LEAST_RUNS::4": {
 "class": "METHOD",
 "count": 1,
 "description": "The fewest runs of days kept together that an error is trusted over; with fewer the span is too short to tell."
 },
-"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_lead.py::_LUCK::0.05": {
+"src/alphalattice/capabilities/validation/spanning.py::SESSIONS_EACH::10": {
+"class": "METHOD",
+"count": 1,
+"description": "The sessions there must be for each earlier file a lead is set against: with more files some mix of them gives any days at all."
+},
+"src/alphalattice/capabilities/validation/spanning.py::_SAME::1e-09": {
+"class": "METHOD",
+"count": 1,
+"description": "The part of a lead's own spread under which what a mix of earlier files leaves of it is rounding."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/application/files_before.py::NAMED::3": {
+"class": "METHOD",
+"count": 1,
+"description": "How many of the files that had shown a lead are named beside it."
+},
+"src/alphalattice/capabilities/validation/chance.py::_LUCK::0.05": {
 "class": "METHOD",
 "count": 1,
 "description": "The chance that luck alone gets any of the files tried called better."
@@ -5073,6 +5093,26 @@
 "count": 1,
 "description": "A network fetch chunk starts applying after half arrives so writes overlap its remaining fetches."
 },
+"src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::PROVIDER_RETRY_DELAYS::2700": {
+"class": "LIMIT",
+"count": 1,
+"description": "The later source or hydration retry delay in seconds."
+},
+"src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::PROVIDER_RETRY_DELAYS::300": {
+"class": "LIMIT",
+"count": 1,
+"description": "The first source or hydration retry delay in seconds."
+},
+"src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::PROVIDER_RETRY_DELAYS::900": {
+"class": "LIMIT",
+"count": 1,
+"description": "The second source or hydration retry delay in seconds."
+},
+"src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::PROVIDER_RETRY_JITTER::30": {
+"class": "LIMIT",
+"count": 1,
+"description": "The maximum deterministic jitter in seconds for a provider retry."
+},
 "src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::__post_init__::3": {
 "class": "METHOD",
 "count": 1
@@ -5083,22 +5123,6 @@
 },
 "src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::__post_init__::8": {
 "class": "METHOD",
-"count": 1
-},
-"src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::backoff_seconds::2": {
-"class": "LIMIT",
-"count": 1
-},
-"src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::backoff_seconds::2700": {
-"class": "LIMIT",
-"count": 1
-},
-"src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::backoff_seconds::300": {
-"class": "LIMIT",
-"count": 1
-},
-"src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::backoff_seconds::900": {
-"class": "LIMIT",
 "count": 1
 },
 "src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::day::28": {
@@ -5118,37 +5142,14 @@
 "count": 1,
 "description": "Limits concurrent history downloads before any provider deferral lowers the width."
 },
-"src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::jitter_seconds::16": {
+"src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::jitter::16": {
 "class": "LIMIT",
-"count": 1
-},
-"src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::jitter_seconds::31": {
-"class": "LIMIT",
-"count": 1
+"count": 1,
+"description": "The radix for reading the provider retry's deterministic jitter seed."
 },
 "src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::next_workers::2": {
 "class": "LIMIT",
 "count": 1
-},
-"src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::policy::2700": {
-"class": "METHOD",
-"count": 1,
-"description": "The persisted retry delay after a third hydration deferral, in seconds."
-},
-"src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::policy::30": {
-"class": "METHOD",
-"count": 1,
-"description": "The persisted upper bound on jitter added to hydration retry delays, in seconds."
-},
-"src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::policy::300": {
-"class": "METHOD",
-"count": 1,
-"description": "The persisted first retry delay in the hydration policy, in seconds."
-},
-"src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::policy::900": {
-"class": "METHOD",
-"count": 1,
-"description": "The persisted second retry delay in the hydration policy, in seconds."
 },
 "src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::retry_budget::2": {
 "class": "LIMIT",

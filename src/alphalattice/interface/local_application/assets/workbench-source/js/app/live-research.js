@@ -682,7 +682,8 @@ const LiveResearch = (() => {
       else S.error=(body.failure_code || body.status)+' · '+t('Nothing was admitted; create the PLAN again, then confirm.');
       await Data.refreshHistory();
     } catch(e) {
-      S.error=e.message+' · '+t(e.body?.next_action==='EXPERIMENT_PLAN' ? 'Nothing was admitted; create the PLAN again, then confirm.' : 'Submission may be uncertain. Inspect Tasks before confirming again.');
+      const said=['local_web.service_ended','local_web.outcome_unknown'].includes(e.body?.refused); // they say themselves what was sent
+      S.error=e.message+(said ? '' : ' · '+t(e.body?.next_action==='EXPERIMENT_PLAN' ? 'Nothing was admitted; create the PLAN again, then confirm.' : 'Submission may be uncertain. Inspect Tasks before confirming again.'));
     } finally { S.busy=''; paint(); }
   }
   const STAGE_NAMES=[['execute_sealed_experiment','Execute the sealed experiment'],['verify_experiment_evidence','Verify the experiment evidence']];

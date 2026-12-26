@@ -26,7 +26,7 @@ const LiveHistory = (() => {
    * view has come, and empty until it is read. */
   function noted(book) {
     if (!Data.today().loading) S.asked = true;
-    const said = ({counts, verdict, waits}) => [counts ? t('workbench.page.holdings_stocks', {n: count(counts.held)}) : '', verdict ? t('report.' + verdict.word, verdict.slots) : waits ? LiveToday.unfinished(waits) : ''].filter(Boolean).join(' \u00b7 ');
+    const said = ({counts, verdict, waits}) => [counts ? t('workbench.page.holdings_stocks', {n: count(counts.held)}) : '', verdict ? t('report.' + verdict.word, verdict.slots) : waits ? LiveToday.unfinished({review: waits}) : ''].filter(Boolean).join(' \u00b7 ');
     return new Map((S.asked && held().days || []).filter((x) => x.book === book).map((x) => [x.day, said(x)]));
   }
 

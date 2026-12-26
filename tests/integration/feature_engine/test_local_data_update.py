@@ -31,6 +31,8 @@ from alphalattice.control.product_host.maintenance.data_update import (
 )
 from alphalattice.control.workspace_runtime.content_store import full_content_proof
 from alphalattice.foundation.data_layer.history import workspace_on_log
+from alphalattice.foundation.market_data_ops.sources.membership import WITHDRAWN
+from alphalattice.foundation.market_data_ops.sources.providers import ProviderFetchError
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchRequestDocument as PortfolioResearchAgentRequest,
@@ -722,19 +724,21 @@ def test_new_source_member_is_feature_qualified_before_entry_and_its_history_sta
 
 @pytest.mark.private_data  # it updates its copy's market data
 @pytest.mark.proves("product_host.a_stopped_update_holding_the_list_offers_its_cancel")
-@pytest.mark.parametrize("holds", [True, False], ids=["holds-the-list", "holds-no-list"])
+@pytest.mark.parametrize(
+    "holds", ["", "a-list", "an-entry"], ids=["holds-no-list", "holds-the-list", "holds-an-entry"]
+)
 def test_a_stopped_update_that_holds_the_stock_list_offers_its_cancel(
     entrant_seed, tmp_path, monkeypatch, holds
 ):
     """A stopped update whose recheck moved the stock list is named by the next day's plan with its
-    read and its cancel; the cancel sent as printed, the same request plans the new day. One that
-    moved no list is neither named nor cancelled: the next day is planned beside it."""
+    read and its cancel; the cancel sent as printed, the new day is planned, and lets in anew a
+    stock the recheck had let in. One that moved no list is neither named nor cancelled."""
     workspace = tmp_path / "stopped-recheck"
     copy_workspace(entrant_seed, workspace)
     binding = bind_existing_data_workspace(workspace)
     members = development_universe.MAINTENANCE_LISTINGS
-    if holds:  # set aside by its zero-volume days, so rechecked, and set aside again, every day
-        set_aside = ("NEW", "SP500", "Technology", ("zero-volume",))
+    if holds:  # its zero-volume days set it aside again every day; without them it is let in
+        set_aside = ("NEW", "SP500", "Technology", ("zero-volume",) * (holds == "a-list"))
         members = (*members, development_universe.Listing(*set_aside))
     days = [NOW]
     provider = development_universe.DevelopmentProvider(
@@ -752,6 +756,21 @@ def test_a_stopped_update_that_holds_the_stock_list_offers_its_cancel(
         ]
 
     monkeypatch.setattr(provider, "bars_for", jumped)
+    sector = provider.fetch_current_sector
+
+    def sector_since(*, provider_symbol):  # NEW's Sector arrives on the second day
+        if (holds, provider_symbol, days[-1]) == ("an-entry", "NEW", NOW):
+            raise ProviderFetchError("sector.missing_current_sector", "not yet", retryable=False)
+        return sector(provider_symbol=provider_symbol)
+
+    monkeypatch.setattr(provider, "fetch_current_sector", sector_since)
+    market = MarketDataRepository(workspace)
+
+    def changes():
+        return [
+            (item.kind, item.authority == WITHDRAWN)
+            for item in market.membership_events("us-current-index-research")
+        ]
 
     with LocalPortfolioWebSession(
         workspace=workspace,
@@ -779,6 +798,10 @@ def test_a_stopped_update_that_holds_the_stock_list_offers_its_cancel(
         days.append(second_day)
         stopped = run(plan())
         assert stopped["latest_failure_code"] == "data.truth_review_required", stopped
+        assert changes() == [("ENTRY", False)] * (holds == "an-entry")
+        said = {one for work in app._registry().membership_work() for one in work.events}
+        written = market.membership_events("us-current-index-research")
+        assert said == {item.event_hash for item in written}  # its own record, before the journal
         days.append(second_day + timedelta(days=1))
         offered, days_own = plan(), app.plan(fresh=True)  # a day's positions plan its own stage
         if holds:
@@ -797,6 +820,15 @@ def test_a_stopped_update_that_holds_the_stock_list_offers_its_cancel(
         assert "blocking_task_id" not in offered
         state = _json(live, "/api/status?task_id=" + stopped["task_id"])["lifecycle"]
         assert state == ("CANCELLED" if holds else "BLOCKED")
+        if holds == "an-entry":
+            assert changes() == [("ENTRY", False), ("EXIT", True)]
+            monkeypatch.setattr(provider, "bars_for", bars)
+            assert run(offered)["lifecycle"] == "SUCCEEDED"
+            assert changes() == [("ENTRY", False), ("EXIT", True), ("ENTRY", False)]
+            listed = market.current_quality_filtered_research_manifest(
+                market_profile_id="us-current-index-research"
+            )
+            assert listed.listing_for_symbol("NEW") is not None
 
 
 def test_a_stale_member_on_the_entrant_recheck_day_is_governed_before_any_feature_work(

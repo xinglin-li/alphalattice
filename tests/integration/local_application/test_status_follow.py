@@ -1245,16 +1245,21 @@ def test_a_goal_wait_wakes_on_a_task_stopped_again_after_its_recovery(monkeypatc
     assert len(stub.sent) == 4
 
 
+@pytest.mark.proves("local_application.bundle_indexes_name_available_personal_cards")
 def test_a_bundles_submit_command_is_quoted_for_the_shell_in_use(
     tmp_path: Path, monkeypatch: Any
 ) -> None:
-    """The standalone bundle prints the same argument values for both shell settings."""
+    """The bundle preserves its arguments and names a personal card only if present."""
 
     from alphalattice.capabilities.domain_contracts.project_layout import launch_prefix
     from alphalattice.interface.local_application.cli_contract import entry
     from alphalattice.kernel.identity import blake3_digest
 
-    body = {"status": "AGENT_BUNDLE_READY", "files": [{"name": "README.md", "text": "Read.\n"}]}
+    body = {
+        "status": "AGENT_BUNDLE_READY",
+        "agent_role": "ANALYST",
+        "files": [{"name": "README.md", "text": "Read.\n"}],
+    }
     folder = tmp_path / "it's a bundle"
     launch = tmp_path / "launch folder"
     recorded = launch_prefix((), [["uvx", "--from", "./our wheel.whl", "alphalattice"]], cwd=launch)
@@ -1309,6 +1314,39 @@ def test_a_bundles_submit_command_is_quoted_for_the_shell_in_use(
         client_module.LocalResearchClientError, match=r"^local_client\.bundle_directory_exists$"
     ):
         client_module._write_bundle(folder, new, tmp_path, prefix=prefix)
+
+    card = launch / ".alphalattice/user/cards/alphalattice_evidence_analyst.md"
+    assert card.name.encode() not in held
+    card.parent.mkdir(parents=True)
+    personal_method = "Use the person's method."
+    card.write_text(personal_method, encoding="utf-8")
+    monkeypatch.setattr(client_module.cli_invocation, "cwd", lambda: launch)
+    with_card = tmp_path / "bundle with a personal card"
+    written = client_module._write_bundle(
+        with_card, {**body, "read_through": 1}, tmp_path, prefix=prefix
+    )
+    index = (with_card / "README.md").read_text(encoding="utf-8")
+    assert card.name in "\n".join(index.splitlines()[: written["read_through"]])
+    assert personal_method not in index
+    older = {
+        **new,
+        "previous_indexes": [{"digest": blake3_digest(held), "read_through": 1}],
+    }
+    monkeypatch.setattr(client_module.cli_invocation, "cwd", lambda: tmp_path)
+    try:
+        reopened = client_module._write_bundle(with_card, older, tmp_path, prefix=prefix)
+    except client_module.LocalResearchClientError as error:
+        if str(error) == "local_client.bundle_directory_exists":
+            pytest.fail("The verified README should reopen from a project with no personal card")
+        raise
+    assert (with_card / "README.md").read_bytes() == held
+    assert reopened["read_through"] == 1
+    monkeypatch.setattr(client_module.cli_invocation, "cwd", lambda: launch)
+    client_module._write_bundle(with_card, older, tmp_path, prefix=prefix)
+    card.unlink()
+    reopened = client_module._write_bundle(with_card, older, tmp_path, prefix=prefix)
+    assert (with_card / "README.md").read_bytes() == held
+    assert reopened["read_through"] == 1
 
 
 def test_a_wait_on_a_trial_ends_when_a_step_needs_its_recovery(monkeypatch) -> None:

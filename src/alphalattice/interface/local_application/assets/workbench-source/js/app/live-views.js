@@ -244,7 +244,7 @@ const LiveViews = (() => {
       case 'WORKSPACE_PREPARATION': // nor is a new workspace's: its own page says what to ask the agent for
         return null;
       case 'PERSON_QUESTION': // an agent asked it; its choices stand in the open, never behind the row's menu
-        return {question: d, name: I18N.zh ? d.detail_zh : d.detail, to: {page: 'overview'}, key: d.decision_id};
+        return {question: d, name: I18N.zh ? d.detail_zh : d.detail, beside: (I18N.zh ? d.beside_zh : d.beside) || '', to: {page: 'overview'}, key: d.decision_id};
       case 'PLUGIN_ACTIVATION':
         return {lead: 'info', name: t('plugins.activation.title'), why: d.detail, key: d.decision_id,
           actions: [['approve', t('plugins.activation.approve')], ['decline', t('plugins.activation.decline')]]
@@ -304,7 +304,7 @@ const LiveViews = (() => {
    * one whose turn ended is told by the person, with the words the page gives them. */
   const CHOICE = {approve: 'person_answer.button.yes', decline: 'person_answer.button.no', SUBAGENTS: 'person_answer.button.subagents', IN_SESSION: 'person_answer.button.in_session'};
   let tell = false, answering = '';
-  const questionNotice = ({question: d, name}) => banner(name, '', 'review', html`${Object.keys(d.next_requests || {}).map((choice) => btn(choice.startsWith('replace_') ? t('person_answer.button.replace', {name: choice.slice(8)}) : t(CHOICE[choice]), 'question-answer', d.decision_id + ':' + choice, 'button compact', true))}`);
+  const questionNotice = ({question: d, name, beside}) => banner(name, beside, 'review', html`<div class="flow next-step-actions">${Object.keys(d.next_requests || {}).map((choice) => btn(choice.startsWith('replace_') ? t('person_answer.button.replace', {name: choice.slice(8)}) : t(CHOICE[choice]), 'question-answer', d.decision_id + ':' + choice, 'button compact', true))}</div>`);
   const tellNotice = () => tell ? banner(t('person_answer.recorded'), t('person_answer.tell_agent', {words: t('person_answer.go_on')}), 'neutral', btn(t('person_answer.copy_words'), 'question-told', '', 'button compact'), 'check') : '';
   async function answerQuestion(value) {
     const [id, choice] = value.split(':');
@@ -315,11 +315,12 @@ const LiveViews = (() => {
       const answered = await Data.post(Data.route(request.operation), request);
       tell = answered.agent_waiting !== true;
       if (!tell) notify(t('person_answer.agent_goes_on'));
-    } finally {
-      answering = '';
-      await Data.refreshDecisions();
-      render();
-    }
+    } catch (e) { // why it was not taken is said before the rows are read again
+      void Data.refreshDecisions().then(() => render());
+      throw e;
+    } finally { answering = ''; render(); }
+    await Data.refreshDecisions();
+    render();
   }
   function questionTold() { copyText(t('person_answer.go_on')); tell = false; render(); }
   /* An agent's questions, in the open with their choices; what else waits is one press. */
@@ -385,14 +386,12 @@ const LiveViews = (() => {
   function page() {
     if (!LiveTeam.pages.has(app.page) && !mapped.has(app.page) && !LiveWorkspace.pages.has(app.page)) return unwired();
     // the day needs nothing of the workspace's read, so the first page stands in its own form at once and draws the day when it comes
+    if (Data.workspaceStatus === 'loading' && Data.lost) return html`<section></section>`; // nothing was read: the line over the page says all there is
     if (Data.workspaceStatus === 'loading') {
       if (app.page === 'overview') return overview();
       if (app.page === 'portfolio' && !app.book) Data.today(); // the holdings draw it once the workspace is known
       return html`${skeleton('head')}${skeleton('rows')}`;
     }
-    // U1: without the Host's session (opened outside its launch link, or a Host restarted since) a retry
-    // cannot help; the way is the link the Host printed (ST6)
-    if (Data.workspaceStatus === 'error' && Data.workspaceReopen) return banner(t('Open from the launch link'), t('The Host gives this page a session only through the link it printed when it started. Open the Workbench again from that link; a Host started again printed a new one.'), TONE.attention);
     if (Data.workspaceStatus === 'error') return notRead(t('workbench.page.workspace_not_read'), Data.workspaceError, '', btn(t('Try again'), 'workspace-refresh'));
     if (LiveGoals.pages.has(app.page)) return LiveGoals.page() || '';
     if (LiveRanking.shows()) return LiveRanking.page();

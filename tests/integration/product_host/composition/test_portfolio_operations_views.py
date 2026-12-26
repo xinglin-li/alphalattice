@@ -83,8 +83,9 @@ def _lost(kind, admitted=None, ended=None):
 LOST_REVIEW, UPDATE = _lost("CRO_REVIEW"), "portfolio_public_watermark_advancement"
 
 
-def _asked(books, reviewed, still_open, day, monkeypatch, of=None, update=None):
-    """Ask for a day over what History lists; the first screen is its book's."""
+def _asked(books, reviewed, still_open, day, monkeypatch, of=None, update=None, begun=()):
+    """Ask for a day over what History lists; the first screen is its book's. `begun` names the
+    updates whose review road was approved."""
     lost = [book for book in books if "kind" in book]
     books = [book for book in books if "kind" not in book]
     listed = [
@@ -108,6 +109,9 @@ def _asked(books, reviewed, still_open, day, monkeypatch, of=None, update=None):
     host = SimpleNamespace(
         dispatcher=SimpleNamespace(serving_request=_nothing_held, clock=lambda: NOW),
         goals=SimpleNamespace(store=None),
+        roads=SimpleNamespace(
+            ledger=SimpleNamespace(update_road=lambda task: object() if task in begun else None)
+        ),
         activations=None,
         _research_history=lambda: SimpleNamespace(listing=listing, checkpoint=_sealed),
         _first_screen=lambda entry, standing, review, _language, _now, floor: {
@@ -236,6 +240,16 @@ def test_home_shows_the_latest_delivered_day_or_the_day_named(
     assert (answer["owed"], answer["waits"]) == owed, "of any other, a later one came"
     named = answer.get("newer")
     assert (named and (named["date"], named["review"])) == newer
+
+
+@pytest.mark.proves("product_host.a_review_not_begun_is_not_called_unfinished")
+@pytest.mark.parametrize("day", [None, TUE], ids=["beside the day shown", "on its own page"])
+@pytest.mark.parametrize("begun", [("tue",), ()], ids=["begun", "not begun"])
+def test_a_day_without_its_review_says_whether_one_was_begun(day, begun, monkeypatch):
+    answer = _asked(TWO_DAYS, ["mon"], [], day, monkeypatch, begun=begun)
+    said = answer["newer"] if day is None else answer
+    assert (said["review"], said["review_begun"]) == ("REVIEW_UNFINISHED", bool(begun))
+    assert day is not None or "review_begun" not in answer, "a day delivered has had its review"
 
 
 TWO_BOOKS = [

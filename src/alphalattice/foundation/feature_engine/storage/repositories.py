@@ -5,13 +5,22 @@ from __future__ import annotations
 import json
 import math
 import time
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from operator import methodcaller
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, cast, overload, runtime_checkable
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Final,
+    Literal,
+    Protocol,
+    cast,
+    overload,
+    runtime_checkable,
+)
 
 from alphalattice.capabilities.domain_contracts.arrow_identity import arrow_table_content_hash
 from alphalattice.capabilities.quant.sector_history import SectorHistory, SectorReclassification
@@ -4905,8 +4914,12 @@ class PanelStateRepository(WorkspaceRepository):
         result: object,
         temporal_boundary: object,
         observed_at: datetime,
+        still_waiting: Collection[str] = (),
     ) -> None:
         """Persist only typed Gateway identities and safe summaries.
+
+        `still_waiting` names the earlier cases no longer asked whose choice may still have its
+        effect; no reader of open questions counts them.
 
         The method intentionally accepts the playpen contract as ``object`` so
         this low-level store does not own the Feature Input policy module.  It
@@ -5026,19 +5039,18 @@ class PanelStateRepository(WorkspaceRepository):
                         and result.admission.evidence_scope == "FULL_QUALITY"
                     )
                 ):
-                    tokens = [case.case_token for case in result.agent_cases]
+                    asked = [case.case_token for case in result.agent_cases]
                     connection.execute(
-                        """UPDATE feature_input_agent_case SET lifecycle = ?
-                       WHERE manifest_revision = ? AND lifecycle = 'OPEN'"""
-                        + (
-                            " AND case_token NOT IN (" + ",".join("?" for _ in tokens) + ")"
-                            if tokens
-                            else ""
-                        ),
+                        """UPDATE feature_input_agent_case SET lifecycle = CASE
+                         WHEN case_token IN (SELECT unnest(?::VARCHAR[])) THEN 'OPEN'
+                         WHEN case_token IN (SELECT unnest(?::VARCHAR[])) THEN 'WAITING'
+                         ELSE ? END
+                       WHERE manifest_revision = ? AND lifecycle IN ('OPEN', 'WAITING')""",
                         [
-                            "SUPERSEDED" if tokens else "CLEARED_BY_EVIDENCE",
+                            asked,
+                            list(still_waiting),
+                            "SUPERSEDED" if asked else "CLEARED_BY_EVIDENCE",
                             candidate_manifest.revision_sha256,
-                            *tokens,
                         ],
                     )
                     connection.execute(
@@ -5207,7 +5219,7 @@ class PanelStateRepository(WorkspaceRepository):
         self,
         manifest_revision: str | None,
         *,
-        lifecycle: Literal["OPEN", "RESOLVED"] = "OPEN",
+        lifecycle: Literal["OPEN", "WAITING", "RESOLVED"] = "OPEN",
         limit: int | None = None,
         after_token: str | None = None,
     ) -> tuple[str, ...]:
@@ -5751,14 +5763,21 @@ class PanelStateRepository(WorkspaceRepository):
         self,
         *,
         quarantine_hash: str,
-        qualification_receipt_hash: str,
+        qualification_receipt_hash: str | None,
         cleared_at: datetime,
         effective_session: date | None = None,
         qualification_domain: QualificationDomain | None = None,
+        taken_back: bool = False,
     ) -> bool:
-        """Clear by immutable identity after deterministic requalification."""
+        """Clear by immutable identity after deterministic requalification; `taken_back`, undo the
+        clearance made at that instant (under that receipt, where it is known), whose update was
+        cancelled before any Panel held it. Answers whether anything changed."""
         connection = self._connect()
         try:
+            if taken_back:
+                return self._take_back_clearance(
+                    connection, quarantine_hash, qualification_receipt_hash, cleared_at
+                )
             row = storage.first(
                 connection.execute(
                     "SELECT lifecycle, listing_id, candidate_manifest_revision, "
@@ -5815,6 +5834,29 @@ class PanelStateRepository(WorkspaceRepository):
             return True
         finally:
             connection.close()
+
+    @staticmethod
+    def _take_back_clearance(
+        connection: duckdb.DuckDBPyConnection,
+        quarantine_hash: str,
+        receipt: str | None,
+        cleared_at: datetime,
+    ) -> bool:
+        """Undo the one clearance this row was in: every row of its listing that ended at that
+        instant under that receipt is set aside again, and due as it was."""
+        taken = connection.execute(
+            """UPDATE listing_quarantine SET lifecycle = 'ACTIVE', cleared_at = NULL,
+                      qualification_receipt_hash = NULL, cleared_effective_session = NULL
+               FROM (SELECT listing_id AS listing, cleared_at AS ended,
+                            qualification_receipt_hash AS receipt
+                     FROM listing_quarantine
+                     WHERE quarantine_hash = ? AND lifecycle = 'CLEARED' AND cleared_at = ?
+                       AND (? IS NULL OR qualification_receipt_hash = ?)) AS one
+               WHERE lifecycle = 'CLEARED' AND listing_id = one.listing
+                 AND cleared_at = one.ended AND qualification_receipt_hash = one.receipt""",
+            [quarantine_hash, _utc_naive(cleared_at), receipt, receipt],
+        )
+        return bool(storage.first(taken)[0])
 
     def front_desk_quarantine_projections(self) -> dict[str, tuple[tuple[str, ...], datetime]]:
         """Project active quarantine reason/time by symbol without evidence details."""

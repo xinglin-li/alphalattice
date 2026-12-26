@@ -449,12 +449,18 @@ retain problems, authored answers and remaining rounds as attention, while colle
 retain successful peers, workspace admission and independent readers beside their named
 refusal. A record a list cannot read is named under it (`Board.lost`), and one asked for that
 cannot be read leaves the list to choose another from. An unsuccessful reread keeps the last
-successful rows, with the refusal.
+successful rows, with the refusal. A page that has lost its Host keeps all it has read under one
+line, which says that the service has ended and what to ask of the agent; its reads wait, and each
+control that would send says the same words. A press made then is refused at once and never takes
+effect later. Nothing that carries its session leaves it until the same Host answers. A command
+whose answer never came is headed as unknown, never as refused or not done, and the page reads
+again what stands.
 
 *Held by:* review, `live-tasks.js` `runBody`,
 `workbench_handoffs.cjs` (the CORRECT round, a cold History refusal and failed Task resync),
 `workbench_workspace.cjs` (independent Backups), `clip_census`, `control_spill_census`,
-`test_workbench_readback.py::test_home_keeps_each_unreadable_tasks_recovery_ways_clickable`.
+`test_workbench_readback.py::test_home_keeps_each_unreadable_tasks_recovery_ways_clickable`,
+`workbench_lost_host.cjs`.
 
 **ST7. Unknown values.**
 

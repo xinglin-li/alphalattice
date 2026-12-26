@@ -25,6 +25,7 @@ from pathlib import Path
 from threading import Barrier
 from types import SimpleNamespace
 from typing import Any, cast
+from unittest.mock import ANY
 from uuid import UUID
 
 import numpy as np
@@ -350,6 +351,46 @@ class TestOnOneHost:
         assert judge(live, "equal")["since_written"] == since
         assert _json(live, f"/api/workbench/try?trial={card['trial']}")["since_written"] == since
         assert not (live.session.workspace / "strategies/.judging" / card["trial"]).exists()
+
+    @pytest.mark.proves("composition.a_file_is_entered_judged_and_read_back_by_one_command")
+    def test_a_file_made_of_two_earlier_ones_is_told_whose_lead_it_has(
+        self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Three files that hold other names, then one that holds the mean of the best of them and
+        the worst: of its lead almost nothing is its own, the best is named first with its half,
+        and the page that opens it says the same. Each was set against those judged before it."""
+
+        def every(start: int) -> Answer:
+            return lambda day, held, asked: dict.fromkeys(
+                day.names[start::3], min(0.2, 1 / len(day.names[start::3]))
+            )
+
+        def judged(name: str, rule: Answer) -> dict[str, Any]:
+            written(live, name, EQUAL)
+            answers_here(monkeypatch, rule)
+            entered = ENTRY | {"strategy_label": name}
+            card: dict[str, Any] = finished(live, judge(live, name, **entered))["scorecard"]
+            return card
+
+        cards = [judged(f"third-{at}", every(at)) for at in range(3)]
+        led = [card["lead"]["yearly"] for card in cards]
+        best, worst = led.index(max(led)), led.index(min(led))
+
+        def joined(day: DayTable, held: Mapping[str, float], asked: int) -> dict[str, float]:
+            both = [every(at)(day, held, asked) for at in (best, worst)]
+            return {name: sum(one.get(name, 0.0) for one in both) / 2 for name in day.names}
+
+        card = judged("joined", joined)
+        found = card["before_it"]
+        assert abs(found["yearly"]) < 0.01 < led[best]
+        shown = found["shown_by"][0]
+        assert (shown["trial"], shown["name"]) == (cards[best]["trial"], f"third-{best}")
+        assert shown["yearly"] == pytest.approx(led[best] / 2, abs=0.01)
+        assert not any(one["better"] for one in found["shown_by"])  # their span is too short
+        before = [one["before_it"]["judged"] for one in (*cards, card)]
+        assert before == list(range(before[0], before[0] + 4))
+        opened = _json(live, f"/api/workbench/try?trial={card['trial']}")
+        assert opened["before_it"] == found == judge(live, "joined")["before_it"]
 
     @pytest.mark.proves("product_host.the_first_uses_example_is_entered_whatever_its_years")
     @pytest.mark.parametrize(
@@ -909,7 +950,7 @@ class TestOnOneHost:
         assert [(one["trial"], one["goal"], one["name"]) for one in models] == [
             (card["trial"], goal, "foresight")
         ]
-        assert (models[0]["ic"], models[0]["standing"]) == (pytest.approx(1.0), "unproven")
+        assert (models[0]["ic"], models[0]["standing"]) == (pytest.approx(1.0), "short")
         assert judge(live, "foresight", file_kind="model") == card
         assert not (workspace / "models/.judging" / card["trial"]).exists()
 
@@ -1092,6 +1133,17 @@ def as_left_alone(whole: Mapping[str, Any]) -> dict[str, Any]:
     return {**whole, "file": None, "read_from": whole["read_from"] | {"known_us": None}}
 
 
+def as_judged_next(alone: Mapping[str, Any]) -> dict[str, Any]:
+    """The document of a file that answers the same and has its verdict after `alone`, stopped on
+    its way or not: nothing of its own, and all of its lead shown by that one."""
+    first = alone["before_it"]
+    assert (first["judged"], first["shown_by"]) == (0, [])
+    led = pytest.approx(first["yearly"])
+    shown = {"trial": ANY, "name": ENTRY["strategy_label"], "yearly": led}
+    before = {"yearly": 0.0, "error": 0.0, "judged": 1, "against": 1, "shown_by": [shown]}
+    return as_left_alone(alone) | {"before_it": before}
+
+
 def learned(workspace: Path, inside: date) -> None:
     """The workspace holds one more session, and another close on a session of the span."""
     store = MarketDataRepository(workspace)
@@ -1154,7 +1206,7 @@ def test_a_cancelled_judgement_goes_on_where_it_stood(
     assert stopped(status) is None
     assert whole["read_from"]["known_us"] == begun and moments == {begun}
     assert len(asked[0].asked) == alone["span"]["sessions"] - days, "it went on, and did not begin"
-    assert as_left_alone(whole) == as_left_alone(alone)
+    assert as_left_alone(whole) == as_judged_next(alone)
 
 
 @pytest.mark.proves("composition.a_stopped_judgement_goes_on_under_its_own_try")
@@ -1189,7 +1241,7 @@ def test_a_host_started_again_goes_on_with_the_judgement_it_was_stopped_in(
     assert stopped(status) is None
     assert whole["read_from"]["known_us"] == begun
     assert len(asked[0].asked) == alone["span"]["sessions"] - days, "it went on, and did not begin"
-    assert as_left_alone(whole) == as_left_alone(alone)
+    assert as_left_alone(whole) == as_judged_next(alone)
 
 
 @pytest.mark.proves("composition.a_stopped_judgement_goes_on_under_its_own_try")

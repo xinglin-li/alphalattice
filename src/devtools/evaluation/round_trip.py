@@ -43,9 +43,12 @@ def truth_problems(
     admits: Callable[[Any], Any],
     failure_code: Callable[[Exception], str],
     resent: set[str],
-    dated_facts: Callable[[], tuple[str | None, str | None]] | None = None,
+    dated_facts: Callable[[dict[str, Any]], tuple[str | None, str | None]] | None = None,
 ) -> Iterator[str]:
-    """Check stopped-work truth, recovery admission and a delegated update's date."""
+    """Check stopped-work truth, recovery admission and the date of a first use's own update.
+
+    `dated_facts` tells, of one offer, the operation that keeps the first use's date and that date.
+    """
     if facts.lifecycle is not None and (
         problem := stopped_problem(body, facts.lifecycle, way_on=False)
     ):
@@ -68,18 +71,17 @@ def truth_problems(
         base = code.partition(":")[0]
         if "not_offered" in base or base.endswith("_invalid") or "operation_field" in base:
             yield f"{operation} offers `{name}`, which sent back as it stands is refused: {code}"
-    dated_operation, formation_session = (
-        dated_facts()
-        if dated_facts is not None
-        else (facts.dated_operation, facts.formation_session)
-    )
-    if dated_operation is not None:
-        for name, offer in offers.items():
-            dated = offer.get("observed_through")
-            if offer.get("operation") == dated_operation and (
-                formation_session is None or dated != formation_session
-            ):
-                yield f"{operation} offers `{name}`, an update that is not the first use's date"
+    for name, offer in offers.items():
+        dated_operation, formation_session = (
+            dated_facts(offer)
+            if dated_facts is not None
+            else (facts.dated_operation, facts.formation_session)
+        )
+        dated = offer.get("observed_through")
+        if offer.get("operation") == dated_operation is not None and (
+            formation_session is None or dated != formation_session
+        ):
+            yield f"{operation} offers `{name}`, an update that is not the first use's date"
 
 
 def plan_admission_problem(

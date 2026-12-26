@@ -718,11 +718,7 @@ class GoalApplication:
         request: PortfolioResearchOperationRequest | None = None,
         issued_key: str | None = None,
     ) -> Goal | None:
-        """Read the attributed Goal, or the completed first use for its Daily question.
-
-        The completed Goal supplies only the question's scope. The relay must still be
-        admitted against the question it issued before the workspace setting can change.
-        """
+        """Read the attributed Goal, keeping workspace Daily questions in their session."""
         if isinstance(provenance, Goal):
             return provenance
         if provenance is None:
@@ -734,6 +730,23 @@ class GoalApplication:
             and confirmation is not None
             and confirmation.question_code == CODED_ONLY["COMMITTEE_DAILY_SET"]
         )
+        session = self._session(provenance) if daily or provenance.goal_id is None else None
+        scope = (
+            self._daily_question_scope(
+                confirmation.question_id, session.session_id, issued_key=issued_key
+            )
+            if daily and confirmation is not None and session is not None
+            else None
+        )
+        if scope == "":
+            return None
+        if scope:
+            issued_for = self.store.head(UUID(scope))
+            if issued_for is not None and (
+                issued_for.state == "OPEN"
+                or self._journey(issued_for.declaration.kind).keeps_daily_question(issued_for)
+            ):
+                return issued_for
         if provenance.goal_id is not None:
             head = self.store.head(UUID(str(provenance.goal_id)))
             if head is None:
@@ -743,15 +756,8 @@ class GoalApplication:
             ):
                 raise ValueError("goal.closed_open_a_follow_up")
             return head
-        session = self._session(provenance)
         if session is None:
             return None
-        if daily and confirmation is not None:
-            completed = self._completed_daily_goal(
-                confirmation.question_id, session.session_id, issued_key=issued_key
-            )
-            if completed is not None:
-                return completed
         return self.store.bound(session)
 
     def first_use(self) -> Goal | None:
@@ -1800,14 +1806,10 @@ class GoalApplication:
         )
         return str(asked.id)
 
-    def _completed_daily_goal(
+    def _daily_question_scope(
         self, question_id: str | None, session: str, *, issued_key: str | None = None
-    ) -> Goal | None:
-        """The Goal that issued this session's Daily committee question,
-        once that first use has completed: the person's answer, given after its report, sets
-        the workspace's own setting, never the closed goal, once. No other question outlives
-        its goal; an abandoned first use's stays withdrawn, and another session's or
-        workspace's is not this relay's."""
+    ) -> str | None:
+        """The scope of an issued Daily question, empty for a workspace question."""
         if question_id is None:
             return None
         if issued_key is None:
@@ -1815,16 +1817,15 @@ class GoalApplication:
             issued_key = issued[0] if issued is not None else None
         try:
             kind, asked_code, goal_id, asked_session = json.loads(issued_key or "[]")
-            head = self.store.head(UUID(goal_id))
-        except (TypeError, ValueError):  # unissued, or issued outside a goal or on a road
-            return None
-        if (kind, asked_code, asked_session) != (
-            "question",
-            CODED_ONLY["COMMITTEE_DAILY_SET"],
-            session,
-        ) or head is None:
-            return None
-        return head if self._journey(head.declaration.kind).keeps_daily_question(head) else None
+            if (kind, asked_code, asked_session) == (
+                "question",
+                CODED_ONLY["COMMITTEE_DAILY_SET"],
+                session,
+            ):
+                return "" if goal_id == "" else str(UUID(goal_id))
+        except (TypeError, ValueError):  # unissued or on a road
+            pass
+        return None
 
     def _issued_question(
         self,
@@ -2888,8 +2889,13 @@ class GoalApplication:
         )
         value = Goal.seal(**fields)
         before_head = (
-            partial(goal_history.prepare_end, value, beside)
-            if request.operation == "GOAL_SUBMIT" and isinstance(beside, goal_history.Ending)
+            partial(
+                goal_history.prepare_end,
+                value,
+                beside if isinstance(beside, goal_history.Ending) else goal_history.Ending(),
+                prior=prior,
+            )
+            if prior is not None and prior.state == "OPEN" and value.state != "OPEN"
             else None
         )
         saved = self.store.publish(

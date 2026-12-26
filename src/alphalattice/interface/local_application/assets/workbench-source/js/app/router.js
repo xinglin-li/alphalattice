@@ -250,10 +250,11 @@ function setLocale(lang) {
     Dialog.rerender();
     refreshToast();
   };
-  const dictionary = I18N.ensure(normalized); // the dictionary loads once, on the first switch
+  // the dictionary loads once, on the first switch, and only from this page's own Host
+  const dictionary = I18N.waits(normalized) ? Data.here().then((here) => here ? I18N.ensure(normalized) : null) : null;
   // a dictionary that did not load is named, never applied as an empty catalog: the page was
   // opened before the product changed (its content-hashed assets are gone), and a reload is the way
-  if (dictionary) dictionary.then((ok) => { if (ok) apply(); else if (request === localeRequest) notify(t('The dictionary did not load: the product changed since this page was opened. Reload the page to switch the language.')); }); else apply();
+  if (dictionary) dictionary.then((ok) => { if (ok) apply(); else if (request !== localeRequest) return; else if (ok === null) notify('local_web.service_ended'); else notify(t('The dictionary did not load: the product changed since this page was opened. Reload the page to switch the language.')); }); else apply();
 }
 
 function pageTitleText() {

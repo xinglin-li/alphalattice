@@ -158,20 +158,21 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
         The resolver takes the installed catalog and the package mapping is swapped once, so the
         package's PLAN and RUN are served at once: no restart, no person. A book, score,
         calibration or update Task in progress reads the installed packages, so installing
-        waits for it, refused by name.
+        waits for it, refused by name; so it does for a daily update that runs, never for one put
+        off or stopped.
         """
         running = next(
             (
-                task
+                task.task_id
                 for task in self.workspace_session.task_control_registry.tasks()
                 if task.task_kind in _PORTFOLIO_TASK_KINDS and task.lifecycle in _LIVE_LIFECYCLES
             ),
-            None,
+            self._running_update(),
         )
         if running is not None:
             return refused(
-                f"research_strategy.installation_waits_for_portfolio_tasks:{running.task_id}",
-                task_id=str(running.task_id),
+                f"research_strategy.installation_waits_for_portfolio_tasks:{running}",
+                task_id=str(running),
             )
         answer = self.research_strategies.install(task_id)
         if FIRST_USE_STRATEGY_ID in cast("list[str]", answer.get("strategy_package_ids") or []):

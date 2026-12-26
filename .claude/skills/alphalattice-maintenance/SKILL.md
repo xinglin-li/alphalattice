@@ -9,7 +9,8 @@ Date: 2026-10-10
 The checkout ships the guide, the Skills and the cards. The person's tuning lives beside them in
 `.alphalattice/user/`, which no release contains or writes. Each shipped file reads its matching
 user file, so one change there reaches Codex and Claude sessions alike, from the next session on.
-If `.alphalattice/user/skills/alphalattice-maintenance.md` exists, read it too.
+Check `.alphalattice/user` once. Read `.alphalattice/user/skills/alphalattice-maintenance.md`
+only if the listing names it.
 
 ## The user layer
 

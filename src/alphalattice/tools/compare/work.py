@@ -15,11 +15,8 @@ from alphalattice.capabilities.portfolio_backtesting.metrics import (
     annualized_volatility,
     maximum_drawdown,
 )
-from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import (
-    SPOKEN_FROM,
-    bar,
-    lead,
-)
+from alphalattice.capabilities.validation.chance import SPOKEN_FROM, bar
+from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import lead
 from alphalattice.protocols.plugin_contract.readers import Course, NotHeld, Together, together
 from alphalattice.protocols.plugin_contract.tool import Figure, Lack, Say, Subject, Told
 

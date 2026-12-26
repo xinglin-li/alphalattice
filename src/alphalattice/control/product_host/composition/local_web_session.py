@@ -775,6 +775,7 @@ class LocalPortfolioWebSession:
                 "workspace_purpose": self.workspace_manifest.purpose,
                 "execution_mode": "UPGRADE",
                 "session_token": web.session_token,
+                "instance": web.external_instance,
                 "workspace_serve_command": workspace_serve_command,
                 "upgrade": first.view()["first_start"],
                 "routes": {op: {"method": m, "path": path} for op, (m, path) in routes.items()},
@@ -1060,6 +1061,7 @@ class LocalPortfolioWebSession:
             self.dispatcher.serving_request, resume_writer=False
         )
         _agent_telemetry_routes(web_application, self.native_usage_reader, self.workspace_id)
+        self.dispatcher.serve_reading(web_application, lambda: self.idle_timeout_seconds)
         self.operations.stop_host = self.stop_host
         self.operations.page_open = web_application.page_open
         # The first Query should find its read owners loaded when the endpoint appears.
@@ -1084,6 +1086,7 @@ class LocalPortfolioWebSession:
                 url = self.web.url
             self._publish_connection(web_application, url, activity.serving_host)
         self.resumed_task_ids = self.resume()
+        self.operations.hand_backup_on()  # what an update left to copy, behind the resumed Tasks
         # A Codex lead's wake whose Task ended, stopped or deferred while no Host ran (WAKE), and
         # each road due walked on: what finished is reused, a resumed Task joined.
         activity.replay_wakes()
@@ -1138,6 +1141,12 @@ class LocalPortfolioWebSession:
             TaskLifecycle.QUEUED,
         }:
             return None
+        if task.lifecycle is TaskLifecycle.RECOVERY_REQUIRED and (
+            self.operations is not None
+            and self.operations.supervisor.attention((task,))[task.task_id].resolution
+            == "SUCCESSOR_SUCCEEDED"
+        ):
+            return "task_control.task_superseded"  # another did its work: nothing starts it
         if task.lifecycle is TaskLifecycle.RECOVERY_REQUIRED and (
             task.failure_code or ""
         ).startswith(RECOVERY_EVIDENCE_INVALID):
@@ -2018,6 +2027,7 @@ def build_local_web_application(
                 include_context=_query.get("context") == ["1"],
                 opening=True,
             ),
+            "instance": web.external_instance,
             "workspace_serve_command": workspace_serve_command,
             # Each operation's route, from the table the Host serves.
             "routes": {
@@ -2121,6 +2131,12 @@ def build_local_web_application(
         from .workbench_review import read_workbench_review  # lazy: the review's records, on use
 
         return operations.work_notes.shown(read_workbench_review(operations, query))
+
+    @web.route("GET", "/api/workbench/published-review")
+    def _published_review(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        from .workbench_review import read_published_review  # lazy: the review's records, on use
+
+        return read_published_review(operations, query)
 
     @web.route(*_HANDLED_ROUTE["DATA_UPDATE_PLAN"], mutates=True)
     def _data_plan(_query: Mapping[str, list[str]], payload: dict[str, Any]) -> object:

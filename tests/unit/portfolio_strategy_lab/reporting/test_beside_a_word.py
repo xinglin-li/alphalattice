@@ -8,6 +8,7 @@ from typing import Any
 import numpy as np
 import pytest
 
+from alphalattice.capabilities.validation.chance import error_of
 from alphalattice.investment.portfolio_strategy_lab.application.list_book import BookPath
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_trial import (
     COST_BPS_PER_SIDE,
@@ -20,7 +21,7 @@ from alphalattice.investment.portfolio_strategy_lab.reporting.beside_a_word impo
     lead_since,
     since_words,
 )
-from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import error_of, lead
+from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import lead
 
 TEST_SOURCE = "src/alphalattice/investment/portfolio_strategy_lab/reporting/beside_a_word.py"
 FIRST = date(2020, 1, 1)

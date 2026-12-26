@@ -35,6 +35,9 @@ from alphalattice.capabilities.domain_contracts.sealing import (
 )
 from alphalattice.interface.local_application.cli_contract import entry, join, shell, worded
 from alphalattice.interface.local_application.message_catalog import catalog_words
+from alphalattice.interface.local_application.portfolio_request_fields.contracts import (
+    EMBEDDED_OPERATION,
+)
 from alphalattice.interface.local_application.portfolio_research import (
     PersonConfirmation,
     decision_hash,
@@ -915,7 +918,7 @@ class GoalReferenceRequest(GoalContract):
     reference_id: str = Field(pattern=_ID)
     label: str = Field(min_length=1, max_length=180)
     stage: ResearchStage
-    request: dict[str, Any]
+    request: Annotated[dict[str, Any], EMBEDDED_OPERATION]
 
 
 class GoalReference(GoalReferenceRequest):

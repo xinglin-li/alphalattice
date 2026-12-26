@@ -15,12 +15,20 @@ from alphalattice.control.product_host.composition.company_name_display import (
     page_companies,
 )
 from alphalattice.control.product_host.composition.evidence_review_delivery import (
+    EvidenceReviewDelivery,
     require_review_of_book,
 )
-from alphalattice.control.product_host.composition.local_web_query import _optional, language_of
+from alphalattice.control.product_host.composition.local_web_query import (
+    _optional,
+    language_of,
+    named,
+)
 from alphalattice.control.product_host.composition.research_delivery import filing_address
 from alphalattice.control.product_host.composition.work_notes import DayWord
 from alphalattice.evidence.alternative_evidence.documents.contracts import DocumentRejectionCode
+from alphalattice.evidence.alternative_evidence.publication.artifacts import (
+    verified_evidence_records,
+)
 from alphalattice.interface.local_application.person_report import Language, read_to_words
 from alphalattice.interface.local_application.review_page import (
     Filing,
@@ -35,6 +43,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.contracts import
 )
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
     BookSelector,
+    PortfolioEvidenceReviewError,
     holding_weights,
     qualify_span_handle,
 )
@@ -70,14 +79,36 @@ def read_workbench_review(
     operations: _PortfolioOperationsCore, query: Mapping[str, list[str]]
 ) -> dict[str, object]:
     """The review pages' one read: the review named, its book's newest, or the latest day's."""
+    selector = _book_asked(query, "language")
+    review = _optional(query, "review_publication_hash")
+    return workbench_review(operations, selector, review, language_of(query))
+
+
+def read_published_review(
+    operations: _PortfolioOperationsCore, query: Mapping[str, list[str]]
+) -> dict[str, object]:
+    """A published review as the review page's lists read it: what its export says of it, from the
+    records it was published with, each held against its own digest."""
+    selector, review = _book_asked(query), named(query, "review_publication_hash")
+    application = operations.review
+    if application is None:
+        raise ValueError("product_host.evidence_review_not_configured")
+    with operations.dispatcher.serving_request(), verified_evidence_records():
+        book = application.default_selector(selector)
+        if book is None:
+            raise PortfolioEvidenceReviewError("product_host.evidence_review_book_unselected")
+        day = operations._published_day(book, every_record=True)
+        return EvidenceReviewDelivery(application).published_read_view(day, review)[0]
+
+
+def _book_asked(query: Mapping[str, list[str]], *others: str) -> BookSelector | None:
+    """The book an address names, which may name its review and the `others` beside it."""
     fields = [field.name for field in dataclasses.fields(BookSelector)]
-    if set(query) - {"review_publication_hash", "language", *fields}:
+    if set(query) - {"review_publication_hash", *others, *fields}:
         raise LocalWebError("workbench.query_field_unknown")
     book = {name: value for name in fields if (value := _optional(query, name)) is not None}
     tasks = {name: UUID(value) for name, value in book.items() if name.endswith("_task_id")}
-    selector = BookSelector(**(book | tasks)) if book else None
-    named = _optional(query, "review_publication_hash")
-    return workbench_review(operations, selector, named, language_of(query))
+    return BookSelector(**(book | tasks)) if book else None
 
 
 def frame_language(query: Mapping[str, list[str]]) -> Language | None:

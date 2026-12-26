@@ -16,6 +16,7 @@ from alphalattice.foundation.feature_engine.inputs.gateway import (
     QuarantineContinuation,
     QuarantineContinuationRefusal,
     RawRetentionDecisionProof,
+    choices_still_waiting,
     matching_raw_retention_proof,
 )
 from tests.feature_input_gateway.gateway_support import (
@@ -91,6 +92,50 @@ def test_a_set_aside_listing_whose_bars_have_not_come_back_stays_set_aside(origi
     assert isinstance(moved, QuarantineContinuation) == (original == "unexplained_move")
     corrupted = _ended_evidence("data.sanitizer.corrupted_payload")
     assert isinstance(judge(standing, corrupted, 1), QuarantineContinuationRefusal)
+
+
+@pytest.mark.proves("feature_engine.a_decision_on_a_refused_row_holds_for_that_row")
+@pytest.mark.parametrize(
+    ("code", "decided", "now", "reason"),
+    [
+        ("data.price_action_sentinel_quarantine", "row", "row", None),
+        ("data.sentinel.bar_session_not_trading", "row", "row", None),
+        ("data.price_action_sentinel_quarantine", "row", "corrected", "ANOMALY_CHANGED"),
+        ("data.price_action_sentinel_quarantine", "row", None, "ANOMALY_CHANGED"),
+        # decided by a release that named no row: asked once more
+        ("data.price_action_sentinel_quarantine", None, "row", "ORIGINAL_ANOMALY_SIGNATURE_ABSENT"),
+        # any other failure names no move and no row to compare
+        ("data.adjusted_close_mismatch", "row", "row", "ORIGINAL_ANOMALY_SIGNATURE_ABSENT"),
+    ],
+)
+def test_a_decision_holds_for_the_refused_row_it_was_made_on_alone(code, decided, now, reason):
+    """The person set a listing aside for a row its refresh refused: the same row on the next day
+    is no new question, and anything else is."""
+    gateway = FeatureInputGateway()
+
+    def evidence(row, day):
+        signature = None if row is None else canonical_hash(row)
+        return replace(_ended_evidence(code, through=day), anomaly_signature_hash=signature)
+
+    case, execution, standing = _quarantine_decision(
+        gateway, evidence(decided, date(2026, 7, 31)), option_id="recoverable_quarantine"
+    )
+    judged = gateway.continue_quarantine(
+        quarantine=standing,
+        original_case=case,
+        original_option_id="recoverable_quarantine",
+        original_execution_policy_hash=gateway.policy.policy_hash,
+        original_execution=execution,
+        current=evidence(now, date(2026, 8, 3)),
+        observed_at=NOW + timedelta(days=1),
+    )
+    if reason is not None:
+        assert isinstance(judged, QuarantineContinuationRefusal) and judged.reasons == (reason,)
+        return
+    assert isinstance(judged, QuarantineContinuation)
+    assert judged.rule == "recoverable_quarantine.unchanged_refused_row.v1"
+    document = json.dumps(judged.document(), sort_keys=True)
+    assert QuarantineContinuation.read_document(document) == judged
 
 
 def _raw_moves(gateway: FeatureInputGateway, manifest, failed: set[int], *, reseal: str = ""):
@@ -226,3 +271,71 @@ def test_a_retention_choice_continues_only_its_own_unchanged_case() -> None:
         assert continued(proofs=(replace(proof, **changed),)) is None, changed
     second = replace(proof, receipt_hash=canonical_hash("second receipt"))
     assert continued(proofs=(proof, second)) is None  # two sealed choices: neither is taken
+
+
+@pytest.mark.proves("feature_engine.a_choice_waits_only_while_its_prices_are_asked_of")
+@pytest.mark.parametrize(
+    ("asked", "saved", "waits"),
+    [
+        ([(0, "price")], {}, True),
+        ([(0, "price"), (1, "other")], {}, True),
+        ([(0, "another price")], {}, False),
+        ([(1, "other")], {}, False),
+        ([], {}, False),
+        ([(0, "price")], {"option": "wait_for_provider_recovery"}, False),
+        ([(0, "price")], {"actor": "HOST_FALLBACK"}, False),
+        ([(0, "price")], {"effect": {"status": "quarantine_ready"}}, False),
+        ([(0, "price")], None, False),
+    ],
+    ids=[
+        "the-same-price",
+        "beside-another-company",
+        "another-row",
+        "another-company-alone",
+        "a-good-day",
+        "a-wait-chosen",
+        "the-hosts-own-rule",
+        "already-in-effect",
+        "no-choice-yet",
+    ],
+)
+def test_a_choice_waits_only_while_the_day_asks_of_its_very_prices(asked, saved, waits) -> None:
+    """An earlier day's choice to set a company aside stays open beside the day's own question on
+    the same prices, and is closed by any other day, its effect, or another kind of choice."""
+    manifest = _manifest(20)
+
+    def cases(day: int, rows):
+        evidence = [*_evidence(manifest)]
+        for at, row in rows:
+            failed = _evidence(
+                manifest, failed={at}, failure_code="data.price_action_sentinel_quarantine"
+            )[at]
+            evidence[at] = replace(
+                failed,
+                evidence_hash=canonical_hash([at, row, day]),
+                anomaly_signature_hash=canonical_hash(row),
+            )
+        return (
+            FeatureInputGateway()
+            .assess(
+                candidate_manifest=manifest,
+                evidence=tuple(evidence),
+                sector_by_listing_id=_sectors(manifest),
+                temporal_boundary=_temporal(),
+                observed_at=NOW,
+            )
+            .agent_cases
+        )
+
+    [earlier] = cases(1, [(0, "price")])
+    choice = None
+    if saved is not None:
+        option = saved.get("option", "recoverable_quarantine")
+        actor = saved.get("actor", "HUMAN")
+        receipt = {
+            "submission": {"proposal": {"option_id": option}},
+            "actor_submission": {"actor_kind": actor},
+        }
+        choice = {"receipt": receipt, "effect": saved.get("effect")}
+    kept = choices_still_waiting([(earlier, choice)], cases(2, asked))
+    assert kept == [earlier.case_token] * waits

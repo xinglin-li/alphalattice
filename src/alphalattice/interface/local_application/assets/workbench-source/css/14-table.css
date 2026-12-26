@@ -75,7 +75,7 @@ button.table-order:hover { color: var(--accent); }
 [data-table="at_work"] .is-text > .table-cell > .state-mark { color: var(--text); }
 [data-table="at_work"] .state-mark > .icon { margin-top: calc((var(--style-text-leading) - var(--icon-size)) / 2); }
 .table-cell > .state-mark > span { overflow: hidden; text-overflow: ellipsis; }
-.table-none, .table-cell > .state-mark:is(.is-seen, .is-none, .is-short, .is-untold) { color: var(--muted); }
+.table-none, .table-cell > .state-mark:is(.is-seen, .is-none, .is-short, .is-untold, .is-repeats) { color: var(--muted); }
 .table-name { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .table-name > .table-cell, .table-open { flex: 0 1 auto; min-width: 0; }
 body[data-page] .table-open { display: block; height: auto; min-height: 0; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; text-align: left; text-decoration: none; }

@@ -559,8 +559,9 @@ class StrategyActivation:
             raise ValueError(f"strategy_activation.another_runs:{package_id}")
 
     def between_updates(self, renewed: str | None) -> None:
-        """A start writes the rows every daily update's plan is bound to, and a new record takes
-        the place of its strategy's old one: neither while there is work that needs them.
+        """A start or a stop writes the rows every daily update's plan is bound to, and a new
+        record takes the place of its strategy's old one: neither while there is work that needs
+        them.
 
         Args:
             renewed: The strategy that would begin a new record; None where it goes on in its own.
@@ -1882,7 +1883,8 @@ class StrategyActivation:
 
         Raises:
             ValueError: `strategy_activation.not_active` when nothing binds the package, or
-                nothing runs.
+                nothing runs; `strategy_activation.update_unfinished:<task>` while a daily update
+                runs on the rows as they stand.
         """
         with self.gate.hold():
             current = self.manifest()
@@ -1897,6 +1899,7 @@ class StrategyActivation:
             )
             if not stopped or not all(_bound(current, name) for name in stopped):
                 raise ValueError("strategy_activation.not_active")
+            self.between_updates(None)
 
             def unbind(now_manifest: ResearchWorkspaceManifest) -> ResearchWorkspaceManifest:
                 if now_manifest != current:

@@ -29,6 +29,7 @@ from __future__ import annotations
 import base64
 import json
 import math
+import os
 import shutil
 import subprocess
 import sys
@@ -146,7 +147,10 @@ class Exchange(ABC):
             _, self._room = spawn.reserve_host_tree_memory(MEMORY_BYTES, on_close=self._stop)
             if self._room is None:  # refused, or not provable
                 raise StrategyRefused(NO_ROOM, f"{MEMORY_BYTES / 1e9:.0f} GB are not free")
-        self._folder = Path(tempfile.mkdtemp(prefix="strategy-", dir=self._scratch))
+        made = tempfile.mkdtemp(prefix="strategy-", dir=self._scratch)
+        # By the name it leads to: the guard refuses a path through a link or a short name, and
+        # the machine's temporary folder often has one (an account with a long name, macOS).
+        self._folder = Path(os.path.realpath(made))
         began = time.monotonic()
         self._ends = began + RUN_SECONDS
         self._may_run = True

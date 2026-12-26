@@ -287,8 +287,8 @@ through step 4. Continue with your saved workspace below.
 ## Release wheel
 
 Download the replacement wheel to a separate installation directory. Replace
-`<version>` with its version. Use the Python series declared by the wheel, such
-as `--python 3.12` for the published 0.2.9 wheel. Extract the requirements and
+`<version>` with its version. Set `--python` to the series that wheel declares:
+3.14 for this version, 3.12 for the published 0.2.9 wheel. Extract the requirements and
 resolver overrides from that same wheel. The replacement command uses
 `--force` to replace the existing tool installation.
 

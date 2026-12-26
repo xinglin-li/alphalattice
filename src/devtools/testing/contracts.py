@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import builtins
 import dis
+import gc
 import importlib
 import inspect
 import ipaddress
@@ -168,6 +169,9 @@ class LayerContract:
         """The time a library's first import took while this test ran (`_LibraryImportClock`)."""
         self.library_import_cpu_seconds = 0.0
         """That import's own CPU seconds, the credit against the test's own CPU seconds."""
+        self.cpu_seconds = 0.0
+        """The CPU seconds of the test's own phases (`own_cpu`)."""
+        self._started_a_thread = False
         self.backends = (
             backend_catalog() if layer == "unit" and backends is None else backends or ()
         )
@@ -333,9 +337,39 @@ class LayerContract:
         integration contract judges every thread."""
         return self.layer == "unit" and threading.current_thread() in self._bystanders
 
+    @contextmanager
+    def own_cpu(self) -> Iterator[None]:
+        """Count one phase's CPU seconds: its thread's, and the whole process's once the test has
+        started a thread. Until then another thread's work is a bystander's, a Host's an earlier
+        test left or a pool's. A pass of the garbage collector is the worker's in either case: its
+        cost is that of what every earlier test left, paid by whichever test it falls in."""
+        thread, process, passes, began = time.thread_time(), time.process_time(), 0.0, 0.0
+        phase = threading.get_ident()
+
+        def collecting(step: str, _info: dict[str, int]) -> None:
+            nonlocal passes, began
+            if threading.get_ident() != phase:
+                return
+            if step == "start":
+                began = time.thread_time()
+            else:
+                passes += time.thread_time() - began
+
+        gc.callbacks.append(collecting)
+        try:
+            yield
+        finally:
+            gc.callbacks.remove(collecting)
+            spent = time.process_time() - process
+            if not self._started_a_thread:
+                spent = time.thread_time() - thread
+            self.cpu_seconds += max(0.0, spent - passes)
+
     def note(self, event: str, args: tuple[Any, ...]) -> None:
         if self.bystander():
             return
+        if event in {"_thread.start_new_thread", "_thread.start_joinable_thread"}:
+            self._started_a_thread = True
         if event == "open":
             self._forget_closed()
         if event in {"open", "os.remove"} and self.framework_io(args[0]):

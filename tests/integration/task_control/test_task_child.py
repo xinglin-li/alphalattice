@@ -1111,7 +1111,8 @@ def _check_cancel_at_commit_gate(tmp_path, monkeypatch) -> None:
     with ThreadPoolExecutor(max_workers=1) as executor:
         with gate.hold():
             pending = executor.submit(runner.run_next)
-            assert gate_wait.wait(timeout=8), "the worker never reached the commit gate"
+            reached = gate_wait.wait(timeout=child.WEDGED_SECONDS)  # its start's own allowance
+            assert reached, "the worker never reached the commit gate"
             (answer,) = (tmp_path / "staging/plugin-runs").glob("*/output.json")
             process = psutil.Process(json.loads(answer.read_text("utf-8"))["pid"])
             current = authority.task(admitted.task_id)
@@ -1798,6 +1799,19 @@ def _check_late_spare(monkeypatch, caplog, case: str) -> None:
         child.retire_idle_workers()
 
 
+def _seen_late(deadline: Callable[[], float | None], seconds: float) -> Callable[[], float | None]:
+    """The waiting thread's first look at an accepted stop's deadline, that long after it."""
+    late = [seconds]
+
+    def look() -> float | None:
+        found = deadline()
+        if found is not None and late:
+            time.sleep(late.pop())
+        return found
+
+    return look
+
+
 def _check_own_late_workers(monkeypatch, caplog, case: str) -> None:
     """A Task stops its own workers at once and waits for them together: one that outlives a
     stop's allowance is stopped again and logged once, and delays the Task without failing it or
@@ -1845,6 +1859,7 @@ def _check_own_late_workers(monkeypatch, caplog, case: str) -> None:
     if case == "cancel-after-host-stop":  # the Host stop's own allowance is far longer
         monkeypatch.setattr(child, "CALL_CLOSE_SECONDS", 20.0)
         monkeypatch.setattr(child, "POLL_SECONDS", 0.05)
+        monkeypatch.setattr(child, "stop_deadline", _seen_late(child.stop_deadline, 0.7))
     pools = [Pool(4321 + index, late) for index, late in enumerate(fails.get(case, (None, 0, 0)))]
     execution, stopping = UUID(int=7), threading.Event()
     lease = ResourceLease(execution, ResourceAmounts(cpu=4, workers=3))
@@ -1874,9 +1889,7 @@ def _check_own_late_workers(monkeypatch, caplog, case: str) -> None:
         if case == "cancel-after-host-stop":  # and the wait sees the cancel 0.7 s late
             stopping.set()
             time.sleep(0.3)
-            with child._WORKER_LOCK:
-                cancel_execution(execution)
-                time.sleep(0.7)
+            cancel_execution(execution)
         if stop is not None:
             stop()
         if case.endswith("exits"):

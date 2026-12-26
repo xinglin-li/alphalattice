@@ -244,6 +244,21 @@ def test_every_activation_surface_reads_the_exact_books_published_review(
             len(live.session.task_control_registry.tasks()),
             live.review.artifacts.write_count,
         ) == (before)
+        # A first use stands open beside it, and this strategy is none of its own.
+        declared = {
+            "kind": "FIRST_USE",
+            "title": "First use",
+            "objective": "Build another reviewed book.",
+            "target_date": live.operations.dispatcher.clock().date().isoformat(),
+            "first_use_list": "large",
+            "criteria": [{"criterion_id": "book", "text": "A reviewed book."}],
+        }
+        opened = fresh.request(
+            {"operation": "GOAL_OPEN", "goal_declaration": declared, "change_reason": "First"}
+        )
+        goals = live.operations.goals
+        beside = goals.first_use()
+        assert beside is not None and goals.first_use_delegation(beside)["active"], opened
         routes = _json(live, "/api/session")["routes"]
         route = routes.get("STRATEGY_ACTIVATE_RUN", routes["STRATEGY_ACTIVATE"])["path"]
         entered, release = Event(), Event()
@@ -349,6 +364,11 @@ def test_every_activation_surface_reads_the_exact_books_published_review(
         ]
         assert forward["activation"] == active
         assert forward["next_requests"] == {"update": plan_request}
+        assert not [
+            entry
+            for entry in goals.store.first_use_attributed(beside.goal_id)
+            if str(entry.get("operation")).startswith(("RESEARCH_UPDATE", "ROAD"))
+        ]
         # The activation names the person's one-click stop beside its update.
         assert activated["next_requests"] == {
             "update": plan_request,

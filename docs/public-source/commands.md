@@ -46,13 +46,13 @@ This command has no command-specific arguments.
 
 ### data take
 
-Writes a whole table of prices, companies, lists or filings to one CSV file that any script or spreadsheet opens: one SELECT's, or that of the names, fields and days given.
+Writes a whole table of prices, companies, lists or filings to one CSV file, or Parquet with `--as parquet`: one SELECT's, or that of `--names` or `--list` with the fields and days given.
 
 - Optional `<statement>`, `--first-day`, `--last-day`, `--fields`, `--as`, `--list`, `--names`.
 
 ### decision answer
 
-Records the person's answer to a question an agent asked or to a pending plugin activation.
+Records the person's answer to a question an agent asked or to a pending plugin activation; an agent that relays it gives the person's own words in `--person-said`.
 
 - Required `--answer`, `--decision`.
 - Optional `--person-said`.
@@ -860,7 +860,7 @@ Prepares Evidence for a book or the five-minute trial's ranked holdings as a Tas
 
 ### evidence search
 
-Asks the SEC's own full-text search which filings of a list of companies hold a phrase; opens none.
+Asks the SEC's own full-text search which filings of a list of companies hold a phrase, and reads when each was accepted; opens the text of none.
 
 - Required `--file`.
 

@@ -23,6 +23,7 @@ from alphalattice.capabilities.portfolio_backtesting.contracts import FloatArray
 from alphalattice.capabilities.portfolio_backtesting.metrics import (
     evaluate_net_simple_return_path,
 )
+from alphalattice.capabilities.validation.chance import SPOKEN_FROM, bar
 from alphalattice.foundation.data_layer.history_file_results import StandingResult, TryResult
 from alphalattice.investment.portfolio_strategy_lab.reporting.beside_a_word import (
     Since,
@@ -31,17 +32,15 @@ from alphalattice.investment.portfolio_strategy_lab.reporting.beside_a_word impo
     since_words,
 )
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import (
-    SPOKEN_FROM,
+    REPEATS_SAID,
     UNTOLD_SAID,
     UNTOLD_WAY,
     Lead,
     Word,
-    bar,
+    added_needs,
     word,
 )
-from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import (
-    lead as lead_over,
-)
+from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import lead as lead_over
 
 ONE_LIST: Final = "on one list only"
 """What stands beside "better" until another list agrees."""
@@ -49,6 +48,8 @@ OPENED_OUTSIDE: Final = (
     "this span was also opened outside the ledger; tries made there are not counted"
 )
 """What a scorecard says of a span that was exported for research."""
+NOT_ASKED: Final = "It was judged before files were set against the ones judged before them."
+"""What a scorecard says that keeps nothing of what its file adds to the earlier ones."""
 YEAR_OPEN: Final = "its prices are open to anyone; its factors were not given"
 """What a scorecard says of the last year, which it did not judge on."""
 _RETURNS: Final = ("yearly_return", "yearly_volatility", "sharpe", "deepest_fall")
@@ -85,9 +86,9 @@ def read_scorecard(
     """
     lead = None if standing.lead is None else Lead(standing.lead, standing.error)
     sessions = scorecard["span"].get("sessions", 0)
-    todays = on_todays_members(scorecard)
+    todays, adds = on_todays_members(scorecard), adds_of(scorecard)
     then, now = (
-        word(lead, files, sessions, todays_members=todays)
+        word(lead, files, sessions, adds=adds, todays_members=todays)
         for files in (standing.files_then, standing.files_now)
     )
     said: dict[str, Any] = {
@@ -114,6 +115,13 @@ def on_todays_members(scorecard: Mapping[str, Any]) -> bool:
     """Whether past days were read on the list as it is today: a judge that takes each day's own
     members writes so, and every earlier one took today's."""
     return bool(scorecard["span"].get("todays_members", True))
+
+
+def adds_of(scorecard: Mapping[str, Any]) -> Lead | None:
+    """What a file added to those judged before it, a year, with its error; None where its
+    scorecard was kept before that was asked, and for one that did not run."""
+    kept = scorecard.get("before_it")
+    return None if kept is None else Lead(kept["yearly"], kept["error"])
 
 
 def stands_beside(scorecard: Mapping[str, Any], since: Since) -> dict[str, Any]:
@@ -205,7 +213,8 @@ def _learned(learned: Mapping[str, Any]) -> dict[str, Any]:
 def line_of(scorecard: Mapping[str, Any]) -> dict[str, Any]:
     """What `read_try` reads of a scorecard, without the returns of its days."""
     fall = scorecard["strategy"]["deepest_fall"]
-    return {"span": scorecard["span"], "strategy": {"deepest_fall": fall}}
+    adds = {"before_it": scorecard["before_it"]} if "before_it" in scorecard else {}
+    return {"span": scorecard["span"], "strategy": {"deepest_fall": fall}, **adds}
 
 
 def read_try(
@@ -219,14 +228,14 @@ def read_try(
     lead = None if result.lead is None else Lead(result.lead, result.error)
     span = scorecard["span"]
     sessions = 0 if lead is None else span["sessions"]  # a file that did not run has none
-    todays = on_todays_members(scorecard)
-    then = word(lead, files_then, sessions, todays_members=todays)
+    todays, adds = on_todays_members(scorecard), adds_of(scorecard)
+    then = word(lead, files_then, sessions, adds=adds, todays_members=todays)
     said = {
         "from": span["first"],
         "to": span["last"],
         "todays_members": todays,
         "word": then.value,
-        "word_today": word(lead, files_now, sessions, todays_members=todays).value,
+        "word_today": word(lead, files_now, sessions, adds=adds, todays_members=todays).value,
     }
     if lead is None:
         return said | {"failed": scorecard["failed"]}
@@ -394,6 +403,8 @@ def _in_words(
     meant = {
         Word.BETTER: f"{needed}, so it is better than its list by more than luck gives, {ONE_LIST}",
         Word.UNTOLD: f"{needed}, and it has that. {UNTOLD_SAID} {UNTOLD_WAY}"[:-1],
+        Word.REPEATS: f"{needed}, and it has that, but it cannot be told from the files judged"
+        " before it",
         Word.WORSE: "it fell behind by more than luck gives",
         Word.LUCK: f"{needed}, so it cannot be told from luck",
         Word.TOO_SHORT: f"the span is {SPOKEN_FROM - span['sessions']} sessions too short to tell"
@@ -407,6 +418,7 @@ def _in_words(
         f"From {span['first']} to {span['last']} it earned {ran['yearly_return']:.1%} a year after"
         f" costs, and holding its list {listed['yearly_return']:.1%}.",
         f"Its lead is {_points(lead.yearly)} a year: {meant}.",
+        *_before_words(scorecard, lead, then, standing),
         *([] if standing.chance.score is None else [foretold]),
         f"At its deepest it fell {-ran['deepest_fall']:.0%}, its list"
         f" {-listed['deepest_fall']:.0%}. It traded {ran['traded_a_year']:.1f} times its size a"
@@ -422,6 +434,43 @@ def _in_words(
             f"Now that {standing.files_now:,} files were tried, the same lead reads: {now.value}.",
         )
     return sentences
+
+
+def _before_words(
+    scorecard: Mapping[str, Any], lead: Lead, then: Word, standing: StandingResult
+) -> list[str]:
+    """What a lead that passed its bar adds to the files judged before it: the sentence of the
+    figures, and where they had shown it already, what nobody can tell of such a file, what can
+    and which of them was better itself."""
+    if then not in {Word.BETTER, Word.UNTOLD, Word.REPEATS}:
+        return []
+    adds = adds_of(scorecard)
+    if adds is None:
+        return [NOT_ASKED]
+    kept = scorecard["before_it"]
+    if not kept["against"]:
+        return []
+    needed = added_needs(lead, adds, standing.files_then, scorecard["span"]["sessions"])
+    count = kept["against"]
+    said = (
+        f"Set against {'the file' if count == 1 else f'the {count:,} files'} judged before it on"
+        f" this list, {_points(max(0.0, adds.yearly))} of that lead are its own, give or take"
+        f" {_points(adds.error or 0.0)}, where it needed {_points(needed)}"
+    )
+    names = [f"{one['name']} ({_points(one['yearly'])})" for one in kept["shown_by"]]
+    if adds.yearly > needed or not names:
+        return [f"{said}."]
+    words = [f"{said}; most of the rest was shown by {_listed(names)}.", REPEATS_SAID]
+    if better := [str(one["name"]) for one in kept["shown_by"] if one.get("better")]:
+        words.append(
+            f"{_listed(better)} {'was' if len(better) == 1 else 'were'} better when judged: this"
+            f" one is no better than {'it' if len(better) == 1 else 'they are'}."
+        )
+    return words
+
+
+def _listed(names: Sequence[str]) -> str:
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 
 
 def priced_words(scorecard: Mapping[str, Any]) -> list[str]:
@@ -474,8 +523,10 @@ def _points(share: float) -> str:
 
 
 __all__ = [
+    "NOT_ASKED",
     "ONE_LIST",
     "OPENED_OUTSIDE",
+    "adds_of",
     "common",
     "counted_as",
     "learned_words",

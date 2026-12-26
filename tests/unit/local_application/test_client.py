@@ -211,7 +211,9 @@ def test_ids_that_begin_alike_are_told_apart_by_the_field_they_stand_in(tmp_path
 
     short = client.short_references({"task_id": task})["task_id"]
     sent = {"task_id": short, "origin_task_id": short, "references": [{"task_id": short}]}
-    client.whole_references(sent, tmp_path)
-    assert sent == {"task_id": task, "origin_task_id": task, "references": [{"task_id": task}]}
+    study = {"task_id": short}
+    client.whole_references([sent, study], tmp_path)
+    assert sent == {"task_id": task, "origin_task_id": task, "references": [{"task_id": short}]}
+    assert study == {"task_id": task}
     with pytest.raises(client.LocalResearchClientError, match="ambiguous"):
         client.whole_references({"goal_id": short}, tmp_path)

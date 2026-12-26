@@ -96,6 +96,7 @@ from alphalattice.foundation.data_layer.history_file_results import (
     StandingResult,
     file_result,
     first_entered,
+    judged_earlier,
     newest_try,
     open_year,
     record_failure,
@@ -115,6 +116,7 @@ from alphalattice.foundation.data_layer.history_file_tries import (
     start,
     versions,
 )
+from alphalattice.foundation.data_layer.history_work_facts import work_facts
 from alphalattice.foundation.feature_engine.runtime.dated_days import (
     MEMBERS_KNOWN,
     REFERENCE_NOT_IN,
@@ -131,12 +133,18 @@ from alphalattice.interface.local_application import goal_history
 from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE, entry, worded
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
 from alphalattice.interface.local_application.failure_codes import public_failure
-from alphalattice.interface.local_application.record_report import spoken, work_name
+from alphalattice.interface.local_application.record_report import short, spoken, work_name
 from alphalattice.interface.local_application.request_offers import join as command_line
 from alphalattice.interface.local_application.request_offers import shell
 from alphalattice.interface.local_application.web import LocalWebError
 from alphalattice.investment.portfolio_strategy_lab.application import model_trial, strategy_trial
 from alphalattice.investment.portfolio_strategy_lab.application.dated_trial import YEARS_NOT_IN
+from alphalattice.investment.portfolio_strategy_lab.application.files_before import (
+    Earlier,
+    LedDays,
+    before_it,
+    led_days,
+)
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_book import LastBook
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_fits import Learned
 from alphalattice.investment.portfolio_strategy_lab.reporting import (
@@ -386,8 +394,14 @@ class StrategyJudgeCommand:
                 lived=lived_days(history.read_forward_record()),
                 keep=self._publish,
             )
-            digest = self._publish(scorecard)
-            record_result(log, held, trial, judge.result(scorecard, digest), actor=_HOST)
+            opened: dict[str, LedDays | None] = {}
+            if kind is STRATEGY:
+                self._before(log, trial, scorecard, opened)  # here, so the log waits for no file
+            with log.unit():  # of two judged at once, the later is set against the earlier
+                if kind is STRATEGY:
+                    scorecard = scorecard | self._before(log, trial, scorecard, opened)
+                digest = self._publish(scorecard)
+                record_result(log, held, trial, judge.result(scorecard, digest), actor=_HOST)
         except DataError as error:
             if error.failure.code in (YEARS_NOT_IN, REFERENCE_NOT_IN):
                 shutil.rmtree(folder)  # it asked nothing: it reads another moment, once they are in
@@ -400,6 +414,29 @@ class StrategyJudgeCommand:
             record_failure(log, held, trial, fault, digest, kind=kind.noun, actor=_HOST)
         shutil.rmtree(folder)
         return digest
+
+    def _before(
+        self, log: HostLog, trial: str, scorecard: dict[str, Any], opened: dict[str, LedDays | None]
+    ) -> dict[str, Any]:
+        """What the file adds to those the log has judged on its list by now, each scorecard read
+        once into `opened`."""
+        own = led_days(scorecard)
+        assert own is not None  # a file that ran was judged on its days
+
+        def days(kept: str) -> LedDays | None:
+            try:
+                return led_days(strategy_documents.read(self.session.workspace, kept))
+            except (ValueError, LookupError, OSError):  # a copy may lack what was judged elsewhere
+                return None
+
+        earlier = []
+        for one in judged_earlier(log, trial):
+            assert one.scorecard is not None  # it has its verdict
+            if one.scorecard not in opened:
+                opened[one.scorecard] = days(one.scorecard)
+            name = one.label or short(one.trial)
+            earlier.append(Earlier(one.trial, name, opened[one.scorecard]))
+        return {"before_it": before_it(own, earlier)}
 
     def open_the_year(
         self, trial: str, scorecard: str, list_revision: str
@@ -522,6 +559,8 @@ class StrategyJudgeCommand:
             opened=year_opened(ledger()[0], trial),
         )
         judge = _judge_of(scorecard)
+        if "before_it" in scorecard:
+            scorecard |= {"before_it": _as_judged(self.session.workspace, scorecard["before_it"])}
         since = days_since(scorecard["file"])
         read = judge.read_scorecard(scorecard, standing, shut, since)
         return {"status": "JUDGED", "trial": trial} | read
@@ -540,6 +579,26 @@ class StrategyJudgeCommand:
         if projection.lifecycle is TaskLifecycle.BLOCKED and projection.latest_failure_code:
             return refused(projection.latest_failure_code)
         return {}
+
+
+def _as_judged(workspace: Path, before: Mapping[str, Any]) -> dict[str, Any]:
+    """What a file adds to those before it, with which of those it names was `better` itself when
+    it was judged: that word never changes, and is read from what each kept."""
+
+    def better(trial: str) -> bool:
+        result = file_result(ledger()[0], trial)
+        assert result is not None  # it was judged before this one
+        try:
+            line = kept_line(workspace, result.scorecard)
+        except (ValueError, LookupError, OSError):
+            return False
+        read = strategy_scorecard.read_try(
+            line, result, files_then=result.files_then, files_now=result.files_now
+        )
+        return bool(read["word"] == Word.BETTER.value)
+
+    named = [one | {"better": better(one["trial"])} for one in before["shown_by"]]
+    return {**before, "shown_by": named}
 
 
 def _did_not_run(
@@ -858,7 +917,11 @@ def _one_research(
     )
     ran = [one for one in found.studies if asked or one.question is not None]
     moments = {one.trial_id: one.asked_us for one in ran}
-    names = version_names(workspace, [(one.label, one.file) for one in found.tries])
+    names = version_names(
+        workspace,
+        [(one.label, one.file) for one in found.tries],
+        lambda: _changes(log, held, str(goal), found),
+    )
     lines = [
         *(
             (one.asked_us, _research_try(workspace, one, found.files_now) | {"name": name})
@@ -922,6 +985,11 @@ def read_opened_try(query: Mapping[str, list[str]], workspace: Path) -> dict[str
         "trial": trial,
         **beside,
         **strategy_scorecard.read_books(scorecard),
+        **(
+            {"before_it": _as_judged(workspace, scorecard["before_it"])}
+            if "before_it" in scorecard
+            else {}
+        ),
         "says": _told(workspace, file),
         "said_before": _told(workspace, parent),
         "at_work": file in _at_work(workspace),
@@ -1011,6 +1079,13 @@ def _lesson(saved: Iterable[Mapping[str, Any]], reviewed: set[str | None]) -> di
         "saved_at": newest["recorded_at"],
         "experience": newest["experience_id"],
     }
+
+
+def _changes(log: HostLog, workspace: str, goal: str, found: Research) -> list[str | None]:
+    """What each try of a research said it changed from the one before; None where nobody did."""
+    asked = [one.trial_id for one in found.tries]
+    facts = work_facts(log, workspace, goal, steps=goal, tries=asked).tries
+    return [None if (one := facts.get(trial)) is None else one.change for trial in asked]
 
 
 def _research_try(workspace: Path, one: ResearchTry, files_now: int) -> dict[str, Any]:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 
 import exchange_calendars
@@ -15,10 +16,13 @@ from alphalattice.foundation.market_data_ops.sources.membership import (
     MembershipEvent,
     MembershipSchedule,
     UniverseBootstrapRecord,
+    journal_members,
     membership_effective_session,
     membership_events_for_transition,
     membership_identity,
     resolve_membership_schedule,
+    standing_events,
+    withdrawal_events,
 )
 
 TEST_SOURCE = "src/alphalattice/foundation/market_data_ops/sources/membership.py"
@@ -222,3 +226,46 @@ def test_journal_replay_keeps_earlier_intervals_and_their_identities() -> None:
             events=(_change("BC", "ABC", entry),),
             fallback_listing_ids=(),
         )
+
+
+@pytest.mark.proves("market_data_ops.a_cancelled_updates_list_change_is_taken_back")
+def test_an_unpublished_updates_changes_are_taken_back_once_and_no_others() -> None:
+    """The journal only grows: each change is answered by its opposite, and every reading passes
+    over both, so the list is as it was on every session. A second cancel finds nothing, another
+    update's change stands, and the listing may enter again."""
+    entry, later = (SESSIONS[SESSIONS.index(T0) + n] for n in (1, 5))
+    kept = _change("ABC", "ABCE", T0)
+    kept = replace(kept, manifest_revision="7" * 64, event_hash="")
+    exit_, entered = _change("ABCE", "ACE", entry, 2), _change("ACE", "ACDE", entry, 3)
+    cancelled = datetime.combine(entry, datetime.min.time(), tzinfo=UTC) + timedelta(hours=2)
+    events = (kept, exit_, entered)
+
+    own = {exit_.event_hash, entered.event_hash}
+    taken = withdrawal_events(events, recorded=own, observed_at=cancelled)
+
+    assert [(e.sequence, e.kind, e.listing_id) for e in taken] == [
+        (4, "EXIT", "D"),
+        (5, "ENTRY", "B"),
+    ]
+    assert [e.reference_hash for e in taken] == [entered.event_hash, exit_.event_hash]
+    journal = (*events, *taken)
+    assert standing_events(journal) == (kept,)
+    assert withdrawal_events(journal, recorded=own, observed_at=cancelled) == ()
+    before, after = (
+        resolve_membership_schedule(
+            sessions=SESSIONS, bootstrap=COHORT, events=e, fallback_listing_ids=()
+        )
+        for e in ((kept,), journal)
+    )
+    assert after == before  # its sequence too, which a Panel's identity holds
+    again = _change("ABCE", "ABCDE", later, 6)
+    assert journal_members(COHORT, (*journal, again)) == ("A", "B", "C", "D", "E")
+    # The same list may come back: a published update let D in, another took it out again, and the
+    # one cancelled let it in anew under the very manifest the first had.
+    published = _change("ABCE", "ABCDE", entry, 2), _change("ABCDE", "ABCE", entry, 3)
+    last = _change("ABCE", "ABCDE", later, 4)
+    assert last.manifest_revision == published[0].manifest_revision
+    journal = (kept, *published, last)
+    [only] = withdrawal_events(journal, recorded={last.event_hash}, observed_at=cancelled)
+    assert only.reference_hash == last.event_hash
+    assert standing_events((*journal, only)) == (kept, *published)

@@ -5,6 +5,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from copy import deepcopy
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 from types import SimpleNamespace
@@ -12,10 +13,13 @@ from uuid import uuid4
 
 import pytest
 
+from alphalattice.control.product_host.composition.decision_advancement import (
+    DecisionAdvancementApplication,
+)
 from alphalattice.control.product_host.composition.pending_decisions import pending_decisions
 from alphalattice.control.product_host.composition.research_experiment_plan import ExperimentPlan
 from alphalattice.control.product_host.composition.task_kinds import DECISION_ADVANCEMENT_SCHEMA
-from alphalattice.control.product_host.composition.task_recovery import task_attention
+from alphalattice.control.product_host.composition.task_recovery import task_attention, task_facts
 from alphalattice.control.product_host.storage.plan_previews import PreviewRegistry
 from alphalattice.control.task_control.contracts import (
     ResearchGoal,
@@ -25,8 +29,16 @@ from alphalattice.control.task_control.contracts import (
     TaskRecord,
     TaskRecoveryLink,
 )
+from alphalattice.interface.local_application.portfolio_research import (
+    PortfolioResearchOperationRequest,
+)
 from alphalattice.kernel.identity import blake3_filename
-from tests.workspace_task_runner.task_control_support import digest, task_contract
+from tests.workspace_task_runner.task_control_support import (
+    compatibility,
+    digest,
+    run_to_its_end,
+    task_contract,
+)
 
 NOW = datetime(2026, 9, 29, 12, tzinfo=UTC)
 INPUTS = {"inputs": [{"input_id": "us-core", "versions": [{"end": "2026-08-01"}]}]}
@@ -670,6 +682,7 @@ def test_only_a_later_successful_exact_plan_supersedes_a_blocked_task(boundary: 
 
 
 @pytest.mark.proves("product_host.a_later_update_ends_an_earlier_ones_stop")
+@pytest.mark.parametrize("stop", ["BLOCKED", "RECOVERY_REQUIRED"])
 @pytest.mark.parametrize(
     ("package", "target", "ended"),
     [
@@ -680,12 +693,14 @@ def test_only_a_later_successful_exact_plan_supersedes_a_blocked_task(boundary: 
     ],
     ids=["later-session", "same-session", "earlier-session", "another-strategy"],
 )
-def test_a_later_update_through_its_session_ends_a_stopped_daily(package, target, ended) -> None:
+def test_a_later_update_through_its_session_ends_a_stopped_daily(
+    stop, package, target, ended
+) -> None:
     """The later update published the stopped one's session, so nothing is left to recover."""
     _, goal, plan = task_contract()
 
     def update(package: str, target: str, minutes: int) -> TaskRecord:
-        lifecycle = TaskLifecycle.SUCCEEDED if minutes else TaskLifecycle.BLOCKED
+        lifecycle = TaskLifecycle.SUCCEEDED if minutes else TaskLifecycle(stop)
         envelope = TaskInputEnvelope.create(
             task_kind="portfolio_public_watermark_advancement",
             input_schema_id=DECISION_ADVANCEMENT_SCHEMA,
@@ -722,6 +737,65 @@ def test_a_later_update_through_its_session_ends_a_stopped_daily(package, target
     fact = task_attention(stopped, superseded_by=later)
     assert fact.unresolved is (not ended)
     assert fact.successor_task_id == (str(later.task_id) if ended else None)
+
+
+@pytest.mark.proves("product_host.a_later_update_ends_an_earlier_ones_stop")
+def test_a_stopped_update_whose_day_another_did_is_over_for_every_reader(live, monkeypatch) -> None:
+    """An earlier release left it owed its recovery, its incident open: with its day published, no
+    list holds it, each read leads to the other, and neither a start nor a person's resume runs it.
+    """
+    registry, dispatcher = live.session.task_control_registry, live.dispatcher
+    now, operations = dispatcher.clock(), live.operations
+    kind = DecisionAdvancementApplication.task_kind
+    owner = {
+        "replan_request": lambda *_: {"operation": "RESEARCH_UPDATE_PLAN"},
+        "compatibility": lambda _self, task: compatibility(task.plan),
+        "readback": lambda *_, **__: {"task_id": str(stopped.task_id), "status": stopped.lifecycle},
+    }
+    for name, answer in owner.items():
+        monkeypatch.setattr(DecisionAdvancementApplication, name, answer)
+
+    def admitted(day: str) -> TaskRecord:
+        study = {"package_id": "synthetic", "target": day, "content_hash": digest(day)}
+        envelope, goal, plan = task_contract(
+            study=study, kind=kind, schema=DECISION_ADVANCEMENT_SCHEMA
+        )
+        return registry.admit(input_envelope=envelope, goal=goal, plan=plan, observed_at=now).record
+
+    stopped, did = admitted("2026-12-21"), admitted("2026-12-22")
+    registry.start_next(
+        compatibility=compatibility(stopped.plan), worker_instance_id=uuid4(), observed_at=now
+    )
+    stopped = registry.mark_recovery_required(
+        task_id=stopped.task_id, failure_code="TASK_INTERRUPTED", observed_at=now
+    )
+    recover = PortfolioResearchOperationRequest(operation="RECOVER", task_id=stopped.task_id)
+
+    def standing() -> tuple[bool, ...]:
+        """Whether Home, the unfinished list, the incidents and the upgrade's list hold it."""
+        operations.supervisor.supervise_once()
+        lists = (
+            operations.pending_decisions()["decisions"],
+            operations.guardian()["tasks"],
+            [r.task_id for r in operations.supervisor.store.records() if r.state == "OPEN"],
+            operations.execute(replace(recover, operation="UPGRADE_OVERVIEW", task_id=None))[
+                "tasks"
+            ],
+        )
+        return tuple(str(stopped.task_id) in str(each) for each in lists)
+
+    assert standing() == (True,) * 4 and live.resume_refusal(stopped) is None
+    assert run_to_its_end(live, did).lifecycle is TaskLifecycle.SUCCEEDED
+    assert standing() == (False,) * 4
+    led = {"successor": {"operation": "STATUS", "task_id": str(did.task_id)}}
+    assert live.resume() == ()  # as a Host's start does
+    day = operations.execute(replace(recover, operation="RESEARCH_UPDATE_READBACK"))
+    assert day["next_requests"] == led
+    for read in (operations.status(stopped.task_id), operations.execute(recover)):
+        assert read["next_requests"] == led and read["worker_failure"] is None
+        assert read["resume_refusal"] is None and "Continued by" in read["detail"]
+    assert task_facts(registry, stopped.task_id)[3] == did.task_id
+    assert registry.task(stopped.task_id) == stopped  # nothing was written for it
 
 
 def test_a_rebuilt_ledger_task_holds_no_decision_and_keeps_its_stopped_record() -> None:

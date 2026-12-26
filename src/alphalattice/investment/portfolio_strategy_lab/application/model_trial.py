@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any, Final
 import numpy as np
 
 from alphalattice.capabilities.portfolio_backtesting.contracts import FloatArray
+from alphalattice.capabilities.validation.chance import error_of, kept_together, spoken_from
 from alphalattice.capabilities.validation.screening_statistics import spearman_rank_correlation
 from alphalattice.control.task_control.model_authoring import model_child, scores
 from alphalattice.control.task_control.model_file import ModelFile
@@ -54,11 +55,6 @@ from alphalattice.investment.portfolio_strategy_lab.application.strategy_trial i
     versions_of,
 )
 from alphalattice.investment.portfolio_strategy_lab.reporting.model_scorecard import LATELY
-from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import (
-    error_of,
-    kept_together,
-    spoken_from,
-)
 
 if TYPE_CHECKING:
     from alphalattice.control.task_control.file_exam import Asked

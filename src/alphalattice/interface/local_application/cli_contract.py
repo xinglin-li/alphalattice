@@ -2826,6 +2826,9 @@ def command(
     prefix = command_prefix() if prefix is None else prefix
     operation = str(request.get("operation"))
     table = command_table()
+    if operation in table["workspace_settings"] and "--goal" in prefix:
+        start = prefix.index("--goal")
+        prefix = prefix[:start] + prefix[start + 2 :]
     names = {op: name for name, ops in table["commands"].items() for op in ops}
     if operation not in names:
         return None

@@ -30,6 +30,7 @@ from alphalattice.capabilities.portfolio_backtesting.execution import TOLERANCE
 from alphalattice.capabilities.portfolio_backtesting.metrics import (
     evaluate_net_simple_return_path,
 )
+from alphalattice.capabilities.validation.chance import TOGETHER
 from alphalattice.control.task_control.strategy_file import StrategyFile
 from alphalattice.foundation.data_layer.history_file_tries import RunningTry
 from alphalattice.investment.portfolio_strategy_lab.application.list_book import (
@@ -47,10 +48,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.strategy_book im
 )
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_fits import Learned
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_run import FileRun
-from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import (
-    TOGETHER,
-    lead,
-)
+from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import lead
 
 
 @dataclass(frozen=True, slots=True, eq=False)

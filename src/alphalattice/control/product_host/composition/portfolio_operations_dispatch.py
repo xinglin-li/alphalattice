@@ -97,6 +97,7 @@ from alphalattice.foundation.feature_engine.runtime.strategy_days import LIST
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.activity import (
     ACTIVITY_REFUSAL_DAYS,
+    WORKSPACE_SETTINGS,
     opens_goal,
     refusal_code,
     research_operation,
@@ -491,16 +492,16 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         daily = request.operation in {"COMMITTEE_DAILY_ASK", "COMMITTEE_DAILY_SET"}
         completed = None
         try:
-            if (
-                request.operation == "COMMITTEE_DAILY_ASK"
+            if request.operation == "COMMITTEE_DAILY_SET" and caller != "HUMAN":
+                goal = self.goals.attributed_goal(
+                    provenance, request=request, issued_key=issued_key
+                )
+            elif (
+                request.operation in WORKSPACE_SETTINGS
                 or request.operation.startswith("GOAL_")
                 or not research_operation(request.operation)
             ):
                 goal = None
-            elif daily and caller != "HUMAN":
-                goal = self.goals.attributed_goal(
-                    provenance, request=request, issued_key=issued_key
-                )
             else:
                 goal = self.goals.attributed_goal(provenance)
             if goal is not None and goal.state == "COMPLETE":
@@ -936,11 +937,14 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         return export_update_delivery(**self._export_parts(request, now))
 
     def _export_parts(
-        self, request: PortfolioResearchOperationRequest, now: datetime
+        self,
+        request: PortfolioResearchOperationRequest,
+        now: datetime,
+        day: PublishedDay | None = None,
     ) -> dict[str, Any]:
         return {
             "workspace": self.workspace_session.workspace,
-            **self._delivery_parts(request, now),
+            **self._delivery_parts(request, now, day=day),
             "read_data_decisions": self.data_issues.rule_decisions,
             "read_left_out": self.data_issues.left_out,
             "read_index": None if (data := self.data_update) is None else data.index_notes,
@@ -951,13 +955,25 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
     ) -> str:
         """The page an export of a date gives now, for the Workbench to show its `reader`.
 
-        A read: it files no floor and completes no goal, as the export does beside its page.
+        A read: it files no floor and completes no goal, as the export does beside its page, and
+        it takes the day and its review as they were published, which the export proves whole.
         """
+        from ....oversight.chief_risk_officer.decision import (  # lazy: saved book selector
+            book_evidence,
+        )
         from .research_delivery import delivery_page  # lazy: numpy, for a page only
 
         with self.dispatcher.serving_request(), verified_evidence_records():
+            day = self._published_day(
+                book_evidence.BookSelector(
+                    update_task_id=request.update_task_id,
+                    update_publication_hash=request.update_publication_hash,
+                    position_basis=request.position_basis,
+                ),
+                every_record=True,
+            )
             return delivery_page(
-                reader=reader, **self._export_parts(request, self.dispatcher.clock())
+                reader=reader, **self._export_parts(request, self.dispatcher.clock(), day)
             )
 
     def _research_history(self) -> ResearchHistory:
@@ -1004,7 +1020,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         before: dict[str, str] = {}
         carried: set[str] = set()
         rows = (
-            self._positions(readback, committee_context=context, before=before)
+            self._positions(readback, committee_context=context, before=before, day=day)
             if positions is None
             else positions(readback, before=before, carried=carried, now=now)
         )

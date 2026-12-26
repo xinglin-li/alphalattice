@@ -57,6 +57,19 @@ run('workbench_tries',async()=>{
     const passed=await asked('try-3');assert.ok(parts(passed.body).includes(passed.use)&&words(passed.body).includes(passed.said('try-3')));assert.equal(markupNodes(passed.body).find(n=>n.attrs['data-action']==='copy-text').attrs['data-value'],passed.said('try-3'));
     for(const [card,answer] of [['try-3',{...BOOKS,at_work:true}],['try-2',BOOKS]]){const other=await asked(card,answer);assert.ok(!parts(other.body).includes(other.use),card);}
   });
+  await check('a lead that earlier files had shown is no pass: it is counted apart with why, and opens on what is its own and whose the rest was',async()=>{
+    const said='cannot be told from the files before it',one={...WHOLE_WINNERS,passed_today:0,tries:WHOLE_WINNERS.tries.map(x=>x.trial==='try-3'?{...x,word:said,word_today:said}:x)};
+    const before={yearly:0.004,error:0.012,judged:9,against:8,shown_by:[{trial:'try-2',name:'Cheap names',yearly:0.05,better:true},{trial:'elsewhere',name:'Of another research',yearly:0.02,better:false}]};
+    const shown=async answer=>{const r=reader('#page=portfolio-studies&goal=winners&card=try-3',{'/api/workbench/try?':answer,'/api/experience-research?goal_id=winners':one}),markup=await r.open(),say=(key,slots)=>r.in('t')('workbench.page.'+key,slots);const open=()=>r.in('LiveTries').opened(one,'try-3');open();await settle();return {r,markup,say,opened:open()};};
+    const {r,markup,say,opened}=await shown({...BOOKS,before_it:before}),why=say('tries_shown_already')+' '+r.in('t')('report.strategy.repeats');
+    assert.ok([...markup.matchAll(/data-action="tries-show" data-value="([^"]*)"/g)].some(([,kind])=>kind==='repeats'));assert.ok(markup.includes(say('judged_repeats')));
+    assert.ok(words(String(opened.body)).startsWith(why));assert.ok(!parts(String(opened.body)).includes(say('tries_use')));
+    const rows=facts(opened.aside)[say('tries_earlier')];assert.ok(rows[say('tries_own')].includes('+0.4%')&&rows[say('tries_own')].includes(say('tries_own_of',{n:'8'})),JSON.stringify(rows));
+    const by=rows[say('tries_shown_by')];assert.ok(['Cheap names','+5.0%',say('tries_shown_better'),'Of another research','+2.0%'].every(part=>by.includes(part)),by);
+    const linked=String(opened.aside.find(({title})=>title===say('tries_earlier')).rows[1][1]);assert.ok(linked.includes('data-value="try-2"')&&!linked.includes('data-value="elsewhere"'));
+    assert.equal(facts((await shown(BOOKS)).opened.aside)[say('tries_earlier')][say('tries_own')],say('tries_not_asked'));
+    assert.equal((await shown({...BOOKS,before_it:{...before,against:0,shown_by:[]}})).opened.aside.find(({title})=>title===say('tries_earlier')).rows.length,0);
+  });
   await check('on a list of today\'s members a lead past the mark is no pass: it is counted apart, says why, and is offered for no use',async()=>{
     const UNTOLD='cannot be told on this list',tries=TRIES.map(x=>x.trial==='try-3'?{...x,word:UNTOLD,word_today:UNTOLD}:x),row=research('winners','Momentum',tries,{passed:0}),one=whole(row,tries);
     const answers={'/api/workbench/researches':{researches:[row,CALM]},'/api/experience-research?goal_id=winners':one},r=reader('#page=portfolio-studies&goal=winners',answers),markup=await r.open(),say=(key,slots)=>r.in('t')(key,slots),why=say('report.strategy.untold');
@@ -118,7 +131,7 @@ run('workbench_tries',async()=>{
     assert.ok(part(body,'Changes').startsWith(TRIES[2].idea+' Based on Always invested'));assert.deepEqual(rowsOf(body,'try-changed').slice(0,2),[['Annual excess','+8.2%','+8.3%','\u2013'],['t value','1.66','2.95','\u2013']]);
     assert.ok(part(body,'Monthly excess').startsWith('Beat the equal-weight benchmark in 9 of 14 months'),part(body,'Monthly excess'));assert.ok(part(body,'Final holdings').startsWith('Top 10 hold 90.0% 2025-12-18 \u00b7 Cash 2.0%'),part(body,'Final holdings'));assert.equal(rowsOf(body,'try-held').length,10);
     await r.press('try-whole','try-3');assert.equal(rowsOf(opened().body,'try-held').length,12);
-    const said=facts(aside);assert.deepEqual(Object.keys(said),['About this test','Trading rules','Verdict','Robustness']);assert.deepEqual(said.Robustness,{'Cost sensitivity':'2\u00d7 cost +6.1% \u00b1 2.8% \u00b7 3\u00d7 cost +3.8% \u00b1 2.8%','Out of sample':'1 session Assessed from 504 sessions'});assert.deepEqual(said['Verdict'],{'At evaluation':'Passed Threshold 2.15','Current':'Passed Threshold 2.83 \u00b7 18 tests run'});assert.equal(said['About this test'].ID,'try-3');
+    const said=facts(aside);assert.deepEqual(Object.keys(said),['About this test','Trading rules','Verdict','Against earlier files','Robustness']);assert.deepEqual(said.Robustness,{'Cost sensitivity':'2\u00d7 cost +6.1% \u00b1 2.8% \u00b7 3\u00d7 cost +3.8% \u00b1 2.8%','Out of sample':'1 session Assessed from 504 sessions'});assert.deepEqual(said['Verdict'],{'At evaluation':'Passed Threshold 2.15','Current':'Passed Threshold 2.83 \u00b7 18 tests run'});assert.equal(said['About this test'].ID,'try-3');
     assert.equal(r.in('LiveTries').opened(whole(WINNERS,TRIES),'no-such-try'),null);
   });
   await check('one that did not run says why in a sentence, what to say to the agent and the strongest of the same research; its error is the agent\'s to read',async()=>{

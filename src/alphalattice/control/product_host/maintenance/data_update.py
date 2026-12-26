@@ -137,7 +137,10 @@ from alphalattice.foundation.market_data_ops.sources.manifest import (
     UniverseManifest,
     read_market_profile,
 )
-from alphalattice.foundation.market_data_ops.sources.membership import MembershipEvent
+from alphalattice.foundation.market_data_ops.sources.membership import (
+    MembershipEvent,
+    standing_events,
+)
 from alphalattice.foundation.market_data_ops.sources.providers import (
     MarketDataProvider,
     YFinanceMarketDataProvider,
@@ -2022,7 +2025,7 @@ class WorkspaceDataUpdateApplication:
             bootstrap = market.universe_bootstrap(market_profile_id)
             if bootstrap is None:
                 return None, ()
-            events = market.membership_events(market_profile_id)
+            events = standing_events(market.membership_events(market_profile_id))
             observations = market.universe_source_observations(market_profile_id)
         except (ValueError, OSError, duckdb.Error):
             return None, None

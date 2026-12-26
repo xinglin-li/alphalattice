@@ -83,13 +83,15 @@ def process_of(
         companies=_companies(host, kept, language),
         one_agent=bool(asked_from) and all(one_agent(one["vendor"]) for one in asked_from),
     )
+    # nobody closes the work of a session's own: once finished it ended when it last moved
+    ended = entry["finished_at"] or (entry["moved_at"] if entry["state"] == "finished" else None)
     work = Work(
         id=ident,
         title=str(entry["title"] or entry_word(f"kind.{entry['kind']}", language)),
         asked=entry["asked"],
         conclusion=entry["conclusion"],
         opened_us=_at(entry["opened_at"]),
-        ended_us=None if entry["finished_at"] is None else _at(entry["finished_at"]),
+        ended_us=None if ended is None else _at(ended),
         tries=entry["tries_list"],
     )
     return ProcessPage(work, trace, kept, told, language)

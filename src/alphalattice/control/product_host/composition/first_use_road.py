@@ -10,10 +10,12 @@ and a later date is its daily update.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, NamedTuple
+from typing import TYPE_CHECKING, Any, Final, NamedTuple, cast
+from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts.project_layout import (
     RESEARCH_WORKSPACE_MANIFEST_NAME,
@@ -25,6 +27,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceError,
     read_research_workspace_manifest,
 )
+from alphalattice.control.product_host.composition.task_recovery import asked_work
 from alphalattice.control.product_host.plugins.registry import BUILTIN_NATIVE_HOSTS
 from alphalattice.control.product_host.publication.goals import GoalStore, first_use_review_road
 from alphalattice.interface.local_application.cli_contract import (
@@ -37,6 +40,7 @@ from alphalattice.interface.local_application.cli_contract import (
     worded,
 )
 from alphalattice.interface.local_application.goals import (
+    NASDAQ_100,
     NEW_RESEARCH_SCOPE,
     Goal,
     GoalDeclaration,
@@ -75,6 +79,56 @@ def first_use_update_road(
     ):
         return None
     return roads().update_road(task, road_id=road_id)
+
+
+def first_use_strategies(host: Any, goal: Goal) -> frozenset[str]:
+    """The strategies a first use serves, whose updates alone keep its named date: those its
+    record activated or holds an update of, else, where a person activated one beside it, those
+    it updated on that date. Another strategy its session updates is not its own."""
+    named = goal.declaration.target_date
+    own, dated = set[str](), set[str]()
+    for one in host.goals.store.first_use_attributed(goal.goal_id):
+        if isinstance(held := one.get("held_update"), dict):
+            own.add(str(held["package"]))
+        operation, task = one.get("operation"), str(one.get("task_id"))
+        # A Task that activated nothing, or that the ledger no longer holds, names none.
+        with suppress(KeyError, OSError, ValueError):
+            if operation in {"STRATEGY_ACTIVATE_RUN", "STRATEGY_DEPLOY"}:
+                answer = host.activation_task.readback(UUID(task), "activate")
+                own.add(str(answer["strategy_package_id"]))
+            elif operation == "RESEARCH_UPDATE_RUN" and named is not None:
+                ran = host.workspace_session.task_control_registry.task(UUID(task))
+                plan = cast("Mapping[str, object]", ran.input.payload["plan"])
+                if str(plan["target"]) == str(target_sessions(named)["formation_session"]):
+                    dated.add(asked_work(ran)[1])
+    return frozenset(own or dated)
+
+
+def first_use_serves(
+    host: Any, goal: Goal, activated: Mapping[str, object], asked_under: str | None
+) -> bool:
+    """Whether a strategy just put to work is this first use's: asked for under it, or one it
+    serves already; where it serves none yet, one whose book it ran, or the file it starts with.
+    Any other is a person's own beside it, whose date, record and review are not the goal's."""
+    if asked_under == str(goal.goal_id):
+        return True
+    package = str(activated["strategy_package_id"])
+    if own := first_use_strategies(host, goal):
+        return package in own
+    if (book := activated.get("book_task_id")) is not None:
+        return any(
+            (one.get("operation"), one.get("task_id")) == ("RUN", str(book))
+            for one in host.goals.store.first_use_attributed(goal.goal_id)
+        )
+    if goal.declaration.first_use_list != NASDAQ_100:
+        return False
+    from alphalattice.control.task_control.strategy_authoring import (  # lazy: a file started
+        EXAMPLE,
+        example,
+        runs_as,
+    )
+
+    return package == runs_as(EXAMPLE, example())
 
 
 def project_of(workspace: Path) -> Path | None:

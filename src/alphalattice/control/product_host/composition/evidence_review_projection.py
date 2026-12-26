@@ -98,6 +98,7 @@ if TYPE_CHECKING:
     )
 
     from .evidence_review_application import EvidenceReviewApplication
+    from .published_day import PublishedDay, ReadAnalysis
 
 
 class _Asked(TypedDict):
@@ -168,7 +169,10 @@ class EvidenceCroProjector:
         }
 
     def __init__(
-        self, app: EvidenceReviewApplication, delivery: EvidenceReviewDelivery | None = None
+        self,
+        app: EvidenceReviewApplication,
+        delivery: EvidenceReviewDelivery | None = None,
+        day: PublishedDay | None = None,
     ) -> None:
         """Bind the evidence/CRO projection to one application and delivery owner.
 
@@ -176,8 +180,10 @@ class EvidenceCroProjector:
             app: Deterministic review application owner.
             delivery: Optional existing bounded delivery owner; otherwise construct it for this
                 application.
+            day: The book asked for as a page opened it, from its published records; None where
+                the read proves it.
         """
-        self.app = app
+        self.app, self.day = app, day
         # The published review a state names is read through the one delivery owner.
         self.delivery = delivery if delivery is not None else EvidenceReviewDelivery(app)
 
@@ -232,12 +238,20 @@ class EvidenceCroProjector:
             )
 
         if publication_hash is not None:
-            # Read the owner's verified export without rewriting it.
+            # Read the owner's verified export without rewriting it; a page, what it published.
             read_context: dict[str, object] = {}
-            snapshot, verified, analyses = self.delivery.verified_read_view(
-                chosen, publication_hash, read_context=read_context
-            )
-            assert verified is not None, "an export of a named review verifies it"
+            snapshot: dict[str, object]
+            verified: PortfolioReviewView | None
+            analyses: tuple[ReadAnalysis, ...]
+            if self.day is None:
+                snapshot, verified, analyses = self.delivery.verified_read_view(
+                    chosen, publication_hash, read_context=read_context
+                )
+            else:
+                snapshot, verified, analyses = self.delivery.published_read_view(
+                    self.day, publication_hash, read_context=read_context
+                )
+            assert verified is not None, "a read of a named review opens it"
             historical_subject = verified.publication.experiment_subject
             projected = project_published_review(
                 recommendation=verified.recommendation,
@@ -306,10 +320,16 @@ class EvidenceCroProjector:
         if not self.app.has_evidence_authority:
             return replace(
                 evidence_authority_not_admitted(),
-                book=self.app._book_projection(self.app._open_book(self.app.inputs(), chosen)),
+                book=self.app._book_projection(
+                    self.app._open_book(self.app.inputs(), chosen)
+                    if self.day is None
+                    else self.day.book
+                ),
             )
         try:
-            resolved = self.app.resolve_book(chosen)
+            resolved = self.app.resolve_book(
+                chosen, book=None if self.day is None else self.day.book
+            )
         except PortfolioReviewInputIncomplete as error:
             subject = error.book.update_subject
             experiment_subject = error.book.experiment_subject

@@ -12,10 +12,15 @@ from typing import Any, Final, NamedTuple
 import numpy as np
 import numpy.typing as npt
 
-from alphalattice.capabilities.validation.screening_statistics import (
-    average_ranks,
-    newey_west_mean_test,
+from alphalattice.capabilities.validation.chance import (
+    CHANCE,
+    bar,
+    fell,
+    kept_together,
+    mean_in_errors,
+    spoken_from,
 )
+from alphalattice.capabilities.validation.screening_statistics import average_ranks
 
 from ..experiments.lifecycle_authoring import _UNRANKED
 from ..experiments.policies import load_alpha_metric_policy
@@ -23,10 +28,6 @@ from .metrics import RankReading
 
 _RECENT: Final = 6
 """How many of the last months say how a model does now."""
-CHANCE: Final = 2.0
-"""The t under which a mean, or a change of it, cannot be told from chance."""
-
-
 _TENTHS: Final = 10
 """The equal groups a day's ranking is cut into."""
 _FIRST: Final = 10
@@ -65,7 +66,9 @@ def model_record(
 
     A model that ranks only the candidates `chosen` for it is read over those, as its study reads
     it first; what the choice adds stands apart in `offered`, over every name. `tenths` is what
-    each tenth of its ranking earned above all of it, on average, with its t.
+    each tenth of its ranking earned above all of it, on average, with its t. Each t is in the
+    errors a judged model is given; over too few days for a word, `sessions_missing` says how many
+    more it needs.
     """
     ranked = np.where(scored.scores > _UNRANKED, scored.scores, np.nan)
     days = _days(replace(scored, scores=ranked), horizon)
@@ -75,10 +78,13 @@ def model_record(
     )
     months = sorted({day[:7] for day in days})
     now = set(months[-_RECENT:])
-    every = _mean([*ics.values()], horizon)
-    ahead = _mean([read.excess for read in days.values()], horizon)
-    recent = _mean([ic for day, ic in ics.items() if day[:7] in now], horizon)
-    before = _mean([ic for day, ic in ics.items() if day[:7] not in now], horizon)
+    together = kept_together(horizon)
+    every = _mean([*ics.values()], together)
+    ahead = _mean([read.excess for read in days.values()], together)
+    recent, before = (
+        np.array([ic for day, ic in ics.items() if (day[:7] in now) is lately], dtype=np.float64)
+        for lately in (True, False)
+    )
     tenths = np.array([read.tenths for read in days.values()]).reshape(-1, _TENTHS).T
     last = max(days, default="")[:7]
     return {
@@ -92,13 +98,16 @@ def model_record(
         "excess": ahead[0],
         "excess_t": ahead[1],
         "tenths": [
-            dict(zip(("excess", "t"), _mean(one[np.isfinite(one)], horizon), strict=True))
+            dict(zip(("excess", "t"), _mean(one[np.isfinite(one)], together), strict=True))
             for one in tenths
         ],
-        "recent": recent[0],
-        "before": before[0],
-        "standing": model_standing(every, recent, before),
-        "offered": dict(zip(("ic", "ic_t"), _mean([*offered.values()], horizon), strict=True))
+        "recent": _mean(recent, together)[0],
+        "before": _mean(before, together)[0],
+        "standing": model_standing(
+            every[1], (len(days), together), fallen=fell(before, recent, together=together)
+        ),
+        "sessions_missing": sessions_missing(len(days), together),
+        "offered": dict(zip(("ic", "ic_t"), _mean([*offered.values()], together), strict=True))
         if offered
         else None,
         "trained": max((v for v in vintages if v <= last), default=None),
@@ -220,25 +229,35 @@ def _tenths(
 
 
 def _mean(
-    values: Sequence[float] | npt.NDArray[np.float64], horizon: int
+    values: Sequence[float] | npt.NDArray[np.float64], together: int
 ) -> tuple[float | None, float | None]:
-    """A mean and its t, allowing for returns that share sessions with their neighbours."""
+    """A mean and its t, by the error of days kept `together`."""
     if len(values) < 2:
         return None, None
-    test = newey_west_mean_test(np.asarray(values, dtype=np.float64), minimum_lag=horizon - 1)
-    return test.mean, test.t_stat
+    return mean_in_errors(np.asarray(values, dtype=np.float64), together=together)
+
+
+def sessions_missing(sessions: int, together: int) -> int:
+    """How many more sessions a ranking needs before a word is said of it, so many of them being
+    kept `together` in its error."""
+    return max(0, spoken_from(together) - sessions)
 
 
 def model_standing(
-    every: tuple[float | None, float | None],
-    recent: tuple[float | None, float | None] = (None, None),
-    before: tuple[float | None, float | None] = (None, None),
+    t: float | None, read: tuple[int, int] | None = None, *, fallen: bool = False
 ) -> str:
-    """Whether a model is `unproven`, its mean being no more than chance gives; `fading`, the last
-    months having fallen by more than chance; or `holds`."""
-    if every[1] is None or every[1] < CHANCE:
+    """Whether a model's span is too `short` to tell; it is `unproven`, its mean being no more than
+    chance gives; `fading`, its last months having `fallen` by more than chance; or `holds`.
+
+    Args:
+        t: Its mean rank IC in errors.
+        read: The sessions it was read on and how many its error kept together; None for a study
+            older than that, which stands by the t it recorded.
+        fallen: Whether its last months fell.
+    """
+    if read is not None and sessions_missing(*read):
+        return "short"
+    mark = CHANCE if read is None else max(CHANCE, bar(1, read[0], together=read[1]))
+    if t is None or t < mark:
         return "unproven"
-    if not (recent[0] and recent[1] and before[0] and before[1]):
-        return "holds"
-    spread = np.hypot(recent[0] / recent[1], before[0] / before[1])  # each mean's own error
-    return "fading" if (recent[0] - before[0]) / spread <= -CHANCE else "holds"
+    return "fading" if fallen else "holds"

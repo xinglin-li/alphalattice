@@ -1548,6 +1548,15 @@
      "base": "14%",
      "about": "what lies under a line or between two"
     },
+    "plot-fallen": {
+     "base": "32%",
+     "about": "a drawdown, an area hung from its peak: what is seen is the area, and its edge is thin"
+    },
+    "plot-edge": {
+     "base": "1px",
+     "contrast": "2px",
+     "about": "the edge of a drawdown; increased contrast draws it as wide as the other lines"
+    },
     "lane-names": {
      "base": "112px",
      "about": "a name that is still read"

@@ -287,6 +287,7 @@ src/alphalattice/foundation/feature_engine/publication/temporal_statement.py
 src/alphalattice/control/product_host/research_authoring/feature_extensions.py
 src/alphalattice/control/product_host/research_authoring/feature_activations.py
 src/alphalattice/capabilities/quant/sector_history.py
+src/alphalattice/capabilities/validation/chance.py
 src/alphalattice/capabilities/domain_contracts/sector_treatment.py
 src/alphalattice/foundation/feature_engine/producers/preprocessing/robust_universe.py
 src/alphalattice/foundation/feature_engine/producers/sector_aggregates.py

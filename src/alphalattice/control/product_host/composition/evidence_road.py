@@ -53,7 +53,7 @@ from alphalattice.control.product_host.composition.roads import (
     RoadWalk,
     folder_answer,
     inside_workspace,
-    refused_at_start,
+    never_finishes,
 )
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
@@ -720,13 +720,13 @@ def _evidence(walk: RoadWalk) -> dict[str, Any] | None:
 
 def _published_positions(walk: RoadWalk) -> dict[str, Any] | None:
     """A date's update still running holds the road on its Task, so the review reads the
-    positions only once their publication is committed. One refused at its start is held too:
+    positions only once their publication is committed. One that will never finish is held too:
     its positions never come, and the road's owner answers that end (`Roads._failed`)."""
     update = _update(walk)
     status = walk.chain.send("update_task", {"operation": "STATUS", "task_id": str(update)})
-    if (
-        outcome_of(status) == "PENDING" and task_state(status) not in WAIT_EXITS
-    ) or refused_at_start(status):
+    if (outcome_of(status) == "PENDING" and task_state(status) not in WAIT_EXITS) or never_finishes(
+        status
+    ):
         return {"status": WAITING, "waiting_task_id": str(update)}
     return None
 

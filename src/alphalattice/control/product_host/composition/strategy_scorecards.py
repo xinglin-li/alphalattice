@@ -54,14 +54,24 @@ def kept_file[F: AuthoredFile](workspace: Path, file: str | None, kind: Kind[F])
 
 
 def version_names(
-    workspace: Path, versions: Sequence[tuple[str | None, str | None]]
+    workspace: Path,
+    versions: Sequence[tuple[str | None, str | None]],
+    changes: Callable[[], Sequence[str | None]],
 ) -> list[str | None]:
     """What each version of a research is called, from its label and its file: a label names one
-    version alone, so those that share one go by the name each file gives itself."""
+    version alone, so those that share one go by the name each file gives itself, and those copied
+    with that name too by what was changed in each (`changes`, asked for only then)."""
     held = Counter(label for label, _ in versions)
-    return [
+    names = [
         label if held[label] == 1 else _own_name(workspace, file) or label
         for label, file in versions
+    ]
+    held = Counter(names)
+    if len(held) == len(names):
+        return names
+    return [
+        name if held[name] == 1 or not change else change.rstrip(" .\u3002")
+        for name, change in zip(names, changes(), strict=True)
     ]
 
 

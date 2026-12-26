@@ -48,7 +48,7 @@ Save this as `my-agent.json`, the file's name being the app's id:
 
 | Field | What it says |
 |---|---|
-| `host_id` | The id, in small letters, digits and hyphens. |
+| `host_id` | The id: a small letter first, then small letters, digits and hyphens. The file bears the same name. |
 | `title` | The app's name as a person reads it. |
 | `session_variable` | The environment variable that holds the session's id. |
 | `configuration` | The app's settings file inside the project. Setup leaves its mark in that file's folder and does not touch the file. |
@@ -65,7 +65,7 @@ Leave out what the app does not do. Each field adds one thing:
 |---|---|
 | `start_member` | The app starts helpers. Write its own call, with `{role}` where the helper's name goes. Each specialist's part then gets a helper of its own. |
 | `roles`, `role_suffix`, `role_model`, `role_effort` | The app reads its helpers' cards from another folder than `.claude/agents`, or in another form. |
-| `role_tools` | The app has its own names for a helper's tools. Give each of `Read`, `Write`, `Edit`, `Grep`, `Glob` and `Bash` the app's name for it, one name each: letters, digits, `_`, `.`, `/` and `-`. Setup then writes the helpers' cards into `roles`, as Markdown with those names. It never writes over a card of yours. |
+| `role_tools` | The app has its own names for a helper's tools, or reads Markdown cards from another folder than `.claude/agents`. Give each of `Read`, `Write`, `Edit`, `Grep`, `Glob` and `Bash` the app's name for it, one name each, the same one where nothing differs: letters, digits, `_`, `.`, `/` and `-`. Setup then writes the helpers' cards into `roles`, as Markdown with those names. It never writes over a card of yours. |
 | `role_model`, `role_effort` as `null` | The app does not read that line of a card: its helpers run on the model the person chose. |
 | `skill`, `guide` | The app reads its Skill or its guide from another place than `.agents/skills` and `AGENTS.md`. |
 | `shell` | Its commands run in PowerShell; the default is `posix`. |

@@ -1039,6 +1039,7 @@ def _named(question: dict[str, Any]) -> tuple[str, ...]:
         ("relay_other_session", "person_confirmation.question_not_issued"),
         ("relay_network_id", None),
         ("relay_typo_without_code", "person_confirmation.question_not_issued"),
+        ("workspace_daily_after_goal", None),
         ("first_daily_answer", None),
         ("change_daily_answer", None),
         ("old_daily_question_id", "person_confirmation.question_answered"),
@@ -1069,6 +1070,48 @@ def test_a_coded_answer_is_admitted_only_against_the_hosts_open_question(
 
     monkeypatch.chdir(live.workspace.parent)  # isolate the Host's project discovery from dogfood
     monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
+    if case == "workspace_daily_after_goal":
+        goal = live.operations._open_session_goal(
+            "EXPERIENCE_RECALL", RequestProvenance(vendor="claude-code", session=SESSION)
+        )
+        assert goal is not None
+        named = ("--goal", str(goal.goal_id))
+        code, offered = _cli(
+            live, "--view", "compact", *named, "committee", "ask-daily", envelope=True
+        )
+        assert code == 0, offered
+        (question,) = offered["data"]["person_questions"]
+        short = question["question_id"]
+        assert len(short) == 12
+        for name in ("ask", "set"):
+            assert "--goal" not in shlex.split(offered["next_commands"][name])
+        _, full = _cli(live, *named, "committee", "ask-daily")
+        assert full["person_questions"][0]["question_id"].startswith(short)
+
+        relay = (*COMMITTEE_YES, "--question-id", short)
+        code, denied = _cli(live, *named, *relay, session=OTHER_SESSION)
+        assert (code, _code(denied)) == (2, "person_confirmation.question_not_issued")
+        assert _cli(live, "goal", "abandon", named[1], "--reason", "Stopped")[0] == 0
+        code, settled = _cli(live, *named, *relay)
+        assert (code, settled["committee_daily"]) == (0, "ON")
+
+        code, offered = _cli(live, *named, "committee", "ask-daily")
+        assert code == 0, offered
+        (question,) = offered["person_questions"]
+        code, settled = _cli(
+            live,
+            *named,
+            "committee",
+            "daily",
+            "--enabled",
+            "false",
+            "--person-said",
+            "No",
+            "--question-id",
+            question["question_id"],
+        )
+        assert (code, settled["committee_daily"]) == (0, "OFF")
+        return
     if case in {
         "first_daily_answer",
         "change_daily_answer",
@@ -1339,14 +1382,34 @@ def test_a_coded_answer_is_admitted_only_against_the_hosts_open_question(
             )
             assert other_goal is not None and other_goal.goal_id != open_goal.goal_id
             before = goals.store.attributed(other_goal.goal_id)
-            code, wrong_goal = relay("committee.daily", 1, "?", "--goal", str(other_goal.goal_id))
-            assert (code, _code(wrong_goal)) == (2, "person_confirmation.session_required")
-            assert "open goal" in wrong_goal["detail"]
+            code, wrong_goal = relay(
+                "committee.daily", 1, "?", "--goal", str(other_goal.goal_id), session=OTHER_SESSION
+            )
+            assert (code, _code(wrong_goal)) == (2, "person_confirmation.question_not_issued")
             assert goals.store.attributed(other_goal.goal_id) == before
             assert goals.store.bound(owner) == open_goal
             assert committee_daily(live.workspace) is None
         prior_goals, prior_binding = goals.store.goal_ids(), goals.store.bound(owner)
         named_goal = ("--goal", str(first.goal_id))
+        if case == "after_its_report":
+            assert (
+                _cli(
+                    live,
+                    "goal",
+                    "abandon",
+                    str(other_goal.goal_id),
+                    "--reason",
+                    "Stopped",
+                    session=OTHER_SESSION,
+                )[0]
+                == 0
+            )
+            prior_goals, prior_binding = goals.store.goal_ids(), goals.store.bound(owner)
+            code, offered_again = _cli(live, *named_goal, "committee", "ask-daily")
+            assert code == 0, offered_again
+            (seen_again,) = offered_again["person_questions"]
+            assert seen_again["question_id"] == asked["committee.daily"]["question_id"]
+            named_goal = ("--goal", str(other_goal.goal_id))
         if case == "abandoned":
             code, closed = relay("committee.daily", 1, "?", *named_goal)
             assert (code, _code(closed)) == (2, "goal.closed_open_a_follow_up"), closed
@@ -1992,7 +2055,8 @@ def test_an_activation_admits_the_first_uses_dated_update_in_the_same_act(tmp_pa
         "strategy_package_id": "BAL",
         "next_requests": {"update": {"operation": "RESEARCH_UPDATE_PLAN"}},
     }
-    answer = first_update(owner, activated, None)  # type: ignore[arg-type]
+    under = RequestProvenance(goal_id=str(goal.goal_id))
+    answer = first_update(owner, activated, under)  # type: ignore[arg-type]
 
     # A Saturday names Monday's positions, decided at Friday's close.
     assert sent[0].observed_through == "2026-10-09"
@@ -2004,12 +2068,12 @@ def test_an_activation_admits_the_first_uses_dated_update_in_the_same_act(tmp_pa
     assert (task, thread) == (UUID(int=9), "thread-1") and read.endswith(f"task show {UUID(int=9)}")
     # A refused plan's offered update keeps the named date, never the latest session's (F10).
     refusing = SimpleNamespace(**{**vars(owner), "execute": lambda _request: {"status": "REFUSED"}})
-    kept = first_update(refusing, activated, None)  # type: ignore[arg-type]
+    kept = first_update(refusing, activated, under)  # type: ignore[arg-type]
     assert kept["next_requests"]["update"]["observed_through"] == "2026-10-09"
     # A date the calendars do not plan leaves the committed activation standing (the review),
     # and offers no update at all.
     goal.declaration.target_date = datetime(2099, 1, 2).date()
-    outside = first_update(owner, activated, None)  # type: ignore[arg-type]
+    outside = first_update(owner, activated, under)  # type: ignore[arg-type]
     assert outside["update"]["plan"]["failure_code"] == "first_use.date_outside_calendar"
     assert "update" not in outside["next_requests"]
     # Asked at 11:00 New York for Monday, before Friday's data settles: held until 18:00 ET,
@@ -2029,7 +2093,7 @@ def test_an_activation_admits_the_first_uses_dated_update_in_the_same_act(tmp_pa
         }
     )
     early.goals.store.attribute = lambda _goal, entry: kept_entries.append(entry)
-    held = first_update(early, activated, None)["update"]  # type: ignore[arg-type]
+    held = first_update(early, activated, under)["update"]  # type: ignore[arg-type]
     plan = held["plan"]
     ((due, callback),) = holds
     assert "run" not in held  # nothing runs before the hold's time
@@ -3770,7 +3834,8 @@ def test_an_ended_first_use_has_one_successor_and_every_history_opens(tmp_path, 
 
 
 @pytest.mark.proves("product_host.an_unfinished_first_use_is_found_again")
-def test_an_open_first_use_is_resumed_before_a_later_date_and_past_its_hours(tmp_path):
+@pytest.mark.parametrize("attach_log", [False, True], ids=["ordinary", "unlogged"])
+def test_an_open_first_use_is_resumed_before_a_later_date_and_past_its_hours(tmp_path, attach_log):
     """A second first use is refused in order: the open one's own command, then the later date.
     Past its hours a new session resumes it under a new goal, over its finished preparation; the
     session that worked under the ended delegation never renews it."""
@@ -3805,7 +3870,17 @@ def test_an_open_first_use_is_resumed_before_a_later_date_and_past_its_hours(tmp
     for worked in ("one", "two"):  # each is bound to the goal whose hours ended
         same = _ask(first, "first", worked)
         assert (same["status"], same["goal_id"]) == ("REUSED_EXACT", opened["goal_id"])
-    resumed = _ask(first, "first", "three")
+    if attach_log:
+        history.open_history(first.store.workspace_id, "test", first.workspace)
+    try:
+        resumed = _ask(first, "first", "three")
+        if attach_log:
+            log, _ = history.opened_log()
+            rows = log.read("SELECT state FROM goal WHERE goal_id = ?", (str(held),))
+            assert [row[0] for row in rows] == ["dropped"]
+    finally:
+        if attach_log:
+            history.release_history()
     assert resumed["status"] == "GOAL_SAVED", resumed
     ended = first.store.head(UUID(str(opened["goal_id"])))
     current = first.first_use()
