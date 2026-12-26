@@ -50,6 +50,11 @@ def require_available_input(workspace: Path, relative: str) -> None:
             )
 
 
+def restored_from_backup(workspace: Path) -> bool:
+    """Whether a backup's restore made this workspace, which leaves its generation there."""
+    return (workspace / "held-state" / "generation.json").is_file()
+
+
 def file_content_hash(path: Path) -> str:
     """The file's BLAKE3 through the trust record used by the cleanup proof."""
     digest: str = verified_file_digest(path)

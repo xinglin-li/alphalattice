@@ -18,10 +18,11 @@ const TRIES=[
 const research=(goal_id,title,tries,more)=>({goal_id,title,question:`Does ${title} beat its list?`,tried:tries.length,passed:1,passed_today:tries.filter(x=>x.word_today==='better').length,to_test:0,asked_at:tries.at(-1)?.asked_at,best:tries.find(x=>x.mark_today)||null,lesson:null,...more});
 const WINNERS=research('winners','Momentum',TRIES,{to_test:1}),CALM=research('calm','Low volatility',TRIES.slice(0,2),{passed:0});
 const whole=(row,tries)=>({...row,files_tried_in_all:18,to_test:row.to_test?[{idea:'Weigh by volatility',stated_at:'2026-12-24T15:00:00Z'}]:[],tries});
+const WHOLE_WINNERS=whole(WINNERS,TRIES);
 /* A try opened, as its own read answers it: both books by day, by year and by month, and what it held at the end. */
 const MONTHS=Array.from({length:14},(_,i)=>({month:`2025-${String(i%12+1).padStart(2,'0')}`,strategy:i%3?0.02:-0.01,list:0.005})),HELD=Array.from({length:12},(_,i)=>({listing_id:'l'+i,ticker:'T'+i,name:'Company '+i,sector:'Technology',weight:i<10?0.09:0.04}));
 const book=(yearly)=>({yearly_return:yearly,yearly_volatility:0.2,sharpe:1.19,deepest_fall:-0.3,traded_a_year:1.5,costs_a_year:0.0015,names_held:50,largest_name:0.06,cash:0});
-const BOOKS={days:['2017-12-22','2021-06-30','2025-12-18'],came_to:{strategy:[0,1,5],list:[0,0.5,2]},ahead:3,strategy:book(0.253),list:book(0.157),years:[{year:2017,sessions:5,strategy:0.011,list:0.007},{year:2024,sessions:252,strategy:0.1,list:0.2},{year:2025,sessions:246,strategy:0.3,list:0.1}],months:MONTHS,basis_points_a_side:5,last_book:{session:'2025-12-18',cash:0.02,names:HELD},says:{parts:21,largest_name:0.06}};
+const BOOKS={days:['2017-12-22','2021-06-30','2025-12-18'],came_to:{strategy:[0,1,5],list:[0,0.5,2]},ahead:3,strategy:book(0.253),list:book(0.157),years:[{year:2017,sessions:5,strategy:0.011,list:0.007},{year:2024,sessions:252,strategy:0.1,list:0.2},{year:2025,sessions:246,strategy:0.3,list:0.1}],months:MONTHS,basis_points_a_side:5,last_book:{session:'2025-12-18',cash:0.02,names:HELD},says:{parts:21,largest_name:0.06},at_costs:[[2,0.061],[3,0.038]].map(([times,yearly])=>({times,basis_points_a_side:5*times,lead:{yearly,error:0.028}})),since_written:{written:'2026-12-24',sessions:1,judged:0,needed:504}};
 const DAYS=['2017-12-22','2021-06-30','2025-12-18'],YEARS=(last)=>[{year:2017,sessions:5,strategy:0.01},{year:2025,sessions:246,strategy:last}];
 const came=(end,more)=>({came_to:[0,0.5,end],lead:0.05,yearly_return:0.2,deepest_fall:-0.3,years:YEARS(end/10),...more});
 const HOLDS=[{factor:'mom_252_21',asked:true,state:'passed',better:'high',ic:0.034,t:4.4,q:0.01,spread:0.012,spread_t:3.1,hit_rate:0.58,alike:['mom_126_21'],spans:[{from:'2020-01-02',to:'2020-12-31',ic:0.03,spread:0.01},{from:'2021-01-04',to:'2021-12-31',ic:-0.004,spread:-0.002}]}];
@@ -29,8 +30,8 @@ const FAILS=[['rev_5',0.9],['my_own_factor',-1.3],['vol_21',null]].map(([factor,
 const BESIDE={...HOLDS[0],factor:'beta_252',asked:false,state:'failed',t:2.1,spread:0.004,alike:[]}; // tested with them and not asked about
 const STUDY={study:'study-1',goal_id:'which',title:'Which factors work',question:'Which of them still tell next month?',horizon:21,factors:4,ended_at:'2026-12-24T16:00:00Z'},OLDER={...STUDY,study:'study-0',title:null,question:null,factors:1,ended_at:'2026-12-20T16:00:00Z'};
 const TEST={study:'study-1',horizon:21,from:'2020-01-02',to:'2021-12-31',sealed_from:'2022-12-20',todays_members:true,tested:5,passed:1,needed:3.71,factors:[HOLDS[0],BESIDE,...FAILS]};
-const SOURCES={published:'mclean',papers_at:'https://papers.test/',papers:{ang:{by:'Ang, Hodrick 2006',doi:'10.1/ang'},jeg:{by:'Jegadeesh, Titman 1993',doi:'10.1/jeg'},daniel:{by:'Daniel, Moskowitz 2016',doi:'10.1/daniel'},mclean:{by:'McLean, Pontiff 2016',doi:'10.1/mclean'}},factors:{mom_252_21:{family:'momentum',paper:'jeg',against:'daniel'},rev_5:{family:'reversal',person:'A Person',against:null},vol_21:{family:'volatility',paper:'ang',against:null},beta_252:{family:'systematic',origin:'common',against:null}}};
-const strategy=(key,name)=>({key,name,state:'saved',standing:'saved',forward:false,opened:[],judged:{kind:'none',from:'2024-04-02',to:'2026-12-22'},said:'',built:[],basis:['Backtest','after costs'],spans:[{name:'All',line:line(['2024-04-02',0,0],['2026-12-22',0.7,0.4])}]});
+const SOURCES={published:{en:'Less once published.',zh:'发表后下降。',by:['mclean']},known:{'factor/momentum':[{en:'Falls in a rebound.',zh:'反弹时亏损。',by:['daniel']},{en:'Costs take part of it.',zh:'成本抵消一部分。',by:[]}]},papers_at:'https://papers.test/',papers:{ang:{by:'Ang, Hodrick 2006',doi:'10.1/ang'},jeg:{by:'Jegadeesh, Titman 1993',doi:'10.1/jeg'},daniel:{by:'Daniel, Moskowitz 2016',doi:'10.1/daniel'},mclean:{by:'McLean, Pontiff 2016',doi:'10.1/mclean'}},factors:{mom_252_21:{family:'momentum',paper:'jeg',known:'factor/momentum'},rev_5:{family:'reversal',person:'A Person'},vol_21:{family:'volatility',paper:'ang'},beta_252:{family:'systematic',origin:'common'}}};
+const strategy=(key,name)=>({key,name,state:'saved',standing:'saved',forward:false,against:'S&P 500',opened:[],judged:{kind:'none',from:'2024-04-02',to:'2026-12-22'},said:'',built:[],basis:['Backtest','after costs'],spans:[{name:'All',line:line(['2024-04-02',0,0],['2026-12-22',0.7,0.4])}]});
 
 /* A Host with these answers; `answers` changes one of them by the start of its path. */
 function reader(hash,answers={}) {
@@ -51,6 +52,22 @@ const dots=markup=>markupNodes(markup).filter(n=>hasClass(n,'plot-spot'));
 const ways=markup=>markupNodes(markup).filter(n=>n.tag==='a'&&n.attrs.href?.startsWith('#')).map(n=>new URLSearchParams(n.attrs.href.slice(1)));
 
 run('workbench_tries',async()=>{
+  await check('one that passes today and does not run gives the sentence that puts it to work, copied with its whole id; no other does',async()=>{
+    const asked=async(card,answer=BOOKS)=>{const r=reader('#page=portfolio-studies&goal=winners&card='+card,{'/api/workbench/try?':answer});const open=()=>r.in('LiveTries').opened(WHOLE_WINNERS,card);await r.open();open();await settle();const body=String(open().body);return {body,use:r.in('t')('workbench.page.tries_use'),said:(id)=>r.in('t')('workbench.page.tries_use_ask',{name:'Cheap names too',id})};};
+    const passed=await asked('try-3');assert.ok(parts(passed.body).includes(passed.use)&&words(passed.body).includes(passed.said('try-3')));assert.equal(markupNodes(passed.body).find(n=>n.attrs['data-action']==='copy-text').attrs['data-value'],passed.said('try-3'));
+    for(const [card,answer] of [['try-3',{...BOOKS,at_work:true}],['try-2',BOOKS]]){const other=await asked(card,answer);assert.ok(!parts(other.body).includes(other.use),card);}
+  });
+  await check('on a list of today\'s members a lead past the mark is no pass: it is counted apart, says why, and is offered for no use',async()=>{
+    const UNTOLD='cannot be told on this list',tries=TRIES.map(x=>x.trial==='try-3'?{...x,word:UNTOLD,word_today:UNTOLD}:x),row=research('winners','Momentum',tries,{passed:0}),one=whole(row,tries);
+    const answers={'/api/workbench/researches':{researches:[row,CALM]},'/api/experience-research?goal_id=winners':one},r=reader('#page=portfolio-studies&goal=winners',answers),markup=await r.open(),say=(key,slots)=>r.in('t')(key,slots),why=say('report.strategy.untold');
+    assert.deepEqual(figuresOf(markup)[0],['Passed','0/5','1 undetermined']);
+    const kinds=[...markup.matchAll(/data-action="tries-show" data-value="([^"]*)"/g)].map(([,kind])=>kind);assert.deepEqual(kinds.slice(0,4),['all','passed','failed','untold']);
+    assert.ok(markupNodes(markup).some(n=>hasClass(n,'kind')&&n.attrs['data-tip']===why),'its word says why under the pointer');
+    r.in('LiveTries').opened(one,'try-3');await settle();const body=words(r.in('LiveTries').opened(one,'try-3').body);
+    assert.ok(body.startsWith(why+' '+say('report.strategy.untold_way')),body);assert.ok(!parts(String(r.in('LiveTries').opened(one,'try-3').body)).includes(say('workbench.page.tries_use')));
+    const model=tried(6,'Quiet names',{...SPAN,kind:'model',word:UNTOLD,word_today:UNTOLD,lately:0.011,measure:{metric:'ic_mean',value:0.034,horizon_sessions:21,t:2.9,mark:1.7,mark_today:2.8}}),own=words(r.in('LiveTries').opened(whole(row,[...tries,model]),'try-6').body);
+    assert.ok(own.startsWith(why)&&!own.includes('Nasdaq-100'),'no list can tell it of a model');
+  });
   await check('a research says how many of its tries pass, then its best with what it came to and over which years, each once',async()=>{
     const markup=await reader('#page=portfolio-studies').open(),[asked]=[...markup.matchAll(/class="page-asked[^>]*>([^]*?)<\/p>/g)].map(([,said])=>words(said));
     assert.equal(asked,WINNERS.question);
@@ -65,6 +82,17 @@ run('workbench_tries',async()=>{
     assert.deepEqual([...markup.matchAll(/<small class="plot-ended[^>]*>([^<]*)</g)].map(([,name])=>name),['Threshold 2.83'],'and says what one has to pass today');assert.ok(words(markup).includes(r.in('t')('workbench.page.tries_road'))&&!words(markup).includes(r.in('t')('workbench.page.tries_road_other')),'and what the lines between them are, those there are');
     assert.equal(dot('try-3').attrs['aria-label'],'Cheap names too Result Passed t value 2.95 Threshold 2.83');
     assert.deepEqual(rowsOf(markup,'tries').map(row=>row.slice(0,4)),[['Cheap names too','Passed','+8.3%','2.95'],['Always invested','Failed','+8.2%','1.66'],['Yearly winners','Failed','+5.4%','1.08'],['Half a year','Insufficient sample','+2.1% full period','\u2013'],['Broken file','Run failed','\u2013','\u2013']],'under a year its excess is the span\'s own, never a year\'s');
+  });
+  await check('a model tried in the same research has its own t value and IC, and neither an excess nor books',async()=>{
+    const own=tried(6,'Quiet names',{...SPAN,kind:'model',word:'better',word_today:'better',lately:0.011,measure:{metric:'ic_mean',value:0.034,horizon_sessions:21,t:3.05,mark:2.6,mark_today:2.83}}),r=reader('#page=portfolio-studies',{'/api/experience-research?goal_id=winners':whole(WINNERS,[...TRIES,own]),'/api/workbench/try?':{status:'TRY',since_written:{written:'2024-01-02',sessions:750,judged:612,needed:504,ranking:{mean:0.0214,error:0.0091}}}}),read=[];r.p.Panel.follow=(spec)=>read.push(spec);const markup=await r.open();assert.ok(!r.reads.some(url=>url.startsWith('/api/workbench/try?')),'its line needs none of it');read.at(-1).read('try-6');await settle();const panel=read.at(-1).read('try-6'),asked=()=>r.reads.filter(url=>url.startsWith('/api/workbench/try?')).length;assert.equal(asked(),1);const clock=r.in('Date'),later=clock.now()+16*6e4;clock.now=()=>later;read.at(-1).read('try-6');assert.equal(asked(),2,'a session may have closed since, though nothing ran');
+    assert.deepEqual(rowsOf(markup,'tries')[0].slice(0,5),['Quiet names','Passed','\u2013','3.05','\u2013']);
+    assert.equal(panel.measures.map(([name,value])=>`${name} ${words(String(value))}`).join(', '),'IC 0.034, t value 3.05');assert.deepEqual(parts(panel.body),['Rationale']);assert.match(facts(panel.aside)['Verdict']['Current'],/Passed.*2\.83/);assert.deepEqual(facts(panel.aside).Robustness,{'Out of sample':'750 sessions IC 0.021 \u00b1 0.009 over 612 tested'});
+    assert.ok(figuresOf(markup).some(([name,value])=>name==='IC'&&value==='0.034'),'the best of them by its own measure');
+  });
+  await check('only a try with two books can be ticked to stand beside another: no model\'s, no study\'s and none that failed',async()=>{
+    const model=tried(6,'Quiet names',{...SPAN,kind:'model',word:'better',word_today:'better',lately:0.011,measure:{metric:'ic_mean',value:0.034,horizon_sessions:21,t:3.05,mark:2.6,mark_today:2.83}}),study=tried(7,'Which factors',{method:'factor.screening-development',task:'study-1'});
+    const markup=await reader('#page=portfolio-studies',{'/api/experience-research?goal_id=winners':whole(WINNERS,[...TRIES,model,study])}).open(),boxes=markupNodes(markup).filter(n=>n.attrs['data-table-tick']==='tries').map(n=>n.attrs.value);
+    assert.equal(rowsOf(markup,'tries').length,7);assert.deepEqual(boxes.sort(),['try-1','try-2','try-3','try-4']);
   });
   await check('each page of research holds its whole list',async()=>{
     for(const [name,hash] of [['portfolio-studies','#page=portfolio-studies'],['alpha-compare','#page=alpha-compare&kind=tries&goal=winners&chosen=try-3,try-2'],['factor','#page=factor']])
@@ -84,13 +112,13 @@ run('workbench_tries',async()=>{
   await check('a try opened answers at the head of each part: its course, its years, what was changed and what that did, its months and what it held; at the right what it is',async()=>{
     const r=reader('#page=portfolio-studies&card=try-3');const opened=()=>r.in('LiveTries').opened(whole(WINNERS,TRIES),'try-3');await r.open();opened();await settle();const {name,kind,measures,body,aside}=opened();
     assert.equal(name,'Cheap names too');assert.equal(words(kind),'Passed');assert.deepEqual([...measures].map(([key,value,,note])=>[key,words(value),words(note||'')]),[['Annual excess','+8.3%','2017\u20132025'],['t value','2.95','Threshold 2.83'],['Sharpe','1.19','Benchmark 1.19'],['Max drawdown','\u221237.9%','Benchmark \u221230.0%'],['Annual turnover','1.5 times','Cost 0.15%']]);
-    assert.deepEqual(parts(body),['Return','By year','Changes','Monthly excess','Final holdings']);
+    assert.deepEqual(parts(body),['Return','By year','Put it to work','Changes','Monthly excess','Final holdings']);
     assert.ok(part(body,'Return').startsWith('+300.0% '),'the two as they are printed at the ends of their lines');assert.ok(part(body,'By year').startsWith('Beat the equal-weight benchmark in 1 of 2 years Best +20.0% in 2025, worst \u221210.0% in 2024'),'a year of five days counts for none: '+part(body,'By year'));
     assert.deepEqual(rowsOf(body,'try-years').map(row=>row[0]),['2017 5 days','2024','2025']);
     assert.ok(part(body,'Changes').startsWith(TRIES[2].idea+' Based on Always invested'));assert.deepEqual(rowsOf(body,'try-changed').slice(0,2),[['Annual excess','+8.2%','+8.3%','\u2013'],['t value','1.66','2.95','\u2013']]);
     assert.ok(part(body,'Monthly excess').startsWith('Beat the equal-weight benchmark in 9 of 14 months'),part(body,'Monthly excess'));assert.ok(part(body,'Final holdings').startsWith('Top 10 hold 90.0% 2025-12-18 \u00b7 Cash 2.0%'),part(body,'Final holdings'));assert.equal(rowsOf(body,'try-held').length,10);
     await r.press('try-whole','try-3');assert.equal(rowsOf(opened().body,'try-held').length,12);
-    const said=facts(aside);assert.deepEqual(Object.keys(said),['About this test','Trading rules','Verdict']);assert.deepEqual(said['Verdict'],{'At evaluation':'Passed Threshold 2.15','Current':'Passed Threshold 2.83 \u00b7 18 tests run'});assert.equal(said['About this test'].ID,'try-3');
+    const said=facts(aside);assert.deepEqual(Object.keys(said),['About this test','Trading rules','Verdict','Robustness']);assert.deepEqual(said.Robustness,{'Cost sensitivity':'2\u00d7 cost +6.1% \u00b1 2.8% \u00b7 3\u00d7 cost +3.8% \u00b1 2.8%','Out of sample':'1 session Assessed from 504 sessions'});assert.deepEqual(said['Verdict'],{'At evaluation':'Passed Threshold 2.15','Current':'Passed Threshold 2.83 \u00b7 18 tests run'});assert.equal(said['About this test'].ID,'try-3');
     assert.equal(r.in('LiveTries').opened(whole(WINNERS,TRIES),'no-such-try'),null);
   });
   await check('one that did not run says why in a sentence, what to say to the agent and the strongest of the same research; its error is the agent\'s to read',async()=>{
@@ -148,12 +176,17 @@ run('workbench_tries',async()=>{
     assert.deepEqual(markupNodes(markup.split('data-table="factors"')[1]).filter(n=>hasClass(n,'table-open')).map(n=>n.attrs['data-value']),['mom_252_21','rev_5','my_own_factor','vol_21'],'each opens from its row');
     await r.open();const all=await r.press('factors-show','all');assert.equal(rowsOf(all,'factors').length,5);assert.ok(!dots(all).some(n=>hasClass(n,'is-faded')));
   });
+  await check('a factor that would pass on today\'s members is undetermined in the head, in its row and where it is opened',async()=>{
+    const test={...TEST,passed:0,factors:[{...HOLDS[0],state:'untold'},BESIDE,...FAILS]},r=reader('#page=factor',{'/api/workbench/factors':{status:'FACTORS',studies:[STUDY,OLDER],running:0,test,sources:SOURCES}}),read=[];r.p.Panel.follow=(spec)=>read.push(spec);const markup=await r.open();
+    assert.ok(led(markup,'t').startsWith('1 undetermined '),led(markup,'t'));assert.ok([...markup.matchAll(/data-action="factors-show" data-value="([^"]*)"/g)].some(([,kind])=>kind==='untold'));
+    assert.ok(words(read.at(-1).read('mom_252_21').body).startsWith(r.in('t')('report.strategy.untold')));
+  });
   await check('a factor opened answers at the head of each part: its years, which companies it puts first and last and which of them are held, its likes and the models that take it',async()=>{
     const row=(ticker,value)=>({ticker,name:'The '+ticker,value}),ends={status:'FACTOR',session:'2026-12-22',companies:469,highest:[row('TXN',0.0004),row('AAA',0.0003)],lowest:[row('ZZZ',-0.0002),row('ORCL',-0.0001)]},models={status:'MODELS',models:[{name:'Momentum model',leans:[{factor:'beta_252',share:0.5},{factor:'mom_252_21',share:0.068}]},{name:'Without',leans:[]}]};
     const r=reader('#page=factor&card=mom_252_21',{'/api/workbench/factor?':ends,'/api/workbench/models':models,'/api/workbench/factors':{status:'FACTORS',studies:[STUDY,OLDER],running:0,test:{...TEST,factors:[{...HOLDS[0],alike:['beta_252']},BESIDE,...FAILS]},sources:SOURCES}}),read=[];r.p.Data.today=()=>({value:RAN,error:null,loading:false});r.p.Panel.follow=(spec)=>read.push(spec);await r.open();read.at(-1).read('mom_252_21');await settle();
-    const {name,kind,measures,body,aside}=read.at(-1).read('mom_252_21'),papers=markupNodes(String(aside[0].rows.map(([,value])=>value).join(''))).filter(n=>hasClass(n,'factor-paper')).map(n=>n.attrs.href);
-    assert.equal(name,'Momentum (1 year)');assert.equal(words(kind),'Momentum');assert.equal(measures.length,5);assert.deepEqual(papers,['jeg','daniel','mclean'].map(key=>'https://papers.test/10.1/'+key),'its paper, the one against its family, the one on what is published');
-    assert.deepEqual(parts(body),['By year','Top and bottom today','Highly correlated factors','Used in']);
+    const {name,kind,measures,body,aside}=read.at(-1).read('mom_252_21'),papers=markupNodes(String(aside[0].rows.map(([,value])=>value).join(''))+String(body)).filter(n=>hasClass(n,'factor-paper')).map(n=>n.attrs.href);
+    assert.equal(name,'Momentum (1 year)');assert.equal(words(kind),'Momentum');assert.equal(measures.length,5);assert.deepEqual(papers,['jeg','daniel','mclean'].map(key=>'https://papers.test/10.1/'+key),'its paper, the one on where it fails, the one on what is published');assert.ok(['Falls in a rebound.','Costs take part of it.','Less once published.'].every(said=>part(body,'Known limits').includes(said)),'its limits are what the entry says');
+    assert.deepEqual(parts(body),['By year','Known limits','Top and bottom today','Highly correlated factors','Used in']);
     assert.deepEqual(rowsOf(body,'factor-spans').map(row=>row.map(cell=>cell.replace(/^.* (?=[+\u2212\d])/,''))).map(row=>row.slice(1)),[['0.030','+1.00%'],['\u22120.004','\u22120.20%']]);
     assert.ok(part(body,'Top and bottom today').startsWith('The portfolio holds 1 of the top 2 and 0 of the bottom 2 2026-12-22, 469 stocks'),part(body,'Top and bottom today'));assert.deepEqual(rowsOf(body,'factor-first').map(cells=>cells.map(cell=>cell.replace(' Held',''))),[['The TXN TXN','4.000'],['The AAA AAA','3.000']],'very small ones are counted in the power of ten the head names');assert.ok(words(body).includes('\u00d7 10\u207b\u2074'));
     assert.deepEqual(rowsOf(body,'factor-alike').map(cells=>cells[0]),['Market beta (1 year)']);assert.deepEqual(rowsOf(body,'factor-used').map(cells=>cells.slice(0,2)),[['Momentum model','2 / 2']]);

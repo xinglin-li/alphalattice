@@ -7,12 +7,14 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from contextlib import closing
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from itertools import pairwise
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, cast
 from uuid import UUID
+
+import numpy as np
 
 from alphalattice.capabilities.data.calendar import next_us_session
 from alphalattice.control.data_platform.readiness import daily_source_ready_at
@@ -20,16 +22,36 @@ from alphalattice.control.workspace_runtime.database import open_workspace_datab
 from alphalattice.foundation.data_layer.history_file_research import goals_of
 from alphalattice.foundation.data_layer.history_runtime import opened_log
 from alphalattice.foundation.feature_engine.producers.reference_data import SPY_REFERENCE_ID
+from alphalattice.foundation.feature_engine.runtime.strategy_days import (
+    closed_sessions,
+    industries,
+    lived_days,
+    strategy_days,
+)
 from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
 from alphalattice.foundation.market_data_ops.publication.projection import (
     ProjectedColumns,
     project_research_columns,
 )
-from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.foundation.market_data_ops.storage.duckdb import (
+    MarketDataRepository,
+    holds_market,
+)
+from alphalattice.foundation.market_data_ops.storage.world_reads import cutoff
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
     HELD_WEIGHT_EPSILON,
 )
+from alphalattice.investment.portfolio_strategy_lab.application.file_book import (
+    PortfolioFileCheckpoint,
+)
 from alphalattice.kernel import storage
+from alphalattice.kernel.clock import utc_now
+from alphalattice.protocols.plugin_contract.readers import (
+    DayRanks,
+    NotHeld,
+    PriceHistory,
+    StudyRecord,
+)
 
 if TYPE_CHECKING:
     from alphalattice.control.product_host.composition.portfolio_operations_core import (
@@ -38,11 +60,16 @@ if TYPE_CHECKING:
     from alphalattice.control.product_host.publication.portfolio_research import (
         PortfolioResearchPipelineManifest,
     )
+    from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
+        RunningBook,
+    )
 
 _DIGITS: Final = 6
 _SETTLES_WITHIN: Final = 10  # calendar days, as the sealed benchmark reads past its last formation
 _WHOLE_SESSION: Final = timedelta(hours=6, minutes=30)
 """From a session's open to its close; an early close comes sooner."""
+_TELLING: Final = 20
+"""The fewest sessions a check of a model says anything over."""
 _ENDED: Final = {"BLOCKED": "stopped", "RECOVERY_REQUIRED": "stopped", "CANCELLED": "cancelled"}
 """What became of an update that brought no positions; any other is still under way."""
 
@@ -98,28 +125,33 @@ def day_facts(
     operations: _PortfolioOperationsCore,
     readback: Mapping[str, Any],
     put_off: Sequence[Mapping[str, Any]],
+    running: RunningBook,
 ) -> dict[str, Any]:
     """The facts of an update a page says, alike in every language.
 
     Args:
         operations: The Host's operations: its saved books and its workspace.
         readback: The update as a delivery's parts hold it, its position rows made.
+        put_off: What `day_put_off` says of it.
+        running: The book it runs on, opened once for the day: a model's, or a strategy file's,
+            which one that is stopping still is though it proposes nothing more.
 
     Returns:
         `result` (`day_result`); `first`, the session that brings the first one, and when it is
         `due` (`first_result`); `picked`, the session its stocks were chosen on; `sectors` and
         `listed` (`day_sectors`); `chosen` (`day_chosen`); and `put_off` (`day_put_off`).
     """
-    sectors, listed = day_sectors(operations, readback, put_off)
+    sectors, listed = day_sectors(operations, readback, running, put_off)
     first, due = first_result(readback)
+    cost = file_cost() if isinstance(running, PortfolioFileCheckpoint) else None
     return {
-        "result": day_result(operations, readback["realized_performance"]),
+        "result": day_result(operations, readback["realized_performance"], cost),
         "first": first,
         "due": due,
         "picked": str(readback["schedule"]["formation_session"]),
         "sectors": sectors,
         "listed": listed,
-        "chosen": day_chosen(operations, readback),
+        "chosen": day_chosen(readback, running),
         "put_off": put_off,
     }
 
@@ -133,7 +165,7 @@ def day_put_off(
     and no later day holds it.
 
     Args:
-        operations: The Host's operations: its History and the owner of its data faults.
+        operations: The Host's operations, whose data faults say why.
         readback: The update as a delivery's parts hold it.
 
     Returns:
@@ -145,14 +177,13 @@ def day_put_off(
         format_book_weight,
     )
 
-    publication = readback["publication"]
-    entered = publication.get("active_entry") or {}
+    entered = readback["publication"].get("active_entry") or {}
     if not entered.get("missed_executions"):
         return []
-    axis = operations._research_history().checkpoint(publication["checkpoint_hash"])
-    before = entered["pretrade_weights"] or [0.0] * len(axis.ordered_listing_ids)
+    labels = readback["listing_labels"]  # in the order of the book's own names
+    before = entered["pretrade_weights"] or [0.0] * len(labels)
     rows = zip(
-        axis.ordered_listing_ids,
+        labels,
         entered["target_weights"],
         entered["entry"]["weights"],
         before,
@@ -168,7 +199,6 @@ def day_put_off(
     since = date.fromisoformat(str(entered["entry"]["schedule"]["entry_session"]))
     said = operations.data_issues.left_out(since)
     why = {ticker: one["why"] for one in said for ticker in one["symbols"]}
-    labels = dict(zip(axis.ordered_listing_ids, axis.listing_labels, strict=True))
     return [
         {
             "listing_id": listing,
@@ -181,25 +211,23 @@ def day_put_off(
     ]
 
 
-def day_chosen(operations: _PortfolioOperationsCore, readback: Mapping[str, Any]) -> dict[str, Any]:
+def day_chosen(readback: Mapping[str, Any], running: RunningBook) -> dict[str, Any]:
     """Why a day took companies in and let others go. A book trades in parts, one a day: each score
     chooses again who stands in the part due, and this makes the engine's own choice over the
     scores the update sealed.
 
     Args:
-        operations: The Host's operations, whose History opens the update's checkpoint.
         readback: The update as a delivery's parts hold it.
+        running: The book it runs on.
 
     Returns:
         `rule`, how many each score `picks`, the rank past which one `leaves` and in how many
         `parts` the book trades; `ranks`, for each ticker whose part changed, the score's id and
         the rank by it, None where that day gave it none, under `in` or `out`; and `holds`, the
         same of every score that holds a ticker once the day is done; and `stands`, the parts each
-        ticker is in then, the first 1. Empty for a book weighed as a whole and for an update that
-        proposes nothing.
+        ticker is in then, the first 1. Empty for a book weighed as a whole, for a strategy file,
+        which no score ranks, and for an update that proposes nothing.
     """
-    import numpy as np  # lazy: a day's first read alone
-
     from ....investment.portfolio_strategy_lab.policies.buffered_equal_weight import (  # lazy: too
         whole_book_hysteresis_selection,
     )
@@ -207,14 +235,13 @@ def day_chosen(operations: _PortfolioOperationsCore, readback: Mapping[str, Any]
         due_sleeves,
     )
 
-    publication = readback["publication"]
-    proposal = publication["pending_proposal"]
-    if proposal is None:
+    proposal, checkpoint = readback["publication"]["pending_proposal"], cast("Any", running)
+    if proposal is None or isinstance(running, PortfolioFileCheckpoint):
         return {}
-    checkpoint = operations._research_history().checkpoint(publication["checkpoint_hash"])
     if checkpoint.selected_book is not None:
         return {}
-    recipe, axis, book = checkpoint.recipe, checkpoint.ordered_listing_ids, proposal["book"]
+    # the parts stand in the order of the day's own names, which may have grown since it opened
+    recipe, axis, book = checkpoint.recipe, tuple(readback["listing_labels"]), proposal["book"]
     due = due_sleeves(
         formation_index=book["next_position"] + recipe.review_phase, tranches=recipe.tranches
     )
@@ -269,27 +296,18 @@ def day_chosen(operations: _PortfolioOperationsCore, readback: Mapping[str, Any]
 def day_sectors(
     operations: _PortfolioOperationsCore,
     readback: Mapping[str, Any],
+    running: RunningBook,
     put_off: Sequence[Mapping[str, Any]] = (),
 ) -> tuple[dict[str, str], dict[str, float]]:
     """Each position's industry by its ticker, and that of each company `put_off`, as the book's own
-    strategy classified it on the session its weights were formed, and the part of the whole list's
-    companies each industry is in percent, "" those of none on record; empty where the workspace
-    keeps no such record."""
+    strategy classified it on the session its weights were formed, or as a strategy file was told
+    it then, and the part of the whole list's companies each industry is in percent, "" those of
+    none on record; empty where the workspace keeps no such record."""
     from .company_name_display import position_names  # lazy: as on every read of a day
-    from .portfolio_result_context import saved_portfolio_sectors  # lazy: as above
 
-    book, application = (
-        _book_of(operations, readback["realized_performance"]),
-        operations.application,
-    )
-    if book is None or application is None or operations.workspace_manifest is None:
+    known = _industries(operations, readback, running)
+    if not known:
         return {}, {}
-    known = saved_portfolio_sectors(
-        workspace=operations.workspace_session.workspace,
-        manifest=operations.workspace_manifest,
-        program=application.ledger.load_program(book.program_hash),
-        session=date.fromisoformat(str(readback["schedule"]["formation_session"])),
-    )["by_listing"]
     held = {
         row["name"]: known[row["listing_id"]]
         for row in (*position_names(readback), *put_off)
@@ -309,32 +327,56 @@ def first_result(readback: Mapping[str, Any]) -> tuple[str, datetime]:
     return str(schedule["holding_end_session"]), daily_source_ready_at(opens + _WHOLE_SESSION)
 
 
+def file_cost() -> str:
+    """The cost a side a strategy file is judged at: no saved book stands behind its days to say
+    it."""
+    from ....investment.portfolio_strategy_lab.application.strategy_trial import (  # lazy: a file's
+        COST_BPS_PER_SIDE,
+    )
+
+    return str(COST_BPS_PER_SIDE)
+
+
 def day_result(
-    operations: _PortfolioOperationsCore, performance: Mapping[str, Any]
+    operations: _PortfolioOperationsCore,
+    performance: Mapping[str, Any],
+    cost: str | None = None,
 ) -> dict[str, object] | None:
     """What the book came to beside the index since it was first held.
 
     Args:
         operations: The Host's operations: its saved books and its workspace.
         performance: The update's `realized_performance`.
+        cost: The cost a side it was run at, where no saved book says it.
 
     Returns:
         `result_beside_index` over the settled days, at the cost the book was run at; None before
         the first has settled, for a workspace that no longer holds the book, and for a book run
         at a cost the record keeps no returns for.
     """
-    book, application = _book_of(operations, performance), operations.application
-    if book is None or application is None:
+    settled = _lane(operations, performance, cost)
+    if settled is None:
         return None
-    result = application.ledger.load_result(book.result_hash)
-    economics = application.ledger.load_economics(result.economic_ledger_hash)
-    lane = performance["cost_lanes"].get(_cost_of(economics))
-    if lane is None:
-        return None
-    settled = lane["series"]
     return result_beside_index(
         settled, index_returns(operations.workspace_session.workspace, settled)
     )
+
+
+def settled_days(
+    operations: _PortfolioOperationsCore, readback: Mapping[str, Any], running: RunningBook
+) -> Sequence[Mapping[str, Any]] | None:
+    """The settled days of an update's `running` book, at the cost it was run at."""
+    cost = file_cost() if isinstance(running, PortfolioFileCheckpoint) else None
+    return _lane(operations, readback["realized_performance"], cost)
+
+
+def _lane(
+    operations: _PortfolioOperationsCore, performance: Mapping[str, Any], cost: str | None
+) -> Sequence[Mapping[str, Any]] | None:
+    book = performance["source_book_task_id"]
+    cost = book_cost(operations, book) if cost is None and book is not None else cost
+    lane = None if cost is None else performance["cost_lanes"].get(cost)
+    return None if lane is None else cast(Sequence[Mapping[str, Any]], lane["series"])
 
 
 def book_cost(operations: _PortfolioOperationsCore, book_task_id: str) -> str | None:
@@ -353,15 +395,21 @@ def _cost_of(economics: Any) -> str:
 
 
 def replayed_days(
-    replayed: Sequence[Mapping[str, Any]], sessions: Sequence[date]
+    replayed: Sequence[Mapping[str, Any]], through: date | None
 ) -> list[dict[str, Any]]:
     """A book's replay as settled days are listed: each session's holding opens at the next one and
-    ends at the one after, so the last two sessions have not ended.
+    ends at the one after, by the exchange, so a price the index lacks never moves a holding.
 
     Args:
         replayed: The replay's rows in order: a session and its net return.
-        sessions: The sessions the prices hold, in order.
+        through: The last session a holding may have ended on; None where no price is held.
     """
+    if not replayed or through is None:
+        return []
+    ended = datetime.combine(through + timedelta(days=1), time(), UTC)
+    sessions = closed_sessions(
+        date.fromisoformat(replayed[0]["session"]), through, known_us=cutoff(ended)
+    )
     known = [day.isoformat() for day in sessions]
     following = dict(zip(known, pairwise(known[1:]), strict=False))
     return [
@@ -374,6 +422,44 @@ def replayed_days(
         for row in replayed
         if row["session"] in following
     ]
+
+
+def told_industries(
+    workspace: Path, readback: Mapping[str, Any], formed: str
+) -> dict[str, str | None]:
+    """The industry of each name on a strategy file's list, as the file was told it on the session
+    its day's weights were formed: by the answer sealed for that session, which for one that is
+    stopping an earlier update holds. Empty for the book its judged run ended with."""
+    for one in reversed(readback["history"]):
+        decided = one["pending_proposal"]
+        if decided is not None and str(decided["schedule"]["formation_session"]) == formed:
+            known_us = decided["input"]["known_us"]
+            return industries(workspace, date.fromisoformat(formed), known_us=known_us)
+    return {}
+
+
+def _industries(
+    operations: _PortfolioOperationsCore, readback: Mapping[str, Any], running: RunningBook
+) -> Mapping[str, str | None]:
+    """The industry of each name on the list a day was decided over, by its listing."""
+    formed = str(readback["schedule"]["formation_session"])
+    if isinstance(running, PortfolioFileCheckpoint):
+        return told_industries(operations.workspace_session.workspace, readback, formed)
+    from .portfolio_result_context import saved_portfolio_sectors  # lazy: a saved book alone
+
+    book, application = (
+        _book_of(operations, readback["realized_performance"]),
+        operations.application,
+    )
+    if book is None or application is None or operations.workspace_manifest is None:
+        return {}
+    known: Mapping[str, str | None] = saved_portfolio_sectors(
+        workspace=operations.workspace_session.workspace,
+        manifest=operations.workspace_manifest,
+        program=application.ledger.load_program(book.program_hash),
+        session=date.fromisoformat(formed),
+    )["by_listing"]
+    return known
 
 
 def _book_of(
@@ -390,7 +476,7 @@ def _book_of(
 def _index(workspace: Path) -> tuple[MarketDataRepository, str] | None:
     """The prices and the index fund's listing in them; None in a workspace without it."""
     market = MarketDataRepository(workspace)
-    if not market.path.is_file():
+    if not holds_market(market):
         return None
     reference = FeatureStateRepository(workspace, market_data=market).market_reference(
         SPY_REFERENCE_ID
@@ -437,13 +523,103 @@ def _prices(
     return found
 
 
+def worth_at_opens(prices: ProjectedColumns) -> np.ndarray:
+    """What a dollar put in at the first open came to by each open, its dividends put back in."""
+    opens = prices.open_split_adjusted
+    return np.asarray(np.cumprod(np.r_[1.0, (opens[1:] + prices.dividends[1:]) / opens[:-1]]))
+
+
+def price_history(
+    operations: _PortfolioOperationsCore, listings: Sequence[str], through: date
+) -> PriceHistory:
+    """What a dollar in each listing, and in the index, came to by each session's open.
+
+    Args:
+        operations: The Host's operations: its workspace.
+        listings: The listings of the columns, in order.
+        through: The last session read; the first is the first the index holds.
+
+    Raises:
+        NotHeld: The workspace holds no price of the index.
+    """
+    index = _index(operations.workspace_session.workspace)
+    if index is None:
+        raise NotHeld("book_risk.index_prices_not_held")
+    market, fund = index
+    found = _prices(market, (*dict.fromkeys((*listings, fund)),), date.min, through)
+    if fund not in found:
+        raise NotHeld("book_risk.index_prices_not_held")
+    sessions = found[fund].sessions
+    worth = np.full((len(sessions), len(listings) + 1), np.nan)
+    for column, listing in enumerate((*listings, fund)):
+        if (prices := found.get(listing)) is None:
+            continue
+        came = worth_at_opens(prices)
+        _, rows, own = np.intersect1d(sessions, prices.sessions, return_indices=True)
+        worth[rows, column] = came[own]
+    return PriceHistory(tuple(sessions.tolist()), worth[:, :-1], worth[:, -1])
+
+
+def day_ranks(operations: _PortfolioOperationsCore, day: date) -> DayRanks:
+    """Where each name of the workspace's list stood on each factor at a day's close.
+
+    Raises:
+        DataError: The day has no factor values, or can no longer be read as it was known.
+    """
+    from alphalattice.control.product_host.research_authoring import (  # lazy: for this alone
+        feature_activations,
+    )
+    from alphalattice.foundation.data_layer import history  # lazy: as above
+
+    workspace = operations.workspace_session.workspace
+    (found,) = strategy_days(
+        workspace,
+        feature_activations.workspace_feature_catalog(workspace),
+        (day,),
+        now_us=cutoff(utc_now()),
+        lived=lived_days(history.read_forward_record()),
+    )
+    return DayRanks(found.listings, found.table.factor_ids, found.table.ranks)
+
+
+def study_record(operations: _PortfolioOperationsCore, task: str | None) -> StudyRecord:
+    """What a saved study's model expected of its book each session, and what came.
+
+    Raises:
+        NotHeld: The workspace no longer holds the study, or it kept no risk of its days, or its
+            report is about fewer of them than say anything of a model.
+    """
+    book, application = (
+        _book_of(operations, {"source_book_task_id": task}),
+        operations.application,
+    )
+    if book is None or application is None:
+        raise NotHeld("book_risk.study_not_held")
+    result = application.ledger.load_result(book.result_hash)
+    facts = application.ledger.load_report(result.report_hash).risk_facts
+    if not facts:
+        raise NotHeld("book_risk.study_without_risk")
+    if len(facts) < _TELLING:
+        raise NotHeld("book_risk.study_too_short")
+    economics = application.ledger.load_economics(result.economic_ledger_hash)
+    # the returns are of every session the study ran, the facts of those its report is about
+    ran = application.ledger.load_execution(result.execution_ledger_hash).formation_sessions
+    came = dict(zip(ran, economics.net_simple_returns, strict=True))
+    sessions = tuple(one.formation_session for one in facts)
+    return StudyRecord(
+        sessions,
+        np.array([one.total_predicted_volatility for one in facts]),
+        np.array([came[session] for session in sessions]),
+    )
+
+
 def listing_prices(
     workspace: Path, listings: Sequence[str], first: date, through: date
 ) -> dict[str, ProjectedColumns]:
     """Each listing's prices over the span, as `_prices` reads them; none for one the workspace's
     market store has never held, and in a workspace without one."""
     market = MarketDataRepository(workspace)
-    if not market.path.is_file():
+    if not holds_market(market):
         return {}
     held = market.listing_raw_ranges(listings, through=through)
     return _prices(market, list(held), first, through) if held else {}

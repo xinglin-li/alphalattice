@@ -226,6 +226,18 @@ class HostLog:
                 CREATE INDEX IF NOT EXISTS event_reflection_task
                 ON event(workspace_id, json_extract(attrs, '$.task_id'), seq)
                 WHERE type = 'product.operation';
+
+                -- Private working state, like the deletion queue. It is not replayed.
+                CREATE TABLE IF NOT EXISTS goal_direction_pending (
+                    workspace_id TEXT NOT NULL REFERENCES workspace(workspace_id),
+                    goal_id TEXT NOT NULL REFERENCES goal(goal_id),
+                    revision TEXT NOT NULL,
+                    position INTEGER NOT NULL,
+                    direction_id TEXT NOT NULL,
+                    followed INTEGER NOT NULL CHECK (followed IN (0, 1)),
+                    why TEXT,
+                    PRIMARY KEY (workspace_id, goal_id, position)
+                ) WITHOUT ROWID;
                 """)
         except BaseException:
             try:
@@ -435,8 +447,15 @@ class HostLog:
                 return self.append(row, text, body, committed=committed)
         return self.append(row, text, body, committed=committed)
 
-    def record_set(self, rows: Sequence[LogSetEvent], *, node: str = "kernel") -> None:
-        """Record one decision's ordered, textless collection, validation or experience events."""
+    def record_set(
+        self,
+        rows: Sequence[LogSetEvent],
+        *,
+        node: str = "kernel",
+        actor: tuple[str, str] = ("host", "host"),
+    ) -> None:
+        """Record one decision's ordered, textless collection, validation, experience or tag
+        events, as one actor's."""
         if not rows:
             return
         kinds = {type_ for type_, _, _, _ in rows}
@@ -450,7 +469,12 @@ class HostLog:
         elif kinds == {"artifact.collected"}:
             if any(attrs for _, _, attrs, _ in rows):
                 raise ValueError("collection set events carry only their artifact identity")
-        elif kinds not in ({"protected_validation.claimed"}, {"experience.recorded"}):
+        elif kinds not in (
+            {"protected_validation.claimed"},
+            {"experience.recorded"},
+            {"tag.added"},
+            {"tag.removed"},
+        ):
             raise ValueError("event types cannot be recorded together as a set")
         with self.unit() as con:
             definitions = {}
@@ -462,7 +486,13 @@ class HostLog:
             for type_, subject, attrs, workspace in rows:
                 version, spec = definitions[type_]
                 row = envelope(
-                    type_, subject, attrs, workspace=workspace, node=node, version=version
+                    type_,
+                    subject,
+                    attrs,
+                    workspace=workspace,
+                    actor=actor,
+                    node=node,
+                    version=version,
                 )
                 row["recorded_us"] = self.clock()
                 admitted = admit(row, None, spec, superseded)
@@ -734,6 +764,36 @@ class HostLog:
                 _sync(self._wal)
         finally:
             _run(actions, committed=statement == "COMMIT")
+
+
+def define_in(
+    log: HostLog,
+    con: sqlite3.Connection,
+    family: str,
+    name: str,
+    text: str,
+    spec: Mapping[str, Any] | None = None,
+    *,
+    workspace: str | None,
+    version: int = 1,
+) -> str:
+    """Register this version of a Host definition once, in `log`'s unit `con` and recorded in
+    `workspace`; its lineage."""
+    exists = "SELECT 1 FROM definition WHERE family = ? AND name = ? AND version = ?"
+    if con.execute(exists, (family, name, version)).fetchone() is None:
+        key = {"family": family, "name": name, "version": version}
+        body = key | {"spec": dict(spec or {}), "status": "standard", "owner": "host", "text": text}
+        if version > 1:
+            body["relation"] = "not_comparable"
+        log.record(
+            "definition.registered",
+            ("definition", f"{family}/{name}"),
+            key,
+            text=json.dumps(body, sort_keys=True),
+            node="host",
+            workspace=workspace,
+        )
+    return require_lineage(con, family, name)
 
 
 def _sync(wal: str) -> None:

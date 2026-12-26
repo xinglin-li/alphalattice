@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from contextlib import nullcontext, suppress
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from threading import Thread
 from types import SimpleNamespace
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 from uuid import UUID
 
 import duckdb
@@ -21,7 +22,11 @@ from alphalattice.control.data_platform.data_decision_rule import (
     DataDecisionRule,
     rule_actor_id,
 )
-from alphalattice.control.product_host.composition import portfolio_operations_results
+from alphalattice.control.data_platform.index_changes import IndexOwes
+from alphalattice.control.product_host.composition import (
+    data_operations,
+    portfolio_operations_results,
+)
 from alphalattice.control.product_host.composition import research_update_automation as daily
 from alphalattice.control.product_host.composition.decision_advancement import (
     PLAN_FIELDS,
@@ -56,6 +61,14 @@ from alphalattice.control.workspace_runtime.content_store import (
 )
 from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.interface.local_application.goals import (
+    DAILY_NETWORK_ASK,
+    DAILY_NETWORK_ASKS,
+    INDEX_CHANGE_ASKS,
+)
+from alphalattice.interface.local_application.portfolio_request_fields.contracts import (
+    PortfolioResearchOperation,
+)
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest as Request,
 )
@@ -235,6 +248,7 @@ class _Hosts:
         self.answer: Callable[[str], dict[str, object]] = lambda _: {"status": "NOTHING_DUE"}
         self.published: list[UUID] = []
         self.closing: tuple[str, ...] = ()
+        self.owes: IndexOwes = ""
 
     def host(self, manifest: ResearchWorkspaceManifest) -> ResearchUpdateAutomation:
         def execute(request: Any) -> dict[str, object]:
@@ -250,6 +264,7 @@ class _Hosts:
             clock=lambda: self.now,
             execute=execute,
             published=lambda _: reversed(self.published),
+            index_owes=lambda: self.owes,
         )
 
     def next_day(self, automation: ResearchUpdateAutomation) -> list[str | None]:
@@ -596,7 +611,7 @@ def test_a_day_whose_operation_raises_is_owed_as_a_refused_one(
     assert [operation for operation, _ in hosts.asked] == [*before, PLAN, RUN]
 
 
-ENDS = {code: ("BLOCKED", code, 7) for code in sorted(daily._OVERTAKEN)} | {
+ENDS = {code: ("BLOCKED", code, 7) for code in sorted(daily.OVERTAKEN)} | {
     "a-persons-cancellation": ("CANCELLED", "workspace_data_update.stale_plan", 1),
     "a-held-price": ("BLOCKED", "workspace_data_update.price_review_required", 1),
     "a-changed-list": ("BLOCKED", daily._MEMBERSHIP_CHANGED, 1),
@@ -647,7 +662,7 @@ def test_every_stop_worded_as_overtaken_is_planned_again() -> None:
     words = json.loads(table.read_text(encoding="utf-8"))
     said = "workspace_data.moved_after_the_plan"
     assert {code for code, row in words.items() if row.get("message_id") == said} == (
-        daily._OVERTAKEN
+        daily.OVERTAKEN
     )
 
 
@@ -1229,9 +1244,13 @@ def test_a_stopped_day_past_the_rules_bound_names_what_it_passed(
         )
         for lifecycle, day in lifecycles
     ]
-    issues: Any = SimpleNamespace(session=SimpleNamespace(workspace=tmp_path))
-    case: Any = SimpleNamespace(case_token="case", listing_ids=("L1",))
-    universe: Any = SimpleNamespace(listings=range(470))
+    issues: Any = SimpleNamespace(
+        session=SimpleNamespace(workspace=tmp_path), market=MarketDataRepository(tmp_path)
+    )
+    case: Any = SimpleNamespace(
+        case_token="case", failure_code="data.unexplained_raw_move", listing_ids=("L1",)
+    )
+    universe: Any = SimpleNamespace(listings=range(470), revision_sha256="m")
     escalated = WorkspaceDataIssueApplication._escalation(
         issues, None, universe, (case,), set(), stopped_days(days)
     ).get("escalated_by_rule")
@@ -1290,6 +1309,7 @@ def test_a_finished_update_stays_readable_once_another_strategy_starts(change: s
         content_hash=fixture_digest("plan"),
         workspace_manifest_hash=owner._bound_fields(),
         target=target,
+        file_hash=None,
         requests=((0, target),),
         score_implementation_hash=fixture_digest("scoring"),
         bindings=(
@@ -1303,7 +1323,9 @@ def test_a_finished_update_stays_readable_once_another_strategy_starts(change: s
         ),
     )
     ran = owner._score_plan(plan, target, "source", 0)
-    owner._need = lambda *_: SimpleNamespace(products=("market", "features"), source_hash="source")
+    owner._need = lambda *_: SimpleNamespace(
+        products=("market", "features"), source_hash="source", known_us=None
+    )
     owner._load = lambda category, *_: SimpleNamespace(through=target, plan_hash=plan.content_hash)
     owner._verify_feature_group = lambda steps, **_: (ran,)
     if change != "nothing":
@@ -1314,3 +1336,278 @@ def test_a_finished_update_stays_readable_once_another_strategy_starts(change: s
             DecisionAdvancementApplication._verify_products(owner, plan, STAGES[2])
         return
     assert DecisionAdvancementApplication._verify_products(owner, plan, STAGES[2]) is None
+
+
+INDEX = pytest.mark.proves("product_host.the_daily_update_takes_the_indexs_own_changes")
+DATA_PLAN, DATA_RUN = "DATA_UPDATE_PLAN", "DATA_UPDATE_RUN"
+READ_ONCE = {
+    DATA_PLAN: {"status": "PLANNED", "plan_hash": "d" * 64},
+    DATA_RUN: {"status": "ADMITTED", "task_id": str(OTHER_DAY)},
+    PLAN: {"status": "PLANNED", "update_plan_hash": "a" * 64},
+    RUN: {"status": "ADMITTED", "task_id": str(DAY)},
+}
+NONE_RUNS = workspace(decision_updates=())
+"""The schedule's strategy is installed, and none of the workspace's runs forward."""
+CHANGE_FIRST = {"failure_code": daily.INDEX_CHANGE_FIRST, "plan_hash": "e" * 64}
+
+
+@INDEX
+@pytest.mark.parametrize(
+    ("owes", "answers", "asked"),
+    [
+        pytest.param("", {}, [PLAN, RUN], id="nothing-waits"),
+        pytest.param("READING", {}, [DATA_PLAN, DATA_RUN, PLAN, RUN], id="its-list-is-read-first"),
+        pytest.param(
+            "READING",
+            {DATA_PLAN: {"status": "REFUSED"}},
+            [DATA_PLAN, PLAN, RUN],
+            id="no-list-to-read",
+        ),
+        pytest.param("", {PLAN: CHANGE_FIRST}, [PLAN, DATA_RUN, PLAN], id="its-change-is-due"),
+    ],
+)
+def test_a_day_is_planned_on_the_list_its_data_update_leaves(
+    tmp_path: Path, owes: IndexOwes, answers: dict[str, Any], asked: list[str]
+) -> None:
+    """What the index's list still owes that evening runs before the day, each once: a data update
+    that settles nothing leaves the day to its own plan."""
+    hosts = _Hosts(tmp_path)
+    automation = hosts.host(ONE)
+    hosts.owes, hosts.answer = (
+        owes,
+        lambda operation: (READ_ONCE | answers).get(operation, {"status": "DONE"}),
+    )
+    automation.configure(enabled=True, package_ids=(BOOK,), chosen_by="HUMAN")
+    for _ in range(4):
+        automation._cycle()
+    assert [operation for operation, _ in hosts.asked if operation.endswith(("PLAN", "RUN"))] == (
+        asked
+    )
+
+
+@INDEX
+@pytest.mark.parametrize(
+    ("ends", "published"),
+    [
+        pytest.param("PUBLISHED", True, id="the-day-ended"),
+        pytest.param("BLOCKED", False, id="the-day-stopped"),
+    ],
+)
+def test_a_list_whose_companies_stayed_is_published_once_the_day_has_ended(
+    tmp_path: Path, ends: str, published: bool
+) -> None:
+    """The day itself read it, and no company joined or left: the same evening publishes it, but
+    never under a day that stopped and is still to be continued on what it was planned for."""
+    hosts = _Hosts(tmp_path)
+    automation = hosts.host(ONE)
+
+    def answer(operation: str) -> dict[str, object]:
+        if operation == RUN:
+            hosts.owes = "PUBLICATION"
+        if operation == DATA_RUN:
+            hosts.owes = ""
+        return READ_ONCE.get(operation, {"status": ends})
+
+    hosts.answer = answer
+    automation.configure(enabled=True, package_ids=(BOOK,), chosen_by="HUMAN")
+    for _ in range(4):
+        automation._cycle()
+    asked = [operation for operation, _ in hosts.asked if operation.endswith(("PLAN", "RUN"))]
+    assert asked == [PLAN, RUN, *([DATA_PLAN, DATA_RUN] if published else [])]
+
+
+@INDEX
+@pytest.mark.parametrize("first", ["refused", "raises"])
+def test_an_index_update_that_did_not_start_is_asked_again_with_its_day(
+    tmp_path: Path, first: str
+) -> None:
+    """What holds it for a moment leaves neither the change nor the day to the next session."""
+    hosts, left = _Hosts(tmp_path), [first]
+    automation = hosts.host(ONE)
+
+    def answer(operation: str) -> dict[str, object]:
+        if operation == DATA_RUN:
+            if left and left.pop() == "raises":
+                raise OSError("held")
+            if len(hosts.asked) == 2:
+                return {"status": "REFUSED_QUEUE_FULL"}
+        if operation == PLAN and len(hosts.asked) < 4:
+            return {"status": "REFUSED", **CHANGE_FIRST}
+        return READ_ONCE.get(operation, {"status": "DONE"})
+
+    hosts.answer = answer
+    automation.configure(enabled=True, package_ids=(BOOK,), chosen_by="HUMAN")
+    with pytest.raises(OSError, match="held") if first == "raises" else nullcontext():
+        automation._cycle()
+    automation.command_completed()
+    for _ in range(3):
+        automation._cycle()
+    asked = [operation for operation, _ in hosts.asked if operation.endswith(("PLAN", "RUN"))]
+    assert asked == [PLAN, DATA_RUN, PLAN, DATA_RUN, PLAN, RUN]
+
+
+@INDEX
+def test_a_day_is_planned_at_once_where_its_index_update_has_already_ended(tmp_path: Path) -> None:
+    """Its Task ended before the day was put back behind it: no later idle tells of it."""
+    hosts = _Hosts(tmp_path)
+    automation = hosts.host(ONE)
+
+    def answer(operation: str) -> dict[str, object]:
+        if operation == DATA_RUN:
+            automation.command_completed()
+        return READ_ONCE.get(operation, {"status": "DONE"})
+
+    hosts.owes, hosts.answer = "READING", answer
+    automation.configure(enabled=True, package_ids=(BOOK,), chosen_by="HUMAN")
+    automation._cycle()
+    assert automation.readback()["next_due_at"] == hosts.now.isoformat()
+    automation._cycle()
+    assert [operation for operation, _ in hosts.asked] == [DATA_PLAN, DATA_RUN, PLAN, RUN]
+
+
+def _admitted_to_the_host() -> set[str]:
+    """Of every operation the product has, those the Host may ask of itself where this is called."""
+
+    def may(operation: str) -> bool:
+        with suppress(ValueError):  # the fence's own test holds the code it refuses by
+            daily.require_service_operation(operation, "SERVICE_AUTOMATION")
+            return True
+        return False
+
+    return {
+        operation for operation in get_args(PortfolioResearchOperation.__value__) if may(operation)
+    }
+
+
+@INDEX
+def test_only_the_schedules_own_step_for_its_list_adds_to_what_the_host_may_ask(
+    tmp_path: Path,
+) -> None:
+    """Of every operation the product has, a data update alone is added, for the length of the
+    schedule's own step; approving a change never is."""
+    always, hosts, inside = _admitted_to_the_host(), _Hosts(tmp_path), {}
+    automation = hosts.host(ONE)
+
+    def answer(operation: str) -> dict[str, object]:
+        inside.setdefault(operation, _admitted_to_the_host())
+        return READ_ONCE.get(operation, {"status": "DONE"})
+
+    hosts.owes, hosts.answer = "READING", answer
+    automation.configure(enabled=True, package_ids=(BOOK,), chosen_by="HUMAN")
+    for _ in range(4):
+        automation._cycle()
+    assert inside[DATA_PLAN] == inside[DATA_RUN] == always | {DATA_PLAN, DATA_RUN}
+    assert inside[PLAN] == inside[RUN] == _admitted_to_the_host() == always
+
+
+@INDEX
+@pytest.mark.parametrize("ends", ["the-schedule-is-turned-off", "no-strategy-of-its-runs"])
+def test_the_list_is_left_alone_once_no_schedule_runs_on_it(tmp_path: Path, ends: str) -> None:
+    """The person's stop holds from the step after it, and a list no strategy of the schedule runs
+    on is not the schedule's to read."""
+    hosts = _Hosts(tmp_path)
+    automation = hosts.host(ONE if ends == "the-schedule-is-turned-off" else NONE_RUNS)
+    automation.configure(enabled=True, package_ids=(BOOK,), chosen_by="HUMAN")
+
+    def answer(operation: str) -> dict[str, object]:
+        if operation == DATA_PLAN:
+            automation.configure(enabled=False, package_ids=(), chosen_by="HUMAN")
+        return READ_ONCE.get(operation, {"status": "DONE"})
+
+    hosts.owes, hosts.answer = "READING", answer
+    for _ in range(4):
+        automation._cycle()
+    asked = [operation for operation, _ in hosts.asked]
+    if ends == "the-schedule-is-turned-off":
+        assert DATA_PLAN in asked and not {DATA_RUN, RUN} & set(asked)
+    else:
+        assert not {DATA_PLAN, DATA_RUN} & set(asked)
+
+
+def _yes(question: str) -> dict[str, object]:
+    return {"question": question, "words": "Yes.", "agent_vendor": "claude"}
+
+
+@INDEX
+def test_only_the_words_that_name_the_indexs_changes_cover_them(tmp_path: Path) -> None:
+    """An earlier release's question said nothing of them, so its yes covers none; the person's
+    later one does, through another choice of strategies and until the schedule is off."""
+    hosts = _Hosts(tmp_path)
+    automation = hosts.host(BOTH)
+    on = {"enabled": True, "package_ids": (BOOK,), "chosen_by": "HUMAN"}
+    assert automation.index_yes() is None and not automation.runs_on_the_list()
+    for words in DAILY_NETWORK_ASKS - INDEX_CHANGE_ASKS:
+        automation.configure(**on, relayed=_yes(words))
+        assert automation.index_yes() is None and automation.runs_on_the_list()
+    given = hosts.now
+    automation.take_index_changes(_yes("Use the new list, and the later ones too?"))
+    hosts.now += timedelta(days=1)
+    automation.configure(**on | {"package_ids": (BOOK, DRAFTED)})
+    kept = automation.index_yes()
+    assert kept is not None and kept.given_at == given
+    automation.configure(enabled=False, package_ids=(), chosen_by="HUMAN")
+    assert automation.index_yes() is None
+    automation.configure(**on, relayed=_yes(DAILY_NETWORK_ASK))
+    covered = automation.index_yes()
+    assert covered is not None and covered.given_at == hosts.now
+
+
+@INDEX
+@pytest.mark.parametrize("later", [None, True])
+@pytest.mark.parametrize(
+    ("workspace_of", "enabled", "asks_index", "offered_both"),
+    [
+        pytest.param(ONE, True, True, True, id="the-indexs-own-change"),
+        pytest.param(ONE, False, True, False, id="no-daily-update-runs"),
+        pytest.param(ONE, True, False, False, id="an-audit-or-another-confirmation"),
+        pytest.param(NONE_RUNS, True, True, False, id="a-list-no-strategy-of-it-runs-on"),
+    ],
+)
+def test_one_question_takes_this_change_or_the_later_ones_too(
+    tmp_path: Path,
+    workspace_of: Any,
+    enabled: bool,
+    asks_index: bool,
+    offered_both: bool,
+    later: bool | None,
+) -> None:
+    """The plan offers both answers on a change the index made to the list a daily update runs on;
+    on anything else the second is refused before anything is approved."""
+    hosts, confirmed = _Hosts(tmp_path), []
+    automation = hosts.host(workspace_of)
+    automation.configure(enabled=enabled, package_ids=(BOOK,) * enabled, chosen_by="HUMAN")
+
+    def confirm(plan: str, *, caller: str) -> SimpleNamespace:
+        confirmed.append((plan, caller))
+        return SimpleNamespace(task_id=DAY, lifecycle="QUEUED")
+
+    host: Any = SimpleNamespace(
+        automation=automation,
+        data_update=SimpleNamespace(
+            confirm=confirm,
+            asks_index_change=lambda _: asks_index,
+            plan=lambda **_: {"next_requests": {"confirm": {"update_plan_hash": "f" * 64}}},
+        ),
+        dispatcher=SimpleNamespace(clock=lambda: hosts.now),
+        workspace_session=SimpleNamespace(
+            task_control_registry=SimpleNamespace(
+                task=lambda _: SimpleNamespace(task_kind=data_operations.DATA_UPDATE_TASK_KIND)
+            )
+        ),
+    )
+    offered = data_operations._data_update(host, Request(operation=DATA_PLAN), "HUMAN")
+    asks: Any = offered["next_requests"]
+    assert set(asks) == ({"confirm", "confirm_and_later"} if offered_both else {"confirm"})
+    if offered_both:
+        assert asks["confirm_and_later"] == asks["confirm"] | {"later_index_changes": True}
+    answer = Request(
+        operation="DATA_CHANGE_CONFIRM", update_plan_hash="f" * 64, later_index_changes=later
+    )
+    if later and not offered_both:
+        with pytest.raises(ValueError, match="later_index_changes_not_offered"):
+            data_operations._data_confirm(host, answer, "HUMAN")
+        assert not confirmed
+        return
+    assert data_operations._data_confirm(host, answer, "HUMAN")["status"] == "APPROVED"
+    assert confirmed == [("f" * 64, "HUMAN")]
+    assert (automation.index_yes() is not None) == bool(later)

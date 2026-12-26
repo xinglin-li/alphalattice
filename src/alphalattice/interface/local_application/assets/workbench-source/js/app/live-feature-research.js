@@ -134,7 +134,7 @@ const LiveFeatureResearch = (() => {
   }
   function comparison(r, factor) {
     const e = (r.out_of_sample_evidence || [])[0], pairs = r.correlation_with_present_factors || [], change = r.alpha_change || null;
-    const evidence = e ? [[t('Classification'), coded(e.classification)], [t('Rank IC (mean, oriented)'), exact(e.mean_oriented_rank_ic)], [t('BY q-value'), exact(e.rank_ic_by_q_value)], [t('Pair coverage (fraction)'), exact(e.validation_pair_coverage_mean)]] : [];
+    const evidence = e ? [[t('Classification'), evidenceClass(e.classification, null)], [t('Rank IC (mean, oriented)'), exact(e.mean_oriented_rank_ic)], [t('BY q-value'), exact(e.rank_ic_by_q_value)], [t('Pair coverage (fraction)'), exact(e.validation_pair_coverage_mean)]] : [];
     // studies the owner refused to compare stand on what each scored -- no change is claimed, the owner says why
     const refused = r.alpha_standing === 'NOT_COMPARED', moved = change && !refused ? ALPHA.filter((k) => change[k] != null).map((k) => [codeWords(k), signed(change[k], 'ratio', 4)]) : [];
     const standing = refused ? html`<h3>${t('Alpha study, with the formula against without')}</h3>${kv([[t('Comparison'), coded('NOT_COMPARED')], ...(r.alpha_refusal?.failure_code ? [[t('Code'), codedSubject(r.alpha_refusal.failure_code)]] : [])], 'kv-columns')}${r.alpha_refusal?.detail ? html`<p class="caption owner-text">${r.alpha_refusal.detail}</p>` : ''}` : '';

@@ -97,6 +97,8 @@ class PortfolioForwardPrewarm:
         self._stopping = Event()
         self._started = False
         self._asked = Event()
+        self._ended: list[UUID] = []
+        """The dated updates that ended and whose tools' answers are not yet kept."""
         self._loads = list(FIRST_LOADS)
         self._later = timers.job(
             "forward-prewarm", lambda: operations.dispatcher.clock(), self._wake.event.set
@@ -134,6 +136,8 @@ class PortfolioForwardPrewarm:
         except Exception:
             return
         if task is not None and task.lifecycle is TaskLifecycle.SUCCEEDED:
+            if kind == ADVANCEMENT_TASK_KIND:
+                self._ended.append(task_id)
             self.wake()
 
     def start(self) -> None:
@@ -201,6 +205,13 @@ class PortfolioForwardPrewarm:
 
         with verified_lifecycle_admissions():
             self._read_bound_book(bindings)
+            self._keep_ended_days()
+
+    def _keep_ended_days(self) -> None:
+        from . import tool_calls  # lazy: only once an update has ended
+
+        while self._ended and not self._stopping.is_set():
+            tool_calls.keep_day(self.operations, self._ended.pop(0))
 
     def _read_bound_book(self, bindings: tuple[ResearchWorkspaceDecisionUpdate, ...]) -> None:
         activations = self.operations.activations

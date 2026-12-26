@@ -52,15 +52,16 @@ from alphalattice.evidence.alternative_evidence.publication.artifacts import (
 )
 from alphalattice.interface.local_application import (
     cli_contract,
+    goals,
     host_lookup,
     native_bridge,
     native_setup,
     retrieval_environment,
 )
 from alphalattice.interface.local_application import client as client_module
+from alphalattice.interface.local_application.answer_heads import PRINT_BYTES
 from alphalattice.interface.local_application.cli import command_parser, main
 from alphalattice.interface.local_application.cli_contract import (
-    AGENT_HOST_WAITS,
     client_failure,
     client_refusal,
     command,
@@ -78,6 +79,7 @@ from alphalattice.interface.local_application.questions import (
 )
 from alphalattice.interface.local_application.review_evidence import REVIEW_DETAIL
 from alphalattice.interface.local_application.thin_cli import HostContact
+from alphalattice.kernel.config import AGENT_HOSTS, AgentHost
 from alphalattice.protocols.actor_execution.bundles import (
     AgentBundleRecord,
     bundle_directory_key,
@@ -133,7 +135,7 @@ def test_the_follow_asks_the_host_to_wait_instead_of_polling(
     )
     answers = iter(
         [{**running, "current_stage": stage} for stage in ("input", "input", "features")]
-        + [dict(running, status="SUCCEEDED", lifecycle="SUCCEEDED")]
+        + [dict(running, status="SUCCEEDED", lifecycle="SUCCEEDED", detail="Judge the next.")]
     )
 
     class _Client:
@@ -143,11 +145,14 @@ def test_the_follow_asks_the_host_to_wait_instead_of_polling(
             sent.append(document)
             return next(answers)
 
-    admitted = {"status": "TASK_ADMITTED", "task_id": task_id, "lifecycle": "QUEUED"}
+    unsaid = {"not_given": ["--change"], "detail": "Say what changed with `--change`."}
+    admitted = {"status": "ADMITTED", "task_id": task_id, "lifecycle": "QUEUED", **unsaid}
     paced: list[float] = []
     monkeypatch.setattr(waits, "pause", lambda seconds, **_: paced.append(seconds))
     final = client_module._follow(_Client(), admitted, 60)  # type: ignore[arg-type]
     assert final["lifecycle"] == "SUCCEEDED" and final["admission"] == admitted
+    said = f"{unsaid['detail']} Judge the next."
+    assert final["detail"] == said, "what only its agent can say stands before the end's own"
     assert all(d["operation"] == "STATUS" and 0 < d["wait_seconds"] <= 20 for d in sent)
     # Only the unchanged read that came back at once waits, out to a second, before the next.
     assert len(sent) == 4 and len(paced) == 1 and 0.9 < paced[0] <= 1.0
@@ -159,7 +164,7 @@ def test_the_follow_asks_the_host_to_wait_instead_of_polling(
     assert [line["current_stage"] for line in progress] == ["input", "features", None]
     assert [line["state"] for line in progress[:2]] == [["RUNNING", 0, 2]] * 2
     # On Codex it names both ways: the queued wake when idle, this one call under a goal.
-    codex = AGENT_HOST_WAITS["codex"]
+    codex = AGENT_HOSTS["codex"].follow
     assert "--notify codex-queue" in codex and "get_goal" in codex
     # A long follow's progress lines and its compact or summary answer together fit one inline
     # read: past their share the progress says once that the rest is left out, and the answer
@@ -715,7 +720,7 @@ def test_max_wait_is_the_waiters_only_timer(monkeypatch, tmp_path, capsys, end) 
         waited = json.loads(capsys.readouterr().out)
         assert any(d.get("wait_seconds") for d in asked), asked
         assert waited["next_action"] == "READ_ITS_STATUS_AND_WAIT_AGAIN"
-        assert waited["next_commands"]["wait"] == reported["next_commands"]["wait"]
+        assert waited["next_command"] == reported["next_commands"]["wait"]
         assert "--wait" not in shlex.split(event["read"])
     assert [d.get("status_section") for d in stub.sent] == [None, None]
     if not capped:
@@ -762,7 +767,7 @@ def test_max_wait_is_the_waiters_only_timer(monkeypatch, tmp_path, capsys, end) 
     answer = json.loads(capsys.readouterr().out)
     assert answer["next_action"] == "READ_ITS_STATUS_AND_WAIT_AGAIN"
     offer = ["activity", "wait", "--goal", goal, "--max-wait", "1"]
-    assert shlex.split(answer["next_commands"]["wait"])[-6:] == offer
+    assert shlex.split(answer["next_command"])[-6:] == offer
 
     task = str(uuid4())
     pending = client_module.LocalResearchClientError("local_client.service_not_running")
@@ -782,7 +787,7 @@ def test_max_wait_is_the_waiters_only_timer(monkeypatch, tmp_path, capsys, end) 
         "READ_ITS_STATUS_AND_WAIT_AGAIN",
     )
     offer = ["activity", "wait", "--task", task, "--max-wait", "1"]
-    assert shlex.split(answer["next_commands"]["wait"])[-6:] == offer
+    assert shlex.split(answer["next_command"])[-6:] == offer
 
 
 def test_a_goal_wait_ends_on_the_next_task_end_it_did_not_see_begin(monkeypatch) -> None:
@@ -2554,7 +2559,9 @@ def _assert_first_use_continues_on_the_same_task(
         monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", str(uuid4()))
     long_continuation = view == "long-continuation"
     if oversized:
-        launcher = "C:/proof/" + "\u79d1" * 232 + "/alphalattice.exe"
+        # Long enough that the print overflows under a short folder, and short enough that the
+        # question still stands in it under a long one: the folder is part of the command.
+        launcher = "C:/proof/" + "\u79d1" * 180 + "/alphalattice.exe"
         monkeypatch.setattr(cli_contract, "command_prefix", lambda **_: (launcher,))
     sentence = "\u95ee" * 1200 if long_continuation else "Positions for Monday."
     if powershell:
@@ -2585,46 +2592,32 @@ def _assert_first_use_continues_on_the_same_task(
         "--max-wait",
         "1",
         *(["--output", str(saved_path)] if saved else []),
+        *(["--list", "large"] if powershell else []),  # the road whose book run sends a document
     ]
     assert main(argv, serve=lambda _: pytest.fail("no serve")) == 3
-    output = capsys.readouterr().out
-    answer = json.loads(output)
-    assert next(iter(answer)) == "data", answer
-    asks = answer["data"]["first_use"]["ask_now"]
-    assert len(output.rstrip("\n").encode("utf-8")) <= client_module.BOUNDED_READ_BYTES
-    saved_body = json.loads(saved_path.read_text(encoding="utf-8")) if saved else {}
-    saved_first_use = saved_body.get("first_use", {})
+    output = capsys.readouterr()
+    answer = json.loads(output.out)
+    assert next(iter(answer)) == "status", answer
+    # The question's words stand whole, once: on a line of their own where the session reads the
+    # command as it runs, else in the answer. Every other part is read from the saved answer, which
+    # a first use given no `--output` saves itself.
+    assert len(output.out.encode("utf-8")) + len(output.err.encode("utf-8")) <= PRINT_BYTES
+    kept = Path(answer["output_file"])
+    assert (kept == saved_path) == saved
+    assert saved or kept == host.workspace / "output/answers/first-use-prepare-2026-10-12.json"
+    saved_first_use = json.loads(kept.read_text(encoding="utf-8"))["first_use"]
+    lines = [json.loads(line) for line in output.err.splitlines()]
+    (asks,) = [line["ask_now"] for line in (*lines, answer) if line.get("ask_now")]
+    intact = saved_first_use["ask_now"]
+    said = "prompt_zh" if long_continuation else "prompt"  # in the sentence's own language
+    assert [ask[said] for ask in asks] == [ask[said] for ask in intact] and len(asks) == 1
+    assert client_module.answer_part({"first_use": saved_first_use}, "first_use.ask_now.0.relay")
     if oversized:
-        assert isinstance(asks, list), asks  # the questions stay, never a mark in their place
-        assert len(asks) == 1
-        prompt = "question" if view.startswith("oversize-claude-") else "title"
-        assert all(ask["prompt"][prompt] and ask["prompt_zh"][prompt] for ask in asks)
-        assert all("relay" not in ask for ask in asks)
-        data = answer["data"]
-        first = data["first_use"]
-        if summary:
-            assert answer["representation"] == "alphalattice.read-summary.v1"
-            assert answer["full_answer"] == {"file": str(saved_path)}
-        else:
-            assert first["full_answer"] == (
-                {"file": str(saved_path)} if saved else {"view": "full"}
-            )
-        omissions = set(answer["omitted_sections"])
-        assert first["date"]["entry_session"] == "2026-10-12"
-        assert {"first_use.ask_now", "first_use.road"} <= omissions
-        if saved:
-            assert first["date"] == saved_first_use["date"]
-            assert saved_body.keys() - data.keys() <= omissions
-            assert {
-                f"first_use.{key}" for key in saved_first_use.keys() - first.keys()
-            } <= omissions
-            intact = saved_first_use["ask_now"]
-            assert all(next(iter(item)) == "relay" for item in intact)
-            assert len(json.dumps(intact).encode("utf-8")) > client_module.BOUNDED_READ_BYTES
+        assert ("ask_now" in answer) == view.startswith("oversize-claude-")
+        named = [name.partition(".")[0] for name in answer["omitted_sections"]]
+        # Beside a command this long the names give way to `data`, the whole answer.
+        assert "first_use" in named or "data" in named
         return
-    assert asks and all(next(iter(item)) == "relay" for item in asks)
-    if saved:
-        assert asks == saved_first_use["ask_now"]
     if long_continuation:
         assert "next_command" not in answer
         printed = saved_first_use["continuation"]
@@ -2959,6 +2952,15 @@ _ASK = "ASK_THE_PERSON_THEN_RUN_THE_CONTINUATION"
 _CODES = ["network.daily_updates"]
 
 
+def _session_of(app: str, session: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run the next commands as one session of `app`, declared by the least a file says."""
+    least = AgentHost(app, app, "MY_AGENT_SESSION_ID", "wait for it", f".{app}/settings.json")
+    monkeypatch.setattr(goals, "AGENT_HOSTS", {app: least, **AGENT_HOSTS})
+    for module in (client_module, cli_contract):
+        monkeypatch.setattr(module, "AGENT_HOSTS", {app: least, **AGENT_HOSTS})
+        monkeypatch.setattr(module, "agent_session", lambda _environ: (app, session))
+
+
 def _onward(answer: dict[str, Any], verb: str = "first-use") -> list[str]:
     """The words of the one command an answer says to run next, which holds the call."""
     assert "run_in_background" not in json.dumps(answer)
@@ -2966,28 +2968,38 @@ def _onward(answer: dict[str, Any], verb: str = "first-use") -> list[str]:
     return words[words.index(verb) :]
 
 
-@pytest.mark.parametrize("reply", [300.0, 900.0, None], ids=["before", "after", "never"])
+@pytest.mark.parametrize(
+    ("app", "reply"),
+    [
+        *(("claude-code", 300.0), ("claude-code", 900.0), ("claude-code", None)),
+        *(("vs-code", 300.0), ("an-app-of-its-own", 300.0)),
+    ],
+    ids=["before", "after", "never", "vs-code", "an-app-we-never-saw"],
+)
 @pytest.mark.proves("local_application.first_use_ends_once_to_ask")
 def test_a_literal_follower_asks_then_goes_on_to_the_review(
     asking: _AskingHost,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    app: str,
     reply: float | None,
 ) -> None:
     """One step at a time: the first call answers with the questions, the agent asks, and the
     reply, before the preparation ends or after it, is what it goes on from. The Host prepares
     meanwhile, so a late reply finds the data ready and nothing is waited for."""
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID")
+    _session_of(app, "session-1", monkeypatch)
     answer = _printed(asking, _FIRST_USE_WORDS, capsys)
-    first = answer["data"]
-    assert (answer["outcome"], first["status"], asking.now) == ("PENDING", "STILL_RUNNING", 0.0)
-    assert first["next_action"] == _ASK and "AskUserQuestion" in first["detail"]
-    assert [item["kind"] for item in first["first_use"]["ask_now"]] == _CODES
+    assert (answer["outcome"], answer["status"], asking.now) == ("PENDING", "STILL_RUNNING", 0.0)
+    assert answer["next_action"] == _ASK and "AskUserQuestion" in answer["detail"]
+    assert ("Bash" in answer["detail"]) is (app == "claude-code")
+    assert [item["kind"] for item in answer["ask_now"]] == _CODES
     onward = _onward(answer)
     assert float(onward[onward.index("--max-wait") + 1]) == 540.0
 
     # Another session, on a Host started since: the goal still says its questions were issued.
     asking.goals = _FirstUseHost(asking.workspace).goals
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "session-2")
+    _session_of(app, "session-2", monkeypatch)
     if reply is not None:
         asking.now = reply  # the person's own time, in which no command runs
         asking.answer_all()
@@ -3019,10 +3031,9 @@ def test_an_open_workbench_asks_and_the_first_use_goes_on(
     reply; the person answers on the page while it runs."""
     asking.workbench_open = True
     answer = _printed(asking, _FIRST_USE_WORDS, capsys)
-    first = answer["data"]
-    assert (first["status"], asking.now) == ("STILL_RUNNING", 0.0)
-    assert first["next_action"] != _ASK and first["first_use"]["ask_now"] == []
-    assert "on Overview" in first["detail"] and "needs no reply" in first["detail"]
+    assert (answer["status"], asking.now) == ("STILL_RUNNING", 0.0)
+    assert answer["next_action"] != _ASK and "ask_now" not in answer
+    assert "on Overview" in answer["detail"] and "needs no reply" in answer["detail"]
 
     asking.replies_at = 600.0
     onward = _onward(answer)
@@ -3038,10 +3049,14 @@ def test_codex_reads_the_questions_as_it_runs_and_waits_as_before(
 ) -> None:
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID")
     monkeypatch.setenv("CODEX_THREAD_ID", "thread-1")
-    first = _printed(asking, _FIRST_USE_WORDS, capsys)["data"]
+    line = ["--workspace", str(asking.workspace), *_FIRST_USE_WORDS]
+    main(line, serve=lambda _: pytest.fail("no serve"))
+    printed = capsys.readouterr()
+    first, lines = json.loads(printed.out), map(json.loads, printed.err.splitlines())
+    (opening,) = [line for line in lines if "ask_now" in line]
     assert (first["status"], asking.now) == ("STILL_RUNNING", 540.0)
-    assert first["next_action"] != _ASK
-    assert [item["kind"] for item in first["first_use"]["ask_now"]] == _CODES
+    assert first["next_action"] != _ASK and "ask_now" not in first  # its first line asked
+    assert [item["kind"] for item in opening["ask_now"]] == _CODES
     assert not any("opening_asks" in sent for sent in asking.sent)
 
 
@@ -3064,10 +3079,10 @@ def test_the_questions_are_asked_once_whatever_came_of_the_first_call(
 
     first = _printed(asking, _FIRST_USE_WORDS, capsys)
 
-    assert (first["outcome"], first["data"]["next_action"], asking.now) == ("PENDING", _ASK, 0.0)
-    ended = case == "prepared-at-once"
-    assert first["data"]["lifecycle"] == ("SUCCEEDED" if ended else "RUNNING")
-    assert len(first["data"]["first_use"]["ask_now"]) == 1
+    assert (first["outcome"], first["next_action"], asking.now) == ("PENDING", _ASK, 0.0)
+    assert (first["status"], first["task_id"]) == ("STILL_RUNNING", "t-prepare-0")
+    assert _onward(first)[:2] == ["first-use", "prepare"]
+    assert len(first["ask_now"]) == 1
     assert not any(sent["operation"] == "RUN" for sent in asking.sent)  # no book ran unasked
     again = _printed(asking, _FIRST_USE_WORDS, capsys)
     assert again.get("next_action") != _ASK and asking.admitted == ["t-prepare-0"]

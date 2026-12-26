@@ -147,6 +147,11 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
         """
         return bool(self._packages)
 
+    def has_strategy(self) -> bool:
+        """Whether there is a strategy here to run, read or report on: an installed one, or a file
+        that runs or closes, which needs none installed."""
+        return self.installed() or self.workspace_manifest.runs_files_alone
+
     def _install(self, task_id: UUID) -> dict[str, object]:
         """Install a prepared research strategy and load it into this running Host.
 
@@ -269,9 +274,7 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
         with self._owner_lock:
             automation = self._automation
             if automation is not None:
-                automation.installed = tuple(
-                    p for p in self._packages if self._update_configured(p)
-                )
+                automation.installed = self._scheduled()
         if automation is not None:
             # Once the start has let the writer go: a cycle holds the schedule and waits for it.
             self.workspace_session.mutation_gate.after_release(automation.follow)
@@ -362,12 +365,13 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
 
     def admit_activation(
         self,
-        book_task_id: UUID,
+        book_task_id: UUID | None,
         bundle_directory: str | None,
         deployment: dict[str, object] | None = None,
     ) -> dict[str, object]:
-        """Admit the Task that starts a book's strategy; a `deployment` is the person's yes to
-        what it takes over, which the Task checks again before any work."""
+        """Admit the Task that starts a book's strategy, or a judged file, which has no book; a
+        `deployment` is the person's yes to what it takes over, which the Task checks again before
+        any work."""
         sent = self.dispatcher.submit(
             self.activation_task.for_book(
                 book_task_id, bundle_directory, REQUEST_PROVENANCE.get(), deployment
@@ -483,7 +487,7 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
         )
         if night:
             readback = readback | {"entry_night": self._entry_night(readback)}
-            readback |= {"study": self._study(readback)}
+            readback |= self._chosen_by(readback)
             settings = self.automation.settings() if self.automation is not None else None
             package = readback.get("strategy_package_id")
             if (
@@ -494,22 +498,25 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
                 readback["declared_capital_usd"] = capital
         return readback, evidence
 
-    def _study(self, readback: dict[str, Any]) -> dict[str, Any] | None:
-        """The study the book was selected from, read from its sealed records through the
-        publication's own decision checkpoint; None for a book no study chose (an installed
-        strategy), and a checkpoint that cannot be read named, never taken for no study."""
+    def _chosen_by(self, readback: dict[str, Any]) -> dict[str, Any]:
+        """What chose the book, read from its sealed records through the publication's own
+        decision checkpoint. `study` is the study it was selected from, None for a book no study
+        chose (an installed strategy, or a strategy file), and a checkpoint that cannot be read is
+        named, never taken for no study. `file` is a strategy file's bytes and its own cap."""
         updates, sealed = self.research_updates, readback["publication"].get("checkpoint_hash")
         try:
             if updates is None:
                 raise LookupError(sealed)
-            checkpoint = updates.updates.store.load_decision_checkpoint(sealed)
+            checkpoint: Any = updates.updates.store.load_running_book(sealed)
         except (OSError, LookupError, TypeError, ValueError):
-            return {"unread": "the book's decision checkpoint"}
+            return {"study": {"unread": "the book's decision checkpoint"}}
+        if checkpoint.kind == "PortfolioFileCheckpoint":
+            declared = {"file_hash": checkpoint.file_hash, "largest_name": checkpoint.largest_name}
+            return {"study": None, "file": declared}
+        if checkpoint.selected_book is None:
+            return {"study": None}
         selected = checkpoint.selected_book
-        if selected is None:
-            return None
-        study: dict[str, Any] = study_evidence(selected, self.experiments.candidate_report)
-        return study
+        return {"study": study_evidence(selected, self.experiments.candidate_report)}
 
     def _entry_night(self, readback: dict[str, Any]) -> dict[str, Any] | None:
         """The entered book's night, from the snapshot its entry was decided on; None where the

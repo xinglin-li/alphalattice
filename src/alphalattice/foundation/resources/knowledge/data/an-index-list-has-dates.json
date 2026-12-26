@@ -1,0 +1,54 @@
+{
+ "title": {
+  "en": "An index list has dates",
+  "zh": "指数名单有日期"
+ },
+ "names": {
+  "en": [
+   "index members",
+   "constituents",
+   "S&P 500 list",
+   "holdings report"
+  ],
+  "zh": [
+   "指数成分",
+   "成分股变动",
+   "基金持仓"
+  ]
+ },
+ "claim": {
+  "en": "Who belonged to an index is known day by day only where changes were recorded as they came. A fund's report shows it for one day, weeks later.",
+  "zh": "只有逐次记录变动，才能知道某日的指数成分；基金报告仅反映某一天，且数周后才公开。",
+  "by": [
+   "measured"
+  ]
+ },
+ "ignored": {
+  "en": "Members are used from the report's date, before it was public, or a change is dated a whole quarter wrong.",
+  "zh": "成分股自报告日起使用，而当时尚未公开；或变动日期偏差整整一个季度。"
+ },
+ "instead": {
+  "en": "Use the day a list became public. Date a change between two reports as a range, until the index's own notice gives the day.",
+  "zh": "以名单公开日为准；两份报告之间的变动只标注区间，直到指数公告给出确切日期。"
+ },
+ "fails": {
+  "en": "Lists that the product recorded while it ran hold their changes by the day.",
+  "zh": "产品运行期间自行记录的名单，变动精确到日。"
+ },
+ "against": {
+  "en": "A fund is not its index: it may still report a company on the day the index drops it, and it holds cash and rights that are no members.",
+  "zh": "基金不等于指数：指数剔除当日，基金仍可能报告该公司；基金还持有现金和权证等非成分资产。",
+  "by": [
+   "measured"
+  ]
+ },
+ "measured": {
+  "en": "An index fund's filings from 1993 to 2026 gave a holdings list for 110 of 132 quarter-ends.",
+  "zh": "某指数基金 1993 至 2026 年的公告中，132 个季度末仅有 110 个可得持仓名单。",
+  "when": "2026-12-23"
+ },
+ "use": [
+  "data ask"
+ ],
+ "checked": "2026-12-25"
+}

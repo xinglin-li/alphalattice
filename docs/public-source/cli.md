@@ -53,6 +53,39 @@ If reading back an already published activation runs out of memory, its reply
 stays `ACTIVATED` and the first update answers separately. The
 `manifest_readback` or `date_readback` field names the allocation refusal.
 
+## Ask the product in a sentence
+
+When you know what you want and not its command, say it:
+
+```powershell
+alphalattice lookup "how much could I lose with these positions"
+```
+
+The answer names at most three things, the nearest first: a family of commands with its nearest
+ones in full, the way out of a refusal, or an entry of knowledge. Each command says what it needs,
+whether it changes anything and who decides it, and each family says what it does not answer and
+where that goes instead. English and Chinese both work, and so does a refusal's code. In a
+workspace whose Host already serves, up to two of its own lessons come with it, each marked
+verified or unverified. Beside an entry of knowledge they are the ones about the same subject, and
+one that a later piece of work bore out is told before the entry.
+
+What is known ships with the product: how the factors, the common traps of a backtest, the
+product's data, company filings and portfolios behave. An entry says what is claimed, what comes of
+ignoring it, what to do instead, where it fails and what speaks against it, with its sources and
+the day they were checked. `use` lists the commands that do what it advises. `see` and `also` name
+other entries: ask for one by its name, or by the name of a factor. Where an answer has no room
+for an entry whole in Chinese it comes in English. Beside other things it may come as its claim
+with the measurement or the papers that claim rests on, or as its name in `more`: ask for it by its
+name to read the whole.
+
+```powershell
+alphalattice lookup "trap/best-of-many"
+```
+
+It needs no Host and no workspace, starts nothing, changes nothing and sends nothing off the
+machine. It searches by words and by meaning; until the retrieval model is installed it searches
+by words alone, and `searched_by` says which.
+
 ## Background Host residency
 
 Since 0.2.10, a detached Host stops after 15 idle minutes when it has no work due.
@@ -125,7 +158,8 @@ through `wait_task` with no approval: `first-use prepare` run again, `strategy-b
 `strategy-book review` and `review continue`. The Host takes them only from the session that
 leads the first use, for that first use's own review, until it closes or 24 hours pass; otherwise
 the answer gives the command.
-The server's tools are a first use's own requests, each
+One tool, `lookup`, takes a sentence and answers as the command of that name does. The
+server's other tools are a first use's own requests, each
 named by its command (`workspace show` is `workspace_show`, `road run` is
 `road_run`, `bundle submit` is `bundle_submit`), with the command's fields. The
 commands the client composes stay the CLI's: those that send several requests
@@ -159,9 +193,9 @@ changed or missing file nothing is started, and each call is answered with the r
 First use from a release folder checks the release's own launcher. If the check fails,
 the reply names the launcher and the reason. The project's Codex settings make the first
 turn wait for the server. If Codex still lists no `serve_workspace`, it has not started
-the server, which it does only with a session in a trusted folder: trust the folder, open
-a new session in it and send the request there. If you have done both, the server could
-not start: check the network, then open another session.
+the server: open a new session in the folder and send the request there. The plugin's server
+needs no trust; one set up by the project's own configuration starts only in a trusted folder.
+If you have done both, the server could not start: check the network, then open another session.
 
 To run Portfolio research through ordinary MCP tools:
 
@@ -249,7 +283,11 @@ the session and asks you to confirm again before sending it.
 ## Saved answers and live continuations
 
 `--output` saves the full owner answer as JSON or YAML in either view. Its fields
-are at the file's root: read `position`, not `data.position`.
+are at the file's root: read `position`, not `data.position`. It differs from the
+owner's value in one thing: where an exported report or a completed goal holds a page,
+the answer says `{"file": "<path>"}`, and the page is the file beside it. `--view full`
+prints the same, and `--from` reads such an answer as any other. A page that cannot be
+written is refused by name.
 Compact output leads with `status`, `next_action` and `task_id`; the original
 fields remain in `data` and in the saved answer.
 `--save-declaration` writes an editable declaration. Compact view names omitted
@@ -329,14 +367,21 @@ agent time, and incomplete clocks do not establish a critical path. The
 [0.2.3 release notes](release-notes.md#023) describe the scope of these diagnostics.
 Reads accept `summary`, `compact` and `full`. In the bounded views, `summary` and `compact`, a
 command's whole print, its progress lines and its envelope together, stays within 29,000 bytes
-(the answer within 12,000 for `strategy-book controls`, `research-update show` and
-`first-use prepare`):
+(the answer within 12,000 for `strategy-book controls`). The commands an agent acts on
+print within 4,000, progress included, their first 1,500 for where the work stands, what
+you are asked, the next command and a few facts. They are `first-use prepare`, `road run`,
+`review continue`, `research-update show`, `plan` and `run`, `goal submit` and `show`,
+`committee open` and `wait` (whose messages print whole, up to 12,000 more; the wait it offers
+reads the words of one longer than that), `activity wait`
+and `task show`. Of these, `goal submit` and `first-use prepare` give an answer no command
+reads again: without `--output`, its one file under the workspace's `output/answers` keeps
+the latest.
 Progress past its share is reported in one `WITHHELD` line. First use counts omitted
-detail lines by kind in that line. The envelope keeps at least 6 KiB, with a
-`full_answer` pointer and `omitted_sections`
-naming each part of `data` it leaves out, read with `--section <path>` (`omitted_left`
-counts any more; `next_page` counts the offers left and gives the option that lists
-them). `--view full` prints the complete answer whole, past that bound; its stdout is
+detail lines by kind in that line. The envelope keeps its room, with a
+`full_answer` pointer or its `output_file`, and `omitted_sections`
+naming each part of `data` it leaves out, read with `--section <path>` (`data` itself
+names the whole answer; `omitted_left` counts any more outside those commands; `next_page`
+counts the offers left and gives the option that lists them). `--view full` prints the complete answer whole, past that bound; its stdout is
 deprecated in favour of the summary and a saved answer
 ([0.2.4 notes](release-notes.md#024)).
 
@@ -368,13 +413,13 @@ and backups. See [storage and workspace care](data-and-care.md#storage).
 ## Put another strategy to work
 
 While one strategy runs, another starts only in its place, and `strategy activate` is refused.
-`alphalattice strategy deploy <package>` asks the person one question:
+For example, `alphalattice strategy deploy my-strategy` asks one question:
 what starts, what stops, from which session, what the daily schedule does and how the strategy's
 own run did. Nothing starts before their yes, given on the page or relayed with
 `--person-said` and the question's `--question-id`. If anything the question states has changed by
 then, nothing starts and the question is asked again as it now stands.
 
-On the yes the strategy starts from its own reviewed book in the service that is already running,
+On the yes an installed strategy starts from its own reviewed book in the service that is already running,
 and an enabled daily schedule moves to it. Until it is ready the old one runs; a refused start
 changes nothing. What the old strategy decided still settles under its own name, and its record
 stays readable. The same command with the old name brings it back. It goes on in its own record
@@ -383,11 +428,44 @@ Past that, or with a newer reviewed book, it begins a new record from that book.
 sessions are worked out afterwards and about how many minutes that takes. Such a session is
 marked as not in time and never counts in the forward record.
 
+The same command takes a judged strategy file by its name, as in `strategy deploy my-idea` for
+`strategies/my-idea.py`: [Put it to work](extending.md#put-it-to-work) says what its question adds,
+the year kept from the judge among it, which is run before the file's first day.
+
 A workspace that already runs two strategies keeps both. The question then asks which one goes;
 a relayed answer names it with `--in-place-of`.
 
 `alphalattice strategy deactivate` stops whatever runs. There is no daily update until a strategy
 is put to work again.
+
+### See whether it still does as its history did
+
+`alphalattice strategy watch` says of each strategy at work whether it still does as it did before
+it went to work. `--package <package>` shows one of them day by day.
+
+| `state` | What it means |
+|---|---|
+| `USUAL` | Nothing says that it has changed. |
+| `BELOW_ITS_HISTORY` | It falls short by more than its own ups and downs explain. `below_since` is the day that began. |
+| `TOO_FEW_DAYS` | Fewer than 20 of its days count so far. |
+| `NOT_READABLE` | `reason` says what is missing. |
+
+- **Every figure is after costs and beside what it is measured against:** the S&P 500 with its
+  dividends for an installed strategy, its own list for a strategy file.
+- **`usual` is the range its history leads you to expect.** Eight in ten new strategies like it
+  stand inside it on any one day. A healthy one still leaves it now and then, so a day outside is
+  no alarm by itself.
+- **The alarm adds up how far each day falls short.** Within a year it speaks of one healthy
+  strategy in ten, and it is silent again once the strategy has made up for the fall.
+- **Only days decided, reviewed and settled in time count.** `days` says how many others there are,
+  and why.
+
+**Strategies** in the Workbench opens on the same answer: each strategy at work with its state, and
+the one you open day by day inside its range. **Overview** names one that is below its history.
+
+What it measures against is set on the day the strategy goes to work and does not move with later
+days. A strategy whose package or file changes begins again. The answer changes nothing: it stops
+no strategy and asks nothing of you.
 
 ## Questions the person can answer on the page
 
@@ -527,7 +605,7 @@ date with `alphalattice committee open --update <task>`.
 
 ## Installed capabilities
 
-Write a strategy of your own with `strategy new` and `strategy check`, export the days it would be given with `strategy days`, and see it beside its own list with `strategy judge` ([a strategy of your own](extending.md#a-strategy-of-your-own)). Use the [plugin author guide](plugins.md) to scaffold with `plugin new`, check with `plugin verify`, then [enable the exact fingerprint and confirm the effects](plugins.md#enable-and-approve) for a custom factor.
+Write a strategy of your own with `strategy new` and `strategy check`, export the days it would be given with `strategy days`, and see it beside its own list with `strategy judge` ([a strategy of your own](extending.md#a-strategy-of-your-own)). Write a model with `model new` and `model check`, and see how its scores ranked what followed with `model judge` ([a model of your own](extending.md#a-model-of-your-own)). Use the [plugin author guide](plugins.md) to scaffold with `plugin new`, check with `plugin verify`, then [enable the exact fingerprint and confirm the effects](plugins.md#enable-and-approve) for a custom factor.
 
 `alphalattice plugin list` lists each installed capability with its plugin, effect, state and input schema, read from its manifest; no plugin code runs. `alphalattice plugin run factor.session_dollar_volume --params @params.json` runs one capability and answers its receipt. The command also takes each string, integer, number or boolean parameter of the capability's input schema, or array of them, as an option of its own, which its `--help` lists; any other parameter goes in the `--params` object, inline JSON or `@` and a file. The Host refuses by name, before anything runs, a capability it does not list, parameters the schema refuses (a missing or mistyped one, or one it does not declare), a capability that writes the ledger, and workspace plugins. Workspace custom factors run through research after the person approves recording their results. The Workbench's Plugins page shows the same list and a run form made from the schema.
 
@@ -535,7 +613,7 @@ Write a strategy of your own with `strategy new` and `strategy check`, export th
 
 Start `strategy-book review` with a new or empty bundle directory. A call for a book and update an open road already reviews joins that road instead: the road keeps its own Analyst bundle folder, whatever `--dir` names, while a joined call's `--cro-dir` still sets or changes the CRO folder until the road takes it at its analyses step. Follow the checkpoint's `analyst_packs` and `cro_bundle` paths. When the recorded sources fall short and official acquisition requires consent, the review gives the consent step before it starts preparing.
 
-`strategy-book review` starts the Host's evidence-review road: the Host runs the book, the Evidence preparation, the Analysts' bundles, the filing of their answers, the CRO's bundle and the publication itself, and the call answers at the road's next checkpoint. A first use's road, which the Host starts on the activated book at its activation and hands the date's update once admitted, prepares the book's Evidence while the update runs or is held. Once the date's positions and Evidence are ready, the road offers the book and dated Analyst bundles together. It carries readings into the dated review where the same listings and filings are covered, and briefs any readings still needed before the CRO judges the dated positions. It reads only the book the strategy's activation names (`road.subject_not_activated` otherwise), and an issuer the date holds by a listing the book did not hold, or with a new filing, is read again whole, never carried in part. At `JUDGEMENT`, follow `checkpoint.next_action`. For `DISPATCH_ANALYSTS`, start one fresh Analyst per pack in `checkpoint.analyst_packs`, in order and with at most three active. Start the next Analyst as one finishes. Each reads its pack's bundles one after another, each whole, and submits each bundle's own answer. For `READ_EACH_BUNDLE_HERE`, read each whole bundle in this session and submit its answer by its route. For `DISPATCH_CRO`, start the CRO with `checkpoint.cro_bundle`. `PERSON_DECISION` gives the person a question. `ENDED` gives the published review with its `next_action` and `next_requests`, except an `ENDED` whose `outcome` is `REFUSED_AT_START`, which published nothing and offers only `replan` (below). When Evidence stops a book review, the command surfaces the owner's `status`, `failure_code` and any offered next step. The generic `road run` reports `REFUSED` and includes the owner's answer in `checkpoint`. A Task the road waits on that blocks, such as an Evidence install with no network, answers `REFUSED` at once with its `failure_code`; its `next_requests` name the step owed first, `network` to read how the person allows it, then the run, which tries the step once more. A Task the Host handed the road that was refused at its start for good, such as a first use's update whose plan the workspace moved past before it could start (`research_update.binding_changed`), ends the road `REFUSED_AT_START` with that `failure_code`: its `next_requests` offer only `replan`, which plans the update again, and the new update's review is a road of its own. Each reader's answer reaches the road as its route accepts it, so a `JUDGEMENT` answer's `next_requests` name its run request, `alphalattice road run --road-id <road> --road-checkpoint <n>`, which answers at the next checkpoint once the held question is settled or those answers are in. A road call waits only while the Host moves the road next; a run that names a checkpoint still waiting on the caller's own step answers `REFUSED` `road.caller_step_owed` with only the steps owed, each answer still missing as `answer_<n>`, sent from its folder. `strategy-book review --cro-dir`, on the call that starts the road or one that joins it, names the CRO's bundle folder until the road takes it at its analyses step; otherwise it goes beside the road's own bundle folder, the `--dir` of the call that started it, and once taken the road refuses another folder (`road.input_used`, whose `checkpoint` names the one used). An Analyst reading question advances after the offered relay is accepted. For other checkpoints, `--decision @<file>` records the decision supplied by the caller. The run reads in bounded requests through a Host restart up to `--max-wait`, and answers `STILL_RUNNING` only there. `alphalattice road propose` lists a road's steps, and `alphalattice road cancel <road>` ends a road and asks its running Task to stop at its safe point; finished steps stay for a later road. `review continue` sends the answers still owed from a road's folder, then continues the road. For a standalone collection in the selected workspace, it submits and follows the answers to their next step. Its `remaining_bundles` field counts Analyst bundles still offered. Before opening an answer, the CLI checks the selected workspace's sealed bundle binding or asks its Host to confirm the folder.
+`strategy-book review` starts the Host's evidence-review road: the Host runs the book, the Evidence preparation, the Analysts' bundles, the filing of their answers, the CRO's bundle and the publication itself, and the call answers at the road's next checkpoint. A first use on the Nasdaq-100 starts a strategy file, which has no historical book: its road starts on the date's update and briefs every holding. On the large list a first use's road, which the Host starts on the activated book at its activation and hands the date's update once admitted, prepares the book's Evidence while the update runs or is held. Once the date's positions and Evidence are ready, the road offers the book and dated Analyst bundles together. It carries readings into the dated review where the same listings and filings are covered, and briefs any readings still needed before the CRO judges the dated positions. It reads only the book the strategy's activation names (`road.subject_not_activated` otherwise), and an issuer the date holds by a listing the book did not hold, or with a new filing, is read again whole, never carried in part. At `JUDGEMENT`, follow `checkpoint.next_action`. For `DISPATCH_ANALYSTS`, start one fresh Analyst per pack in `checkpoint.analyst_packs`, in order and with at most three active. Start the next Analyst as one finishes. Each reads its pack's bundles one after another, each whole, and submits each bundle's own answer. For `READ_EACH_BUNDLE_HERE`, read each whole bundle in this session and submit its answer by its route. For `DISPATCH_CRO`, start the CRO with `checkpoint.cro_bundle`. `PERSON_DECISION` gives the person a question. `ENDED` gives the published review with its `next_action` and `next_requests`, except an `ENDED` whose `outcome` is `REFUSED_AT_START`, which published nothing and offers only `replan` (below), or `REFUSED`, which published nothing and offers `review`, the start that goes on: the preparation it was given was made for a day that a later day of the same update replaced. An update that made several days' positions is reviewed on its newest, and the road's first answer names that day and those it replaced. When Evidence stops a book review, the command surfaces the owner's `status`, `failure_code` and any offered next step. The generic `road run` reports `REFUSED` and includes the owner's answer in `checkpoint`. A Task the road waits on that blocks, such as an Evidence install with no network, answers `REFUSED` at once with its `failure_code`; its `next_requests` name the step owed first, `network` to read how the person allows it, then the run, which tries the step once more. A Task the Host handed the road that was refused at its start for good, such as a first use's update whose plan the workspace moved past before it could start (`research_update.binding_changed`), ends the road `REFUSED_AT_START` with that `failure_code`: its `next_requests` offer only `replan`, which plans the update again, and the new update's review is a road of its own. Each reader's answer reaches the road as its route accepts it, so a `JUDGEMENT` answer's `next_requests` name its run request, `alphalattice road run --road-id <road> --road-checkpoint <n>`, which answers at the next checkpoint once the held question is settled or those answers are in. A road call waits only while the Host moves the road next; a run that names a checkpoint still waiting on the caller's own step answers `REFUSED` `road.caller_step_owed` with only the steps owed, each answer still missing as `answer_<n>`, sent from its folder. `strategy-book review --cro-dir`, on the call that starts the road or one that joins it, names the CRO's bundle folder until the road takes it at its analyses step; otherwise it goes beside the road's own bundle folder, the `--dir` of the call that started it, and once taken the road refuses another folder (`road.input_used`, whose `checkpoint` names the one used). An Analyst reading question advances after the offered relay is accepted. For other checkpoints, `--decision @<file>` records the decision supplied by the caller. The run reads in bounded requests through a Host restart up to `--max-wait`, and answers `STILL_RUNNING` only there. `alphalattice road propose` lists a road's steps, and `alphalattice road cancel <road>` ends a road and asks its running Task to stop at its safe point; finished steps stay for a later road. `review continue` sends the answers still owed from a road's folder, then continues the road. For a standalone collection in the selected workspace, it submits and follows the answers to their next step. Its `remaining_bundles` field counts Analyst bundles still offered. Before opening an answer, the CLI checks the selected workspace's sealed bundle binding or asks its Host to confirm the folder.
 
 When you move or copy a workspace with an open review, select that workspace and use the review folder at its new location. Preparing the same bundle again keeps its original reference. If the Host has already received the answer from one copy, it refuses a later submission from another copy and directs you to the first receipt.
 
@@ -594,6 +672,19 @@ The `evidence` request beside the ranking reviews its eight highest-ranked stock
 trial it first answers `product_host.evidence_task_adapter_absent` with one `install`
 request that names those eight. Send it as it stands, then send `evidence` again.
 
+`first-use prepare` starts on the Nasdaq-100; `--list large` starts on about 500 companies with two trained models, and a first use taken up again keeps its list.
+On the large list nothing can be called better: its past days are read on [today's companies](extending.md#a-strategy-of-your-own), so a result that would have passed reads Undetermined. Model and factor studies read today's members on both lists.
+After the first positions on the Nasdaq-100, the Host reads the list's earlier prices as one Task,
+`years_behind`, whenever it has nothing else to do, and then judges the first strategy file on
+each day's own members. The Task asks for prices alone, under the first use's permission for its
+24 hours, or under your own yes to the network after that. It gives way to other work and goes on
+after a restart or once the source answers, with no company asked for twice. `network set
+--enabled false` or a cancel of the Task ends it, and a company not yet written is not kept. If a
+company splits its shares before the first judgement, a second Task reads that company again and the
+judgement waits for it. The scorecard's `priced` gives the share of the
+members' days that have a price, by year, and names each company `without` one on some days. A
+year with prices for under 85% of them is not judged. The sectors of those earlier days are not
+known, so a file that learns answers `strategy_judge.learns_without_sectors`.
 The agent verbs `first-use prepare` and `strategy build` follow each Task they start to
 its end; `strategy-book review`, `review continue` and `road run` wait for the review road's
 next checkpoint. On Claude Code, run a wait or an agent verb in the foreground with

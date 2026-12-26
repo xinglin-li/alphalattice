@@ -19,10 +19,18 @@ from alphalattice.foundation.data_layer.history_file_results import (
     TryResult,
 )
 from alphalattice.investment.portfolio_strategy_lab.reporting import strategy_scorecard
-from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import bar, lead
+from alphalattice.investment.portfolio_strategy_lab.reporting.beside_a_word import Since
+from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import (
+    UNTOLD_SAID,
+    UNTOLD_WAY,
+    bar,
+    lead,
+)
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_scorecard import (
     ONE_LIST,
     OPENED_OUTSIDE,
+    KeptShut,
+    priced_words,
     read_beside,
     read_books,
     read_scorecard,
@@ -37,6 +45,7 @@ KEPT: dict[str, Any] = {
         "last": "2025-12-19",
         "prices_through": "2025-12-23",
         "sessions": 2250,
+        "todays_members": False,
     },
     "lead": {"yearly": 0.03, "error": 0.015},
     "strategy": {
@@ -61,16 +70,17 @@ def read(
     exported: bool = False,
     sessions: int = 2250,
     error: float | None = 0.015,
+    **kept: Any,
 ) -> dict[str, Any]:
     error = None if lead is None or sessions < 22 else error
     chance = Chance(0.4, None, None, NOT_RUN if lead is None else TOO_SHORT)
     if lead is not None and sessions == 2250:
         chance = Chance(0.4, lead > 0, 0.36 if lead > 0 else 0.16, None)
     return read_scorecard(
-        KEPT | {"span": KEPT["span"] | {"sessions": sessions}},
+        KEPT | {"span": KEPT["span"] | {"sessions": sessions}} | kept,
         StandingResult("blake3:a", lead, error, then, now, DAY, chance),
-        held_through=date(2026, 12, 21),
-        exported=exported,
+        KeptShut(date(2026, 12, 21), exported=exported, opened=None),
+        Since(date(2025, 12, 19), 1),
     )
 
 
@@ -90,6 +100,9 @@ def test_a_lead_of_two_errors_is_better_as_the_first_file_and_not_once_ten_were_
         "Before it ran it was given a 40% chance to end ahead of its list, and it did.",
         "At its deepest it fell 31%, its list 34%. It traded 3.1 times its size a year, which cost"
         " 0.3 points.",
+        "The file has stood here as it is since 2025-12-19 at the latest; 1 session closed after"
+        " that day, which nobody could have fitted it to. How it did on them is said once it is"
+        " judged on 504.",
         "The prices after 2025-12-23 were not used.",
     ]
     assert said["lead"]["needed_to_be_better"] == pytest.approx(1.6593 * 0.015, rel=1e-3)
@@ -97,6 +110,27 @@ def test_a_lead_of_two_errors_is_better_as_the_first_file_and_not_once_ten_were_
     assert said["files_tried"] == {"when_judged": 1, "now": 10, "counted_since": "2025-12-19"}
     assert (said["days_cut"], "daily" in said, "opened_outside" in said) == (3, False, False)
     assert said["kept_shut"]["after"] == "2025-12-23"
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
+def test_a_scorecard_that_names_no_members_is_never_better() -> None:
+    """Every scorecard kept before 0.3.1 is so: its lead, its error and its bar are those it had,
+    and its word is that it cannot be told, with the reason and where it can."""
+    span = {name: value for name, value in KEPT["span"].items() if name != "todays_members"}
+    known, kept = read(0.06, then=1, now=10), read(0.06, then=1, now=10, span=span)
+    line = read_try(
+        KEPT | {"span": span}, TryResult("blake3:a", 0.06, 0.015), files_then=1, files_now=10
+    )
+
+    assert (known["word"], kept["word"]) == ("better", "cannot be told on this list")
+    assert (line["word"], line["word_today"]) == (kept["word"],) * 2
+    assert (line["todays_members"], line["t"]) == (True, pytest.approx(4.0))
+    assert (kept["lead"], kept["chance"]) == (known["lead"], known["chance"])
+    assert "only" in known and "only" not in kept
+    assert kept["in_words"][1] == (
+        "Its lead is 6.0 points a year: as the first file tried here it needed 2.5 points, and it"
+        f" has that. {UNTOLD_SAID} {UNTOLD_WAY}"
+    )
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
@@ -178,6 +212,52 @@ def test_the_chance_it_was_given_stands_beside_each_word(
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
+def test_a_scorecard_says_how_often_its_file_learned_and_what_failed() -> None:
+    """A fit that failed is told with its cause and the day of the one that stayed in use."""
+    fits = [
+        {"due": "2017-01-03", "left_out": 3, "failed": None},
+        {"due": "2017-04-03", "left_out": 0, "failed": {"code": "c", "what": "w", "change": "d"}},
+        {"due": "2017-07-03", "left_out": 4, "failed": None},
+    ]
+    pace = {"every": "quarter", "sessions": 1260, "ahead": 21}
+    said = read(0.03, then=1, now=1, learned=pace | {"fits": fits, "in_use": "blake3:b"})
+
+    assert said["learned"] == pace | {
+        "times": 2,
+        "last": "2017-07-03",
+        "returns_not_known": 7,
+        "failed": [
+            {"due": "2017-04-03", "kept": "2017-01-03", "days_old": 90}
+            | {"code": "c", "what": "w", "change": "d"}
+        ],
+    }
+    assert said["in_words"][-3] == (
+        "It learned 2 times, the last on 2017-07-03; 1 more failed, and what it had learned before"
+        " stayed in use."
+    )
+    assert "learned" not in read(0.03, then=1, now=1)
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
+def test_a_scorecard_says_which_kind_of_evidence_it_is() -> None:
+    """Its days and its fits, as they stood at the time or from history fetched later. One kept
+    before scorecards counted them says nothing of it."""
+    days = {"as_they_stood": 41, "from_history": 2209}
+    fits = {"as_they_stood": 1, "from_history": 11}
+    said = read(0.03, then=1, now=1, days_read=days)
+    learned = read(0.03, then=1, now=1, days_read=days, fits_read=fits)
+
+    words = (
+        "Of its 2,250 days, 41 were read as they stood at the time and 2,209 from history fetched"
+        " later"
+    )
+    assert (said["days_read"], said["in_words"][-3]) == (days, f"{words}.")
+    assert learned["in_words"][-3] == f"{words}; of its 12 fits, 1 and 11."
+    before = read(0.03, then=1, now=1)
+    assert "days_read" not in before and not any("Of its" in line for line in before["in_words"])
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
 @pytest.mark.parametrize(
     ("lead", "error", "sessions"),
     [
@@ -201,7 +281,7 @@ def test_a_try_reads_in_a_research_as_its_scorecard_did_when_it_was_judged(
     card = read(lead, then=2, now=40, sessions=sessions, error=error)
     today = card.get("lead", {}).pop("needed_today", None)
     assert line["word"] == card["word"]
-    span = {"from": "2017-01-03", "to": "2025-12-19", "todays_members": True}
+    span = {"from": "2017-01-03", "to": "2025-12-19", "todays_members": False}
     if lead is None:
         said = span | {"word": "did not run", "word_today": "did not run"}
         assert line == said | {"failed": KEPT["failed"]}
@@ -212,6 +292,27 @@ def test_a_try_reads_in_a_research_as_its_scorecard_did_when_it_was_judged(
         assert line.get("t") == (pytest.approx(2.0) if error and today is not None else None)
         marks = (line.get("mark"), line.get("mark_today"))
         assert marks == ((None, None) if today is None else (bar(2, sessions), bar(40, sessions)))
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
+@pytest.mark.parametrize(
+    ("without", "said"),
+    [
+        ([], "have a price."),
+        (
+            [{"ticker": "SGEN", "company": name, "sessions": 4} for name in ("Seagen", "Seattle")],
+            "days are missing of SGEN.",
+        ),
+    ],
+    ids=["all-priced", "one-missing"],
+)
+def test_a_list_read_on_its_own_members_names_whose_prices_are_missing(
+    without: list[dict[str, Any]], said: str
+) -> None:
+    kept = {"priced": {"share": 0.974, "years": {"2021": 0.974}, "without": without}}
+    [words] = priced_words(kept)
+    assert "97.4% of their days" in words and words.endswith(said)
+    assert priced_words({}) == []
 
 
 @pytest.mark.proves("portfolio_strategy_lab.an_opened_try_shows_its_book_beside_its_list")

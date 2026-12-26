@@ -42,6 +42,10 @@ if TYPE_CHECKING:
     from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
         PortfolioDecisionCheckpoint,
         PortfolioUpdatePublication,
+        RunningBook,
+    )
+    from alphalattice.investment.portfolio_strategy_lab.application.strategy_promise import (
+        StrategyPromise,
     )
     from alphalattice.investment.portfolio_strategy_lab.publication.rolling_history import (
         RollingReportHead,
@@ -121,6 +125,11 @@ def _retain_door_columns(columns: Mapping[str, npt.NDArray[Any]]) -> str | None:
 
 PUBLIC_NAMESPACE = "public"
 PENDING_FINALIZATION_NAMESPACE = "pending-finalization"
+_CHECKPOINTS = {
+    "PortfolioDecisionCheckpoint": "decision-checkpoints",
+    "PortfolioFileCheckpoint": "file-checkpoints",
+}
+"""Where each kind of running book is kept: a reader of models finds no file among them."""
 _WEIGHT_LANE_PEERS = {
     "lanes/final-weights": "lanes/boundary-weights",
     "lanes/boundary-weights": "lanes/final-weights",
@@ -421,8 +430,9 @@ class PortfolioLedgerStore(ObservationStore):
             category="programs", value=value, identity_field="program_hash"
         )
 
-    def publish_decision_checkpoint(self, value: PortfolioDecisionCheckpoint) -> str:
-        """Publish exact sealed decision checkpoint evidence.
+    def publish_decision_checkpoint(self, value: RunningBook) -> str:
+        """Publish exact sealed decision checkpoint evidence, a strategy file's apart from a
+        model's.
 
         Args:
             value: Validated sealed concrete evidence.
@@ -431,7 +441,30 @@ class PortfolioLedgerStore(ObservationStore):
             Content-addressed evidence URI.
         """
         return self.content.publish_model(
-            category="decision-checkpoints", value=value, identity_field="content_hash"
+            category=_CHECKPOINTS[value.kind], value=value, identity_field="content_hash"
+        )
+
+    def load_running_book(self, content_hash: str) -> RunningBook:
+        """Reopen a checkpoint of either kind, as the kind it was sealed.
+
+        Args:
+            content_hash: Exact retained content identity.
+
+        Returns:
+            A model's checkpoint, or a strategy file's.
+        """
+        from ..application.file_book import (  # lazy: only a running strategy file's book
+            PortfolioFileCheckpoint,
+        )
+
+        category = _CHECKPOINTS["PortfolioFileCheckpoint"]
+        if not self.content.artifact_path(category=category, content_hash=content_hash).is_file():
+            return self.load_decision_checkpoint(content_hash)
+        return self.content.load_model(
+            category=category,
+            content_hash=content_hash,
+            model=PortfolioFileCheckpoint,
+            identity_field="content_hash",
         )
 
     def load_decision_checkpoint(self, content_hash: str) -> PortfolioDecisionCheckpoint:
@@ -448,11 +481,30 @@ class PortfolioLedgerStore(ObservationStore):
         )
 
         return self.content.load_model(
-            category="decision-checkpoints",
+            category=_CHECKPOINTS["PortfolioDecisionCheckpoint"],
             content_hash=content_hash,
             model=PortfolioDecisionCheckpoint,
             identity_field="content_hash",
         )
+
+    def _promises(self) -> CommittedKind[StrategyPromise]:
+        from ..application.strategy_promise import (  # lazy: only a strategy that is watched
+            StrategyPromise,
+        )
+
+        return CommittedKind(
+            "strategy-promises", "strategy-promises", StrategyPromise, "content_hash"
+        )
+
+    def strategy_promise(self, running: str) -> StrategyPromise | None:
+        """What a running book's history promised, by the name its days share; None until it is
+        kept."""
+        return CommittedIndex(self.root, self.content).open(self._promises(), running)
+
+    def keep_strategy_promise(self, value: StrategyPromise) -> str:
+        """Keep a running book's promise. A book has one: another is refused."""
+        index = CommittedIndex(self.root, self.content)
+        return index.commit(self._promises(), value.running, value)
 
     def _update_key(self, checkpoint_hash: str, parent_hash: str | None) -> str:
         self.content.require_hash(checkpoint_hash)

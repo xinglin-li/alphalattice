@@ -98,6 +98,9 @@ from alphalattice.investment.portfolio_strategy_lab.application.decision_updates
     PortfolioDecisionCheckpoint,
     PortfolioEntryBook,
 )
+from alphalattice.investment.portfolio_strategy_lab.application.file_book import (
+    PortfolioFileCheckpoint,
+)
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_package import (
     FrozenStrategyPackage,
 )
@@ -163,10 +166,12 @@ stopped too long ago for a daily update to catch it up, or a newer book was revi
 
 @dataclass(frozen=True, slots=True)
 class Opening:
-    """A strategy's newest finished book as a question about starting it states it."""
+    """A strategy's newest finished book, or a file's judged run, as a question about starting it
+    states it."""
 
-    book_task_id: UUID
+    book_task_id: UUID | None
     package_hash: str
+    """The package's content, or the judged file's bytes."""
     universe: str
     decides_on: date
     enters_on: date
@@ -177,10 +182,17 @@ class Opening:
     """The last session its record, or for a new record its book, has decided."""
     behind: int
     """The sessions between that one and its first in time, worked out afterwards."""
-    first: date
-    last: date
-    earned: float
-    """What that run earned over its span after costs, compounded."""
+    past: tuple[str, dict[str, str]]
+    """The message that says how its own run did, and what fills it."""
+    trial: str | None = None
+    """A file's judged try, in place of a book's run."""
+    list_revision: str | None = None
+    """The names a file's list holds now, by that version's hash: its running book's own."""
+    opened: date | None = None
+    """The day an earlier yes opened the prices a file was not judged on."""
+    year: tuple[date, date] | None = None
+    """The prices a file's judgement was kept from and its start opens: the session they come
+    after, and the last of them."""
 
 
 def _bound(manifest: ResearchWorkspaceManifest, package_id: str) -> bool:
@@ -243,6 +255,13 @@ def _closing(
         else row
         for row in rows or ()
     )
+
+
+def _standing(row: ResearchWorkspaceDecisionUpdate) -> dict[str, object]:
+    """Whether a bound row runs, or only settles after another took its place."""
+    if row.closes_after is None:
+        return {"status": "ACTIVE"}
+    return {"status": "CLOSING", "closes_after": row.closes_after.isoformat()}
 
 
 def admit_decision_checkpoint(
@@ -361,6 +380,16 @@ INSTALLED_BOOK_WORDS: Final = {
     "the first use's numerical check; then read its activation offer, which makes the first "
     "use's date's update in the same act.",
 }
+
+EXAMPLE_WORDS: Final = {
+    False: "No strategy runs here. The platform's example is one short file: its check copies it "
+    "into this workspace, to read, ask about and change; it is judged and put to work as any file.",
+    True: "The first use starts the platform's example, one short file the person can open and "
+    "change. It begins from cash before it is judged, and its start makes the date's positions "
+    "and their review in the same act.",
+}
+"""The way forward on the Nasdaq-100, where no trained strategy is built, by whether a first use
+is open."""
 
 
 def position_basis(basis: str, entry_open_at: datetime, now: datetime | None) -> str:
@@ -517,7 +546,7 @@ class StrategyActivation:
         require_no_pending_cleanup(self.workspace)
         package, _ = self._activation_inputs(task_id, self.manifest())
         self._alone(package.strategy_id)
-        self._between_updates(None if self.continues(task_id) else package.strategy_id)
+        self.between_updates(None if self.continues(task_id) else package.strategy_id)
 
     def _alone(self, package_id: str) -> None:
         """Another strategy starts only in the place of one that runs, by `strategy deploy`'s yes;
@@ -529,7 +558,7 @@ class StrategyActivation:
         if self._instead_of(package_id) is not None:
             raise ValueError(f"strategy_activation.another_runs:{package_id}")
 
-    def _between_updates(self, renewed: str | None) -> None:
+    def between_updates(self, renewed: str | None) -> None:
         """A start writes the rows every daily update's plan is bound to, and a new record takes
         the place of its strategy's old one: neither while there is work that needs them.
 
@@ -625,35 +654,50 @@ class StrategyActivation:
             else self._activation_book(newest.task_id, manifest)
         )
         report = self.ledger.load_report(book.report_hash)
-        _completed, point = self._first_actionable(self.clock())
-        decides_on = point.formation_session
-        before = planned_local_qa_schedule(decides_on - timedelta(days=14), decides_on)
         back = self.continues(newest.task_id)
         if not asked:
-            self._between_updates(None if back else package_id)
+            self.between_updates(None if back else package_id)
         since = book.source.formation_sessions[-1] if back is None else back[1]
         stopped = any(
             v.strategy_package_id == package_id and v.closes_after is not None
             for v in manifest.decision_updates or ()
         )
+        decides_on, enters_on, closes_after, behind = self.first_days(since)
         return Opening(
             book_task_id=newest.task_id,
             package_hash=book.package.package_hash,
             universe="us-current-index-research",
             decides_on=decides_on,
-            enters_on=point.entry_session,
-            closes_after=max(
-                p.formation_session for p in before if p.formation_session < decides_on
-            ),
+            enters_on=enters_on,
+            closes_after=closes_after,
             record="GOES_ON" if back else "BEGINS_AGAIN" if stopped else "FIRST",
             since=since,
-            behind=sum(
-                since < p.formation_session < decides_on
-                for p in planned_local_qa_schedule(since, decides_on)
+            behind=behind,
+            past=(
+                "strategy_deploy.past_of_a_book",
+                {
+                    "first": report.window_guard.selected_start.isoformat(),
+                    "last": report.window_guard.selected_end.isoformat(),
+                    "earned": f"{report.window_cumulative_net_wealth - 1.0:+.1%}",
+                },
             ),
-            first=report.window_guard.selected_start,
-            last=report.window_guard.selected_end,
-            earned=report.window_cumulative_net_wealth - 1.0,
+        )
+
+    def first_days(self, since: date) -> tuple[date, date, date, int]:
+        """When a strategy whose book has decided through `since` would begin if started now: the
+        first session it decides in time, the one it enters on, the last one before it, and how
+        many sessions lie between it and `since`."""
+        point = self._first_actionable(self.clock())[1]
+        begins = point.formation_session
+        before = planned_local_qa_schedule(begins - timedelta(days=14), begins)
+        return (
+            begins,
+            point.entry_session,
+            max(p.formation_session for p in before if p.formation_session < begins),
+            sum(
+                since < p.formation_session < begins
+                for p in planned_local_qa_schedule(since, begins)
+            ),
         )
 
     def standing(self, task_id: UUID | None, *, result_hash: str | None = None) -> ResultStanding:
@@ -733,29 +777,69 @@ class StrategyActivation:
         with self.gate.hold():
             if takeover is None:
                 self._alone(package_id)
-            self._between_updates(None)
+            self.between_updates(None)
             current, taken = self.manifest(), None if takeover is None else takeover(None)
+            row = next(
+                (
+                    v
+                    for v in current.decision_updates or ()
+                    if v.strategy_package_id == package_id and v.closes_after is not None
+                ),
+                None,
+            )
+            if row is None:
+                raise ValueError("strategy_activation.not_active")
+            row = row.model_copy(update={"closes_after": None, "takeover": taken})
+            return self._run(current, row)
 
-            def bind(now_manifest: ResearchWorkspaceManifest) -> ResearchWorkspaceManifest:
-                if now_manifest != current:
-                    raise ValueError("strategy_activation.configuration_changed")
-                rows = _closing(now_manifest.decision_updates, taken)
-                if not any(
-                    v.strategy_package_id == package_id and v.closes_after is not None for v in rows
-                ):
-                    raise ValueError("strategy_activation.not_active")
-                return now_manifest.with_bindings(
-                    decision_updates=tuple(
-                        v.model_copy(update={"closes_after": None, "takeover": taken})
-                        if v.strategy_package_id == package_id
-                        else v
-                        for v in rows
-                    )
-                )
+    def start_file(
+        self,
+        package_id: str,
+        opened: Callable[[datetime], PortfolioFileCheckpoint],
+        takeover: Callable[[_Book | None], ResearchWorkspaceTakeover],
+    ) -> dict[str, object]:
+        """Run a judged strategy file on the book its own run ended with.
 
-            _, updated = update_research_workspace_manifest(self.workspace, bind, gate=self.gate)
-            self.hold(updated)
-        return _started(package_id, taken, updated)
+        Args:
+            package_id: The name it runs under.
+            opened: The running book, made at the moment it is given.
+            takeover: What it takes over, asked under the writer's gate as `activate` asks it.
+
+        Raises:
+            ValueError: Work of a daily update that needs what the start would change, the
+                takeover's own refusal, or the book's: its run ended earlier than the last
+                completed session.
+        """
+        with self.gate.hold():
+            self.between_updates(package_id)
+            current, taken = self.manifest(), takeover(None)
+            checkpoint = opened(self.clock())
+            self.ledger.publish_decision_checkpoint(checkpoint)
+            row = ResearchWorkspaceDecisionUpdate(
+                strategy_package_id=checkpoint.strategy_id,
+                strategy_package_hash=checkpoint.file_hash,
+                checkpoint_hash=checkpoint.content_hash,
+                runs="STRATEGY_FILE",
+                takeover=taken,
+            )
+            return self._run(current, row)
+
+    def _run(
+        self, current: ResearchWorkspaceManifest, row: ResearchWorkspaceDecisionUpdate
+    ) -> dict[str, object]:
+        """Bind one running row, and close what it replaces, in the one write of the swap. The
+        caller holds the writer's gate, under which it read `current`."""
+
+        def bind(now_manifest: ResearchWorkspaceManifest) -> ResearchWorkspaceManifest:
+            if now_manifest != current:
+                raise ValueError("strategy_activation.configuration_changed")
+            closed = _closing(now_manifest.decision_updates, row.takeover)
+            rows = {v.strategy_package_id: v for v in closed} | {row.strategy_package_id: row}
+            return now_manifest.with_bindings(decision_updates=tuple(rows.values()))
+
+        _, updated = update_research_workspace_manifest(self.workspace, bind, gate=self.gate)
+        self.hold(updated)
+        return _started(row.strategy_package_id, row.takeover, updated)
 
     def started(self, package_id: str, approved_at: datetime) -> dict[str, object] | None:
         """The answer of a start whose write stands, for its Task run again after a stop between
@@ -1635,7 +1719,7 @@ class StrategyActivation:
                 last, future = self._schedule(book, now)
                 if takeover is None:
                     self._alone(package_id)
-                self._between_updates(package_id)
+                self.between_updates(package_id)
                 taken = None if takeover is None else takeover(book)
             try:
                 with self._stage(seconds, package_id, "models"):
@@ -1850,17 +1934,15 @@ class StrategyActivation:
             None,
         )
         package = self.packages().get(package_id)
+        if binding is not None and binding.runs is not None:
+            return self._file_state(binding)
         if binding is None or package is None:
             return {"status": "INACTIVE"}
         if binding.strategy_package_hash != package.package_hash:
             return {"status": "MOVED"}
         checkpoint = self.ledger.load_decision_checkpoint(binding.checkpoint_hash)
         return {
-            **(
-                {"status": "ACTIVE"}
-                if binding.closes_after is None
-                else {"status": "CLOSING", "closes_after": binding.closes_after.isoformat()}
-            ),
+            **_standing(binding),
             "book_task_id": None
             if checkpoint.book_task_id is None
             else str(checkpoint.book_task_id),
@@ -1871,35 +1953,63 @@ class StrategyActivation:
             "horizon": checkpoint.epoch_end.isoformat(),
         }
 
+    def _file_state(self, row: ResearchWorkspaceDecisionUpdate) -> dict[str, object]:
+        """A strategy file's state: its judged bytes and their try stand where a package has its
+        book's run, and no model ends it."""
+        running = self.ledger.load_running_book(row.checkpoint_hash)
+        assert isinstance(running, PortfolioFileCheckpoint)
+        return {
+            **_standing(row),
+            "name": running.name,
+            "file_hash": running.file_hash,
+            "trial": running.entry,
+            "book_task_id": None,
+            "activated_at": running.activated_at.isoformat(),
+            "first_forward_session": running.initial_book.schedule.entry_session.isoformat(),
+            "horizon": None,
+        }
+
     def running(self) -> tuple[str, ...]:
-        """The strategies that run forward, by id: each the activation record binds whose
-        package is installed as bound (`_state`'s `ACTIVE`), read from the bindings alone."""
+        """The strategies that run forward, by id: each file, and each package the activation
+        record binds that is installed as bound (`_state`'s `ACTIVE`), read from the bindings
+        alone."""
         packages = self.packages()
         return tuple(
             sorted(
                 v.strategy_package_id
                 for v in self.manifest().decision_updates or ()
-                if (p := packages.get(v.strategy_package_id)) is not None
-                and p.package_hash == v.strategy_package_hash
-                and v.closes_after is None
+                if v.closes_after is None
+                and (
+                    v.runs is not None
+                    or (
+                        (p := packages.get(v.strategy_package_id)) is not None
+                        and p.package_hash == v.strategy_package_hash
+                    )
+                )
             )
         )
 
-    def continues(self, book_task_id: UUID) -> tuple[str, date] | None:
-        """The closing strategy that still stands on this very book, and the last session of its
-        record, which it goes on from; None for a book that opens a new record.
+    def continues(self, opened: UUID | str) -> tuple[str, date] | None:
+        """The closing strategy that still stands on this very book, by its run, or on these
+        judged bytes, by their hash, and the last session of its record, which it goes on from;
+        None for one that opens a new record.
 
         The sessions it missed are a daily update's own catch-up, so its limits hold: the
-        longest gap an update closes by itself, and the last session its models reach.
+        longest gap an update closes by itself, and the last session its models reach, which a
+        file does not have.
         """
         for row in self.manifest().decision_updates or ():
             if row.closes_after is None:
                 continue
-            checkpoint = self.ledger.load_decision_checkpoint(row.checkpoint_hash)
-            if checkpoint.book_task_id == book_task_id:
+            if row.runs is None:
+                checkpoint = self.ledger.load_decision_checkpoint(row.checkpoint_hash)
+                stands, reaches = checkpoint.book_task_id == opened, checkpoint.epoch_end
+            else:
+                stands, reaches = row.strategy_package_hash == opened, date.max
+            if stands:
                 due = self._first_actionable(self.clock())[1].formation_session
                 gap = (due - row.closes_after).days
-                if gap <= MAXIMUM_AUTOMATIC_CATCH_UP_GAP_DAYS and due <= checkpoint.epoch_end:
+                if gap <= MAXIMUM_AUTOMATIC_CATCH_UP_GAP_DAYS and due <= reaches:
                     return row.strategy_package_id, row.closes_after
         return None
 
@@ -1910,9 +2020,10 @@ class StrategyActivation:
             package_id: The installed strategy to discover.
 
         Returns:
-            Activation state and owner dates. The selected state/offer verifies review standing.
+            Activation state and owner dates; none of a strategy file, which no model's training
+            dates. The selected state/offer verifies review standing.
         """
-        running = self._in_flight.get(package_id)
+        running, state = self._in_flight.get(package_id), self._state(package_id)
         activating = (
             {}
             if running is None
@@ -1924,8 +2035,8 @@ class StrategyActivation:
             }
         )
         return {
-            **self._state(package_id),
-            "strategy_dates": self.dates(package_id),
+            **state,
+            "strategy_dates": None if "file_hash" in state else self.dates(package_id),
             **activating,
         }
 

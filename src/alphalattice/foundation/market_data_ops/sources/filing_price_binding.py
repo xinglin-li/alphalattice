@@ -29,6 +29,7 @@ class FilingPriceStatus(StrEnum):
     NOT_SERVED = "not served"
     NOT_HELD = "not held by the workspace"
     NOT_ACQUIRED = "not acquired"
+    ANOTHER_BASIS = "a split is not settled yet"
 
 
 @dataclass(frozen=True)

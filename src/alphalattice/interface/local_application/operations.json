@@ -96,6 +96,18 @@
   "analyst-reads show": [
    "ANALYST_READS"
   ],
+  "analyze compare": [
+   "ANALYZE_COMPARE"
+  ],
+  "analyze foretell": [
+   "ANALYZE_FORETELL"
+  ],
+  "analyze look": [
+   "ANALYZE_LOOK"
+  ],
+  "analyze relate": [
+   "ANALYZE_RELATE"
+  ],
   "automation set": [
    "RESEARCH_UPDATE_AUTOMATION_CONFIGURE"
   ],
@@ -159,6 +171,15 @@
   "curation submit": [
    "EXPERIMENT_CURATE"
   ],
+  "data ask": [
+   "DATA_ASK"
+  ],
+  "data show": [
+   "DATA_SHOW"
+  ],
+  "data take": [
+   "DATA_TAKE"
+  ],
   "data-update confirm": [
    "DATA_CHANGE_CONFIRM"
   ],
@@ -179,6 +200,15 @@
   ],
   "declaration convert": [
    "EXPERIMENT_DECLARATION_CONVERT"
+  ],
+  "direction keep": [
+   "DIRECTION_KEEP"
+  ],
+  "direction list": [
+   "DIRECTION_LIST"
+  ],
+  "direction take-back": [
+   "DIRECTION_TAKE_BACK"
   ],
   "event declare": [
    "EVENT_DECLARE"
@@ -231,6 +261,9 @@
   "evidence-consent show": [
    "EVIDENCE_CONSENT"
   ],
+  "experience about": [
+   "EXPERIENCE_ABOUT"
+  ],
   "experience brief": [
    "EXPERIENCE_BRIEF"
   ],
@@ -251,6 +284,9 @@
   ],
   "experience sql": [
    "EXPERIENCE_SQL"
+  ],
+  "experience weigh": [
+   "EXPERIENCE_WEIGH"
   ],
   "feature activate": [
    "FEATURE_ACTIVATE"
@@ -408,6 +444,9 @@
   ],
   "plugin run": [
    "PLUGIN_INVOKE"
+  ],
+  "portfolio risk": [
+   "BOOK_RISK"
   ],
   "portfolio show": [
    "PORTFOLIO_READBACK"
@@ -571,6 +610,9 @@
   "strategy show": [
    "RESEARCH_STRATEGY_READBACK"
   ],
+  "strategy watch": [
+   "STRATEGY_WATCH"
+  ],
   "strategy-book controls": [
    "CONTROLS"
   ],
@@ -677,6 +719,8 @@
   "agent_answer": "An answer to the named bundle as written.",
   "agent_role": "Whose bundle to prepare: `ANALYST`, `CRO`, `ALPHA`, `DATA`, `FACTOR`, `PORTFOLIO` or `RISK`.",
   "agent_session": "An agent session: a Task listing shows the Tasks it submitted, 50 to a page, and a goal listing the goals whose record names it.",
+  "ahead": "How far: `day` (the next session), `week` (5 sessions) or `month` (21); left out, `day`.",
+  "amount": "Dollars put in at that close, to say what they are worth now.",
   "analysis_answer": "The Analyst's answer to an Evidence packet.",
   "analysis_context_hash": "The Evidence packet's context an analysis answers, by its hash.",
   "analysis_publication_hash": "A published Evidence analysis, by its hash.",
@@ -687,13 +731,14 @@
   "automation_package_ids": "The strategy packages the automatic research update covers.",
   "awaited_request": "A request the caller waits for its Task to offer: a waiting STATUS answers as soon as it is offered, and WAKE_REGISTER also wakes once at its first offer.",
   "backup_generations_kept": "How many backup generations to keep: seven unless a request keeps another count.",
+  "beside": "The Task of another dated update, whose own whole answer stands under `beside`.",
   "bundle_directory": "Where the agent's bundle is written, and its answer read back.",
   "calibration_plan_hash": "A calibration plan, by the hash its PLAN answered.",
   "candidate_hash": "The frozen candidate to finalize, by its hash.",
   "candidate_id": "The Alpha candidate a Portfolio draft is built from.",
   "capability": "The installed capability to run, as `plugin list` names it.",
   "change_reason": "Why the goal changes, kept in its record beside the change.",
-  "changed_from": "The try this file was changed from, by the id its scorecard shows.",
+  "changed_from": "The try this file was changed from, by the id its scorecard shows; a copy that `strategy new <strategy_name> --like <strategy_file>` made of a judged file needs none.",
   "citation_entity_id": "The entity whose citation to open.",
   "citation_page": "Which page of the cited source to read, from 1.",
   "citation_unit_id": "The Evidence unit the citation belongs to.",
@@ -719,6 +764,8 @@
   "delivery_commentary": "The researcher's comments a delivery carries, each on the part it names.",
   "delivery_part": "Which part of an answer delivered in parts to read, from 1.",
   "delivery_question": "The research question a delivery answers, in the researcher's words.",
+  "direction_id": "The person's direction, by its id or the last eight characters of it.",
+  "direction_said": "The person's own words, as they typed them, never your wording: the one sentence that steers later research, or the one that takes a direction back.",
   "documents_page": "Which page of the workspace's retained documents to read, from 1.",
   "event": "The event this client declares about its own work (`ExternalActivityEventDocument`).",
   "evidence_as_of": "The time Evidence is prepared as of, in ISO 8601.",
@@ -736,7 +783,7 @@
   "experience_limit": "How many experiences a recall returns, 1 to 20; 5 when absent.",
   "experience_method": "Only trials using this method.",
   "experience_query": "The text to recall experiences like, 1 to 512 characters.",
-  "experience_statement": "One read-only SELECT over the history's views and their macros, 1 to 8,192 characters.",
+  "experience_statement": "One read-only SELECT in DuckDB's SQL, 1 to 8,192 characters, over `price` (symbol, sector, day, open, high, low, close, volume, dividend, total_return), `company` (symbol, former_symbols, name, sector, first_day, last_day), `member` (list, symbol, since, until), `filing` (symbol, form, public_day, period_end, title) and the history's views.",
   "experience_trial": "The trial, by its ID, whose class to read.",
   "experience_width": "The class's width: the same recipe; the same method version with other parameters (the default); any version of the method.",
   "experience_workspace": "Only trials from this workspace ID.",
@@ -755,11 +802,12 @@
   "feature_plan_hash": "A Feature catalog plan, by the hash its PLAN answered.",
   "feature_preparation_hash": "The prepared Feature input whose controls a study reads, by its hash.",
   "feature_trial_id": "A feature trial, by the ID its request answered with.",
+  "file_kind": "`model` for a model's file, in models/; without it, a strategy's, in strategies/.",
   "filing_question": "The question asked of a list's filings, as in `{phrases: [labor shortage], companies: [DE, WMT], filed_from: 2026-10-01, filed_to: 2026-12-23}`: `companies` is a list of tickers or an index's name (SP500, NASDAQ100, DJIA), and `forms`, `first_since` and `press_releases` are optional.",
   "filing_quotes": "The filings to open or quote, as in `{0000320193-26-000026: null}`, by accession number: null opens one, and a sentence of it in place of null puts its company on the list.",
   "filing_search_id": "The filing search whose filings are opened or quoted.",
   "finding_handle": "A CRO finding, by its handle (FIND-...).",
-  "first_day": "The first day of the span a strategy's days are exported for, as YYYY-MM-DD.",
+  "first_day": "The span's first day, as YYYY-MM-DD.",
   "formation_session": "The session the scores are formed on, as YYYY-MM-DD.",
   "foundation_admission_hash": "The Foundation, by its admission hash.",
   "from_step": "The open next step this goal takes up, by the name `record show` gives it: the last eight characters of that work's id and the step's letter, as in 3f9a21bc-a.",
@@ -780,14 +828,21 @@
   "incident_key": "The Guanyin incident, by the key TASK_INCIDENTS listed.",
   "input_binding_hash": "The research input's version, by its binding hash; with `research_input_id` it names the data a study reads.",
   "input_pinned": "true keeps the named evidence index from clean-up; false lets clean-up release it.",
-  "last_day": "The span's last day, as YYYY-MM-DD: at the latest a year before the last session held.",
+  "last_day": "The span's last day, as YYYY-MM-DD; for a strategy's days, at the latest a year before the last session held.",
+  "later_index_changes": "true: the person's yes to this change covers the index's own later ones too, which the daily update then takes by itself, asking only about an unusual one.",
   "ledger_page": "Which page of the Evidence ledger to read, from 1.",
   "left_candidate_id": "The first of two Alpha candidates to compare.",
   "left_result_hash": "The first of two Portfolio results to compare.",
   "left_task_id": "The first of two studies to compare, by its Task.",
+  "lesson_about": "All that the lesson is about, each `{\"kind\": <word>, \"name\": <name>}` as in a review's note; `[]` for nothing.",
+  "lesson_by": "What found it: a later `lesson:<id>`, or the work `goal:<id>`, `task:<id>` or `trial:<id>`, of a goal that began after the lesson was known.",
+  "lesson_found": "What was found of it: a later lesson says the `same`, or stands `apart` from it after all; what it says `holds` there, or `fails`.",
+  "lesson_id": "The earlier lesson, by its id, as an opening or a recorded review gives it.",
+  "lesson_why": "Why, in a sentence.",
   "limit": "The most a page reads: 1 to 200 rows of the activity feed, 1 to 50 recent groups.",
   "model_id": "An Alpha model, by the id its declaration names (`model list` lists them).",
   "model_lifecycle": "A component's model lifecycle: `LIGHT`, the default, or `FULL` by name.",
+  "names": "One to five of: a symbol, `SPY`, `book` (the strategy at work), `strategy:<name>`, `sector:<name>`.",
   "network_enabled": "true lets this workspace reach the network; false keeps it offline.",
   "observed_through": "The last session the update observes, as YYYY-MM-DD.",
   "opening_asks": "true asks for a first use's opening questions to put to the person now; granted once.",
@@ -798,7 +853,7 @@
   "params": "The capability's parameters as a JSON object, inline or `@` and a file; checked against its input schema before it runs.",
   "performance": "`latest` reads this exact book's latest retained Forward composite; omitted reads its saved report.",
   "person_confirmation": "The person's yes to this decision, asked in one line and relayed whole: `--person-said` their words and `--asked` your question, which the client binds to this request.",
-  "person_sentence": "The person's own sentence that asked for the goal, as they typed it; never your wording.",
+  "person_sentence": "The person's own sentence that asked for the work, as they typed it; never your wording.",
   "portfolio_scope": "`holdings` reads only this saved date's positions, without its Forward report.",
   "portfolio_session": "The session a dated view reads, as YYYY-MM-DD; for a book, names the book with the other book fields, as a book's offered requests fill them.",
   "position_basis": "The positions a book's update published them on.",
@@ -820,7 +875,7 @@
   "result_hash": "A Portfolio result, by its hash; for a book, names the book with the other book fields, as a book's offered requests fill them.",
   "review_answer": "The schema is the answer's, so capabilities describe it; an answer the schema would refuse is still carried, as written, for the Host to name each problem by item.",
   "review_dossier_hash": "The CRO dossier a review answers, by its hash.",
-  "review_note": "The note: its hypothesis, method and conclusion, each a sentence, its lessons, each a sentence or `{\"lesson\": <sentence>, \"facts\": [<id>]}` citing the workspace's events by `event_id` or artifacts by `artifact_id` it was learned from, and for a review task the `trials` it reviewed.",
+  "review_note": "The note: its hypothesis, method and conclusion, each a sentence, its lessons, each a sentence or `{\"lesson\": <sentence>, \"facts\": [<id>], \"about\": [{\"kind\": <word>, \"name\": <name>}]}`, and for a review task the `trials` it reviewed.",
   "review_policy_hash": "The review policy the CRO answers under, as the dossier named it.",
   "review_publication_hash": "A published CRO review, by its hash.",
   "review_read_at": "When the review's dossier was read, as its bundle or first part sealed it.",
@@ -842,19 +897,24 @@
   "score_plan_hash": "A score plan, by the hash its PLAN answered.",
   "score_snapshot_hash": "The scores a calibration reads, by their snapshot hash.",
   "session_limit": "The most reading sessions the continued chain may hold.",
+  "since": "The day to count from, at its close (YYYY-MM-DD).",
   "spec": "The Portfolio book's controls (`strategy-book controls` lists them); those left out keep their defaults.",
   "status_section": "The optional Task status section to compute on an explicit read.",
   "storage_cap_bytes": "`auto`, or a positive whole byte cap for managed writes; changes no result identity.",
   "storage_plan_hash": "The storage clean-up plan to confirm, by the hash its PLAN answered.",
-  "strategy_chance": "The chance, from 0 to 1, that the file beats holding its list after costs.",
-  "strategy_change": "What was changed from that try, in one sentence.",
+  "strategy_chance": "The chance, from 0 to 1, that a strategy beats holding its list after costs, or that a model's scores rank what follows.",
+  "strategy_change": "The one thing changed from that try: what it is now and what it was before, in the language of the person's sentence; two versions of a research never share one.",
   "strategy_considered": "What was considered and not run, up to five ideas, each with why; an empty list says that nothing was.",
-  "strategy_file": "The strategy: its file's name in the workspace's strategies/, without .py.",
-  "strategy_idea": "The idea a new strategy file tries, in one sentence; written down before its first day.",
-  "strategy_label": "A few words that name this version, as `10 names` or `Monthly rebalance`; two versions never share one.",
+  "strategy_file": "The file to judge: its name in the workspace's folder of its kind, without .py.",
+  "strategy_idea": "The idea a new file tries, in one sentence in the language of the person's own; written down before its first day.",
+  "strategy_label": "A few words that name this version by what sets it apart, in the language of the person's sentence; two versions never share one.",
   "strategy_name": "The strategy to put to work, by its name.",
   "strategy_package_id": "The installed strategy package, by its id.",
   "strategy_replaced": "The strategy that goes, by its name, where more than one runs.",
+  "table_fields": "The table's columns, with commas between, of `price` and `company` as `data show` lists them; every number of a day when absent.",
+  "table_format": "`csv`, which any Python and any spreadsheet opens, when absent; or `parquet`.",
+  "table_list": "The companies of the table by their index list as it is today: SP500, NASDAQ100, DJIA.",
+  "table_names": "The companies of the table, with commas between: symbols, or names as `data show` spells them (`NVDA, Coca-Cola`).",
   "task_id": "The Task, by its id.",
   "tasks_running": "`auto`, or how many Tasks that may run beside others run at once, within the budget.",
   "tasks_waiting": "`auto`, or how many Tasks may wait behind the running one; `auto` gives one place per four processors, at least the 3 a first day's own Tasks can need at once.",
@@ -946,6 +1006,52 @@
    "required": [
     "analyst_reads_bundles",
     "analyst_reads_mode"
+   ]
+  },
+  "ANALYZE_COMPARE": {
+   "allowed": [
+    "names",
+    "since"
+   ],
+   "required": [
+    "names"
+   ]
+  },
+  "ANALYZE_FORETELL": {
+   "allowed": [
+    "ahead",
+    "names"
+   ],
+   "required": [
+    "names"
+   ]
+  },
+  "ANALYZE_LOOK": {
+   "allowed": [
+    "amount",
+    "names",
+    "since"
+   ],
+   "required": [
+    "names"
+   ]
+  },
+  "ANALYZE_RELATE": {
+   "allowed": [
+    "names",
+    "since"
+   ],
+   "required": [
+    "names"
+   ]
+  },
+  "BOOK_RISK": {
+   "allowed": [
+    "beside",
+    "task_id"
+   ],
+   "required": [
+    "task_id"
    ]
   },
   "CANCEL": {
@@ -1104,8 +1210,17 @@
     "review_schema_hash"
    ]
   },
+  "DATA_ASK": {
+   "allowed": [
+    "experience_statement"
+   ],
+   "required": [
+    "experience_statement"
+   ]
+  },
   "DATA_CHANGE_CONFIRM": {
    "allowed": [
+    "later_index_changes",
     "person_confirmation",
     "update_plan_hash"
    ],
@@ -1177,6 +1292,22 @@
     "data_issue_grant_hash"
    ]
   },
+  "DATA_SHOW": {
+   "allowed": [],
+   "required": []
+  },
+  "DATA_TAKE": {
+   "allowed": [
+    "experience_statement",
+    "first_day",
+    "last_day",
+    "table_fields",
+    "table_format",
+    "table_list",
+    "table_names"
+   ],
+   "required": []
+  },
   "DATA_UPDATE_PLAN": {
    "allowed": [
     "recovery_task_hash",
@@ -1209,6 +1340,28 @@
    "required": [
     "decision_answer",
     "decision_id"
+   ]
+  },
+  "DIRECTION_KEEP": {
+   "allowed": [
+    "direction_said"
+   ],
+   "required": [
+    "direction_said"
+   ]
+  },
+  "DIRECTION_LIST": {
+   "allowed": [],
+   "required": []
+  },
+  "DIRECTION_TAKE_BACK": {
+   "allowed": [
+    "direction_id",
+    "direction_said"
+   ],
+   "required": [
+    "direction_id",
+    "direction_said"
    ]
   },
   "EVENT_DECLARE": {
@@ -1455,6 +1608,16 @@
     "analysis_publication_hash"
    ]
   },
+  "EXPERIENCE_ABOUT": {
+   "allowed": [
+    "lesson_about",
+    "lesson_id"
+   ],
+   "required": [
+    "lesson_about",
+    "lesson_id"
+   ]
+  },
   "EXPERIENCE_BRIEF": {
    "allowed": [
     "experience_budget",
@@ -1523,6 +1686,20 @@
     "experience_statement"
    ]
   },
+  "EXPERIENCE_WEIGH": {
+   "allowed": [
+    "lesson_by",
+    "lesson_found",
+    "lesson_id",
+    "lesson_why"
+   ],
+   "required": [
+    "lesson_by",
+    "lesson_found",
+    "lesson_id",
+    "lesson_why"
+   ]
+  },
   "EXPERIMENTS": {
    "allowed": [],
    "required": []
@@ -1554,6 +1731,7 @@
   },
   "EXPERIMENT_CONTINUE": {
    "allowed": [
+    "person_sentence",
     "task_id"
    ],
    "required": [
@@ -1723,6 +1901,7 @@
     "factor_task_id",
     "input_binding_hash",
     "origin_task_id",
+    "person_sentence",
     "recovery_task_hash",
     "recovery_task_id",
     "research_input_id"
@@ -1794,6 +1973,7 @@
    "allowed": [
     "experience_hypothesis",
     "experiment_plan_hash",
+    "person_sentence",
     "recovery_task_hash",
     "recovery_task_id"
    ],
@@ -2602,6 +2782,8 @@
   "STRATEGY_JUDGE": {
    "allowed": [
     "changed_from",
+    "file_kind",
+    "person_sentence",
     "strategy_chance",
     "strategy_change",
     "strategy_considered",
@@ -2641,6 +2823,12 @@
    "required": [
     "score_plan_hash"
    ]
+  },
+  "STRATEGY_WATCH": {
+   "allowed": [
+    "strategy_package_id"
+   ],
+   "required": []
   },
   "TASKS": {
    "allowed": [
@@ -2773,6 +2961,8 @@
   "agent_answer": "file",
   "agent_role": "role",
   "agent_session": "session-id",
+  "ahead": "ahead",
+  "amount": "amount",
   "analysis_answer": "file",
   "analysis_context_hash": "context",
   "analysis_publication_hash": "analysis",
@@ -2783,6 +2973,7 @@
   "automation_package_ids": "packages",
   "awaited_request": "until-offered",
   "backup_generations_kept": "keep",
+  "beside": "beside",
   "bundle_directory": "dir",
   "calibration_plan_hash": "plan",
   "candidate_hash": "candidate",
@@ -2815,6 +3006,8 @@
   "delivery_commentary": "commentary",
   "delivery_part": "part",
   "delivery_question": "question",
+  "direction_id": "direction",
+  "direction_said": "said",
   "documents_page": "page",
   "event": "file",
   "evidence_as_of": "as-of",
@@ -2851,6 +3044,7 @@
   "feature_plan_hash": "plan",
   "feature_preparation_hash": "preparation",
   "feature_trial_id": "trial",
+  "file_kind": "file-kind",
   "filing_question": "file",
   "filing_quotes": "file",
   "filing_search_id": "search",
@@ -2877,13 +3071,20 @@
   "input_binding_hash": "binding",
   "input_pinned": "pinned",
   "last_day": "last-day",
+  "later_index_changes": "later",
   "ledger_page": "page",
   "left_candidate_id": "left-candidate",
   "left_result_hash": "left",
   "left_task_id": "left",
+  "lesson_about": "about",
+  "lesson_by": "by",
+  "lesson_found": "found",
+  "lesson_id": "lesson",
+  "lesson_why": "why",
   "limit": "limit",
   "model_id": "model",
   "model_lifecycle": "lifecycle",
+  "names": "names",
   "network_enabled": "enabled",
   "observed_through": "through",
   "opening_asks": "opening-asks",
@@ -2938,6 +3139,7 @@
   "score_plan_hash": "plan",
   "score_snapshot_hash": "snapshot",
   "session_limit": "session-limit",
+  "since": "since",
   "spec": "file",
   "status_section": "section",
   "storage_cap_bytes": "cap-bytes",
@@ -2951,6 +3153,10 @@
   "strategy_name": "strategy-name",
   "strategy_package_id": "package",
   "strategy_replaced": "in-place-of",
+  "table_fields": "fields",
+  "table_format": "as",
+  "table_list": "list",
+  "table_names": "names",
   "task_id": "task",
   "tasks_running": "running",
   "tasks_waiting": "queue",
@@ -2995,6 +3201,10 @@
     [
      "road",
      "A registered road the Host walks: propose it, run it, cancel it."
+    ],
+    [
+     "data",
+     "The market here, asked in one SELECT: what may be read, and the question."
     ],
     [
      "first-use",
@@ -3072,6 +3282,15 @@
     [
      "training",
      "A component's model-training inputs."
+    ]
+   ]
+  ],
+  [
+   "Small questions, answered in seconds",
+   [
+    [
+     "analyze",
+     "One question about a share, an index, a Sector, a strategy or the book."
     ]
    ]
   ],
@@ -3187,6 +3406,10 @@
     [
      "experience",
      "Trials, measures and conclusions from recorded research."
+    ],
+    [
+     "direction",
+     "What the person said of how research should go."
     ]
    ]
   ],
@@ -3230,6 +3453,10 @@
   [
    "The CLI itself",
    [
+    [
+     "lookup",
+     "What the product has for a wish or a question said in a sentence."
+    ],
     [
      "answer",
      "A saved full answer read locally, without a Host or fresh verification."
@@ -3290,6 +3517,7 @@
   "COMMITTEE_READ",
   "COMMITTEE_SUBMIT",
   "CONTROLS",
+  "DATA_ASK",
   "DATA_ISSUES",
   "EVIDENCE_CONSENT_SET",
   "EXPERIMENT_DELIVERY_EXPORT",
@@ -3308,6 +3536,7 @@
  ],
  "limits": {
   "agent_role": "one of ALPHA, ANALYST, CRO, DATA, FACTOR, PORTFOLIO, RISK",
+  "amount": "above 0",
   "analyst_reads_bundles": "from 1 to 10000",
   "analyst_reads_bytes": "from 0",
   "analyst_reads_mode": "one of SUBAGENTS, IN_SESSION",
@@ -3325,11 +3554,13 @@
   "experience_width": "one of recipe, method_version, method",
   "extensions_page": "from 1 to 100000",
   "feature_output": "one of RAW_VALUES, PREPROCESSED_VALUES",
+  "file_kind": "one of model",
   "history_limit": "from 1 to 50",
   "ledger_page": "from 1 to 100000",
+  "lesson_found": "one of same, apart, holds, fails",
   "limit": "from 1 to 200",
   "model_lifecycle": "one of LIGHT, FULL",
-  "operation": "one of GOAL_SCHEMA, GOAL_LIST, GOAL_OPEN, GOAL_REVISE, GOAL_SHOW, GOAL_NARRATIVE, REFLECTION_READ, GOAL_PROFILE, GOAL_REFERENCE, GOAL_ATTACH, GOAL_NOTE, GOAL_EXPORT, GOAL_CONTINUE, GOAL_TAKE, GOAL_SUBMIT, GOAL_ABANDON, RESEARCH_HISTORY, RECORD_LIST, RECORD_SHOW, EXPERIENCE_READ, EXPERIENCE_BRIEF, EXPERIENCE_CLASS, EXPERIENCE_RECALL, EXPERIENCE_RESEARCH, EXPERIENCE_SQL, EXPERIENCE_RECORD, EXPERIMENT_COMPARE, EXPERIMENT_ALPHA_COMPARE, EXPERIMENT_DELIVERY_EXPORT, RESEARCH_INPUTS, RESEARCH_INPUT_PLAN, RESEARCH_INPUT_CONFIRM, RESEARCH_INPUT_READBACK, MODEL_TRAINING_INPUT_PLAN, MODEL_TRAINING_INPUT_PREPARE, MODEL_TRAINING_INPUT_READBACK, FEATURE_CATALOG_CONTROLS, FEATURE_CATALOG_PLAN, FEATURE_CATALOG_READBACK, FEATURE_CATALOG_BUILD, FEATURE_CATALOG_BUILD_READBACK, FEATURE_TRIAL, FEATURE_REVIEW, FEATURE_ACTIVATE, FEATURE_DEACTIVATE, FEATURE_EXTENSIONS, FEATURE_TRIAL_READBACK, FEATURE_TRIALS, RESEARCH_STRATEGY_PLAN, RESEARCH_STRATEGY_CONTROLS, RESEARCH_STRATEGY_PREPARE, RESEARCH_STRATEGY_READBACK, RESEARCH_STRATEGY_INSTALL, EXPERIMENT_DRAFT, EXPERIMENT_PROMOTE, EXPERIMENT_CONTINUE, WORKSPACE_PREPARE_READBACK, PREPARATION_PREVIEW, WORKSPACE_PREPARE_PLAN, WORKSPACE_PREPARE_CONFIRM, STORAGE_CAP_SHOW, STORAGE_CAP_SET, STORAGE_READBACK, STORAGE_PLAN, STORAGE_CONFIRM, STORAGE_PIN, STORAGE_EVIDENCE_REBUILD, EXPERIMENT_CONTROLS, EXPERIMENT_DECLARATION_CONVERT, EXPERIMENT_LINK_RISK, EXPERIMENT_RISK_LINKS, EXPERIMENT_RISK_EXPORT, EXPERIMENT_PLAN, EXPERIMENT_PREVIEW_READBACK, EXPERIMENT_RUN, EXPERIMENTS, EXPERIMENT_READBACK, EXPERIMENT_SUMMARY, EXPERIMENT_REPLAY, EXPERIMENT_EXPORT, EXPERIMENT_CURATION, EXPERIMENT_CURATE, EXPERIMENT_HANDOFF_PREVIEW, EXPERIMENT_FOUNDATIONS, EXPERIMENT_FOUNDATION_PREVIEW, EXPERIMENT_FOUNDATION_SEAL, EXPERIMENT_FOUNDATION_READBACK, EXPERIMENT_FOUNDATION_SUMMARY, EXPERIMENT_FOUNDATION_EXPORT, EXPERIMENT_FOUNDATION_DRAFT, EXPERIMENT_PORTFOLIO_DRAFT, EXPERIMENT_VERIFY_ALL, CONTROLS, PLAN, RUN, STATUS, TASK_RECOVERY, TASK_GUARDIAN, TASK_INCIDENTS, TASK_REMEDIATE, RECOVER, TASKS, UPGRADE_OVERVIEW, UPGRADE_ACKNOWLEDGE, NETWORK_ACCESS, NETWORK_ACCESS_SET, EVIDENCE_CONSENT, EVIDENCE_CONSENT_SET, EVIDENCE_INSTALL, PENDING_DECISIONS, DECISION_ANSWER, ACTIVITY_REFUSALS, CANCEL, RESULTS, REPORT, COMPARE, FREEZE, FINALIZATION, EXPORT, EVIDENCE_CRO, EVIDENCE_CRO_EXPORT, EVIDENCE_REFRESH, EVIDENCE_PREPARE, EVIDENCE_PREVIEW, EVIDENCE_PACKET, EVIDENCE_LEDGER, EVIDENCE_DOCUMENTS, EVIDENCE_SEARCH, EVIDENCE_QUOTE, EVIDENCE_CONTINUE, EVIDENCE_ANALYSIS_SUBMIT, EVIDENCE_SELECT, CRO_REVIEW, CRO_REVIEW_DOSSIER, CRO_REVIEW_FINDING, CRO_REVIEW_SUBMIT, AGENT_BUNDLE_PREPARE, AGENT_ANSWER_SUBMIT, DATA_UPDATE_PLAN, DATA_UPDATE_RUN, DATA_UPDATE_READBACK, DATA_CHANGE_CONFIRM, DATA_ISSUES, DATA_ISSUE_PREVIEW, DATA_ISSUE_CONFIRM, DATA_ISSUE_DELEGATE, DATA_ISSUE_REVOKE, STRATEGY_SCORE_PLAN, STRATEGY_SCORE_RUN, STRATEGY_SCORE_READBACK, STRATEGY_CALIBRATION_PLAN, STRATEGY_CALIBRATION_RUN, STRATEGY_CALIBRATION_READBACK, PORTFOLIO_UPDATE_PLAN, PORTFOLIO_UPDATE_RUN, PORTFOLIO_UPDATE_READBACK, PORTFOLIO_READBACK, RESEARCH_UPDATE_PLAN, RESEARCH_UPDATE_RUN, RESEARCH_UPDATE_READBACK, RESEARCH_UPDATE_AUTOMATION_READBACK, RESEARCH_UPDATE_AUTOMATION_CONFIGURE, WORKSPACE_SHOW, OPERATION_LIST, ACTIVITY_LIST, ACTIVITY_RECENT, EVENT_DECLARE, WAKE_REGISTER, SESSION_USAGE_READ, USAGE_READING, USAGE_READING_SET, ANALYST_READS, ANALYST_READS_SET, CPU_BUDGET_SHOW, CPU_BUDGET_SET, HOST_STOP, WORKSPACE_BACKUP, WORKSPACE_BACKUPS, MODEL_EXTENSIONS, MODEL_ACTIVATE, MODEL_DEACTIVATE, STRATEGY_ACTIVATE, STRATEGY_ACTIVATE_RUN, STRATEGY_DEACTIVATE, STRATEGY_DEPLOY, STRATEGY_DAYS, STRATEGY_JUDGE, COMMITTEE_OPEN, COMMITTEE_SUBMIT, COMMITTEE_DAILY_ASK, COMMITTEE_DAILY_SET, COMMITTEE_READ, PLUGIN_LIST, PLUGIN_INVOKE, ROAD_PROPOSE, ROAD_RUN, ROAD_CANCEL",
+  "operation": "one of GOAL_SCHEMA, GOAL_LIST, GOAL_OPEN, GOAL_REVISE, GOAL_SHOW, GOAL_NARRATIVE, REFLECTION_READ, GOAL_PROFILE, GOAL_REFERENCE, GOAL_ATTACH, GOAL_NOTE, GOAL_EXPORT, GOAL_CONTINUE, GOAL_TAKE, GOAL_SUBMIT, GOAL_ABANDON, RESEARCH_HISTORY, RECORD_LIST, RECORD_SHOW, EXPERIENCE_READ, EXPERIENCE_BRIEF, EXPERIENCE_CLASS, EXPERIENCE_RECALL, EXPERIENCE_RESEARCH, EXPERIENCE_SQL, DATA_SHOW, DATA_ASK, DATA_TAKE, EXPERIENCE_RECORD, EXPERIENCE_ABOUT, EXPERIENCE_WEIGH, DIRECTION_KEEP, DIRECTION_TAKE_BACK, EXPERIMENT_COMPARE, EXPERIMENT_ALPHA_COMPARE, EXPERIMENT_DELIVERY_EXPORT, RESEARCH_INPUTS, RESEARCH_INPUT_PLAN, RESEARCH_INPUT_CONFIRM, RESEARCH_INPUT_READBACK, MODEL_TRAINING_INPUT_PLAN, MODEL_TRAINING_INPUT_PREPARE, MODEL_TRAINING_INPUT_READBACK, FEATURE_CATALOG_CONTROLS, FEATURE_CATALOG_PLAN, FEATURE_CATALOG_READBACK, FEATURE_CATALOG_BUILD, FEATURE_CATALOG_BUILD_READBACK, FEATURE_TRIAL, FEATURE_REVIEW, FEATURE_ACTIVATE, FEATURE_DEACTIVATE, FEATURE_EXTENSIONS, FEATURE_TRIAL_READBACK, FEATURE_TRIALS, RESEARCH_STRATEGY_PLAN, RESEARCH_STRATEGY_CONTROLS, RESEARCH_STRATEGY_PREPARE, RESEARCH_STRATEGY_READBACK, RESEARCH_STRATEGY_INSTALL, EXPERIMENT_DRAFT, EXPERIMENT_PROMOTE, EXPERIMENT_CONTINUE, WORKSPACE_PREPARE_READBACK, PREPARATION_PREVIEW, WORKSPACE_PREPARE_PLAN, WORKSPACE_PREPARE_CONFIRM, STORAGE_CAP_SHOW, STORAGE_CAP_SET, STORAGE_READBACK, STORAGE_PLAN, STORAGE_CONFIRM, STORAGE_PIN, STORAGE_EVIDENCE_REBUILD, EXPERIMENT_CONTROLS, EXPERIMENT_DECLARATION_CONVERT, EXPERIMENT_LINK_RISK, EXPERIMENT_RISK_LINKS, EXPERIMENT_RISK_EXPORT, EXPERIMENT_PLAN, EXPERIMENT_PREVIEW_READBACK, EXPERIMENT_RUN, EXPERIMENTS, EXPERIMENT_READBACK, EXPERIMENT_SUMMARY, EXPERIMENT_REPLAY, EXPERIMENT_EXPORT, EXPERIMENT_CURATION, EXPERIMENT_CURATE, EXPERIMENT_HANDOFF_PREVIEW, EXPERIMENT_FOUNDATIONS, EXPERIMENT_FOUNDATION_PREVIEW, EXPERIMENT_FOUNDATION_SEAL, EXPERIMENT_FOUNDATION_READBACK, EXPERIMENT_FOUNDATION_SUMMARY, EXPERIMENT_FOUNDATION_EXPORT, EXPERIMENT_FOUNDATION_DRAFT, EXPERIMENT_PORTFOLIO_DRAFT, EXPERIMENT_VERIFY_ALL, CONTROLS, PLAN, RUN, STATUS, TASK_RECOVERY, TASK_GUARDIAN, TASK_INCIDENTS, TASK_REMEDIATE, RECOVER, TASKS, UPGRADE_OVERVIEW, UPGRADE_ACKNOWLEDGE, NETWORK_ACCESS, NETWORK_ACCESS_SET, EVIDENCE_CONSENT, EVIDENCE_CONSENT_SET, EVIDENCE_INSTALL, PENDING_DECISIONS, DECISION_ANSWER, ACTIVITY_REFUSALS, CANCEL, RESULTS, REPORT, COMPARE, FREEZE, FINALIZATION, EXPORT, EVIDENCE_CRO, EVIDENCE_CRO_EXPORT, EVIDENCE_REFRESH, EVIDENCE_PREPARE, EVIDENCE_PREVIEW, EVIDENCE_PACKET, EVIDENCE_LEDGER, EVIDENCE_DOCUMENTS, EVIDENCE_SEARCH, EVIDENCE_QUOTE, EVIDENCE_CONTINUE, EVIDENCE_ANALYSIS_SUBMIT, EVIDENCE_SELECT, CRO_REVIEW, CRO_REVIEW_DOSSIER, CRO_REVIEW_FINDING, CRO_REVIEW_SUBMIT, AGENT_BUNDLE_PREPARE, AGENT_ANSWER_SUBMIT, DATA_UPDATE_PLAN, DATA_UPDATE_RUN, DATA_UPDATE_READBACK, DATA_CHANGE_CONFIRM, DATA_ISSUES, DATA_ISSUE_PREVIEW, DATA_ISSUE_CONFIRM, DATA_ISSUE_DELEGATE, DATA_ISSUE_REVOKE, STRATEGY_SCORE_PLAN, STRATEGY_SCORE_RUN, STRATEGY_SCORE_READBACK, STRATEGY_CALIBRATION_PLAN, STRATEGY_CALIBRATION_RUN, STRATEGY_CALIBRATION_READBACK, PORTFOLIO_UPDATE_PLAN, PORTFOLIO_UPDATE_RUN, PORTFOLIO_UPDATE_READBACK, PORTFOLIO_READBACK, RESEARCH_UPDATE_PLAN, RESEARCH_UPDATE_RUN, RESEARCH_UPDATE_READBACK, RESEARCH_UPDATE_AUTOMATION_READBACK, RESEARCH_UPDATE_AUTOMATION_CONFIGURE, WORKSPACE_SHOW, OPERATION_LIST, ACTIVITY_LIST, ACTIVITY_RECENT, EVENT_DECLARE, WAKE_REGISTER, SESSION_USAGE_READ, USAGE_READING, USAGE_READING_SET, ANALYST_READS, ANALYST_READS_SET, CPU_BUDGET_SHOW, CPU_BUDGET_SET, HOST_STOP, WORKSPACE_BACKUP, WORKSPACE_BACKUPS, MODEL_EXTENSIONS, MODEL_ACTIVATE, MODEL_DEACTIVATE, STRATEGY_ACTIVATE, STRATEGY_ACTIVATE_RUN, STRATEGY_DEACTIVATE, STRATEGY_DEPLOY, STRATEGY_DAYS, STRATEGY_JUDGE, STRATEGY_WATCH, COMMITTEE_OPEN, COMMITTEE_SUBMIT, COMMITTEE_DAILY_ASK, COMMITTEE_DAILY_SET, COMMITTEE_READ, PLUGIN_LIST, PLUGIN_INVOKE, ROAD_PROPOSE, ROAD_RUN, ROAD_CANCEL, BOOK_RISK, DIRECTION_LIST, ANALYZE_COMPARE, ANALYZE_FORETELL, ANALYZE_LOOK, ANALYZE_RELATE",
   "page_size": "from 1 to 50",
   "performance": "one of latest",
   "portfolio_scope": "one of holdings",
@@ -3339,10 +3570,11 @@
   "review_verdict": "one of success, failure, inconclusive",
   "risk_report_scope": "one of POST_OBSERVED_PORTFOLIO_WINDOW",
   "road_checkpoint": "from 1",
-  "schema_operation": "one of GOAL_SCHEMA, GOAL_LIST, GOAL_OPEN, GOAL_REVISE, GOAL_SHOW, GOAL_NARRATIVE, REFLECTION_READ, GOAL_PROFILE, GOAL_REFERENCE, GOAL_ATTACH, GOAL_NOTE, GOAL_EXPORT, GOAL_CONTINUE, GOAL_TAKE, GOAL_SUBMIT, GOAL_ABANDON, RESEARCH_HISTORY, RECORD_LIST, RECORD_SHOW, EXPERIENCE_READ, EXPERIENCE_BRIEF, EXPERIENCE_CLASS, EXPERIENCE_RECALL, EXPERIENCE_RESEARCH, EXPERIENCE_SQL, EXPERIENCE_RECORD, EXPERIMENT_COMPARE, EXPERIMENT_ALPHA_COMPARE, EXPERIMENT_DELIVERY_EXPORT, RESEARCH_INPUTS, RESEARCH_INPUT_PLAN, RESEARCH_INPUT_CONFIRM, RESEARCH_INPUT_READBACK, MODEL_TRAINING_INPUT_PLAN, MODEL_TRAINING_INPUT_PREPARE, MODEL_TRAINING_INPUT_READBACK, FEATURE_CATALOG_CONTROLS, FEATURE_CATALOG_PLAN, FEATURE_CATALOG_READBACK, FEATURE_CATALOG_BUILD, FEATURE_CATALOG_BUILD_READBACK, FEATURE_TRIAL, FEATURE_REVIEW, FEATURE_ACTIVATE, FEATURE_DEACTIVATE, FEATURE_EXTENSIONS, FEATURE_TRIAL_READBACK, FEATURE_TRIALS, RESEARCH_STRATEGY_PLAN, RESEARCH_STRATEGY_CONTROLS, RESEARCH_STRATEGY_PREPARE, RESEARCH_STRATEGY_READBACK, RESEARCH_STRATEGY_INSTALL, EXPERIMENT_DRAFT, EXPERIMENT_PROMOTE, EXPERIMENT_CONTINUE, WORKSPACE_PREPARE_READBACK, PREPARATION_PREVIEW, WORKSPACE_PREPARE_PLAN, WORKSPACE_PREPARE_CONFIRM, STORAGE_CAP_SHOW, STORAGE_CAP_SET, STORAGE_READBACK, STORAGE_PLAN, STORAGE_CONFIRM, STORAGE_PIN, STORAGE_EVIDENCE_REBUILD, EXPERIMENT_CONTROLS, EXPERIMENT_DECLARATION_CONVERT, EXPERIMENT_LINK_RISK, EXPERIMENT_RISK_LINKS, EXPERIMENT_RISK_EXPORT, EXPERIMENT_PLAN, EXPERIMENT_PREVIEW_READBACK, EXPERIMENT_RUN, EXPERIMENTS, EXPERIMENT_READBACK, EXPERIMENT_SUMMARY, EXPERIMENT_REPLAY, EXPERIMENT_EXPORT, EXPERIMENT_CURATION, EXPERIMENT_CURATE, EXPERIMENT_HANDOFF_PREVIEW, EXPERIMENT_FOUNDATIONS, EXPERIMENT_FOUNDATION_PREVIEW, EXPERIMENT_FOUNDATION_SEAL, EXPERIMENT_FOUNDATION_READBACK, EXPERIMENT_FOUNDATION_SUMMARY, EXPERIMENT_FOUNDATION_EXPORT, EXPERIMENT_FOUNDATION_DRAFT, EXPERIMENT_PORTFOLIO_DRAFT, EXPERIMENT_VERIFY_ALL, CONTROLS, PLAN, RUN, STATUS, TASK_RECOVERY, TASK_GUARDIAN, TASK_INCIDENTS, TASK_REMEDIATE, RECOVER, TASKS, UPGRADE_OVERVIEW, UPGRADE_ACKNOWLEDGE, NETWORK_ACCESS, NETWORK_ACCESS_SET, EVIDENCE_CONSENT, EVIDENCE_CONSENT_SET, EVIDENCE_INSTALL, PENDING_DECISIONS, DECISION_ANSWER, ACTIVITY_REFUSALS, CANCEL, RESULTS, REPORT, COMPARE, FREEZE, FINALIZATION, EXPORT, EVIDENCE_CRO, EVIDENCE_CRO_EXPORT, EVIDENCE_REFRESH, EVIDENCE_PREPARE, EVIDENCE_PREVIEW, EVIDENCE_PACKET, EVIDENCE_LEDGER, EVIDENCE_DOCUMENTS, EVIDENCE_SEARCH, EVIDENCE_QUOTE, EVIDENCE_CONTINUE, EVIDENCE_ANALYSIS_SUBMIT, EVIDENCE_SELECT, CRO_REVIEW, CRO_REVIEW_DOSSIER, CRO_REVIEW_FINDING, CRO_REVIEW_SUBMIT, AGENT_BUNDLE_PREPARE, AGENT_ANSWER_SUBMIT, DATA_UPDATE_PLAN, DATA_UPDATE_RUN, DATA_UPDATE_READBACK, DATA_CHANGE_CONFIRM, DATA_ISSUES, DATA_ISSUE_PREVIEW, DATA_ISSUE_CONFIRM, DATA_ISSUE_DELEGATE, DATA_ISSUE_REVOKE, STRATEGY_SCORE_PLAN, STRATEGY_SCORE_RUN, STRATEGY_SCORE_READBACK, STRATEGY_CALIBRATION_PLAN, STRATEGY_CALIBRATION_RUN, STRATEGY_CALIBRATION_READBACK, PORTFOLIO_UPDATE_PLAN, PORTFOLIO_UPDATE_RUN, PORTFOLIO_UPDATE_READBACK, PORTFOLIO_READBACK, RESEARCH_UPDATE_PLAN, RESEARCH_UPDATE_RUN, RESEARCH_UPDATE_READBACK, RESEARCH_UPDATE_AUTOMATION_READBACK, RESEARCH_UPDATE_AUTOMATION_CONFIGURE, WORKSPACE_SHOW, OPERATION_LIST, ACTIVITY_LIST, ACTIVITY_RECENT, EVENT_DECLARE, WAKE_REGISTER, SESSION_USAGE_READ, USAGE_READING, USAGE_READING_SET, ANALYST_READS, ANALYST_READS_SET, CPU_BUDGET_SHOW, CPU_BUDGET_SET, HOST_STOP, WORKSPACE_BACKUP, WORKSPACE_BACKUPS, MODEL_EXTENSIONS, MODEL_ACTIVATE, MODEL_DEACTIVATE, STRATEGY_ACTIVATE, STRATEGY_ACTIVATE_RUN, STRATEGY_DEACTIVATE, STRATEGY_DEPLOY, STRATEGY_DAYS, STRATEGY_JUDGE, COMMITTEE_OPEN, COMMITTEE_SUBMIT, COMMITTEE_DAILY_ASK, COMMITTEE_DAILY_SET, COMMITTEE_READ, PLUGIN_LIST, PLUGIN_INVOKE, ROAD_PROPOSE, ROAD_RUN, ROAD_CANCEL",
+  "schema_operation": "one of GOAL_SCHEMA, GOAL_LIST, GOAL_OPEN, GOAL_REVISE, GOAL_SHOW, GOAL_NARRATIVE, REFLECTION_READ, GOAL_PROFILE, GOAL_REFERENCE, GOAL_ATTACH, GOAL_NOTE, GOAL_EXPORT, GOAL_CONTINUE, GOAL_TAKE, GOAL_SUBMIT, GOAL_ABANDON, RESEARCH_HISTORY, RECORD_LIST, RECORD_SHOW, EXPERIENCE_READ, EXPERIENCE_BRIEF, EXPERIENCE_CLASS, EXPERIENCE_RECALL, EXPERIENCE_RESEARCH, EXPERIENCE_SQL, DATA_SHOW, DATA_ASK, DATA_TAKE, EXPERIENCE_RECORD, EXPERIENCE_ABOUT, EXPERIENCE_WEIGH, DIRECTION_KEEP, DIRECTION_TAKE_BACK, EXPERIMENT_COMPARE, EXPERIMENT_ALPHA_COMPARE, EXPERIMENT_DELIVERY_EXPORT, RESEARCH_INPUTS, RESEARCH_INPUT_PLAN, RESEARCH_INPUT_CONFIRM, RESEARCH_INPUT_READBACK, MODEL_TRAINING_INPUT_PLAN, MODEL_TRAINING_INPUT_PREPARE, MODEL_TRAINING_INPUT_READBACK, FEATURE_CATALOG_CONTROLS, FEATURE_CATALOG_PLAN, FEATURE_CATALOG_READBACK, FEATURE_CATALOG_BUILD, FEATURE_CATALOG_BUILD_READBACK, FEATURE_TRIAL, FEATURE_REVIEW, FEATURE_ACTIVATE, FEATURE_DEACTIVATE, FEATURE_EXTENSIONS, FEATURE_TRIAL_READBACK, FEATURE_TRIALS, RESEARCH_STRATEGY_PLAN, RESEARCH_STRATEGY_CONTROLS, RESEARCH_STRATEGY_PREPARE, RESEARCH_STRATEGY_READBACK, RESEARCH_STRATEGY_INSTALL, EXPERIMENT_DRAFT, EXPERIMENT_PROMOTE, EXPERIMENT_CONTINUE, WORKSPACE_PREPARE_READBACK, PREPARATION_PREVIEW, WORKSPACE_PREPARE_PLAN, WORKSPACE_PREPARE_CONFIRM, STORAGE_CAP_SHOW, STORAGE_CAP_SET, STORAGE_READBACK, STORAGE_PLAN, STORAGE_CONFIRM, STORAGE_PIN, STORAGE_EVIDENCE_REBUILD, EXPERIMENT_CONTROLS, EXPERIMENT_DECLARATION_CONVERT, EXPERIMENT_LINK_RISK, EXPERIMENT_RISK_LINKS, EXPERIMENT_RISK_EXPORT, EXPERIMENT_PLAN, EXPERIMENT_PREVIEW_READBACK, EXPERIMENT_RUN, EXPERIMENTS, EXPERIMENT_READBACK, EXPERIMENT_SUMMARY, EXPERIMENT_REPLAY, EXPERIMENT_EXPORT, EXPERIMENT_CURATION, EXPERIMENT_CURATE, EXPERIMENT_HANDOFF_PREVIEW, EXPERIMENT_FOUNDATIONS, EXPERIMENT_FOUNDATION_PREVIEW, EXPERIMENT_FOUNDATION_SEAL, EXPERIMENT_FOUNDATION_READBACK, EXPERIMENT_FOUNDATION_SUMMARY, EXPERIMENT_FOUNDATION_EXPORT, EXPERIMENT_FOUNDATION_DRAFT, EXPERIMENT_PORTFOLIO_DRAFT, EXPERIMENT_VERIFY_ALL, CONTROLS, PLAN, RUN, STATUS, TASK_RECOVERY, TASK_GUARDIAN, TASK_INCIDENTS, TASK_REMEDIATE, RECOVER, TASKS, UPGRADE_OVERVIEW, UPGRADE_ACKNOWLEDGE, NETWORK_ACCESS, NETWORK_ACCESS_SET, EVIDENCE_CONSENT, EVIDENCE_CONSENT_SET, EVIDENCE_INSTALL, PENDING_DECISIONS, DECISION_ANSWER, ACTIVITY_REFUSALS, CANCEL, RESULTS, REPORT, COMPARE, FREEZE, FINALIZATION, EXPORT, EVIDENCE_CRO, EVIDENCE_CRO_EXPORT, EVIDENCE_REFRESH, EVIDENCE_PREPARE, EVIDENCE_PREVIEW, EVIDENCE_PACKET, EVIDENCE_LEDGER, EVIDENCE_DOCUMENTS, EVIDENCE_SEARCH, EVIDENCE_QUOTE, EVIDENCE_CONTINUE, EVIDENCE_ANALYSIS_SUBMIT, EVIDENCE_SELECT, CRO_REVIEW, CRO_REVIEW_DOSSIER, CRO_REVIEW_FINDING, CRO_REVIEW_SUBMIT, AGENT_BUNDLE_PREPARE, AGENT_ANSWER_SUBMIT, DATA_UPDATE_PLAN, DATA_UPDATE_RUN, DATA_UPDATE_READBACK, DATA_CHANGE_CONFIRM, DATA_ISSUES, DATA_ISSUE_PREVIEW, DATA_ISSUE_CONFIRM, DATA_ISSUE_DELEGATE, DATA_ISSUE_REVOKE, STRATEGY_SCORE_PLAN, STRATEGY_SCORE_RUN, STRATEGY_SCORE_READBACK, STRATEGY_CALIBRATION_PLAN, STRATEGY_CALIBRATION_RUN, STRATEGY_CALIBRATION_READBACK, PORTFOLIO_UPDATE_PLAN, PORTFOLIO_UPDATE_RUN, PORTFOLIO_UPDATE_READBACK, PORTFOLIO_READBACK, RESEARCH_UPDATE_PLAN, RESEARCH_UPDATE_RUN, RESEARCH_UPDATE_READBACK, RESEARCH_UPDATE_AUTOMATION_READBACK, RESEARCH_UPDATE_AUTOMATION_CONFIGURE, WORKSPACE_SHOW, OPERATION_LIST, ACTIVITY_LIST, ACTIVITY_RECENT, EVENT_DECLARE, WAKE_REGISTER, SESSION_USAGE_READ, USAGE_READING, USAGE_READING_SET, ANALYST_READS, ANALYST_READS_SET, CPU_BUDGET_SHOW, CPU_BUDGET_SET, HOST_STOP, WORKSPACE_BACKUP, WORKSPACE_BACKUPS, MODEL_EXTENSIONS, MODEL_ACTIVATE, MODEL_DEACTIVATE, STRATEGY_ACTIVATE, STRATEGY_ACTIVATE_RUN, STRATEGY_DEACTIVATE, STRATEGY_DEPLOY, STRATEGY_DAYS, STRATEGY_JUDGE, STRATEGY_WATCH, COMMITTEE_OPEN, COMMITTEE_SUBMIT, COMMITTEE_DAILY_ASK, COMMITTEE_DAILY_SET, COMMITTEE_READ, PLUGIN_LIST, PLUGIN_INVOKE, ROAD_PROPOSE, ROAD_RUN, ROAD_CANCEL, BOOK_RISK, DIRECTION_LIST, ANALYZE_COMPARE, ANALYZE_FORETELL, ANALYZE_LOOK, ANALYZE_RELATE",
   "session_limit": "from 1 to 99",
   "status_section": "one of storage",
   "strategy_chance": "from 0 to 1",
+  "table_format": "one of csv, parquet",
   "view_last_days": "from 1 to 3660",
   "wait_seconds": "above 0 to 20",
   "window_limit": "from 1 to 4096"
@@ -3370,11 +3602,18 @@
   "USAGE_READING_SET"
  ],
  "positional": {
+  "ANALYZE_COMPARE": "names",
+  "ANALYZE_FORETELL": "names",
+  "ANALYZE_LOOK": "names",
+  "ANALYZE_RELATE": "names",
+  "BOOK_RISK": "task_id",
   "CANCEL": "task_id",
   "CRO_REVIEW_FINDING": "finding_handle",
+  "DATA_ASK": "experience_statement",
   "DATA_ISSUE_CONFIRM": "data_issue_case_token",
   "DATA_ISSUE_DELEGATE": "data_issue_case_token",
   "DATA_ISSUE_PREVIEW": "data_issue_case_token",
+  "DATA_TAKE": "experience_statement",
   "EXPERIMENT_CONTINUE": "task_id",
   "EXPERIMENT_CURATE": "task_id",
   "EXPERIMENT_CURATION": "task_id",
@@ -3452,6 +3691,11 @@
   "AGENT_BUNDLE_PREPARE": "Writes or continues a specialist's complete bundle in its own directory; names its answer file.",
   "ANALYST_READS": "Shows how the lead reads a review's Analyst bundles, the person's standing answer, and the bundle count it covers.",
   "ANALYST_READS_SET": "Relays the person's answer on who reads a review's Analyst bundles; it stands for later reviews within the limits of the question they answered.",
+  "ANALYZE_COMPARE": "Which did better, and is the difference real?",
+  "ANALYZE_FORETELL": "How far may it move next, and how sure is that?",
+  "ANALYZE_LOOK": "How has it done, and how does it move?",
+  "ANALYZE_RELATE": "What does it move with, and has that changed?",
+  "BOOK_RISK": "Shows how a dated book could lose, and how much: what carries its risk, what past falls would have cost, and whether the model was right.",
   "CANCEL": "Requests cancellation of a Task, optionally against the Task version you read.",
   "COMMITTEE_DAILY_ASK": "Offers the person's Daily committee question without changing the workspace setting.",
   "COMMITTEE_DAILY_SET": "Sets the person's relayed committee choice for later Daily dates without a floor, where off offers the PM's view and a committee on request, while existing floors continue to their reports and first use convenes its own committee.",
@@ -3466,16 +3710,22 @@
   "CRO_REVIEW_DOSSIER": "Delivers a book's CRO dossier and answer contract, in parts when it is large.",
   "CRO_REVIEW_FINDING": "Delivers one CRO finding with its verified cited evidence.",
   "CRO_REVIEW_SUBMIT": "Submits a CRO's answer to its dossier; accepted risks publish as a Task.",
+  "DATA_ASK": "Answers one read-only SELECT over the views `data show` lists, at most 1,000 rows; a statement it refuses is told what to change.",
   "DATA_CHANGE_CONFIRM": "Approves a proposed data change by plan hash, admitting its Task; `run` then applies it.",
   "DATA_ISSUES": "Lists data issues with evidence, options, decisions and grants by page or exact case.",
   "DATA_ISSUE_CONFIRM": "Records a data issue's option; for a company the book holds, on a person's yes or grant.",
   "DATA_ISSUE_DELEGATE": "Grants automation the right to confirm one option for a preparation blocked on data review.",
   "DATA_ISSUE_PREVIEW": "Previews one data-issue option's consequences; nothing is applied.",
   "DATA_ISSUE_REVOKE": "Revokes a data-issue grant by its hash.",
+  "DATA_SHOW": "Lists what a question to the data may read: the prices, companies, index lists and filings here, each view with a line for every column, its span, how many rows it holds and questions already put to it; and the history's views.",
+  "DATA_TAKE": "Writes a whole table of prices, companies, lists or filings to one CSV file that any script or spreadsheet opens: one SELECT's, or that of the names, fields and days given.",
   "DATA_UPDATE_PLAN": "Plans a data update: due source checks, Data and Feature upkeep, any membership change; fetches nothing.",
   "DATA_UPDATE_READBACK": "Shows the workspace's data state and the latest data update Task, or the one named.",
   "DATA_UPDATE_RUN": "Runs a planned data update as a Task, within the workspace's network access.",
   "DECISION_ANSWER": "Records the person's answer to a question an agent asked or to a pending plugin activation.",
+  "DIRECTION_KEEP": "Keeps the person's own words on how research should go from now on, which every later research is handed as it opens; it grants nothing and starts nothing.",
+  "DIRECTION_LIST": "Lists what the person said of how research should go, in their own words: the directions that stand, the newest first, and those they took back.",
+  "DIRECTION_TAKE_BACK": "Takes back a direction of the person's, by their own words: no later research is handed it, and it stays in the record.",
   "EVENT_DECLARE": "Records an event this client declares about its own work in the activity feed.",
   "EVIDENCE_ANALYSIS_SUBMIT": "Submits an Analyst's answer to a prepared packet; accepted findings publish as a Task.",
   "EVIDENCE_CONSENT": "Shows the consent to official SEC acquisition and the budget it admits.",
@@ -3493,13 +3743,15 @@
   "EVIDENCE_REFRESH": "Requests an evidence refresh; the product runs no model, so use `bundle prepare`.",
   "EVIDENCE_SEARCH": "Asks the SEC's own full-text search which filings of a list of companies hold a phrase; opens none.",
   "EVIDENCE_SELECT": "Records which published analysis a book's review reads; refuses one that is not eligible.",
+  "EXPERIENCE_ABOUT": "Corrects what a recorded lesson is about, so that later work on the same finds it: the list given takes the place of the one it has.",
   "EXPERIENCE_BRIEF": "Reads what to know before new work on a goal within a token budget at the chosen time, with current decisions and lessons ahead of saved reviews and the goal's own reviews ahead of reviews from goals of the same kind in the workspace.",
   "EXPERIENCE_CLASS": "Reads every trial of a trial's class, across goals, workspaces and agents, as known at a time: each member and its measures, each metric's spread and the search's size.",
   "EXPERIENCE_READ": "Reads saved reviews alongside recorded trials, measures, conclusions and lessons.",
   "EXPERIENCE_RECALL": "Recalls the experiences best by relevance to a query, recency and importance in a workspace, as known at a time, each with its text, its trials' classes and any cited fact that no longer stands; until the retrieval models are installed, from its full-text half alone, naming the missing vector half and its install.",
-  "EXPERIENCE_RECORD": "Records a review's note on an ended trial or Task, or on a goal, with its verdict; the Host renders the note into an experience.",
+  "EXPERIENCE_RECORD": "Records a review's note on an ended trial or Task, or on a goal, with its verdict; the Host renders the note into an experience, and each of its lessons stands by itself.",
   "EXPERIENCE_RESEARCH": "Reads a goal's research whole, as known at a time: its question, what it taught, and each strategy file or study tried for it, in order, with what it came to and the mark it had to pass; without a goal, the tries made for none.",
-  "EXPERIENCE_SQL": "Answers one read-only SELECT over the history's views and their macros, at most 1,000 rows, with no table, file, network or path past them in reach; anything else is refused by name.",
+  "EXPERIENCE_SQL": "Answers one read-only SELECT, as `data ask` does, over the history's views and the market's.",
+  "EXPERIENCE_WEIGH": "Records what a later work or lesson found of an earlier lesson: that it says the same or stands apart after all, or that what it says holds or fails there, and why.",
   "EXPERIMENTS": "Lists every study Task with its kind, input and declared choices.",
   "EXPERIMENT_ALPHA_COMPARE": "Compares two saved Alpha candidates from stored evidence; names no winner, recomputes nothing.",
   "EXPERIMENT_COMPARE": "Compares two completed Portfolio books on the same input and support; names no winner.",
@@ -3597,7 +3849,7 @@
   "RESEARCH_STRATEGY_READBACK": "Shows a strategy preparation Task, what it prepared and what is still missing.",
   "RESEARCH_UPDATE_AUTOMATION_CONFIGURE": "Set --enabled with --packages to schedule updates, or --capital-usd with --package to declare one book's capital for the committee.",
   "RESEARCH_UPDATE_AUTOMATION_READBACK": "Shows whether the daily research update is on, its packages and next due time.",
-  "RESEARCH_UPDATE_PLAN": "Plans a research update bringing data, scores, calibration and the book to the latest completed session, or to the close before --date, the trade date whose positions it yields, for the one strategy that runs forward unless --package names one of several.",
+  "RESEARCH_UPDATE_PLAN": "Plans the stages a running strategy needs through the latest completed session or the close before the trade date given by --date, with --package to name one of several strategies.",
   "RESEARCH_UPDATE_READBACK": "Shows a research update Task, or a strategy's latest, with the book it published.",
   "RESEARCH_UPDATE_RUN": "Runs a planned research update as one Task, or reuses the identical completed one.",
   "RESULTS": "Lists result metadata, for one Task when selected; opens no reports.",
@@ -3622,10 +3874,11 @@
   "STRATEGY_DAYS": "Writes what a strategy's file is given on each day of a span to a folder of Parquet files, for your own research; it ends a year before the last session.",
   "STRATEGY_DEACTIVATE": "Stops the strategy that runs, or the one named; its history stays readable; a person's.",
   "STRATEGY_DEPLOY": "Asks the person one question about putting a strategy to work: what starts, what stops, from which session and what the daily schedule does; their yes starts it.",
-  "STRATEGY_JUDGE": "Runs a checked strategy file over the past beside holding its own list and shows its scorecard; the same bytes again show the result they had, and a stopped run goes on.",
+  "STRATEGY_JUDGE": "Judges a checked strategy or model file, reads the latest scorecard on a bare repeat, accepts a declared span ending at least a month later, and resumes a stopped run.",
   "STRATEGY_SCORE_PLAN": "Plans scoring of a package's models for a formation session; nothing is scored yet.",
   "STRATEGY_SCORE_READBACK": "Shows a scoring Task, or a strategy's latest, and the score snapshot it published.",
   "STRATEGY_SCORE_RUN": "Runs a planned scoring as a Task, or reuses the identical published score.",
+  "STRATEGY_WATCH": "Compares settled results with each running strategy's historical range to show when a sustained shortfall began, with daily results for a named strategy.",
   "TASKS": "Lists the workspace's Tasks with their states, or one agent session's, a page at a time.",
   "TASK_GUARDIAN": "Reads every unfinished Task: liveness, stages, kept work, incidents and permitted recovery.",
   "TASK_INCIDENTS": "Lists the supervisor's incident records, open first, with what was done about each.",
@@ -3648,14 +3901,22 @@
   "ACTIVITY_RECENT",
   "ACTIVITY_REFUSALS",
   "ANALYST_READS",
+  "ANALYZE_COMPARE",
+  "ANALYZE_FORETELL",
+  "ANALYZE_LOOK",
+  "ANALYZE_RELATE",
+  "BOOK_RISK",
   "COMMITTEE_READ",
   "COMPARE",
   "CONTROLS",
   "CPU_BUDGET_SHOW",
   "CRO_REVIEW_DOSSIER",
   "CRO_REVIEW_FINDING",
+  "DATA_ASK",
   "DATA_ISSUES",
+  "DATA_SHOW",
   "DATA_UPDATE_READBACK",
+  "DIRECTION_LIST",
   "EVIDENCE_CONSENT",
   "EVIDENCE_CRO",
   "EVIDENCE_CRO_EXPORT",
@@ -3733,6 +3994,7 @@
   "STORAGE_READBACK",
   "STRATEGY_CALIBRATION_READBACK",
   "STRATEGY_SCORE_READBACK",
+  "STRATEGY_WATCH",
   "TASKS",
   "TASK_GUARDIAN",
   "TASK_INCIDENTS",
@@ -3814,6 +4076,12 @@
   "agent_session": [
    "string"
   ],
+  "ahead": [
+   "string"
+  ],
+  "amount": [
+   "number"
+  ],
   "analysis_answer": [
    "object"
   ],
@@ -3843,6 +4111,9 @@
   ],
   "backup_generations_kept": [
    "integer"
+  ],
+  "beside": [
+   "string"
   ],
   "bundle_directory": [
    "string"
@@ -3938,6 +4209,12 @@
    "integer"
   ],
   "delivery_question": [
+   "string"
+  ],
+  "direction_id": [
+   "string"
+  ],
+  "direction_said": [
    "string"
   ],
   "documents_page": [
@@ -4048,6 +4325,9 @@
   "feature_trial_id": [
    "string"
   ],
+  "file_kind": [
+   "string"
+  ],
   "filing_question": [
    "object"
   ],
@@ -4126,6 +4406,9 @@
   "last_day": [
    "string"
   ],
+  "later_index_changes": [
+   "boolean"
+  ],
   "ledger_page": [
    "integer"
   ],
@@ -4138,6 +4421,21 @@
   "left_task_id": [
    "string"
   ],
+  "lesson_about": [
+   "array"
+  ],
+  "lesson_by": [
+   "string"
+  ],
+  "lesson_found": [
+   "string"
+  ],
+  "lesson_id": [
+   "string"
+  ],
+  "lesson_why": [
+   "string"
+  ],
   "limit": [
    "integer"
   ],
@@ -4146,6 +4444,9 @@
   ],
   "model_lifecycle": [
    "string"
+  ],
+  "names": [
+   "array"
   ],
   "network_enabled": [
    "boolean"
@@ -4309,6 +4610,9 @@
   "session_limit": [
    "integer"
   ],
+  "since": [
+   "string"
+  ],
   "spec": [
    "object"
   ],
@@ -4346,6 +4650,18 @@
    "string"
   ],
   "strategy_replaced": [
+   "string"
+  ],
+  "table_fields": [
+   "string"
+  ],
+  "table_format": [
+   "string"
+  ],
+  "table_list": [
+   "string"
+  ],
+  "table_names": [
    "string"
   ],
   "task_id": [

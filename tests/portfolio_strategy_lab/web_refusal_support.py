@@ -51,6 +51,7 @@ HASH = fixture_digest("web refusal probe")
 TASK = "00000000-0000-4000-8000-000000000001"
 UUID_FIELDS = frozenset(
     {
+        "direction_id",
         "task_id",
         "origin_task_id",
         "factor_task_id",
@@ -80,6 +81,8 @@ LITERAL_SEEDS = {
     "review_subject": "trial:probe",
     "review_verdict": "success",
     "decision_answer": "approve",
+    "lesson_found": "holds",
+    "lesson_by": f"goal:{TASK}",
     "finding_handle": "FIND-PROBE",
     "remedy": "CANCEL",
     "experiment_yaml": "{}",
@@ -139,6 +142,8 @@ REQUIRED_SEED_FIELDS = frozenset(
         "data_issue_option_hash",
         "data_issue_option_id",
         "decision_answer",
+        "direction_id",
+        "direction_said",
         "decision_id",
         "evidence_documents_per_issuer",
         "evidence_index_id",
@@ -146,6 +151,11 @@ REQUIRED_SEED_FIELDS = frozenset(
         "experience_query",
         "experience_statement",
         "experience_trial",
+        "lesson_id",
+        "lesson_about",
+        "lesson_found",
+        "lesson_by",
+        "lesson_why",
         "experiment_curation",
         "experiment_document",
         "experiment_plan_hash",

@@ -1,0 +1,70 @@
+{
+  "since": {
+    "en": "From {day}: {said}.",
+    "zh": "自 {day} 起：{said}。"
+  },
+  "lately": {
+    "en": "Over the last {days} sessions, to {last}: {said}.",
+    "zh": "近 {days} 个交易日（截至 {last}）：{said}。"
+  },
+  "no_price_by": {
+    "en": "There is no price here by {day}, so no return since then. {said}.",
+    "zh": "{day} 及之前没有行情，无法计算此后的收益率。{said}。"
+  },
+  "then": {
+    "en": "{a}; {b}",
+    "zh": "{a}；{b}"
+  },
+  "one_came_swing_fall": {
+    "en": "{title} returned {came}, with a volatility of {swing} and a maximum drawdown of {fall} over the last 252 sessions",
+    "zh": "{title}收益率 {came}，近 252 个交易日年化波动率 {swing}、最大回撤 {fall}"
+  },
+  "one_came_swing_fall_in_them": {
+    "en": "{title} returned {came}, with a volatility of {swing} and a maximum drawdown of {fall}",
+    "zh": "{title}收益率 {came}，年化波动率 {swing}、最大回撤 {fall}"
+  },
+  "one_came": {
+    "en": "{title} returned {came}",
+    "zh": "{title}收益率 {came}"
+  },
+  "one_swing_fall": {
+    "en": "{title} had a volatility of {swing} and a maximum drawdown of {fall} over the last 252 sessions",
+    "zh": "{title}近 252 个交易日年化波动率 {swing}、最大回撤 {fall}"
+  },
+  "one_untold": {
+    "en": "{title} has too few days for a return or a volatility",
+    "zh": "{title}交易日不足，无法计算收益率和波动率"
+  },
+  "index": {
+    "en": "the S&P 500",
+    "zh": "标普 500 指数"
+  },
+  "few_days": {
+    "en": "The return rests on {days} sessions; over so few, luck decides most of it.",
+    "zh": "收益率只覆盖 {days} 个交易日，区间这么短，结果主要取决于偶然。"
+  },
+  "shorter": {
+    "en": "Asked from {asked}, counted from {day}: not all of them have earlier prices.",
+    "zh": "要求自 {asked} 起算，实际自 {day} 起算：并非每一项都有更早的行情。"
+  },
+  "late": {
+    "en": "The figures end on {day}, the last day all of them have.",
+    "zh": "数据截至 {day}，即各项都有行情的最后一日。"
+  },
+  "todays_list": {
+    "en": "A Sector here is made of the companies on today's list; those that have left it are missing, so its past looks better than it was.",
+    "zh": "行业由当前名单中的公司组成，不含已退出名单的公司，因此历史表现偏高。"
+  },
+  "replayed": {
+    "en": "All of {title}'s days are a backtest, after costs of {bps} basis points a side; none was held for real.",
+    "zh": "{title}的全部数据来自回测（已扣单边 {bps} 个基点的成本），并非实际持有。"
+  },
+  "lived": {
+    "en": "{title}'s days before {day} are a backtest; all of its days bear costs of {bps} basis points a side.",
+    "zh": "{title}在 {day} 之前的数据来自回测；全部数据已扣单边 {bps} 个基点的成本。"
+  },
+  "no_limit": {
+    "en": "The worst month is the worst of {months} so far, not the worst there can be.",
+    "zh": "最差月份是已有 {months} 个月中的最差值，不代表损失上限。"
+  }
+}

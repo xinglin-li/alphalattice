@@ -6,7 +6,7 @@ from typing import Any, Final, Literal
 
 from alphalattice.capabilities.domain_contracts.project_layout import runtime_json
 
-_READ_BY_ID: Final = ("report.", "workbench.page.")
+_READ_BY_ID: Final = ("report.", "workbench.page.", "workbench.tools.")
 """The families read by id alone: a page's short labels ("Next") and a page's name in the navigation
 ("Books") are no other reader's words, so their English is no alias and never rewords the same
 English elsewhere."""
@@ -35,6 +35,13 @@ def language_of(sentence: str) -> Literal["en", "zh"]:
     kana that Japanese is written with beside the same characters."""
     chinese = any("\u4e00" <= letter <= "\u9fff" for letter in sentence)
     return "zh" if chinese and not any("\u3040" <= c <= "\u30ff" for c in sentence) else "en"
+
+
+def factor_named(factor: str) -> str:
+    """What a factor is, for whoever picks one from a list: its name and what it measures, in the
+    factor page's own words; a workspace's own factor, which has none, by its id."""
+    keys = (f"workbench.page.factor_{part}_{factor}" for part in ("name", "says"))
+    return ": ".join(catalog_words()[key]["en"] for key in keys if key in catalog_words()) or factor
 
 
 @cache

@@ -1196,6 +1196,7 @@ def _semgrep_findings(snapshots: dict[str, str], rules: str) -> list[LocatedFind
                 "--disable-version-check",
                 "--metrics=off",
                 "--no-git-ignore",
+                "--timeout=60",  # a file's own bound: the scanner's five seconds measure the load
                 ".",
             ],
             cwd=root,

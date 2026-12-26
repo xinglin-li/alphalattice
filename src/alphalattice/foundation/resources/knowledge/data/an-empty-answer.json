@@ -1,0 +1,51 @@
+{
+ "title": {
+  "en": "A successful answer with no prices",
+  "zh": "返回成功却没有价格"
+ },
+ "names": {
+  "en": [
+   "missing data",
+   "empty table",
+   "outage",
+   "zero price"
+  ],
+  "zh": [
+   "数据缺失",
+   "空表",
+   "数据中断"
+  ]
+ },
+ "claim": {
+  "en": "An answer that reports success is not yet good data: a price history can arrive without an error and still not be usable.",
+  "zh": "接口返回成功，不代表数据可用：行情可能没有报错，内容却不能使用。",
+  "by": [
+   "measured"
+  ]
+ },
+ "ignored": {
+  "en": "The gap is read as a day without trading, and a zero close as a loss of everything.",
+  "zh": "数据缺口被当作无交易，为零的收盘价被当作全部亏损。"
+ },
+ "instead": {
+  "en": "Refuse an empty table, a date that comes twice, and a missing, zero or impossible price. Count what came back against what was asked, by company and by session, and treat a shortfall as a failed read to be tried again.",
+  "zh": "空表、重复的日期，以及缺失、为零或不合理的价格，一律不采用。按公司和交易日核对返回数量；不足时视为读取失败，稍后重试。"
+ },
+ "fails": {
+  "en": "A company that was truly halted or not yet listed has no row either: the calendar and its listing dates tell the two apart.",
+  "zh": "停牌或尚未上市的公司同样没有数据，应以交易日历和上市日期区分。"
+ },
+ "against": {
+  "en": "Refusing a whole answer for one bad company loses the others: hold back that company alone, by name.",
+  "zh": "因一家公司有误而拒绝全部结果，会损失其他公司；应仅暂停该公司并列明。"
+ },
+ "measured": {
+  "en": "In 7 first reads of about 475 price histories each, 17 to 23 December 2026, one history a time came without an error and failed these checks, for the same company every time.",
+  "zh": "2026 年 12 月 17 日至 23 日的 7 次首次读取，每次约 475 家公司的行情，每次都有 1 家没有报错却未通过上述检查，且均为同一家公司。",
+  "when": "2026-12-25"
+ },
+ "use": [
+  "data ask"
+ ],
+ "checked": "2026-12-25"
+}

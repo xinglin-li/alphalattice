@@ -64,6 +64,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.decision_updates
     PortfolioUpdatePublication,
     portfolio_update_positions,
 )
+from alphalattice.investment.portfolio_strategy_lab.application.file_day import FileDayAnswer
 from alphalattice.investment.portfolio_strategy_lab.application.finalization import (
     ValidatedPortfolioHandoff,
 )
@@ -510,6 +511,13 @@ def _open_update_book(inputs: PortfolioEvidenceReviewInputs, selector: BookSelec
         entry_session=positions.schedule.entry_session.isoformat(),
     )
     formation = positions.schedule.formation_session
+    # The installed statement is of the installed strategy's research input, which a file's
+    # book was not made from.
+    of_a_file = any(
+        isinstance(v.pending_proposal.input, FileDayAnswer)
+        for v in (*history, value)
+        if v.pending_proposal is not None
+    )
     context = body.get("committee_context")
     exact = {
         "update_task_id": str(subject.update_task_id),
@@ -525,7 +533,9 @@ def _open_update_book(inputs: PortfolioEvidenceReviewInputs, selector: BookSelec
         subject,
         positions,
         tuple(labels),
-        temporal_statements=_installed_statements(inputs, formation, formation),
+        temporal_statements=()
+        if of_a_file
+        else _installed_statements(inputs, formation, formation),
         committee_context=context
         if isinstance(context, dict) and context.get("review_selector") == exact
         else None,

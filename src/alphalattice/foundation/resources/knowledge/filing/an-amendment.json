@@ -1,0 +1,45 @@
+{
+ "title": {
+  "en": "An amendment replaces only what it carries",
+  "zh": "修订公告只替换所载部分"
+ },
+ "names": {
+  "en": [
+   "10-K/A",
+   "amended filing",
+   "amendment"
+  ],
+  "zh": [
+   "修订公告",
+   "更正公告"
+  ]
+ },
+ "claim": {
+  "en": "A form marked /A amends an earlier one. It gives the full text of each item it changes, and of those alone.",
+  "zh": "带 /A 的表格是对先前公告的修订，仅载明所修改项目的完整内容。",
+  "by": [
+   "cfr_amend"
+  ]
+ },
+ "ignored": {
+  "en": "The amendment is read as the whole report, and the parts it does not carry seem to be gone. Or both are read, and one item has two answers.",
+  "zh": "把修订件当作完整报告，未载明的部分看似消失；或两份同时采用，同一项目出现两个答案。"
+ },
+ "instead": {
+  "en": "For each item take the newest filing that carries it, and name that filing beside what is quoted.",
+  "zh": "每个项目取载有该项目的最新公告，引用时注明具体公告。"
+ },
+ "fails": {
+  "en": "Before the amendment was accepted, the first report was all there was. A past day reads that one.",
+  "zh": "修订件受理之前，只有原报告可用；回看过去某日时应读取原报告。"
+ },
+ "against": {
+  "en": "An amendment is no sign of trouble by itself: many only add a part that was due later.",
+  "zh": "修订本身并不代表有问题：许多仅为补充较晚提交的部分。"
+ },
+ "use": [
+  "evidence search",
+  "evidence quote"
+ ],
+ "checked": "2026-12-25"
+}

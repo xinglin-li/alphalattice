@@ -570,7 +570,7 @@ def at_moments(moments: Sequence[int], listings: Sequence[str]) -> dict[str, str
         )
 
     return {
-        "bars": rows("r.session_date, r.close", "raw_bar"),
+        "bars": rows("r.session_date, r.open, r.close", "raw_bar"),
         "actions": rows(
             "named.name AS provider, r.effective_date, r.action_id AS action_kind,"
             " r.ratio AS new_shares_per_old_share, r.amount AS cash_amount, r.provisional,"

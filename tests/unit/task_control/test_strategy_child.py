@@ -3,11 +3,13 @@ in which its owner asks, ends and gives back, on a given child with no process."
 
 from __future__ import annotations
 
+import base64
 import io
 import json
 import os
 from collections.abc import Iterator
 from contextlib import contextmanager, nullcontext
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,6 +20,7 @@ import numpy as np
 import pytest
 
 from alphalattice.control.task_control import strategy_child
+from alphalattice.control.task_control.authored_file import refusal_words
 from alphalattice.control.task_control.plugin_child import NEXT
 from alphalattice.control.task_control.strategy_child import (
     ANSWER_BYTES,
@@ -29,13 +32,14 @@ from alphalattice.control.task_control.strategy_child import (
     require_limit,
 )
 from alphalattice.control.task_control.strategy_day import Day, DayTable
-from alphalattice.control.task_control.strategy_file import refusal_words
+from alphalattice.control.task_control.strategy_file import STRATEGY
 from alphalattice.control.task_control.strategy_guard import (
     FAILED,
     REFUSES,
     StrategyGuard,
     StrategyRefused,
 )
+from alphalattice.control.task_control.strategy_learning import WrittenPast
 from alphalattice.kernel.execution import ExecutionStopped
 from alphalattice.kernel.execution import spawn as execution_spawn
 from alphalattice.kernel.execution.spawn import TreeMemory, TreeNotStopped
@@ -79,6 +83,14 @@ def test_a_day_reads_in_its_child_as_its_host_wrote_it() -> None:
     assert again.scores["rebound"].to_dict() == {"A": -1.5, "B": -2.5}
     assert again.sector["A"] == "Energy" and again.sector.isna()["B"]
     assert again.held.to_dict() == {"B": 0.25} and "A" not in again.held
+
+
+@pytest.mark.proves("task_control.a_day_is_read_as_it_was_written")
+@pytest.mark.parametrize("block", ["factors", "ranks", "returns", "scores"])
+def test_a_day_whose_numbers_do_not_fit_its_names_is_not_written(block: str) -> None:
+    """One row short, every later block would be read from the wrong place."""
+    with pytest.raises(ValueError, match=f"strategy_day.shape_invalid: {block}"):
+        replace(DAY, **{block: getattr(DAY, block)[:-1]})
 
 
 @pytest.mark.proves("task_control.a_strategy_reads_only_its_runtime_and_its_scratch")
@@ -133,7 +145,7 @@ def test_each_refusal_a_child_makes_is_heard_with_what_to_change(code: str) -> N
         read_answer(_refuses(code, 3), 1)
 
     assert (refused.value.code, refused.value.line) == (code, 3)
-    assert refusal_words(refused.value, "mine.py")["change"]
+    assert refusal_words(refused.value, "mine.py", STRATEGY)["change"]
 
 
 @pytest.mark.proves("task_control.a_strategy_answers_one_day_before_the_next_is_sent")
@@ -218,8 +230,9 @@ class _Given(Exchange):
         assert folder.is_dir()
         self._log.append("started")
 
-    def _line(self, message: bytes, seconds: float) -> bytes:
+    def _line(self, message: bytes, seconds: float, longest: int) -> bytes:
         self._log.append(f"asked {json.loads(message.partition(b'\n')[0]).get('id', 0)}")
+        self.sent = message
         if len(self._replies) == 1 and self._takes > seconds:
             raise TimeoutError
         return self._replies.pop(0)
@@ -416,3 +429,55 @@ def test_only_a_linux_that_cannot_hold_a_strategy_to_its_memory_refuses_it(
     said = pytest.raises(StrategyRefused, match=r"strategy_memory_unheld: .*no swap limit")
     with said if refused else nullcontext():
         require_limit(system, held, "no swap limit")
+
+
+@pytest.mark.proves("task_control.what_a_fit_returned_is_bytes_to_its_host")
+def test_what_a_fit_returned_is_sent_once_and_never_opened(log: list[str], tmp_path: Path) -> None:
+    """Bytes that would run if they were read are handed on as they are, after a day's numbers,
+    and again only when another fit's take their place."""
+    models = [b"cos\nsystem\n(S'never run'\ntR.", b"another"]
+    with _Given(tmp_path, log, [_says(n, []) for n in range(1, 5)], 0) as child:
+        ends = []
+        for model in (None, models[0], models[0], models[1]):
+            child.model = model
+            child.shares(DAY, {})
+            line, _, block = child.sent.partition(b"\n")
+            header = json.loads(line)
+            ends.append(block[header["bytes"] :])
+            assert header.get("model", 0) == len(ends[-1])
+
+    assert ends == [b"", models[0], b"", models[1]]
+
+
+@pytest.mark.proves("task_control.what_a_fit_returned_is_bytes_to_its_host")
+def test_a_fits_past_days_become_its_childs_own_file(log: list[str], tmp_path: Path) -> None:
+    """The table is moved into the child's folder, which goes with the child; what it answers is
+    given back as its bytes."""
+    path = tmp_path / "past.table"
+    path.write_bytes(b"rows")
+    answer = {"model": base64.b64encode(b"learned").decode(), "seconds": 0.5}
+    reply = json.dumps({"id": 1, "result": answer}).encode() + b"\n"
+
+    with _Given(tmp_path, log, [reply], 0) as child:
+        assert child.fit(DAY, WrittenPast(path, {"rows": 1}, "blake3:a")) == b"learned"
+        given = Path(json.loads(child.sent.partition(b"\n")[0])["past"]["path"])
+        assert given.read_bytes() == b"rows" and given.parent.parent == tmp_path
+
+    assert not list(tmp_path.iterdir()) and child.fit_seconds == 0.5
+
+
+@pytest.mark.proves("task_control.what_a_fit_returned_is_bytes_to_its_host")
+@pytest.mark.parametrize(
+    ("result", "words"),
+    [
+        pytest.param({"seconds": 1}, "not one answer", id="nothing-returned"),
+        pytest.param({"seconds": 1, "model": "a b"}, "not one answer", id="no-bytes"),
+        pytest.param({"seconds": 1, "shares": []}, "not one answer", id="a-days-answer"),
+    ],
+)
+def test_what_is_not_one_answer_to_a_fit_is_refused(result: dict[str, Any], words: str) -> None:
+    """A fit is answered by what it returned, and by nothing a day is."""
+    with pytest.raises(StrategyRefused, match="strategy_unanswered") as refused:
+        read_answer(json.dumps({"id": 1, "result": result}).encode() + b"\n", 1, fit=True)
+
+    assert words in refused.value.detail

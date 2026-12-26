@@ -7,7 +7,8 @@
         "data_layer",
         "local_application",
         "product_host",
-        "task_control"
+        "task_control",
+        "tools"
       ],
       "description": "The plugin contract is what a capability declares, runs with, is asked and answers, so the Host can key, run and commit any capability the same way in either execution mode.",
       "implementations": [
@@ -762,6 +763,137 @@
       },
       "stability": "userspace"
     },
+    "operation:ANALYZE_COMPARE": {
+      "conformance_suite": [],
+      "consumers": [
+        "cli:analyze compare"
+      ],
+      "description": "Which did better, and is the difference real?",
+      "implementations": [
+        "alphalattice.tools.compare.work:answer"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.tools.compare.work",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.AnalyzeCompareAnswer",
+        "request": {
+          "allowed": [
+            "names",
+            "since"
+          ],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": [
+            "names"
+          ]
+        }
+      },
+      "stability": "userspace"
+    },
+    "operation:ANALYZE_FORETELL": {
+      "conformance_suite": [],
+      "consumers": [
+        "cli:analyze foretell"
+      ],
+      "description": "How far may it move next, and how sure is that?",
+      "implementations": [
+        "alphalattice.tools.foretell.work:answer"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.tools.foretell.work",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.AnalyzeForetellAnswer",
+        "request": {
+          "allowed": [
+            "ahead",
+            "names"
+          ],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": [
+            "names"
+          ]
+        }
+      },
+      "stability": "userspace"
+    },
+    "operation:ANALYZE_LOOK": {
+      "conformance_suite": [],
+      "consumers": [
+        "cli:analyze look"
+      ],
+      "description": "How has it done, and how does it move?",
+      "implementations": [
+        "alphalattice.tools.look.work:answer"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.tools.look.work",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.AnalyzeLookAnswer",
+        "request": {
+          "allowed": [
+            "amount",
+            "names",
+            "since"
+          ],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": [
+            "names"
+          ]
+        }
+      },
+      "stability": "userspace"
+    },
+    "operation:ANALYZE_RELATE": {
+      "conformance_suite": [],
+      "consumers": [
+        "cli:analyze relate"
+      ],
+      "description": "What does it move with, and has that changed?",
+      "implementations": [
+        "alphalattice.tools.relate.work:answer"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.tools.relate.work",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.AnalyzeRelateAnswer",
+        "request": {
+          "allowed": [
+            "names",
+            "since"
+          ],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": [
+            "names"
+          ]
+        }
+      },
+      "stability": "userspace"
+    },
+    "operation:BOOK_RISK": {
+      "conformance_suite": [],
+      "consumers": [
+        "cli:portfolio risk"
+      ],
+      "description": "Shows how a dated book could lose, and how much: what carries its risk, what past falls would have cost, and whether the model was right.",
+      "implementations": [
+        "alphalattice.tools.book_risk.work:answer"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.tools.book_risk.work",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.BookRiskAnswer",
+        "request": {
+          "allowed": [
+            "beside",
+            "task_id"
+          ],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": [
+            "task_id"
+          ]
+        }
+      },
+      "stability": "userspace"
+    },
     "operation:CANCEL": {
       "conformance_suite": [],
       "consumers": [
@@ -1195,6 +1327,31 @@
       },
       "stability": "userspace"
     },
+    "operation:DATA_ASK": {
+      "conformance_suite": [],
+      "consumers": [
+        "cli:data ask"
+      ],
+      "description": "Answers one read-only SELECT over the views `data show` lists, at most 1,000 rows; a statement it refuses is told what to change.",
+      "implementations": [
+        "alphalattice.control.product_host.composition.data_question:route"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.control.product_host.composition.data_question",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.ExperienceSqlAnswer",
+        "request": {
+          "allowed": [
+            "experience_statement"
+          ],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": [
+            "experience_statement"
+          ]
+        }
+      },
+      "stability": "userspace"
+    },
     "operation:DATA_CHANGE_CONFIRM": {
       "conformance_suite": [],
       "consumers": [
@@ -1210,6 +1367,7 @@
         "answer": "alphalattice.interface.local_application.answers.DataChangeConfirmAnswer",
         "request": {
           "allowed": [
+            "later_index_changes",
             "person_confirmation",
             "update_plan_hash"
           ],
@@ -1370,6 +1528,56 @@
       },
       "stability": "userspace"
     },
+    "operation:DATA_SHOW": {
+      "conformance_suite": [],
+      "consumers": [
+        "cli:data show"
+      ],
+      "description": "Lists what a question to the data may read: the prices, companies, index lists and filings here, each view with a line for every column, its span, how many rows it holds and questions already put to it; and the history's views.",
+      "implementations": [
+        "alphalattice.control.product_host.composition.data_question:route"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.control.product_host.composition.data_question",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.DataSurfaceAnswer",
+        "request": {
+          "allowed": [],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": []
+        }
+      },
+      "stability": "userspace"
+    },
+    "operation:DATA_TAKE": {
+      "conformance_suite": [],
+      "consumers": [
+        "cli:data take"
+      ],
+      "description": "Writes a whole table of prices, companies, lists or filings to one CSV file that any script or spreadsheet opens: one SELECT's, or that of the names, fields and days given.",
+      "implementations": [
+        "alphalattice.control.product_host.composition.data_take:route"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.control.product_host.composition.data_take",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.TakenTableAnswer",
+        "request": {
+          "allowed": [
+            "experience_statement",
+            "first_day",
+            "last_day",
+            "table_fields",
+            "table_format",
+            "table_list",
+            "table_names"
+          ],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": []
+        }
+      },
+      "stability": "userspace"
+    },
     "operation:DATA_UPDATE_PLAN": {
       "conformance_suite": [],
       "consumers": [
@@ -1467,6 +1675,79 @@
           "required": [
             "decision_answer",
             "decision_id"
+          ]
+        }
+      },
+      "stability": "userspace"
+    },
+    "operation:DIRECTION_KEEP": {
+      "conformance_suite": [],
+      "consumers": [
+        "cli:direction keep"
+      ],
+      "description": "Keeps the person's own words on how research should go from now on, which every later research is handed as it opens; it grants nothing and starts nothing.",
+      "implementations": [
+        "alphalattice.control.product_host.composition.experience_read:route"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.control.product_host.composition.experience_read",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.DirectionKeepAnswer",
+        "request": {
+          "allowed": [
+            "direction_said"
+          ],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": [
+            "direction_said"
+          ]
+        }
+      },
+      "stability": "userspace"
+    },
+    "operation:DIRECTION_LIST": {
+      "conformance_suite": [],
+      "consumers": [
+        "cli:direction list"
+      ],
+      "description": "Lists what the person said of how research should go, in their own words: the directions that stand, the newest first, and those they took back.",
+      "implementations": [
+        "alphalattice.tools.directions.work:answer"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.tools.directions.work",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.DirectionListAnswer",
+        "request": {
+          "allowed": [],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": []
+        }
+      },
+      "stability": "userspace"
+    },
+    "operation:DIRECTION_TAKE_BACK": {
+      "conformance_suite": [],
+      "consumers": [
+        "cli:direction take-back"
+      ],
+      "description": "Takes back a direction of the person's, by their own words: no later research is handed it, and it stays in the record.",
+      "implementations": [
+        "alphalattice.control.product_host.composition.experience_read:route"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.control.product_host.composition.experience_read",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.DirectionTakeBackAnswer",
+        "request": {
+          "allowed": [
+            "direction_id",
+            "direction_said"
+          ],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": [
+            "direction_id",
+            "direction_said"
           ]
         }
       },
@@ -2005,6 +2286,33 @@
       },
       "stability": "userspace"
     },
+    "operation:EXPERIENCE_ABOUT": {
+      "conformance_suite": [],
+      "consumers": [
+        "cli:experience about"
+      ],
+      "description": "Corrects what a recorded lesson is about, so that later work on the same finds it: the list given takes the place of the one it has.",
+      "implementations": [
+        "alphalattice.control.product_host.composition.experience_read:route"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.control.product_host.composition.experience_read",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.ExperienceAboutAnswer",
+        "request": {
+          "allowed": [
+            "lesson_about",
+            "lesson_id"
+          ],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": [
+            "lesson_about",
+            "lesson_id"
+          ]
+        }
+      },
+      "stability": "userspace"
+    },
     "operation:EXPERIENCE_BRIEF": {
       "conformance_suite": [],
       "consumers": [
@@ -2119,7 +2427,7 @@
       "consumers": [
         "cli:experience record"
       ],
-      "description": "Records a review's note on an ended trial or Task, or on a goal, with its verdict; the Host renders the note into an experience.",
+      "description": "Records a review's note on an ended trial or Task, or on a goal, with its verdict; the Host renders the note into an experience, and each of its lessons stands by itself.",
       "implementations": [
         "alphalattice.control.product_host.composition.experience_read:route"
       ],
@@ -2172,12 +2480,12 @@
       "consumers": [
         "cli:experience sql"
       ],
-      "description": "Answers one read-only SELECT over the history's views and their macros, at most 1,000 rows, with no table, file, network or path past them in reach; anything else is refused by name.",
+      "description": "Answers one read-only SELECT, as `data ask` does, over the history's views and the market's.",
       "implementations": [
-        "alphalattice.control.product_host.composition.experience_read:route"
+        "alphalattice.control.product_host.composition.data_question:route"
       ],
       "kind": "operation",
-      "owner": "alphalattice.control.product_host.composition.experience_read",
+      "owner": "alphalattice.control.product_host.composition.data_question",
       "schema": {
         "answer": "alphalattice.interface.local_application.answers.ExperienceSqlAnswer",
         "request": {
@@ -2187,6 +2495,37 @@
           "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
           "required": [
             "experience_statement"
+          ]
+        }
+      },
+      "stability": "userspace"
+    },
+    "operation:EXPERIENCE_WEIGH": {
+      "conformance_suite": [],
+      "consumers": [
+        "cli:experience weigh"
+      ],
+      "description": "Records what a later work or lesson found of an earlier lesson: that it says the same or stands apart after all, or that what it says holds or fails there, and why.",
+      "implementations": [
+        "alphalattice.control.product_host.composition.experience_read:route"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.control.product_host.composition.experience_read",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.ExperienceWeighAnswer",
+        "request": {
+          "allowed": [
+            "lesson_by",
+            "lesson_found",
+            "lesson_id",
+            "lesson_why"
+          ],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": [
+            "lesson_by",
+            "lesson_found",
+            "lesson_id",
+            "lesson_why"
           ]
         }
       },
@@ -2287,6 +2626,7 @@
         "answer": "alphalattice.interface.local_application.answers.ExperimentContinueAnswer",
         "request": {
           "allowed": [
+            "person_sentence",
             "task_id"
           ],
           "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
@@ -2745,6 +3085,7 @@
             "factor_task_id",
             "input_binding_hash",
             "origin_task_id",
+            "person_sentence",
             "recovery_task_hash",
             "recovery_task_id",
             "research_input_id"
@@ -2952,6 +3293,7 @@
           "allowed": [
             "experience_hypothesis",
             "experiment_plan_hash",
+            "person_sentence",
             "recovery_task_hash",
             "recovery_task_id"
           ],
@@ -4709,7 +5051,7 @@
       "consumers": [
         "cli:research-update plan"
       ],
-      "description": "Plans a research update bringing data, scores, calibration and the book to the latest completed session, or to the close before --date, the trade date whose positions it yields, for the one strategy that runs forward unless --package names one of several.",
+      "description": "Plans the stages a running strategy needs through the latest completed session or the close before the trade date given by --date, with --package to name one of several strategies.",
       "implementations": [
         "alphalattice.control.product_host.composition.portfolio_operations:route"
       ],
@@ -5348,7 +5690,7 @@
       "consumers": [
         "cli:strategy judge"
       ],
-      "description": "Runs a checked strategy file over the past beside holding its own list and shows its scorecard; the same bytes again show the result they had, and a stopped run goes on.",
+      "description": "Judges a checked strategy or model file, reads the latest scorecard on a bare repeat, accepts a declared span ending at least a month later, and resumes a stopped run.",
       "implementations": [
         "alphalattice.control.product_host.composition.strategy_judge_task:route"
       ],
@@ -5359,6 +5701,8 @@
         "request": {
           "allowed": [
             "changed_from",
+            "file_kind",
+            "person_sentence",
             "strategy_chance",
             "strategy_change",
             "strategy_considered",
@@ -5450,6 +5794,29 @@
           "required": [
             "score_plan_hash"
           ]
+        }
+      },
+      "stability": "userspace"
+    },
+    "operation:STRATEGY_WATCH": {
+      "conformance_suite": [],
+      "consumers": [
+        "cli:strategy watch"
+      ],
+      "description": "Compares settled results with each running strategy's historical range to show when a sustained shortfall began, with daily results for a named strategy.",
+      "implementations": [
+        "alphalattice.control.product_host.composition.strategy_watch:route"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.control.product_host.composition.strategy_watch",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.StrategyWatchAnswer",
+        "request": {
+          "allowed": [
+            "strategy_package_id"
+          ],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": []
         }
       },
       "stability": "userspace"
@@ -5877,6 +6244,7 @@
     "port:config": {
       "conformance_suite": [],
       "consumers": [
+        "actor_execution",
         "alpha_research",
         "alternative_evidence",
         "data_layer",
@@ -5886,6 +6254,8 @@
         "kernel_resources",
         "knowledge",
         "local_application",
+        "observation_runtime",
+        "plugin_contract",
         "product_host",
         "task_control",
         "workspace_runtime"
@@ -6007,15 +6377,17 @@
     "port:files": {
       "conformance_suite": [],
       "consumers": [
+        "data_layer",
         "domain_contracts",
         "execution",
         "feature_engine",
         "identity",
         "kernel_resources",
+        "local_application",
         "product_host",
         "task_control"
       ],
-      "description": "File replacement through the kernel files port: a replace a reader briefly holds is retried, then refused by name.",
+      "description": "Exclusive publication and file replacement through the kernel files port: a replace a reader briefly holds is retried, then refused by name.",
       "implementations": [
         "alphalattice.kernel.files"
       ],

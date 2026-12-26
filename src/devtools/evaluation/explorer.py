@@ -16,7 +16,7 @@ import os
 import re
 import shlex
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -345,6 +345,17 @@ def published_update(answer: dict[str, Any]) -> tuple[str, bool] | None:
     done = ("portfolio_public_watermark_advancement", "SUCCEEDED")
     ended = (update.get("task_kind"), update.get("lifecycle")) == done
     return (update["task_id"], False) if ended else None
+
+
+def report_page(report: Mapping[str, Any]) -> str:
+    """An exported report's page as a person opens it: its text, or the text of the file that the
+    answer names where the page stood."""
+    page = report.get("html") or ""
+    if not isinstance(page, Mapping):
+        return str(page)
+    if "file" not in page:
+        raise ValueError(f"report.page_unread: {page.get('failure_code')}; export the report again")
+    return Path(page["file"]).read_text(encoding="utf-8", newline="")
 
 
 def today_holds(value: dict[str, Any], owner: dict[str, Any]) -> bool:

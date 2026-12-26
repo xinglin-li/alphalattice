@@ -51,6 +51,45 @@ def test_the_case_count_and_listing_share_have_independent_bounds() -> None:
     assert not rule.capped(1, 100, affected_listings=2)
 
 
+def _cases(manifest: Any, evidence: Any) -> Any:
+    sectors = _sectors(manifest)
+    return (
+        FeatureInputGateway()
+        .assess(
+            candidate_manifest=manifest,
+            evidence=evidence,
+            sector_by_listing_id=sectors,
+            temporal_boundary=_temporal(),
+            observed_at=NOW,
+            panel_impact=_panel_impact(manifest, sectors),
+        )
+        .agent_cases
+    )
+
+
+@pytest.mark.proves("data_platform.a_decision_rule_bounds_cases_and_listing_share_apart")
+@pytest.mark.parametrize(
+    ("code", "leaving", "chosen"),
+    [
+        pytest.param("data.maintenance_stale_payload", True, QUARANTINE, id="bought-out"),
+        pytest.param("data.provider_fetch_failed", True, QUARANTINE, id="its-ticker-is-gone"),
+        pytest.param("data.maintenance_stale_payload", False, ESCALATE, id="no-change-waits"),
+        pytest.param("data.unexplained_raw_move", True, ESCALATE, id="another-fault"),
+    ],
+)
+def test_a_company_bought_out_while_its_change_waits_is_set_aside_on_a_short_list(
+    code: str, leaving: bool, chosen: str
+) -> None:
+    """One of thirty is past the rule's 2%, which every other fault keeps."""
+    manifest = _manifest(30)
+    evidence = _evidence(manifest, failed={0}, failure_code=code)
+    (case,) = _cases(manifest, evidence)
+    rule = DataDecisionRule()
+    scope = rule.scope([case], 30, (), {}, case.listing_ids if leaving else ())
+    assert scope["capped"] == (chosen == ESCALATE)
+    assert rule.ruling(case, evidence, scope, {})[0] == chosen
+
+
 @pytest.mark.proves("data_platform.a_decision_rule_holds_what_it_settled")
 @pytest.mark.parametrize(
     ("failed", "code", "sessions", "chosen"),
@@ -78,19 +117,7 @@ def test_the_rule_retains_an_isolated_move_quarantines_the_rest_and_escalates_pa
             manifest, failed=failed, failure_code=code, extreme=code.endswith("raw_move")
         )
     )
-    sectors = _sectors(manifest)
-    cases = (
-        FeatureInputGateway()
-        .assess(
-            candidate_manifest=manifest,
-            evidence=evidence,
-            sector_by_listing_id=sectors,
-            temporal_boundary=_temporal(),
-            observed_at=NOW,
-            panel_impact=_panel_impact(manifest, sectors),
-        )
-        .agent_cases
-    )
+    sectors, cases = _sectors(manifest), _cases(manifest, evidence)
     rule = DataDecisionRule()
     capped = rule.capped(len(cases), len(manifest.listings), affected_listings=len(failed))
     assert [ESCALATE if capped else rule.choose(case, evidence) for case in cases] == [

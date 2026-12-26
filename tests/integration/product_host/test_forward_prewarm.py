@@ -7,6 +7,7 @@ from queue import Queue
 from threading import Event
 from time import monotonic
 from types import SimpleNamespace
+from typing import get_args
 from uuid import uuid4
 
 import pytest
@@ -15,6 +16,7 @@ from alphalattice.control.product_host.composition import (
     company_days,
     forward_prewarm,
     local_web_session,
+    tool_calls,
 )
 from alphalattice.control.product_host.composition.local_web_session import (
     LocalPortfolioWebSession,
@@ -25,9 +27,13 @@ from alphalattice.control.product_host.composition.local_web_session import (
 from alphalattice.control.product_host.composition.portfolio_updates import (
     TASK_KIND as PORTFOLIO_UPDATE_TASK_KIND,
 )
+from alphalattice.control.product_host.composition.research_update_automation import (
+    require_service_operation,
+)
 from alphalattice.control.product_host.maintenance.data_update import DATA_UPDATE_TASK_KIND
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.interface.local_application.portfolio_research import (
+    PortfolioResearchOperation,
     PortfolioResearchOperationRequest,
 )
 from alphalattice.interface.local_application.web import LocalWebError
@@ -166,7 +172,7 @@ def test_first_loads_and_a_read_ahead_give_way_to_a_request(monkeypatch):
     assert done.empty() and armed.empty()
 
 
-def test_update_wake_preserves_activity_and_requires_terminal_success():
+def test_update_wake_preserves_activity_and_requires_terminal_success(monkeypatch):
     task_id = uuid4()
     state = [TaskLifecycle.SUCCEEDED]
     operations = _operations({})
@@ -189,6 +195,12 @@ def test_update_wake_preserves_activity_and_requires_terminal_success():
         dispatcher.on_command_returned(DATA_UPDATE_TASK_KIND, task_id, None)
     assert len(observed) == 8
     assert wakes == ["wake"] * 3
+
+    kept = []
+    monkeypatch.setattr(tool_calls, "keep_day", lambda *asked: kept.append(asked))
+    prewarm._keep_ended_days()
+    prewarm._keep_ended_days()
+    assert kept == [(operations, task_id)]  # the dated update alone, and once
     assert prewarm.close()
 
 
@@ -435,6 +447,7 @@ def test_service_authority_admits_only_retained_forward_reads(live, monkeypatch)
         ("EXPERIMENT_READBACK", task_id, "SERVICE_AUTOMATION"),
         ("PORTFOLIO_UPDATE_READBACK", task_id),
     ]
+    refused = r"research_update\.automation_operation_not_admitted"
     for request in (
         PortfolioResearchOperationRequest(operation="RUN", spec={}),
         PortfolioResearchOperationRequest(operation="STRATEGY_ACTIVATE", task_id=task_id),
@@ -443,8 +456,24 @@ def test_service_authority_admits_only_retained_forward_reads(live, monkeypatch)
         ),
         PortfolioResearchOperationRequest(operation="DATA_UPDATE_RUN", update_plan_hash="b" * 64),
     ):
-        with pytest.raises(ValueError, match=r"research_update\.automation_operation_not_admitted"):
+        with pytest.raises(ValueError, match=refused):
             operations.execute(request, caller="SERVICE_AUTOMATION")
+    # Every operation the product has: these are admitted by name, and any other is refused.
+    admitted = {
+        "EXPERIMENT_READBACK",
+        "PORTFOLIO_READBACK",
+        "PORTFOLIO_UPDATE_READBACK",
+        "REPORT",
+        "RESEARCH_UPDATE_PLAN",
+        "RESEARCH_UPDATE_READBACK",
+        "RESEARCH_UPDATE_RUN",
+    }
+    every = get_args(PortfolioResearchOperation.__value__)
+    assert admitted < {*every}
+    for operation in every:
+        stands = operation in admitted
+        with nullcontext() if stands else pytest.raises(ValueError, match=refused):
+            require_service_operation(operation, "SERVICE_AUTOMATION")
     assert len(calls) == 3
     assert tuple(live.session.task_control_registry.tasks()) == before
 

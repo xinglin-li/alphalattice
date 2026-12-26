@@ -89,7 +89,7 @@ class ListExit(NamedTuple):
 
 @dataclass(frozen=True, slots=True)
 class ListMarket:
-    """A list's market side, one row a decision and one column a listing that was ever a member.
+    """A list's market side, one row a decision and one column a member or opening holding.
 
     A return is NaN where a book could not have held the name: before its first bar, and after its
     exit until it trades again. In the row it leaves in, its share is cash and earns nothing."""
@@ -141,18 +141,20 @@ def list_market(
     universe: str,
     points: Sequence[CausalExecutionSchedulePoint],
     members: Mapping[date, Collection[str]],
+    held: Collection[str] = (),
     bars: Mapping[str, pa.Table],
     actions: Mapping[str, Sequence[CorporateActionEvent]],
     revision: str,
 ) -> ListMarket:
     """The market side of a list whose `members` are named for each decision of `points`.
 
-    `bars` and `actions` are the market store's own, read together at its `revision`
-    (`raw_market`); a member the store has no bar of is in the list and never held."""
+    `held` adds opening holdings to the price axis. `members` alone defines the membership
+    of each session. `bars` and `actions` are read together at the store's `revision`.
+    A member the store has no bar of is in the list and never held."""
     points = tuple(points)
-    listings = tuple(
-        sorted({name for point in points for name in members[point.formation_session]})
-    )
+    names = {name for point in points for name in members[point.formation_session]}
+    names.update(held)
+    listings = tuple(sorted(names))
     axis = sorted(
         {d for p in points for d in (p.formation_session, p.entry_session, p.holding_end_session)}
     )
@@ -297,31 +299,40 @@ def _over_windows(
     return can_enter, returns, leaves, newest, unread
 
 
-def read_list_market(
-    store: MarketDataRepository,
-    members: Callable[[date], Collection[str]],
-    *,
-    universe: str,
-    first: date,
-    through: date,
-) -> ListMarket:
-    """The market side of the list `members` answers for by day, decided from `first` on, each
-    holding ended by `through`, read from `store`. `universe` is the list's name."""
-    points = tuple(
+def formation_points(first: date, through: date) -> tuple[CausalExecutionSchedulePoint, ...]:
+    """The decisions from `first` on, each holding ended by `through`."""
+    return tuple(
         point
         for point in planned_local_qa_schedule(first, through)
         if first <= point.formation_session and point.holding_end_session <= through
     )
+
+
+def read_list_market(
+    store: MarketDataRepository,
+    members: Callable[[date], Collection[str]],
+    *,
+    held: Collection[str] = (),
+    universe: str,
+    first: date,
+    through: date,
+) -> ListMarket:
+    """Read each day's list and prices for members and opening holdings from `store`.
+
+    Decide from `first` on, with each holding ended by `through`."""
+    points = formation_points(first, through)
     named = {p.formation_session: members(p.formation_session) for p in points}
-    listings = sorted({name for day in named.values() for name in day})
-    held = store.raw_market(listings, first=first, through=through)
+    listings = {name for day in named.values() for name in day}
+    listings.update(held)
+    snapshot = store.raw_market(sorted(listings), first=first, through=through)
     return list_market(
         universe=universe,
         points=points,
         members=named,
-        bars=held.bars,
-        actions=held.actions,
-        revision=held.revision,
+        held=held,
+        bars=snapshot.bars,
+        actions=snapshot.actions,
+        revision=snapshot.revision,
     )
 
 

@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import argparse
 import json
-from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
 import pytest
 
 from alphalattice.interface.local_application import client
+from alphalattice.interface.local_application.answer_heads import HEADS, PRINT_BYTES
 from alphalattice.interface.local_application.cli_contract import READ_VIEW, answer_json
 from alphalattice.interface.local_application.client import (
     COMPACT_ANSWER_BYTES,
@@ -21,7 +21,6 @@ from alphalattice.interface.local_application.client import (
 )
 from alphalattice.interface.local_application.goals import (
     FIRST_USE_ASK_NOW,
-    FIRST_USE_LAUNCH,
     FIRST_USE_ON_HOME,
     first_use_asks,
 )
@@ -84,46 +83,24 @@ def test_a_summary_keeps_a_readbacks_rows_and_the_most_parts_and_names_the_rest(
     assert part["omitted_sections"] == ["report.html", "report.yaml", "report.gaps"]
     for name in part["omitted_sections"]:
         assert answer_part({"report": report}, name)["value"] == report[name.split(".")[1]]
-    # A bounded read draws within 12,000 bytes what its next move reads: the update's schedule
-    # and its positions' basis; a first use's date and session binding, its road by --section.
-    # Mid-size parts and a first use's steps and setup are what crowded them out before.
+    # A bounded read draws within 12,000 bytes what its next move reads, as the schedule and the
+    # positions' basis are here, though mid-size parts would crowd them out.
     mid = {f"part_{i:02d}": {f"k{j}": "v" * 30 for j in range(12)} for i in range(6)}
-    date = {"entry_session": "2026-12-09", "information_available_at": "2026-12-08T23:00:00Z"}
-    first = {
-        "status": "PREPARED",
-        "next_command": "alphalattice road run --road ROAD",
-        "session_binding": {"status": "BOUND", "session": "claude-code:s"},
-        "first_use": {
-            "date": date,
-            "steps": ["s" * 40] * 6,
-            "setup": {"agent": "x" * 900},
-            "road": [{"step": i, "words": "w" * 300} for i in range(16)],
-        },
-        "listing_activity": {"rows": [{"listing": i, "state": "s" * 120} for i in range(40)]},
-    }
     readback = {**data, **mid}
     printing = client._PRINT.set(client._PrintAllowance(client.BOUNDED_READ_BYTES))
     try:
         budget = answer_budget()
         update = [_summary({"status": "PROPOSAL_PUBLISHED", "data": readback})]
         update.append(compact_display(readback, budget=budget))
-        use = [_summary({"status": "PREPARED", "data": first})]
-        use.append(compact_display(first, budget=budget))
     finally:
         client._PRINT.reset(printing)
     assert budget == client.BOUNDED_READ_BYTES
-    for printed in (*update, *use):
-        assert len(json.dumps(printed).encode()) <= client.BOUNDED_READ_BYTES
     for printed in update:
+        assert len(json.dumps(printed).encode()) <= client.BOUNDED_READ_BYTES
         assert {k: printed["data"].get(k) for k in ("schedule", "review_selector")} == {
             k: data[k] for k in ("schedule", "review_selector")
         }
         assert "history" in printed["omitted_sections"]
-    for printed in use:
-        assert printed["data"].get("first_use", {}).get("date") == date
-        assert printed["data"].get("session_binding") == first["session_binding"]
-        assert "first_use.road" in printed["omitted_sections"]
-        assert answer_part(first, "first_use.road")["value"] == first["first_use"]["road"]
 
 
 @pytest.mark.proves("local_application.a_summary_names_each_part_it_leaves_out")
@@ -212,226 +189,22 @@ def test_each_road_summary_leads_with_its_decision(
 
 
 @pytest.mark.proves("local_application.a_summary_names_each_part_it_leaves_out")
-def test_book_controls_update_readback_and_first_use_prepare_are_the_bounded_reads() -> None:
-    """requirement: strategy-book controls, research-update show and first-use prepare print
-    within 12,000 bytes; road run, whose checkpoint is the step itself, and task show keep
-    the whole print bound."""
+def test_an_answer_acted_on_prints_as_its_head_and_the_books_controls_are_bounded() -> None:
+    """requirement: a command of the heads prints within their bound in every view but the whole
+    one, strategy-book controls within 12,000 bytes, and any other within the whole print's."""
 
-    def parsed(noun: str, verb: str) -> argparse.Namespace:
-        return argparse.Namespace(command_words=(noun, verb))  # as the CLI hands every run
+    def parsed(noun: str, verb: str, **chosen: Any) -> argparse.Namespace:
+        return argparse.Namespace(command_words=(noun, verb), **chosen)  # as the CLI hands a run
 
-    bounded = (("strategy-book", "controls"), ("research-update", "show"), ("first-use", "prepare"))
-    whole = (("road", "run"), ("task", "show"), ("strategy", "controls"))
+    controls = parsed("strategy-book", "controls")
+    whole = [parsed("strategy", "controls"), parsed("road", "run", view="full")]
+    whole.append(parsed("goal", "show", section="gaps"))
 
-    bound = client.BOUNDED_READ_BYTES
-    assert [client.read_bound(parsed(*words)) for words in bounded] == [bound] * 3
-    assert [client.read_bound(parsed(*words)) for words in whole] == [PRINTED_BYTES] * 3
-    assert client.BOUNDED_READ_BYTES == 12_000 < PRINTED_BYTES
-
-
-@pytest.mark.proves("local_application.a_summary_names_each_part_it_leaves_out")
-@pytest.mark.parametrize(
-    "case",
-    [
-        "answer",
-        "ask-now",
-        "ask-now-compact",
-        "preview-overflow",
-        "malformed-update",
-        "total-room",
-        "opening-codex",
-        "opening-claude-code",
-    ],
-)
-def test_a_bounded_first_use_keeps_how_its_next_command_runs_whole(case: str, capsys) -> None:
-    """regression: a first use's compact answer cut its launch words (how the next command runs
-    and waits) to an omission when little of its print was left; they show whole at any budget."""
-    if case in {"ask-now", "ask-now-compact"}:
-        _assert_first_use_relays_lead(compact=case == "ask-now-compact")
-        return
-    if case.startswith("opening-"):
-        _assert_opening_questions_print_whole(case.removeprefix("opening-"), capsys)
-        return
-    if case != "answer":
-        _assert_first_use_print_allowance(case, capsys)
-        return
-
-    body: dict[str, Any] = {
-        "status": "ALREADY_PREPARED",
-        "next_action": "READ_THE_STRATEGY_BOOK_CONTROLS",
-        "next_command": "alphalattice strategy-book controls --package PACKAGE",
-        "next_command_launch": FIRST_USE_LAUNCH,
-        "first_use": {
-            "road": [{"step": i, "words": "w" * 300} for i in range(16)],
-            "setup": {"a": "s" * 900},
-        },
-        "listing_activity": {
-            "counts": {"c": 1},
-            "rows": [{"listing": i, "state": "s" * 120} for i in range(40)],
-        },
-        **{f"part_{i:02d}": {"value": "v" * 60, "more": {"x": "y" * 40}} for i in range(40)},
-    }
-
-    for budget in (2_000, 4_000, 8_000, 12_000):  # from a print nearly spent up to the bound
-        shown = compact_display(body, budget=budget)
-
-        assert shown["data"]["next_command_launch"] == FIRST_USE_LAUNCH, budget
-        assert shown["omitted_sections"], budget
-
-
-def _assert_first_use_relays_lead(*, compact: bool) -> None:
-    selector = str(UUID(int=1))
-    relay = [[["alphalattice", "analyst-reads", "set", "--question-id", selector]]]
-    question = "Who reads?"
-    if compact:
-        question += (
-            " Choose who reads the Analyst bundles and confirm the standing for the next Daily."
-        ) * 16
-    asks = [{"relay": relay, "kind": "review.analyst_reads", "prompt": {"question": question}}]
-    data = {
-        "checkpoint": {"detail": "long checkpoint " * 1_000},
-        "next_command": "alphalattice first-use prepare",
-        "first_use": {
-            "road": ["later path " * 1_000],
-            "person_questions": [{"detail": "repeated explanation " * 600}],
-            "ask_now": asks,
-        },
-    }
-    if compact:
-        budget = 2_000
-        assert len(json.dumps(data).encode()) > 10 * budget
-        shown = compact_display(data, budget=budget)
-        printed = shown["data"]["first_use"]["ask_now"]
-        assert printed == asks and all(next(iter(item)) == "relay" for item in printed)
-        assert len(json.dumps(shown).encode()) <= budget
-        assert "first_use.road" in shown["omitted_sections"]
-        return
-
-    token = client._PRINT.set(client._PrintAllowance(client.BOUNDED_READ_BYTES, first_use=True))
-    try:
-        shown = _summary({"status": "PERSON_DECISION", "output_file": "answer.json", "data": data})
-    finally:
-        client._PRINT.reset(token)
-
-    assert next(iter(shown)) == "data"
-    assert next(iter(shown["data"])) == "first_use"
-    assert next(iter(shown["data"]["first_use"])) == "ask_now"
-    assert shown["data"]["first_use"]["ask_now"] == asks
-    assert selector in json.dumps(shown).split('"output_file"', 1)[0]
-    assert shown["full_answer"] == {"file": "answer.json"}
-    assert any(section.startswith("checkpoint") for section in shown["omitted_sections"])
-
-
-def _assert_first_use_print_allowance(case, capsys):
-    """Use in-memory events and the live step owner to check the reserved progress room."""
-    allowance = client._PrintAllowance(client.BOUNDED_READ_BYTES, first_use=True)
-    token = client._PRINT.set(allowance)
-    sent = []
-
-    def request(document, *, timeout):
-        sent.append(document)
-        return {"status": "REFUSED", "failure_code": "local_client.request_invalid"}
-
-    chain = client._Chain(
-        SimpleNamespace(request=request),
-        "first_use",
-        client._deadline(None),
-        receipt=lambda *_: None,
-    )
-    reference = str(UUID(int=1))
-    oversized = "\u96ea" * 6_000
-    try:
-        if case == "preview-overflow":
-            small_prompt = {
-                "prompt": "Use these inputs?",
-                "prompt_zh": "\u4f7f\u7528\u8fd9\u4e9b\u8f93\u5165\u5417\uff1f",
-            }
-            client._write_progress(
-                {"flow": "first_use", "step": "ask_now", "ask_now": [small_prompt]}
-            )
-            chain.progress("prepared", "WORKSPACE_PREPARE_PLAN", None)
-            for part in ("universe", "market"):
-                client._write_progress({"preview": {part: "p" * 16_000}})
-            client._write_progress({"ask_now": [oversized]})
-            chain.progress("activate", "STRATEGY_ACTIVATE_RUN", reference)
-        elif case == "malformed-update":
-            for task in (oversized, reference):
-                chain.send("update", {"operation": "STATUS", "task_id": task})
-        else:
-            chain.progress("update", "STATUS", reference)
-            whole_steps = client._PROGRESS_ROOM // allowance.spent
-            for _ in range(whole_steps - 1):
-                chain.progress("update", "STATUS", reference)
-            with pytest.raises(
-                client.LocalResearchClientError, match=r"^local_client\.first_use_progress_full$"
-            ):
-                chain.progress("update", "STATUS", reference)
-        remaining = client.answer_budget()
-    finally:
-        client._PRINT.reset(token)
-
-    summary = allowance.summary()
-    raw = capsys.readouterr().err
-    lines = list(map(json.loads, raw.splitlines()))
-    if case == "preview-overflow":
-        assert [line.get("step") for line in lines if "step" in line] == [
-            "ask_now",
-            "prepared",
-            "activate",
-        ], "A step disappeared when previews filled the detail room"
-    assert len(raw.encode()) + (len(summary) + 1 if summary else 0) + remaining <= PRINTED_BYTES
-    assert remaining >= 6 * 1024
-    if case == "preview-overflow":
-        ask, prepared, activate = lines
-        assert ask["ask_now"] == [small_prompt]
-        assert (prepared["step"], activate["step"], activate["task_id"]) == (
-            "prepared",
-            "activate",
-            reference,
-        )
-        assert json.loads(summary) == {
-            "progress": "WITHHELD",
-            "withheld": {"preview": 2, "prompt": 1},
-        }
-    elif case == "malformed-update":
-        assert [row["task_id"] for row in lines] == [None, reference]
-        assert [row["task_id"] for row in sent] == [oversized, reference]
-        assert all(row["step"] == "update" and row["operation"] == "STATUS" for row in lines)
-    else:
-        assert summary is None and len(lines) == whole_steps
-        assert all(row["step"] == "update" and row["operation"] == "STATUS" for row in lines)
-
-
-def _assert_opening_questions_print_whole(vendor, capsys):
-    """The real question prints for both hosts at the longest workspace path, whatever
-    stood before them, and what follows still leaves the answer its bound."""
-    codes = ["network.daily_updates"]
-    identity = str(UUID(int=1))
-    questions = [{**person_question(code), "question_id": identity} for code in codes]
-    workspace = "D:\\" + "a folder\\" * 28  # 255 characters
-    prefix = ("alphalattice", "--workspace", workspace, "--goal", identity)
-    asks = first_use_asks(prefix, (), questions, vendor=vendor)
-    allowance = client._PrintAllowance(client.BOUNDED_READ_BYTES, first_use=True)
-    token = client._PRINT.set(allowance)
-    try:
-        client._write_progress({"preview": "p" * 4_000})
-        client._write_progress(client._opening_questions("first_use", asks, vendor))
-        for _ in range(100):
-            client._write_progress({"task_id": identity, "state": ["RUNNING", 1, 5]})
-        remaining = client.answer_budget()
-    finally:
-        client._PRINT.reset(token)
-    line = capsys.readouterr().err.splitlines()[1]
-    printed = json.loads(line)
-    assert [ask["kind"] for ask in printed["ask_now"]] == codes
-    asked = printed["ask_now"]
-    if vendor == "claude-code":
-        # regression (12-23): it shows the first and last 5,000 characters of a command that exits
-        # 3; the relays came first, and an agent read the saved answer to find the questions.
-        assert line.index('"relays_are"') < 4_800
-        asked = [{**ask, "relay": printed["relays"][ask["kind"]]} for ask in asked]
-    assert asked == asks["ask_now"] and "prompt" not in allowance.withheld
-    assert remaining == client.BOUNDED_READ_BYTES
+    for words in HEADS:
+        assert client.read_bound(parsed(*words)) == PRINT_BYTES
+        assert client.read_bound(parsed(*words, view="compact")) == PRINT_BYTES
+    assert client.read_bound(controls) == client.BOUNDED_READ_BYTES == 12_000 < PRINTED_BYTES
+    assert [client.read_bound(args) for args in whole] == [PRINTED_BYTES] * 3
 
 
 @pytest.mark.proves("local_application.a_summary_names_each_part_it_leaves_out")
@@ -449,7 +222,7 @@ def test_an_offered_line_prints_whole_or_leaves_what_does_not_fit(
     first_use = argparse.Namespace(command="first-use", objective=sentence)
     other = argparse.Namespace(command="task")
     answer = {"failure_code": "local_client.delivery_lost", "next_command": line}
-    allowance = client._PrintAllowance(first_use=True)
+    allowance = client._PrintAllowance()
     token = client._PRINT.set(allowance)
     try:
         assert client._within_print(answer, first_use) == answer
@@ -489,3 +262,32 @@ def test_an_open_workbench_asks_the_opening_and_the_agent_only_points_there():
         waits = client._shown_question(answer, None)
         assert waits == (asked[0]["question_id"] if on_home else None)
         assert [ask["kind"] for ask in first_use["ask_now"]] == ([] if on_home else codes)
+
+
+@pytest.mark.proves("local_application.a_table_leaves_out_rows_never_columns")
+@pytest.mark.parametrize(
+    ("count", "note", "whole"),
+    [
+        pytest.param(2, "", True, id="few-rows"),
+        pytest.param(1000, "", False, id="many-rows"),
+        pytest.param(2, "n" * 2_000, True, id="a-long-text"),
+    ],
+)
+def test_a_table_shows_every_column_of_its_first_rows(count: int, note: str, whole: bool) -> None:
+    """A SELECT's answer shows each column's name once and every column of its first rows; what is
+    left out is rows, by their number, and a long text is named in its place."""
+    columns = [f"column_{place}" for place in range(12)]
+    rows = [[f"A{at}", *[at + 0.25] * 10, note] for at in range(count)]
+    shown = compact_display({"columns": columns, "rows": rows, "truncated": False})
+    left, table = shown["omitted_sections"], shown["data"]["rows"]
+    first = table if whole else table["preview"]
+    assert shown["data"]["columns"] == columns
+    assert [row[:11] for row in first] == [row[:11] for row in rows[: len(first)]]
+    if note:
+        assert first[0][11] == {"_omitted": "text", "utf8_bytes": len(note)}
+        assert left == ["rows.0.11", "rows.1.11"]
+    elif whole:
+        assert first == rows and not left
+    else:
+        assert table["item_count"] == count and left == [f"rows.{len(first)}:"]
+        assert len(first) > 20 and len(json.dumps(shown)) < 8_000

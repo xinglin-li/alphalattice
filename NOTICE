@@ -33,7 +33,11 @@ It includes the following third-party material, each under its own license:
   system's own package.json names the ISC License. Changed: each path is taken out of its React
   component and written into one table, the values are written as custom properties, and the charts,
   the steps and the reader are drawn by code of this product, and the bars written in its own
-  templates. No other part of MLflow is included, nor its name or logo as ours.
+  templates. No other part of MLflow is included, nor its name or logo as ours. In the same
+  js/app/chart.js, a course inside the range its history gives has the form of the cone of pyfolio
+  (https://github.com/quantopian/pyfolio, pyfolio/plotting.py), Copyright 2018 Quantopian, Inc.,
+  licensed under the Apache License, Version 2.0; it is drawn by code of this product, and no code
+  of pyfolio is included.
 - The cl100k_base token encoding
   (src/alphalattice/protocols/actor_execution/cl100k_base.tiktoken.gz): the cl100k_base rank file
   published by OpenAI for tiktoken (https://github.com/openai/tiktoken, MIT License), fetched from

@@ -309,6 +309,9 @@ _STRATEGY_ACTIVATION_WORDS = {
         "activate it again."
     ),
     "strategy_deploy.refused": catalog_words()["strategy_deploy.refused"]["en"],
+    "strategy_deploy.not_judged": catalog_words()["strategy_deploy.not_judged"]["en"],
+    "strategy_deploy.file_did_not_run": catalog_words()["strategy_deploy.file_did_not_run"]["en"],
+    "strategy_deploy.prices_behind": catalog_words()["strategy_deploy.prices_behind"]["en"],
     "strategy_deploy.which_goes": catalog_words()["strategy_deploy.which_goes"]["en"],
     "strategy_deploy.terms_changed": catalog_words()["strategy_deploy.terms_changed"]["en"],
     "strategy_activation.not_active": catalog_words()["strategy_activation.not_active"]["en"],
@@ -706,6 +709,11 @@ def explain(
             # Already running, its way on is the update, which continues it unnamed.
             "next_requests": {"update": {"operation": "RESEARCH_UPDATE_PLAN"}}
             if base == "strategy_activation.already_active"
+            else {"judge": {"operation": "STRATEGY_JUDGE", "strategy_file": subject}}
+            if subject
+            and base in {"strategy_deploy.not_judged", "strategy_deploy.file_did_not_run"}
+            else {"update": {"operation": "DATA_UPDATE_PLAN"}}
+            if base == "strategy_deploy.prices_behind"
             else {
                 "deploy": {
                     "operation": "STRATEGY_DEPLOY",

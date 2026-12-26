@@ -63,6 +63,7 @@ from alphalattice.interface.local_application.evidence_cro import (
     render_review_export,
 )
 from alphalattice.interface.local_application.failure_codes import public_failure
+from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.kernel.identity import blake3_hex
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
     BookSelector,
@@ -81,6 +82,7 @@ from alphalattice.oversight.chief_risk_officer.decision.portfolio_review import 
     open_issue_aliases,
     review_dispositions,
 )
+from alphalattice.oversight.chief_risk_officer.decision.review_standing import review_lapsed
 from alphalattice.oversight.chief_risk_officer.decision.views import (
     REVIEW_STATE_WORDS,
     carried_issue_body,
@@ -1028,8 +1030,13 @@ class EvidenceReviewDelivery:
             state = str(check["state"])
             states[state] = states.get(state, 0) + 1
         coverage = dossier.coverage.model_dump(mode="json")
+        lapsed = review_lapsed(
+            published_at=view.publication.published_at,
+            evidence_expires_at=recommendation.evidence_expires_at,
+        )
         return {
             "status": "REVIEWED",
+            **({"lapsed": catalog_words()["report.expired"]["en"]} if lapsed else {}),
             "detail": "This book has a published Evidence and CRO review.",
             "book_selector": selector.request_fields(),
             "review_publication_hash": view.publication.publication_hash,

@@ -24,7 +24,7 @@ from alphalattice.control.product_host.composition.application_session import (
 from alphalattice.control.product_host.composition.task_recovery import (
     build_task_recovery_view,
 )
-from alphalattice.control.task_control import child, queue
+from alphalattice.control.task_control import child, contracts, queue
 from alphalattice.control.task_control.contracts import (
     FAILURE_CODE_MAX_LENGTH,
     ResearchGoal,
@@ -1556,13 +1556,14 @@ def test_execution_refuses_a_heartbeat_that_outlives_its_scope(
 
 
 def test_runner_checkpoints_stages_and_recovers_from_verified_prefix(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     now = datetime(2026, 8, 5, 17, tzinfo=UTC)
     registry = DuckDbTaskControlRegistry(
         resolve_task_control_database(tmp_path), gate=WorkspaceMutationGate()
     )
-    envelope, goal, plan = task_contract()
+    # a record past the process's own memo of small contracts, as a real research's is
+    envelope, goal, plan = task_contract(study={"rows": ["x" * 64] * 600})
     task = registry.admit(input_envelope=envelope, goal=goal, plan=plan, observed_at=now).record
     adapter = _FixtureTaskAdapter()
     heartbeats = []
@@ -1585,10 +1586,17 @@ def test_runner_checkpoints_stages_and_recovers_from_verified_prefix(
         heartbeat_seconds=0.01,
         heartbeat_sink=heartbeats.append,
     )
+    hashed = []
+    monkeypatch.setattr(
+        contracts, "canonical_hash", lambda value: hashed.append(value) or canonical_hash(value)
+    )
     try:
         completed = runner.run_next()
     finally:
         runner.close()
+    large = [value for value in hashed if len(json.dumps(value)) > 32_768]
+    assert large
+    assert not [value for i, value in enumerate(large) if value in large[:i]], "hashed twice"
     assert completed is not None and completed.lifecycle is TaskLifecycle.SUCCEEDED
     assert adapter.executed == ["resolve_inputs", "publish_result"]
     # The work board is the one record of progress: no graph checkpoint store is written (W10).

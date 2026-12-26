@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass, replace
 from datetime import date
 from pathlib import Path
@@ -13,6 +13,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
 from alphalattice.foundation.market_data_ops.sources.universe import (
+    NASDAQ_100_STANDARD,
     ORIGINAL_RESEARCH_WHITELIST_STANDARD,
     CurrentUniverseBootstrap,
     ResearchWhitelistStandard,
@@ -26,6 +27,7 @@ CURRENT_ACTIVE_SURVIVORS = "CURRENT_ACTIVE_SURVIVORS"
 CURRENT_SURVIVOR_COMPOSITE = "CURRENT_SURVIVOR_COMPOSITE"
 CURRENT_UNIVERSE_RESEARCH_ONLY = "CURRENT_UNIVERSE_RESEARCH_ONLY"
 CURRENT_UNIVERSE_COMPONENTS = ("SP500", "NASDAQ100", "DJIA")
+NASDAQ_100_COMPONENTS = ("NASDAQ100",)
 
 
 @dataclass(frozen=True)
@@ -118,6 +120,28 @@ class UniverseManifest:
     before obligations were named carries only the hash, and a derivation
     from it keeps that hash as one opaque obligation.
     """
+
+    @property
+    def has_small_sectors(self) -> bool:
+        """Whether a sector of fewer than five names is this list's own, as the Nasdaq-100 has on
+        any day. No figure is measured against one: here it is empty for the sector's names,
+        where another list refuses the day."""
+        return self.universe_components == NASDAQ_100_COMPONENTS
+
+    def measured_sectors(self, counts: Mapping[str, int], least: int) -> dict[str, int]:
+        """The sectors whose count of names is held against that least number: all of them, or on
+        a list with small ones those that have it.
+
+        Args:
+            counts: Each sector's count of names.
+            least: The fewest names a figure is measured against.
+
+        Returns:
+            The counts that are asked.
+        """
+        if not self.has_small_sectors:
+            return dict(counts)
+        return {name: count for name, count in counts.items() if count >= least}
 
     def listing_for_symbol(self, symbol: str) -> ManifestListing | None:
         """Find an admitted listing by normalized display symbol.
@@ -297,6 +321,8 @@ def build_current_index_acquisition_manifest(
     # another standard's history floor is named, so no derivation claims the original's.
     original = bootstrap.standard == ORIGINAL_RESEARCH_WHITELIST_STANDARD
     obligations = () if original else (history_quality_obligation(bootstrap.standard),)
+    small = bootstrap.standard.construction_rule == NASDAQ_100_STANDARD.construction_rule
+    components = NASDAQ_100_COMPONENTS if small else CURRENT_UNIVERSE_COMPONENTS
     content = {
         "kind": "current-index-acquisition",
         "candidate_manifest_hash": bootstrap.source_manifest.content_hash,
@@ -308,12 +334,13 @@ def build_current_index_acquisition_manifest(
         "universe_membership_basis": CURRENT_ACTIVE_SURVIVORS,
         "is_point_in_time_historical": False,
         "universe_policy_type": CURRENT_SURVIVOR_COMPOSITE,
-        "universe_components": CURRENT_UNIVERSE_COMPONENTS,
+        "universe_components": components,
         "survivorship_bias_warning": True,
         "research_use_class": CURRENT_UNIVERSE_RESEARCH_ONLY,
     } | ({} if original else {"qualification_obligations": list(obligations)})
     revision = _canonical_hash(content)
     return UniverseManifest(
+        universe_components=components,
         manifest_id=f"{profile.market_profile_id}:acquisition:{revision[:16]}",
         profile=profile,
         listings=listings,

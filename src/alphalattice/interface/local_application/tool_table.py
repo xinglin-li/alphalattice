@@ -1,0 +1,631 @@
+"""The front's rows of every tool, written from src/alphalattice/tools.
+
+Never edited by hand: change the tool's tool.json, then run
+`python -m devtools.architecture.operation_registry --write`.
+"""
+
+from dataclasses import dataclass
+from typing import Any, Final, Literal
+
+# An assignment alias lets Literal flatten these into the public operation enum.
+ToolOperation = Literal[
+    "BOOK_RISK",
+    "DIRECTION_LIST",
+    "ANALYZE_COMPARE",
+    "ANALYZE_FORETELL",
+    "ANALYZE_LOOK",
+    "ANALYZE_RELATE",
+]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ToolInputs:
+    """The request fields the tools bring, which the shared request takes in."""
+
+    beside: str | None = None
+    ahead: str | None = None
+    names: tuple[str, ...] | None = None
+    since: str | None = None
+    amount: float | None = None
+
+
+_FORM: Final[dict[str, dict[str, Any]]] = {
+    "status": {
+        "name": "status",
+        "kind": "string",
+        "required": True,
+        "meaning": ("The operation's own name, or `REFUSED` with the code that says why."),
+    },
+    "sentence": {
+        "name": "sentence",
+        "kind": "string",
+        "required": False,
+        "meaning": ("The answer in a sentence, in the language asked (`--lang`)."),
+    },
+    "basis": {
+        "name": "basis",
+        "kind": "string",
+        "required": False,
+        "meaning": (
+            "`CLOSE_TO_CLOSE`, or `OPEN_TO_OPEN` with the book or a strategy "
+            "among the names, since it trades at the open. Dividends are put back "
+            "in and splits taken out on both."
+        ),
+    },
+    "subjects": {
+        "name": "subjects",
+        "kind": "array",
+        "required": False,
+        "meaning": (
+            "One row for each name asked, in order, then for each the tool set "
+            "beside them itself: `name` as the front knows it, `title`, and "
+            "`figures`, each with its `value`, its `unit`, an `error` where it is "
+            "an estimate, and the `from`, `through` and `count` of the days or "
+            "months it rests on. "
+        ),
+    },
+    "lacks": {
+        "name": "lacks",
+        "kind": "array",
+        "required": False,
+        "meaning": (
+            "Each figure left out: whose, which, how many sessions it needs and how many there are."
+        ),
+    },
+    "deceives": {
+        "name": "deceives",
+        "kind": "array",
+        "required": False,
+        "meaning": ("What would mislead a reader of this very answer, a sentence each."),
+    },
+    "next_requests": {
+        "name": "next_requests",
+        "kind": "object",
+        "required": False,
+        "meaning": ("What to ask next, each a request ready to send."),
+    },
+}
+"""What every question answers alike, by the name of its part."""
+COMMANDS: Final[dict[str, tuple[str, str, str, str | None]]] = {
+    "BOOK_RISK": (
+        "portfolio",
+        "risk",
+        (
+            "Shows how a dated book could lose, and how much: what carries its "
+            "risk, what past falls would have cost, and whether the model was "
+            "right."
+        ),
+        "task_id",
+    ),
+    "DIRECTION_LIST": (
+        "direction",
+        "list",
+        (
+            "Lists what the person said of how research should go, in their own "
+            "words: the directions that stand, the newest first, and those they "
+            "took back."
+        ),
+        None,
+    ),
+    "ANALYZE_COMPARE": (
+        "analyze",
+        "compare",
+        ("Which did better, and is the difference real?"),
+        "names",
+    ),
+    "ANALYZE_FORETELL": (
+        "analyze",
+        "foretell",
+        ("How far may it move next, and how sure is that?"),
+        "names",
+    ),
+    "ANALYZE_LOOK": ("analyze", "look", ("How has it done, and how does it move?"), "names"),
+    "ANALYZE_RELATE": (
+        "analyze",
+        "relate",
+        ("What does it move with, and has that changed?"),
+        "names",
+    ),
+}
+"""Each operation's noun, verb, purpose and positional field."""
+REQUIREMENTS: Final[dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
+    "BOOK_RISK": (("task_id",), ("beside", "task_id")),
+    "DIRECTION_LIST": ((), ()),
+    "ANALYZE_COMPARE": (("names",), ("names", "since")),
+    "ANALYZE_FORETELL": (("names",), ("ahead", "names")),
+    "ANALYZE_LOOK": (("names",), ("amount", "names", "since")),
+    "ANALYZE_RELATE": (("names",), ("names", "since")),
+}
+"""The fields each operation needs, and every field it takes."""
+FIELDS: Final[dict[str, dict[str, Any]]] = {
+    "beside": {
+        "type": "string",
+        "description": (
+            "The Task of another dated update, whose own whole answer stands under `beside`."
+        ),
+    },
+    "ahead": {
+        "type": "string",
+        "pattern": "^(day|week|month)$",
+        "description": (
+            "How far: `day` (the next session), `week` (5 sessions) or `month` "
+            "(21); left out, `day`."
+        ),
+    },
+    "names": {
+        "type": "array",
+        "items": {"type": "string"},
+        "minItems": 1,
+        "maxItems": 5,
+        "description": (
+            "One to five of: a symbol, `SPY`, `book` (the strategy at work), "
+            "`strategy:<name>`, `sector:<name>`."
+        ),
+    },
+    "since": {
+        "type": "string",
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+        "description": (
+            "The day to count from, at its close (YYYY-MM-DD). Left out, `look` "
+            "and `relate` take the last 252 sessions; `compare` gives the returns "
+            "of those, and its leads over every day all of them have."
+        ),
+    },
+    "amount": {
+        "type": "number",
+        "exclusiveMinimum": 0,
+        "description": ("Dollars put in at that close, to say what they are worth now."),
+    },
+}
+"""The request fields a tool brings, each with its JSON schema."""
+ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
+    "BOOK_RISK": [
+        {
+            "name": "status",
+            "kind": "string",
+            "required": True,
+            "meaning": (
+                "`BOOK_RISK`: the book was weighed under its day's model. `REFUSED`: "
+                "it was not, and the code says why."
+            ),
+        },
+        {
+            "name": "risk_as_of",
+            "kind": "string",
+            "required": False,
+            "meaning": ("The session whose close the model reads through."),
+        },
+        {
+            "name": "positions_for",
+            "kind": "string",
+            "required": False,
+            "meaning": ("The session the positions are for."),
+        },
+        {
+            "name": "volatility_annualized",
+            "kind": "number",
+            "required": False,
+            "meaning": (
+                "How much the whole book's return is expected to vary in a year, as a fraction."
+            ),
+        },
+        {
+            "name": "volatility_per_session",
+            "kind": "number",
+            "required": False,
+            "meaning": ("The same for one session."),
+        },
+        {
+            "name": "loss_one_day_in_twenty",
+            "kind": "number",
+            "required": False,
+            "meaning": (
+                "The loss a session passes on one day in twenty, if returns are "
+                "normal: 1.645 of its volatilities, the 95% value at risk."
+            ),
+        },
+        {
+            "name": "shared_share",
+            "kind": "number",
+            "required": False,
+            "meaning": (
+                "The part of the book's risk its Sectors carry together; the rest is "
+                "each company's own."
+            ),
+        },
+        {
+            "name": "companies",
+            "kind": "integer",
+            "required": False,
+            "meaning": ("How many companies are held."),
+        },
+        {
+            "name": "as_many_as",
+            "kind": "number",
+            "required": False,
+            "meaning": (
+                "How many holdings that moved each on its own would spread the risk "
+                "as far: the square of the diversification ratio."
+            ),
+        },
+        {
+            "name": "sectors",
+            "kind": "array",
+            "required": False,
+            "meaning": (
+                "Each Sector held: its weight and its share of the book's risk, the "
+                "largest first. The shares sum to one."
+            ),
+        },
+        {
+            "name": "holdings",
+            "kind": "array",
+            "required": False,
+            "meaning": (
+                "Each company held: its Sector, its weight and its share of the "
+                "book's risk, the largest share first. The shares sum to one."
+            ),
+        },
+        {
+            "name": "beside_index",
+            "kind": "object",
+            "required": False,
+            "meaning": (
+                "The whole book beside the S&P 500 over the last 252 sessions: "
+                "`beta`, how far the book moves when the index moves by one, and the "
+                "index's own yearly volatility. It needs more than 21 sessions of "
+                "prices."
+            ),
+        },
+        {
+            "name": "groups",
+            "kind": "array",
+            "required": False,
+            "meaning": (
+                "The holdings whose prices moved together over the last 252 sessions, "
+                "the largest share of risk first: their `names`, the weight in each "
+                "of their `sectors`, the group's weight and share of the book's risk, "
+                "and `moves_alike`, the mean correlation of its names. Two groups are "
+                "one from a mean of 0.4. A holding in no group moved by itself, or "
+                "has no price for the whole year."
+            ),
+        },
+        {
+            "name": "closest",
+            "kind": "object",
+            "required": False,
+            "meaning": (
+                "For each holding, the three others whose prices moved closest with "
+                "its own over the last 252 sessions, each with their correlation."
+            ),
+        },
+        {
+            "name": "past_falls",
+            "kind": "array",
+            "required": False,
+            "meaning": (
+                "The whole book, its cash too, bought at the start of each bad "
+                "stretch and held to its end: every fall of the index by a tenth or "
+                "more since the prices begin, and the book's own worst month of the "
+                "last year, each beside the index. `path` holds what both had come to "
+                "by each session. `without_a_price` names what was not listed yet, "
+                "with its weight; it is given what the others came to on average."
+            ),
+        },
+        {
+            "name": "tilts",
+            "kind": "array",
+            "required": False,
+            "meaning": (
+                "What the book leans on: its mean rank in momentum, reversal, "
+                "volatility and liquidity beside the list's plain mean. A rank is a "
+                "name's place from 0 to 1 inside its own Sector. It is no share of "
+                "risk."
+            ),
+        },
+        {
+            "name": "model_record",
+            "kind": "object",
+            "required": False,
+            "meaning": (
+                "Whether the model was right: the volatility it expected of the "
+                "study's own book against what came, over the last 60 and 250 "
+                "sessions, and the days that lost more than its one day in twenty. "
+                "`days` holds, for each session of the shorter one, what the book "
+                "came to and the loss the model gave one day in twenty to pass. It is "
+                "the study's book under each day's own model, not today's holdings."
+            ),
+        },
+        {
+            "name": "covered_weight",
+            "kind": "number",
+            "required": False,
+            "meaning": (
+                "The part of the book's weight the model covers. The rest is in the "
+                "beta and the past falls alone."
+            ),
+        },
+        {
+            "name": "uncovered",
+            "kind": "array",
+            "required": False,
+            "meaning": (
+                "Each holding the model does not cover, with its weight: it has no "
+                "Sector there, or no return for a session up to this day. It is in "
+                "the beta and the past falls alone."
+            ),
+        },
+        {
+            "name": "not_held",
+            "kind": "array",
+            "required": False,
+            "meaning": (
+                "Each part left out because the workspace does not hold what it is "
+                "worked out from, or too little of it, with the reason's code."
+            ),
+        },
+        {
+            "name": "beside",
+            "kind": "object",
+            "required": False,
+            "meaning": ("The whole answer of the update asked for as `beside`."),
+        },
+        {
+            "name": "claim",
+            "kind": "string",
+            "required": False,
+            "meaning": ("`REPORT_ONLY_NEVER_USED_FOR_WEIGHTS`: nothing here decides a holding."),
+        },
+    ],
+    "DIRECTION_LIST": [
+        {
+            "name": "status",
+            "kind": "string",
+            "required": True,
+            "meaning": (
+                "`DIRECTIONS`, also where there is none. `REFUSED`: the history is "
+                "not open, and the code says why."
+            ),
+        },
+        {
+            "name": "directions",
+            "kind": "array",
+            "required": False,
+            "meaning": (
+                "Each direction of the person's that stands, the newest first: its "
+                "`id`, their words (`said`), when they said it (`said_at`), the goal "
+                "it was said in (`goal_id`) and `taken_back_at`, null while it "
+                "stands."
+            ),
+        },
+        {
+            "name": "taken_back",
+            "kind": "array",
+            "required": False,
+            "meaning": ("Each one the person took back, the newest first, in the same form."),
+        },
+    ],
+    "ANALYZE_COMPARE": [
+        _FORM["status"],
+        _FORM["sentence"],
+        _FORM["basis"],
+        {
+            **_FORM["subjects"],
+            "meaning": _FORM["subjects"]["meaning"]
+            + (
+                "`return` (fraction): What a dollar put in came to over the last 252 "
+                "sessions, or from the day named, its dividends put back in; "
+                "`deepest_fall_since` (fraction): Its deepest fall in those days, "
+                "from its high to its low; `volatility_annualized` (fraction): How "
+                "far its daily returns spread over the last 252 sessions, as a yearly "
+                "rate; `lead_a_year` (fraction): How much more its daily returns came "
+                "to than the first one's, on average over all the days they share, or "
+                "from the day named, as a yearly rate; from 252 sessions; "
+                "`lead_over_the_days` (fraction): The same for those days as they "
+                "are, where they are fewer; `lead_needed` (fraction): How large a "
+                "yearly lead these days would take to tell the two apart, either way; "
+                "`more_years` (years): How many more whole years would tell them "
+                "apart, at this lead and as they swing now; absent past 50. "
+                "`verdict`: `better` or `worse` than the first, `not told apart`, or "
+                "`too short` under 504 sessions. `beside`: The first name, which each "
+                "of the others is compared with."
+            ),
+        },
+        _FORM["lacks"],
+        _FORM["deceives"],
+        _FORM["next_requests"],
+    ],
+    "ANALYZE_FORETELL": [
+        _FORM["status"],
+        _FORM["sentence"],
+        _FORM["basis"],
+        {
+            **_FORM["subjects"],
+            "meaning": _FORM["subjects"]["meaning"]
+            + (
+                "`low` (fraction): The return it ends above in 9 of 10 cases, from "
+                "the last close to the close it settles at; `high` (fraction): The "
+                "return it ends below in 9 of 10 cases, so 8 of 10 end between the "
+                "two; `low_price` (usd): The price at `low`; of a share and SPY; "
+                "`high_price` (usd): The price at `high`; `volatility_over_the_span` "
+                "(fraction): How far its return spreads over the whole span, one "
+                "standard deviation; `held_before` (fraction): Of the ranges worked "
+                "out the same way over the last ten years or as far back as prices "
+                "are held here, on spans that do not overlap and each from the days "
+                "before it alone, the part that held, `count` being how many; "
+                "`held_since` (fraction): Of the ranges said here of it for this span "
+                "and settled by now, the part that held, `count` being how many; "
+                "`traded_middle` (usd): The money traded in it a day over the span, "
+                "as likely more as less; of a share and SPY; `traded_low` (usd): The "
+                "money traded a day it stays above in 9 of 10 cases; `traded_high` "
+                "(usd): The money traded a day it stays below in 9 of 10 cases. "
+                "`settles`: The session whose close the range is for. `method`: How "
+                "the range was worked out: its `name`, and `how` in a sentence. "
+                "`kept`: Whether this range stands in the record, to be marked when "
+                "its day has come. `said_before`: The last five ranges said here of "
+                "it, of any span: the day each was `said`, the day it `settles`, its "
+                "`low` and `high`, what `came`, and whether it `held`; `state` is "
+                "`SETTLED`, `OPEN`, or `NOT_SETTLED` where it had no close within "
+                "five sessions of that day."
+            ),
+        },
+        _FORM["lacks"],
+        _FORM["deceives"],
+        _FORM["next_requests"],
+    ],
+    "ANALYZE_LOOK": [
+        _FORM["status"],
+        _FORM["sentence"],
+        _FORM["basis"],
+        {
+            **_FORM["subjects"],
+            "meaning": _FORM["subjects"]["meaning"]
+            + (
+                "`return` (fraction): What a dollar put in came to, its dividends put "
+                "back in; `return_by_price` (fraction): The same by its price alone; "
+                "of a share and SPY; `return_this_year` (fraction): The same as "
+                "`return` from the last close of the year before, whatever day was "
+                "asked; `index_return` (fraction): SPY's over the same days, with its "
+                "dividends; `deepest_fall_since` (fraction): Its deepest fall in "
+                "those days, from its high to its low; `worth` (usd): What the amount "
+                "is worth now, its dividends put back in; `worth_by_price` (usd): The "
+                "same by its price alone; `last_day` (fraction): Its last session's "
+                "return; `last_day_stands` (fraction): The part of all its days that "
+                "returned less than the last one; `volatility_annualized` (fraction): "
+                "How far its daily returns spread over the last 252 sessions, as a "
+                "yearly rate; `deepest_fall` (fraction): Its deepest fall in the last "
+                "252 sessions, from its high to its low; `falls_of_5pct` (count): How "
+                "many of its days lost 5% or more; `share_of_falls_of_5pct` "
+                "(fraction): The part of its days those are; `worst_month` "
+                "(fraction): Its worst whole month, `count` being how many there are; "
+                "`mean_of_worst_months` (fraction): The mean of the worst twentieth "
+                "of its whole months, `count` being how many those are; "
+                "`traded_a_day` (usd): The money traded in it a day, over the last 20 "
+                "sessions; of a share and SPY; `holdings` (count): How many companies "
+                "the book holds; `largest_weight` (fraction): The weight of the "
+                "largest of them; `last_price` (usd): Its last close; with a strategy "
+                "among the names, its last open. `sector`: A share's Sector. "
+                "`filings`: Its last three filings held here, each with its `form`, "
+                "the day it was `public`, the end of its `period` and its `title`. "
+                "`in_the_book`: Its `weight` in the book, its `rank` by weight and "
+                "`of` how many; absent when the book does not hold it. `largest`: The "
+                "book's largest holding. `positions_for`: The session the book's "
+                "positions are for."
+            ),
+        },
+        _FORM["lacks"],
+        _FORM["deceives"],
+        _FORM["next_requests"],
+    ],
+    "ANALYZE_RELATE": [
+        _FORM["status"],
+        _FORM["sentence"],
+        _FORM["basis"],
+        {
+            **_FORM["subjects"],
+            "meaning": _FORM["subjects"]["meaning"]
+            + (
+                "`explained` (fraction): The part of its daily moves that all the "
+                "others explain together; `correlation` (ratio): How alike its days "
+                "and this one's are, from -1 to 1; `adds` (fraction): How much more "
+                "of its moves is explained with this one beside those before it; "
+                "`slope_alone` (ratio): How far it moved for each 1% of this one, "
+                "taken alone; on SPY, its beta; `slope` (ratio): The same with the "
+                "others held still; `slope_before` (ratio): `slope_alone` over the "
+                "252 sessions before the last 63; `slope_lately` (ratio): "
+                "`slope_alone` over the last 63 sessions; `slope_change` (ratio): How "
+                "far the second is from the first; `on_its_worst_days` (fraction): "
+                "Its mean return on SPY's worst twentieth of days, `count` being how "
+                "many; `its_worst_days` (fraction): SPY's own mean return on those "
+                "days. `companies`: How many companies a Sector is the mean of. "
+                "`without`: The company left out of its own Sector."
+            ),
+        },
+        _FORM["lacks"],
+        _FORM["deceives"],
+        _FORM["next_requests"],
+    ],
+}
+"""Each answer's fields, in the form of a row of answers.json."""
+ROUTES: Final[dict[str, str]] = {
+    "BOOK_RISK": "/api/tools/book-risk",
+    "DIRECTION_LIST": "/api/tools/directions",
+}
+"""The path each operation's page reads."""
+WORK: Final[dict[str, tuple[str, tuple[str, ...]]]] = {
+    "BOOK_RISK": ("book_risk", ("book_day", "price_history", "day_ranks", "study_record")),
+    "DIRECTION_LIST": ("directions", ("kept_directions",)),
+    "ANALYZE_COMPARE": ("compare", ("courses",)),
+    "ANALYZE_FORETELL": ("foretell", ("courses", "said_ranges", "session_after", "keep")),
+    "ANALYZE_LOOK": ("look", ("book_now", "courses", "last_filings")),
+    "ANALYZE_RELATE": ("relate", ("courses",)),
+}
+"""Each operation's folder and the Host's readers it is handed."""
+KEPT: Final[dict[str, str]] = {"BOOK_RISK": "update"}
+"""What each operation's answer is kept with, where it is."""
+FIGURES: Final[dict[str, dict[str, str]]] = {
+    "ANALYZE_COMPARE": {
+        "return": "fraction",
+        "deepest_fall_since": "fraction",
+        "volatility_annualized": "fraction",
+        "lead_a_year": "fraction",
+        "lead_over_the_days": "fraction",
+        "lead_needed": "fraction",
+        "more_years": "years",
+    },
+    "ANALYZE_FORETELL": {
+        "low": "fraction",
+        "high": "fraction",
+        "low_price": "usd",
+        "high_price": "usd",
+        "volatility_over_the_span": "fraction",
+        "held_before": "fraction",
+        "held_since": "fraction",
+        "traded_middle": "usd",
+        "traded_low": "usd",
+        "traded_high": "usd",
+    },
+    "ANALYZE_LOOK": {
+        "return": "fraction",
+        "return_by_price": "fraction",
+        "return_this_year": "fraction",
+        "index_return": "fraction",
+        "deepest_fall_since": "fraction",
+        "worth": "usd",
+        "worth_by_price": "usd",
+        "last_day": "fraction",
+        "last_day_stands": "fraction",
+        "volatility_annualized": "fraction",
+        "deepest_fall": "fraction",
+        "falls_of_5pct": "count",
+        "share_of_falls_of_5pct": "fraction",
+        "worst_month": "fraction",
+        "mean_of_worst_months": "fraction",
+        "traded_a_day": "usd",
+        "holdings": "count",
+        "largest_weight": "fraction",
+        "last_price": "usd",
+    },
+    "ANALYZE_RELATE": {
+        "explained": "fraction",
+        "correlation": "ratio",
+        "adds": "fraction",
+        "slope_alone": "ratio",
+        "slope": "ratio",
+        "slope_before": "ratio",
+        "slope_lately": "ratio",
+        "slope_change": "ratio",
+        "on_its_worst_days": "fraction",
+        "its_worst_days": "fraction",
+    },
+}
+"""Each number a question gives, by its operation, with the unit it is in."""
+TAKES: Final[dict[str, tuple[str, ...]]] = {
+    "ANALYZE_COMPARE": ("SHARE", "INDEX", "SECTOR", "STRATEGY", "BOOK"),
+    "ANALYZE_FORETELL": ("SHARE", "INDEX", "SECTOR"),
+    "ANALYZE_LOOK": ("SHARE", "INDEX", "SECTOR", "STRATEGY", "BOOK"),
+    "ANALYZE_RELATE": ("SHARE", "INDEX", "SECTOR", "STRATEGY", "BOOK"),
+}
+"""The kinds of thing each question can be asked about."""
+FORETELLS: Final[tuple[str, ...]] = ("ANALYZE_FORETELL",)
+"""The questions that may keep a forecast; no other is handed the reader that writes."""

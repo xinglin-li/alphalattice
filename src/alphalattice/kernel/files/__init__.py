@@ -8,7 +8,9 @@ here retries that refusal over a short table of delays, and one that outlasts th
 
 from __future__ import annotations
 
+import errno
 import os
+import sys
 import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -22,6 +24,7 @@ __all__ = [
     "ReplaceBlocked",
     "fsync_directory",
     "pause",
+    "publish_new",
     "rename_folder",
     "replace_durably",
     "replace_with_retry",
@@ -108,15 +111,68 @@ def replace_with_retry(
     *,
     delays: Sequence[float] = QUICK_REPLACE_DELAYS,
     settled: Callable[[], bool] | None = None,
+    before_replace: Callable[[], None] | None = None,
 ) -> None:
     """Replace ``target`` with ``source`` atomically, retrying a sharing violation.
 
     A refused ``os.replace`` (``PermissionError`` on Windows) is retried by `retry_held` after
     each delay in ``delays``, ending early once ``settled`` says another writer placed the
     target; a refusal that outlasts them is `ReplaceBlocked`. Any other failure is raised as it
-    is. When the replace does not succeed the target is untouched.
+    is. When the replace does not succeed the target is untouched. Recheck any caller
+    admission immediately before each replace attempt.
     """
-    retry_held(lambda: os.replace(source, target), Path(target), delays=delays, settled=settled)
+
+    def replace() -> None:
+        if before_replace is not None:
+            before_replace()
+        os.replace(source, target)
+
+    retry_held(replace, Path(target), delays=delays, settled=settled)
+
+
+def publish_new(source: Path, target: Path) -> None:
+    """Give a complete sibling its target name only if the name is still free.
+
+    The caller cleans the sibling. Where POSIX hardlinks are unavailable, use the platform's
+    exclusive rename so a competing reader has no empty reservation to mistake for a file.
+    """
+    if os.name == "nt":
+        retry_held(lambda: source.rename(target), target)
+        return
+    try:
+        target.hardlink_to(source)
+        return
+    except OSError as error:
+        if error.errno not in {
+            errno.EOPNOTSUPP,
+            errno.ENOTSUP,
+            errno.EPERM,
+            errno.ENOSYS,
+            errno.EXDEV,
+        }:
+            raise
+        if sys.platform not in {"darwin", "linux"}:
+            raise
+
+    from ctypes import CDLL, c_char_p, c_int, c_uint, get_errno  # lazy: POSIX without links
+
+    library = CDLL(None, use_errno=True)
+    darwin = sys.platform == "darwin"
+    move = getattr(library, "renamex_np" if darwin else "renameat2", None)
+    if move is None:
+        raise OSError(errno.ENOSYS, "Exclusive rename is unavailable", str(target))
+    old, new = os.fsencode(source), os.fsencode(target)
+    if darwin:
+        move.argtypes = (c_char_p, c_char_p, c_uint)
+        rename_exclusive = 0x4
+        result = move(old, new, rename_exclusive)
+    else:
+        move.argtypes = (c_int, c_char_p, c_int, c_char_p, c_uint)
+        current_directory, rename_noreplace = -100, 1
+        result = move(current_directory, old, current_directory, new, rename_noreplace)
+    if result != 0:
+        code = get_errno()
+        raise OSError(code, os.strerror(code), str(source), None, str(target))
 
 
 def rename_folder(

@@ -28,9 +28,10 @@ from alphalattice.interface.local_application.person_report import STYLE, Langua
 
 SHORT: Final = 8
 """How many of an id's last characters a person sees, and may find the work by."""
-STAYS: Final = frozenset({"sentence", "opened_in_workbench_at"})
-"""What of an entry stays with the person: their own sentence, and when they first looked. No
-report, bundle, shared page, example or telemetry carries it."""
+STAYS: Final = frozenset({"sentence", "directions", "opened_in_workbench_at"})
+"""What of an entry stays with the person: their own sentence, what its conclusion says of the
+directions they gave, and when they first looked. No report, bundle, shared page, example or
+telemetry carries it."""
 _FORM: Final = """
 main>section{max-width:74ch}
 main>section h2{margin-bottom:4px}
@@ -53,9 +54,23 @@ def entry_word(key: str, language: Language, **slots: object) -> str:
     return str(words.format(**slots))
 
 
+def untold_in(line: str, language: Language) -> str:
+    """A scorecard's sentence, whose own words are English, with that its list cannot tell and
+    where it could be told as the report's language says them."""
+    for key in ("report.strategy.untold", "report.strategy.untold_way"):
+        words = catalog_words()[key]
+        line = line.replace(words["en"], words["zh-CN" if language == "zh" else "en"])
+    return line
+
+
 def short(entry_id: str) -> str:
     """The end of an entry's id, which a person sees and may say: its start is only its time."""
     return entry_id[-SHORT:]
+
+
+def step_names(entry_id: str, count: int) -> list[str]:
+    """What a later goal takes up each of an entry's next steps by: its short id and a letter."""
+    return [f"{short(entry_id)}-{chr(ord('a') + at)}" for at in range(count)]
 
 
 def spoken() -> Language:
@@ -99,31 +114,40 @@ def _files_name(files: Sequence[tuple[str | None, str | None]], language: Langua
 
 
 class FileCame(NamedTuple):
-    """What a strategy file's test came to, for a line that says it."""
+    """What a file's test came to, for a line that says it."""
 
     name: str
     state: str
-    """`passed`, `failed`, `short` for too few days, or `none` for one that came to nothing."""
+    """`passed`, `untold` for one that led on a list that cannot tell, `failed`, `short` for too
+    few days, or `none` for one that came to nothing."""
     lead: float | None
-    """What it earned a year above holding its list."""
+    """What a strategy earned a year above holding its list, or a model's mean IC."""
     error: float | None
     needed: float | None
     """The lead it would have needed; None where no lead over its days could tell."""
+    ranks: bool = False
+    """Whether it is a model, whose scores rank what follows."""
 
 
 def files_said(files: Sequence[FileCame], language: Language) -> str | None:
-    """What strategy files came to in one sentence: how many of them passed, and of the one that led
-    most for its error how far, and how far it had to; None for one that did not run."""
+    """What files came to in one sentence: how many of them passed, how many led on a list that
+    cannot tell, and of the one that led most for its error how far, and how far it had to; None
+    for one that did not run."""
     ran = [one for one in files if one.lead is not None and one.error]
     best = max(ran, key=lambda one: (one.lead or 0.0) / (one.error or 1.0), default=None)
     passed = sum(one.state == "passed" for one in files)
     said = entry_word("files.passed", language, passed=passed, n=len(files))
+    if untold := sum(one.state == "untold" for one in files):
+        said = entry_word("files.untold", language, passed=said, untold=untold)
     if best is None or best.lead is None:
         return said + _STOP[language] if len(files) > 1 else None
-    led = f"{abs(100 * best.lead):.1f}"
-    came = entry_word("files.ahead" if best.lead >= 0 else "files.behind", language, points=led)
+    if best.ranks:
+        came = entry_word("ranking", language, ic=f"{best.lead:.3f}")
+    else:
+        led = f"{abs(100 * best.lead):.1f}"
+        came = entry_word("files.ahead" if best.lead >= 0 else "files.behind", language, points=led)
     if best.needed is not None:
-        needed = f"{100 * best.needed:.1f}"
+        needed = f"{best.needed:.3f}" if best.ranks else f"{100 * best.needed:.1f}"
         came = entry_word("files.needed", language, came=came, needed=needed)
     if len(files) == 1:
         ended = _page_word(f"judged_{best.state}", language)

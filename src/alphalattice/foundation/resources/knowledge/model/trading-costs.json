@@ -1,0 +1,52 @@
+{
+ "title": {
+  "en": "What trading takes",
+  "zh": "交易成本"
+ },
+ "names": {
+  "en": [
+   "transaction costs",
+   "turnover",
+   "basis points",
+   "net return"
+  ],
+  "zh": [
+   "交易成本",
+   "换手率",
+   "扣费后收益"
+  ]
+ },
+ "claim": {
+  "en": "Most published patterns that traded less than half the book a month still earned something after costs. Few that traded more did.",
+  "zh": "已发表的规律中，每月换手不到一半的，多数扣除成本后仍有收益；高于此的，很少还有。",
+  "by": [
+   "novy16"
+  ]
+ },
+ "ignored": {
+  "en": "A fast signal looks best before costs and worst after them, so the wrong one is kept.",
+  "zh": "换手快的信号扣费前最好、扣费后最差，结果留下了错误的一个。"
+ },
+ "instead": {
+  "en": "Report turnover beside every return, and the return at two or three levels of cost.",
+  "zh": "每个收益都附换手率，并在两到三档成本下各算一次。"
+ },
+ "fails": {
+  "en": "A book already held pays nothing to keep. Only the changes cost.",
+  "zh": "已有持仓无需付费，只有调仓产生成本。"
+ },
+ "against": {
+  "en": "Costs depend on who trades and when. A fixed charge per trade is kind to small, thinly traded companies and hard on the largest.",
+  "zh": "成本因交易者和时点而异；固定费率低估了小型、低流动性公司的成本，高估了最大公司的成本。"
+ },
+ "measured": {
+  "en": "One of our books replaced 57% of itself every day. At 5 basis points a side that took 14.3% a year, more than the 8.1% by which it led before costs.",
+  "zh": "我们的一个组合每日换手 57%，按单边 5 个基点计，每年成本 14.3%，高于扣费前 8.1% 的超额。",
+  "when": "2026-08"
+ },
+ "use": [
+  "strategy judge",
+  "result compare"
+ ],
+ "checked": "2026-12-25"
+}

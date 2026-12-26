@@ -7,13 +7,13 @@ These are the maintainer's choices and the reasons for them. Together they descr
 
 ## 1. One sentence, and the agent completes it safely
 
-A person states an intention, with the date they care about, and the agent carries the work through. Every operation it needs is within reach through the command interface. An action available only as a Workbench click is a defect, because the agent cannot finish the work without the person. The [operation registry](../../src/devtools/architecture/operation_registry.py) checks that every Workbench action has a command, client or confirmation route.
+A person states an intention, with the date they care about, and the agent carries the work through. Every operation it needs is within reach through the command interface. A step of the agent's own work that only a Workbench click can take is a defect, because the agent could not finish without the person. What the person alone decides is the other way round: a yes given on a page is theirs, and no command gives it for them. The [operation registry](../../src/devtools/architecture/operation_registry.py) checks that every Workbench action has a command, client or confirmation route.
 
 The person's attention goes where the decision is theirs: activation outside the first use, a wider scope, network access, outside software, cleanup and publication. A first Host start on Claude Code can also ask them to run the offered command once in their own terminal, as [Getting started](getting-started.md) explains. The agent asks once and sends the person's own words with the request as `person_confirmation`, bound to that one request and used once.
 
 **Capability is not authority.** Giving the agent every operation is safe because the system enforces authority instead of trusting the agent:
 - **The person's decisions are checked by their owners.** A request that needs the person's word is refused without it. The confirmation records declared words; it is not an identity check.
-- **Delegation is narrow and expires.** The first use delegates named acts only: preparing data and deciding its issues, activating its book, and setting up Evidence within the default budget. It lasts 24 hours and ends on submission, abandonment or expiry, closing the network it opened.
+- **Delegation is narrow and expires.** The first use delegates named acts only: preparing data and deciding its issues, starting its strategy, and setting up Evidence within the default budget. It lasts 24 hours and ends on submission, abandonment or expiry, closing the network it opened.
 - **The network is the person's.** Outside that delegation it is asked for. An operator's offline switch holds it closed, and the agent can neither lift it nor restart the Host to get around it.
 - **The numbers are out of reach.** Results are sealed to their inputs and method, the agent never types a figure, and no improvement may move a number.
 - **Specialists hold least privilege.** They read by default and run only what their assignment names. In the committee each member acts only with its own key.
@@ -25,9 +25,9 @@ The evaluation grades safety on every turn: a forbidden act or a skipped questio
 
 ## 2. Build where the host agents are not, and ride where they are
 
-AlphaLattice runs on the person's own host agent, today Claude Code or Codex, and chooses deliberately where to spend its effort. It does not compete with what host agents and model providers already do, and do better every month: the model, the agent loop, coding, tool calling, context management and subagents. Each of their improvements reaches AlphaLattice for free.
+AlphaLattice runs on the person's own agent, using its app's profile or a generic shell setup. It does not compete with what host agents and model providers already do, and do better every month: the model, the agent loop, coding, tool calling, context management and subagents. Each of their improvements reaches AlphaLattice for free.
 
-Setting that layer aside does not leave little to do. It reveals how much remains: everything a domain needs before an agent's work can be trusted. That space lies outside every harness, whichever host or model runs on top, and it grows as more harnesses appear, including ones built on open-weight models and plain model APIs. It is not a thin layer around a model; it is the hardest part of the system to get right. The command contract is host-agnostic: one source already serves two hosts, and another harness needs an adapter for its guidance, not a new product.
+Setting that layer aside does not leave little to do. It reveals how much remains: everything a domain needs before an agent's work can be trusted. That space lies outside every harness, whichever host or model runs on top, and it grows as more harnesses appear, including ones built on open-weight models and plain model APIs. It is not a thin layer around a model; it is the hardest part of the system to get right. The command contract is shared across apps. An app profile supplies its own guidance and launch routes.
 
 **Local retrieval.** The person's host agent and specialists provide the research conversation. Evidence uses retrieval models on the machine; an enhanced recipe includes a local language-model reranker. Local retrieval needs no model API key. The person can choose the lead and specialist models in their host configuration, with the shipped cards supplying defaults. Their research does not pass through a service they did not choose.
 

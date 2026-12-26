@@ -1465,6 +1465,10 @@
      "base": "clamp(164px, calc(var(--vh) * .25), 260px)",
      "about": "the one picture a page is of"
     },
+    "page-several": {
+     "base": "280px",
+     "about": "the least a small picture among several is wide"
+    },
     "plot-under": {
      "base": "56px",
      "about": "the lower field, under the same days"
@@ -1905,6 +1909,7 @@
   "plot-slot": "how wide a bar's place is, as a share of the picture's width; nothing under a line (chart.js)",
   "plot-ends": "the room at a picture's right end, for the names that stand there (chart.js)",
   "inward": "how far a name on a dashed line stands in from its right end, as a share of the line (chart.js)",
+  "tie": "how near the pressed dot is to the one its line leads to, from 0 to 1 (chart.js)",
   "dot-at": "how high a line stands at that place, as a share of its field's height from the top (chart.js)",
   "bar-from": "where a bar starts, as a share of its field's height from the top (chart.js)",
   "bar-high": "how high it stands, as a share of the same (chart.js)",

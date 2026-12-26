@@ -20,7 +20,7 @@ from datetime import date, datetime, timedelta
 from itertools import chain, groupby, pairwise
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Final, Literal, Protocol, TypeVar, cast, overload
+from typing import Any, Final, Literal, NamedTuple, Protocol, TypeVar, cast, overload
 from uuid import uuid4
 
 import duckdb
@@ -121,6 +121,7 @@ from alphalattice.foundation.market_data_ops.storage.action_audit import (
 )
 from alphalattice.foundation.market_data_ops.storage.rebase import (
     RawBarRebase,
+    declare_rebases,
     ex_date_deltas,
     unrebased,
     watermark,
@@ -179,6 +180,28 @@ _SOURCE_OBSERVATION_TABLE = """
         first_eligible_session DATE NOT NULL
     )
 """
+_WAITING_LIST_TABLE = """
+    CREATE TABLE IF NOT EXISTS universe_waiting_list (
+        market_profile_id VARCHAR PRIMARY KEY,
+        candidate_manifest_json VARCHAR NOT NULL,
+        read_on_json VARCHAR NOT NULL,
+        settled BOOLEAN NOT NULL
+    )
+"""
+
+
+class WaitingUniverseList(NamedTuple):
+    """A list that differs from the approved one while no one is asked about it.
+
+    Attributes:
+        document: The candidates as the index's own page gave them last.
+        read_on: The trading days that read this very list in turn, the first one first.
+        settled: Whether the next update takes it.
+    """
+
+    document: dict[str, object]
+    read_on: tuple[date, ...]
+    settled: bool
 
 
 _MEMBERSHIP_COLUMNS: Final = (
@@ -275,13 +298,25 @@ def _first_by_key(
     return list(collapsed.values())
 
 
+_STANDING_MAPPINGS: Final = """
+    SELECT listing_id, provider_symbol FROM provider_symbol_mapping
+    WHERE effective_from <= $as_of::DATE
+    AND (effective_to IS NULL OR effective_to >= $as_of::DATE)
+    QUALIFY row_number() OVER (PARTITION BY listing_id ORDER BY effective_from DESC) = 1
+    AND provider = $provider AND lifecycle_state = 'ACTIVE'
+"""
+"""Each listing's ticker where the mapping in force on a list's date (`_mapping_in_force`), over
+every provider, is this provider's. A list that names the same ticker writes no second mapping, so
+what was audited under the first is still proved by it."""
+
+
 def _manifest_registered(
     connection: duckdb.DuckDBPyConnection,
     manifest: UniverseManifest,
     *,
     selected: bool,
     identities: Sequence[tuple[object, ...]],
-    members: Sequence[object],
+    members: Sequence[tuple[object, ...]],
 ) -> bool:
     """Whether each of `bootstrap`'s registration statements would write nothing: the profile
     and manifest rows hold the values their conflict clauses compare, every listing its
@@ -305,7 +340,10 @@ def _manifest_registered(
         _staged_rows(
             connection,
             "registered_member_stage",
-            {"listing_id": pa.array([str(member) for member in members], pa.string())},
+            {
+                "listing_id": pa.array([str(row[0]) for row in members], pa.string()),
+                "provider_symbol": pa.array([str(row[1]) for row in members], pa.string()),
+            },
         ) as member,
     ):
         (held,) = storage.first(
@@ -337,6 +375,8 @@ def _manifest_registered(
                     SELECT 1 FROM {member} s ANTI JOIN provider_symbol_mapping m
                     ON m.listing_id = s.listing_id AND m.provider = $provider
                     AND m.effective_from = $as_of::DATE
+                    ANTI JOIN ({_STANDING_MAPPINGS}) k
+                    ON k.listing_id = s.listing_id AND k.provider_symbol = s.provider_symbol
                 ) AND NOT EXISTS (
                     SELECT 1 FROM {member} s ANTI JOIN data_quality q USING (listing_id)
                 ) AND ($selected OR NOT EXISTS (
@@ -411,7 +451,7 @@ _SOURCE_WATERMARKS: BoundedMemo[tuple[object, ...], tuple[object, dict[str, obje
 _REFUSED_UNITS: Final = frozenset({"RAW_FAILED", "QUALITY_INELIGIBLE", "AUDIT_FAILED"})
 """The onboarding unit states that end a unit refused: its onboarding never publishes it."""
 
-_BOOTSTRAP_TABLES: Final = (
+MARKET_TABLES: Final = (
     "market_profile",
     "universe_manifest",
     "universe_manifest_listing",
@@ -1211,6 +1251,11 @@ class ManifestTransitionRecord:
     approved_at: datetime | None
     activated_at: datetime | None
     created_at: datetime
+    renamed: tuple[tuple[str, str], ...] = ()
+    """Each company it only renames, by its old ticker and its new one."""
+    approved_by: Mapping[str, object] | None = None
+    """Who approved it: the person, by their consent, or a rule and the yes it stands on; None
+    on one nobody has approved and on one an earlier release recorded."""
 
 
 class ActivationStep(Protocol):
@@ -1251,6 +1296,1049 @@ def create_market_profile(connection: Any) -> None:
     connection.execute(
         f"COMMENT ON TABLE market_profile IS '{world_tables.WORKSPACE_MARKET_FORMAT}'"
     )
+
+
+def ensure_market_schema(connection: duckdb.DuckDBPyConnection) -> None:
+    """Declare each table of the market store beside its profile's, by which a workspace is
+    made and a backup of one is restored.
+
+    Args:
+        connection: Writable connection to a store that holds `create_market_profile`'s table.
+    """
+    connection.execute(
+        """
+        ALTER TABLE market_profile
+        ADD COLUMN IF NOT EXISTS daily_price_basis VARCHAR DEFAULT 'split_adjusted'
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS universe_manifest (
+            manifest_id VARCHAR PRIMARY KEY,
+            market_profile_id VARCHAR NOT NULL,
+            as_of_date DATE NOT NULL,
+            revision_sha256 VARCHAR NOT NULL,
+            data_validity_class VARCHAR NOT NULL,
+            listing_count INTEGER NOT NULL,
+            universe_membership_basis VARCHAR NOT NULL DEFAULT 'CURRENT_ACTIVE_SURVIVORS',
+            is_point_in_time_historical BOOLEAN NOT NULL DEFAULT FALSE
+        )
+        """
+    )
+    connection.execute(
+        """
+        ALTER TABLE universe_manifest
+        ADD COLUMN IF NOT EXISTS universe_membership_basis VARCHAR
+        DEFAULT 'CURRENT_ACTIVE_SURVIVORS'
+        """
+    )
+    connection.execute(
+        """
+        ALTER TABLE universe_manifest
+        ADD COLUMN IF NOT EXISTS is_point_in_time_historical BOOLEAN DEFAULT FALSE
+        """
+    )
+    connection.execute(
+        """
+        ALTER TABLE universe_manifest
+        ADD COLUMN IF NOT EXISTS membership_fingerprint VARCHAR
+        """
+    )
+    connection.execute(
+        """
+        ALTER TABLE universe_manifest
+        ADD COLUMN IF NOT EXISTS qualification_policy_hash VARCHAR
+        """
+    )
+    connection.execute(
+        """
+        ALTER TABLE universe_manifest
+        ADD COLUMN IF NOT EXISTS universe_policy_type VARCHAR
+        DEFAULT 'CURRENT_SURVIVOR_COMPOSITE'
+        """
+    )
+    connection.execute(
+        """
+        ALTER TABLE universe_manifest
+        ADD COLUMN IF NOT EXISTS universe_components_json VARCHAR
+        DEFAULT '["SP500","NASDAQ100","DJIA"]'
+        """
+    )
+    connection.execute(
+        """
+        ALTER TABLE universe_manifest
+        ADD COLUMN IF NOT EXISTS survivorship_bias_warning BOOLEAN DEFAULT TRUE
+        """
+    )
+    connection.execute(
+        """
+        ALTER TABLE universe_manifest
+        ADD COLUMN IF NOT EXISTS research_use_class VARCHAR
+        DEFAULT 'CURRENT_UNIVERSE_RESEARCH_ONLY'
+        """
+    )
+    connection.execute(
+        """
+        ALTER TABLE universe_manifest
+        ADD COLUMN IF NOT EXISTS qualification_obligations_json VARCHAR
+        """
+    )
+    # The members a manifest was registered with, sealed beside its revision, so a
+    # read proves the membership it assembles; NULL on a manifest written before.
+    connection.execute(
+        """
+        ALTER TABLE universe_manifest
+        ADD COLUMN IF NOT EXISTS membership_sha256 VARCHAR
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS universe_manifest_listing (
+            manifest_id VARCHAR NOT NULL,
+            listing_id VARCHAR NOT NULL,
+            PRIMARY KEY (manifest_id, listing_id)
+        )
+        """
+    )
+    # Pending forward membership facts and the standalone workspace's history:
+    # one bootstrap cohort per profile, then the events that changed membership.
+    # A successful World publish clears the rows it has settled.
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS universe_bootstrap (
+            market_profile_id VARCHAR PRIMARY KEY,
+            t0_session DATE NOT NULL,
+            history_start DATE NOT NULL,
+            cohort_hash VARCHAR NOT NULL,
+            cohort_listing_ids_json VARCHAR NOT NULL,
+            manifest_revision VARCHAR NOT NULL,
+            candidate_manifest_hash VARCHAR NOT NULL,
+            qualification_policy_hash VARCHAR NOT NULL,
+            feature_input_policy_hash VARCHAR NOT NULL,
+            source_observed_at TIMESTAMP NOT NULL,
+            admitted_at TIMESTAMP NOT NULL,
+            panel_snapshot_hash VARCHAR NOT NULL,
+            derivation VARCHAR NOT NULL,
+            initialization_assumption VARCHAR NOT NULL,
+            record_hash VARCHAR NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS universe_membership_event (
+            event_hash VARCHAR PRIMARY KEY,
+            market_profile_id VARCHAR NOT NULL,
+            sequence INTEGER NOT NULL,
+            listing_id VARCHAR NOT NULL,
+            event_kind VARCHAR NOT NULL,
+            effective_session DATE NOT NULL,
+            observed_at TIMESTAMP NOT NULL,
+            decided_at TIMESTAMP NOT NULL,
+            authority VARCHAR NOT NULL,
+            reference_hash VARCHAR NOT NULL,
+            manifest_revision VARCHAR NOT NULL,
+            UNIQUE (market_profile_id, sequence)
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS listing (
+            listing_id VARCHAR PRIMARY KEY,
+            market_profile_id VARCHAR NOT NULL,
+            display_symbol VARCHAR NOT NULL,
+            mic VARCHAR NOT NULL,
+            issuer_external_id VARCHAR,
+            UNIQUE (market_profile_id, display_symbol)
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS provider_symbol_mapping (
+            listing_id VARCHAR NOT NULL,
+            provider VARCHAR NOT NULL,
+            provider_symbol VARCHAR NOT NULL,
+            effective_from DATE NOT NULL,
+            effective_to DATE,
+            lifecycle_state VARCHAR NOT NULL,
+            PRIMARY KEY (listing_id, provider, effective_from)
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS raw_daily_bar_current (
+            listing_id VARCHAR NOT NULL,
+            provider VARCHAR NOT NULL,
+            session_date DATE NOT NULL,
+            open DOUBLE NOT NULL,
+            high DOUBLE NOT NULL,
+            low DOUBLE NOT NULL,
+            close DOUBLE NOT NULL,
+            volume BIGINT NOT NULL,
+            payload_hash VARCHAR NOT NULL,
+            observed_at TIMESTAMP NOT NULL,
+            PRIMARY KEY (listing_id, provider, session_date)
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS bar_revision (
+            revision_id VARCHAR PRIMARY KEY,
+            listing_id VARCHAR NOT NULL,
+            provider VARCHAR NOT NULL,
+            session_date DATE NOT NULL,
+            prior_payload_hash VARCHAR NOT NULL,
+            next_payload_hash VARCHAR NOT NULL,
+            observed_at TIMESTAMP NOT NULL,
+            reason VARCHAR NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS corporate_action_current (
+            listing_id VARCHAR NOT NULL,
+            provider VARCHAR NOT NULL,
+            effective_date DATE NOT NULL,
+            action_kind VARCHAR NOT NULL,
+            new_shares_per_old_share DOUBLE,
+            cash_amount DOUBLE,
+            provisional BOOLEAN NOT NULL,
+            provenance VARCHAR NOT NULL,
+            payload_hash VARCHAR NOT NULL,
+            status VARCHAR NOT NULL,
+            observed_at TIMESTAMP NOT NULL,
+            PRIMARY KEY (listing_id, provider, effective_date, action_kind)
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS corporate_action_revision (
+            revision_id VARCHAR PRIMARY KEY,
+            listing_id VARCHAR NOT NULL,
+            provider VARCHAR NOT NULL,
+            effective_date DATE NOT NULL,
+            action_kind VARCHAR NOT NULL,
+            revision_kind VARCHAR NOT NULL,
+            prior_payload_hash VARCHAR,
+            next_payload_hash VARCHAR,
+            observed_at TIMESTAMP NOT NULL
+        )
+        """
+    )
+    # Durable provider payloads awaiting their audit, not canonical market facts.
+    # Their existing onboarding/listing identities partition the staging projection.
+    connection.execute(
+        "CREATE TABLE IF NOT EXISTS onboarding_raw_stage AS SELECT"
+        " ''::VARCHAR AS onboarding_id, ''::VARCHAR AS ingestion_id, observed_at, "
+        + _ONBOARDING_BARS
+        + " FROM raw_daily_bar_current WHERE false"
+    )
+    connection.execute(
+        "CREATE TABLE IF NOT EXISTS onboarding_action_stage AS SELECT"
+        " ''::VARCHAR AS onboarding_id, "
+        + _ONBOARDING_ACTIONS
+        + " FROM corporate_action_current WHERE false"
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS action_audit_receipt (
+            receipt_hash VARCHAR PRIMARY KEY,
+            listing_id VARCHAR NOT NULL,
+            provider VARCHAR NOT NULL,
+            manifest_revision VARCHAR NOT NULL,
+            mapping_revision VARCHAR NOT NULL,
+            requested_as_of DATE NOT NULL,
+            history_start DATE NOT NULL,
+            history_end DATE NOT NULL,
+            raw_evidence_hash VARCHAR NOT NULL,
+            action_set_hash VARCHAR NOT NULL,
+            action_evidence_hash VARCHAR NOT NULL,
+            provider_adjusted_close_evidence_hash VARCHAR,
+            max_adjusted_close_difference_bps DOUBLE,
+            adjusted_close_mismatch_count INTEGER,
+            first_adjusted_close_mismatch_session DATE,
+            diagnostic_policy_hash VARCHAR,
+            observed_at TIMESTAMP NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS provider_adjusted_close_current (
+            listing_id VARCHAR NOT NULL,
+            provider VARCHAR NOT NULL,
+            session_date DATE NOT NULL,
+            adjusted_close DOUBLE NOT NULL,
+            payload_hash VARCHAR NOT NULL,
+            updated_at TIMESTAMP NOT NULL,
+            PRIMARY KEY (listing_id, provider, session_date)
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS provider_adjusted_series_revision (
+            receipt_hash VARCHAR PRIMARY KEY,
+            listing_id VARCHAR NOT NULL,
+            provider VARCHAR NOT NULL,
+            prior_series_hash VARCHAR,
+            next_series_hash VARCHAR NOT NULL,
+            scope_start DATE NOT NULL,
+            scope_end DATE NOT NULL,
+            full_history BOOLEAN NOT NULL,
+            changed_value_count INTEGER NOT NULL,
+            changed_return_sessions_json VARCHAR NOT NULL,
+            session_set_changed BOOLEAN NOT NULL,
+            uniform_rescale BOOLEAN NOT NULL,
+            source_receipt_hash VARCHAR NOT NULL,
+            observed_at TIMESTAMP NOT NULL
+        )
+        """
+    )
+    ensure_year_fact_schema(connection)
+    # Old ignored playpen stores may contain a diagnostic column on
+    # raw bars and an earlier receipt layout.  Keep them readable, but
+    # make all new writes independent from that legacy column.
+    connection.execute(
+        """
+        ALTER TABLE action_audit_receipt
+        ADD COLUMN IF NOT EXISTS provider_adjusted_close_evidence_hash VARCHAR;
+        ALTER TABLE action_audit_receipt
+        ADD COLUMN IF NOT EXISTS max_adjusted_close_difference_bps DOUBLE;
+        ALTER TABLE action_audit_receipt
+        ADD COLUMN IF NOT EXISTS adjusted_close_mismatch_count INTEGER;
+        ALTER TABLE action_audit_receipt
+        ADD COLUMN IF NOT EXISTS first_adjusted_close_mismatch_session DATE;
+        ALTER TABLE action_audit_receipt
+        ADD COLUMN IF NOT EXISTS diagnostic_policy_hash VARCHAR;
+        ALTER TABLE provider_adjusted_series_revision
+        ADD COLUMN IF NOT EXISTS disclosed_json VARCHAR;
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS data_quality (
+            listing_id VARCHAR PRIMARY KEY,
+            latest_session DATE,
+            quality_state VARCHAR NOT NULL,
+            summary VARCHAR NOT NULL,
+            updated_at TIMESTAMP NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS provider_attempt (
+            attempt_id VARCHAR PRIMARY KEY,
+            listing_id VARCHAR NOT NULL,
+            failure_code VARCHAR,
+            range_start DATE NOT NULL,
+            range_end DATE NOT NULL,
+            outcome VARCHAR NOT NULL,
+            observed_at TIMESTAMP NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS remediation_execution (
+            proposal_hash VARCHAR PRIMARY KEY,
+            option_id VARCHAR NOT NULL,
+            executed_at TIMESTAMP NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS feature_input_admission (
+            admission_hash VARCHAR PRIMARY KEY,
+            candidate_manifest_revision VARCHAR NOT NULL,
+            research_manifest_id VARCHAR NOT NULL,
+            research_manifest_revision VARCHAR NOT NULL,
+            quality_policy_hash VARCHAR NOT NULL,
+            temporal_identity_hash VARCHAR NOT NULL,
+            market_as_of_session DATE NOT NULL,
+            knowledge_cutoff_at TIMESTAMP NOT NULL,
+            admitted_listing_count INTEGER NOT NULL,
+            quarantined_listing_count INTEGER NOT NULL,
+            admission_json VARCHAR NOT NULL,
+            created_at TIMESTAMP NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS listing_quarantine (
+            quarantine_hash VARCHAR PRIMARY KEY,
+            candidate_manifest_revision VARCHAR NOT NULL,
+            listing_id VARCHAR NOT NULL,
+            reason_codes_json VARCHAR NOT NULL,
+            evidence_hash VARCHAR NOT NULL,
+            agent_proposal_hash VARCHAR,
+            execution_receipt_hash VARCHAR NOT NULL,
+            recheck_after_at TIMESTAMP NOT NULL,
+            lifecycle VARCHAR NOT NULL,
+            created_at TIMESTAMP NOT NULL,
+            cleared_at TIMESTAMP,
+            qualification_receipt_hash VARCHAR
+        )
+        """
+    )
+    for definition in (
+        "effective_session DATE",
+        "cleared_effective_session DATE",
+        # A row continuing a standing quarantine names the row it
+        # continues and carries the typed continuation record; rows
+        # written before continuation existed read back with both
+        # absent.
+        "continued_from_quarantine_hash VARCHAR",
+        "continuation_json VARCHAR",
+    ):
+        connection.execute(f"ALTER TABLE listing_quarantine ADD COLUMN IF NOT EXISTS {definition}")
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS feature_input_agent_case (
+            case_token VARCHAR PRIMARY KEY,
+            manifest_revision VARCHAR NOT NULL,
+            case_kind VARCHAR NOT NULL,
+            failure_code VARCHAR NOT NULL,
+            evidence_hash VARCHAR NOT NULL,
+            listing_ids_json VARCHAR NOT NULL,
+            option_catalog_hash VARCHAR NOT NULL,
+            rediagnosis_count INTEGER NOT NULL,
+            lifecycle VARCHAR NOT NULL,
+            created_at TIMESTAMP NOT NULL
+        )
+        """
+    )
+    for definition in (
+        "case_json VARCHAR",
+        "case_record_hash VARCHAR",
+        "resolution_json VARCHAR",
+        "resolution_hash VARCHAR",
+    ):
+        connection.execute(
+            f"ALTER TABLE feature_input_agent_case ADD COLUMN IF NOT EXISTS {definition}"
+        )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS feature_input_provider_deferred (
+            deferred_retry_id VARCHAR PRIMARY KEY,
+            manifest_revision VARCHAR NOT NULL,
+            provider VARCHAR NOT NULL,
+            failure_code VARCHAR NOT NULL,
+            affected_listing_ids_json VARCHAR NOT NULL,
+            retry_after_at TIMESTAMP NOT NULL,
+            observed_workers INTEGER NOT NULL,
+            next_workers INTEGER NOT NULL,
+            evidence_hash VARCHAR NOT NULL,
+            policy_hash VARCHAR NOT NULL,
+            lifecycle VARCHAR NOT NULL,
+            created_at TIMESTAMP NOT NULL,
+            resolved_at TIMESTAMP
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS current_universe_onboarding (
+            onboarding_id VARCHAR PRIMARY KEY,
+            candidate_manifest_hash VARCHAR NOT NULL,
+            candidate_manifest_json VARCHAR NOT NULL,
+            acquisition_manifest_id VARCHAR NOT NULL,
+            acquisition_manifest_revision VARCHAR NOT NULL,
+            history_start DATE NOT NULL,
+            as_of_session DATE NOT NULL,
+            lifecycle VARCHAR NOT NULL,
+            quality_admission_hash VARCHAR,
+            research_manifest_id VARCHAR,
+            research_manifest_revision VARCHAR,
+            created_at TIMESTAMP NOT NULL,
+            updated_at TIMESTAMP NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS current_universe_onboarding_listing (
+            onboarding_id VARCHAR NOT NULL,
+            listing_id VARCHAR NOT NULL,
+            symbol VARCHAR NOT NULL,
+            calendar_id VARCHAR NOT NULL,
+            state VARCHAR NOT NULL,
+            failure_code VARCHAR,
+            raw_through DATE,
+            updated_at TIMESTAMP NOT NULL,
+            PRIMARY KEY (onboarding_id, listing_id)
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS current_universe_hydration_deferred (
+            deferred_retry_id VARCHAR PRIMARY KEY,
+            onboarding_id VARCHAR NOT NULL,
+            failure_code VARCHAR NOT NULL,
+            retry_after_at TIMESTAMP NOT NULL,
+            observed_workers INTEGER NOT NULL,
+            next_workers INTEGER NOT NULL,
+            affected_listing_set_hash VARCHAR NOT NULL,
+            transport_policy_hash VARCHAR NOT NULL,
+            created_at TIMESTAMP NOT NULL,
+            resolved_at TIMESTAMP
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS current_universe_quality_admission (
+            onboarding_id VARCHAR NOT NULL,
+            listing_id VARCHAR NOT NULL,
+            eligible BOOLEAN NOT NULL,
+            expected_sessions INTEGER NOT NULL,
+            observed_sessions INTEGER NOT NULL,
+            missing_sessions INTEGER NOT NULL,
+            missing_ratio DOUBLE NOT NULL,
+            maximum_consecutive_gap INTEGER NOT NULL,
+            reasons_json VARCHAR NOT NULL,
+            evaluated_at TIMESTAMP NOT NULL,
+            PRIMARY KEY (onboarding_id, listing_id)
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS current_universe_maintenance (
+            maintenance_id VARCHAR PRIMARY KEY,
+            research_manifest_id VARCHAR NOT NULL,
+            research_manifest_revision VARCHAR NOT NULL,
+            as_of_session DATE NOT NULL,
+            lifecycle VARCHAR NOT NULL,
+            created_at TIMESTAMP NOT NULL,
+            updated_at TIMESTAMP NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS current_universe_maintenance_listing (
+            maintenance_id VARCHAR NOT NULL,
+            listing_id VARCHAR NOT NULL,
+            symbol VARCHAR NOT NULL,
+            state VARCHAR NOT NULL,
+            failure_code VARCHAR,
+            raw_through DATE,
+            change_json VARCHAR,
+            updated_at TIMESTAMP NOT NULL,
+            PRIMARY KEY (maintenance_id, listing_id)
+        )
+        """
+    )
+    connection.execute(
+        """
+        ALTER TABLE current_universe_maintenance_listing
+        ADD COLUMN IF NOT EXISTS change_json VARCHAR
+        """
+    )
+    connection.execute(
+        """
+        ALTER TABLE current_universe_maintenance_listing
+        ADD COLUMN IF NOT EXISTS attempt_count INTEGER DEFAULT 0
+        """
+    )
+    # A governed retry grant lives on the listing's row: the receipt
+    # and wait instant that granted it, and when the attempt consumed
+    # it. Rows written before grants existed read back without one.
+    for definition in (
+        "retry_grant_receipt_hash VARCHAR",
+        "retry_grant_wait_until TIMESTAMP",
+        "retry_grant_consumed_at TIMESTAMP",
+    ):
+        connection.execute(
+            "ALTER TABLE current_universe_maintenance_listing "
+            f"ADD COLUMN IF NOT EXISTS {definition}"
+        )
+    WorkspaceReadinessRepository.ensure_schema(connection)
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS manifest_transition (
+            transition_id VARCHAR PRIMARY KEY,
+            market_profile_id VARCHAR NOT NULL,
+            prior_manifest_revision VARCHAR,
+            next_manifest_revision VARCHAR,
+            membership_fingerprint VARCHAR NOT NULL,
+            additions_json VARCHAR NOT NULL,
+            removals_json VARCHAR NOT NULL,
+            lifecycle VARCHAR NOT NULL,
+            approved_at TIMESTAMP,
+            activated_at TIMESTAMP,
+            created_at TIMESTAMP NOT NULL
+        )
+        """
+    )
+    for column in ("renamed_json", "approved_by_json"):
+        connection.execute(
+            f"ALTER TABLE manifest_transition ADD COLUMN IF NOT EXISTS {column} VARCHAR"
+        )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS feature_universe_rebuild_requirement (
+            transition_id VARCHAR PRIMARY KEY,
+            prior_manifest_revision VARCHAR,
+            next_manifest_revision VARCHAR NOT NULL,
+            lifecycle VARCHAR NOT NULL,
+            created_at TIMESTAMP NOT NULL,
+            updated_at TIMESTAMP,
+            panel_snapshot_hash VARCHAR,
+            factor_result_hash VARCHAR,
+            factor_slate_hash VARCHAR,
+            execution_outcome_hash VARCHAR,
+            foundation_hash VARCHAR,
+            revision_marker_hash VARCHAR,
+            failure_code VARCHAR
+        )
+        """
+    )
+    for definition in (
+        "updated_at TIMESTAMP",
+        "panel_snapshot_hash VARCHAR",
+        "factor_result_hash VARCHAR",
+        "factor_slate_hash VARCHAR",
+        "execution_outcome_hash VARCHAR",
+        "foundation_hash VARCHAR",
+        "revision_marker_hash VARCHAR",
+        "failure_code VARCHAR",
+    ):
+        connection.execute(
+            "ALTER TABLE feature_universe_rebuild_requirement "
+            f"ADD COLUMN IF NOT EXISTS {definition}"
+        )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS feature_daily_revision (
+            revision_id VARCHAR PRIMARY KEY,
+            listing_id VARCHAR NOT NULL,
+            session_date DATE NOT NULL,
+            catalog_hash VARCHAR NOT NULL,
+            prior_row_hash VARCHAR NOT NULL,
+            next_row_hash VARCHAR NOT NULL,
+            revision_reason VARCHAR NOT NULL,
+            materialization_receipt_hash VARCHAR NOT NULL,
+            observed_at TIMESTAMP NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS feature_ineligibility_run (
+            run_id VARCHAR PRIMARY KEY,
+            listing_id VARCHAR NOT NULL,
+            catalog_hash VARCHAR NOT NULL,
+            factor_id VARCHAR NOT NULL,
+            reason VARCHAR NOT NULL,
+            first_session DATE NOT NULL,
+            last_session DATE NOT NULL,
+            first_observation_count INTEGER NOT NULL,
+            observation_cap INTEGER NOT NULL,
+            materialization_receipt_hash VARCHAR NOT NULL,
+            updated_at TIMESTAMP NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS feature_materialization_receipt (
+            receipt_hash VARCHAR PRIMARY KEY,
+            listing_id VARCHAR NOT NULL,
+            range_start DATE NOT NULL,
+            range_end DATE NOT NULL,
+            catalog_hash VARCHAR NOT NULL,
+            raw_input_hash VARCHAR NOT NULL,
+            action_set_hash VARCHAR NOT NULL,
+            market_reference_revision VARCHAR NOT NULL,
+            idempotency_key VARCHAR NOT NULL,
+            work_status VARCHAR NOT NULL,
+            coverage_summary_json VARCHAR NOT NULL,
+            observed_at TIMESTAMP NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS market_reference_current (
+            reference_id VARCHAR PRIMARY KEY,
+            listing_id VARCHAR NOT NULL,
+            provider VARCHAR NOT NULL,
+            symbol VARCHAR NOT NULL,
+            revision_hash VARCHAR NOT NULL,
+            action_audit_receipt_hash VARCHAR,
+            latest_session DATE,
+            updated_at TIMESTAMP NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS sector_classification_current (
+            listing_id VARCHAR NOT NULL,
+            provider VARCHAR NOT NULL,
+            provider_symbol VARCHAR NOT NULL,
+            sector_name VARCHAR NOT NULL,
+            sector_key VARCHAR,
+            payload_hash VARCHAR NOT NULL,
+            evidence_hash VARCHAR NOT NULL,
+            sector_revision VARCHAR NOT NULL,
+            retrieved_at TIMESTAMP NOT NULL,
+            PRIMARY KEY (listing_id, provider)
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS sector_classification_revision (
+            revision_id VARCHAR PRIMARY KEY,
+            listing_id VARCHAR NOT NULL,
+            provider VARCHAR NOT NULL,
+            prior_payload_hash VARCHAR,
+            next_payload_hash VARCHAR NOT NULL,
+            sector_revision VARCHAR NOT NULL,
+            revision_kind VARCHAR NOT NULL,
+            retrieved_at TIMESTAMP NOT NULL
+        )
+        """
+    )
+    # A reclassification's Sectors and the session it takes effect from; a row
+    # written before the forward rule keeps them NULL and stays in the backfill.
+    for definition in (
+        "prior_sector_name VARCHAR",
+        "sector_name VARCHAR",
+        "effective_session DATE",
+    ):
+        connection.execute(
+            f"ALTER TABLE sector_classification_revision ADD COLUMN IF NOT EXISTS {definition}"
+        )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS sector_reference_receipt (
+            receipt_hash VARCHAR PRIMARY KEY,
+            manifest_revision VARCHAR NOT NULL,
+            sector_revision VARCHAR NOT NULL,
+            listing_count INTEGER NOT NULL,
+            status VARCHAR NOT NULL,
+            cursor_listing_id VARCHAR,
+            observed_at TIMESTAMP NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS sector_reference_progress (
+            manifest_revision VARCHAR PRIMARY KEY,
+            cursor_listing_id VARCHAR,
+            status VARCHAR NOT NULL,
+            deferred_retry_id VARCHAR,
+            retry_after_at TIMESTAMP,
+            failure_code VARCHAR,
+            observed_workers INTEGER,
+            next_workers INTEGER,
+            transport_policy_hash VARCHAR,
+            updated_at TIMESTAMP NOT NULL
+        )
+        """
+    )
+    for definition in (
+        "failure_code VARCHAR",
+        "observed_workers INTEGER",
+        "next_workers INTEGER",
+        "transport_policy_hash VARCHAR",
+    ):
+        connection.execute(
+            f"ALTER TABLE sector_reference_progress ADD COLUMN IF NOT EXISTS {definition}"
+        )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS sector_reference_staging (
+            manifest_revision VARCHAR NOT NULL,
+            listing_id VARCHAR NOT NULL,
+            provider VARCHAR NOT NULL,
+            provider_symbol VARCHAR NOT NULL,
+            sector_name VARCHAR NOT NULL,
+            sector_key VARCHAR,
+            payload_hash VARCHAR NOT NULL,
+            evidence_hash VARCHAR NOT NULL,
+            retrieved_at TIMESTAMP NOT NULL,
+            PRIMARY KEY (manifest_revision, listing_id)
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS workspace_token_bucket (
+            bucket_id VARCHAR PRIMARY KEY,
+            capacity INTEGER NOT NULL,
+            available_tokens DOUBLE NOT NULL,
+            refill_every_seconds INTEGER NOT NULL,
+            last_refilled_at TIMESTAMP NOT NULL,
+            updated_at TIMESTAMP NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS sector_panel_rebuild_requirement (
+            requirement_id VARCHAR PRIMARY KEY,
+            manifest_revision VARCHAR NOT NULL,
+            prior_sector_revision VARCHAR,
+            next_sector_revision VARCHAR NOT NULL,
+            lifecycle VARCHAR NOT NULL,
+            created_at TIMESTAMP NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS panel_factor_availability (
+            manifest_revision VARCHAR NOT NULL,
+            sector_revision VARCHAR NOT NULL,
+            catalog_hash VARCHAR NOT NULL,
+            policy_hash VARCHAR NOT NULL,
+            session_date DATE NOT NULL,
+            factor_id VARCHAR NOT NULL,
+            universe_size INTEGER NOT NULL,
+            computed_count INTEGER NOT NULL,
+            coverage DOUBLE NOT NULL,
+            sector_counts_json VARCHAR NOT NULL,
+            winsor_lower DOUBLE,
+            winsor_upper DOUBLE,
+            residual_median DOUBLE,
+            residual_mad DOUBLE,
+            status VARCHAR NOT NULL,
+            reason VARCHAR,
+            panel_hash VARCHAR NOT NULL,
+            panel_binding_hash VARCHAR NOT NULL,
+            small_sector_warning BOOLEAN NOT NULL,
+            small_sector_names_json VARCHAR NOT NULL,
+            availability_hash VARCHAR NOT NULL,
+            materialization_receipt_hash VARCHAR NOT NULL,
+            PRIMARY KEY (
+                manifest_revision, sector_revision, catalog_hash, policy_hash,
+                session_date, factor_id
+            )
+        )
+        """
+    )
+    connection.execute(
+        "ALTER TABLE panel_factor_availability ADD COLUMN IF NOT EXISTS panel_binding_hash VARCHAR"
+    )
+    connection.execute(
+        "ALTER TABLE panel_factor_availability "
+        "ADD COLUMN IF NOT EXISTS small_sector_warning BOOLEAN DEFAULT FALSE"
+    )
+    connection.execute(
+        "ALTER TABLE panel_factor_availability "
+        "ADD COLUMN IF NOT EXISTS small_sector_names_json VARCHAR DEFAULT '[]'"
+    )
+    connection.execute(
+        "ALTER TABLE panel_factor_availability ADD COLUMN IF NOT EXISTS availability_hash VARCHAR"
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS panel_factor_availability_revision (
+            revision_id VARCHAR PRIMARY KEY,
+            manifest_revision VARCHAR NOT NULL,
+            sector_revision VARCHAR NOT NULL,
+            catalog_hash VARCHAR NOT NULL,
+            policy_hash VARCHAR NOT NULL,
+            session_date DATE NOT NULL,
+            factor_id VARCHAR NOT NULL,
+            prior_availability_hash VARCHAR NOT NULL,
+            next_availability_hash VARCHAR NOT NULL,
+            materialization_receipt_hash VARCHAR NOT NULL,
+            observed_at TIMESTAMP NOT NULL
+        )
+        """
+    )
+    # Availability under the session cross-section identity rule: one
+    # row per (cross-section, catalog, policy, session, factor), so a
+    # membership change at one session leaves every earlier session's
+    # availability -- and the partition it describes -- untouched. The
+    # binding-keyed tables above stay as written for the snapshots
+    # that recorded them; nothing writes them any more.
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS panel_cross_section_availability (
+            cross_section_identity VARCHAR NOT NULL,
+            catalog_hash VARCHAR NOT NULL,
+            policy_hash VARCHAR NOT NULL,
+            session_date DATE NOT NULL,
+            factor_id VARCHAR NOT NULL,
+            universe_size INTEGER NOT NULL,
+            computed_count INTEGER NOT NULL,
+            coverage DOUBLE NOT NULL,
+            sector_counts_json VARCHAR NOT NULL,
+            winsor_lower DOUBLE,
+            winsor_upper DOUBLE,
+            residual_median DOUBLE,
+            residual_mad DOUBLE,
+            status VARCHAR NOT NULL,
+            reason VARCHAR,
+            panel_binding_hash VARCHAR NOT NULL,
+            small_sector_warning BOOLEAN NOT NULL,
+            small_sector_names_json VARCHAR NOT NULL,
+            availability_hash VARCHAR NOT NULL,
+            materialization_receipt_hash VARCHAR NOT NULL,
+            PRIMARY KEY (
+                cross_section_identity, catalog_hash, policy_hash, session_date, factor_id
+            )
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS panel_cross_section_availability_revision (
+            revision_id VARCHAR PRIMARY KEY,
+            cross_section_identity VARCHAR NOT NULL,
+            catalog_hash VARCHAR NOT NULL,
+            policy_hash VARCHAR NOT NULL,
+            session_date DATE NOT NULL,
+            factor_id VARCHAR NOT NULL,
+            prior_availability_hash VARCHAR NOT NULL,
+            next_availability_hash VARCHAR NOT NULL,
+            materialization_receipt_hash VARCHAR NOT NULL,
+            observed_at TIMESTAMP NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS panel_materialization_receipt (
+            receipt_hash VARCHAR PRIMARY KEY,
+            market_profile_id VARCHAR NOT NULL,
+            manifest_revision VARCHAR NOT NULL,
+            sector_revision VARCHAR NOT NULL,
+            catalog_hash VARCHAR NOT NULL,
+            spy_revision VARCHAR NOT NULL,
+            policy_hash VARCHAR NOT NULL,
+            panel_binding_hash VARCHAR NOT NULL,
+            panel_content_hash VARCHAR NOT NULL,
+            history_start DATE NOT NULL,
+            as_of_session DATE NOT NULL,
+            row_count BIGINT NOT NULL,
+            availability_count BIGINT NOT NULL,
+            admission_summary_json VARCHAR NOT NULL,
+            temporal_risk_json VARCHAR NOT NULL,
+            source_state_hash VARCHAR NOT NULL,
+            temporal_identity_hash VARCHAR,
+            knowledge_cutoff_at TIMESTAMP,
+            observed_at TIMESTAMP NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        "ALTER TABLE panel_materialization_receipt "
+        "ADD COLUMN IF NOT EXISTS temporal_identity_hash VARCHAR"
+    )
+    connection.execute(
+        "ALTER TABLE panel_materialization_receipt "
+        "ADD COLUMN IF NOT EXISTS knowledge_cutoff_at TIMESTAMP"
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS active_feature_panel_binding (
+            market_profile_id VARCHAR PRIMARY KEY,
+            manifest_revision VARCHAR NOT NULL,
+            sector_revision VARCHAR NOT NULL,
+            catalog_hash VARCHAR NOT NULL,
+            spy_revision VARCHAR NOT NULL,
+            policy_hash VARCHAR NOT NULL,
+            panel_hash VARCHAR NOT NULL,
+            panel_binding_hash VARCHAR,
+            panel_content_hash VARCHAR,
+            history_start DATE,
+            as_of_session DATE,
+            materialization_receipt_hash VARCHAR,
+            admission_summary_hash VARCHAR,
+            temporal_risk_hash VARCHAR,
+            temporal_identity_hash VARCHAR,
+            source_state_hash VARCHAR,
+            knowledge_cutoff_at TIMESTAMP,
+            activated_at TIMESTAMP NOT NULL
+        )
+        """
+    )
+    for definition in (
+        "panel_binding_hash VARCHAR",
+        "panel_content_hash VARCHAR",
+        "history_start DATE",
+        "as_of_session DATE",
+        "materialization_receipt_hash VARCHAR",
+        "admission_summary_hash VARCHAR",
+        "temporal_risk_hash VARCHAR",
+        "temporal_identity_hash VARCHAR",
+        "source_state_hash VARCHAR",
+        "knowledge_cutoff_at TIMESTAMP",
+    ):
+        connection.execute(
+            f"ALTER TABLE active_feature_panel_binding ADD COLUMN IF NOT EXISTS {definition}"
+        )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS feature_panel_snapshot_manifest (
+            snapshot_hash VARCHAR PRIMARY KEY,
+            panel_binding_hash VARCHAR,
+            panel_content_hash VARCHAR NOT NULL,
+            manifest_uri VARCHAR NOT NULL,
+            metadata_hash VARCHAR NOT NULL,
+            history_start DATE NOT NULL,
+            as_of_session DATE NOT NULL,
+            knowledge_cutoff_at TIMESTAMP,
+            temporal_identity_hash VARCHAR,
+            active_listing_count INTEGER NOT NULL,
+            chunk_count INTEGER NOT NULL,
+            lifecycle VARCHAR NOT NULL DEFAULT 'ACTIVE',
+            lifecycle_reason VARCHAR,
+            lifecycle_updated_at TIMESTAMP,
+            physical_availability VARCHAR NOT NULL DEFAULT 'AVAILABLE',
+            eviction_plan_hash VARCHAR,
+            created_at TIMESTAMP NOT NULL
+        )
+        """
+    )
+    for definition in (
+        "panel_binding_hash VARCHAR",
+        "knowledge_cutoff_at TIMESTAMP",
+        "temporal_identity_hash VARCHAR",
+        "lifecycle VARCHAR DEFAULT 'ACTIVE'",
+        "lifecycle_reason VARCHAR",
+        "lifecycle_updated_at TIMESTAMP",
+        "physical_availability VARCHAR DEFAULT 'AVAILABLE'",
+        "eviction_plan_hash VARCHAR",
+    ):
+        connection.execute(
+            f"ALTER TABLE feature_panel_snapshot_manifest ADD COLUMN IF NOT EXISTS {definition}"
+        )
+    _ensure_market_journal(connection)
+
+
+def declare_market_store(connection: Any) -> None:
+    """Declare every table a market store may hold, as a restored one needs them: those
+    `MarketDataRepository.bootstrap` makes, the version index, and three made at their first row.
+
+    Args:
+        connection: Writable connection to the store, which may be empty.
+    """
+    create_market_profile(connection)
+    market_snapshots.install(connection)
+    ensure_market_schema(connection)
+    connection.execute(_SOURCE_OBSERVATION_TABLE)
+    connection.execute(_WAITING_LIST_TABLE)
+    declare_rebases(connection)
 
 
 def market_format(connection: Any) -> str | None:
@@ -1358,6 +2446,43 @@ class RawMarket:
     actions: Mapping[str, tuple[CorporateActionEvent, ...]]
     revision: str
     """The journal's count of their corrections and the newest one's time, as one identity."""
+
+
+def _market_stands(connection: duckdb.DuckDBPyConnection) -> bool:
+    """Whether any of the market's own tables stands; a store that holds a part of them fails at
+    its first read. Asked before that read, whose failure would end a Task's transaction."""
+    row = storage.first(
+        connection.execute(
+            "SELECT 1 FROM information_schema.tables WHERE list_contains(?, table_name) LIMIT 1",
+            [list(MARKET_TABLES)],
+        )
+    )
+    return row is not None
+
+
+def holds_market(store: WorkspaceRepository) -> bool:
+    """Whether a market was ever written here. The file alone does not say so: a read may leave its
+    maintenance tables in a workspace before its first data."""
+    if not store.path.is_file():
+        return False
+    with store.database.connect(read_only=True) as connection:
+        return _market_stands(connection)
+
+
+def awaits_first_data(store: WorkspaceRepository, own: str) -> bool:
+    """Whether the tables that stand here prove a workspace before its first data: some do, and
+    neither the market's nor `own`, the asker's. A file with no table at all proves nothing."""
+    if not store.path.is_file():
+        return False
+    with store.database.connect(read_only=True) as connection:
+        row = storage.first(
+            connection.execute(
+                "SELECT count(*) > 0 AND NOT bool_or(list_contains(?, table_name))"
+                " FROM information_schema.tables WHERE table_catalog = current_database()",
+                [[*MARKET_TABLES, own]],
+            )
+        )
+    return row is not None and bool(row[0])
 
 
 class MarketDataRepository(WorkspaceRepository):
@@ -1554,1035 +2679,14 @@ class MarketDataRepository(WorkspaceRepository):
                     create_market_profile(schema)
                     if world_reads.writes_to_world(self.path):
                         market_snapshots.install(schema)
-            connection.execute(
-                """
-                ALTER TABLE market_profile
-                ADD COLUMN IF NOT EXISTS daily_price_basis VARCHAR DEFAULT 'split_adjusted'
-                """
-            )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS universe_manifest (
-                    manifest_id VARCHAR PRIMARY KEY,
-                    market_profile_id VARCHAR NOT NULL,
-                    as_of_date DATE NOT NULL,
-                    revision_sha256 VARCHAR NOT NULL,
-                    data_validity_class VARCHAR NOT NULL,
-                    listing_count INTEGER NOT NULL,
-                    universe_membership_basis VARCHAR NOT NULL DEFAULT 'CURRENT_ACTIVE_SURVIVORS',
-                    is_point_in_time_historical BOOLEAN NOT NULL DEFAULT FALSE
-                )
-                """
-            )
-            connection.execute(
-                """
-                ALTER TABLE universe_manifest
-                ADD COLUMN IF NOT EXISTS universe_membership_basis VARCHAR
-                DEFAULT 'CURRENT_ACTIVE_SURVIVORS'
-                """
-            )
-            connection.execute(
-                """
-                ALTER TABLE universe_manifest
-                ADD COLUMN IF NOT EXISTS is_point_in_time_historical BOOLEAN DEFAULT FALSE
-                """
-            )
-            connection.execute(
-                """
-                ALTER TABLE universe_manifest
-                ADD COLUMN IF NOT EXISTS membership_fingerprint VARCHAR
-                """
-            )
-            connection.execute(
-                """
-                ALTER TABLE universe_manifest
-                ADD COLUMN IF NOT EXISTS qualification_policy_hash VARCHAR
-                """
-            )
-            connection.execute(
-                """
-                ALTER TABLE universe_manifest
-                ADD COLUMN IF NOT EXISTS universe_policy_type VARCHAR
-                DEFAULT 'CURRENT_SURVIVOR_COMPOSITE'
-                """
-            )
-            connection.execute(
-                """
-                ALTER TABLE universe_manifest
-                ADD COLUMN IF NOT EXISTS universe_components_json VARCHAR
-                DEFAULT '["SP500","NASDAQ100","DJIA"]'
-                """
-            )
-            connection.execute(
-                """
-                ALTER TABLE universe_manifest
-                ADD COLUMN IF NOT EXISTS survivorship_bias_warning BOOLEAN DEFAULT TRUE
-                """
-            )
-            connection.execute(
-                """
-                ALTER TABLE universe_manifest
-                ADD COLUMN IF NOT EXISTS research_use_class VARCHAR
-                DEFAULT 'CURRENT_UNIVERSE_RESEARCH_ONLY'
-                """
-            )
-            connection.execute(
-                """
-                ALTER TABLE universe_manifest
-                ADD COLUMN IF NOT EXISTS qualification_obligations_json VARCHAR
-                """
-            )
-            # The members a manifest was registered with, sealed beside its revision, so a
-            # read proves the membership it assembles; NULL on a manifest written before.
-            connection.execute(
-                """
-                ALTER TABLE universe_manifest
-                ADD COLUMN IF NOT EXISTS membership_sha256 VARCHAR
-                """
-            )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS universe_manifest_listing (
-                    manifest_id VARCHAR NOT NULL,
-                    listing_id VARCHAR NOT NULL,
-                    PRIMARY KEY (manifest_id, listing_id)
-                )
-                """
-            )
-            # Pending forward membership facts and the standalone workspace's history:
-            # one bootstrap cohort per profile, then the events that changed membership.
-            # A successful World publish clears the rows it has settled.
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS universe_bootstrap (
-                    market_profile_id VARCHAR PRIMARY KEY,
-                    t0_session DATE NOT NULL,
-                    history_start DATE NOT NULL,
-                    cohort_hash VARCHAR NOT NULL,
-                    cohort_listing_ids_json VARCHAR NOT NULL,
-                    manifest_revision VARCHAR NOT NULL,
-                    candidate_manifest_hash VARCHAR NOT NULL,
-                    qualification_policy_hash VARCHAR NOT NULL,
-                    feature_input_policy_hash VARCHAR NOT NULL,
-                    source_observed_at TIMESTAMP NOT NULL,
-                    admitted_at TIMESTAMP NOT NULL,
-                    panel_snapshot_hash VARCHAR NOT NULL,
-                    derivation VARCHAR NOT NULL,
-                    initialization_assumption VARCHAR NOT NULL,
-                    record_hash VARCHAR NOT NULL
-                )
-                """
-            )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS universe_membership_event (
-                    event_hash VARCHAR PRIMARY KEY,
-                    market_profile_id VARCHAR NOT NULL,
-                    sequence INTEGER NOT NULL,
-                    listing_id VARCHAR NOT NULL,
-                    event_kind VARCHAR NOT NULL,
-                    effective_session DATE NOT NULL,
-                    observed_at TIMESTAMP NOT NULL,
-                    decided_at TIMESTAMP NOT NULL,
-                    authority VARCHAR NOT NULL,
-                    reference_hash VARCHAR NOT NULL,
-                    manifest_revision VARCHAR NOT NULL,
-                    UNIQUE (market_profile_id, sequence)
-                )
-                """
-            )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS listing (
-                    listing_id VARCHAR PRIMARY KEY,
-                    market_profile_id VARCHAR NOT NULL,
-                    display_symbol VARCHAR NOT NULL,
-                    mic VARCHAR NOT NULL,
-                    issuer_external_id VARCHAR,
-                    UNIQUE (market_profile_id, display_symbol)
-                )
-                """
-            )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS provider_symbol_mapping (
-                    listing_id VARCHAR NOT NULL,
-                    provider VARCHAR NOT NULL,
-                    provider_symbol VARCHAR NOT NULL,
-                    effective_from DATE NOT NULL,
-                    effective_to DATE,
-                    lifecycle_state VARCHAR NOT NULL,
-                    PRIMARY KEY (listing_id, provider, effective_from)
-                )
-                """
-            )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS raw_daily_bar_current (
-                    listing_id VARCHAR NOT NULL,
-                    provider VARCHAR NOT NULL,
-                    session_date DATE NOT NULL,
-                    open DOUBLE NOT NULL,
-                    high DOUBLE NOT NULL,
-                    low DOUBLE NOT NULL,
-                    close DOUBLE NOT NULL,
-                    volume BIGINT NOT NULL,
-                    payload_hash VARCHAR NOT NULL,
-                    observed_at TIMESTAMP NOT NULL,
-                    PRIMARY KEY (listing_id, provider, session_date)
-                )
-                """
-            )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS bar_revision (
-                    revision_id VARCHAR PRIMARY KEY,
-                    listing_id VARCHAR NOT NULL,
-                    provider VARCHAR NOT NULL,
-                    session_date DATE NOT NULL,
-                    prior_payload_hash VARCHAR NOT NULL,
-                    next_payload_hash VARCHAR NOT NULL,
-                    observed_at TIMESTAMP NOT NULL,
-                    reason VARCHAR NOT NULL
-                )
-                """
-            )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS corporate_action_current (
-                    listing_id VARCHAR NOT NULL,
-                    provider VARCHAR NOT NULL,
-                    effective_date DATE NOT NULL,
-                    action_kind VARCHAR NOT NULL,
-                    new_shares_per_old_share DOUBLE,
-                    cash_amount DOUBLE,
-                    provisional BOOLEAN NOT NULL,
-                    provenance VARCHAR NOT NULL,
-                    payload_hash VARCHAR NOT NULL,
-                    status VARCHAR NOT NULL,
-                    observed_at TIMESTAMP NOT NULL,
-                    PRIMARY KEY (listing_id, provider, effective_date, action_kind)
-                )
-                """
-            )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS corporate_action_revision (
-                    revision_id VARCHAR PRIMARY KEY,
-                    listing_id VARCHAR NOT NULL,
-                    provider VARCHAR NOT NULL,
-                    effective_date DATE NOT NULL,
-                    action_kind VARCHAR NOT NULL,
-                    revision_kind VARCHAR NOT NULL,
-                    prior_payload_hash VARCHAR,
-                    next_payload_hash VARCHAR,
-                    observed_at TIMESTAMP NOT NULL
-                )
-                """
-            )
-            # Durable provider payloads awaiting their audit, not canonical market facts.
-            # Their existing onboarding/listing identities partition the staging projection.
-            connection.execute(
-                "CREATE TABLE IF NOT EXISTS onboarding_raw_stage AS SELECT"
-                " ''::VARCHAR AS onboarding_id, ''::VARCHAR AS ingestion_id, observed_at, "
-                + _ONBOARDING_BARS
-                + " FROM raw_daily_bar_current WHERE false"
-            )
-            connection.execute(
-                "CREATE TABLE IF NOT EXISTS onboarding_action_stage AS SELECT"
-                " ''::VARCHAR AS onboarding_id, "
-                + _ONBOARDING_ACTIONS
-                + " FROM corporate_action_current WHERE false"
-            )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS action_audit_receipt (
-                    receipt_hash VARCHAR PRIMARY KEY,
-                    listing_id VARCHAR NOT NULL,
-                    provider VARCHAR NOT NULL,
-                    manifest_revision VARCHAR NOT NULL,
-                    mapping_revision VARCHAR NOT NULL,
-                    requested_as_of DATE NOT NULL,
-                    history_start DATE NOT NULL,
-                    history_end DATE NOT NULL,
-                    raw_evidence_hash VARCHAR NOT NULL,
-                    action_set_hash VARCHAR NOT NULL,
-                    action_evidence_hash VARCHAR NOT NULL,
-                    provider_adjusted_close_evidence_hash VARCHAR,
-                    max_adjusted_close_difference_bps DOUBLE,
-                    adjusted_close_mismatch_count INTEGER,
-                    first_adjusted_close_mismatch_session DATE,
-                    diagnostic_policy_hash VARCHAR,
-                    observed_at TIMESTAMP NOT NULL
-                )
-                """
-            )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS provider_adjusted_close_current (
-                    listing_id VARCHAR NOT NULL,
-                    provider VARCHAR NOT NULL,
-                    session_date DATE NOT NULL,
-                    adjusted_close DOUBLE NOT NULL,
-                    payload_hash VARCHAR NOT NULL,
-                    updated_at TIMESTAMP NOT NULL,
-                    PRIMARY KEY (listing_id, provider, session_date)
-                )
-                """
-            )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS provider_adjusted_series_revision (
-                    receipt_hash VARCHAR PRIMARY KEY,
-                    listing_id VARCHAR NOT NULL,
-                    provider VARCHAR NOT NULL,
-                    prior_series_hash VARCHAR,
-                    next_series_hash VARCHAR NOT NULL,
-                    scope_start DATE NOT NULL,
-                    scope_end DATE NOT NULL,
-                    full_history BOOLEAN NOT NULL,
-                    changed_value_count INTEGER NOT NULL,
-                    changed_return_sessions_json VARCHAR NOT NULL,
-                    session_set_changed BOOLEAN NOT NULL,
-                    uniform_rescale BOOLEAN NOT NULL,
-                    source_receipt_hash VARCHAR NOT NULL,
-                    observed_at TIMESTAMP NOT NULL
-                )
-                """
-            )
-            ensure_year_fact_schema(connection)
-            # Old ignored playpen stores may contain a diagnostic column on
-            # raw bars and an earlier receipt layout.  Keep them readable, but
-            # make all new writes independent from that legacy column.
-            connection.execute(
-                """
-                ALTER TABLE action_audit_receipt
-                ADD COLUMN IF NOT EXISTS provider_adjusted_close_evidence_hash VARCHAR;
-                ALTER TABLE action_audit_receipt
-                ADD COLUMN IF NOT EXISTS max_adjusted_close_difference_bps DOUBLE;
-                ALTER TABLE action_audit_receipt
-                ADD COLUMN IF NOT EXISTS adjusted_close_mismatch_count INTEGER;
-                ALTER TABLE action_audit_receipt
-                ADD COLUMN IF NOT EXISTS first_adjusted_close_mismatch_session DATE;
-                ALTER TABLE action_audit_receipt
-                ADD COLUMN IF NOT EXISTS diagnostic_policy_hash VARCHAR;
-                ALTER TABLE provider_adjusted_series_revision
-                ADD COLUMN IF NOT EXISTS disclosed_json VARCHAR;
-                """
-            )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS data_quality (
-                    listing_id VARCHAR PRIMARY KEY,
-                    latest_session DATE,
-                    quality_state VARCHAR NOT NULL,
-                    summary VARCHAR NOT NULL,
-                    updated_at TIMESTAMP NOT NULL
-                )
-                """
-            )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS provider_attempt (
-                    attempt_id VARCHAR PRIMARY KEY,
-                    listing_id VARCHAR NOT NULL,
-                    failure_code VARCHAR,
-                    range_start DATE NOT NULL,
-                    range_end DATE NOT NULL,
-                    outcome VARCHAR NOT NULL,
-                    observed_at TIMESTAMP NOT NULL
-                )
-                """
-            )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS remediation_execution (
-                    proposal_hash VARCHAR PRIMARY KEY,
-                    option_id VARCHAR NOT NULL,
-                    executed_at TIMESTAMP NOT NULL
-                )
-                """
-            )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS feature_input_admission (
-                    admission_hash VARCHAR PRIMARY KEY,
-                    candidate_manifest_revision VARCHAR NOT NULL,
-                    research_manifest_id VARCHAR NOT NULL,
-                    research_manifest_revision VARCHAR NOT NULL,
-                    quality_policy_hash VARCHAR NOT NULL,
-                    temporal_identity_hash VARCHAR NOT NULL,
-                    market_as_of_session DATE NOT NULL,
-                    knowledge_cutoff_at TIMESTAMP NOT NULL,
-                    admitted_listing_count INTEGER NOT NULL,
-                    quarantined_listing_count INTEGER NOT NULL,
-                    admission_json VARCHAR NOT NULL,
-                    created_at TIMESTAMP NOT NULL
-                )
-                """
-            )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS listing_quarantine (
-                    quarantine_hash VARCHAR PRIMARY KEY,
-                    candidate_manifest_revision VARCHAR NOT NULL,
-                    listing_id VARCHAR NOT NULL,
-                    reason_codes_json VARCHAR NOT NULL,
-                    evidence_hash VARCHAR NOT NULL,
-                    agent_proposal_hash VARCHAR,
-                    execution_receipt_hash VARCHAR NOT NULL,
-                    recheck_after_at TIMESTAMP NOT NULL,
-                    lifecycle VARCHAR NOT NULL,
-                    created_at TIMESTAMP NOT NULL,
-                    cleared_at TIMESTAMP,
-                    qualification_receipt_hash VARCHAR
-                )
-                """
-            )
-            for definition in (
-                "effective_session DATE",
-                "cleared_effective_session DATE",
-                # A row continuing a standing quarantine names the row it
-                # continues and carries the typed continuation record; rows
-                # written before continuation existed read back with both
-                # absent.
-                "continued_from_quarantine_hash VARCHAR",
-                "continuation_json VARCHAR",
-            ):
-                connection.execute(
-                    f"ALTER TABLE listing_quarantine ADD COLUMN IF NOT EXISTS {definition}"
-                )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS feature_input_agent_case (
-                    case_token VARCHAR PRIMARY KEY,
-                    manifest_revision VARCHAR NOT NULL,
-                    case_kind VARCHAR NOT NULL,
-                    failure_code VARCHAR NOT NULL,
-                    evidence_hash VARCHAR NOT NULL,
-                    listing_ids_json VARCHAR NOT NULL,
-                    option_catalog_hash VARCHAR NOT NULL,
-                    rediagnosis_count INTEGER NOT NULL,
-                    lifecycle VARCHAR NOT NULL,
-                    created_at TIMESTAMP NOT NULL
-                )
-                """
-            )
-            for definition in (
-                "case_json VARCHAR",
-                "case_record_hash VARCHAR",
-                "resolution_json VARCHAR",
-                "resolution_hash VARCHAR",
-            ):
-                connection.execute(
-                    f"ALTER TABLE feature_input_agent_case ADD COLUMN IF NOT EXISTS {definition}"
-                )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS feature_input_provider_deferred (
-                    deferred_retry_id VARCHAR PRIMARY KEY,
-                    manifest_revision VARCHAR NOT NULL,
-                    provider VARCHAR NOT NULL,
-                    failure_code VARCHAR NOT NULL,
-                    affected_listing_ids_json VARCHAR NOT NULL,
-                    retry_after_at TIMESTAMP NOT NULL,
-                    observed_workers INTEGER NOT NULL,
-                    next_workers INTEGER NOT NULL,
-                    evidence_hash VARCHAR NOT NULL,
-                    policy_hash VARCHAR NOT NULL,
-                    lifecycle VARCHAR NOT NULL,
-                    created_at TIMESTAMP NOT NULL,
-                    resolved_at TIMESTAMP
-                )
-                """
-            )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS current_universe_onboarding (
-                    onboarding_id VARCHAR PRIMARY KEY,
-                    candidate_manifest_hash VARCHAR NOT NULL,
-                    candidate_manifest_json VARCHAR NOT NULL,
-                    acquisition_manifest_id VARCHAR NOT NULL,
-                    acquisition_manifest_revision VARCHAR NOT NULL,
-                    history_start DATE NOT NULL,
-                    as_of_session DATE NOT NULL,
-                    lifecycle VARCHAR NOT NULL,
-                    quality_admission_hash VARCHAR,
-                    research_manifest_id VARCHAR,
-                    research_manifest_revision VARCHAR,
-                    created_at TIMESTAMP NOT NULL,
-                    updated_at TIMESTAMP NOT NULL
-                )
-                """
-            )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS current_universe_onboarding_listing (
-                    onboarding_id VARCHAR NOT NULL,
-                    listing_id VARCHAR NOT NULL,
-                    symbol VARCHAR NOT NULL,
-                    calendar_id VARCHAR NOT NULL,
-                    state VARCHAR NOT NULL,
-                    failure_code VARCHAR,
-                    raw_through DATE,
-                    updated_at TIMESTAMP NOT NULL,
-                    PRIMARY KEY (onboarding_id, listing_id)
-                )
-                """
-            )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS current_universe_hydration_deferred (
-                    deferred_retry_id VARCHAR PRIMARY KEY,
-                    onboarding_id VARCHAR NOT NULL,
-                    failure_code VARCHAR NOT NULL,
-                    retry_after_at TIMESTAMP NOT NULL,
-                    observed_workers INTEGER NOT NULL,
-                    next_workers INTEGER NOT NULL,
-                    affected_listing_set_hash VARCHAR NOT NULL,
-                    transport_policy_hash VARCHAR NOT NULL,
-                    created_at TIMESTAMP NOT NULL,
-                    resolved_at TIMESTAMP
-                )
-                """
-            )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS current_universe_quality_admission (
-                    onboarding_id VARCHAR NOT NULL,
-                    listing_id VARCHAR NOT NULL,
-                    eligible BOOLEAN NOT NULL,
-                    expected_sessions INTEGER NOT NULL,
-                    observed_sessions INTEGER NOT NULL,
-                    missing_sessions INTEGER NOT NULL,
-                    missing_ratio DOUBLE NOT NULL,
-                    maximum_consecutive_gap INTEGER NOT NULL,
-                    reasons_json VARCHAR NOT NULL,
-                    evaluated_at TIMESTAMP NOT NULL,
-                    PRIMARY KEY (onboarding_id, listing_id)
-                )
-                """
-            )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS current_universe_maintenance (
-                    maintenance_id VARCHAR PRIMARY KEY,
-                    research_manifest_id VARCHAR NOT NULL,
-                    research_manifest_revision VARCHAR NOT NULL,
-                    as_of_session DATE NOT NULL,
-                    lifecycle VARCHAR NOT NULL,
-                    created_at TIMESTAMP NOT NULL,
-                    updated_at TIMESTAMP NOT NULL
-                )
-                """
-            )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS current_universe_maintenance_listing (
-                    maintenance_id VARCHAR NOT NULL,
-                    listing_id VARCHAR NOT NULL,
-                    symbol VARCHAR NOT NULL,
-                    state VARCHAR NOT NULL,
-                    failure_code VARCHAR,
-                    raw_through DATE,
-                    change_json VARCHAR,
-                    updated_at TIMESTAMP NOT NULL,
-                    PRIMARY KEY (maintenance_id, listing_id)
-                )
-                """
-            )
-            connection.execute(
-                """
-                ALTER TABLE current_universe_maintenance_listing
-                ADD COLUMN IF NOT EXISTS change_json VARCHAR
-                """
-            )
-            connection.execute(
-                """
-                ALTER TABLE current_universe_maintenance_listing
-                ADD COLUMN IF NOT EXISTS attempt_count INTEGER DEFAULT 0
-                """
-            )
-            # A governed retry grant lives on the listing's row: the receipt
-            # and wait instant that granted it, and when the attempt consumed
-            # it. Rows written before grants existed read back without one.
-            for definition in (
-                "retry_grant_receipt_hash VARCHAR",
-                "retry_grant_wait_until TIMESTAMP",
-                "retry_grant_consumed_at TIMESTAMP",
-            ):
-                connection.execute(
-                    "ALTER TABLE current_universe_maintenance_listing "
-                    f"ADD COLUMN IF NOT EXISTS {definition}"
-                )
-            self.readiness.ensure_schema(connection)
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS manifest_transition (
-                    transition_id VARCHAR PRIMARY KEY,
-                    market_profile_id VARCHAR NOT NULL,
-                    prior_manifest_revision VARCHAR,
-                    next_manifest_revision VARCHAR,
-                    membership_fingerprint VARCHAR NOT NULL,
-                    additions_json VARCHAR NOT NULL,
-                    removals_json VARCHAR NOT NULL,
-                    lifecycle VARCHAR NOT NULL,
-                    approved_at TIMESTAMP,
-                    activated_at TIMESTAMP,
-                    created_at TIMESTAMP NOT NULL
-                )
-                """
-            )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS feature_universe_rebuild_requirement (
-                    transition_id VARCHAR PRIMARY KEY,
-                    prior_manifest_revision VARCHAR,
-                    next_manifest_revision VARCHAR NOT NULL,
-                    lifecycle VARCHAR NOT NULL,
-                    created_at TIMESTAMP NOT NULL,
-                    updated_at TIMESTAMP,
-                    panel_snapshot_hash VARCHAR,
-                    factor_result_hash VARCHAR,
-                    factor_slate_hash VARCHAR,
-                    execution_outcome_hash VARCHAR,
-                    foundation_hash VARCHAR,
-                    revision_marker_hash VARCHAR,
-                    failure_code VARCHAR
-                )
-                """
-            )
-            for definition in (
-                "updated_at TIMESTAMP",
-                "panel_snapshot_hash VARCHAR",
-                "factor_result_hash VARCHAR",
-                "factor_slate_hash VARCHAR",
-                "execution_outcome_hash VARCHAR",
-                "foundation_hash VARCHAR",
-                "revision_marker_hash VARCHAR",
-                "failure_code VARCHAR",
-            ):
-                connection.execute(
-                    "ALTER TABLE feature_universe_rebuild_requirement "
-                    f"ADD COLUMN IF NOT EXISTS {definition}"
-                )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS feature_daily_revision (
-                    revision_id VARCHAR PRIMARY KEY,
-                    listing_id VARCHAR NOT NULL,
-                    session_date DATE NOT NULL,
-                    catalog_hash VARCHAR NOT NULL,
-                    prior_row_hash VARCHAR NOT NULL,
-                    next_row_hash VARCHAR NOT NULL,
-                    revision_reason VARCHAR NOT NULL,
-                    materialization_receipt_hash VARCHAR NOT NULL,
-                    observed_at TIMESTAMP NOT NULL
-                )
-                """
-            )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS feature_ineligibility_run (
-                    run_id VARCHAR PRIMARY KEY,
-                    listing_id VARCHAR NOT NULL,
-                    catalog_hash VARCHAR NOT NULL,
-                    factor_id VARCHAR NOT NULL,
-                    reason VARCHAR NOT NULL,
-                    first_session DATE NOT NULL,
-                    last_session DATE NOT NULL,
-                    first_observation_count INTEGER NOT NULL,
-                    observation_cap INTEGER NOT NULL,
-                    materialization_receipt_hash VARCHAR NOT NULL,
-                    updated_at TIMESTAMP NOT NULL
-                )
-                """
-            )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS feature_materialization_receipt (
-                    receipt_hash VARCHAR PRIMARY KEY,
-                    listing_id VARCHAR NOT NULL,
-                    range_start DATE NOT NULL,
-                    range_end DATE NOT NULL,
-                    catalog_hash VARCHAR NOT NULL,
-                    raw_input_hash VARCHAR NOT NULL,
-                    action_set_hash VARCHAR NOT NULL,
-                    market_reference_revision VARCHAR NOT NULL,
-                    idempotency_key VARCHAR NOT NULL,
-                    work_status VARCHAR NOT NULL,
-                    coverage_summary_json VARCHAR NOT NULL,
-                    observed_at TIMESTAMP NOT NULL
-                )
-                """
-            )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS market_reference_current (
-                    reference_id VARCHAR PRIMARY KEY,
-                    listing_id VARCHAR NOT NULL,
-                    provider VARCHAR NOT NULL,
-                    symbol VARCHAR NOT NULL,
-                    revision_hash VARCHAR NOT NULL,
-                    action_audit_receipt_hash VARCHAR,
-                    latest_session DATE,
-                    updated_at TIMESTAMP NOT NULL
-                )
-                """
-            )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS sector_classification_current (
-                    listing_id VARCHAR NOT NULL,
-                    provider VARCHAR NOT NULL,
-                    provider_symbol VARCHAR NOT NULL,
-                    sector_name VARCHAR NOT NULL,
-                    sector_key VARCHAR,
-                    payload_hash VARCHAR NOT NULL,
-                    evidence_hash VARCHAR NOT NULL,
-                    sector_revision VARCHAR NOT NULL,
-                    retrieved_at TIMESTAMP NOT NULL,
-                    PRIMARY KEY (listing_id, provider)
-                )
-                """
-            )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS sector_classification_revision (
-                    revision_id VARCHAR PRIMARY KEY,
-                    listing_id VARCHAR NOT NULL,
-                    provider VARCHAR NOT NULL,
-                    prior_payload_hash VARCHAR,
-                    next_payload_hash VARCHAR NOT NULL,
-                    sector_revision VARCHAR NOT NULL,
-                    revision_kind VARCHAR NOT NULL,
-                    retrieved_at TIMESTAMP NOT NULL
-                )
-                """
-            )
-            # A reclassification's Sectors and the session it takes effect from; a row
-            # written before the forward rule keeps them NULL and stays in the backfill.
-            for definition in (
-                "prior_sector_name VARCHAR",
-                "sector_name VARCHAR",
-                "effective_session DATE",
-            ):
-                connection.execute(
-                    "ALTER TABLE sector_classification_revision "
-                    f"ADD COLUMN IF NOT EXISTS {definition}"
-                )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS sector_reference_receipt (
-                    receipt_hash VARCHAR PRIMARY KEY,
-                    manifest_revision VARCHAR NOT NULL,
-                    sector_revision VARCHAR NOT NULL,
-                    listing_count INTEGER NOT NULL,
-                    status VARCHAR NOT NULL,
-                    cursor_listing_id VARCHAR,
-                    observed_at TIMESTAMP NOT NULL
-                )
-                """
-            )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS sector_reference_progress (
-                    manifest_revision VARCHAR PRIMARY KEY,
-                    cursor_listing_id VARCHAR,
-                    status VARCHAR NOT NULL,
-                    deferred_retry_id VARCHAR,
-                    retry_after_at TIMESTAMP,
-                    failure_code VARCHAR,
-                    observed_workers INTEGER,
-                    next_workers INTEGER,
-                    transport_policy_hash VARCHAR,
-                    updated_at TIMESTAMP NOT NULL
-                )
-                """
-            )
-            for definition in (
-                "failure_code VARCHAR",
-                "observed_workers INTEGER",
-                "next_workers INTEGER",
-                "transport_policy_hash VARCHAR",
-            ):
-                connection.execute(
-                    f"ALTER TABLE sector_reference_progress ADD COLUMN IF NOT EXISTS {definition}"
-                )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS sector_reference_staging (
-                    manifest_revision VARCHAR NOT NULL,
-                    listing_id VARCHAR NOT NULL,
-                    provider VARCHAR NOT NULL,
-                    provider_symbol VARCHAR NOT NULL,
-                    sector_name VARCHAR NOT NULL,
-                    sector_key VARCHAR,
-                    payload_hash VARCHAR NOT NULL,
-                    evidence_hash VARCHAR NOT NULL,
-                    retrieved_at TIMESTAMP NOT NULL,
-                    PRIMARY KEY (manifest_revision, listing_id)
-                )
-                """
-            )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS workspace_token_bucket (
-                    bucket_id VARCHAR PRIMARY KEY,
-                    capacity INTEGER NOT NULL,
-                    available_tokens DOUBLE NOT NULL,
-                    refill_every_seconds INTEGER NOT NULL,
-                    last_refilled_at TIMESTAMP NOT NULL,
-                    updated_at TIMESTAMP NOT NULL
-                )
-                """
-            )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS sector_panel_rebuild_requirement (
-                    requirement_id VARCHAR PRIMARY KEY,
-                    manifest_revision VARCHAR NOT NULL,
-                    prior_sector_revision VARCHAR,
-                    next_sector_revision VARCHAR NOT NULL,
-                    lifecycle VARCHAR NOT NULL,
-                    created_at TIMESTAMP NOT NULL
-                )
-                """
-            )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS panel_factor_availability (
-                    manifest_revision VARCHAR NOT NULL,
-                    sector_revision VARCHAR NOT NULL,
-                    catalog_hash VARCHAR NOT NULL,
-                    policy_hash VARCHAR NOT NULL,
-                    session_date DATE NOT NULL,
-                    factor_id VARCHAR NOT NULL,
-                    universe_size INTEGER NOT NULL,
-                    computed_count INTEGER NOT NULL,
-                    coverage DOUBLE NOT NULL,
-                    sector_counts_json VARCHAR NOT NULL,
-                    winsor_lower DOUBLE,
-                    winsor_upper DOUBLE,
-                    residual_median DOUBLE,
-                    residual_mad DOUBLE,
-                    status VARCHAR NOT NULL,
-                    reason VARCHAR,
-                    panel_hash VARCHAR NOT NULL,
-                    panel_binding_hash VARCHAR NOT NULL,
-                    small_sector_warning BOOLEAN NOT NULL,
-                    small_sector_names_json VARCHAR NOT NULL,
-                    availability_hash VARCHAR NOT NULL,
-                    materialization_receipt_hash VARCHAR NOT NULL,
-                    PRIMARY KEY (
-                        manifest_revision, sector_revision, catalog_hash, policy_hash,
-                        session_date, factor_id
-                    )
-                )
-                """
-            )
-            connection.execute(
-                "ALTER TABLE panel_factor_availability "
-                "ADD COLUMN IF NOT EXISTS panel_binding_hash VARCHAR"
-            )
-            connection.execute(
-                "ALTER TABLE panel_factor_availability "
-                "ADD COLUMN IF NOT EXISTS small_sector_warning BOOLEAN DEFAULT FALSE"
-            )
-            connection.execute(
-                "ALTER TABLE panel_factor_availability "
-                "ADD COLUMN IF NOT EXISTS small_sector_names_json VARCHAR DEFAULT '[]'"
-            )
-            connection.execute(
-                "ALTER TABLE panel_factor_availability "
-                "ADD COLUMN IF NOT EXISTS availability_hash VARCHAR"
-            )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS panel_factor_availability_revision (
-                    revision_id VARCHAR PRIMARY KEY,
-                    manifest_revision VARCHAR NOT NULL,
-                    sector_revision VARCHAR NOT NULL,
-                    catalog_hash VARCHAR NOT NULL,
-                    policy_hash VARCHAR NOT NULL,
-                    session_date DATE NOT NULL,
-                    factor_id VARCHAR NOT NULL,
-                    prior_availability_hash VARCHAR NOT NULL,
-                    next_availability_hash VARCHAR NOT NULL,
-                    materialization_receipt_hash VARCHAR NOT NULL,
-                    observed_at TIMESTAMP NOT NULL
-                )
-                """
-            )
-            # Availability under the session cross-section identity rule: one
-            # row per (cross-section, catalog, policy, session, factor), so a
-            # membership change at one session leaves every earlier session's
-            # availability -- and the partition it describes -- untouched. The
-            # binding-keyed tables above stay as written for the snapshots
-            # that recorded them; nothing writes them any more.
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS panel_cross_section_availability (
-                    cross_section_identity VARCHAR NOT NULL,
-                    catalog_hash VARCHAR NOT NULL,
-                    policy_hash VARCHAR NOT NULL,
-                    session_date DATE NOT NULL,
-                    factor_id VARCHAR NOT NULL,
-                    universe_size INTEGER NOT NULL,
-                    computed_count INTEGER NOT NULL,
-                    coverage DOUBLE NOT NULL,
-                    sector_counts_json VARCHAR NOT NULL,
-                    winsor_lower DOUBLE,
-                    winsor_upper DOUBLE,
-                    residual_median DOUBLE,
-                    residual_mad DOUBLE,
-                    status VARCHAR NOT NULL,
-                    reason VARCHAR,
-                    panel_binding_hash VARCHAR NOT NULL,
-                    small_sector_warning BOOLEAN NOT NULL,
-                    small_sector_names_json VARCHAR NOT NULL,
-                    availability_hash VARCHAR NOT NULL,
-                    materialization_receipt_hash VARCHAR NOT NULL,
-                    PRIMARY KEY (
-                        cross_section_identity, catalog_hash, policy_hash, session_date, factor_id
-                    )
-                )
-                """
-            )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS panel_cross_section_availability_revision (
-                    revision_id VARCHAR PRIMARY KEY,
-                    cross_section_identity VARCHAR NOT NULL,
-                    catalog_hash VARCHAR NOT NULL,
-                    policy_hash VARCHAR NOT NULL,
-                    session_date DATE NOT NULL,
-                    factor_id VARCHAR NOT NULL,
-                    prior_availability_hash VARCHAR NOT NULL,
-                    next_availability_hash VARCHAR NOT NULL,
-                    materialization_receipt_hash VARCHAR NOT NULL,
-                    observed_at TIMESTAMP NOT NULL
-                )
-                """
-            )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS panel_materialization_receipt (
-                    receipt_hash VARCHAR PRIMARY KEY,
-                    market_profile_id VARCHAR NOT NULL,
-                    manifest_revision VARCHAR NOT NULL,
-                    sector_revision VARCHAR NOT NULL,
-                    catalog_hash VARCHAR NOT NULL,
-                    spy_revision VARCHAR NOT NULL,
-                    policy_hash VARCHAR NOT NULL,
-                    panel_binding_hash VARCHAR NOT NULL,
-                    panel_content_hash VARCHAR NOT NULL,
-                    history_start DATE NOT NULL,
-                    as_of_session DATE NOT NULL,
-                    row_count BIGINT NOT NULL,
-                    availability_count BIGINT NOT NULL,
-                    admission_summary_json VARCHAR NOT NULL,
-                    temporal_risk_json VARCHAR NOT NULL,
-                    source_state_hash VARCHAR NOT NULL,
-                    temporal_identity_hash VARCHAR,
-                    knowledge_cutoff_at TIMESTAMP,
-                    observed_at TIMESTAMP NOT NULL
-                )
-                """
-            )
-            connection.execute(
-                "ALTER TABLE panel_materialization_receipt "
-                "ADD COLUMN IF NOT EXISTS temporal_identity_hash VARCHAR"
-            )
-            connection.execute(
-                "ALTER TABLE panel_materialization_receipt "
-                "ADD COLUMN IF NOT EXISTS knowledge_cutoff_at TIMESTAMP"
-            )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS active_feature_panel_binding (
-                    market_profile_id VARCHAR PRIMARY KEY,
-                    manifest_revision VARCHAR NOT NULL,
-                    sector_revision VARCHAR NOT NULL,
-                    catalog_hash VARCHAR NOT NULL,
-                    spy_revision VARCHAR NOT NULL,
-                    policy_hash VARCHAR NOT NULL,
-                    panel_hash VARCHAR NOT NULL,
-                    panel_binding_hash VARCHAR,
-                    panel_content_hash VARCHAR,
-                    history_start DATE,
-                    as_of_session DATE,
-                    materialization_receipt_hash VARCHAR,
-                    admission_summary_hash VARCHAR,
-                    temporal_risk_hash VARCHAR,
-                    temporal_identity_hash VARCHAR,
-                    source_state_hash VARCHAR,
-                    knowledge_cutoff_at TIMESTAMP,
-                    activated_at TIMESTAMP NOT NULL
-                )
-                """
-            )
-            for definition in (
-                "panel_binding_hash VARCHAR",
-                "panel_content_hash VARCHAR",
-                "history_start DATE",
-                "as_of_session DATE",
-                "materialization_receipt_hash VARCHAR",
-                "admission_summary_hash VARCHAR",
-                "temporal_risk_hash VARCHAR",
-                "temporal_identity_hash VARCHAR",
-                "source_state_hash VARCHAR",
-                "knowledge_cutoff_at TIMESTAMP",
-            ):
-                connection.execute(
-                    "ALTER TABLE active_feature_panel_binding "
-                    f"ADD COLUMN IF NOT EXISTS {definition}"
-                )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS feature_panel_snapshot_manifest (
-                    snapshot_hash VARCHAR PRIMARY KEY,
-                    panel_binding_hash VARCHAR,
-                    panel_content_hash VARCHAR NOT NULL,
-                    manifest_uri VARCHAR NOT NULL,
-                    metadata_hash VARCHAR NOT NULL,
-                    history_start DATE NOT NULL,
-                    as_of_session DATE NOT NULL,
-                    knowledge_cutoff_at TIMESTAMP,
-                    temporal_identity_hash VARCHAR,
-                    active_listing_count INTEGER NOT NULL,
-                    chunk_count INTEGER NOT NULL,
-                    lifecycle VARCHAR NOT NULL DEFAULT 'ACTIVE',
-                    lifecycle_reason VARCHAR,
-                    lifecycle_updated_at TIMESTAMP,
-                    physical_availability VARCHAR NOT NULL DEFAULT 'AVAILABLE',
-                    eviction_plan_hash VARCHAR,
-                    created_at TIMESTAMP NOT NULL
-                )
-                """
-            )
-            for definition in (
-                "panel_binding_hash VARCHAR",
-                "knowledge_cutoff_at TIMESTAMP",
-                "temporal_identity_hash VARCHAR",
-                "lifecycle VARCHAR DEFAULT 'ACTIVE'",
-                "lifecycle_reason VARCHAR",
-                "lifecycle_updated_at TIMESTAMP",
-                "physical_availability VARCHAR DEFAULT 'AVAILABLE'",
-                "eviction_plan_hash VARCHAR",
-            ):
-                connection.execute(
-                    "ALTER TABLE feature_panel_snapshot_manifest "
-                    f"ADD COLUMN IF NOT EXISTS {definition}"
-                )
-            _ensure_market_journal(connection)
+            ensure_market_schema(connection)
 
         try:
             install_workspace_schema(
                 connection,
                 "market",
                 install,
-                tables=_BOOTSTRAP_TABLES,
+                tables=MARKET_TABLES,
                 sequences=("market_delta_seq",),
             )
             connection.execute(
@@ -2646,7 +2750,7 @@ class MarketDataRepository(WorkspaceRepository):
                     manifest,
                     selected=selected,
                     identities=identity_rows,
-                    members=[row[0] for row in _membership_rows],
+                    members=mapping_rows,
                 )
                 changed = (
                     0
@@ -2790,16 +2894,19 @@ class MarketDataRepository(WorkspaceRepository):
                             SELECT fresh.listing_id, fresh.provider, fresh.provider_symbol,
                                    fresh.effective_from, NULL, 'ACTIVE'
                             FROM (
-                                SELECT listing_id, ? AS provider, provider_symbol,
-                                       ? AS effective_from FROM {stage}
+                                SELECT listing_id, $provider AS provider, provider_symbol,
+                                       $as_of::DATE AS effective_from FROM {stage}
                             ) fresh
                             ANTI JOIN provider_symbol_mapping USING (
                                 listing_id, provider, effective_from
                             )
+                            ANTI JOIN ({_STANDING_MAPPINGS}) standing USING (
+                                listing_id, provider_symbol
+                            )
                             ON CONFLICT (listing_id, provider, effective_from) DO NOTHING
                             RETURNING listing_id
                             """,
-                                [profile.provider, profile.manifest_as_of],
+                                {"provider": profile.provider, "as_of": profile.manifest_as_of},
                             ).fetchnumpy()["listing_id"]
                         )
                     with _staged_rows(
@@ -2951,6 +3058,69 @@ class MarketDataRepository(WorkspaceRepository):
                 raise ValueError("universe_membership.observation_conflict")
         finally:
             connection.close()
+
+    def keep_waiting_list(
+        self, market_profile_id: str, waiting: WaitingUniverseList | None
+    ) -> None:
+        """Keep the list that waits in place of an earlier one; None keeps none."""
+        connection = self._connect()
+        try:
+            connection.execute(_WAITING_LIST_TABLE)
+            if waiting is None:
+                connection.execute(
+                    "DELETE FROM universe_waiting_list WHERE market_profile_id = ?",
+                    [market_profile_id],
+                )
+                return
+            connection.execute(
+                "INSERT OR REPLACE INTO universe_waiting_list VALUES (?, ?, ?, ?)",
+                [
+                    market_profile_id,
+                    json.dumps(waiting.document, sort_keys=True, separators=(",", ":")),
+                    json.dumps([day.isoformat() for day in waiting.read_on]),
+                    waiting.settled,
+                ],
+            )
+        finally:
+            connection.close()
+
+    def waiting_list(self, market_profile_id: str) -> WaitingUniverseList | None:
+        """The list that waits, if one does; an older workspace has none."""
+        if not self.path.exists():
+            return None
+        connection = self._connect(read_only=True)
+        try:
+            if not _table_exists(connection, "universe_waiting_list"):
+                return None
+            row = storage.first(
+                connection.execute(
+                    "SELECT candidate_manifest_json, read_on_json, settled "
+                    "FROM universe_waiting_list WHERE market_profile_id = ?",
+                    [market_profile_id],
+                )
+            )
+        finally:
+            connection.close()
+        if row is None:
+            return None
+        return WaitingUniverseList(
+            document=json.loads(str(row[0])),
+            read_on=tuple(date.fromisoformat(day) for day in json.loads(str(row[1]))),
+            settled=bool(row[2]),
+        )
+
+    def leaving_listings(self, manifest_revision: str) -> frozenset[str]:
+        """The listings of a manifest that the list that waits no longer names; none where no list
+        waits."""
+        if not self.path.exists():
+            return frozenset()
+        manifest = self.load_universe_manifest_revision(manifest_revision)
+        waiting = self.waiting_list(manifest.profile.market_profile_id)
+        if waiting is None:
+            return frozenset()
+        document: Any = waiting.document
+        stays = {one["symbol"] for one in document["candidates"]}
+        return frozenset(one.listing_id for one in manifest.listings if one.symbol not in stays)
 
     def universe_source_observations(
         self, market_profile_id: str, *, limit: int = 20
@@ -3159,6 +3329,8 @@ class MarketDataRepository(WorkspaceRepository):
     def _source_admission_identity(
         connection: duckdb.DuckDBPyConnection, market_profile_id: str
     ) -> tuple[str, str] | None:
+        if not _market_stands(connection):
+            return None
         onboarding = storage.first(
             connection.execute(
                 """SELECT research_manifest_id, research_manifest_revision
@@ -3328,6 +3500,8 @@ class MarketDataRepository(WorkspaceRepository):
         lifecycle: str,
         approved_at: datetime | None,
         created_at: datetime,
+        renamed: Sequence[tuple[str, str]] = (),
+        approved_by: Mapping[str, object] | None = None,
     ) -> ManifestTransitionRecord:
         """Persist a proposed manifest transition and return its durable record.
 
@@ -3341,6 +3515,8 @@ class MarketDataRepository(WorkspaceRepository):
             lifecycle: Initial transition state.
             approved_at: Approval instant, if already approved.
             created_at: Proposal creation instant.
+            renamed: Each company that only changed its ticker, by its old and its new one.
+            approved_by: Who approved it, if already approved.
 
         Returns:
             The persisted transition record.
@@ -3350,7 +3526,11 @@ class MarketDataRepository(WorkspaceRepository):
         try:
             connection.execute(
                 """
-                INSERT INTO manifest_transition VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, NULL, ?)
+                INSERT INTO manifest_transition (
+                    transition_id, market_profile_id, prior_manifest_revision,
+                    membership_fingerprint, additions_json, removals_json, lifecycle, approved_at,
+                    created_at, renamed_json, approved_by_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (transition_id) DO NOTHING
                 """,
                 [
@@ -3363,6 +3543,8 @@ class MarketDataRepository(WorkspaceRepository):
                     lifecycle,
                     _utc_naive(approved_at) if approved_at is not None else None,
                     _utc_naive(created_at),
+                    json.dumps(renamed) if renamed else None,
+                    json.dumps(approved_by, sort_keys=True) if approved_by else None,
                 ],
             )
         finally:
@@ -3378,12 +3560,19 @@ class MarketDataRepository(WorkspaceRepository):
         """
         connection = self._connect(read_only=True)
         try:
+            # A workspace no writer of this release has opened keeps neither later column.
+            columns = {name for _, name, *_ in table_info(connection, "manifest_transition")}
+            renamed, approved_by = (
+                column if column in columns else "NULL"
+                for column in ("renamed_json", "approved_by_json")
+            )
             row = storage.first(
                 connection.execute(
-                    """
+                    f"""
                 SELECT transition_id, market_profile_id, prior_manifest_revision,
                        next_manifest_revision, membership_fingerprint, additions_json,
-                       removals_json, lifecycle, approved_at, activated_at, created_at
+                       removals_json, lifecycle, approved_at, activated_at, created_at,
+                       {renamed}, {approved_by}
                 FROM manifest_transition WHERE transition_id = ?
                 """,
                     [transition_id],
@@ -3409,10 +3598,24 @@ class MarketDataRepository(WorkspaceRepository):
             approved_at=row[8],
             activated_at=row[9],
             created_at=row[10],
+            renamed=tuple((old, new) for old, new in json.loads(row[11] or "[]")),
+            approved_by=None if row[12] is None else json.loads(row[12]),
         )
 
-    def approve_manifest_transition(self, transition_id: str, *, approved_at: datetime) -> None:
-        """Mark a proposed transition approved for onboarding.
+    def renamed_in(self, transition_id: str) -> tuple[tuple[str, str], ...]:
+        """Each company a proposed transition only renames; none where it was never recorded, as
+        one proposed on a manifest replaced since."""
+        try:
+            return self.manifest_transition(transition_id).renamed
+        except ValueError as exc:
+            if str(exc) != "manifest transition does not exist":
+                raise
+            return ()
+
+    def approve_manifest_transition(
+        self, transition_id: str, *, approved_at: datetime, approved_by: Mapping[str, object]
+    ) -> None:
+        """Mark a proposed transition approved for onboarding, and by whom.
 
         Raises:
             ValueError: The transition cannot be approved in its current state.
@@ -3423,10 +3626,14 @@ class MarketDataRepository(WorkspaceRepository):
             result = connection.execute(
                 """
                 UPDATE manifest_transition
-                SET lifecycle = 'ONBOARDING_IN_PROGRESS', approved_at = ?
+                SET lifecycle = 'ONBOARDING_IN_PROGRESS', approved_at = ?, approved_by_json = ?
                 WHERE transition_id = ? AND lifecycle IN ('PROPOSED', 'ONBOARDING_IN_PROGRESS')
                 """,
-                [_utc_naive(approved_at), transition_id],
+                [
+                    _utc_naive(approved_at),
+                    json.dumps(approved_by, sort_keys=True),
+                    transition_id,
+                ],
             )
             if result.rowcount == 0:
                 raise ValueError("manifest transition cannot be approved")
@@ -3876,7 +4083,7 @@ class MarketDataRepository(WorkspaceRepository):
         The disclosure deliberately contains counts and governed failure codes,
         never provider payloads, raw observations, SQL, or physical paths.
         """
-        if not self.path.exists():
+        if not holds_market(self):
             return None
         connection = self._connect(read_only=True)
         try:

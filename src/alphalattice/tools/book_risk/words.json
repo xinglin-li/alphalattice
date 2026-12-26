@@ -1,0 +1,210 @@
+{
+  "swing": {
+    "en": "Expected volatility, a year",
+    "zh": "预计年化波动率"
+  },
+  "swing_tip": {
+    "en": "Volatility of the latest holdings' return, a year, by the day's risk model. The index's is realized over the past year.",
+    "zh": "按当日风险模型估计的当前持仓年化波动率；标普 500 为近一年实际值。"
+  },
+  "swing_note": {
+    "en": "S&P 500: {value}",
+    "zh": "标普 500：{value}"
+  },
+  "beta": {
+    "en": "Beta to the S&P 500",
+    "zh": "贝塔，对标普 500"
+  },
+  "beta_tip": {
+    "en": "Average move of the latest holdings for a move of one in the index, over the last 252 trading days.",
+    "zh": "近 252 个交易日，指数变动 1 时当前持仓的平均变动。"
+  },
+  "beta_note": {
+    "en": "the last 252 trading days",
+    "zh": "近 252 个交易日"
+  },
+  "loss": {
+    "en": "One-day 95% VaR",
+    "zh": "单日 95% VaR"
+  },
+  "loss_note": {
+    "en": "exceeded one day in twenty",
+    "zh": "平均每 20 日超出 1 日"
+  },
+  "alike": {
+    "en": "Effective holdings",
+    "zh": "有效持仓数"
+  },
+  "alike_tip": {
+    "en": "The square of the diversification ratio: how many uncorrelated holdings would diversify as far.",
+    "zh": "分散化比率的平方：达到同等分散效果所需的互不相关股票数。"
+  },
+  "alike_value": {
+    "en": "{n}",
+    "zh": "{n} 只"
+  },
+  "alike_note": {
+    "en": "of {n} holdings",
+    "zh": "共 {n} 只持仓"
+  },
+  "as_of": {
+    "en": "at the close of {date}",
+    "zh": "截至 {date} 收盘"
+  },
+  "uncovered": {
+    "en": "The risk model does not cover {names}, weight {weight}; the beta and the stress tests alone count it.",
+    "zh": "风险模型未覆盖 {names}，权重合计 {weight}，仅计入贝塔与压力测试。"
+  },
+  "share": {
+    "en": "Share of risk",
+    "zh": "风险占比"
+  },
+  "weight": {
+    "en": "Weight",
+    "zh": "权重"
+  },
+  "sectors": {
+    "en": "Risk attribution by Sector",
+    "zh": "行业风险归因"
+  },
+  "sectors_note": {
+    "en": "from {sector}, weight {weight}",
+    "zh": "来自{sector}，权重 {weight}"
+  },
+  "companies": {
+    "en": "Risk attribution by company",
+    "zh": "个股风险归因"
+  },
+  "companies_note": {
+    "en": "from the ten largest contributors, weight {weight}",
+    "zh": "来自风险占比前十的公司，权重合计 {weight}"
+  },
+  "groups": {
+    "en": "Groups by correlation",
+    "zh": "相关性分组"
+  },
+  "groups_note": {
+    "en": "from the largest group: {n} companies, weight {weight}",
+    "zh": "来自最大的一组，共 {n} 家公司，权重合计 {weight}"
+  },
+  "groups_alike": {
+    "en": "Correlation",
+    "zh": "相关系数"
+  },
+  "groups_rest": {
+    "en": "The other {n}",
+    "zh": "其余 {n} 家"
+  },
+  "groups_said": {
+    "en": "Grouped by the correlation of daily returns over the past year.",
+    "zh": "按近一年日收益的相关系数分组。"
+  },
+  "falls": {
+    "en": "Historical stress tests",
+    "zh": "历史情景压力测试"
+  },
+  "falls_note": {
+    "en": "on the latest holdings under {span}",
+    "zh": "{span}情景下的当前持仓收益"
+  },
+  "falls_span": {
+    "en": "{from} to {to}",
+    "zh": "{from} 至 {to}"
+  },
+  "falls_book": {
+    "en": "Latest holdings",
+    "zh": "当前持仓"
+  },
+  "falls_index": {
+    "en": "S&P 500",
+    "zh": "标普 500"
+  },
+  "record": {
+    "en": "Risk model backtest",
+    "zh": "风险模型检验"
+  },
+  "record_note": {
+    "en": "with a loss beyond the model's one-day limit; {due} expected in {n}",
+    "zh": "单日亏损超出模型下限，{n} 日中预期 {due} 日"
+  },
+  "none": {
+    "en": "No strategy is running; there are no holdings to analyze.",
+    "zh": "暂无运行中的策略，无持仓可分析。"
+  },
+  "none_ask": {
+    "en": "Prepare a strategy and start it.",
+    "zh": "准备一个策略并启动运行。"
+  },
+  "not_read": {
+    "en": "Risk unavailable",
+    "zh": "风险读取失败"
+  },
+  "closest": {
+    "en": "Most correlated",
+    "zh": "相关性最高"
+  },
+  "even": {
+    "en": "risk = weight",
+    "zh": "风险 = 权重"
+  },
+  "groups_names": {
+    "en": "Companies",
+    "zh": "公司"
+  },
+  "falls_priced": {
+    "en": "No price then: {names}",
+    "zh": "当时无行情：{names}"
+  },
+  "falls_said": {
+    "en": "A company with no price then is given the average move of the others. The holdings were chosen on later data, so losses in earlier scenarios may be understated.",
+    "zh": "当时无行情的公司按其余公司的平均涨跌计算。持仓依据后来的数据选出，较早情景的损失可能被低估。"
+  },
+  "record_value": {
+    "en": "{n} days",
+    "zh": "{n} 日"
+  },
+  "record_came": {
+    "en": "Return",
+    "zh": "当日收益"
+  },
+  "record_line": {
+    "en": "The model's one-day limit",
+    "zh": "模型单日下限"
+  },
+  "record_said": {
+    "en": "From the strategy's backtest, each day under that day's model; not the latest holdings.",
+    "zh": "基于策略回测，逐日使用当日模型，非当前持仓。"
+  },
+  "groups_count": {
+    "en": "and {n} more · {sectors}",
+    "zh": "另 {n} 家 · {sectors}"
+  },
+  "falls_2018": {
+    "en": "Late 2018",
+    "zh": "2018 年四季度"
+  },
+  "falls_2020": {
+    "en": "Covid 2020",
+    "zh": "2020 年疫情"
+  },
+  "falls_2022": {
+    "en": "Rate rises 2022",
+    "zh": "2022 年加息"
+  },
+  "falls_2025": {
+    "en": "Tariffs 2025",
+    "zh": "2025 年关税"
+  },
+  "falls_worst": {
+    "en": "Worst month of the past year",
+    "zh": "近一年最差月份"
+  },
+  "record_span": {
+    "en": "Last {n} days: expected volatility {expected}, realized {came}; {beyond} days beyond the limit, {due} expected",
+    "zh": "近 {n} 日：预期年化波动率 {expected}，实际 {came}；超出下限 {beyond} 日，预期 {due} 日"
+  },
+  "falls_more": {
+    "en": "{names} and {n} more, weight {weight}",
+    "zh": "{names}，另 {n} 家，权重合计 {weight}"
+  }
+}

@@ -19,7 +19,7 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from pathlib import Path
-from typing import Any, Literal, Self, cast
+from typing import Any, Final, Literal, Self, cast
 from uuid import UUID
 
 from pydantic import Field, TypeAdapter, ValidationError, model_validator
@@ -165,7 +165,11 @@ from alphalattice.evidence.alternative_evidence.sources.admission import (
     official_source_state,
 )
 from alphalattice.evidence.alternative_evidence.sources.sec_edgar import SecEdgarSource
-from alphalattice.interface.local_application.cli_contract import refusal_words, task_exit_words
+from alphalattice.interface.local_application.cli_contract import (
+    refusal_words,
+    task_exit_words,
+    worded,
+)
 from alphalattice.interface.local_application.dispatcher import (
     CommandAdmission,
     CommandSubmission,
@@ -194,6 +198,7 @@ from alphalattice.investment.portfolio_strategy_lab.publication.portfolio_ledger
     PortfolioLedgerStore,
 )
 from alphalattice.kernel.clock import utc_now
+from alphalattice.kernel.config import AGENT_HOSTS
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
     BookSelector,
@@ -561,6 +566,18 @@ class _PreparedAnalystWork:
         )
 
 
+def _of_two_days(key: str, asked: str, newest: str) -> str:
+    """The words on a book that a later day of its own update replaced, by both entry days."""
+    return cast(str, worded(f"evidence_review.{key}")).format(asked=asked, newest=newest)
+
+
+def _review_start(update: Mapping[str, object]) -> dict[str, Any]:
+    """The start of the review an update's newest book gets."""
+    from .research_experiment_plan import review_road_start  # lazy: the offers' owner
+
+    return review_road_start(str(update["task_id"]), str(update["strategy_package_id"]))
+
+
 @dataclass(frozen=True, slots=True)
 class ReviewOutcome:
     """What asking for a refresh or a review produced, without waiting for any of it."""
@@ -592,6 +609,8 @@ class ReviewOutcome:
 
 
 ANSWER_CATEGORY = "agent-answers"
+REPLACED_DAY: Final = "alternative_evidence.preparation_of_a_replaced_day"
+"""A preparation made for a book that a later day of its own update replaced, given to a review."""
 
 
 def agent_answer_result(
@@ -1240,7 +1259,7 @@ class EvidenceReviewApplication:
     portfolio_report_link: str = "/report"
     clock: Callable[[], datetime] = utc_now
     runtime_path: Path | None = None
-    read_update: Callable[[UUID, str], dict[str, object]] | None = None
+    read_update: Callable[[UUID, str | None], dict[str, object]] | None = None
     installed_temporal_statements: Callable[[date, date], tuple[str, ...]] | None = None
     read_experiment: Callable[[UUID, str], dict[str, object]] | None = None
     installed_packages: Callable[[], Mapping[str, FrozenStrategyPackage]] = dict
@@ -2695,6 +2714,7 @@ class EvidenceReviewApplication:
                 ):
                     return self._run_binding_refusal(
                         preparation_binding_hash,
+                        chosen,
                         run=held,
                         preview={"operation": "EVIDENCE_PREVIEW", **chosen.request_fields()},
                     )
@@ -2809,7 +2829,9 @@ class EvidenceReviewApplication:
             and preparation_binding_hash
             != (coverage_intent_hash(run, policy=self.evidence_policy.run_request(run)))
         ):
-            return self._run_binding_refusal(preparation_binding_hash, run=run, preview=preview)
+            return self._run_binding_refusal(
+                preparation_binding_hash, selector, run=run, preview=preview
+            )
         if not run.units:
             # Nothing is left to read: every holding's filings in the window were read earlier, or
             # it filed nothing. The run is sealed where every run is -- the review reads it -- and
@@ -3156,13 +3178,70 @@ class EvidenceReviewApplication:
             }
         )
 
+    def said_of_its_day(
+        self, selector: BookSelector | None, body: dict[str, object]
+    ) -> dict[str, object]:
+        """An answer about a book, which says first, where a later day of the book's own update
+        replaced it, that no review will take it, and offers the update's review beside what it
+        offered; any other answer as it is."""
+        if selector is None or selector.update_task_id is None:
+            return body
+        newest = self._newest_book(selector.update_task_id)
+        said = cast(dict[str, Any], newest.get("update") or {})
+        replaced = {
+            day["review_selector"]["update_publication_hash"]: day["entry_session"]
+            for day in said.get("replaced", ())
+        }
+        named = selector.update_publication_hash
+        if replaced and named not in replaced:  # its sealed content's name opens it as well
+            opened = self.opened(selector)
+            subject = None if opened is None else opened.update_subject
+            named = None if subject is None else subject.update_publication_hash
+        if (asked := replaced.get(named)) is None:
+            return body
+        words = _of_two_days("day_was_replaced", asked, said["entry_session"])
+        offered = cast(dict[str, object], body.get("next_requests") or {})
+        return {
+            **body,
+            "detail": " ".join(filter(None, (words, cast("str | None", body.get("detail"))))),
+            "next_requests": {"review": _review_start(newest), **offered},
+        }
+
+    def _newest_book(self, update_task_id: UUID) -> dict[str, object]:
+        """The update as its owner reads back its newest book, the one a review reads."""
+        assert self.read_update is not None
+        return self.read_update(update_task_id, None)
+
     def _run_binding_refusal(
-        self, claimed: str, *, run: AlternativeEvidenceCoverageRun, preview: dict[str, str]
+        self,
+        claimed: str,
+        selector: BookSelector,
+        *,
+        run: AlternativeEvidenceCoverageRun,
+        preview: dict[str, str],
     ) -> ReviewOutcome:
-        """Name what moved between the captured run and this workspace now."""
+        """Name what moved between the captured run and this workspace now, or, where the run was
+        captured for a book that this one replaced in its update, that day and this one."""
 
         adapter = self.evidence_task_adapter
         assert adapter is not None
+        task = selector.update_task_id
+        newest = {} if task is None else self._newest_book(task)
+        said = cast(dict[str, Any], newest.get("update") or {})
+        for day in said.get("replaced", ()):
+            named = day["review_selector"]
+            earlier = BookSelector(**named | {"update_task_id": UUID(named["update_task_id"])})
+            held = self.resolve_coverage(earlier, evidence_as_of=run.evidence_as_of).run
+            if claimed == coverage_intent_hash(held, policy=self.evidence_policy.run_request(held)):
+                return ReviewOutcome(
+                    disposition="REFUSED_PREPARATION_OF_A_REPLACED_DAY",
+                    detail=_of_two_days(
+                        "prepared_for_a_replaced_day", day["entry_session"], said["entry_session"]
+                    ),
+                    evidence_as_of=run.evidence_as_of,
+                    failure_code=REPLACED_DAY,
+                    next_requests={"review": _review_start(newest)},
+                )
         moved = adapter.binding_changes(claimed, run, policy=self.evidence_policy)
         detail = (
             "The captured preparation binding no longer describes this workspace"
@@ -4365,7 +4444,7 @@ class EvidenceReviewApplication:
             if (vendor is None) != (session is None) or (
                 vendor is not None
                 and (
-                    vendor not in {"claude-code", "codex"}
+                    vendor not in AGENT_HOSTS
                     or not isinstance(session, str)
                     or not 1 <= len(session) <= 128
                 )

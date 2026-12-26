@@ -20,11 +20,13 @@
       "product_area": "capabilities",
       "capability_owner": "Alpha Modeling",
       "role": "DETERMINISTIC_CAPABILITY",
-      "dependency_level": 0,
+      "dependency_level": 1,
       "authority_kind": "MODEL_MECHANICS",
       "allowed_peer_dependencies": [
-        "domain_contracts"
+        "domain_contracts",
+        "validation"
       ],
+      "reason": "A model may read statistics; a statistic reads no model.",
       "artifact_writer": false,
       "physical_namespace_target": "alphalattice.capabilities.alpha_modeling"
     },
@@ -186,8 +188,10 @@
       "authority_kind": "TASK_AUTHORITY",
       "allowed_peer_dependencies": [
         "data_layer",
+        "validation",
         "workspace_runtime"
       ],
+      "reason": "A Task may read statistics; a statistic knows nothing of a Task.",
       "artifact_writer": true,
       "physical_namespace_target": "alphalattice.control.task_control"
     },
@@ -668,6 +672,17 @@
       "physical_namespace_target": "alphalattice.kernel.ledger"
     },
     {
+      "package_id": "tools",
+      "product_area": "tools",
+      "capability_owner": "Tools",
+      "role": "DETERMINISTIC_CAPABILITY",
+      "dependency_level": 4,
+      "authority_kind": "TOOL_ANSWER",
+      "allowed_peer_dependencies": [],
+      "artifact_writer": false,
+      "physical_namespace_target": "alphalattice.tools"
+    },
+    {
       "package_id": "storage",
       "product_area": "kernel",
       "capability_owner": "Kernel Storage Port",
@@ -729,6 +744,8 @@
     "xxhash": "identity"
   },
   "deferred_imports": {
+    "alphalattice.interface.local_application.lookup": "Load the product's declared texts only when a sentence is asked of them, not with every command.",
+    "alphalattice.foundation.data_layer.passages": "Load NumPy and SQLite only at a process's first sentence.",
     "alphalattice.foundation.data_layer.project": "Load the log's projections and registry when a data root builds its log, not with every reader of the root.",
     "alphalattice.capabilities.domain_contracts.project_layout": "Read the installation kind only when a lake extension fails to load and its repair is named.",
     "alphalattice.capabilities.domain_contracts.domain.models": "Load the typed failure envelope's model at the first AlphaLattice error, not with every module that imports the error classes.",
@@ -738,6 +755,7 @@
     "alphalattice.control.product_host.composition.roads": "Load the road executor at the Host's first road call or its start's road resume.",
     "alphalattice.control.product_host.composition.person_answers": "Load the asked questions' answers only when an agent asks the person, waits for them, or they click.",
     "alphalattice.control.product_host.composition.strategy_deploy": "Load the question that puts another strategy to work, and its takeover, only when one is asked, answered or started.",
+    "alphalattice.control.product_host.composition.strategy_file_start": "Load a judged file's start only when the strategy put to work is a file.",
     "alphalattice.control.product_host.composition.evidence_road": "Load the registered roads' steps with the Host's road owner, at the first road call or its start's road resume.",
     "alphalattice.capabilities.domain_contracts.environment": "Read the existing file-trust switch only when proving the editable Host build.",
     "alphalattice.capabilities.domain_contracts.runtime_resources": "Enumerate the checkout's declared runtime resources when identifying an editable Host build.",
@@ -747,8 +765,11 @@
     "alphalattice.control.product_host.plugins.registry": "Read static plugin registrations when the Host composes or a native host's setup or observations need its verified profile.",
     "alphalattice.control.product_host.plugins.sec_source": "Construct the guarded SEC source reader when the Host admits the official source.",
     "alphalattice.control.product_host.plugins.authoring": "Write or verify a workspace plugin only when plugin new or plugin verify runs.",
-    "alphalattice.foundation.feature_engine.catalog.contracts": "Name the factors a strategy's day gives only when strategy new or strategy check runs.",
+    "alphalattice.foundation.feature_engine.catalog.papers": "Name the shipped factors only when a sentence is asked of the product, not with every command.",
+    "alphalattice.foundation.feature_engine.catalog.contracts": "Name the factors a file's day gives only when a strategy or a model is written or checked.",
+    "alphalattice.interface.local_application.message_catalog": "Say what each factor is only when a strategy or a model is written or checked.",
     "alphalattice.control.task_control.strategy_authoring": "Write or check a strategy's file only when strategy new or strategy check runs.",
+    "alphalattice.control.task_control.model_authoring": "Write or check a model's file only when model new or model check runs.",
     "alphalattice.control.task_control.child": "Take a kept worker only after the installed capability is verified for dispatch.",
     "alphalattice.protocols.plugin_contract.evidence_source": "Project the verification center's held source manifest only for an admitted source read.",
     "alphalattice.control.task_control.plugin_child": "Start a guarded plugin child only when a plugin is run or verified.",
@@ -774,9 +795,11 @@
     "alphalattice.interface.local_application.portfolio_request_fields.data": "Validate Data and preparation requests using their declared fields.",
     "alphalattice.interface.local_application.portfolio_request_fields.feature": "Validate Feature and trial requests using their declared fields.",
     "alphalattice.interface.local_application.portfolio_request_fields.goals": "Validate Goal and committee requests and their nested message.",
+    "alphalattice.interface.local_application.portfolio_request_fields": "Read the request's fields when a tool's declaration is checked against them.",
     "alphalattice.interface.local_application.portfolio_request_fields.portfolio": "Validate Portfolio study and update requests.",
     "alphalattice.interface.local_application.portfolio_request_fields.research": "Validate Research requests and their curation and delivery documents.",
     "alphalattice.interface.local_application.portfolio_request_fields.review": "Validate Evidence and CRO review requests and their typed answer documents.",
+    "alphalattice.interface.local_application.portfolio_request_fields.tool": "Validate a tool's requests.",
     "alphalattice.interface.local_application.portfolio_request_fields.task": "Validate Task and supervised-run requests.",
     "alphalattice.interface.local_application.portfolio_request_fields.workspace": "Validate workspace requests including activity reads.",
     "alphalattice.investment.portfolio_strategy_lab.application.strategy_package": "Load the frozen catalog only when a workspace binds installed strategy artifacts.",
@@ -785,6 +808,7 @@
     "alphalattice.kernel.identity._digests -> blake3": "Load BLAKE3 when the identity port first needs its BLAKE3 digest.",
     "alphalattice.kernel.identity._digests -> xxhash": "Load xxHash when the identity port first needs its in-process lookup digest.",
     "alphalattice.capabilities.portfolio_inputs.benchmark": "Verify a copied benchmark only when a read carries its bounds.",
+    "alphalattice.control.product_host.composition.strategy_file_daily": "Load the owner that asks a running strategy file when decision advancement is first composed.",
     "alphalattice.control.product_host.composition.daily_portfolio_sizing": "Load the selected Portfolio sizing owner when decision advancement is first composed.",
     "alphalattice.control.product_host.composition.data_operations": "Dispatch only requests that read or prepare workspace data.",
     "alphalattice.control.product_host.composition.decision_advancement": "Read or run decision-advancement Tasks and their saved stages.",
@@ -792,6 +816,7 @@
     "alphalattice.control.product_host.composition.tryout_journey": "Load the trial policy when the validated Goal kind selects it.",
     "alphalattice.control.product_host.composition.tryout_ranking": "Load the illustrative ranking only for a tryout Goal or when its saved result is reviewed.",
     "alphalattice.control.product_host.composition.strategy_activation_task": "Open the activation Task adapter when admission or recovery needs it.",
+    "alphalattice.control.product_host.composition.years_behind_task": "Open the owner of the years behind a first use on the Nasdaq-100, which no other workspace has.",
     "alphalattice.control.product_host.composition.strategy_judge_task": "Open the owner of a judged file's Task when a request, a status or a recovery needs it.",
     "alphalattice.control.product_host.composition.evidence_authority_setup": "Read, admit or recover a workspace Evidence installation.",
     "alphalattice.control.product_host.composition.evidence_review_application": "Compose a workspace Evidence review when admitted.",
@@ -877,6 +902,7 @@
     "alphalattice.control.product_host.composition.committee": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.control.product_host.composition.company_name_display": "Loaded by the read that names companies; a Host's start runs none of it.",
     "alphalattice.control.product_host.composition.evidence_review_delivery": "Defer this numerical or optional implementation until its owner requests it; dependencies: duckdb.",
+    "alphalattice.control.product_host.composition.index_change_rule": "Loaded with the first data update; a Host's start runs none of it.",
     "alphalattice.control.product_host.composition.first_use_evidence": "Admit the first use's Evidence install at its book run, or read the install it admitted, only under a first use.",
     "alphalattice.control.product_host.composition.first_use_journey": "Load the first-use policy when the validated Goal kind selects it.",
     "alphalattice.control.product_host.composition.first_use_road": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
@@ -890,7 +916,9 @@
     "alphalattice.control.product_host.composition.retrieval_pack_setup": "Defer this numerical or optional implementation until its owner requests it; dependencies: torch.",
     "alphalattice.control.product_host.composition.rolling_portfolio_report": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.control.product_host.serving": "Load the Host launch owner for serve, its process entry or the sandbox thread ceiling.",
+    "alphalattice.control.product_host.composition.tool_calls": "Keep a day's tool answers only once an update has ended.",
     "alphalattice.control.product_host.composition.strategy_board": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.control.product_host.composition.strategy_watch": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
     "alphalattice.control.product_host.composition.workbench_data": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
     "alphalattice.control.product_host.composition.workbench_history": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
     "alphalattice.control.product_host.composition.record_operations": "Loaded by the read of the record and by a goal's export; a Host's start and first answer run none of it.",
@@ -937,10 +965,12 @@
     "alphalattice.interface.local_application.labels": "Load the installed label catalog when an answer needs to render an installed name.",
     "alphalattice.interface.local_application.lead_steps": "Read how a first use's next step goes through the server only for that first use's own answers.",
     "alphalattice.interface.local_application.mcp_stdio": "Load the MCP SDK and Host client after the protocol descriptor is isolated from startup diagnostics.",
+    "alphalattice.interface.local_application.task_folder": "Only the opening of a first use says whether its folder goes with a task.",
     "alphalattice.interface.local_application.native_bridge": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.interface.local_application.native_setup": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.interface.local_application.native_usage": "Resolve the native host profile only after the receiver admits an export.",
     "alphalattice.interface.local_application.operations": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
+    "alphalattice.interface.local_application.tool_table": "Read the tools' rows when a tool's declaration is checked against the front.",
     "alphalattice.interface.local_application.plain_agents": "Read how a session starts a specialist only for an answer that hands one its bundle.",
     "alphalattice.interface.local_application.portfolio_research": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.interface.local_application.questions": "Load the registered person questions for a relayed or requested decision.",
@@ -960,6 +990,9 @@
     "alphalattice.investment.alpha_research.targets.standardization": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.investment.portfolio_strategy_lab.application.availability": "Read unavailable Portfolio controls when rendering the declaration schema.",
     "alphalattice.investment.portfolio_strategy_lab.application.controls": "Load Portfolio controls for the control catalog and reconstruction of a saved spec.",
+    "alphalattice.investment.portfolio_strategy_lab.application.file_book": "Reopen a strategy file's running book only where a workspace runs one.",
+    "alphalattice.investment.portfolio_strategy_lab.application.strategy_promise": "Read what a running strategy promised only where one is watched.",
+    "alphalattice.investment.portfolio_strategy_lab.application.strategy_trial": "Read the cost files are judged at only for a day one decided.",
     "alphalattice.investment.portfolio_strategy_lab.application.decision_updates": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.investment.portfolio_strategy_lab.application.report_projection": "Load dated position projection when a saved report requests positions.",
     "alphalattice.investment.portfolio_strategy_lab.application.research_experiment": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
@@ -991,6 +1024,8 @@
     "alphalattice.foundation.data_layer.inputs": "Load the research-input door only when a binding is kept, held, read, carried or upgraded; dependency: blake3.",
     "alphalattice.foundation.data_layer.panel_storage": "Load the Panel verifier to keep or carry a legacy research input; dependency: pyarrow.",
     "alphalattice.foundation.data_layer.kept_files": "Load a workspace's kept files only when one is read, written, carried or named at admission; it loads the array door.",
+    "alphalattice.foundation.feature_engine.runtime.strategy_days": "Read a day's factor values only when a tool asks where the names stood.",
+    "alphalattice.foundation.market_data_ops.storage.world_reads": "Read a day's list only when a tool asks where the names stood.",
     "alphalattice.foundation.data_layer.history": "Load the Host's history only for a step a Host records; it brings the OpenTelemetry SDK.",
     "alphalattice.foundation.data_layer.log": "Record a kept worker in its data root only when its first call names the root; the data-layer package it loads brings blake3 and DuckDB, which a worker's start does not need.",
     "alphalattice.foundation.data_layer.root": "Preflight the Host log or name the data root when a kept worker's call is handed over or run. Loading the data-layer package brings blake3 and DuckDB, which a worker's start does not need.",
@@ -1002,6 +1037,7 @@
     "alphalattice.evidence.live_evidence.online_sources": "Defer this numerical or optional implementation until its owner requests it; dependencies: selected optional implementation.",
     "alphalattice.oversight.chief_risk_officer.decision.book_evidence": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.protocols.actor_execution.bundles": "Read the committee bundle role map only when the first-use command builds its native agent checkpoints.",
+    "alphalattice.protocols.plugin_contract.agent_host": "Check the file that declares an agent app only as it is checked or set up.",
     "alphalattice.protocols.research_authoring.selection": "Read and write the declaration dialect for commands that use YAML documents.",
     "devtools.architecture.git_inputs": "Read exact Git identity only when historical test evidence is requested.",
     "alphalattice.foundation.data_layer.encoders": "Load the retrieval models only when a recall runs; dependencies: onnxruntime, tokenizers and the installed retrieval-store packs.",
@@ -1124,10 +1160,7 @@
     "time.time_ns": "read wall time through alphalattice.kernel.clock"
   },
   "guarded_source_imports": {
-    "alphalattice.control.product_host.plugins.claude_code": [
-      "alphalattice.protocols.plugin_contract"
-    ],
-    "alphalattice.control.product_host.plugins.codex": [
+    "alphalattice.control.product_host.plugins.agent_app": [
       "alphalattice.protocols.plugin_contract"
     ],
     "alphalattice.evidence.alternative_evidence.sources.recorded_library": [],
@@ -1160,8 +1193,7 @@
       "alphalattice.control.product_host.composition.web_launcher"
     ],
     "alphalattice.control.task_control.plugin_guard": [
-      "alphalattice.control.product_host.plugins.claude_code",
-      "alphalattice.control.product_host.plugins.codex",
+      "alphalattice.control.product_host.plugins.agent_app",
       "alphalattice.evidence.alternative_evidence.sources.recorded.RecordedEvidenceSource",
       "alphalattice.evidence.alternative_evidence.sources.recorded_plugin",
       "alphalattice.evidence.alternative_evidence.sources.sec_plugin"

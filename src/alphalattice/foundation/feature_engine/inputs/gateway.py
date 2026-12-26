@@ -1836,7 +1836,8 @@ class FeatureInputGovernanceService:
             name = sector_by_listing_id[listing]
             counts[name] = counts.get(name, 0) + 1
         policy = self.gateway.policy
-        if not admitted or any(count < policy.minimum_sector_size for count in counts.values()):
+        measured = parent.measured_sectors(counts, policy.minimum_sector_size)
+        if not admitted or any(c < policy.minimum_sector_size for c in measured.values()):
             raise FeatureBaselinePopulationError(
                 _population_shortfall(
                     session=qualification.session,

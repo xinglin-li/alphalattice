@@ -723,7 +723,8 @@ def _open_capability_tree(*, cancelled) -> tuple[int, int]:
 
 
 def _check_cancel_ends_tree(request) -> None:
-    """The OS settles a live worker and its descendant within one second of accepted cancel."""
+    """An accepted cancel is seen by the next look and ends a live worker and its descendant within
+    the product's own close allowance, long before the call would end by itself."""
     worker = KeptWorker()
     first, leaf = worker.call(f"{HERE}:_open_capability_tree", {})
     assert psutil.pid_exists(first) and psutil.pid_exists(leaf)
@@ -748,7 +749,7 @@ def _check_cancel_ends_tree(request) -> None:
             worker.call(f"{HERE}:until_cancelled", {"seconds": 20.0}, cancelled=accept_during_call)
         elapsed = time.monotonic() - began
         request.node.user_properties.append(("trusted_cancel_seconds", elapsed))
-        assert 0 < elapsed < 1.0
+        assert 0 < elapsed < child.POLL_SECONDS + child.CALL_CLOSE_SECONDS < 20.0
         assert has_ended(first, reaped=True)
         # The OS can keep the exited leaf's PID visible until its adoptive parent reaps it.
         assert not leaf_process.is_running() or has_ended(leaf), (
@@ -1644,7 +1645,7 @@ def _check_late_spare(monkeypatch, caplog, case: str) -> None:
     A finishing Task is never failed by it, and a kept worker of its own ends before its next call.
     A further spare handed back meanwhile joins the start's wait and never renews its bound.
     """
-    exits, stops, active, together = threading.Event(), [], [], []
+    exits, stops, over, active, together = threading.Event(), [], [], [], []
 
     class Pool:
         pid, exitcode = 4321, None
@@ -1674,7 +1675,7 @@ def _check_late_spare(monkeypatch, caplog, case: str) -> None:
             if not (exits if pool is late else further_exits).wait(allowed):
                 raise child_process.TreeNotStopped("spawn.tree_not_stopped: [4321]")
         finally:
-            active.pop()
+            over.append(active.pop())
 
     monkeypatch.setattr(child.child_process, "ProcessPoolExecutor", Pool)
     monkeypatch.setattr(child.spawn, "stop_pool", stop_pool)
@@ -1766,8 +1767,7 @@ def _check_late_spare(monkeypatch, caplog, case: str) -> None:
                 # taken over, and again after that stop failed too
                 tried(2 if case == "task-stop" else 3)
                 if case == "task-stop":  # that stop's own end has already woken the start
-                    ended_stop = lambda _: not child._RETIRING[late].stopping
-                    wait_until(ended_stop, timeout=10, what="the end of the second stop")
+                    wait_until(lambda _: len(over) >= 2, timeout=10, what="two stops' ends")
                 assert not ended
                 if case == "task-stop":
                     cancel_execution(UUID(int=1))

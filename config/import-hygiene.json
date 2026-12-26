@@ -6,8 +6,6 @@
     "src/alphalattice/capabilities/alpha_modeling/model_scaffold.py::scaffold_model::from .catalog import build_installed_alpha_model_catalog": 1,
     "src/alphalattice/control/product_host/composition/committee.py::_update_book::from alphalattice.oversight.chief_risk_officer.decision.book_evidence import BookSelector": 1,
     "src/alphalattice/control/product_host/composition/committee.py::lead_way::from alphalattice.control.product_host.composition.evidence_review_delivery import EvidenceReviewDelivery": 1,
-    "src/alphalattice/control/product_host/composition/committee_materials.py::_view::from alphalattice.capabilities.portfolio_backtesting.contracts import PortfolioCostPolicy as Policy": 1,
-    "src/alphalattice/control/product_host/composition/committee_materials.py::_view::from alphalattice.capabilities.portfolio_backtesting.contracts import PortfolioPerSideCostAssumption as Side": 1,
     "src/alphalattice/control/product_host/composition/committee_materials.py::_view::from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import PortfolioUpdatePublication as Publication": 1,
     "src/alphalattice/control/product_host/composition/committee_materials.py::holdings::from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import PortfolioUpdatePublication as Publication": 1,
     "src/alphalattice/control/product_host/composition/committee_materials.py::holdings::from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import portfolio_update_positions": 1,

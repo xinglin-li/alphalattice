@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from csv import DictReader
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time
+from importlib import resources
 from pathlib import Path
+from typing import Final
 from zoneinfo import ZoneInfo
 
 from alphalattice.foundation.market_data_ops.sources.membership import membership_effective_session
@@ -17,6 +20,8 @@ FILING_LIST_FUNDS = {
     "S&P 100": "iShares S&P 100 ETF (OEF)",
     "S&P 500": "Vanguard 500 Index Fund",
 }
+NASDAQ_100_LIST: Final = "NASDAQ-100"
+_SHIPPED: Final = {NASDAQ_100_LIST: "nasdaq-100-filings.json"}
 _FILED = ("form", "filing_url", "observed_date", "public_date")
 """What each row of an export says of its whole filing."""
 
@@ -94,6 +99,29 @@ def read_fund_filing_csv(
             )
         )
     return tuple(sorted(filings, key=lambda filing: (filing.public_day, filing.accession)))
+
+
+def shipped_fund_filings(list_name: str) -> tuple[FundFiling, ...]:
+    """The filings of a list that come with the product, the earliest first."""
+    text = resources.files(__package__).joinpath(_SHIPPED[list_name]).read_text(encoding="utf-8")
+    shipped = json.loads(text)
+    columns = shipped["columns"]
+    return tuple(
+        FundFiling(
+            filing["accession"],
+            filing["form"],
+            filing["filing_url"],
+            date.fromisoformat(filing["report_day"]),
+            date.fromisoformat(filing["public_day"]),
+            None,
+            tuple(str(number) for number in range(1, filing["positions"] + 1)),
+            tuple(
+                FilingMember(str(number), dict(zip(columns, row, strict=True)))
+                for number, row in enumerate(filing["members"], 1)
+            ),
+        )
+        for filing in shipped["filings"]
+    )
 
 
 def filing_membership_clock(

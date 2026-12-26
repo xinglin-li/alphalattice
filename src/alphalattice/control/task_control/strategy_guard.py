@@ -12,6 +12,10 @@ heard, so `RUNTIME` names the ones a strategy may import, and the engines that r
 Parquet are not among them. It stops a mistake, not an attacker.
 
 numpy and pandas load before the file does, so the first day pays for none of it.
+
+A file with `fit` is asked for it in a child of its own, and what it returns leaves as bytes.
+Reading them as Python objects runs whatever they say, so it is done here alone, in the child of
+the same file, and afresh for each day: a day that changes its copy changes no other day's.
 """
 
 from __future__ import annotations
@@ -22,6 +26,7 @@ import importlib
 import json
 import numbers
 import os
+import pickle
 import sys
 import time
 import zoneinfo
@@ -41,7 +46,7 @@ from alphalattice.control.task_control.plugin_guard import (
     hold_system_facts,
     install,
 )
-from alphalattice.control.task_control.strategy_day import GIVES, Day
+from alphalattice.control.task_control.strategy_day import Day, FitDay
 
 RUNTIME = ("numpy", "pandas", "scipy", "sklearn", "statsmodels")
 """The libraries a strategy may import beside Python's own."""
@@ -59,7 +64,10 @@ MEMORY = "task_control.strategy_memory"
 NETWORK = "task_control.strategy_network_refused"
 PROCESS = "task_control.strategy_process_refused"
 WRITE = "task_control.strategy_write_refused"
-REFUSES = frozenset({READ, IMPORT, FAILED, ANSWER, MEMORY, NETWORK, PROCESS, WRITE})
+FIT = "task_control.strategy_fit_invalid"
+MODEL_BYTES = 16_000_000
+"""The most that what `fit` returns may be, as bytes: some thousand trees."""
+REFUSES = frozenset({READ, IMPORT, FAILED, ANSWER, FIT, MEMORY, NETWORK, PROCESS, WRITE})
 """Every fault of a file's own that its child can name."""
 _OWN = {
     "task_control.plugin_network_refused": NETWORK,
@@ -168,11 +176,36 @@ class Strategy:
         self._guard.refusals.clear()
         self._guard.absent = None
         load = importlib.import_module  # lazy: the file's own bytes, behind the guard
-        self._positions = self._run(lambda: load(_MODULE).positions)
+        self._file = self._run(lambda: load(_MODULE))
+        self._answers = self._run(lambda: getattr(self._file, params["asks"]))
+        self.model: bytes | None = None
+        """What the file's last fit returned."""
+
+    def fit(self, day: FitDay) -> bytes:
+        """What the file learns by a day, as the bytes its later days read."""
+        output = self._run(lambda: self._file.fit(day), day)
+        if output is None:
+            raise StrategyRefused(FIT, "fit returned nothing")
+        kept = self._run(lambda: _as_bytes(output))
+        if len(kept) > MODEL_BYTES:
+            raise StrategyRefused(FIT, f"what fit returned is {len(kept) / 1e6:.1f} MB")
+        return kept
+
+    def read_model(self) -> object:
+        """A copy of what the last fit returned."""
+        assert self.model is not None
+        try:
+            return pickle.loads(self.model)
+        except MemoryError:
+            raise
+        except Exception as error:
+            words = f"what fit returned cannot be read back: {type(error).__name__}: {error}"
+            raise StrategyRefused(FIT, words) from error
 
     def answer(self, day: Day) -> list[list[object]]:
-        """The file's shares for a day, as pairs, so a name given twice stays twice."""
-        output = self._run(lambda: self._positions(day), day)
+        """The file's number for each name on a day, as pairs, so a name given twice stays
+        twice."""
+        output = self._run(lambda: self._answers(day), day)
         if output is None or not hasattr(output, "items"):
             raise StrategyRefused(ANSWER, f"it returned {_kind(output)}")
         return self._run(lambda: [[_name(name), _share(share)] for name, share in output.items()])
@@ -195,18 +228,29 @@ class Strategy:
     def _fault(self, error: BaseException, day: Day | None) -> StrategyRefused:
         """An error of the file's as a refusal, with its line and the nearest name it meant."""
         line = _line_of(error.__traceback__)
+        if isinstance(error, StrategyRefused):
+            return StrategyRefused(error.code, error.detail, line)
         if isinstance(error, MemoryError):
             return StrategyRefused(MEMORY, str(error), line)
         if isinstance(error, ImportError):
             return StrategyRefused(IMPORT, self._guard.absent or error.name or str(error), line)
         words = f"{type(error).__name__}: {error}"
         if day is not None and isinstance(error, KeyError) and error.args:
-            known = [*day.factors.columns, *day.scores.columns, *day.names]
+            scores = day.scores.columns if hasattr(day, "scores") else ()
+            known = [*day.factors.columns, *scores, *day.names]
             near = difflib.get_close_matches(str(error.args[0]), known, n=3)
             words += f"; the nearest names are {', '.join(near)}" if near else ""
         if day is not None and isinstance(error, AttributeError) and error.obj is day:
-            words += f"; day gives {GIVES}"
+            words += f"; day gives {day.gives()}"
         return StrategyRefused(FAILED, words, line)
+
+
+def _as_bytes(output: object) -> bytes:
+    """What `fit` returned as bytes, in one fixed form: equal fits give equal bytes."""
+    try:
+        return pickle.dumps(output, protocol=5)
+    except (pickle.PicklingError, TypeError, AttributeError) as error:
+        raise StrategyRefused(FIT, f"what fit returned cannot be kept: {error}") from error
 
 
 def _kind(value: object) -> str:
@@ -245,10 +289,18 @@ def serve(given: BufferedReader, say: Callable[[int, dict[str, Any]], None]) -> 
         while line := given.readline():
             header = json.loads(line)
             asked = header["id"]
-            day = Day(header, _block(given, header["bytes"]))
-            started = time.perf_counter()
-            shares = strategy.answer(day)
-            say(asked, {"result": {"shares": shares, "seconds": time.perf_counter() - started}})
+            block, found = _block(given, header["bytes"]), dict[str, Any]()
+            if "model" in header:
+                strategy.model = bytes(_block(given, header["model"]))
+            if "past" in header:
+                fit_day = FitDay(header, block)
+                started = time.perf_counter()
+                found["model"] = base64.b64encode(strategy.fit(fit_day)).decode()
+            else:
+                day = Day(header, block, strategy.read_model if strategy.model else None)
+                started = time.perf_counter()
+                found["shares"] = strategy.answer(day)
+            say(asked, {"result": found | {"seconds": time.perf_counter() - started}})
     except Refused as refusal:
         line_of_file = getattr(refusal, "line", None)
         error = {"code": refusal.code, "detail": refusal.detail, "line": line_of_file}

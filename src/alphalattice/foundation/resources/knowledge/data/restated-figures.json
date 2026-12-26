@@ -1,0 +1,53 @@
+{
+ "title": {
+  "en": "A company's figure may be restated",
+  "zh": "财务数据会被重述"
+ },
+ "names": {
+  "en": [
+   "fundamentals",
+   "restatement",
+   "as first reported",
+   "company facts"
+  ],
+  "zh": [
+   "重述",
+   "基本面数据",
+   "首次披露"
+  ]
+ },
+ "claim": {
+  "en": "A database may hold a past quarter's figures as restated later. Portfolios chosen from such a database, and from one without looking ahead or picking survivors, had significantly different returns.",
+  "zh": "数据库中某一季度的数字，可能是后来重述的结果。分别用此类数据库和没有前视与幸存者偏差的数据库选股，组合收益差异显著。",
+  "by": [
+   "livnat",
+   "banz"
+  ]
+ },
+ "ignored": {
+  "en": "The test knows which reports were wrong. The past itself changes too: across seven copies of one database of analysts' advice, from 1.6% to 21.7% of the records differed from one copy to the next.",
+  "zh": "等于回测事先知道哪些报告有误。历史记录本身也会变化：同一分析师评级数据库的七个版本之间，有 1.6% 至 21.7% 的记录前后不一致。",
+  "by": [
+   "ljungqvist"
+  ]
+ },
+ "instead": {
+  "en": "Keep each value with the filing it came from and the time that filing was accepted, and read the last one before the decision.",
+  "zh": "每个数值都附上来源公告及其受理时间，取决策时点之前的最后一个。"
+ },
+ "fails": {
+  "en": "Ratios made from prices alone have nothing to restate.",
+  "zh": "仅由价格计算的指标不存在重述。"
+ },
+ "against": {
+  "en": "It does not always matter: restated earnings explained little of the gap between two measures of the drift after earnings. For a question about the business itself, the corrected figure is the better one.",
+  "zh": "影响并非总是显著：衡量业绩公告后漂移的两种方法之间的差距，几乎不能由重述解释。若研究的是经营状况而非交易，更正后的数字更合适。",
+  "by": [
+   "livnat"
+  ]
+ },
+ "use": [
+  "evidence quote"
+ ],
+ "checked": "2026-12-25"
+}

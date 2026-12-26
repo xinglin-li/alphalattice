@@ -1,7 +1,7 @@
 # Work with research agents
 Last checked: 2026-12-25 against 0.3.0 at develop `86dae6bb858cb3f2b372f4b6e79fa8c4a03e9908`
 
-Claude Code or Codex leads your research; AlphaLattice calculates, validates and
+The agent of your app leads your research; AlphaLattice calculates, validates and
 records it. With the Claude Code plugin, the installing agent continues in the same
 session; on Codex, a new session in the folder starts the server. A session binds itself
 when it first works on the workspace. The [agent guide](../../AGENTS.md)
@@ -11,8 +11,9 @@ procedures. On Claude Code desktop, the agent can start the Host in the app's
 Terminal panel. Without a panel, it gives the person the exact offered terminal
 command. On Windows Codex, a command the agent runs cannot start the Host: the
 agent calls the alphalattice MCP tool `serve_workspace`, which starts it outside
-the turn's sandbox. If Codex lists no such tool, the agent tells the person that Codex
-loads that server only in a trusted project, and stops.
+the turn's sandbox. If Codex lists no such tool, open a new session in the folder. The
+plugin's server needs no trust; one set up by the project's own configuration starts only in a
+trusted folder.
 With network access already approved, startup and binding need no person step.
 The first authenticated research request binds the Codex session. If Codex denies
 the local Host connection, the agent asks once for network approval. See

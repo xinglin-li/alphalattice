@@ -27,6 +27,7 @@ from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
     full_request_document,
 )
+from alphalattice.interface.local_application.tool_table import COMMANDS as TOOL_COMMANDS
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 
 OPERATIONS: Final[tuple[str, ...]] = tuple(get_args(PortfolioResearchOperation.__value__))
@@ -884,15 +885,59 @@ GRAMMAR: Final[dict[str, Command]] = {
     "EXPERIENCE_SQL": Command(
         "experience",
         "sql",
-        "Answers one read-only SELECT over the history's views and their macros, at most 1,000 "
-        "rows, with no table, file, network or path past them in reach; anything else is refused "
-        "by name.",
+        "Answers one read-only SELECT, as `data ask` does, over the history's views and the "
+        "market's.",
+    ),
+    "DATA_SHOW": Command(
+        "data",
+        "show",
+        "Lists what a question to the data may read: the prices, companies, index lists and "
+        "filings here, each view with a line for every column, its span, how many rows it holds "
+        "and questions already put to it; and the history's views.",
+    ),
+    "DATA_ASK": Command(
+        "data",
+        "ask",
+        "Answers one read-only SELECT over the views `data show` lists, at most 1,000 rows; a "
+        "statement it refuses is told what to change.",
+        "experience_statement",
+    ),
+    "DATA_TAKE": Command(
+        "data",
+        "take",
+        "Writes a whole table of prices, companies, lists or filings to one CSV file that any "
+        "script or spreadsheet opens: one SELECT's, or that of the names, fields and days given.",
+        "experience_statement",
     ),
     "EXPERIENCE_RECORD": Command(
         "experience",
         "record",
         "Records a review's note on an ended trial or Task, or on a goal, with its verdict; the "
-        "Host renders the note into an experience.",
+        "Host renders the note into an experience, and each of its lessons stands by itself.",
+    ),
+    "EXPERIENCE_ABOUT": Command(
+        "experience",
+        "about",
+        "Corrects what a recorded lesson is about, so that later work on the same finds it: the "
+        "list given takes the place of the one it has.",
+    ),
+    "EXPERIENCE_WEIGH": Command(
+        "experience",
+        "weigh",
+        "Records what a later work or lesson found of an earlier lesson: that it says the same or "
+        "stands apart after all, or that what it says holds or fails there, and why.",
+    ),
+    "DIRECTION_KEEP": Command(
+        "direction",
+        "keep",
+        "Keeps the person's own words on how research should go from now on, which every later "
+        "research is handed as it opens; it grants nothing and starts nothing.",
+    ),
+    "DIRECTION_TAKE_BACK": Command(
+        "direction",
+        "take-back",
+        "Takes back a direction of the person's, by their own words: no later research is handed "
+        "it, and it stays in the record.",
     ),
     "RESEARCH_INPUTS": Command(
         "input",
@@ -950,9 +995,15 @@ GRAMMAR: Final[dict[str, Command]] = {
     "STRATEGY_JUDGE": Command(
         "strategy",
         "judge",
-        "Runs a checked strategy file over the past beside holding its own list and shows its "
-        "scorecard; the same bytes again show the result they had, and a stopped run goes on.",
+        "Judges a checked strategy or model file, reads the latest scorecard on a bare repeat, "
+        "accepts a declared span ending at least a month later, and resumes a stopped run.",
         "strategy_file",
+    ),
+    "STRATEGY_WATCH": Command(
+        "strategy",
+        "watch",
+        "Compares settled results with each running strategy's historical range to show when "
+        "a sustained shortfall began, with daily results for a named strategy.",
     ),
     "STRATEGY_DEACTIVATE": Command(
         "strategy",
@@ -996,9 +1047,9 @@ GRAMMAR: Final[dict[str, Command]] = {
     "RESEARCH_UPDATE_PLAN": Command(
         "research-update",
         "plan",
-        "Plans a research update bringing data, scores, calibration and the book to the latest "
-        "completed session, or to the close before --date, the trade date whose positions it "
-        "yields, for the one strategy that runs forward unless --package names one of several.",
+        "Plans the stages a running strategy needs through the latest completed session or the "
+        "close before the trade date given by --date, with --package to name one of several "
+        "strategies.",
     ),
     "RESEARCH_UPDATE_READBACK": Command(
         "research-update",
@@ -1175,6 +1226,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "show",
         "Shows the workspace's inputs, recent studies and Tasks, data state, and next steps.",
     ),
+    **{operation: Command(*row) for operation, row in TOOL_COMMANDS.items()},
 }
 """Every operation's command, declared (the user, 2026-10-01: the CLI's grammar). Two operations
 share a command only where their required selectors tell them apart (`study show <id>` or
@@ -1215,6 +1267,7 @@ FLAGS: Final[dict[str, str]] = {
     "analyst_reads_bundles": "bundles",
     "analyst_reads_mode": "mode",
     "automation_enabled": "enabled",
+    "later_index_changes": "later",
     "automation_package_ids": "packages",
     "declared_capital_usd": "capital-usd",
     "backup_generations_kept": "keep",
@@ -1294,6 +1347,13 @@ FLAGS: Final[dict[str, str]] = {
     "experience_limit": "limit",
     "experience_query": "query",
     "experience_statement": "statement",
+    "lesson_id": "lesson",
+    "lesson_about": "about",
+    "lesson_found": "found",
+    "lesson_by": "by",
+    "lesson_why": "why",
+    "direction_id": "direction",
+    "direction_said": "said",
     "review_subject": "reviews",
     "review_verdict": "verdict",
     "incident_key": "incident",
@@ -1308,6 +1368,10 @@ FLAGS: Final[dict[str, str]] = {
     "decision_id": "decision",
     "decision_answer": "answer",
     "strategy_replaced": "in-place-of",
+    "table_names": "names",
+    "table_list": "list",
+    "table_fields": "fields",
+    "table_format": "as",
     "evidence_documents_per_issuer": "per-issuer",
     "evidence_total_documents": "documents",
     "evidence_total_bytes": "bytes",
@@ -1497,6 +1561,7 @@ HELP_GROUPS: Final[tuple[tuple[str, tuple[tuple[str, str], ...]], ...]] = (
             ("workbench", "Get a fresh single-use link from the serving Host."),
             ("goal", "A goal an agent works for: open or take it, note it, submit it."),
             ("road", "A registered road the Host walks: propose it, run it, cancel it."),
+            ("data", "The market here, asked in one SELECT: what may be read, and the question."),
             ("first-use", "The first use from the person's sentence: its goal and its data."),
             ("tryout", "The five-minute trial in its own workspace."),
             ("task", "A Task, the work a command started: show it, wait on it, cancel it."),
@@ -1525,6 +1590,10 @@ HELP_GROUPS: Final[tuple[tuple[str, tuple[tuple[str, str], ...]], ...]] = (
             ),
             ("training", "A component's model-training inputs."),
         ),
+    ),
+    (
+        "Small questions, answered in seconds",
+        (("analyze", "One question about a share, an index, a Sector, a strategy or the book."),),
     ),
     (
         "Portfolio",
@@ -1567,6 +1636,7 @@ HELP_GROUPS: Final[tuple[tuple[str, tuple[tuple[str, str], ...]], ...]] = (
             ("record", "Everything done in the workspace, each by its id."),
             ("history", "Past studies, results, updates and reviews."),
             ("experience", "Trials, measures and conclusions from recorded research."),
+            ("direction", "What the person said of how research should go."),
         ),
     ),
     (
@@ -1585,6 +1655,7 @@ HELP_GROUPS: Final[tuple[tuple[str, tuple[tuple[str, str], ...]], ...]] = (
     (
         "The CLI itself",
         (
+            ("lookup", "What the product has for a wish or a question said in a sentence."),
             ("answer", "A saved full answer read locally, without a Host or fresh verification."),
             ("problem", "A redacted local problem report, reviewed before sending."),
             ("serve", "Start the Local Web Host on this workspace."),
@@ -1623,6 +1694,8 @@ TOOL_OPERATIONS: Final[frozenset[str]] = frozenset(
         "REFLECTION_READ",
         "GOAL_SUBMIT",
         "DATA_ISSUES",
+        # A question to the market in one SELECT.
+        "DATA_ASK",
         # The person's answers a first use relays.
         "NETWORK_ACCESS_SET",
         "EVIDENCE_CONSENT_SET",

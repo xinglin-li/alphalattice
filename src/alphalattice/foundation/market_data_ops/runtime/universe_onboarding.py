@@ -29,6 +29,7 @@ from alphalattice.capabilities.data.contracts import SymbolQualityReport
 from alphalattice.capabilities.data.errors import DataQualityError
 from alphalattice.capabilities.data.quality import diagnose_daily_table
 from alphalattice.capabilities.domain_contracts.host_stop import stop_predicate
+from alphalattice.capabilities.domain_contracts.ranked_history import RANKED_SESSIONS
 from alphalattice.capabilities.domain_contracts.spans import spanned
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.market_data_ops.runtime.hydration import (
@@ -58,6 +59,8 @@ from alphalattice.foundation.market_data_ops.sources.sanitization import (
     sanitize_columns,
 )
 from alphalattice.foundation.market_data_ops.sources.universe import (
+    NASDAQ_100_PRICES,
+    NASDAQ_100_STANDARD,
     ORIGINAL_RESEARCH_WHITELIST_STANDARD,
     CurrentUniverseBootstrap,
     ResearchWhitelistStandard,
@@ -196,6 +199,8 @@ def history_floor(
 ) -> date:
     """The first session `standard` admits history from: its minimum history calendar years
     before `value` (ten under the original standard), clipping leap days to February 28."""
+    if standard.construction_rule == NASDAQ_100_STANDARD.construction_rule:
+        return value - NASDAQ_100_PRICES
     years = standard.minimum_history_calendar_years
     try:
         return value.replace(year=value.year - years)
@@ -347,11 +352,14 @@ def quality_verdicts(
     history_start: date,
     observed_at: datetime,
     provider: str,
+    enough: int | None = None,
 ) -> list[QualityVerdict]:
     """Each unit's quality-gate verdict, ``(listing, symbol, calendar)`` in order, over one
     table of their rows (``_QUALITY_COLUMNS``) and their calendars' schedules from the history
     start: the verdict each gets alone, as one diagnosis of every unit that passes its
-    prechecks. A value the daily table refuses refuses the whole call with its code."""
+    prechecks. A value the daily table refuses refuses the whole call with its code. Prices that
+    begin after the history start are too few, or where there are ``enough`` sessions of them, are
+    judged from their own first one."""
     listing_ids = [listing_id for listing_id, _symbol, _calendar in units]
     table = table.filter(
         pc.greater_equal(table.column("session_date"), pa.scalar(history_start, pa.date32()))
@@ -369,7 +377,19 @@ def quality_verdicts(
         observed = np.unique(dates[bounds[index] : bounds[index + 1]])
         seen = int(np.count_nonzero(np.isin(expected, observed)))
         missing = int(expected.size) - seen
-        if not expected.size or not observed.size or observed[0] > expected[0]:
+        late = bool(expected.size and observed.size and observed[0] > expected[0])
+        if late and enough is not None and observed.size >= enough:
+            first = observed[0].item()
+            schedule = schedules[calendar_id]
+            [verdicts[index]] = quality_verdicts(
+                [units[index]],
+                table.slice(bounds[index], bounds[index + 1] - bounds[index]),
+                {calendar_id: schedule.filter(pc.greater_equal(schedule["session_date"], first))},
+                history_start=first,
+                observed_at=observed_at,
+                provider=provider,
+            )
+        elif not expected.size or not observed.size or late:
             ratio = missing / int(expected.size) if expected.size else 1.0
             verdicts[index] = QualityVerdict(
                 eligible=False,
@@ -555,6 +575,8 @@ class CurrentUniverseOnboarding:
         if self.provider.name != self.acquisition_manifest.profile.provider:
             raise ValueError("onboarding provider is not bound to acquisition profile")
         self._hold = _RunnerHold(self.store)
+        rule = self.bootstrap.standard.construction_rule
+        self._takes_the_young = rule == NASDAQ_100_STANDARD.construction_rule
         self._calendar_by_symbol = _listing_calendar(self.bootstrap)
         known_listing_ids = {listing.listing_id for listing in self.acquisition_manifest.listings}
         if self.requested_listing_ids != tuple(sorted(set(self.requested_listing_ids))) or (
@@ -875,6 +897,20 @@ class CurrentUniverseOnboarding:
             return self._outcome(
                 CurrentUniverseOnboardingStatus.BLOCKED,
                 failure_code="data.current_universe_no_feature_ready_listings",
+            )
+        floor = self.bootstrap.standard.minimum_factor_listings
+        whole = not self.requested_listing_ids  # a few asked for again join a list that stands
+        if self._takes_the_young and whole and len(eligible_listing_ids) < floor:
+            # Whoever takes this up again asks the provider once more for the ones it did not give.
+            for item in listings:
+                category = listing_outcome_category(item.state, failure_code=item.failure_code)
+                if category == "ACQUISITION_FAILURE":
+                    self._mark_listing(item, state="PENDING", observed_at=now, origin=None)
+            self.store.set_current_universe_onboarding_lifecycle(
+                self.onboarding_id, lifecycle="BLOCKED", observed_at=now
+            )
+            return self._outcome(
+                CurrentUniverseOnboardingStatus.BLOCKED, failure_code="data.too_few_companies"
             )
         quality_admission_hash = self._quality_admission_hash(listings)
         research_manifest = build_quality_filtered_research_manifest(
@@ -1693,6 +1729,7 @@ class CurrentUniverseOnboarding:
             history_start=cast(date, self.history_start),  # set at __post_init__
             observed_at=observed_at,
             provider=self.provider.name,
+            enough=RANKED_SESSIONS if self._takes_the_young else None,
         )
         passing: set[str] = set()
         admitted: list[_Admitted] = []

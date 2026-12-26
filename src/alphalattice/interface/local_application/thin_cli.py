@@ -51,7 +51,16 @@ from alphalattice.capabilities.domain_contracts.waits import (
     wait_until,
 )
 from alphalattice.kernel.clock import wall_time_ns
-from alphalattice.kernel.config import DATA_ROOT_ENV, HOST_RESIDENT_ENV, data_root
+from alphalattice.kernel.config import (
+    AGENT_HOSTS,
+    DATA_ROOT_ENV,
+    HOST_RESIDENT_ENV,
+    UNNAMED,
+    Change,
+    data_root,
+    declare,
+    project_declared,
+)
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.door import (
     CLI_OPERATION as CLI_OPERATION,
@@ -84,9 +93,8 @@ START_SECONDS: Final = HOST_READY_SECONDS + 30.0
 CLIENT_HEADER: Final = "X-Alphalattice-Client"
 WORKSPACE_HEADER: Final = "X-Alphalattice-Workspace"
 INSTANCE_HEADER: Final = "X-Alphalattice-Instance"
-AGENT_SESSION_VARIABLES: Final = (
-    ("claude-code", "CLAUDE_CODE_SESSION_ID"),
-    ("codex", "CODEX_THREAD_ID"),
+AGENT_SESSION_VARIABLES: Final = tuple(
+    (host.host_id, host.session_variable) for host in AGENT_HOSTS.values()
 )
 """The native environment variable naming each vendor's session."""
 CLI_ENVIRONMENT: Final = (
@@ -103,8 +111,7 @@ CLI_ENVIRONMENT: Final = (
     "XDG_DATA_HOME",
     "HOME",
     "USERPROFILE",
-    "CLAUDE_CONFIG_DIR",
-    "CODEX_HOME",
+    *(host.home_variable for host in AGENT_HOSTS.values() if host.home_variable),
     "PROGRAMDATA",
     "TMPDIR",
     "ALPHALATTICE_LAUNCH",
@@ -605,6 +612,32 @@ def select(argv: list[str], cwd: Path) -> Invocation | None:
 def agent_session_values(environ: Mapping[str, str]) -> dict[str, str]:
     """Read each vendor's raw session value before its caller interprets it."""
     return {vendor: environ.get(name, "") for vendor, name in AGENT_SESSION_VARIABLES}
+
+
+def name_the_folders_session() -> None:
+    """Name the session of an agent whose app names none: the folder it set AlphaLattice up in.
+
+    Such an app is known by one thing, the mark its setup left there, so everything asked from
+    that folder is one session's. A command inside a named app's session keeps that app's, and a
+    mark that setup's own reader refuses names nobody.
+    """
+    if _agent():
+        return
+    unnamed, here = AGENT_HOSTS[UNNAMED], Path.cwd()
+    try:
+        folder = next(
+            (
+                one
+                for one in (here, *here.parents)
+                if project_declared(one, unnamed.configuration, UNNAMED)
+            ),
+            None,
+        )
+    except (OSError, ValueError):
+        return
+    if folder is not None:
+        session = f"folder-{workspace_connection_key(folder).rpartition(':')[2][:16]}"
+        declare(Change("agent-folder", {unnamed.session_variable: session}))
 
 
 def caller_settings() -> dict[str, str]:

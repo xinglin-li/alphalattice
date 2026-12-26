@@ -49,11 +49,12 @@ class PortfolioReportContext:
 if TYPE_CHECKING:
     from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
         LeftHolding,
-        PortfolioDecisionCheckpoint,
         PortfolioUpdatePositions,
         PortfolioUpdatePublication,
+        RunningBook,
         UnpricedHolding,
     )
+    from alphalattice.investment.portfolio_strategy_lab.application.file_book import OldAnswer
 
 
 DECISION_WORDS = {
@@ -136,9 +137,13 @@ def _revision_words(current: PortfolioUpdatePublication) -> str:
 
 
 def render_decision_update(
-    checkpoint: PortfolioDecisionCheckpoint, history: tuple[PortfolioUpdatePublication, ...]
+    checkpoint: RunningBook,
+    history: tuple[PortfolioUpdatePublication, ...],
+    *,
+    stands: OldAnswer | None = None,
 ) -> str:
-    """Render already-computed QA values, independently of models or network."""
+    """Render already-computed QA values, independently of models or network. `stands` is what a
+    strategy file's book stands on while its file gives no answer."""
     from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
         portfolio_update_positions,
     )
@@ -217,10 +222,11 @@ def render_decision_update(
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         f"<title>Portfolio decision and settlement QA</title><style>{_STYLE}</style><main>"
         "<h1>Portfolio decision and settlement QA</h1>"
-        f"<p>{html.escape(checkpoint.package.strategy_id)} · {DECISION_WORDS[current.claim]}</p>"
+        f"<p>{html.escape(checkpoint.strategy)} · {DECISION_WORDS[current.claim]}</p>"
         f"<p>Observed through {current.observed_through}; "
         f"published {current.published_at.isoformat()}</p>"
-        f"<p>{DECISION_WORDS[label]}. Weights are portfolio percentages, "
+        + ("" if stands is None else f"<p>{html.escape(standing_words(stands))}</p>")
+        + f"<p>{DECISION_WORDS[label]}. Weights are portfolio percentages, "
         "not account holdings or orders.</p>"
         "<p>Final weights evaluate the original sealed inputs against observed entry prices. "
         "Daily observations do not imply real-time execution. "
@@ -290,6 +296,23 @@ a[href]::after{content:""}}
 
 def _pct(value: float) -> str:
     return format_book_weight(value, precision=2)
+
+
+def standing_words(stands: OldAnswer) -> str:
+    """What a reader is told of a book whose file gave no answer: for how long, whose answer it
+    stands on, why, and what happens next."""
+    days = (
+        f"on {stands.since}"
+        if stands.sessions == 1
+        else f"for {stands.sessions} sessions in a row, since {stands.since}"
+    )
+    held = "the judged run's last book" if stands.answered is None else str(stands.answered)
+    return (
+        f"The strategy file gave no answer {days}. The book stands on "
+        f"{'' if stands.answered is None else 'the answer of '}{held} and trades nothing "
+        f"meanwhile. {stands.cause.words} It is asked again each session; a corrected file runs "
+        "once it is judged."
+    )
 
 
 def _late_split_words(current: PortfolioUpdatePublication) -> str:

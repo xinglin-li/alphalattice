@@ -1,0 +1,20 @@
+{
+  "host_id": "vs-code",
+  "title": "VS Code",
+  "session_variable": "COPILOT_AGENT_SESSION_ID",
+  "configuration": ".vscode/settings.json",
+  "shell": "powershell",
+  "follow": "on VS Code, run this command once with mode \"async\" and without --max-wait, then end your turn: it keeps running, and VS Code starts you again with its answer when it ends. Act on that answer, which leads with its step. A wait that ends early never ends the work: run the continuation it prints, and do not start the work again",
+  "start_member": "task(agent_type=\"{role}\", name=\"<role and pack>\", description=\"Read Analyst bundle\", prompt=<pack assignment>, mode=\"background\")",
+  "roles": ".github/agents",
+  "role_tools": {
+    "Read": "read",
+    "Write": "edit",
+    "Edit": "edit",
+    "Grep": "search",
+    "Glob": "search",
+    "Bash": "execute"
+  },
+  "role_model": null,
+  "role_effort": null
+}

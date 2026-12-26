@@ -57,6 +57,7 @@ from alphalattice.interface.local_application.questions import (
 from alphalattice.interface.local_application.questions import (
     ANALYST_SESSION_BYTES as ANALYST_SESSION_BYTES,
 )
+from alphalattice.kernel.config import one_agent
 from alphalattice.kernel.identity import BLAKE3_TAG, is_blake3
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
     BookSelector,
@@ -1040,8 +1041,20 @@ def _analyst_question(
         else "May I start the Analyst subagents?"
     )
     offer_zh = "你希望用哪种方式阅读?" if "IN_SESSION" in modes else "可以启动分析师子代理吗?"
+    methods = f"In-session reading is offered when the total fits {bound} bytes. {estimates}"
+    methods_zh = f"总大小在 {bound} 字节以内才提供本会话阅读。{estimates_zh}"
+    if modes == ("IN_SESSION",):  # an app that starts no helpers
+        about = "" if bundle_bytes is None else f", in about {serial} minutes"
+        about_zh = "" if bundle_bytes is None else f", 约需 {serial} 分钟"
+        methods = f"I read them myself, one after another{about}."
+        methods_zh = f"我会自己逐份阅读{about_zh}。"
+        offer, offer_zh = "May I start?", "可以开始吗?"
     reason = {
         "review": ("This is a different review. ", "这是另一项审核。"),
+        "reading method": (
+            "You approved reading by helpers, which this app does not start. ",
+            "你先前同意由助手阅读, 而此应用无法启动助手。",
+        ),
         "bundle count": ("The bundle count exceeds the prior limit. ", "材料数量超出先前上限。"),
         "estimated reading time": (
             "The estimated reading time is outside the prior limit. ",
@@ -1059,14 +1072,12 @@ def _analyst_question(
             "words": (
                 "".join(reason[change][0] for change in changes)
                 + f"This review has {bundles} Analyst bundles ({size}). "
-                f"In-session reading is offered when the total fits {bound} bytes. "
-                f"{estimates} Your answer also stands for later reviews in this workspace within "
+                f"{methods} Your answer also stands for later reviews in this workspace within "
                 f"these limits. {offer}"
             ),
             "words_zh": "".join(reason[change][1] for change in changes)
             + f"本次审核有 {bundles} 份分析师材料。{size_zh}。"
-            f"总大小在 {bound} 字节以内才提供本会话阅读。"
-            f"{estimates_zh}你的答复也适用于此工作区之后在这些上限内的审核。{offer_zh}",
+            f"{methods_zh}你的答复也适用于此工作区之后在这些上限内的审核。{offer_zh}",
             "choices": choices,
         }
     )
@@ -1078,7 +1089,8 @@ def analyst_reads_offer(
     """Present the exact queued question and its one existing route for the person's answer.
     With `on_the_page` the open Workbench shows it, and the answer sends the person there."""
     how = ANALYST_READS_ASK_HOW
-    offered = "<SUBAGENTS or IN_SESSION>" if "IN_SESSION" in question["choices"] else "SUBAGENTS"
+    choices = list(question["choices"])
+    offered = f"<{' or '.join(choices)}>" if choices[1:] else choices[0]
     bundles = question["analyst_reads_bundles"]
     relay = [
         *_COMMAND,
@@ -1167,8 +1179,9 @@ def analyst_reads_answer(
         return answer
     if record and analyst_answer_stands(record):
         answer["standing_choice"] = analyst_standing_words(record)
-    fits = bundle_bytes is not None and bundle_bytes <= ANALYST_SESSION_BYTES
-    modes = ANALYST_READS_MODES if fits else ("SUBAGENTS",)
+    alone = provenance is not None and one_agent(provenance.vendor)  # it has nobody else to ask
+    fits = alone or (bundle_bytes is not None and bundle_bytes <= ANALYST_SESSION_BYTES)
+    modes = ("IN_SESSION",) if alone else ANALYST_READS_MODES if fits else ("SUBAGENTS",)
     scoped = (road_choice is not None and kept == road_choice) or (
         record is not None
         and analyst_answer_scoped(record, review, f"first-use:{first_use}" if first_use else "")
@@ -1184,7 +1197,8 @@ def analyst_reads_answer(
             bundles,
             None if bundle_bytes is None else analyst_subagent_minutes(bundle_bytes),
         )
-        changes = analyst_consent_changes(record, offered)
+        # an app that starts no helpers cannot read as the person approved, so it asks for its way
+        changes = ("reading method",) if alone else analyst_consent_changes(record, offered)
         if not changes:
             return answer
     if (
@@ -1290,7 +1304,8 @@ def analyst_question_covered(workspace: Path, question: dict[str, Any], goal: st
         fits = "IN_SESSION" in question.get("choices", {})
         enough = record["answered_for"] >= question["analyst_reads_bundles"]
         return fits and enough and analyst_answer_scoped(record, *scopes)
-    return not analyst_consent_changes(record, AnalystReadLimit.from_question(question))
+    helpers = "SUBAGENTS" in question.get("choices", ANALYST_READS_MODES)
+    return helpers and not analyst_consent_changes(record, AnalystReadLimit.from_question(question))
 
 
 def analyst_standing_words(record: dict[str, Any]) -> str:

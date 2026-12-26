@@ -2,23 +2,29 @@ import json
 from dataclasses import replace
 from datetime import UTC, date, datetime
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
+from alphalattice.capabilities.data.enums import UniverseIndex
 from alphalattice.foundation.factor_research.experiments.execution import (
     factor_policies_at_scale,
 )
 from alphalattice.foundation.market_data_ops.runtime.universe_onboarding import history_floor
+from alphalattice.foundation.market_data_ops.sources import universe as sources
 from alphalattice.foundation.market_data_ops.sources.manifest import (
     build_current_index_acquisition_manifest,
     build_quality_filtered_research_manifest,
     default_qualification_policy_hash,
 )
 from alphalattice.foundation.market_data_ops.sources.universe import (
+    NASDAQ_100_STANDARD,
     ORIGINAL_RESEARCH_WHITELIST_STANDARD,
     CandidateMembershipEvidence,
     CurrentUniverseCandidate,
     CurrentUniverseCandidateManifest,
+    ResearchWhitelistStandard,
     bootstrap_from_candidate_manifest_document,
     candidate_manifest_document,
 )
@@ -44,9 +50,12 @@ def _profile(root: Path) -> Path:
     return path
 
 
-def _document(years: int, listings: int = 100) -> dict[str, object]:
+def _document(
+    years: int,
+    listings: int = 100,
+    standard: ResearchWhitelistStandard = ORIGINAL_RESEARCH_WHITELIST_STANDARD,
+) -> dict[str, object]:
     """Two candidates' persisted document, its content hash sealed as a source writes it."""
-    standard = ORIGINAL_RESEARCH_WHITELIST_STANDARD
     candidates = tuple(
         CurrentUniverseCandidate(
             symbol=symbol,
@@ -165,3 +174,49 @@ def test_a_persisted_floor_is_refused_unless_sealed_and_within_the_original(
     """A document's floor is trusted only as sealed, whole and no longer than ten years."""
     with pytest.raises(ValueError, match="persisted candidate manifest"):
         bootstrap_from_candidate_manifest_document(_document(years) | change)
+
+
+@pytest.mark.proves("market_data_ops.a_list_names_its_indexes_and_its_small_sectors")
+def test_the_nasdaq_100_keeps_its_own_rule_floor_and_small_sectors(tmp_path: Path) -> None:
+    """Its document is read back as itself, and its manifest measures nothing against a sector
+    of fewer than five; every other list asks each sector for five."""
+    small, large = (
+        build_current_index_acquisition_manifest(
+            _profile(tmp_path), bootstrap_from_candidate_manifest_document(document)
+        )
+        for document in (_document(2, 80, NASDAQ_100_STANDARD), _document(10))
+    )
+    held = bootstrap_from_candidate_manifest_document(_document(2, 80, NASDAQ_100_STANDARD))
+    assert held.standard == NASDAQ_100_STANDARD
+    assert history_floor(date(2026, 9, 10), held.standard) == date(2024, 5, 23)
+    assert small.universe_components == ("NASDAQ100",)
+    counts = {"Technology": 5, "Energy": 4}
+    assert small.measured_sectors(counts, 5) == {"Technology": 5}
+    assert large.measured_sectors(counts, 5) == counts
+    assert (small.has_small_sectors, large.has_small_sectors) == (True, False)
+
+
+@pytest.mark.proves("market_data_ops.a_list_names_its_indexes_and_its_small_sectors")
+@pytest.mark.parametrize(
+    ("standard", "asked"),
+    [
+        (NASDAQ_100_STANDARD, {"NASDAQ100"}),
+        (ORIGINAL_RESEARCH_WHITELIST_STANDARD, {"SP500", "NASDAQ100", "DJIA"}),
+    ],
+    ids=("the-nasdaq-100", "the-large-list"),
+)
+def test_a_list_is_asked_of_its_own_indexes(
+    monkeypatch: pytest.MonkeyPatch, standard: ResearchWhitelistStandard, asked: set[str]
+) -> None:
+    pages: list[UniverseIndex] = []
+
+    def page(config: Any) -> SimpleNamespace:
+        pages.append(config.index)
+        hashed = tagged_blake3(identity_blake3(config.index.value.encode()))
+        return SimpleNamespace(config=config, retrieved_at=AT, response_hash=hashed, content=b"")
+
+    monkeypatch.setattr(sources, "fetch_universe_source", page)
+    monkeypatch.setattr(sources, "parse_membership", lambda *_: (("AAPL", "Apple Inc."),))
+    found = sources.discover_current_universe_candidates(observed_at=AT, standard=standard)
+    assert found.source_manifest.construction_rule == standard.construction_rule
+    assert {str(index.value) for index in pages} == asked

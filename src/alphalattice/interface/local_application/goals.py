@@ -13,11 +13,12 @@ from collections.abc import Iterable, Mapping, Sequence
 from datetime import date, datetime, timedelta, tzinfo
 from functools import cache
 from pathlib import Path
-from typing import Any, Final, Literal, Self, cast
+from typing import Annotated, Any, Final, Literal, Self, cast
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
@@ -45,16 +46,25 @@ from alphalattice.interface.local_application.questions import (
     REPLACES,
     AnalystReadLimit,
     analyst_subagent_minutes,
+    one_agent_question,
     person_question,
     relayed_question,
 )
 from alphalattice.kernel.clock import utc_now
+from alphalattice.kernel.config import AGENT_HOSTS, declared_host
 from alphalattice.kernel.identity import BLAKE3_PATTERN, identity_blake3, tagged_blake3
 
 type ResearchStage = Literal[
     "DATA_FEATURES", "FACTOR_FOUNDATION", "ALPHA", "RISK", "PORTFOLIO", "EVIDENCE_CRO"
 ]
 type GoalKind = Literal["RESEARCH", "DATA", "OPERATIONS", "REVIEW", "FIRST_USE", "TRYOUT"]
+
+
+FirstUseList = Literal["nasdaq-100", "large"]
+NASDAQ_100: Final = "nasdaq-100"
+"""The list a first use starts on: the Nasdaq-100, with a strategy file the person can read."""
+LARGE_LIST: Final = "large"
+"""The other one, for who names it: the S&P 500, the Nasdaq-100 and the Dow with trained models."""
 
 
 def is_first_use(kind: object) -> bool:
@@ -116,16 +126,31 @@ DAILY_NETWORK_ASK: Final = str(person_question("network.daily_updates")["words"]
 they say stop, which is relayed to `network set --enabled false`; the delegation ends with its
 goal and never answers it."""
 
+DAILY_ASK_ONE_AGENT: Final = str(one_agent_question("network.daily_updates")["words"])
+"""The same line where the agent's app starts no helpers: it reads the filings itself."""
+
+_ASKED_WITHOUT_THE_INDEX: Final = (
+    "May AlphaLattice keep this workspace up to date until you say stop? Each day it downloads new "
+    "market data and SEC filings, within 3 filings per company, 600 documents and 3 GB overall. "
+    "Your agent reads the filings with up to three helpers, usually in under 10 minutes, on your "
+    "own agent plan's usage. You can change any part by saying so, now or later. If you say no, "
+    "this first use still finishes, asks before any helper reads, and no daily updates follow."
+)
+"""The question as the release before asked it: a yes to it covers no change of the index."""
 DAILY_NETWORK_ASKS: Final = frozenset(
     {
         DAILY_NETWORK_ASK,
+        DAILY_ASK_ONE_AGENT,
+        _ASKED_WITHOUT_THE_INDEX,
         "May AlphaLattice keep this workspace's network on for your daily updates, to fetch new "
         "market data and SEC filings within the default budget (3 per issuer, 600 documents and "
         "3 GB overall), until you tell me to stop? Each use is recorded in the activity log and "
         "shown in the Workbench.",
     }
 )
-"""The question's words, and those an earlier release asked: a yes to either stands."""
+"""The question's words, and those an earlier release asked: a yes to any stands."""
+INDEX_CHANGE_ASKS: Final = frozenset({DAILY_NETWORK_ASK, DAILY_ASK_ONE_AGENT})
+"""The words whose yes covers the changes an index makes to its own companies."""
 
 FIRST_USE_ASK_NOW: Final = (
     catalog_words()["first_use.ask_now_delegated"]["en"],
@@ -192,6 +217,8 @@ def one_answer_requests(code: str, issued: Mapping[str, Any]) -> frozenset[str]:
     named no helpers, so its yes is the budget and the network alone."""
     if code != "network.daily_updates":
         return frozenset()
+    if one_agent_reads(issued):
+        return frozenset(decision_hash(r) for r in yes_requests(code, issued))
     yes = (request for _words, request in DAILY_REQUESTS[:4])
     return frozenset(decision_hash(r) for r in yes if asks_who_reads(issued) or not _reads(r))
 
@@ -201,14 +228,22 @@ def yes_requests(code: str, issued: Mapping[str, Any]) -> tuple[dict[str, Any], 
     they are several: what the Host sends when that yes is relayed by its question alone."""
     if code != "network.daily_updates":
         return ()
-    yes = (request for _words, request in DAILY_REQUESTS[:3])
+    alone = one_agent_reads(issued)
+    yes = (DAILY_REQUESTS[at][1] for at in ((0, 3, 2) if alone else (0, 1, 2)))
     return tuple(dict(each) for each in yes if asks_who_reads(issued) or not _reads(each))
 
 
 def asks_who_reads(issued: Mapping[str, Any]) -> bool:
     """Whether an issued daily question asked who reads the filings; an earlier release's did
     not, and neither road grants it on that question's yes."""
-    return issued.get("words") == DAILY_NETWORK_ASK
+    asked = {DAILY_NETWORK_ASK, _ASKED_WITHOUT_THE_INDEX}
+    return issued.get("words") in asked or one_agent_reads(issued)
+
+
+def one_agent_reads(issued: Mapping[str, Any]) -> bool:
+    """Whether an issued daily question said that the agent reads the filings itself, since its
+    app starts no helpers."""
+    return bool(issued.get("words") == DAILY_ASK_ONE_AGENT)
 
 
 def _reads(request: Mapping[str, Any]) -> bool:
@@ -259,7 +294,8 @@ def page_answers(code: str, question: Mapping[str, Any]) -> dict[str, tuple[dict
             choice: ({"operation": "COMMITTEE_DAILY_SET", "committee_daily_enabled": enabled},)
             for choice, enabled in (("approve", True), ("decline", False))
         }
-    budget, readers, network = (request for _words, request in DAILY_REQUESTS[:3])
+    budget, network = DAILY_REQUESTS[0][1], DAILY_REQUESTS[2][1]
+    readers = DAILY_REQUESTS[3 if one_agent_reads(question) else 1][1]
     named = {"evidence_total_documents": 600, "evidence_total_bytes": 3_000_000_000}
     helpers = (dict(readers),) if asks_who_reads(question) else ()
     opens = {
@@ -346,13 +382,16 @@ def opened_goal(
     *,
     daily_answered: bool = False,
     held_offline: str | None = None,
+    one_agent: bool = False,
 ) -> dict[str, Any]:
     """Project a first use's one question while the person has not answered it: its daily
-    updates, with who reads the filings. With `held_offline`, why a yes would wait."""
+    updates, with who reads the filings, in the words of an app with `one_agent` where it is
+    asked from one. With `held_offline`, why a yes would wait."""
     asks = answer.get("goal_id") and is_first_use((declaration or {}).get("kind"))
     if asks and not daily_answered:
         waits = {"yes_waits": held_offline} if held_offline else {}
-        answer["person_questions"] = [person_question("network.daily_updates") | waits]
+        question = one_agent_question if one_agent else person_question
+        answer["person_questions"] = [question("network.daily_updates") | waits]
     return answer
 
 
@@ -388,6 +427,17 @@ FIRST_USE_LAUNCH: Final = (
     "active Codex goal, use --notify codex-queue so the Host wakes you; where it cannot, the "
     "command goes on in the turn."
 )
+
+
+def first_use_launch(host: object = None) -> str:
+    """How the agent's app runs a first use's command: by its own file where these words do not
+    name it."""
+    app = AGENT_HOSTS.get(str(host))
+    if app is None or f"On {app.title}," in FIRST_USE_LAUNCH:
+        return FIRST_USE_LAUNCH
+    return f"{app.follow[0].upper()}{app.follow[1:]}."
+
+
 FIRST_USE_ASK_FIRST: Final = (
     "Ask the person first_use.ask_now's one question now, printed whole, with AskUserQuestion; "
     "without that tool, write it. Asking needs no relay. When the reply comes, relay it, "
@@ -402,39 +452,59 @@ FIRST_USE_ON_HOME_NOW: Final = (
 """The same early answer while the open Workbench shows the question."""
 
 
+def first_use_ask(words: str, host: object) -> str:
+    """An early answer's step, written with Claude Code's wait, with the reading app's own."""
+    if (launch := first_use_launch(host)) == FIRST_USE_LAUNCH:
+        return words
+    return re.sub(r",? in the foreground \(Bash timeout 600000\)", "", words) + " " + launch
+
+
 def first_use_command(
-    workspace: str | Path, objective: str, named: str, *, new_research: bool = False
+    workspace: str | Path,
+    objective: str,
+    named: str,
+    *,
+    new_research: bool = False,
+    starts_on: str | None = None,
 ) -> str:
-    """The first use's command for a sentence and date, quoted through the shared CLI grammar."""
+    """The first use's command for a sentence and date, quoted through the shared CLI grammar. It
+    names the list (`starts_on`) for a new first use on the large one alone: a new one starts on
+    the Nasdaq-100, and one taken up again keeps its own."""
     fields = ["first-use", "prepare", "--sentence", objective, "--date", named]
+    fields += ["--list", LARGE_LIST] if starts_on == LARGE_LIST else []
     fields += ["--new-research"] if new_research else []
     return join([*entry(workspace, tuple(fields), full=True)], shell())
 
 
 def first_use_begins(
-    project: Path, workspace: Path | None = None, *, codex: bool = False
+    project: Path, workspace: Path | None = None, *, host: str | None = None
 ) -> dict[str, str]:
     """What a project with no recorded research workspace answers: its first use begins here.
 
     Args:
         project: The folder the agent opened.
         workspace: The workspace just started in it, else the guide's own name for a first one.
-        codex: Whether a Codex session reads it, whose review finishes in a folder it only reads.
+        host: The app of the session that reads it. A Codex one's review finishes in a folder it
+            only reads.
     """
-    begins = "first_use.begins_here_codex" if codex else "first_use.begins_here"
+    begins = "first_use.begins_here_codex" if host == "codex" else "first_use.begins_here"
     started = workspace or project / "workspaces" / "my-research"
     return {
         "detail": str(worded(begins)),
         "next_command": first_use_command(started, "<their exact sentence>", "<date>"),
-        "next_command_launch": FIRST_USE_LAUNCH,
+        "next_command_launch": first_use_launch(host),
     }
 
 
 def _first_use_prompt(
-    question: dict[str, Any], prefix: Sequence[str], vendor: str
+    question: dict[str, Any],
+    prefix: Sequence[str],
+    vendor: str,
+    folder: Mapping[str, str] | None,
 ) -> dict[str, Any]:
     """The opening's question, with tool options and the one command for each answer, which names
     the question by the id the Host issued it under: a yes sends what the question's words offer.
+    What the person should know of their `folder` is said before its words.
     `yes_but` is the one more command of a yes that keeps the reading with the agent. A question
     without an id keeps the yes's own requests, in order."""
     issued = question.get("question_id")
@@ -450,12 +520,17 @@ def _first_use_prompt(
         ("Yes, every day", "每天更新"),
         ("No, only this first use", "只做这一次"),
     )
+    alone = one_agent_reads(question)
     details = (
-        ("Downloads and helpers as described", "按上面所说下载文件并使用助手"),
+        ("As described above", "按上面所说进行")
+        if alone
+        else ("Downloads and helpers as described", "按上面所说下载文件并使用助手"),
         ("Daily updates stay off", "不开启每日更新"),
     )
 
     def prompt(i: int, words: str) -> dict[str, Any]:
+        if folder is not None:
+            words = f"{folder[('en', 'zh-CN')[i]]} {words}"
         if vendor == "claude-code":
             offered = [
                 {"label": label[i], "description": detail[i]}
@@ -475,9 +550,9 @@ def _first_use_prompt(
             relays(answers("approve")) if issued else relays(*DAILY_NETWORK_RELAY),
             relays(answers("decline")),
         ],
-        "yes_but": {
-            "you_read_the_filings_yourself": relays(you_read if issued else _DAILY_RELAYS[3])[0]
-        },
+        "yes_but": {}
+        if alone
+        else {"you_read_the_filings_yourself": relays(you_read if issued else _DAILY_RELAYS[3])[0]},
     }
 
 
@@ -489,22 +564,25 @@ def first_use_asks(
     roles: Mapping[str, tuple[str, ...]] | None = None,
     vendor: str = "codex",
     plain: bool = False,
+    folder: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Format the first-use road and the Host's questions, with any native role checks, or with
     the plain agents a session that lists no such roles starts. The questions an open Workbench
     shows on Overview are not asked in the conversation too: their prompts and relays serve only an
-    answer the person gives there."""
+    answer the person gives there. A `folder` that goes with its task is told with the question, or
+    among what is told first where the question is not asked here."""
     selected_shell = shell()
     watch = WATCH_IN_WORKBENCH.format(command=join([*prefix, "workbench", "link"], selected_shell))
     questions = list(questions)
-    prompts = [_first_use_prompt(question, prefix, vendor) for question in questions]
     on_home = any(question.get("on_the_page") for question in questions)
+    asked_here = None if on_home else folder
+    prompts = [_first_use_prompt(one, prefix, vendor, asked_here) for one in questions]
     return {
         "road": [
             {
                 "step": step,
                 "command": join([*prefix, *words], selected_shell, native=True),
-                "does": f"{does} {FIRST_USE_LAUNCH}" if step == "prepare" else does,
+                "does": f"{does} {first_use_launch(vendor)}" if step == "prepare" else does,
                 **(
                     {
                         "role_checkpoint": {
@@ -540,6 +618,7 @@ def first_use_asks(
             else "When Evidence is not set up, reviewing positions may acquire recent SEC filings "
             "within the default budget and download the retrieval model needed by its setup.",
             *(question["yes_waits"] for question in questions if "yes_waits" in question),
+            *([folder["en"]] if folder is not None and (on_home or not questions) else []),
         ],
         "ask_now": [] if on_home else prompts,
         **({"if_answered_here": prompts} if on_home else {}),
@@ -609,13 +688,20 @@ class GoalDeclaration(GoalContract):
         description="The person's common XNYS/XNAS entry session, decided at the close before. "
         "Preparation refuses non-session dates; historical goals retain their date mapping.",
     )
+    first_use_list: FirstUseList | None = Field(
+        default=None,
+        description="The list a first use starts on. The Host names it when the declaration does "
+        "not; a first use that names none is older than the choice and holds the large list.",
+    )
 
     @model_serializer(mode="wrap")  # type: ignore[untyped-decorator]
-    def _serialize_named_date(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """Keep an absent date absent, so every goal sealed before the field keeps its hash."""
+    def _serialize_later_fields(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """Keep an absent date or list absent, so every goal sealed before the field keeps its
+        hash."""
         serialized: dict[str, Any] = handler(self)
-        if self.target_date is None:
-            serialized.pop("target_date", None)
+        for name in ("target_date", "first_use_list"):
+            if getattr(self, name) is None:
+                serialized.pop(name, None)
         return serialized
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
@@ -890,6 +976,42 @@ class GoalConsidered(GoalContract):
     why: str = Field(min_length=1, max_length=110, description="Why it was not run.")
 
 
+class GoalSubject(GoalContract):
+    """One thing a lesson is about, that later work on the same finds it by."""
+
+    kind: str = Field(pattern=r"^[a-z][a-z_]{1,31}$", description="As instrument or factor.")
+    name: str = Field(min_length=1, max_length=120)
+
+
+MOST_TRIES: Final = 16
+"""How many tries one lesson names."""
+
+
+class GoalLesson(GoalContract):
+    """One thing a goal taught, in a sentence, with the tries it rests on."""
+
+    lesson: str = Field(min_length=1, max_length=240)
+    tries: tuple[str, ...] = Field(
+        default=(), max_length=MOST_TRIES, description="Their whole IDs."
+    )
+    about: tuple[GoalSubject, ...] = Field(default=(), max_length=16)
+
+
+class GoalTaught(GoalContract):
+    """What a goal taught the next one: its lessons, or that there was nothing new and why."""
+
+    lessons: tuple[GoalLesson, ...] = Field(default=(), max_length=3)
+    nothing_new: str | None = Field(
+        default=None, pattern=r"\S", max_length=240, description="Why it taught nothing new."
+    )
+
+
+def _one_or_the_other(taught: GoalTaught) -> GoalTaught:
+    if bool(taught.lessons) == (taught.nothing_new is not None):
+        raise ValueError("goal.taught_lessons_or_nothing_new")
+    return taught
+
+
 class GoalSubmission(GoalContract):
     """The agent's completion: its judgment only (OP11); the Host adds the facts."""
 
@@ -909,6 +1031,12 @@ class GoalSubmission(GoalContract):
         description="What was considered and not run, each with why; an empty list says that "
         "nothing was. A research goal says one or the other.",
     )
+    taught: Annotated[GoalTaught, AfterValidator(_one_or_the_other)] | None = Field(
+        default=None,
+        exclude_if=lambda given: given is None,  # so every goal sealed before it keeps its hash
+        description="What it taught the next goal: one to three lessons, or why nothing new. A "
+        "research goal says one or the other, and it is recorded with the goal's end.",
+    )
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def _distinct_ids(self) -> Self:
@@ -922,6 +1050,41 @@ class GoalSubmission(GoalContract):
         ):
             _distinct(values, field)
         return self
+
+
+class GoalDirection(GoalContract):
+    """Whether a research followed one of the person's directions it was handed."""
+
+    direction: str = Field(pattern=r"^([0-9a-f-]{36}|[0-9a-f]{8})$", description="Its ID.")
+    followed: bool
+    why: str | None = Field(
+        default=None, pattern=r"\S", max_length=240, description="Why it was not followed."
+    )
+
+
+def _says_why_not(direction: GoalDirection) -> GoalDirection:
+    if not direction.followed and direction.why is None:
+        raise ValueError("goal.direction_reason_required")
+    return direction
+
+
+class GoalEnding(GoalSubmission):
+    """A submission as the agent sends it: what the goal's record keeps, and beside it what stays
+    on this computer, since that record is exported and handed to others."""
+
+    directions: tuple[Annotated[GoalDirection, AfterValidator(_says_why_not)], ...] | None = Field(
+        default=None,
+        exclude_if=lambda given: given is None,
+        max_length=16,
+        description="Whether it followed each direction of the person's its opening handed over, "
+        "and why not. No export of the goal carries it.",
+    )
+
+    def kept(self) -> GoalSubmission:
+        """What the goal's own record keeps of it."""
+        held = self.model_dump(mode="json", exclude_unset=True, exclude={"directions"})
+        kept: GoalSubmission = GoalSubmission.model_validate(held)
+        return kept
 
 
 class GoalStatement(GoalContract):
@@ -944,7 +1107,7 @@ class GoalStatement(GoalContract):
 class GoalSession(GoalContract):
     """An agent session, as its vendor names it: provenance, never identity (ID6)."""
 
-    vendor: Literal["claude-code", "codex"]
+    vendor: Annotated[str, AfterValidator(declared_host)]
     session_id: str = Field(pattern=r"^[A-Za-z0-9._:-]{1,128}$")
 
 

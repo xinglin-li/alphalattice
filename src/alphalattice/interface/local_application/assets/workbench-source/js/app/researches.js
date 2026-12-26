@@ -1,15 +1,16 @@
 /* What was researched, as the Host holds it: every research as a row (`/api/workbench/researches`), one whole with its tries in
  * order (`/api/experience-research`), one try opened on its two books (`/api/workbench/try`) and several on the days they share
  * (`/api/workbench/compare`); and every work whatever its kind, a page of them or one whole by its id
- * (`/api/workbench/record`), with what the days of a page came to (`/api/workbench/history`). A page asks while it is drawn.
+ * (`/api/workbench/record`), with what the days of a page came to (`/api/workbench/history`), and what the person said of how
+ * research should go (`/api/tools/directions`). A page asks while it is drawn.
  * The lists are read again when a Task or a goal moves, or the language does; what a try came to never changes, so it is read
  * once. */
 const Researches = (() => {
   const kept = new Map();
   const say = (key, slots) => t('workbench.page.tries_' + key, slots);
   let round = 0;
-  /* The last time a goal was opened, closed or dropped. */
-  const GOALS = new Set(['GOAL_OPEN', 'GOAL_SUBMIT', 'GOAL_ABANDON']);
+  /* The last time a goal was opened, closed or dropped, or the person's directions changed. */
+  const GOALS = new Set(['GOAL_OPEN', 'GOAL_SUBMIT', 'GOAL_ABANDON', 'DIRECTION_KEEP', 'DIRECTION_TAKE_BACK']);
   const moved = () => (LiveActivity.retained?.() || []).flatMap((group) => group.items || []).filter((x) => GOALS.has(x.payload?.operation)).reduce((most, x) => Math.max(most, x.ordinal), 0);
   const moment = (counts = () => true) => JSON.stringify([round, I18N.zh, moved(), Data.tasks().filter(counts).map((x) => x.task_id + x.lifecycle)]), once = () => 'once ' + round;
   /* What a path answered: its value, or its error, or neither while it is on its way. The value read last stands until the
@@ -30,7 +31,9 @@ const Researches = (() => {
   /* One research by its goal; the tries made for no goal are one too, asked for without an id. */
   const LOOSE = 'none', keyOf = (row) => row.goal_id || LOOSE;
   const one = (key) => ask('/api/experience-research' + (key === LOOSE ? '' : '?' + new URLSearchParams({goal_id: key})));
-  const tried = (trial) => held('/api/workbench/try?' + new URLSearchParams({trial}));
+  const QUIET = 15 * 6e4; // after so long without a move a goal is under way no more, so the list is asked for again
+  /* What a try came to never changes; the sessions since its file was written do as each closes, whether or not anything runs. */
+  const tried = (trial) => ask('/api/workbench/try?' + new URLSearchParams({trial}), `${once()} ${Math.floor(Date.now() / QUIET)}`);
   const beside = (keys, kind = 'trial') => held('/api/workbench/compare?' + new URLSearchParams(keys.map((key) => [kind, key])));
   /* What the workspace's models are, by the days they scored and what each leans on. */
   const models = () => ask('/api/workbench/models?' + new URLSearchParams({language: I18N.zh ? 'zh' : 'en'}));
@@ -39,8 +42,8 @@ const Researches = (() => {
   /* The factor studies, with the results of the one asked for, else of the newest. */
   const factors = (study = '') => ask('/api/workbench/factors' + (study ? '?' + new URLSearchParams({study}) : ''));
   /* A page of every work, by what is asked of it, the empty left out; one whole; and the days of the updates named. */
-  const QUIET = 15 * 6e4; // after so long without a move a goal is under way no more, so the list is asked for again
   const record = (asked = {}) => { const said = new URLSearchParams(Object.entries(asked).filter(([, value]) => value)).toString(); return ask('/api/workbench/record' + (said && '?' + said), `${moment()} ${Math.floor(Date.now() / QUIET)}`); };
+  const directions = () => ask('/api/tools/directions'); // what the person said of how research should go
   const entry = (id) => ask('/api/workbench/record?' + new URLSearchParams({id}));
   const steps = (goal) => ask('/api/workbench/process?' + new URLSearchParams({goal_id: goal})); // how it was done
   const step = (goal, key) => ask('/api/workbench/process?' + new URLSearchParams({goal_id: goal, step: key})); // one step, its texts whole
@@ -71,7 +74,7 @@ const Researches = (() => {
 
   /* ---- a try in words ---- */
   /* How it ended, by the count of tries of today: what passed the day it was judged may not pass now. */
-  const ENDED = {better: 'passed', worse: 'failed', 'cannot be told from luck': 'failed', 'the span is too short to tell': 'short', 'did not run': 'stopped', 'not measured': 'none'};
+  const ENDED = {better: 'passed', 'cannot be told on this list': 'untold', worse: 'failed', 'cannot be told from luck': 'failed', 'the span is too short to tell': 'short', 'did not run': 'stopped', 'not measured': 'none'};
   const endedAs = (word) => ENDED[word] || 'none';
   const kindOf = (x) => ENDED[x.word_today] || (x.state === 'unreadable' ? 'elsewhere' : x.state === 'damaged' ? 'lost' : x.state === 'running' ? 'running' : x.state === 'registered' ? 'queued' : 'none');
   const MOVING = {running: 'running', queued: 'waiting'}; // the shape of a try that has not ended
@@ -93,14 +96,26 @@ const Researches = (() => {
   const years = (from, to) => `${String(from).slice(0, 4)}\u2013${String(to).slice(0, 4)}`; // where a figure has little room
   const month = (day) => String(day).slice(0, 7), months = (from, to) => `${month(from)} \u2013 ${month(to)}`;
   /* The months a try was measured over, and beside them what makes its figures look better than they were: a list of today's
-   * members holds none of those that left it. */
+   * members holds none of those that left it, and holds the others in years before they joined it. */
   const span = (x, said = months) => x.from ? [said(x.from, x.to), ...biased(x)].join(' \u00b7 ') : '', biased = (x) => x.todays_members ? [t('report.strategy.survivorship')] : [];
   /* The line a research's page opens with: its name and what was asked, and at its end when it was worked on last and the way to its
    * report. */
   const heading = (name, {question = '', at = '', goal = ''}) => Board.title(name, '', html`${at ? html`<span class="page-note">${aged(at)}</span>` : ''}${goal ? link(t('workbench.page.today_whole'), 'requests', 'text-btn', {card: goal, part: ''}) : ''}`, question);
   /* A calendar year of a table; one that was measured on a part of it alone says on how many days. */
   const WHOLE_YEAR = 245, yearOf = ({year, sessions}) => html`${year}${sessions < WHOLE_YEAR ? html` <small class="num">${say('days', {n: count(sessions)})}</small>` : ''}`;
+  /* What stands beside a verdict and never moves it, of a judged file and of a strategy alike: its excess with trading two and three
+   * times as dear, and the sessions since it was written, with what it came to on those it was tested on once they are enough. */
+  function robust({at_costs: dearer = [], since_written: since} = {}) {
+    const far = ({error}, value, how) => ({value, error: how(error)}), rows = [];
+    if (dearer.length) rows.push([say('dearer'), html`<span class="num" data-tip="${say('dearer_tip')}" tabindex="0">${dearer.map(({times, lead}, i) => html`${i ? ' \u00b7 ' : ''}<span class="nowrap">${say('dearer_at', {n: times, ...far(lead, share(lead.yearly), plain)})}</span>`)}</span>`]);
+    if (since) {
+      const {lead, ranking, needed} = since, n = count(since.judged), rank = (value) => fmt(value, 3);
+      const note = lead ? say('since_excess', {n, ...far(lead, share(lead.over_the_span), plain)}) : ranking ? say('since_ic', {n, ...far(ranking, rank(ranking.mean), rank)}) : since.sessions < needed ? say('since_waits', {n: count(needed)}) : say('since_tested', {n});
+      rows.push([say('since'), html`<span class="num" data-tip="${say('since_tip', {day: since.written})}" tabindex="0">${pluralText(since.sessions, 'workbench.page.tries_since_day', 'workbench.page.tries_since_days', {n: count(since.sessions)})}</span><small>${note}</small>`]);
+    }
+    return {title: say('robust'), rows};
+  }
   /* How many were tried and how many of them pass, on every page in the same words. */
   const tally = (n, passed) => say(n === 1 ? 'row_one' : 'row', {n: count(n), passed: count(passed)});
-  return {QUIET, held, tally, all, one, tried, beside, models, factor, factors, record, entry, steps, step, walked, days, told, moved, again, keyOf, LOOSE, kindOf, endedAs, markOf, wordOf, yearOf, WHOLE_YEAR, stateOf, nameOf, scoreOf, alike, markSaid, share, plain, excessOf, excess, month, months, years, span, biased, heading, say};
+  return {QUIET, held, tally, all, one, tried, beside, models, factor, factors, record, directions, entry, steps, step, walked, days, told, moved, again, keyOf, LOOSE, kindOf, endedAs, markOf, wordOf, yearOf, WHOLE_YEAR, stateOf, nameOf, scoreOf, alike, markSaid, share, plain, excessOf, excess, robust, month, months, years, span, biased, heading, say};
 })();

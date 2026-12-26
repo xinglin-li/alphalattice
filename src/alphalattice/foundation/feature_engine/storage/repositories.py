@@ -99,6 +99,7 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     _selected_providers,
     _utc_aware,
     _utc_naive,
+    awaits_first_data,
 )
 from alphalattice.kernel import storage
 from alphalattice.kernel.clock import observation_time
@@ -615,6 +616,45 @@ def reference_adjusted_closes(
 _FEATURE_READ_BATCH_ROWS = 65_536
 
 
+def ensure_feature_input_schema(connection: duckdb.DuckDBPyConnection) -> None:
+    """Declare the two tables this repository keeps of a feature input's decisions, as a restored
+    workspace needs them before its first one.
+
+    Args:
+        connection: Writable connection to the workspace's market store.
+    """
+    _ensure_candidate_schema(connection)
+    _ensure_delegation_schema(connection)
+
+
+def _ensure_candidate_schema(connection: duckdb.DuckDBPyConnection) -> None:
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS feature_input_candidate_binding (
+            market_profile_id VARCHAR PRIMARY KEY,
+            candidate_manifest_id VARCHAR NOT NULL,
+            candidate_manifest_revision VARCHAR NOT NULL,
+            observed_at TIMESTAMP NOT NULL
+        )
+        """
+    )
+
+
+def _ensure_delegation_schema(connection: duckdb.DuckDBPyConnection) -> None:
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS feature_input_delegation (
+            grant_hash VARCHAR PRIMARY KEY,
+            case_token VARCHAR NOT NULL,
+            preparation_task_id VARCHAR NOT NULL,
+            document_json VARCHAR NOT NULL,
+            document_hash VARCHAR NOT NULL,
+            revoked_at TIMESTAMP
+        )
+        """
+    )
+
+
 class FeatureStateRepository(WorkspaceRepository):
     """Own Feature rows, eligibility, reference data, and sector state."""
 
@@ -662,26 +702,13 @@ class FeatureStateRepository(WorkspaceRepository):
             self._catalog_layer = FeatureCatalogLayer.over(self._resolve_installed_catalog())
         return self._catalog_layer
 
-    @staticmethod
-    def _ensure_feature_candidate_schema(connection: duckdb.DuckDBPyConnection) -> None:
-        connection.execute(
-            """
-            CREATE TABLE IF NOT EXISTS feature_input_candidate_binding (
-                market_profile_id VARCHAR PRIMARY KEY,
-                candidate_manifest_id VARCHAR NOT NULL,
-                candidate_manifest_revision VARCHAR NOT NULL,
-                observed_at TIMESTAMP NOT NULL
-            )
-            """
-        )
-
     def bind_feature_input_candidate(
         self, manifest: UniverseManifest, *, observed_at: datetime
     ) -> None:
         """Own the stable pre-quarantine candidate binding for Feature rechecks."""
         connection = self._connect()
         try:
-            self._ensure_feature_candidate_schema(connection)
+            _ensure_candidate_schema(connection)
             connection.execute(
                 """
                 INSERT INTO feature_input_candidate_binding VALUES (?, ?, ?, ?)
@@ -5089,16 +5116,7 @@ class PanelStateRepository(WorkspaceRepository):
         connection = self._connect()
         try:
             with storage.transaction(connection):
-                connection.execute(
-                    """CREATE TABLE IF NOT EXISTS feature_input_delegation (
-                    grant_hash VARCHAR PRIMARY KEY,
-                    case_token VARCHAR NOT NULL,
-                    preparation_task_id VARCHAR NOT NULL,
-                    document_json VARCHAR NOT NULL,
-                    document_hash VARCHAR NOT NULL,
-                    revoked_at TIMESTAMP
-                )"""
-                )
+                _ensure_delegation_schema(connection)
                 previous = storage.first(
                     connection.execute(
                         "SELECT document_json FROM feature_input_delegation WHERE grant_hash = ?",
@@ -5271,7 +5289,7 @@ class PanelStateRepository(WorkspaceRepository):
         """Read verified case/resolution pairs, optionally limited to one effect status."""
         # A workspace before data preparation holds no retention decisions. Existing
         # stores still cross the normal strict read and verification boundary.
-        if not self.path.exists():
+        if not self.path.exists() or awaits_first_data(self, "feature_input_agent_case"):
             return ()
         with self._catalog_read("feature_input.case_store_unavailable") as connection:
             rows = connection.execute(

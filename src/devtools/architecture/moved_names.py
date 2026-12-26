@@ -43,6 +43,8 @@ def _bound(text: str | None, package: str) -> tuple[set[str], dict[str, str]]:
         elif isinstance(node, ast.Assign | ast.AnnAssign):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
             own |= {t.id for t in targets if isinstance(t, ast.Name)}
+        elif isinstance(node, ast.TypeAlias):  # `type Name = ...` binds the name as before
+            own.add(node.name.id)
         elif isinstance(node, ast.ImportFrom):
             imported |= {a.asname or a.name: f"{_from(node, package)}.{a.name}" for a in node.names}
     return own, imported

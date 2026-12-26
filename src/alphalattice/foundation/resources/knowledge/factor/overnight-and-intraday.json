@@ -1,0 +1,54 @@
+{
+ "title": {
+  "en": "Gains of the night and of the day",
+  "zh": "隔夜与日内收益"
+ },
+ "names": {
+  "en": [
+   "overnight_return_21",
+   "overnight_intraday_tug_of_war_63",
+   "gap_absorption_63",
+   "intraday_reversal_5",
+   "overnight_reversal_5",
+   "gap",
+   "gap_amplitude",
+   "intraday"
+  ],
+  "zh": [
+   "隔夜收益",
+   "日内收益",
+   "跳空"
+  ]
+ },
+ "claim": {
+  "en": "Stocks that gain overnight tend to go on gaining overnight and lose by day, and the reverse, for years.",
+  "zh": "隔夜上涨的股票往往继续在隔夜上涨、在日内下跌，反之亦然，可持续数年。",
+  "by": [
+   "lou"
+  ]
+ },
+ "ignored": {
+  "en": "A signal measured from close to close mixes two opposite effects and shows neither.",
+  "zh": "以收盘到收盘衡量的信号，混合了两种相反的效应，两者都看不出来。"
+ },
+ "instead": {
+  "en": "Split each return into its night and its day before testing, and say in which of the two the strategy would trade.",
+  "zh": "检验前将收益拆分为隔夜与日内两部分，并说明策略在哪一段交易。"
+ },
+ "fails": {
+  "en": "A book that trades once a day holds through both and earns only the sum.",
+  "zh": "每日仅交易一次的组合，两段都持有，只能得到两者之和。"
+ },
+ "against": {
+  "en": "In 14 strategies the whole profit fell in one part, most often with the opposite sign in the other: much is lost to whoever cannot trade twice a day.",
+  "zh": "在 14 个策略中，利润全部集中在其中一段，另一段多为相反方向；无法一日两次交易者难以取得。",
+  "by": [
+   "lou"
+  ]
+ },
+ "use": [
+  "study run",
+  "data ask"
+ ],
+ "checked": "2026-12-25"
+}

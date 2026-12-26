@@ -52,8 +52,8 @@ const LiveOverview = (() => {
     const prices = priced(needs, x), why = prices ? countText(prices, 'workbench.page.overview_prices_one', 'workbench.page.overview_prices') : x.why;
     return work(LiveRecord.titleOf(x), Board.state('stopped', say('halted', {why})), (x.session || '').slice(5), prices ? {page: 'data'} : {page: 'requests', extra: {card: x.id}});
   }
-  const WORTH = 2; // the few worth a look, by worth and never by date; one alone beside an update that stopped
-  const found = ({worth}, few) => worth.length ? part(say('worth', {n: count(worth.length)}), html`<ul class="page-rows">${worth.slice(0, few).map((x) => work(x.name, x.said, aged(x.at), x.way))}</ul>`) : '';
+  const WORTH = 2; // the few worth a look, by worth and never by date, a strategy below its history first; one alone beside an update that stopped
+  const found = (worth, few) => worth.length ? part(say('worth', {n: count(worth.length)}), html`<ul class="page-rows">${worth.slice(0, few).map((x) => work(x.name, x.said, aged(x.at), x.way))}</ul>`) : '';
   /* What it did a day over two weeks of the reader's own days, by kind: today's count beside the day they come to on average, over a bar a day whose press goes
    * to its works. One day alone has no average beside it. */
   const SPAN = 14, INKS = {day: 'var(--work-day)', research: 'var(--work-research)', backtest: 'var(--work-backtest)', factor: 'var(--work-factor)', model: 'var(--work-model)'}, KINDS = Object.keys(INKS);
@@ -76,8 +76,8 @@ const LiveOverview = (() => {
   const HELD = 'held'; // before the day has come, when nothing else is asked for
   function agent(needs, come, stops = []) {
     const week = come === HELD ? undefined : come ? LiveHistory.week(studied()) : null, runs = Data.tasks().filter((x) => x.lifecycle === 'RUNNING').map(doing), asked = needs.asked();
-    const said = week === undefined ? html`<div class="work-held" aria-busy="true">${Board.bar()}</div>` : week ? found(week, stops.length ? 1 : WORTH) : come && LiveHistory.failed(), did = come === HELD ? {body: Board.held()} : come ? done() : null;
-    const parts = [stops.length && html`<div class="work-part"><ul class="page-rows">${stops.map((x) => halted(needs, x))}</ul></div>`, runs.length && part(Board.state('running', say('doing')), html`<ul class="page-rows">${runs}</ul>`), asked ? part(t('report.yours'), html`${asked}${waits(needs)}`) : '', said].filter((one) => one && !isBlank(one));
+    const low = come === true ? LiveStrategies.below() : [], said = [found([...low, ...week?.worth || []], stops.length ? 1 : WORTH), week === undefined ? html`<div class="work-held" aria-busy="true">${Board.bar()}</div>` : week ? '' : come && LiveHistory.failed()], did = come === HELD ? {body: Board.held()} : come ? done() : null;
+    const parts = [stops.length && html`<div class="work-part"><ul class="page-rows">${stops.map((x) => halted(needs, x))}</ul></div>`, runs.length && part(Board.state('running', say('doing')), html`<ul class="page-rows">${runs}</ul>`), asked ? part(t('report.yours'), html`${asked}${waits(needs)}`) : '', ...said].filter((one) => one && !isBlank(one));
     const body = [did?.body, parts.length && parts].filter((one) => one && !isBlank(one));
     return did || body.length ? Board.card('agent', {name: say('agent'), value: did?.value, note: did?.note, tools: html`${asked ? '' : waits(needs)}${way('agent', 'requests')}`}, body.length ? html`<div class="work-both">${body.map((one) => html`<div>${one}</div>`)}</div>` : '') : '';
   }

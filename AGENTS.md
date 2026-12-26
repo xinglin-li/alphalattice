@@ -19,9 +19,8 @@ only to its own part.
 No release ships or writes it. Read its index and guide first, plus
 `agent-notes/INDEX.md` when continuing a workspace that has one. This layer refines
 this guide without widening permissions. Verify what a memory names before acting.
-A sealed goal offers optional experience recording through the alphalattice-maintenance
-Skill, with its Goal and Task reads. Record the person's corrections verbatim at once and back up
-their layer before upgrading.
+With the alphalattice-maintenance Skill, record the person's corrections verbatim at once and
+back up their layer before upgrading.
 
 ## Delegate and ask for decisions
 
@@ -99,23 +98,24 @@ independent validation or trades.
 
 ## Read earlier research
 
-For earlier findings or mistakes to avoid, read the workspace's Host history:
-`alphalattice experience recall --query "<sentence>"` for a question or
-`alphalattice experience brief --goal <goal-id>` for a Goal.
-`alphalattice experience list` reads trials, notes and recorded experiences. For method
-comparison use
-`alphalattice experience sql --statement "SELECT method, count(*) FROM experience GROUP BY method"`.
-Use an ISO-8601 `--known-at` time with its offset for dated research. See the
+A research goal opens with the person's directions, then earlier works near it.
+When they say how later work goes: `alphalattice direction keep --said "<sentence>"`.
+For others:
+`alphalattice experience recall --query "<sentence>"` for a question,
+`alphalattice experience brief --goal <goal-id>` for a Goal and
+`alphalattice experience list` for trials and notes. Compare methods with
+`alphalattice data ask "SELECT method, count(*) FROM experience GROUP BY method"`; it
+reads prices, companies and filings too (`alphalattice data show`).
+For dated research, use an ISO-8601 `--known-at` with its offset. See the
 [request index](.agents/skills/alphalattice-research/references/intents.md).
-Personal memory supplies context.
 
 ## Change the checkout
 
-Fix a runtime bug or add a strategy, model or Feature kernel in a separate source
-checkout. For research, keep the wheel unchanged, use its offered
-methods, and name unsupported targets or horizons.
-In a checkout, find the owner in `docs/public-source/extending.md`, change it and
-run its regression tests. For a custom factor through the installed plugin
+Author strategy and model files in the workspace. Use a source checkout for runtime
+or Feature-kernel changes. For research, use the wheel's offered methods and name
+unsupported targets or horizons.
+In a checkout, find the place in `docs/public-source/where-a-change-goes.md`, change it and
+run its check. For a custom factor through the installed plugin
 interface, follow the
 [research contract](.agents/skills/alphalattice-research/references/research-contract.md).
 
@@ -129,7 +129,7 @@ request, repair the fields, and replan with the same research choices.
 
 In a release folder, run inside it, naming the wheel and both `.txt` files by
 relative path (uv splits an absolute `--overrides` path at spaces); write nothing outside it.
-On Codex, say in your first reply that the server launched at session start.
+On Codex, your first reply says the server launched at session start.
 Skip `uv tool install`, `uv tool dir` and doctor there. On Windows with Codex, call `serve_workspace`, naming none.
 Take the prefix before `--workspace` from `STARTED`'s printed `host stop` or `ALREADY_SERVING`'s
 `workbench link` in `next_commands`. Replace only `alphalattice` in your command.
@@ -159,6 +159,7 @@ A role is absent only if the call refuses it or the subagent tool's own role lis
 On Codex, if absent, use the answer's `next_command`; if none, stop without filing.
 On Claude Code, if absent, open a fresh session with `continue_here.open_session`.
 Resume its ID with the handoff; still absent, stop and report.
+Without helpers, do each offered part yourself in turn, the committee's too.
 
 Claude Code startup and network permission are separate. Declare a Terminal panel only as
 [operating](.agents/skills/alphalattice-research/references/operating.md) proves it, never from the host name.
@@ -167,9 +168,8 @@ On Claude Code desktop, use `run_in_terminal`; after a refused detach, follow
 `terminal_routes`. Only without a Terminal panel route, offer the command for the person's terminal.
 In other Windows Codex folders, use a serve refusal's
 `mcp_tool` arguments with `serve_workspace` and retry.
-If `serve_workspace` is absent, end your turn with one line: Codex starts the server only with a
-session in a trusted folder; trust this folder, open a new session in it and send the request
-there; having done both, check the network.
+If `serve_workspace` is absent, end your turn with one line: open a new session in this folder
+and send the request; without the plugin, trust the folder first. Then check the network.
 
 Use a new workspace for new research. Read or restore a store this release refuses in its
 original release.
@@ -216,8 +216,8 @@ Use the [command contract](.agents/skills/alphalattice-research/references/opera
 
 Reads accept `summary`, `compact` and `full`; on both hosts use `--view summary`.
 `summary`/`compact` print within 29,000 bytes, progress included; `full` prints whole;
-`full_answer` and `summary_detail` name what they leave out.
-Save exact owner bytes with `--output "<workspace>/output/<session>/answer.json"` for any answer you
+`omitted_sections` names what they leave out.
+Save the whole answer with `--output "<workspace>/output/<session>/answer.json"` for any answer you
 continue, cite or hand on, independently of summary. In summary mode give
 `--output` before reading stdin or sending a write. Goal-profile displays stay
 compact and their output contains the full profile. Follow the pointer for omitted
@@ -242,6 +242,9 @@ On Codex, add `--notify codex-queue` if no goal is active. With a goal, use the 
 alphalattice --workspace "workspaces/my-research" first-use prepare --sentence "<their own words>" --date 2026-10-09 --output "<workspace>/output/<session>/first-use.json"
 ```
 
+It starts on the Nasdaq-100 with a short strategy file they can change. Add
+`--list large` only when they ask for the S&P 500 or trained models.
+
 First use opens after it checks the retrieval environment and the specialist launcher:
 in a release folder the release's own, elsewhere the command specialists get in fresh
 shells. Codex can start and bind in an untrusted project. Check its live tool for each required role
@@ -260,9 +263,9 @@ date reuse it from another session, and a shell with no agent session puts
 `--goal <goal_id>` before each later step's command. Tell the person first how the product reads the
 date, from `first_use.date`: the positions are entered on its `entry_session`,
 decided at the `formation_session` close, and a date that is not a session says
-so. Asked during the US session for the next one's positions, the usual case,
+so. Asked during the US session for the next one's positions,
 `information_available` is false: give the person `reading` in one line (ready after
-about 18:00 ET, in their time too; it finishes itself). Everything before the update runs now; the Host holds the update and runs
+about 18:00 ET, in their time too; it finishes itself). The rest runs now; the Host holds the update and runs
 it once then (`held_until` on the activation's answer), and your goal wait
 wakes when it ends. They correct the date with one note. `first_use.road` is the whole first use, one
 command a step; each answer names the next, and `first_use.setup` names what this
@@ -280,14 +283,13 @@ When an answer carries `network_use`, say its `words` in one line. A relayed
 daily network yes stands until the person tells you to stop. After the first use it turns the
 daily update on: say the closing answer's `daily_update` line.
 
-The road: data, the strategy's models and Risk, its whole-support book (the
-numerical check), activation with the date's update in the same act, then Evidence:
-Analysts read the activated book early, the date's changed holdings once published,
-then the CRO and committee on the date's book, and its report. The historical
-book is reviewed only when someone asks. A stop names its way on: decide each data issue with its offered `confirm`, or take the refused
-step under the delegation, then run the command again. The network setting and the offline switch matter only
-when an answer refuses for them. Never restart the Host or serve a second one for
-network access, nor ask the person to.
+The road: data, the file's start from cash with the date's update in the same act, then
+Evidence: Analysts read every holding once published, then the CRO, the committee and
+its report. Until the file is judged, give no return for it. The large
+list first takes models, Risk, a book (the numerical check) and its activation. A stop names its way on: decide each data issue with its offered `confirm`, or take the refused
+step under the delegation, then run the command again. The network setting matters only
+when an answer refuses for it. Never restart the Host or serve a second one for
+network access.
 
 Follow the wait and first-use wake procedure in [operating](.agents/skills/alphalattice-research/references/operating.md).
 On Codex, if registration is refused, use the Codex Task wait in operating or start
@@ -295,15 +297,15 @@ the Host from the thread's Codex home.
 
 While the goal is open, for 24 hours, it delegates to you: opening
 the preparation's network, confirming the preparation, its resumes and its
-membership changes, deciding its data issues, activating its book, and
+membership changes, deciding its data issues, starting its strategy, and
 setting up Evidence with recent SEC filings within the default budget and the
 retrieval model download at the size its setup states. Tell
 the person each act in one line, a data issue only by an answer's `left_out`;
-they stop the book by telling you, or on **Performance**. Accepted submission, abandonment or expiry ends the delegation and
+they stop it by telling you, or on **Performance**. Accepted submission, abandonment or expiry ends the delegation and
 closes the network it opened. The `FIRST_USE` declaration is never revised.
 
-`strategy build` runs the research strategy's required whole-support Alpha and
-Risk studies and installs it, reusing completed studies, and offers one package's
+On the large list `strategy build` runs the strategy's Alpha and Risk studies,
+reusing completed ones, installs it and offers one package's
 book run; `other_packages` names the rest.
 For the model lifecycle, follow [leading research](.agents/skills/alphalattice-research/references/research-lead.md).
 

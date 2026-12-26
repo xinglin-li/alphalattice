@@ -85,8 +85,8 @@ def test_a_kind_never_done_counts_none() -> None:
 @pytest.mark.proves("data_layer.a_page_stands_in_its_own_order")
 def test_a_page_stands_the_last_moved_first() -> None:
     """Whatever order the log gives its rows in, and a file with no result yet has no sessions."""
-    tried = {"trial": "t", "state": "running", "label": "calm", "asked_us": 2}
-    tried |= {"idea": None, "sessions": None, "scorecard": None, "lead": None, "error": None}
+    tried = {"trial": "t", "state": "running", "label": "calm", "idea": None, "asked_us": 2}
+    tried |= {"lead": None, "error": None, "sessions": None, "together": None, "scorecard": None}
     held = [ROW, ROW | {"opened_seq": 2, "moved_seq": 12, "tries": [tried]}]
     log, _ = answering(entries=held, total=2)
 
@@ -94,3 +94,18 @@ def test_a_page_stands_the_last_moved_first() -> None:
 
     assert [one.opened_seq for one in found] == [2, 1]
     assert (found[0].tries[0].sessions, found[1].tries, found[1].task) == (None, (), None)
+
+
+@pytest.mark.proves("data_layer.a_page_stands_in_its_own_order")
+def test_a_models_try_says_how_many_of_its_days_stay_together() -> None:
+    """The log's numbers are ratios; its two counts are whole, and a strategy's try has one."""
+    tried = {"trial": "t", "state": "completed", "label": "ridge", "asked_us": 2, "lead": 0.03}
+    tried |= {"idea": "Ranks last.", "error": 0.012, "sessions": 2247.0, "scorecard": "blake3:c"}
+    model = tried | {"together": 84.0}
+    held = [ROW | {"tries": [model, model | {"together": None}]}]
+    log, _ = answering(entries=held, total=1)
+
+    of_model, of_strategy = entries(log).entries[0].tries
+
+    assert (repr(of_model.sessions), repr(of_model.together)) == ("2247", "84")
+    assert (of_strategy.together, of_strategy.lead) == (None, 0.03)

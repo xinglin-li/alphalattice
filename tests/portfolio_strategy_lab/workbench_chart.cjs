@@ -114,6 +114,21 @@ run('workbench_chart',async()=>{
     const twins=called(drawn([dot('a',2,1,'Alpha 2'),dot('b',2.004,1.01),dot('c',1.85,1),dot('d',2.15,1)]));assert.deepEqual(twins,[['needs 3','before'],['Alpha 2','over']],'a dot on the same spot takes no name its room');
     assert.ok(marked(drawn([dot('a',-2.1,1),dot('b',1,-0.52)]),'plot-spot').every(n=>parseFloat(of(n,'left'))>=0&&parseFloat(of(n,'top'))<=100),'none stands past an end, where the words are');
   });
+  await check('a pressed dot is drawn to the few it is near, which alone keep their names',async()=>{
+    const drawn=(c,rows)=>c.probe.Chart.points({label:'Risk',rows,x:{name:'Weight'},y:{name:'Risk'},same:'even'}),dot=(key,x,y,near={},told=key)=>({key,name:key,x,y,told,near,said:[]});
+    const rows=[dot('A',2,4,{B:0.8,C:0.5}),dot('B',1,3,{},''),dot('C',0.5,0.2,{},''),dot('D',1.9,1.9)],still=drawn(makeContext(),rows),c=makeContext({hash:'#page=overview&card=A'});c.probe.readRoute();const on=drawn(c,rows),names=markup=>[...new Set(called(markup).map(([name])=>name))].sort();
+    assert.deepEqual(names(still),['A','D']);assert.equal(marked(still,'plot-tie').length,0);
+    assert.notEqual(called(drawn(makeContext(),[dot('A',2,4),dot('Z',1.98,1.95)])).find(([name])=>name==='Z')?.[1],'right','a dot beside the line\u2019s end leaves its name free');
+    assert.deepEqual(marked(on,'plot-tie').map(n=>of(n,'--tie')).sort(),['0.5','0.8']);assert.deepEqual(names(on),['A','B','C']);
+    assert.deepEqual(marked(on,'plot-spot').filter(n=>hasClass(n,'is-faded')).map(n=>n.attrs['data-value']),['D']);
+  });
+  await check('the same story at several times has one scale, each picture as high as its own lines reach down, and its lines are named once',async()=>{
+    const one=(key,ours,index,on=false)=>({key,name:key,on,days:days(3),lines:[{kind:'index',name:'S&P 500',values:index},{kind:'ours',name:'Ours',values:ours}]});
+    const markup=Chart.several('falls-again',{label:'Falls',all:[one('2020',[0,-0.2,-0.4],[0,-0.1,-0.3],true),one('2025',[0,-0.1,-0.2],[0,-0.1,-0.1])]}),high=[...String(markup).matchAll(/<section style="--plot-high:(\d+)px"/g)].map(([,px])=>Number(px));
+    assert.deepEqual(scale(markup).map(marks=>[marks[0],marks.at(-1)]),[['\u221240%','0%'],['\u221220%','0%']]);assert.equal(high[0],2*high[1],'a step is as high in both');
+    assert.deepEqual(ended(markup).map(([name])=>name),['\u221230.0%','\u221240.0%','\u221210.0%','\u221220.0%']);assert.deepEqual(marked(markup,'plot-key').length,2);
+    assert.equal((String(markup).match(/<h3 class="is-on">2020</g)||[]).length,1);
+  });
   await check('pairs stand on one scale, a ring where each was and a dot where it is, the first two named over their marks; one that did not move is a dot, and one read against nothing the one series',async()=>{
     const row=(key,was,now,tone,said)=>({key,name:key,was,now,tone,said,tip:was+' \u2192 '+now});
     const markup=Chart.pairs({label:'Industries',act:'today-sector',names:['Before','After'],rows:[row('Tech',30,40,'gain','+10.0'),row('Banks',20,10,'loss','\u221210.0'),{name:'Other',was:5,now:5,tone:'',said:'0.0'}]});
@@ -126,6 +141,7 @@ run('workbench_chart',async()=>{
     const alone=Chart.pairs({label:'Top',act:'today-sector',rows:[{key:'x',name:'X',now:2,said:'2%',on:true},{key:'y',name:'Y',now:1,said:'1%'}]});
     assert.deepEqual(marked(alone,'page-road').map(n=>n.attrs.class),['page-road one','page-road one']);assert.deepEqual(marked(alone,'bar-row').map(n=>[n.attrs['aria-pressed'],hasClass(n,'is-faded')]),[['true',false],['false',true]]);
     assert.ok(!String(alone).includes('pair-heads'));
+    const least=marked(Chart.pairs({label:'Top',rows:[{name:'X',now:0.21,said:'0.21%'}]}),'page-road')[0].attrs.style;assert.ok(parseFloat(/--move-now:([\d.]+)/.exec(least)[1])<=100,'the largest stands before its figure, never on it: '+least);
     const keys=Chart.sides(['Before','After']);assert.deepEqual(marked(keys,'pair-key').map(n=>hasClass(n,'is-ring')),[true,false]);assert.equal(words(keys),'Before After','where the card names the two, the ring and the dot stand by their names');
   });
   await check('what is no amount stands on a line of its own, its marks where the line has them and the ground up to one of them',async()=>{
@@ -149,5 +165,6 @@ run('workbench_chart',async()=>{
     assert.deepEqual([called(markup).map(([name])=>name).filter((name,i,all)=>all.indexOf(name)===i),ended(markup).map(([name])=>name)],[['P'],['risk = weight']],'named past its end, where no dot stands');
     const flat=Chart.points({label:'Risk',x:{name:'Weight'},y:{name:'Risk'},same:'risk = weight',rows:[one('P',2.4,0.6)]});assert.match(marked(flat,'plot-level')[0].attrs.d,/L1000\.0 0\.0$/,'and it reaches the right edge where every risk is small');
     assert.deepEqual(marked(markup,'plot-spot').map(n=>[n.attrs['data-value'],hasClass(n,'is-lead')]),[['P',true],['APA',false],['VLO',false]]);
+    const fine=Chart.points({label:'Risk',x:{name:'Weight',words:value=>value+'%'},y:{name:'Risk',words:value=>value+'%'},rows:[one('P',0.21,0.67)]});assert.ok(words(fine).includes('0.6%')&&!/\d\.\d{4}/.test(words(fine)),'a step is said as it is read: '+words(fine));
   });
 });

@@ -886,26 +886,26 @@ const Data = (() => {
   /* The review History records for exactly these positions, the newest first; '' where it records none. */
   const reviewOf = (selector) => histories.find((r) => r.kind === 'CRO_REVIEW' && r.review_publication_hash && r.book?.update_publication_hash === selector?.update_publication_hash)?.review_publication_hash || '';
   /* The saved book the day is read of: the one Today's address names, or the group's in view once the day answered is
-   * another's -- a second strategy may run on the same dates. */
-  const dayOf = () => !DATA_PAGES.has(app.page) ? hashParams().get('performance') === 'forward' && hashParams().get('book') || '' : !app.book ? '' : home.of === app.book || home.value && home.value.book_task_id !== app.book ? app.book : '';
+   * another's -- a second strategy may run on the same dates -- or the strategy file its address names, which has no book. */
+  const dayOf = () => !DATA_PAGES.has(app.page) ? hashParams().get('performance') === 'forward' && hashParams().get('book') || app.page === 'overview' && hashParams().get('strategy') || '' : !app.book ? hashParams().get('strategy') || '' : home.of === app.book || home.value && home.value.book_task_id !== app.book ? app.book : '';
   /* Home's one read: a day's first screen, the latest delivered by default (`/api/workbench/today`), and then
    * the goal it was made for. A reread of the day on screen keeps what it says until it answers, and so does the
    * portfolio's group while another day is on its way: the day it names stays the day it shows. */
   const todayAsked = () => hashParams().get('date') || '';
   function observeToday() {
-    if (!['overview', 'strategies', 'factor', 'alpha'].includes(app.page) && !DATA_PAGES.has(app.page)) return; // a factor's page and a model's mark what is held
+    if (!['overview', 'strategies', 'factor', 'alpha', ...TOOL_PAGES.map((x) => x.id)].includes(app.page) && !DATA_PAGES.has(app.page)) return; // a factor's page and a model's mark what is held
     const asked = todayAsked(), update = hashParams().get('forward_update') || '', language = I18N.zh ? 'zh' : 'en', navigation = !DATA_PAGES.has(app.page) ? navigationIntent() : navigationGeneration, of = dayOf(), keyOf = (...named) => JSON.stringify([...named, language, navigation, homeVersion]), key = keyOf(asked, update, of);
     if (home.key === key) return;
-    const same = home.asked === asked && home.update === update && home.of === of, group = DATA_PAGES.has(app.page), kept = same || group && home.group, reading = home = {key, asked, update, of, group, other: kept && !same, value: kept ? home.value : null, goal: same ? home.goal : undefined, error: null, loading: true, navigation};
+    const same = home.asked === asked && home.update === update && home.of === of, group = DATA_PAGES.has(app.page), kept = same || group && home.group, another = home.of !== of, reading = home = {key, asked, update, of, group, other: kept && !same, value: kept ? home.value : null, goal: same ? home.goal : undefined, error: null, loading: true, navigation};
     const current = () => home === reading && navigationCurrent(navigation);
     void pageRead('/api/workbench/today?' + new URLSearchParams({...(asked ? {date: asked} : {}), ...(update ? {update} : {}), ...(of ? {book: of} : {}), language})).then((value) => {
       if (!current()) return;
-      reading.value = of && value.status !== 'TODAY' && reading.value ? reading.value : value; reading.other = false; // a book that never ran keeps the day answered, which names its companies
+      reading.value = app.book && of && value.status !== 'TODAY' && reading.value ? reading.value : value; reading.other = false; // a saved book that never ran keeps the day answered, which names its companies; a strategy file's own absence is shown
       if (value.latest && !group && (asked || update || of)) { // the day Today opens by itself needs no name, and one kept would hold the page there tomorrow
-        replaceHash({date: '', forward_update: '', performance: '', book: ''}); Object.assign(reading, {key: keyOf('', '', ''), asked: '', update: '', of: ''});
+        replaceHash({date: '', forward_update: '', performance: '', book: '', ...(app.page === 'overview' ? {strategy: ''} : {})}); Object.assign(reading, {key: keyOf('', '', ''), asked: '', update: '', of: ''});
       }
       if (value.selector) void pageRead('/api/goals?' + new URLSearchParams({task_id: value.selector.update_task_id})).then((goals) => { if (current()) { reading.goal = goals.current_goal || null; refresh(); } }).catch(() => {}); // the goal is a fact beside the answer
-    }).catch((error) => { if (current() && error.name !== 'AbortError') reading.error = error; }).finally(() => { if (!current()) return; reading.loading = false; if (!LiveToday.land(reading.value)) refresh(); });
+    }).catch((error) => { if (!current() || error.name === 'AbortError') return; reading.error = error; if (another && !app.book) Object.assign(reading, {value: null, other: false}); }).finally(() => { if (!current()) return; reading.loading = false; if (!LiveToday.land(reading.value)) refresh(); });
   }
   const today = () => { observeToday(); return home; };
   const todayAgain = () => { homeVersion++; refresh(); };

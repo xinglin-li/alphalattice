@@ -68,12 +68,12 @@ from alphalattice.control.product_host.composition.committee_words import (
     LEAD_PUBLISHED,
     LEAD_REVIEWED,
     MEMBER_COMMANDS,
-    MEMBER_START,
     MESSAGE_TEMPLATE_RULES,
     NO_NUMBER,
     NO_PM_STANCE,
     NO_SUGGESTION,
     OPENER_WORDS,
+    OTHER_CAUSE_WORDS,
     PASSED,
     PASSED_SILENT,
     RELAY_WORD,
@@ -83,7 +83,6 @@ from alphalattice.control.product_host.composition.committee_words import (
     RULE_OWED,
     RULE_WORDS,
     SEND_STANCE,
-    START_THEN_STANCE,
     SUGGESTIONS,
     TAKE_LATE_TURN,
     TAKE_TURN,
@@ -92,6 +91,9 @@ from alphalattice.control.product_host.composition.committee_words import (
     VERDICT_RULE,
     WAIT_REVEAL,
     WAIT_TURNS,
+    floor_wait,
+    member_start,
+    opens_with,
 )
 from alphalattice.control.product_host.composition.goal_check import (
     COMPLETION_GUIDANCE,
@@ -128,6 +130,7 @@ from alphalattice.interface.local_application.report_lines import (
     HELD_STANCE_LINES,
     RISK_LINE,
     STANCE_LINES,
+    aliases_in,
     fields_ask,
     is_fields_ask,
     is_line_ask,
@@ -1208,7 +1211,7 @@ def _opened(
         # Past the stance window no member's stance can arrive, so the PM's stance is alone.
         if step.get("next_action") == "SEND_YOUR_STANCE" and _stance_window_open(floor, now):
             step |= {"next_action": "START_THE_MEMBERS_THEN_SEND_YOUR_STANCE"}
-            step |= {"detail": START_THEN_STANCE}
+            step |= {"detail": opens_with(session[0])}
     members_may_send = floor.stage(now) == "STANCES" and _stance_window_open(floor, now)
     return {
         "status": "COMMITTEE_OPEN",
@@ -1389,23 +1392,22 @@ def _unsourced(floor: Floor, role: str, message: CommitteeMessage) -> bool:
     )
 
 
-def _unexplained(floor: Floor, role: str | None, message: CommitteeMessage) -> list[str]:
-    """The holdings the Review would show this message against without its reason: it wrote none,
-    nor did its member's stance, or the one it wrote names an alias. The trial asks for none."""
+def _unexplained(floor: Floor, role: str | None, message: CommitteeMessage) -> dict[str, str]:
+    """The holdings the Review would show this message against without its reason, each with why:
+    the aliases its reason names, or nothing where neither it nor its member's stance wrote one.
+    The trial asks for none."""
     if floor.one_pass or role not in ROLES:
-        return []
+        return {}
     sent = {"id": "", "role": role, **message.model_dump(mode="json")}
     heard, known = replace(floor, messages=[*floor.messages, sent]), _known(floor)
 
-    def told(alias: str) -> bool:
-        line = _line_on(heard, sent, alias)
-        return bool(line) and "ALIAS" not in short_line(line, known)["flags"]
-
-    return [
-        alias
+    against = (
+        (alias, _line_on(heard, sent, alias))
         for alias, by in _held_positions(heard).items()
-        if by.get(role, ("", None)) in {("OBJECT", ""), ("CHALLENGE", "")} and not told(alias)
-    ]
+        if by.get(role, ("", None)) in {("OBJECT", ""), ("CHALLENGE", "")}
+    )
+    judged = {alias: (line, ", ".join(aliases_in(line, known))) for alias, line in against}
+    return {alias: named for alias, (line, named) in judged.items() if named or not line}
 
 
 def _after_window_rows(
@@ -1517,7 +1519,8 @@ def _owed(
     """For a verdict refused UNRULED, each ruling it owes as a template: once per unruled
     challenge and outcome, its words left to the PM. For a NUMBER refusal whose every typed
     figure is a name the floor holds under an alias, the same message with those aliases. For an
-    objection without its reason, the same message with each line it owes left to its author."""
+    objection without a reason the person can read, the same message with each line it owes left
+    to its author and every other line kept."""
     message = request.committee_message
     if rule == "CLOSED" and floor is not None:
         return {"report": delivery(floor)}
@@ -1696,18 +1699,25 @@ def _rule_words(
     role: str | None = None,
 ) -> dict[str, Any]:
     """The rule's words name its figures, the points named off the agenda and any text the
-    author must revise."""
+    author must revise; a rule that refuses for two causes says the one it met, or both."""
     size = len(getattr(floor, "opened", {}).get("agenda", {}).get("aliases", ()))
     off = (
         _off_agenda(message, _aliases_named(message), _agenda_points(floor, role, message))
         if rule == "AGENDA" and floor is not None and message is not None
         else []
     )
+    other = [alias for alias in off if not alias.startswith("T")]  # a stance's key, no point
+    first = [alias for alias in off if alias not in other]
     if rule == "LINES" and floor is not None and message is not None:
-        off = _unexplained(floor, role, message)
+        why = _unexplained(floor, role, message)
+        off, first = list(why), [alias for alias, named in why.items() if not named]
+        other = [f"{alias} ({named})" for alias, named in why.items() if named]
     facts = _member_fact_aliases(floor, role) if rule == "FACTS" and floor is not None else []
-    subject = ", ".join(off or facts or _typed(floor, message)[0])
-    words: dict[str, Any] = {"detail": RULE_WORDS[rule].replace("{subject}", subject), "rule": rule}
+    causes = [(RULE_WORDS[rule], first or facts or _typed(floor, message)[0])]
+    if other:
+        causes = [*(causes if first else ()), (OTHER_CAUSE_WORDS[rule], other)]
+    detail = " ".join(words.replace("{subject}", ", ".join(named)) for words, named in causes)
+    words: dict[str, Any] = {"detail": detail, "rule": rule}
     if rule == "FACTS":
         words |= {"fact_aliases": facts, "author_revision_fields": ["committee_message.text"]}
     if rule == "AGENDA":
@@ -2915,16 +2925,18 @@ def pm_route(floor: Floor, said: str | None = None) -> tuple[str, ...]:
     task, key = floor.opened["update_task_id"], floor.key("PM")
     launch = bundle_route_command()
     quoting = shell()
+    host = floor.opened["session"][0]
+    seconds, waits = floor_wait(host)
     args = ("--update", task, "--role", "PM", "--key", key)
     send = join([*launch, "committee", "submit", *args, "--file", "<message.yaml>"], quoting)
     wait = join(
-        [*launch, "committee", "wait", *args, "--seen", "<seen>", "--max-wait", "540"],
+        [*launch, "committee", "wait", *args, "--seen", "<seen>", "--max-wait", seconds],
         quoting,
     )
     return (
         *filter(None, (written_in(said),)),
         line_ask(STANCE_LINES, said),
-        MEMBER_START,
+        member_start(host),
         "Right after starting them, before any wait and before you answer the person, send your "
         "own STANCE with its reason: the round is blind and never reveals without it, so the "
         "members wait on yours. Then send a RULING on each CHALLENGE addressed to "
@@ -2937,7 +2949,7 @@ def pm_route(floor: Floor, said: str | None = None) -> tuple[str, ...]:
         f"text, positions, targets, reply_to) and send it with `{send}`; its answer names your "
         f"next step. {ALIAS_RULE} Follow what is addressed to you with one bounded wait in the "
         f"foreground, `{wait}`: it prints what is addressed to you with your next step, "
-        "so no schema or whole-floor read is needed.",
+        f"so no schema or whole-floor read is needed.{waits}",
     )
 
 

@@ -60,6 +60,7 @@ APP_FILES = [
     "js/app/html.js",
     "js/app/i18n.js",
     "js/app/icons.js",
+    "js/app/tools.js",
     "js/app/data.js",
     "js/app/status.js",
     "js/app/state.js",
@@ -87,6 +88,7 @@ APP_FILES = [
     "js/app/live-company.js",
     "js/app/live-overview.js",
     "js/app/live-strategies.js",
+    "js/app/live-watch.js",
     "js/app/live-holdings.js",
     "js/app/live-verdict.js",
     "js/app/live-ranking.js",
@@ -116,6 +118,20 @@ APP_FILES = [
     "js/app/actions.js",
     "js/app/boot.js",
 ]
+TOOLS = ROOT / "src/alphalattice/tools"
+
+
+def tool_files(name: str) -> list[str]:
+    """That file of every tool that has one, as this build names its sources."""
+    return [
+        path.relative_to(TOOLS.parent).as_posix()
+        for path in sorted(folder / name for folder in TOOLS.iterdir())
+        if path.is_file()
+    ]
+
+
+CSS_FILES += tool_files("page.css")
+APP_FILES[-2:-2] = tool_files("page.js")  # before the actions and the start
 ZH_FONT = "fonts/noto-sans-sc.woff2"
 FIRST_FONTS = ["fonts/inter-latin.woff2", "fonts/geist-mono-latin.woff2"]
 """The fonts every page draws with, fetched before the style sheet asks; the prelude fetches the
@@ -130,7 +146,8 @@ class AssetsUnwritable(OSError):
 
 
 def read(rel):
-    return (SRC / rel).read_text(encoding="utf-8")
+    source = TOOLS.parent if rel.startswith(f"{TOOLS.name}/") else SRC
+    return (source / rel).read_text(encoding="utf-8")
 
 
 def concat(files, banner):

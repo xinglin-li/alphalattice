@@ -13,7 +13,7 @@ const found=(topic,words,passages=[],eases=false)=>({topic,words,passages,eases}
 const passage=(id,text)=>({id,text}),filing=(form,filed,passages=[],unread=null)=>({form,filed,address:'https://www.sec.gov/'+form,passages,unread});
 const part=(name,count,share)=>({...name,count,share}),level=(level,count,share)=>part({level},count,share),topic=(topic,count,share)=>part({topic},count,share);
 const REVIEW={status:'REVIEW',selector:BOOK,publication:'review-late',date:'2026-12-21',window:30,says:'Passed, with reservations',entry_passed:true,said:'Two holdings need a look.',
-  times:{published:'2026-12-21T21:00:00Z',as_of:'2026-12-21T20:30:00Z',expires:'2026-12-22T13:00:00Z'},
+  times:{published:'2026-12-21T21:00:00Z',as_of:'2026-12-21T20:30:00Z'},read_to:'Filings read up to 2026-12-21 15:30, New York time',
   large:'1%',levels:[level('watch',2,'6.00%'),level('minor',1,'3.00%'),level('calm',1,'2.50%'),level('quiet',1,'1.50%'),level('missed',1,'1.00%')],whole:{count:3,share:'9.00%'},partly:{count:1,share:'2.50%'},topics:[topic(LEGAL,2,'7.00%'),topic(DEBT,1,'2.00%')],
   holdings:[holding('AAA','Alpha Works',4,'watch',{topic:LEGAL,heavy:3,found:[found(LEGAL,'The tax claim',['TAX']),found(DEBT,'Notes were issued',['NOTES']),found(null,'The factory reopened',[],true)]}),
     holding('BBB','Beta Mills',3,'minor',{topic:LEGAL,heavy:1,found:[found(LEGAL,'A small suit',['SUIT'])]}),holding('CCC','Gamma Foods',2.5,'calm',{partly:true,missing:3}),holding('FFF','Zeta Oil',2,'watch',{topic:DEBT,heavy:2}),holding('DDD','Delta Rail',1.5,'quiet'),holding('EEE','Epsilon Bank',1,'missed')],
@@ -51,7 +51,8 @@ const factsOf=body=>text(body.split('class="panel-facts">')[1]).trim();
 
 run('workbench_verdict',async()=>{
   await check('it opens on what the review came to, how the book stands and what its risks are about, and the companies to watch in a list, the heaviest read beside it',async()=>{
-    const r=reader(),markup=await r.open();assert.match(text(markup),/^Passed, with reservations Reviewed .* 3 fully read, 9\.00% of the portfolio 1 partly read, 2\.50% Entry time passed/,'how much of the book was read says how far it goes');
+    const r=reader(),markup=await r.open();assert.match(text(markup),/^Passed, with reservations Reviewed .* 3 fully read, 9\.00% of the portfolio 1 partly read, 2\.50% Entry time passed Filings read up to 2026-12-21 15:30, New York time/,'how much of the book was read says how far it goes');
+    assert.match(text(await reader({answer:()=>({...REVIEW,expired:true})}).open()),/Entry time passed Review expired Filings read up to/,'one made on evidence that had run out says so after the entry too');
     assert.deepEqual(choice(markup,'verdict-reach').map(([key,said,on])=>[key,said,on]),[['watch','Watch 2',true],['minor','Minor 1',false],['calm','No findings 1',false],['quiet','No new filing 1',false],['missed','Not covered 1',false],['all','All 6',false]]);
     assert.deepEqual(choice(markup,'verdict-topic'),[['legal_regulatory','Legal 2',false,'7.00% of the portfolio'],['liquidity_going_concern','Liquidity 1',false,'2.00% of the portfolio']]);assert.equal(share(markup),'6.00% of the portfolio','of those shown');
     assert.deepEqual(list(markup),[['AAA',3,true,'Alpha Works AAA Legal 2 against 4.00%'],['FFF',2,false,'Zeta Oil FFF Liquidity 2.00%']],'what the risk says stands in the reader alone');

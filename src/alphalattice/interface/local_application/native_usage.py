@@ -104,8 +104,7 @@ def session_root(
         The root directory; Claude Code honours ``CLAUDE_CONFIG_DIR`` and Codex ``CODEX_HOME``.
     """
     profile = native_profile(host)
-    directory: str = profile.session_directory
-    return _native_home(profile, environ, home) / directory
+    return _native_home(profile, environ, home) / (profile.session_directory or "")
 
 
 def _native_home(
@@ -113,7 +112,8 @@ def _native_home(
 ) -> Path:
     if not home:
         environ = process_config().public if environ is None else environ
-        home = environ.get(profile.home_variable) or Path.home() / profile.default_home
+        named = environ.get(profile.home_variable) if profile.home_variable else None
+        home = named or Path.home() / (profile.default_home or "")
     return home if isinstance(home, Path) else Path(home)
 
 
@@ -162,7 +162,7 @@ def _rollout_file(thread_id: str, profile: HostProfile, home: str | Path | None)
         or not all(c.isalnum() or c == "-" for c in thread_id)
     ):
         return None
-    root = _native_home(profile, None, home) / profile.session_directory
+    root = _native_home(profile, None, home) / (profile.session_directory or "")
     files = sorted(root.glob(f"{rollout.layout}{thread_id}.jsonl"))
     if not files:
         return None

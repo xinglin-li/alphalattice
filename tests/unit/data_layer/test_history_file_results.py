@@ -11,6 +11,7 @@ from alphalattice.foundation.data_layer.history_file_results import (
     NOT_RUN,
     TOO_SHORT,
     FileResult,
+    ScoresResult,
     measures_of,
     settled,
 )
@@ -28,6 +29,15 @@ RESULT = FileResult(
     months=["2024-12"],
     monthly_returns=[0.02],
     sessions=504,
+    tells=True,
+)
+MODEL_RESULT = ScoresResult(
+    scorecard="blake3:" + "c" * 64,
+    lead=0.03,
+    error=0.012,
+    days=2247,
+    together=84,
+    years=[(2024, 0.04), (2025, 0.02)],
     tells=True,
 )
 
@@ -71,6 +81,23 @@ def test_a_years_return_is_told_from_the_whole_spans() -> None:
         ("list", None, LIST["book_yearly_return"]),
         ("strategy", 2024, 0.11),
         ("strategy", None, FILE["book_yearly_return"]),
+    ]
+
+
+@pytest.mark.proves("data_layer.a_files_measures_say_whose_they_are")
+@pytest.mark.parametrize("error", [0.012, None], ids=["told", "too-short-for-an-error"])
+def test_a_model_has_its_ranking_and_no_book(error: float | None) -> None:
+    """A year's ranking is another measure than the span's, and an error it has none of is not
+    written as a number."""
+    measured = measures_of(MODEL_RESULT if error else replace(MODEL_RESULT, error=None))
+
+    assert measured == [
+        ("model_ranking", 1, {}, 0.03),
+        *([("model_ranking_error", 1, {}, 0.012)] if error else []),
+        ("model_ranked_days", 1, {}, 2247),
+        ("model_days_together", 1, {}, 84),
+        ("model_ranking_in_a_year", 1, {"year": 2024}, 0.04),
+        ("model_ranking_in_a_year", 1, {"year": 2025}, 0.02),
     ]
 
 

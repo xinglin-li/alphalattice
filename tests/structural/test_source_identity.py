@@ -1534,7 +1534,7 @@ _SCHEMA_DISPLAYS = frozenset(
     {
         *(
             ("src/alphalattice/control/product_host/composition/goal_check.py", m)
-            for m in ("GoalDeclaration", "GoalReferenceRequest", "GoalStatement", "GoalSubmission")
+            for m in ("GoalDeclaration", "GoalEnding", "GoalReferenceRequest", "GoalStatement")
         ),
         (
             "src/alphalattice/control/product_host/composition/portfolio_operations_settings.py",

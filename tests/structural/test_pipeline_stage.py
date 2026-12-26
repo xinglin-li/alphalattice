@@ -188,6 +188,27 @@ def test_a_stage_runs_each_row_by_its_one_provider_into_a_receipt_that_verifies(
         for input_ in ("tools/*.js", "src/*.py", "src/nested/*", "+src/*"):
             partial = {"reach": [{**reach["reach"][0], "inputs": [input_]}]}
             assert stage.undeclared_tree_readers(source, partial) == (reader,), input_
+        world, golden = "tests/support/world.py", "tests/researcher_methodology_surface"
+        golden += "/real_workspace.py"
+        takes = "tests/integration/test_takes.py"
+        tree_files = {
+            world: 'import os\ndef build():\n    return list(os.walk("src"))\n',
+            "tests/support/plain.py": "def build():\n    return 1\n",
+            golden: 'import os\ndef _scanned_source_files():\n    return list(os.walk("src"))\n'
+            "def build():\n    return _scanned_source_files()\n",
+            takes: "def test_first():\n    from tests.support.world import build\n    build()\n"
+            "def test_second():\n    from tests.support.plain import build\n    build()\n"
+            "def test_golden():\n    from tests.researcher_methodology_surface.real_workspace"
+            " import build\n    build()\n",
+        }
+        given = {takes: tree_files[takes]}
+        whole = stage.with_helpers(
+            given, tree_files, lambda paths: {path: tree_files[path] for path in paths}
+        )
+        assert whole.keys() == tree_files.keys()  # both helpers of the one name, and the third
+        named = (f"{takes}::test_first",)  # the golden workspace's key is no reach of a test
+        assert stage.undeclared_tree_readers(whole, {}) == named
+        assert stage.undeclared_tree_readers(tree_files, {}) == named
         for path in ("src/nested/implementation.py", "tools/start.js"):
             assert stage.declared_reach_holders({path}, source, reach) == (reader,)
         gate_path = "tests/structural/test_gate.py"
@@ -477,6 +498,14 @@ def test_a_stage_runs_each_row_by_its_one_provider_into_a_receipt_that_verifies(
                 ("modification", "control/product_host/maintenance/data_update"),
             )
         )
+        size_policy["reach"].append(
+            {
+                "pattern": "tests/structural/test_declared_tree.py::test_placed*",
+                "owner": "tests.structural",
+                "inputs": ["docs/elsewhere.md"],
+                "reason": "Names one page beside its whole-tree scan.",
+            }
+        )
         size_policy["large"].append(
             {
                 "pattern": "tests/test_heavy.py::test_heavy*",
@@ -533,6 +562,14 @@ def test_a_stage_runs_each_row_by_its_one_provider_into_a_receipt_that_verifies(
             "def test_unrelated(): pass\n",
             encoding="utf-8",
         )
+        declared = walker.with_name("test_declared_tree.py")  # its scan lives in another module
+        declared.write_text(
+            "from devtools.testing.scan import made\n"
+            'TEST_SCOPE = "whole-tree"\n'
+            "def test_declared(): assert made()\n"
+            "def test_placed(): assert made()\n",  # its reach row names other paths
+            encoding="utf-8",
+        )
         module = tmp_path / "src/alphalattice/control/product_host/maintenance/data_update.py"
         module.parent.mkdir(parents=True, exist_ok=True)
         module.write_text("def update(): pass\n", encoding="utf-8")
@@ -576,6 +613,12 @@ def test_a_stage_runs_each_row_by_its_one_provider_into_a_receipt_that_verifies(
             encoding="utf-8",
         )
         (tmp_path / "tests/test_new.py").write_text("def test_one(): pass\n", encoding="utf-8")
+        (tmp_path / "tests/test_speed.py").write_text(
+            "import pytest\n"
+            "@pytest.mark.performance\ndef test_row(): pass\n"
+            "@pytest.mark.performance\nclass TestLoop:\n    def test_cost(self): pass\n",
+            encoding="utf-8",
+        )
         spawn.run([*git, "add", "-A"], check=True)
         spawn.run([*git, "commit", "-qm", "derived owners"], check=True)
         after = spawn.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
@@ -594,6 +637,10 @@ def test_a_stage_runs_each_row_by_its_one_provider_into_a_receipt_that_verifies(
             )
         whole_tree = "tests/structural/test_whole_tree.py::test_tree"
         imported_tree = "tests/structural/test_whole_tree.py::test_imported_tree"
+        declared_tree, placed_tree = (
+            f"tests/structural/test_declared_tree.py::test_{name}"
+            for name in ("declared", "placed")
+        )
         edited_nightly = "tests/test_heavy.py::test_heavy"
         edited_move = f"{moved}::test_moving"
         assert record is not None and record["owed_to_nightly"] == [edited_nightly]
@@ -601,6 +648,8 @@ def test_a_stage_runs_each_row_by_its_one_provider_into_a_receipt_that_verifies(
         expected = {
             whole_tree,
             imported_tree,
+            declared_tree,
+            placed_tree,
             "tests/structural/test_whole_tree.py::test_addition",
             "tests/structural/test_whole_tree.py::test_deletion",
             edited_move,
@@ -611,7 +660,14 @@ def test_a_stage_runs_each_row_by_its_one_provider_into_a_receipt_that_verifies(
             "tests/test_host.py::test_script",
             reader_node,
         }
-        assert set(selected) == expected
+        assert set(selected) == expected  # no opt-in row: this run's collection drops them
+        with monkeypatch.context() as asked:
+            asked.setenv("ALPHALATTICE_PERFORMANCE_RUN", "1")
+            selected, _ = stage._size_selection(
+                "commit", {"base": before, "head": after}, (), tmp_path
+            )
+        rows = {f"tests/test_speed.py::{name}" for name in ("test_row", "TestLoop::test_cost")}
+        assert set(selected) == expected | rows
         from scripts import check_alpha_verification_impact as impact_runner
 
         with monkeypatch.context() as own:
@@ -658,6 +714,8 @@ def test_a_stage_runs_each_row_by_its_one_provider_into_a_receipt_that_verifies(
             host_holder,
             whole_tree,
             imported_tree,
+            declared_tree,
+            placed_tree,
             edited_nightly,
             edited_move,
         }.isdisjoint(selected)
@@ -711,6 +769,8 @@ def test_a_stage_runs_each_row_by_its_one_provider_into_a_receipt_that_verifies(
                 edited_move,
                 whole_tree,
                 imported_tree,
+                declared_tree,
+                placed_tree,
                 "tests/test_new.py::test_one",
             }
             assert set(json.loads((out / "size-required").read_text("utf-8"))) == expected

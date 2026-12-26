@@ -16,6 +16,7 @@ const USED=model('used','Trend ranking',{serves:['Trend Rebound'],record:RECORD,
   leans:[['ppo_12_26',0.4],['rev_5',0.3],['my_idea',0.2],['clv',0.1]].map(([factor,share])=>({factor,share})),trainings:QUARTERS.map((at,i)=>trained(at,[0.02,-0.01,0.03,0.01,-0.02,0.04,null][i])),
   first:{day:'2026-12-16',rows:[['Texas Instruments','TXN',1,4],['Oracle','ORCL',2,null],['Kroger','KR',3,3]].map(([name,ticker,rank,before])=>({name,ticker,rank,before}))}});
 const WEAK=model('weak','Reversal ranking',{made:'2026-12-05T10:00:00Z',standing:'unproven',ic:0.01,ic_t:0.6}),BARE=model('bare','First try',{made:'2026-11-05T10:00:00Z'});
+const OWN=model(null,'My quiet names',{trial:'try-7',goal:'winners',method:null,features:null,made:'2026-12-20T10:00:00Z',record:{...RECORD,horizon:21,offered:null,excess:null,excess_t:null,trained:null,next:null,tenths:[],months:RECORD.months.map(x=>({...x,excess:null}))},standing:'fading',ic:0.03,ic_t:2.5});
 
 function reader({hash='#page=alpha',models=[USED,WEAK,BARE],lost=[],fail=null,day=RAN}={}) {
   const reads=[],c=makeContext({hash,inspectorDom:true,body:async url=>{reads.push(url);if(url.startsWith('/api/workbench/models?')){if(fail?.())throw Error('fixture.unreadable: Not read.');return {status:'MODELS',names:20,models,lost};}
@@ -71,6 +72,10 @@ run('workbench_models',async()=>{
     assert.deepEqual(linesIn(part(await reader({models:[{...USED,record:{...RECORD,months:RECORD.months.map(x=>({...x,trend:null}))}}]}).open(),'IC by month')),[],'and none before it has six months');
     const shut=part(markup,'Monthly excess of the top 20');assert.ok(!shut.includes('plot-field'));assert.equal(words(shut),'Monthly excess of the top 20 2 months ahead of the mean, 1 behind');
   });
+  await check('one whose ranking holds on today\'s members is undetermined, and says why',async()=>{
+    const r=reader({models:[{...USED,standing:'untold'},WEAK]}),markup=await r.open(),say=key=>require('node:vm').runInContext('t',r.c)(key);
+    assert.ok(list(markup).find(([key])=>key==='used')[2].includes(say('workbench.page.model_untold')));assert.ok(words(markup).includes(say('report.strategy.untold')));
+  });
   await check('one whose records cannot be read says so on its own row and in its place, with a way to ask again, and the others stand',async()=>{
     const r=reader({models:[{...BARE,unread:{task_id:'bare',failure_code:'research_experiment.refused'}},WEAK],lost:[{task_id:'0000-lost1234',failure_code:'research_experiment.task_binding_mismatch'}],hash:'#page=alpha&card=bare'}),markup=await r.open(),rows=list(markup),say=key=>require('node:vm').runInContext('t',r.c)('workbench.page.'+key);
     assert.ok(rows.find(([key])=>key==='bare')[2].includes(say('judged_lost')));assert.ok(rows.find(([key])=>key==='weak')[2].includes(say('model_unproven')));
@@ -86,6 +91,12 @@ run('workbench_models',async()=>{
   await check('with four or more they can be put in the order of their IC',async()=>{
     const r=reader({models:[USED,WEAK,BARE,model('best','Low volatility ranking',{made:'2026-10-05T10:00:00Z',standing:'holds',ic:0.07,ic_t:4})]}),keys=markup=>list(markup).map(([key])=>key);assert.deepEqual(keys(await r.open()),['used','weak','bare','best']);
     assert.deepEqual(keys(await r.press('ranking-order','ic')),['best','used','weak','bare']);assert.ok(!(await reader().open()).includes('ranking-order'));
+  });
+  await check('a model written as a file stands in the same list and is read by its months, and leads to the try it was judged in',async()=>{
+    const r=reader({models:[OWN,USED]});assert.deepEqual(list(await r.open()).map(([key,on])=>[key,on]),[['used',true],['try-7',false]]);
+    const own=await r.press('reader-open','try-7');assert.deepEqual(names(own),['IC by month'],'no picture of what its scorecard does not hold');assert.deepEqual(figuresOf(own).map(([name])=>name),['IC','IC, last 6 months','Days scored']);
+    const about=decode(words(own.split('<aside')[1].split('</aside>')[0]));for(const one of ['Method Own file','Assessed on Dec 20'])assert.ok(about.includes(one),one+' in '+about);assert.ok(!/Features|Training window/.test(about),about);
+    const way=markupNodes(own).filter(n=>n.tag==='a').map(n=>new URLSearchParams(n.attrs.href.slice(1))).map(to=>[to.get('page'),to.get('goal'),to.get('card')]);assert.deepEqual(way,[['portfolio-studies','winners','try-7']]);
   });
   await check('the menu opens the methods and the plugins, each on, off or installed, over the model that is read',async()=>{
     const r=reader(),menu=markupNodes(await r.open()).filter(n=>n.attrs['data-action']==='panel-part'&&n.attrs['data-value']==='kinds');assert.equal(menu.length,1);

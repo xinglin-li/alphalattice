@@ -56,7 +56,7 @@ from collections.abc import Callable, Mapping, Sequence
 from types import ModuleType
 from typing import Any
 
-from alphalattice.kernel.telemetry import lifetime_peak_bytes
+from alphalattice.kernel.telemetry import lifetime_peak_bytes, private_bytes
 from alphalattice.protocols.plugin_contract import ExecutionContext
 
 HOME = ".plugin-home"
@@ -729,7 +729,7 @@ def read_slice(path: str) -> dict[str, Any]:
     }
 
 
-def serve(params: Mapping[str, Any], started: Callable[[], None]) -> dict[str, int]:
+def serve(params: Mapping[str, Any], started: Callable[[], None]) -> dict[str, int | None]:
     """Confine, guard, load and run the plugin; its answer is staged as `output.json`. A held
     run calls `started` before the plugin runs and, after it, holds until its parent closes
     the request stream: the parent's release, or the tree's end."""
@@ -772,11 +772,13 @@ def serve(params: Mapping[str, Any], started: Callable[[], None]) -> dict[str, i
     if guard.refusals:
         first = guard.refusals[0]
         raise Refused(first["code"], first["detail"], guard.refusals)
-    # Its peak memory is its tree's, which its parent's spawn owner reads: the child samples
-    # none. It reads once, at its end, the high-water mark its system keeps for it (Windows,
-    # macOS; Linux keeps none), which proves its lease where no native limit holds it.
+    # Its peak memory is its tree's, which its parent's spawn owner reads. At its end it reads
+    # once the high-water mark its system keeps for it (Windows, macOS; Linux keeps none), which
+    # proves its lease where no native limit holds it, and what it holds now, for a run that ended
+    # before its owner's first reading.
     wall_ms = round((time.perf_counter() - started) * 1000)
-    return {"wall_ms": wall_ms, "lifetime_peak_bytes": lifetime_peak_bytes()}
+    held = {"lifetime_peak_bytes": lifetime_peak_bytes(), "private_bytes": private_bytes()}
+    return {"wall_ms": wall_ms, **held}
 
 
 def _notify(answer: Any) -> None:

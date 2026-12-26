@@ -347,7 +347,7 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
                         "cleanup": {"operation": "STORAGE_PLAN"},
                     }
         if projection.task_kind == STRATEGY_JUDGE_TASK_KIND:
-            body |= self.judge_task.status(record, projection)
+            body |= self.judge_task.status(record, projection, self.goals)
         if not body.get("next_requests"):
             body.update(self._onward(record))
         return body
@@ -533,11 +533,12 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
             )
         offer = self._resume_offer(task_id) if read.get("status") == "BLOCKED" else {}
         code = read.get("failure_code")
-        way = (
-            self._stopped_way(task_id, code, "BLOCKED")
-            if read.get("status") == "BLOCKED" and isinstance(code, str)
-            else {}
-        )
+        way: dict[str, Any] = {}
+        if read.get("status") == "BLOCKED" and isinstance(code, str):
+            way = self._stopped_way(task_id, code, "BLOCKED")
+            if not (way.get("detail") or read.get("detail")):  # the stop's owner words it
+                task = self.workspace_session.task_control_registry.task(task_id)
+                way = {**way, "detail": stop_detail(task.task_kind, code, "TASK_CONTROL")}
         if not (offer or way):
             return read
         offered = cast(dict[str, Any], read.get("next_requests") or {})

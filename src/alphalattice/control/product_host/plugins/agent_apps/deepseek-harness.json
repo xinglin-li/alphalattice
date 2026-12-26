@@ -1,0 +1,14 @@
+{
+  "host_id": "deepseek-harness",
+  "title": "DeepSeek Harness",
+  "session_variable": "DSH_SESSION_ID",
+  "configuration": ".dsh/settings.json",
+  "shell": "powershell",
+  "follow": "on DeepSeek Harness, run this command in the foreground with timeoutMs 600000 and --max-wait 540 and act on its printed answer; if the call answers that the command moved to a background job, end your turn: the job's end wakes you, and job_output then gives the answer. Never poll",
+  "start_member": "subagent(description=\"{role}\", prompt=\"Read .claude/agents/{role}.md and do its part: <pack assignment>\")",
+  "role_model": null,
+  "role_effort": null,
+  "home_variable": "DSH_HOME",
+  "default_home": ".dsh",
+  "provider": "deepseek"
+}

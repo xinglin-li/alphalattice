@@ -9,52 +9,71 @@ That a run gone on answers as one nobody stopped, day by day, is `test_strategy_
 
 from __future__ import annotations
 
+import base64
+import io
 import json
+import os
+import pickle
 import shutil
 import time
 from collections.abc import Callable, Iterator, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import date, timedelta
 from functools import partial
 from pathlib import Path
+from threading import Barrier
+from types import SimpleNamespace
 from typing import Any, cast
 from uuid import UUID
 
+import numpy as np
 import pytest
+import yaml
+from threadpoolctl import threadpool_limits
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.control.product_host.composition import strategy_judge_task
+from alphalattice.control.product_host.composition import (
+    strategy_documents,
+    strategy_judge_task,
+)
+from alphalattice.control.product_host.composition.goal_opening import could_first_say_it
 from alphalattice.control.product_host.composition.goals import GoalApplication
 from alphalattice.control.product_host.composition.local_web_session import LocalPortfolioWebSession
-from alphalattice.control.product_host.composition.strategy_scorecards import (
-    CATEGORY,
-    scorecard_store,
-)
 from alphalattice.control.product_host.research_authoring.feature_activations import (
     workspace_feature_catalog,
 )
 from alphalattice.control.task_control import strategy_authoring
-from alphalattice.control.task_control.strategy_child import NO_ROOM, UNHELD
-from alphalattice.control.task_control.strategy_day import DayTable
-from alphalattice.control.task_control.strategy_file import keep, kept, read_strategy
+from alphalattice.control.task_control.authored_file import keep, kept
+from alphalattice.control.task_control.strategy_child import NO_ROOM, UNHELD, Exchange
+from alphalattice.control.task_control.strategy_day import Day, DayTable, FitDay
+from alphalattice.control.task_control.strategy_file import STRATEGY, read_strategy
 from alphalattice.control.task_control.strategy_guard import StrategyRefused
 from alphalattice.control.workspace_runtime.content_store import (
-    ContentAddressedStore,
     full_content_proof,
 )
 from alphalattice.foundation.data_layer.history_file_results import file_result
-from alphalattice.foundation.data_layer.history_file_tries import ledger
-from alphalattice.foundation.feature_engine.runtime.strategy_days import LIST, sessions_held
+from alphalattice.foundation.data_layer.history_file_tries import counted, ledger
+from alphalattice.foundation.feature_engine.runtime.strategy_days import (
+    LIST,
+    closed_sessions,
+    open_returns,
+    sessions_held,
+)
 from alphalattice.foundation.market_data_ops.sources.contracts import RawDailyBar
 from alphalattice.foundation.market_data_ops.sources.sanitization import SanitizedBatch
 from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.cli_contract import worded
 from alphalattice.interface.local_application.client import LocalResearchClient
-from alphalattice.investment.portfolio_strategy_lab.application import strategy_trial
+from alphalattice.investment.portfolio_strategy_lab.application import model_trial, strategy_trial
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_book import LastBook
+from alphalattice.investment.portfolio_strategy_lab.application.strategy_fits import Learned
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_run import FileRun
 from alphalattice.kernel.clock import utc_now
+from alphalattice.kernel.door import Door
+from alphalattice.kernel.identity import blake3_filename
+from tests._support.identity_fixtures import fixture_digest
 from tests._support.judged_strategies import (
     ENTRY,
     EQUAL,
@@ -65,15 +84,19 @@ from tests._support.judged_strategies import (
     judge,
     stopped,
     written,
+    written_model,
 )
 from tests._support.judged_strategies import served as served
 from tests.integration.portfolio_strategy_lab.application.test_strategy_run import Answer, Child
 from tests.integration.product_host.test_accepted_answer_conversation import open_goal
 from tests.integration.task_control.test_strategy_authoring import Here
 from tests.portfolio_strategy_lab.host_requests import _json
+from tests.portfolio_strategy_lab.local_web_support import _cli
 from tests.workspace_maintenance.data_update_support import data_update_session
 
 TEST_SOURCE = "src/alphalattice/control/product_host/composition/strategy_judge_task.py"
+QUESTION = "买过去一年涨得最多的\uff0c能不能跑赢\uff1f"
+"""What the person asked, as they typed it."""
 
 
 def answers_here(monkeypatch: pytest.MonkeyPatch, rule: Answer) -> list[Child]:
@@ -120,6 +143,46 @@ def asking(live: LocalPortfolioWebSession, goal: str | None) -> LocalResearchCli
     return LocalResearchClient(live.session.workspace, goal=goal)
 
 
+def asked_at_once(
+    live: LocalPortfolioWebSession,
+    monkeypatch: pytest.MonkeyPatch,
+    session: str | None,
+    meanwhile: Callable[[], object] = lambda: None,
+) -> Callable[..., dict[str, Any]]:
+    """An agent session's requests to judge a file, each answered with no judging done: what the
+    Host keeps and says around a try is under test, and `meanwhile` runs in the try's place. It
+    stands at the Host's door for every request, since the door keeps the first handler it finds
+    for an operation."""
+    dispatch = Door.dispatch
+
+    def judged(door: Door[Any, Any], operation: str, call: Any) -> Any:
+        if operation != "STRATEGY_JUDGE":
+            return dispatch(door, operation, call)
+        meanwhile()
+        return {"status": "JUDGED", "trial": "a-try"}
+
+    monkeypatch.setattr(Door, "dispatch", judged)
+    if session is not None:
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", session)
+
+    def ask(goal: str | None = None, **more: Any) -> dict[str, Any]:
+        request = {"operation": "STRATEGY_JUDGE", "strategy_file": "equal"} | more
+        answer: dict[str, Any] = asking(live, goal).request(request)
+        return answer
+
+    return ask
+
+
+def sentences(goal: str) -> list[str | None]:
+    """The person's sentence in each `goal.set` of a goal, in the log's order."""
+    held = ledger()[0].read(
+        "SELECT json_extract(attrs, '$.sentence') FROM event"
+        " WHERE type = 'goal.set' AND subject_id = ? ORDER BY seq",
+        (goal,),
+    )
+    return [said for (said,) in held]
+
+
 def research(live: LocalPortfolioWebSession, query: str) -> dict[str, Any]:
     """A research as the page reads it."""
     return _json(live, "/api/experience-research?" + query)
@@ -129,15 +192,7 @@ def document(live: LocalPortfolioWebSession, trial: str) -> dict[str, Any]:
     """The whole document a try was kept in."""
     result = file_result(ledger()[0], trial)
     assert result is not None
-    store = ContentAddressedStore(
-        live.session.workspace / "artifacts", uri_prefix="playpen://strategy-judge"
-    )
-    whole: dict[str, Any] = json.loads(
-        store.load_document(
-            category="strategy-judge", content_hash=result.scorecard, extension="json"
-        )
-    )
-    return whole
+    return strategy_documents.read(live.session.workspace, result.scorecard)
 
 
 def picked(day: DayTable, held: Mapping[str, float], asked: int) -> dict[str, float]:
@@ -146,6 +201,77 @@ def picked(day: DayTable, held: Mapping[str, float], asked: int) -> dict[str, fl
         return dict(held)
     some = day.names[day.day.day % 4 :: 2]
     return dict.fromkeys(some, 1 / len(some))
+
+
+LEARNER = """import numpy as np
+
+fit_every = 84
+
+
+def fit(day):
+    x, y = day.learn(sessions=60, ahead=5)
+    x = np.nan_to_num(x.to_numpy(), nan=0.5) - 0.5
+    return np.linalg.solve(x.T @ x + np.eye(x.shape[1]), x.T @ (y.to_numpy() - y.mean()))
+
+
+"""
+BEST = (
+    "    score = (day.ranks.fillna(0.5) - 0.5) @ day.model\n"
+    "    return dict.fromkeys(score.nlargest(3, keep='all').index[:3], 0.2)\n"
+)
+
+
+class InThisProcess(Exchange):
+    """A file asked in this process, by the same messages and with one thread as its own child:
+    for a claim that is not of that child, which takes seconds to start."""
+
+    def _begin(self, folder: Path) -> None:
+        self._file: dict[str, Any] = {}
+        self._fitted: bytes | None = None
+
+    def _line(self, message: bytes, seconds: float, longest: int) -> bytes:
+        given = io.BytesIO(message)
+        header = json.loads(given.readline())
+        found: dict[str, Any] = {"seconds": 0.0}
+        if "source" in header:
+            exec(base64.b64decode(header["source"]), self._file)  # the test's own text
+            return json.dumps({"id": 0, "result": found}).encode() + b"\n"
+        block = bytearray(given.read(header["bytes"]))
+        self._fitted = given.read(header.get("model", 0)) or self._fitted
+        with threadpool_limits(1):
+            if "past" in header:
+                model = pickle.dumps(self._file["fit"](FitDay(header, block)), protocol=5)
+                found["model"] = base64.b64encode(model).decode()
+            else:
+                fitted = self._fitted
+                day = Day(header, block, (lambda: pickle.loads(fitted)) if fitted else None)
+                found["shares"] = list(self._file["positions"](day).items())
+        return json.dumps({"id": header["id"], "result": found}).encode() + b"\n"
+
+    def _rest(self, seconds: float) -> bytes:
+        return b""
+
+    def _end(self) -> None:
+        self._may_run = False
+
+
+@pytest.mark.proves("composition.a_research_is_asked_once_for_the_persons_question")
+@pytest.mark.parametrize(
+    ("operation", "before", "asks"),
+    [
+        ("STRATEGY_JUDGE", (), True),
+        ("EXPERIMENT_PLAN", ("EVIDENCE_PREVIEW", "PLAN"), True),
+        ("EXPERIMENT_RUN", ("EXPERIMENT_PLAN",), False),
+        ("STRATEGY_JUDGE", ("EXPERIMENT_CONTINUE",), False),
+        ("PLAN", (), False),
+        ("STATUS", (), False),
+    ],
+    ids=["a-judge", "after-others", "a-plans-run", "after-a-study", "no-flag", "no-try"],
+)
+def test_only_the_first_request_that_could_say_the_question_is_told_so(
+    operation: str, before: tuple[str, ...], asks: bool
+) -> None:
+    assert could_first_say_it(operation, before) is asks
 
 
 class TestOnOneHost:
@@ -179,7 +305,7 @@ class TestOnOneHost:
             path.write_bytes(source.encode())
             if isinstance(edit, tuple):
                 keep(
-                    live.session.workspace / strategy_authoring.CHECKED,
+                    live.session.workspace / STRATEGY.checked,
                     read_strategy(source.encode()),
                 )
 
@@ -212,7 +338,73 @@ class TestOnOneHost:
         assert "fell -" not in " ".join(card["in_words"])
         assert card["chance"] == {"given": 0.4, "not_scored": "span_too_short"}
         assert again == bare == card
+        since = card["since_written"]
+        assert (since["sessions"], since["judged"], since["needed"]) == (0, 0, 504)
+        assert "at_costs" not in card  # a span too short for a word has no error to show
+        kept = document(live, card["trial"])
+        assert len(kept["daily"]["traded_more"]) == card["span"]["sessions"]
+        # a copy that carries an older date adds no day
+        copy = live.session.workspace / f"strategies/.checked/{blake3_filename(kept['file'])}.py"
+        long_ago = utc_now() - timedelta(days=300)
+        os.utime(copy, (long_ago.timestamp(), long_ago.timestamp()))
+        assert judge(live, "equal")["since_written"] == since
+        assert _json(live, f"/api/workbench/try?trial={card['trial']}")["since_written"] == since
         assert not (live.session.workspace / "strategies/.judging" / card["trial"]).exists()
+
+    @pytest.mark.proves("product_host.the_first_uses_example_is_entered_whatever_its_years")
+    @pytest.mark.parametrize(
+        ("through", "enough", "first"),
+        [
+            pytest.param(date(2018, 6, 29), False, "2018-06-29", id="before-its-members"),
+            pytest.param(date(2021, 6, 30), False, "2019-08-29", id="too-few"),
+            pytest.param(date(2025, 12, 23), True, "2020-08-28", id="enough"),
+        ],
+    )
+    def test_the_first_uses_example_is_entered_whatever_its_years(
+        self,
+        live: LocalPortfolioWebSession,
+        monkeypatch: pytest.MonkeyPatch,
+        through: date,
+        enough: bool,
+        first: str,
+    ) -> None:
+        """A first use on an early date has its example entered over the years there are; that
+        they are too few for a judgement is said, and stops nothing."""
+        workspace, entered = live.session.workspace, []
+        monkeypatch.setattr(strategy_judge_task, "sessions_held", lambda _: (through, through))
+        monkeypatch.setattr(
+            strategy_judge_task,
+            "enter",
+            lambda _log, _held, entry, *, actor: (
+                entered.append(entry) or SimpleNamespace(trial_id="try-1")
+            ),
+        )
+        assert strategy_judge_task.enter_example(workspace, strategy_authoring.example()) == "try-1"
+        assert strategy_judge_task.example_has_years(workspace) is enough
+        assert entered[0].window["valid_from"] == first
+        assert entered[0].window["valid_to"] <= through.isoformat()
+
+    @pytest.mark.proves("composition.a_file_is_entered_judged_and_read_back_by_one_command")
+    def test_a_list_held_from_any_day_earns_what_it_earned_beside_a_judged_file(
+        self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """What a strategy at work is watched against. Both are renewed on the first session of a
+        month, so from the second one on both hold the same shares and pay the same."""
+        written(live, "beside", EQUAL, above="# beside its list\n")
+        answers_here(monkeypatch, equal)
+        judged = sealed(live, "beside")
+        daily = dict(zip(judged["daily"]["sessions"], judged["daily"]["list"], strict=True))
+        renewed = next(day for day in daily if day[:7] == sorted({day[:7] for day in daily})[2])
+
+        since = strategy_trial.list_returns(
+            live.session.workspace,
+            date.fromisoformat(renewed),
+            date.fromisoformat(judged["span"]["prices_through"]),
+            now_us=world_reads.cutoff(utc_now()),
+            lived={},
+        )
+
+        assert since == pytest.approx({day: one for day, one in daily.items() if day >= renewed})
 
     @pytest.mark.proves("composition.a_file_is_entered_judged_and_read_back_by_one_command")
     def test_a_judged_file_keeps_its_model_and_names_what_was_not_said(
@@ -228,16 +420,181 @@ class TestOnOneHost:
         silent = judge(live, "silent", **ENTRY)
         parent = finished(live, silent)["scorecard"]["trial"]
         dropped = [{"idea": "Hold ten names.", "why": "The list has too few."}]
-        unsaid = judge(live, "told", **ENTRY, changed_from=parent, strategy_considered=dropped)
+        more = {"changed_from": parent, "strategy_considered": dropped}
+        unsaid = judge(live, "told", **ENTRY, **more, person_sentence=QUESTION)
         finished(live, unsaid)
 
         assert silent["not_given"] == ["--considered"] and unsaid["not_given"] == ["--change"]
+        assert "`--considered " in silent["detail"] and "`--change`" not in silent["detail"]
+        assert "`--change`" in unsaid["detail"] and "`--considered " not in unsaid["detail"]
+        assert "question_missing" not in silent
+        assert "goal open --sentence" in unsaid["question_missing"], "no goal is there to keep it"
         [(model, said)] = ledger()[0].read(
             "SELECT t.model, e.attrs FROM trial t JOIN hypothesis h USING (hypothesis_id)"
             " JOIN event e ON e.seq = h.stated_seq WHERE t.trial_id = ?",
             (unsaid["trial"],),
         )
         assert (model, json.loads(said)["considered"]) == ("opus", dropped)
+        goal, more = open_goal(live, "Two versions"), more | {"strategy_change": "was one, now two"}
+        first, second = (
+            asking(live, goal).request(
+                {"operation": "STRATEGY_JUDGE", "strategy_file": name, **ENTRY, **more}
+            )
+            for name in ("silent", "told")
+        )
+        assert first["status"] != "REFUSED"
+        assert second["failure_code"] == "data_layer.file_change_repeated"
+        assert "'was one, now two'" in second["detail"] and parent in second["detail"]
+
+    @pytest.mark.proves("composition.a_judged_version_says_what_its_question_still_asks")
+    def test_a_judged_version_says_what_its_question_still_asks(
+        self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Where a version is read back stand how many the question has, what the person asked in
+        their own words and the command its end is written by. A copy knows the version it was
+        changed from, and a closed question asks for nothing."""
+        answers_here(monkeypatch, equal)
+        goal = open_goal(live, "Eight versions")
+        workspace, agent = live.session.workspace, asking(live, goal)
+        written(live, "base", EQUAL, above="# the first of eight\n")
+        strategy_authoring.new_strategy(workspace, "copy", {}, start="base")
+        copied = (workspace / "strategies/copy.py").read_bytes()
+        keep(workspace / STRATEGY.checked, read_strategy(copied))
+
+        def version(name: str, **more: Any) -> tuple[dict[str, Any], dict[str, Any]]:
+            asked = {"operation": "STRATEGY_JUDGE", "strategy_file": name}
+            sent = agent.request(asked | ENTRY | more)
+            finished(live, sent)
+            return sent, agent.request({"operation": "STATUS", "task_id": sent["task_id"]})
+
+        sent, first = version("base", person_sentence=QUESTION)
+        label = {"strategy_label": "the second"}
+        copy, second = version("copy", strategy_change="Half the names.", **label)
+
+        assert "question_missing" not in sent and sentences(goal)[-1] == QUESTION
+        for count, read in enumerate((first, second), 1):
+            assert f": {count}." in read["detail"] and QUESTION in read["detail"]
+            assert "in this workspace" in read["detail"], "a list that cannot tell opens no other"
+            assert read["next_action"] == "JUDGE_THE_NEXT_VERSION_OR_CLOSE"
+            assert f"goal show {goal} --save-declaration" in read["next_commands"]["close"]
+        assert copy["not_given"] == ["--considered"], "its change was from the file it came from"
+        lines = research(live, f"goal_id={goal}")["tries"]
+        assert lines[1]["changed_from"] == lines[0]["trial"]
+        code, printed = _cli(live, "--goal", goal, "task", "show", copy["task_id"])
+        assert (code, printed["next_commands"]) == (0, second["next_commands"]), "at its head"
+        again = agent.request({"operation": "STRATEGY_JUDGE", "strategy_file": "copy"})
+        assert (again["status"], again["detail"]) == ("JUDGED", second["detail"])
+        assert _cli(live, "goal", "abandon", goal, "--reason", "Superseded")[0] == 0
+        ended = asking(live, None).request({"operation": "STATUS", "task_id": copy["task_id"]})
+        assert not ended.get("detail") and not ended.get("next_commands")
+
+    @pytest.mark.proves("composition.a_judged_version_says_what_its_question_still_asks")
+    def test_a_question_asked_in_one_command_ends_with_what_it_taught(
+        self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The two commands a judged version offers close its question though no agent opened a
+        goal: the file to fill has a place for the lesson, which holds the tries it rests on."""
+        answers_here(monkeypatch, equal)
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "asked-in-one-command")
+        written(live, "alone", EQUAL, above="# one version\n")
+        agent = asking(live, None)
+        asked = {"operation": "STRATEGY_JUDGE", "strategy_file": "alone"}
+        sent = agent.request(asked | ENTRY | {"person_sentence": QUESTION})
+        finished(live, sent)
+        goal = sent["attributed_goal_id"]
+        page = live.session.workspace / "output" / goal / "ending-1.yaml"
+        offered = agent.request({"operation": "STATUS", "task_id": sent["task_id"]})
+        assert str(page) in offered["next_commands"]["close"]
+
+        assert _cli(live, "goal", "show", goal, "--save-declaration", str(page))[0] == 0
+        ending = yaml.safe_load(page.read_text("utf-8"))
+        ((lesson,),) = ending["goal_submission"]["taught"].values()
+        assert lesson["tries"] == [
+            one["trial"] for one in research(live, f"goal_id={goal}")["tries"]
+        ]
+        lesson["lesson"] = "持有全部已经够好。"
+        ending["goal_submission"] |= {"outcome": "ACHIEVED", "summary": "没有跑赢。"}
+        for one in ending["goal_submission"]["criteria"]:
+            one["answer"] = "MET"
+        page.write_text(json.dumps(ending), "utf-8")
+        code, closed = _cli(live, "request", "--file", str(page))
+        assert (code, closed["status"]) == (0, "COMPLETE"), closed
+        assert [one["lesson"] for one in closed["data"]["taught"]] == [lesson["lesson"]]
+
+    @pytest.mark.proves("composition.a_research_is_asked_once_for_the_persons_question")
+    def test_a_session_that_opened_no_goal_is_told_once_how_to_say_the_question(
+        self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The first answer names the option, a later version brings the person's sentence, and the
+        page of the work has it while no answer repeats it."""
+        ask = asked_at_once(live, monkeypatch, "opened-no-goal")
+
+        first, second = ask(), ask()
+        said = [ask(person_sentence=QUESTION), ask(person_sentence="Not that.")]
+
+        assert "--sentence" in first["question_missing"]
+        works = {one["attributed_goal_id"] for one in (first, second, *said)}
+        assert len(works) == 1
+        assert not [one for one in (second, *said) if "question_missing" in one]
+        assert QUESTION not in json.dumps([first, second, said], ensure_ascii=False)
+        assert _json(live, f"/api/workbench/record?id={works.pop()}")["sentence"] == QUESTION
+
+    @pytest.mark.proves("composition.a_research_is_asked_once_for_the_persons_question")
+    def test_two_requests_at_once_are_told_once_between_them(
+        self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Neither has been answered when the other begins."""
+        both = Barrier(2)
+        ask = asked_at_once(live, monkeypatch, "two-at-once", lambda: both.wait(30))
+        asking(live, None).request({"operation": "PLAN", "spec": {}})  # opens the goal
+
+        with ThreadPoolExecutor(2) as pool:
+            answers = list(pool.map(lambda _: ask(), range(2)))
+
+        assert len({one["attributed_goal_id"] for one in answers}) == 1
+        assert sum("question_missing" in one for one in answers) == 1
+
+    @pytest.mark.proves("composition.a_research_is_asked_once_for_the_persons_question")
+    def test_a_first_request_that_brings_the_question_opens_its_work_with_it(
+        self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The opening itself says it: no second one of the same goal follows."""
+        answer = asked_at_once(live, monkeypatch, "said-at-once")(person_sentence=QUESTION)
+
+        assert "question_missing" not in answer
+        assert sentences(answer["attributed_goal_id"]) == [QUESTION]
+
+    @pytest.mark.proves("composition.a_research_is_asked_once_for_the_persons_question")
+    def test_a_research_opened_without_the_question_takes_it_from_a_later_request(
+        self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """An agent that opened its goal in its own words says the person's with its first try;
+        the first sentence brought stands."""
+        goal = open_goal(live, "Opened by its agent")
+        ask = asked_at_once(live, monkeypatch, None)
+
+        answers = [ask(goal, person_sentence=said) for said in (QUESTION, "Not that.")]
+
+        assert {one["attributed_goal_id"] for one in answers} == {goal}
+        assert not [one for one in answers if "question_missing" in one]
+        assert sentences(goal) == [None, QUESTION]
+
+    @pytest.mark.proves("composition.a_research_is_asked_once_for_the_persons_question")
+    def test_a_request_refused_for_its_closed_goal_does_not_repeat_the_question(
+        self, live: LocalPortfolioWebSession, tmp_path: Path
+    ) -> None:
+        """The request it offers again has no sentence, in the answer and in its saved copy."""
+        goal = open_goal(live, "Closed before the request")
+        assert _cli(live, "goal", "abandon", goal, "--reason", "Superseded")[0] == 0
+        saved = tmp_path / "answer.json"
+        line = ("strategy", "judge", "equal", "--sentence", QUESTION, "--output", str(saved))
+
+        code, answer = _cli(live, "--goal", goal, *line)
+
+        assert (code, answer["data"]["failure_code"]) == (2, "goal.closed_open_a_follow_up")
+        assert answer["data"]["next_requests"]["retry"]["strategy_file"] == "equal"
+        assert QUESTION not in json.dumps(answer, ensure_ascii=False)
+        assert QUESTION not in json.dumps(json.loads(saved.read_text("utf-8")), ensure_ascii=False)
 
     @pytest.mark.proves("composition.a_loose_file_is_a_work_of_its_own")
     def test_a_loose_file_is_found_again_by_its_id(
@@ -328,6 +685,7 @@ class TestOnOneHost:
         assert opened["days"][0] == first["span"]["first"]
         assert len(opened["came_to"]["strategy"]) == first["span"]["sessions"]
         assert (opened["says"]["parts"], opened["said_before"]) == (1, None)
+        assert opened["at_work"] is False
         written(live, "alone", EQUAL, above="# asked for no goal\n")
         alone = finished(live, judge(live, "alone", **ENTRY))["scorecard"]
         beside = f"/api/workbench/compare?trial={first['trial']}&trial="
@@ -391,6 +749,45 @@ class TestOnOneHost:
         assert [one["state"] for one in held["references"]] == ["VERIFIED_READBACK"]
 
     @pytest.mark.proves("composition.a_research_is_read_back_whole")
+    def test_a_research_is_told_only_of_what_its_offered_ending_leaves_open(
+        self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """regression (12-26): beside a form that cited the try, an agent read that the try's own
+        stage had no evidence. It looked for more and left the research open."""
+        answers_here(monkeypatch, equal)
+        written(live, "filled", EQUAL, above="# fills the stage it is asked for\n")
+        goal = open_goal(live, "What its form fills")
+        agent = asking(live, goal)
+        held = agent.request({"operation": "GOAL_SHOW", "goal_id": goal})["goal"]
+        stages = {"purpose": "NEW_RESEARCH", "comparison_design": "One file, one past."}
+        stages |= {"required_stages": ["ALPHA", "RISK"]}
+        asking(live, None).request(
+            {"operation": "GOAL_REVISE", "goal_id": goal, "goal_hash": held["goal_hash"]}
+            | {"goal_declaration": held["declaration"] | {"research": stages}}
+            | {"change_reason": "Name its stages"}
+        )
+        finished(
+            live, agent.request({"operation": "STRATEGY_JUDGE", "strategy_file": "filled"} | ENTRY)
+        )
+
+        shown = asking(live, None).request({"operation": "GOAL_SHOW", "goal_id": goal})
+        form = shown["next_requests"]["complete"]
+        (cited,) = form["goal_submission"]["references"]
+        ending = {"criterion_id": "read", "answer": "MET", "evidence": [cited["reference_id"]]}
+        form["goal_submission"] |= {
+            "outcome": "ACHIEVED",
+            "summary": "Read.",
+            "criteria": [ending],
+            "taught": {"nothing_new": "One file says little."},
+        }
+        done = asking(live, None).request(form)
+        after = asking(live, None).request({"operation": "GOAL_SHOW", "goal_id": goal})
+
+        assert (cited["stage"], done["status"]) == ("ALPHA", "COMPLETE"), done.get("missing")
+        assert shown["gaps"] == after["gaps"]
+        assert [gap["stage"] for gap in after["gaps"]] == ["RISK"]
+
+    @pytest.mark.proves("composition.a_research_is_read_back_whole")
     def test_a_try_judged_in_another_folder_is_said_to_be_there(
         self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
@@ -424,8 +821,8 @@ class TestOnOneHost:
         assert [one["trial"] for one in beside["lost"]] == [tried[2]]
         since = file_result(ledger()[0], tried[2])
         assert since is not None
-        lost = scorecard_store(tmp_path).artifact_path(
-            category=CATEGORY, content_hash=since.scorecard, extension="json"
+        lost = strategy_documents.store(tmp_path).artifact_path(
+            category=strategy_documents.CATEGORY, content_hash=since.scorecard, extension="json"
         )
         lost.write_bytes(b"{}")
         with full_content_proof():
@@ -449,13 +846,105 @@ class TestOnOneHost:
         assert card["failed"]["code"] == "task_control.strategy_answer_invalid"
         assert card["span"]["first"] in card["failed"]["what"]
 
+    @pytest.mark.proves("composition.a_model_is_judged_by_the_command_that_judges_a_strategy")
+    def test_a_model_that_knows_what_follows_ranks_it_without_a_fault(
+        self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Its answers here are what each name earns from the next open over five sessions, worked
+        out from the opens themselves: a session early or late and the ranking is not 1; it is one
+        more of the files tried, one line of its research and one row of the models' page."""
+        answers_here(monkeypatch, equal)
+        written(live, "before", EQUAL, above="# the file before\n")
+        before = finished(live, judge(live, "before", **ENTRY))["scorecard"]
+        workspace = live.session.workspace
+        now_us = world_reads.cutoff(utc_now())
+        sessions = closed_sessions(*sessions_held(workspace), known_us=now_us)
+        place = {day: at for at, day in enumerate(sessions)}
+        store = MarketDataRepository(workspace)
+        ready = store.readiness.load(LIST)
+        assert ready is not None and ready.active_manifest_id is not None
+        held = store.load_universe_manifest(ready.active_manifest_id).listings
+        listed = sorted(held, key=lambda one: one.listing_id)
+        lane = {one.symbol: at for at, one in enumerate(listed)}
+        listings = tuple(one.listing_id for one in listed)
+        returns = open_returns(workspace, listings, sessions, known_us=now_us)
+
+        def foresees(day: DayTable, held: object, asked: int) -> dict[str, float]:
+            at = place[day.day]
+            earned = np.prod(1.0 + returns[at + 2 : at + 7], axis=0) - 1.0
+            return {name: float(earned[lane[name]]) for name in day.names}
+
+        monkeypatch.setattr(model_trial, "model_child", lambda *_: Child(foresees))
+        written_model(live, "foresight", "    return day.ranks.iloc[:, 0]\n")
+        goal = open_goal(live, title="What a model is worth")
+        asked = {
+            "operation": "STRATEGY_JUDGE",
+            "strategy_file": "foresight",
+            "file_kind": "model",
+        }
+
+        status = finished(live, asking(live, goal).request(asked | ENTRY))
+        assert stopped(status) is None
+        card = status["scorecard"]
+        (line,) = research(live, f"goal_id={goal}")["tries"]
+
+        assert card["ranking"] == {"mean": pytest.approx(1.0)}
+        assert (card["kind"], card["ahead"], card["word"]) == ("model", 5, before["word"])
+        assert card["files_tried"]["when_judged"] == before["files_tried"]["now"] + 1
+        assert (card["chance"], card["days_asked_again"]) == (before["chance"], 64)
+        last, through = (date.fromisoformat(card["span"][at]) for at in ("last", "prices_through"))
+        assert place[through] - place[last] == 6
+        assert card["days_left_out"] == {"too_few_names": 0, "no_order": 0}
+        measure = {"metric": "ic_mean", "value": pytest.approx(1.0), "horizon_sessions": 5}
+        assert (line["kind"], line["measure"], line["lately"]) == ("model", measure, line["lately"])
+        opened = _json(live, f"/api/workbench/try?trial={card['trial']}")
+        assert opened == {
+            "status": "TRY",
+            "trial": card["trial"],
+            "since_written": card["since_written"],
+        }
+        beside = f"/api/workbench/compare?trial={before['trial']}&trial={card['trial']}"
+        assert _json(live, beside)["failure_code"] == "experience.trial_unknown"  # it holds no book
+        models = _json(live, "/api/workbench/models?language=en")["models"]
+        assert [(one["trial"], one["goal"], one["name"]) for one in models] == [
+            (card["trial"], goal, "foresight")
+        ]
+        assert (models[0]["ic"], models[0]["standing"]) == (pytest.approx(1.0), "unproven")
+        assert judge(live, "foresight", file_kind="model") == card
+        assert not (workspace / "models/.judging" / card["trial"]).exists()
+
+    @pytest.mark.proves("composition.a_model_is_judged_by_the_command_that_judges_a_strategy")
+    def test_only_the_kind_asked_for_is_judged_and_a_models_fault_ends_its_try(
+        self, live: LocalPortfolioWebSession
+    ) -> None:
+        """A name only the other kind has enters nothing, whichever is asked; of one both have, the
+        kind asked for runs. The model names a stock off the list, and its scorecard says so."""
+        written(live, "one-strategy", EQUAL)
+        written(live, "stray", EQUAL)
+        written_model(live, "stray", '    return {"NOT-LISTED": 1.0}\n')
+        written_model(live, "one-model", "    return day.ranks.iloc[:, 0]\n")
+        before = counted(ledger()[0]).files
+
+        refused = [
+            judge(live, name, **ENTRY, **kind)["failure_code"]
+            for name, kind in (("one-model", {}), ("one-strategy", {"file_kind": "model"}))
+        ]
+        entered = counted(ledger()[0]).files
+        card = finished(live, judge(live, "stray", **ENTRY, file_kind="model"))["scorecard"]
+
+        assert refused == ["strategy_check.file_absent", "model_check.file_absent"]
+        assert entered == before
+        assert (card["kind"], card["word"]) == ("model", "did not run")
+        assert "NOT-LISTED" in card["failed"]["what"] and card["failed"]["change"]
+
     @pytest.mark.proves("composition.a_file_is_entered_judged_and_read_back_by_one_command")
-    @pytest.mark.parametrize("start", list(strategy_authoring.STARTS), ids=str)
+    @pytest.mark.parametrize("start", ["hold-the-list", "momentum"])
     def test_a_file_to_start_from_is_judged_as_it_was_written(
         self, live: LocalPortfolioWebSession, start: str
     ) -> None:
         """The guide's three steps in their order, with nothing edited between them: each file is
-        written, passes its check, here in this process, and is judged in its own."""
+        written, passes its check, here in this process, and is judged in its own. The third, which
+        learns, needs five years of days before its first: another file learns below."""
         workspace = live.session.workspace
         factors = workspace_feature_catalog(workspace).factor_ids
 
@@ -496,7 +985,8 @@ class TestOnOneHost:
         self, live: LocalPortfolioWebSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """From the book sealed with its scorecard it goes on to the last session held, and ends
-        with the book of the same file judged with no day shut."""
+        with the book of the same file judged with no day shut. Its kept answers are of the
+        factors it names, so a start after those have changed asks every day again."""
         workspace = live.session.workspace
         answers_here(monkeypatch, picked)
         written(live, "shut", EQUAL)
@@ -506,22 +996,76 @@ class TestOnOneHost:
         whole = LastBook.read(sealed(live, "whole")["last_book"])
         last = LastBook.read(judged["last_book"])
 
-        gone = strategy_trial.go_on_to_now(
+        gone_on = strategy_trial.go_on_to_now(
             workspace,
             workspace_feature_catalog(workspace),
-            kept(workspace / strategy_authoring.CHECKED, judged["file"]),
+            kept(workspace / STRATEGY.checked, judged["file"], STRATEGY),
             last,
             tmp_path,
             now_us=world_reads.cutoff(utc_now()),
             lived={},
         )
 
-        assert gone is not None and last.session < gone.last.session == whole.session
+        assert gone_on is not None
+        gone, read_from = gone_on
+        begun = json.loads((tmp_path / "answers.jsonl").read_bytes().splitlines()[0])
+        assert read_from == {
+            "known_us": begun["known_us"],
+            "market": read_from["market"],
+            **{made: begun["run"][made] for made in ("definitions", "code")},
+        }
+        assert last.session < gone.last.session == whole.session
         assert gone.last.days == whole.days == last.days + len(gone.path.gross_simple_returns)
         assert gone.last.symbols == whole.symbols
         assert gone.last.cash == pytest.approx(whole.cash)
         for part, alone in zip(gone.last.names, whole.names, strict=True):
             assert part == pytest.approx(alone)
+
+    @pytest.mark.proves("composition.a_file_that_learns_is_judged_as_one_try")
+    def test_a_file_that_learns_is_one_try_and_learns_on_the_same_bytes(
+        self, live: LocalPortfolioWebSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Judged with a fit every four months, it adds one file to those tried and says how often
+        it learned. Taken on past its shut days, or asked on a live one, it learns the same bytes.
+        """
+        # Asked in this process: that two of a file's own learn the same is `test_strategy_child`'s.
+        monkeypatch.setattr(strategy_trial, "FileRun", partial(FileRun, child=InThisProcess))
+        monkeypatch.setattr(strategy_trial, "StrategyChild", InThisProcess)
+        monkeypatch.setattr(strategy_trial, "open_until", lambda held: held - timedelta(days=60))
+        workspace = live.session.workspace
+        written(live, "learns", BEST, above=LEARNER)
+        judged = sealed(live, "learns")
+        card = judge(live, "learns")
+        before = Learned.read(strategy_documents.read(workspace, judged["learned"]["in_use"]))
+
+        strategy = kept(workspace / STRATEGY.checked, judged["file"], STRATEGY)
+        catalog, now_us = workspace_feature_catalog(workspace), world_reads.cutoff(utc_now())
+        last = LastBook.read(judged["last_book"])
+        gone_on = strategy_trial.go_on_to_now(
+            *(workspace, catalog, strategy, last, tmp_path),
+            now_us=now_us,
+            lived={},
+            learned=before,
+        )
+        assert gone_on is not None
+        gone, _ = gone_on
+        assert gone.learned is not None
+        live_day = strategy_trial.learn_by(
+            *(workspace, catalog, strategy, before, gone.learned.due, tmp_path),
+            now_us=now_us,
+            lived={},
+        )
+
+        fits, sessions = judged["learned"]["fits"], judged["span"]["sessions"]
+        assert card["files_tried"]["now"] == card["files_tried"]["when_judged"]
+        assert card["learned"]["times"] == len(fits) >= 2 and card["learned"]["failed"] == []
+        assert f"It learned {len(fits)} times, the last on {fits[-1]['due']}." in card["in_words"]
+        days, made = ({"as_they_stood": 0, "from_history": n} for n in (sessions, len(fits)))
+        assert (card["days_read"], card["fits_read"]) == (days, made)
+        assert fits[0]["due"] == judged["span"]["first"] and before.fit.document() == fits[-1]
+        assert len({fit["model"] for fit in fits}) == len(fits)
+        assert last.session < gone.learned.fit.due <= gone.last.session
+        assert live_day.learned() == gone.learned and len(live_day.made) == 1
 
 
 @pytest.fixture
@@ -690,3 +1234,40 @@ def test_a_stopped_run_waits_for_the_moment_it_began_at(
     assert (whole["trial"], whole["read_from"]["known_us"]) == (first["trial"], begun)
     days = len(kept_answers.splitlines()) - 1
     assert len(asked[-2].asked) == whole["span"]["sessions"] - days, "it went on from its answers"
+
+
+@pytest.mark.proves("composition.a_judged_run_goes_on_to_the_last_session")
+def test_the_prices_kept_from_a_file_are_opened_once_and_its_scorecard_says_when(
+    live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It runs on once, at its own moment and on the factors it was judged on; asked for again it
+    is read back as it ended, for another version of its list it runs anew, and one mark says
+    when they were first shown."""
+    ran = answers_here(monkeypatch, equal)
+    written(live, "opened", EQUAL)
+    card = finished(live, judge(live, "opened", **ENTRY))["scorecard"]
+    assert "opened" not in card["kept_shut"]
+    log, _ = ledger()
+    standing = file_result(log, card["trial"])
+    assert standing is not None
+    judging, judged_with = live.operations.judge_task, len(ran)
+    named, changed = fixture_digest("its-list"), fixture_digest("its-list-changed")
+    first, once = judging.open_the_year(card["trial"], standing.scorecard, named)
+    opened_with = len(ran)
+    assert opened_with > judged_with and once["sessions"] > 20
+    judged_on, read_from = document(live, card["trial"])["read_from"], once["read_from"]
+    assert read_from["known_us"] > judged_on["known_us"]
+    assert [read_from[made] for made in ("definitions", "code")] == [
+        judged_on[made] for made in ("definitions", "code")
+    ]
+    assert judging.open_the_year(card["trial"], standing.scorecard, named) == (first, once)
+    assert len(ran) == opened_with, "no day of it is asked again"
+    other, anew = judging.open_the_year(card["trial"], standing.scorecard, changed)
+    assert len(ran) > opened_with and other != first
+    assert (once["list_revision"], anew["list_revision"]) == (named, changed)
+    marks = log.read(
+        "SELECT count(*) FROM event WHERE type = 'strategy_file.year_opened' AND subject_id = ?",
+        (card["trial"],),
+    )
+    assert marks[0][0] == 1
+    assert judge(live, "opened")["kept_shut"]["opened"] >= card["kept_shut"]["through"]

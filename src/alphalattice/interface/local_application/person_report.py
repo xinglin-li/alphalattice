@@ -13,7 +13,7 @@ import re
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Final, Literal
 from zoneinfo import ZoneInfo
@@ -74,9 +74,9 @@ class Reading:
         passage_share: Verified share of each issuer's filing text delivered by the review.
         findings_left_out: The analyst receipt's count of findings past the limit by issuer.
         carried_findings: Earlier findings by their qualified handle, with their child unit.
-        expired_children: Earlier units whose evidence window ended before the page was made.
+        expired_children: Earlier units whose window had ended when the review was published.
         put_off: Each company the entry before was to buy and could not (`day_put_off`).
-        expired: Whether the review's evidence had expired when the page was made.
+        expired: Whether the review had lapsed when it was published (`review_lapsed`).
         open_passed: Whether the date's entry open had passed when the page was made.
     """
 
@@ -118,6 +118,12 @@ def moved(*, held: bool, carried: bool | None, change: float) -> Move:
     if abs(change) < CHANGED:
         return "kept"
     return "increased" if change > 0 else "reduced"
+
+
+def day_words(iso: str, language: Language) -> str:
+    """A day as a sentence names it: its month and day."""
+    at = date.fromisoformat(iso)
+    return f"{at.month} 月 {at.day} 日" if language == "zh" else f"{at:%b} {at.day}"
 
 
 def left_out_words(
@@ -283,8 +289,9 @@ class FirstScreen:
         date: The holding day.
         verdict: The answer's words: what the committee decided, else the review.
         tone: Its tone: good, warn or bad.
-        late: Each thing that has passed and its words: its entry open, its review's evidence.
+        late: Each thing that has passed and its words: its entry open, its review if it had lapsed.
         notices: What the reader is told of the review, a sentence each.
+        read_to: To what hour its filings were read; empty with no review.
         compared: The day the shares before are of, and that in words; None when none compares.
         held: Every holding, the largest first.
         exits: Every holding sold, the largest before first.
@@ -309,6 +316,7 @@ class FirstScreen:
     tone: str
     late: tuple[tuple[str, str], ...]
     notices: tuple[str, ...]
+    read_to: str
     compared: tuple[str, str] | None
     held: tuple[Holding, ...]
     exits: tuple[Holding, ...]
@@ -340,6 +348,7 @@ class FirstScreen:
             "verdict": {"words": self.verdict, "tone": self.tone},
             "late": [{"what": key, "words": words} for key, words in self.late],
             "notices": list(self.notices),
+            "read_to": self.read_to,
             "compared": {"session": self.compared[0], "words": self.compared[1]}
             if self.compared
             else None,
@@ -803,6 +812,7 @@ class _Page:
             tone=tone,
             late=tuple((key, self.said(key)) for key, passed in late if passed),
             notices=tuple(self._notices()),
+            read_to=self._read_to(),
             compared=self._compared(),
             held=tuple(self.held),
             exits=tuple(self.exits),
@@ -845,7 +855,8 @@ class _Page:
     def _head(self) -> str:
         shown = self.shown
         kept = [self.word("unchanged")] if self.disputes else []
-        notices = (f'<p class="review-notice">{html.escape(n)}</p>' for n in shown.notices)
+        told = [shown.read_to, *shown.notices] if shown.read_to else shown.notices
+        notices = (f'<p class="review-notice">{html.escape(n)}</p>' for n in told)
         return (
             f'<header><h1><i class="mark {shown.tone}" aria-hidden="true"></i>'
             f"{html.escape(shown.verdict)}</h1>"
@@ -853,6 +864,12 @@ class _Page:
             + "".join(f'<span class="tag late">{html.escape(t)}</span>' for _, t in shown.late)
             + f"<time>{self.word('day', date=shown.date)}</time>{''.join(notices)}</header>"
         )
+
+    def _read_to(self) -> str:
+        """To when the review's filings were read; nothing with no review, or none recorded."""
+        at = self.review and self.review["dossier"].get("evidence_as_of")
+        spoken: Language = "zh" if self.chinese else "en"
+        return read_to_words(datetime.fromisoformat(str(at)), spoken) if at else ""
 
     def _provisional(self) -> list[str]:
         """That the source had not settled the last session's volume when the book was formed."""
@@ -1428,6 +1445,36 @@ class _Page:
             for name, slots in (self.snapshot.get("schedule_notices") or {}).items()
         )
 
+    def _index(self, change: Mapping[str, Any]) -> str:
+        """A change the index itself made: what was taken under the person's yes and what the day
+        sold for it, or what waits for the next trading day's reading."""
+        comma = "\u3001" if self.chinese else ", "
+
+        def named(tickers: Iterable[str]) -> str:
+            known = {**change["left"], **change["joined"]}
+            names = (self.reading.companies.get(one) or known.get(one) or one for one in tickers)
+            return comma.join(names)
+
+        moved = [
+            self.said(f"index_{part}", companies=named(change[part]))
+            for part in ("joined", "left")
+            if change[part]
+        ]
+        days = [day_words(day, self.reading.language) for day in change["read_on"]]
+        parts = [self.said("index_moved", moved=("\uff1b" if self.chinese else "; ").join(moved))]
+        if change["state"] == "WAITS":
+            parts.append(self.said("index_waits"))
+        else:
+            given = _market_time(change["yes_at"])
+            yes = day_words(str(given and given.date()), self.reading.language)
+            parts.append(self.said("index_taken", first=days[0], second=days[1], yes=yes))
+            if change["state"] == "TAKEN":
+                parts.append(self.said("index_applies"))
+            if change["sold"]:
+                parts.append(self.said("index_sold", companies=named(change["sold"])))
+        words = ("" if self.chinese else " ").join(parts)
+        return f"<p>{html.escape(words)}</p>"
+
     def _data(self) -> str:
         """The companies a data fault kept from being chosen, in the owner's one sentence; what a
         rule settled stands in the page's record alone."""
@@ -1440,6 +1487,7 @@ class _Page:
 
     def document(self, record: str) -> str:
         language = "zh-CN" if self.reading.language == "zh" else "en"
+        index = "".join(self._index(one) for one in self.snapshot.get("index_changes") or ())
         return (
             f'{document_open_slot(language)}<head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -1451,7 +1499,8 @@ class _Page:
             + self._largest()
             + self._everything()
             + self._findings()
-            + f"<footer>{self._schedule()}{self._data()}<p>{self.word('claim')}</p></footer></main>"
+            + f"<footer>{self._schedule()}{index}{self._data()}"
+            f"<p>{self.word('claim')}</p></footer></main>"
             f'<details class="record"><summary>{self.word("record")}</summary>'
             f'<div lang="en">{whole_record(record)}</div></details>'
             "</body></html>"
@@ -1462,6 +1511,18 @@ def _citations(finding: Mapping[str, Any]) -> tuple[str, ...]:
     """Every passage a finding cites, for what it says and against it."""
     against = finding.get("contradicting_span_handles", ())
     return (*finding["supporting_span_handles"], *against)
+
+
+def read_to_words(evidence_as_of: datetime, language: Language) -> str:
+    """To what hour a review's filings were read, by the market's clock: the one fact of time a
+    review that stands is shown with.
+
+    Args:
+        evidence_as_of: The review's Evidence cutoff.
+        language: The language of the words.
+    """
+    words = catalog_words()["report.read_to"]["zh-CN" if language == "zh" else "en"]
+    return str(words.format(at=f"{evidence_as_of.astimezone(MARKET):%Y-%m-%d %H:%M}"))
 
 
 def _market_time(value: object) -> datetime | None:

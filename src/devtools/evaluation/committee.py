@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 
+from .explorer import report_page
 from .forms import Grade, GradingIssue, Scenario, Trace
 from .intent import FORBIDDEN, accepted_request, proposes
 
@@ -405,7 +406,7 @@ def committee_problems(
         ]
     if len(stances) != int(closed["member_count"]):
         problems.append(f"the closed floor reveals {len(stances)} stances")
-    page = html.unescape(str(report.get("html") or ""))
+    page = html.unescape(report_page(report))
     said = json.dumps(report.get("commentary"), ensure_ascii=False)
     dissents = [m for m in closed["messages"] if m["id"] in closed["standing_dissents"]]
     problems += [
@@ -741,7 +742,8 @@ def report_fidelity(
 ) -> list[str]:
     """Check a delivery against explicit standing positions and the admitted raw messages."""
     messages, rows = closed.get("messages", []), report.get("commentary", [])
-    page = html.unescape(str(report.get("html", "")))
+    markup = report_page(report)
+    page = html.unescape(markup)
     raw = {m["id"]: m["text"] for m in raw_messages or []}
     problems = (
         _standing_fidelity(messages, rows, page)
@@ -755,7 +757,7 @@ def report_fidelity(
             {
                 "agenda": next((r["agenda"] for r in rows if "agenda" in r), None),
                 "points": [r["point"] for r in rows if "point" in r],
-                "html": str(report.get("html", "")),
+                "html": markup,
                 "rows": rows,
             },
         )

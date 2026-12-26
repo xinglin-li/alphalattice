@@ -1,0 +1,165 @@
+# Add your agent app
+Last checked: 2026-12-25 against 0.3.0 at develop `86dae6bb858cb3f2b372f4b6e79fa8c4a03e9908`
+
+AlphaLattice runs inside the agent app a person already uses. Each app is one file that says how
+that app works. Adding one is writing its file: no Python, and no list of names to extend. This
+page is for the person, or the agent, who adds an app.
+
+Any agent that reads `AGENTS.md` and runs shell commands works without a file of its own: set the
+folder up with `--host agent`. Everything asked from that folder is then one session's, and the
+one agent does every part. A file of its own gives an app its sessions, its waits and its helpers.
+
+The files are in the folder `src/alphalattice/control/product_host/plugins/agent_apps/`. The least is
+seven lines. [Claude Code's file](../../src/alphalattice/control/product_host/plugins/agent_apps/claude-code.json)
+has 83 and [Codex's](../../src/alphalattice/control/product_host/plugins/agent_apps/codex.json) 157,
+because setup also writes into their settings and reads their token use.
+
+Write a new app's file in a [source checkout](getting-started.md#first-run-from-a-source-checkout).
+Codex, Claude Code, VS Code, Cursor and DeepSeek Harness have theirs, and any app with a shell
+can use the general one, `--host agent`.
+
+## What the app must do
+
+To have your agent add your app, open a source checkout and ask it: “Add this app to AlphaLattice
+by `docs/public-source/agent-apps.md`.” This page is all it needs.
+
+The app has to:
+
+- Run shell commands in the folder the person opened.
+- Read the project's `AGENTS.md`, or be told to.
+- Name its running session in an environment variable of each command it runs. The Host keeps one
+  session's research apart from another's by it.
+
+Look these up in the app's own documentation or source, and keep the links. Do not guess a name.
+
+## The least a file says
+
+Save this as `my-agent.json`, the file's name being the app's id:
+
+```json
+{
+  "host_id": "my-agent",
+  "title": "My Agent",
+  "session_variable": "MY_AGENT_SESSION_ID",
+  "configuration": ".my-agent/settings.json",
+  "follow": "on My Agent, run this command in the foreground with --max-wait 90 and act on its printed answer; at its cap, run the continuation it prints"
+}
+```
+
+| Field | What it says |
+|---|---|
+| `host_id` | The id, in small letters, digits and hyphens. |
+| `title` | The app's name as a person reads it. |
+| `session_variable` | The environment variable that holds the session's id. |
+| `configuration` | The app's settings file inside the project. Setup leaves its mark in that file's folder and does not touch the file. |
+| `follow` | How this app waits for long work, in one sentence the agent reads with each wait. Name the longest a command may run there, and set `--max-wait` below it. The work goes on when a wait ends. |
+
+With this file the app sets up a folder, asks a question, runs the research and gets its reviewed
+report. Its one agent does each specialist's part itself, one after another.
+
+## What more a file can say
+
+Leave out what the app does not do. Each field adds one thing:
+
+| Field | Add it when |
+|---|---|
+| `start_member` | The app starts helpers. Write its own call, with `{role}` where the helper's name goes. Each specialist's part then gets a helper of its own. |
+| `roles`, `role_suffix`, `role_model`, `role_effort` | The app reads its helpers' cards from another folder than `.claude/agents`, or in another form. |
+| `role_tools` | The app has its own names for a helper's tools. Give each of `Read`, `Write`, `Edit`, `Grep`, `Glob` and `Bash` the app's name for it, one name each: letters, digits, `_`, `.`, `/` and `-`. Setup then writes the helpers' cards into `roles`, as Markdown with those names. It never writes over a card of yours. |
+| `role_model`, `role_effort` as `null` | The app does not read that line of a card: its helpers run on the model the person chose. |
+| `skill`, `guide` | The app reads its Skill or its guide from another place than `.agents/skills` and `AGENTS.md`. |
+| `shell` | Its commands run in PowerShell; the default is `posix`. |
+| `continuation` | A helper's card is read only when a session starts: the command that opens a new session in the folder. |
+| `home_variable`, `default_home`, `session_directory` | The app keeps its settings and its sessions' records in a home folder: the variable that moves it, its usual name, and the records' folder inside it. |
+| `local_settings` | It has a second settings file in the project for this computer alone. |
+| `setup`, `toml` | Setup has to write into the app's settings file. Follow Claude Code's file (JSON) or Codex's (TOML). |
+| `provider`, `telemetry`, `usage_channel`, `producer_id`, `exporter_fields` | The app exports its token use by OpenTelemetry, and the person may want it shown. |
+| `supports_wake`, `wake_transport`, `queue_reach`, `rollout` | Another program can put a line into a running session, so the Host can wake it when work ends. |
+
+Every field and its type is in
+[`HostProfile`](../../src/alphalattice/protocols/plugin_contract/agent_host.py).
+
+## What we saw in each app
+
+| App | What to know |
+|---|---|
+| Codex | Its card cannot limit a helper's shell to one command. The card's words say which command to run, and the bundle's key admits only that bundle's answer. |
+| VS Code | The same is true of its cards. Choose the Copilot agent: the older Local agent names no session, and VS Code removes it in February 2027. A command goes on when its wait ends, and its end starts the agent's next turn. A page the agent opens in the integrated browser shares no sign-in with the person's own tab, so the agent opens the full launch link there and never prints it in the chat. Its shell stops what it started unless the call sets `mode` to `async` and `detach` to `true`: AlphaLattice's own server starts there only that way. |
+| Cursor | The same is true of its cards. It moves a command to the background after 30 seconds unless the agent asks for longer with `block_until_ms`. Read from Cursor 3.29.15's own program: we have not yet run a first use there. We found no way to give it a model address without an account, so we did not walk it. |
+| Orca | It needs no file: it runs Claude Code and Codex in its own terminals, and each is set up as itself. On 2026-12-26, with Orca 1.4.323 on Windows, Claude Code ran a first use on the Nasdaq-100 in its terminal, from the sentence to the reviewed report, and the Workbench opened in Orca's browser by the launch link. The Host went on after the tab and Orca itself were closed. The same day we walked both agents there without a model: each kept its shell, its session's name and its helpers, and Orca's hooks went into their user settings and left the project's settings as setup wrote them. The first use ran without those hooks. A task on a plain folder works in that same folder. A task on a Git project gets a worktree of its own, and deleting the task deletes what was kept in it: setup and the opening question say so and name a lasting folder. Leave Orca's one server for all sessions off: AlphaLattice's finds its workspace by the folder it starts in, and refuses there by name. Not run yet: a first use with Codex there, Orca on macOS or Linux, and Orca's own window, since we drove it by its command line. |
+
+## Check it, then try it
+
+Work in a source checkout with its [locked environment](getting-started.md#first-run-from-a-source-checkout).
+
+1. Check the file from wherever you wrote it. Nothing is installed.
+
+   ```powershell
+   uv run python -m alphalattice.interface.local_application.native_setup check-app my-agent.json
+   ```
+
+   `REFUSED` lists each field at fault under `fields`: what is wrong with it and, where one is near,
+   the name or value that works. `APP_FILE_VALID` lists under `left_out` what the file does not say.
+
+2. Save the file among the others, in the `agent_apps` folder named above, and set up the checkout
+   for the app:
+
+   ```powershell
+   uv run python -m alphalattice.interface.local_application.native_setup configure --host my-agent
+   ```
+
+   A missing requirement comes back with the command that fills it. When `status` is
+   `LOCAL_DECLARATIONS_VALIDATED`, `continue_here` names the files your agent reads next.
+
+3. Walk the app without a model:
+
+   ```powershell
+   uv run python -m devtools.testing.app_walk my-agent.json
+   ```
+
+   It prints an address on this computer. Give the app a model there, open the checkout in it, choose
+   that model and say `go`. The script speaks Chat Completions, OpenAI's Responses and Anthropic's
+   Messages: Claude Code takes the address, without its `/v1`, as `ANTHROPIC_BASE_URL`, and Codex as
+   the `base_url` of a model provider in its `config.toml`. It answers in the model's place: it has
+   the app run a command, start a helper and run a command of 150 seconds, which is longer than most
+   apps wait. It needs no sign-in and no key, and nothing is paid.
+
+   `differs` names each field where the app did otherwise than your file says, and `fields` holds what
+   it did. `where_the_file_is_silent` lists the app's tools, what it said of the long command and
+   whether that command's end started the agent's next turn. Of a helper's
+   tools it compares the shell alone, and the helper submits nothing. Write `follow` from those. An app that
+   takes no model address of its own sends nothing: do the same steps in it by hand.
+
+4. Open the checkout in the app and ask for a first use. Go on to its reviewed report before you
+   call the app supported.
+
+5. Run the apps' own tests:
+
+   ```powershell
+   uv run python -m pytest tests/contract/plugin_contract/test_agent_host.py
+   ```
+
+## What a file cannot say
+
+A file states facts; it runs nothing. These need a change in AlphaLattice itself, so
+[open an issue](https://github.com/xinglin-li/alphalattice/issues) and say how the app does it:
+
+- The app names no session in its commands' environment. Until it does, use `--host agent`.
+- It has no shell, or it reads neither `AGENTS.md` nor a file that can point to it.
+- It wakes a session in a way that `wake_transport` does not describe.
+- Its settings are neither JSON nor TOML, and setup has to write into them.
+- It records its token use in its own files and does not export it.
+
+Ask there too when a fact is not in the app's documentation, or when a field is not clear.
+
+## What stays the person's
+
+Setup writes inside the project folder and nowhere else. It adds its own files and registrations
+and leaves every setting that stands as it is. Signing in, keys and trust prompts are the person's.
+AlphaLattice calls no model itself: the app's agent does the thinking, on the person's own plan.
+
+## Send it
+
+Open a pull request with the file, the links you read each fact from, the app's version, and what
+the first use did: where it stopped, how long its waits were, and its report. Say what you could
+not check.

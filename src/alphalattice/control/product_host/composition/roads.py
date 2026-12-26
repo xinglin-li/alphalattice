@@ -111,7 +111,12 @@ AnswerKind = Literal[
 ]
 StepKind = Literal["task", "read", "judgement", "person", "answers"]
 WayOn = Literal[
-    "WAIT_FOR_A_PLACE", "WAIT_FOR_ANSWER_ADMISSION", "WAIT_FOR_THE_GATE", "WALK_AGAIN", "STOP"
+    "WAIT_FOR_A_PLACE",
+    "WAIT_FOR_ANSWER_ADMISSION",
+    "WAIT_FOR_THE_GATE",
+    "WALK_AGAIN",
+    "STOP",
+    "END",  # no walk of the road can pass it: the road ends, and holds its subject no longer
 ]
 Mover = Literal["CALLER", "HOST", "NOBODY"]
 Owed = Literal["ANSWERS", "RELAY", "NONE"]
@@ -135,6 +140,8 @@ table names, then the run (`_next_requests`). A road that ended REFUSED_AT_START
 nobody, and its answer names its caller's way on outside it (`_ended`)."""
 REFUSED_AT_START: Final = "REFUSED_AT_START"
 """A road's end where a Task it was given was refused at its start for good (`_failed`)."""
+REFUSED: Final = "REFUSED"
+"""A road's end at a refusal no walk of it can pass (`RoadSpec.way_on`, END)."""
 REFUSED_AT_START_DETAIL: Final = (
     "The Task this road was given was refused at its start and will never run: what it was "
     "planned against changed before it could start. The road has ended here. Plan the work "
@@ -1784,6 +1791,9 @@ class Roads:
             if kind == "REFUSED" and reaction == "WALK_AGAIN" and code not in owned:
                 owned.add(cast(str, code))
                 continue
+            if kind == "REFUSED" and reaction == "END":
+                owed = cast(dict[str, Any], final.get("next_requests") or {})
+                return self._answered(state, "ENDED", code, final, walk, spec, refused=owed)
             on = _answers_in(spec, state, walk, final) if kind == "JUDGEMENT" else None
             if judged is None and on is not None:
                 # Every answer it names is in: its answers step files them in this walk, from its
@@ -1833,7 +1843,8 @@ class Roads:
         refused: Mapping[str, Any] | None = None,
     ) -> dict[str, Any] | None:
         """Commit this walk's answer and wake the agent once. With `refused`, the road ends
-        REFUSED_AT_START, owing its caller those requests (`_ended`)."""
+        refused, owing its caller those requests (`_ended`): REFUSED where its spec ends it at
+        this code, else REFUSED_AT_START."""
         step = str(walk.state["step"])
         refs = {**spec.refs(final), **({"failure_code": code} if code else {})}
         if walk.kept:
@@ -1854,7 +1865,8 @@ class Roads:
                     self.ledger.settled(state.road_id)
                 return _answer(state, held_at, spec)
             if kind == "ENDED":
-                outcome = "ENDED" if refused is None else REFUSED_AT_START
+                ends = spec.way_on.get(str(code).partition(":")[0]) == "END"
+                outcome = "ENDED" if refused is None else REFUSED if ends else REFUSED_AT_START
                 self.ledger.ended(state.road_id, outcome, {"step": step, **refs})
             else:
                 seq = self.ledger.checkpoint(state.road_id, kind, step, refs)
@@ -2104,14 +2116,18 @@ class Roads:
             f"The road {state.road} reached {kind}. "
             f"Read it with: alphalattice road run --road-id {state.road_id}"
         )
-        if answer.get("outcome") == REFUSED_AT_START:
+        if (outcome := answer.get("outcome")) in {REFUSED_AT_START, REFUSED}:
             owed = [
                 command(request, prefix=("alphalattice",))
                 for request in answer["next_requests"].values()
             ]
             line = (
-                f"The road {state.road} ended {REFUSED_AT_START} ({answer['failure_code']}): the "
-                "Task it was given was refused at its start and will never run."
+                f"The road {state.road} ended {outcome} ({answer['failure_code']}): "
+                + (
+                    "the Task it was given was refused at its start and will never run."
+                    if outcome == REFUSED_AT_START
+                    else str(answer["detail"])
+                )
                 + (f" Send: {'; '.join(owed)}." if owed else "")
             )
         elif kind == "REFUSED":
@@ -2166,10 +2182,12 @@ class Roads:
             "outcome": state.ended,
             "checkpoint": refs,
         }
-        if state.ended == REFUSED_AT_START:  # its caller's way on, outside the road
+        if state.ended in {REFUSED_AT_START, REFUSED}:  # its caller's way on, outside the road
             answer |= {
                 "failure_code": refs.get("failure_code"),
-                "detail": REFUSED_AT_START_DETAIL,
+                "detail": REFUSED_AT_START_DETAIL
+                if state.ended == REFUSED_AT_START
+                else refs.get("detail"),
                 "next_requests": dict(refs.get("next_requests") or {}),
             }
         if offer := reflection_offer("road_id", state.road_id):
@@ -2411,11 +2429,13 @@ def _analyst_checkpoint(checkpoint: dict[str, Any]) -> dict[str, Any]:
 
 
 def _checkpoint_offer(checkpoint: dict[str, Any]) -> dict[str, Any]:
-    """Lift the step the checkpoint recorded so it leads the answer."""
+    """Lift the step the checkpoint recorded so it leads the answer, and before its detail what
+    the step says of its subject (`says_first`)."""
+    said = " ".join(filter(None, (checkpoint.get("says_first"), checkpoint.get("detail"))))
     return {
-        key: checkpoint[key]
+        key: value
         for key in ("next_action", "detail", "next_requests")
-        if checkpoint.get(key)
+        if (value := said if key == "detail" else checkpoint.get(key))
     }
 
 

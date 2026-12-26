@@ -72,7 +72,9 @@ holds the installation and launch procedure.
    uv run python -m alphalattice.interface.local_application.native_setup configure --host claude-code
    ```
 
-   Use `--host codex` for Codex; omitting the flag selects Codex. On Claude Code,
+   Use `--host codex` for Codex; omitting the flag selects Codex. Any other agent
+   uses its own file's name among the [agent apps](agent-apps.md), or `--host agent`,
+   and goes on in the same session. On Claude Code,
    the installing agent continues in the same session by reading `continue_here`'s files.
    On Codex, open a new session in this folder: the server starts only with a session. In a shell
    with no agent session, give the doctor the same `--host` choice; otherwise it
@@ -98,7 +100,9 @@ holds the installation and launch procedure.
    shell. If the answer includes `terminal_environment`, set those environment
    variables in that terminal before running the command. Tell the agent when
    the Host is running so it can continue. If Codex cannot
-   detach the Host, follow its offered terminal route as well. A detached Host
+   detach the Host, follow its offered terminal route as well. An app that runs its commands in a
+   sandbox on Windows, such as DeepSeek Harness, is refused the start and given the command to run
+   outside the sandbox: approve it there, or run it in your own terminal. A detached Host
    stops after 15 idle minutes when no work is due. To keep it resident, add
    `--resident` for one launch or set `ALPHALATTICE_HOST_RESIDENT=1` for future
    launches. This startup step is separate from the network-permission question. Follow the returned startup answer and keep its ready link.
@@ -174,16 +178,28 @@ both supported uses. To see one before you start, ask for the trial:
   out, reviews the first eight and shows a sample report: an illustration, never
   positions to hold.
 - **First use:** start in a new folder with your intent, or
-  `Positions for <date>, reviewed.` The agent prepares data and the strategy,
-  then follows the date's positions through review, committee discussion and a report.
+  `Positions for <date>, reviewed.` The agent prepares the Nasdaq-100's data and
+  starts one short strategy file, which you can open, ask about and change, then
+  follows the date's positions through review, committee discussion and a report.
+  While you read that first portfolio, the prices of the earlier years come in by
+  themselves and the file is judged on them, with each day read on the companies the
+  index held that day. Strategies then shows the result and names each company whose
+  prices are missing. Nobody asks you for this; stop its Task on the page to end it.
+  To train two models on about 500 companies instead, ask for the S&P 500.
   It asks one question: whether to keep the workspace up to date each day. A yes
   allows market data and SEC filings within the default budget (3 per issuer, 600
   documents and 3 GB overall), and up to three helpers of your agent to read the
   filings on your own plan's usage, until you tell it to stop. Once the first use is
   over, the same yes turns the daily update on for the strategy that runs: each trading
   day, while AlphaLattice is running, it updates the data and the research positions by
-  itself. You can change any part by saying so. First use continues without waiting for your answer. First
-  use convenes its own committee and completes after the floor closes. A later
+  itself. The yes also covers the changes an index makes to its own companies: once two
+  trading days have read the same change, and none between them read another, the update
+  takes it. The report names who joined and who left, and the next trading day's names the
+  position that exits. It still asks
+  you about an unusual one, such as many companies at once or a company that only changed
+  its ticker. You can change any part by saying so. First use continues without waiting
+  for your answer. First use convenes its own committee and completes after the floor
+  closes. A later
   date gives the portfolio manager's view instead. You can ask for a committee on
   one date, or on every day, at any time.
 - **A day's review:** the daily update does not review by itself. Open a new session
@@ -194,7 +210,7 @@ both supported uses. To see one before you start, ask for the trial:
 
 Your first-use sentence becomes the goal's unchanged objective. Its delegation
 lasts 24 hours from opening: the agent handles the admitted preparation and
-activates the book, telling you each act. Accepted submission, abandonment or
+starts the strategy, telling you each act. Accepted submission, abandonment or
 expiry ends that delegation. The separate continuing permission above survives
 it. The [agent guide](../../AGENTS.md) owns the flow and the list of
 [person decisions](../../AGENTS.md#what-only-a-person-decides).
@@ -208,7 +224,7 @@ abandon it; cancel a running Task separately.
 An answer can name a next step. A refusal can identify a data shortfall, missing
 permission or required decision; read its explanation and permitted continuation.
 A provider deferral retains fetched listings and names when the existing
-preparation can resume. After a disconnect, the agent reads the existing Task.
+preparation can resume. After a fault in a first use, the agent runs the retry it is offered, in the same workspace. After a disconnect, it reads the existing Task.
 [Data and care](data-and-care.md) explains recovery.
 
 Workspace network access starts closed, and `ALPHALATTICE_NETWORK_DISABLED=1`

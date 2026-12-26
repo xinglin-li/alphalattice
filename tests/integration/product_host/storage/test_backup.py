@@ -1,0 +1,578 @@
+"""A workspace restored where nothing knows it has its prices, as they were known on each day."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import replace
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any, NamedTuple
+
+import pytest
+
+from alphalattice.capabilities.data.errors import DataError
+from alphalattice.control.product_host.composition.local_web_session import LocalPortfolioWebSession
+from alphalattice.control.product_host.composition.plain_refusals import refused
+from alphalattice.control.product_host.composition.research_workspace import (
+    ResearchWorkspaceExperimentInput,
+    read_research_workspace_manifest,
+    update_research_workspace_manifest,
+)
+from alphalattice.control.product_host.maintenance.data_update import bind_existing_data_workspace
+from alphalattice.control.product_host.research_authoring.factor_inputs import (
+    INPUT_NOT_IN_BACKUP,
+    read_factor_bundle,
+)
+from alphalattice.control.product_host.storage import backup as backup_module
+from alphalattice.control.product_host.storage.backup import (
+    BackupGeneration,
+    WorkspaceBackupError,
+    WorkspaceBackups,
+)
+from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
+from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.market_data_ops.storage import (
+    market_snapshots,
+    world,
+    world_backup,
+    world_companies,
+)
+from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.interface.local_application.cli_contract import refusal_words, worded_refusal
+from tests.integration.market_data_ops.storage.test_world import DAYS, NEW, _written, bars
+from tests.portfolio_strategy_lab.host_requests import _json, _request
+from tests.portfolio_strategy_lab.local_web_support import (
+    _resolved,
+    _Resolver,
+    admit_market_fixture,
+)
+from tests.researcher_methodology_surface.real_workspace import SYMBOLS
+from tests.workspace_maintenance.local_data_provider import (
+    NOW,
+    recording_provider,
+    unchanged_membership_source,
+)
+
+TEST_SOURCE = "src/alphalattice/control/product_host/storage/backup.py"
+TABLES = (
+    "raw_bar",
+    "corporate_action",
+    "session",
+    "listing",
+    "provider_symbol",
+    "universe_member",
+    "sector",
+)
+"""World's tables a workspace's prices stand in."""
+
+
+@contextmanager
+def _host(workspace: Path, root: Path, name: str = "w1") -> Iterator[Any]:
+    """A Host's open of a workspace on a data root, up to where it answers."""
+    with history.own_root(root):
+        history.open_history(name, "Workspace", workspace, root=root)
+        try:
+            world_backup.admit(workspace, name)
+            database = workspace / "market-data.duckdb"
+            world.publish_pending(database, name)
+            world_companies.admit_companies(database, name, {})  # as a statement tells world first
+            yield history.store()
+        finally:
+            history.release_history()
+
+
+def _versions(port: Any) -> dict[str, list[tuple[Any, ...]]]:
+    """Every version of each table by its id: when it was known and when it ceased to be."""
+    return {
+        table: port.lake.execute(
+            f"SELECT v.version_id, v.known_asof, s.superseded_asof FROM lake.world.{table} v"
+            f" LEFT JOIN lake.world.superseded s ON s.version_id = v.version_id"
+            f" AND s.table_id = world_table_id('{table}') ORDER BY ALL"
+        ).fetchall()
+        for table in TABLES
+    }
+
+
+def _known(port: Any, at: datetime) -> list[tuple[Any, ...]]:
+    """The closes a read finds as they were known at a moment."""
+    rows = port.lake.execute(
+        "SELECT listing_id, session_date, close, version_id FROM raw_bar_asof(?) ORDER BY ALL",
+        [int(at.timestamp() * 1e6)],
+    )
+    return list(rows.fetchall())
+
+
+class Kept(NamedTuple):
+    """A workspace's prices on the computer they came to, and its two backups: one of its first
+    day, and one after a day that brought a new session and corrected an old one."""
+
+    folder: Path
+    backups: WorkspaceBackups
+    first: BackupGeneration
+    second: BackupGeneration
+    versions: dict[str, list[tuple[Any, ...]]]
+    known: list[list[tuple[Any, ...]]]
+    told: dict[str, Any]
+    frozen: list[tuple[Any, ...]]
+
+
+MOMENTS = tuple(NOW + timedelta(days=days) for days in (-5, 0, 3))
+"""Before the last sessions, after the first day, and after the correction."""
+ASKED = "SELECT * FROM price ORDER BY ALL"
+
+
+_UNMOVED = ("world/undated-session", "world/corporate_action", "world/provider_symbol")
+"""What the second day changes nothing of."""
+
+
+def _frozen(path: Path) -> list[tuple[Any, ...]]:
+    """What a research input's own frozen selection reads."""
+    with MarketDataRepository(path.parent)._connect(read_only=True) as connection:
+        rows = connection.execute("SELECT * FROM raw_daily_bar_current ORDER BY ALL")
+        return list(rows.fetchall())
+
+
+@pytest.fixture(scope="module")
+def kept(tmp_path_factory: pytest.TempPathFactory) -> Kept:
+    """The workspace after its second day, closed; the cases restore from its backups."""
+    folder = tmp_path_factory.mktemp("kept")
+    store, manifest = _written(folder)
+    workspace = folder / "workspace"
+    backups = WorkspaceBackups(workspace, workspace_id="w1", root=folder / "backups")
+    with _host(workspace, folder / "data") as port:
+        first = backups.create(reason="REQUEST")
+        (folder / "input").mkdir()
+        with store.database.connect(read_only=False) as connection:
+            market_snapshots.write_selection_index(
+                connection,
+                store.path,
+                folder / "input" / "market-data.duckdb",
+                omit=frozenset(),
+                scratch=folder,
+                archive=world.universe_archive_tables(store.path, connection),
+            )
+        with store.writing():
+            bars(store, manifest, (DAYS[1], NEW), 107.0, 2)
+        second = backups.create(reason="DATA_UPDATE")
+        told = history.read_sql(statement=ASKED)
+        assert told is not None and told["rows"]
+        known = [_known(port, at) for at in MOMENTS]
+        assert len({str(rows) for rows in known}) == len(MOMENTS), "each moment knew another"
+        frozen = _frozen(folder / "input" / "market-data.duckdb")
+        return Kept(folder, backups, first, second, _versions(port), known, told, frozen)
+
+
+@pytest.mark.proves("product_host.a_restored_workspace_has_its_prices")
+def test_a_workspace_restored_on_an_empty_root_has_its_prices_as_they_were_known(
+    kept: Kept, tmp_path: Path
+) -> None:
+    """Each version has its id and its times, a read at each of three moments finds what it found
+    then, and a research input frozen before the backup reads the same; one that stayed on
+    the first computer is refused by name, with what to do."""
+    restored = tmp_path / "restored"
+    answer = kept.backups.restore(restored)
+    assert answer["prices"] == backup_module.PRICES_HELD
+    with _host(restored, tmp_path / "another") as port:
+        here = _versions(port)
+        for table in TABLES:
+            assert here[table] == kept.versions[table], table
+        assert [_known(port, at) for at in MOMENTS] == kept.known
+        again = history.read_sql(statement=ASKED)
+        assert again is not None and again["rows"] == kept.told["rows"]
+        shutil.copytree(kept.folder / "input", tmp_path / "input")
+        assert _frozen(tmp_path / "input" / "market-data.duckdb") == kept.frozen
+        with pytest.raises(DataError) as absent:  # an earlier study's own files are in no backup
+            read_factor_bundle(restored, f"blake3:{'0' * 64}")
+    refusal = worded_refusal(refused(absent.value.failure.code))
+    assert refusal.items() >= refusal_words(INPUT_NOT_IN_BACKUP).items()
+    assert not (restored / world_backup.FOLDER).exists()
+
+
+@pytest.mark.proves("product_host.a_restored_workspace_has_its_prices")
+def test_a_day_adds_its_own_objects_alone(kept: Kept) -> None:
+    """The prices known before a backup are not kept again by the next one."""
+
+    def rows(generation: BackupGeneration, table: str) -> dict[str | None, int | None]:
+        path = f"world/{table}"
+        return {one.month: one.rows for one in generation.entries if one.path == path}
+
+    # Two companies: the new session stands in its own month, the old one's correction in the
+    # month it was learned.
+    assert rows(kept.first, "raw_bar") == {"2026-07": 2 * len(DAYS)}
+    assert rows(kept.second, "raw_bar") == {"2026-07": 2 * len(DAYS) + 2, "2026-08": 2}
+    assert rows(kept.second, "superseded") == {"2026-08": 2}
+    held = {one.digest for one in kept.first.entries}
+    same = [one for one in kept.second.entries if one.path in _UNMOVED]
+    assert len(same) >= len(_UNMOVED) and all(one.digest in held for one in same)
+    assert kept.second.prices is not None and kept.first.prices is not None
+    assert kept.second.prices["snapshot"] > kept.first.prices["snapshot"]
+
+
+@pytest.mark.proves("product_host.a_restored_workspace_has_its_prices")
+def test_a_restore_where_the_prices_are_adds_none_and_refuses_another_content(
+    kept: Kept, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Restored twice on one computer, world has each version once; where one of them has another
+    content, or the rows are of a newer form, the restore is refused and leaves no folder."""
+    root = tmp_path / "another"
+    for name in ("once", "twice"):
+        with history.own_root(root):
+            kept.backups.restore(tmp_path / name)
+        with _host(tmp_path / name, root) as port:
+            assert _versions(port) == kept.versions
+            if name == "twice":
+                port.lake.execute(
+                    "UPDATE lake.world.raw_bar SET close = -1.0 WHERE version_id ="
+                    " (SELECT min(version_id) FROM lake.world.raw_bar)"
+                )
+    entry = next(one for one in kept.first.entries if one.path == "world/definition")
+    fields = {name: getattr(kept.first, name) for name in type(kept.first).model_fields}
+    fields.pop("generation_hash")
+    for named in ("../beside", "world/../../beside", "world/unknown", "market/unknown"):
+        strange = (*kept.first.entries, entry.model_copy(update={"path": named}))
+        with pytest.raises(ValueError, match="generation_invalid"):
+            BackupGeneration.seal(**fields | {"entries": strange})
+    refused = tmp_path / "refused"
+    with history.own_root(root), pytest.raises(DataError) as conflict:
+        kept.backups.restore(refused)
+    assert conflict.value.failure.code == "data_layer.carried_version_conflict"
+    monkeypatch.setattr(world_backup, "FORMAT", "alphalattice.world-rows.v0")
+    with pytest.raises(DataError) as newer:
+        kept.backups.restore(refused)
+    assert newer.value.failure.code == "market_data_ops.backup_prices_newer"
+    assert not refused.exists()
+
+
+@pytest.mark.proves("product_host.a_restored_workspace_has_its_prices")
+def test_a_backup_with_a_file_where_the_stores_are_made_is_refused(
+    kept: Kept, tmp_path: Path
+) -> None:
+    """However the platform lets the name be spelled, a restore opens no store a backup brought."""
+    root = tmp_path / "backups"
+    shutil.copytree(kept.backups.root, root)
+    backups = WorkspaceBackups(kept.backups.workspace, workspace_id="w1", root=root)
+    entry = next(one for one in kept.first.entries if one.path == "world/definition")
+    fields = {name: getattr(kept.first, name) for name in type(kept.first).model_fields}
+    fields.pop("generation_hash")
+    named = [
+        "market-data.duckdb",
+        "market-data.duckdb.wal",
+        backup_module.TASK_CONTROL_DATABASE.as_posix(),
+        "held-state/market/market_profile.parquet",
+    ]
+    if sys.platform == "win32":  # elsewhere these name other files
+        named += ["Market-Data.DuckDB", "market-data.duckdb::$DATA"]
+    for place, name in enumerate(named):
+        file = entry.model_copy(update={"kind": "FILE", "path": name, "rows": None})
+        made = BackupGeneration.seal(**fields | {"entries": (*kept.first.entries, file)})
+        short = made.generation_hash.rpartition(":")[2][:16]
+        (root / "generations" / f"made-{short}.json").write_text(
+            made.model_dump_json(), encoding="utf-8"
+        )
+        target = tmp_path / f"restored-{place}"
+        with (
+            history.own_root(tmp_path / "data"),
+            pytest.raises(WorkspaceBackupError, match=r"^workspace_backup\.generation_invalid$"),
+        ):
+            backups.restore(target, generation_hash=made.generation_hash)
+        assert not target.exists(), name
+
+
+@pytest.mark.proves("product_host.a_restored_workspace_has_its_prices")
+def test_a_stop_in_the_middle_is_finished_by_the_next(
+    kept: Kept, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A first start cut off after some of the prices leaves the rest to the next one, and a
+    backup cut off leaves no generation."""
+    restored, root = tmp_path / "restored", tmp_path / "another"
+    kept.backups.restore(restored)
+
+    def cut(*_: Any) -> None:
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as stopped:  # after the prices, before the workspace's own list
+        stopped.setattr(world_backup, "admit_universe_manifest", cut)
+        with pytest.raises(KeyboardInterrupt), _host(restored, root):
+            pass
+    assert (restored / world_backup.FOLDER).is_dir()
+    with _host(restored, root) as port:
+        assert _versions(port) == kept.versions
+        backups = WorkspaceBackups(restored, workspace_id="w1", root=tmp_path / "backups")
+        asked: list[int] = []
+
+        def stop() -> bool:
+            asked.append(1)
+            return any(backups.objects.root.rglob("*.parquet")) or len(asked) == 60
+
+        with pytest.raises(backup_module._Stopped):
+            backups.create(reason="REQUEST", stop=stop)
+        assert not backups.generations()
+        again = backups.create(reason="REQUEST")
+    names = {(one.path, one.month) for one in kept.second.entries if one.path.startswith("world/")}
+    assert names <= {(one.path, one.month) for one in again.entries}
+
+
+@pytest.mark.proves("product_host.a_restored_workspace_has_its_prices")
+def test_a_backup_holds_its_own_workspace_and_what_an_update_has_written(tmp_path: Path) -> None:
+    """Of two workspaces on one computer each backup has its own companies, and one made while an
+    update writes has what the update wrote, which the restored workspace's first start reads."""
+    store, manifest = _written(tmp_path)
+    workspace, root = tmp_path / "workspace", tmp_path / "data"
+    other = MarketDataRepository(tmp_path / "other")
+    one = replace(manifest.listings[0], listing_id="listing-ko", symbol="KO", provider_symbol="KO")
+    theirs = replace(manifest, manifest_id="other", listings=(one,), revision_sha256="2" * 64)
+    other.bootstrap(theirs)
+    bars(other, theirs, DAYS, 103.0, 0, ("KO",))
+    with _host(tmp_path / "other", root, "w2"):
+        pass
+    backups = WorkspaceBackups(workspace, workspace_id="w1", root=tmp_path / "backups")
+    with _host(workspace, root) as port:
+        both = _versions(port)
+        with store.writing():
+            bars(store, manifest, (NEW,), 107.0, 2)
+            backups.create(reason="DATA_UPDATE")
+    backups.restore(tmp_path / "restored")
+    with _host(tmp_path / "restored", tmp_path / "another") as port:
+        here = _versions(port)
+        days = {(str(day), close) for _, day, close, _ in _known(port, MOMENTS[-1])}
+    assert len(both["raw_bar"]) == 3 * len(DAYS) and len(here["raw_bar"]) == 2 * len(DAYS) + 2
+    assert (str(NEW), 107.0) in days and not any(close == 103.0 for _, close in days)
+
+
+Line = dict[str, tuple[int, int | None]]
+"""A key's versions: the day each was known on, and the day it ceased to be, if it did; one that
+never stood ended on day -1."""
+
+
+def _carry(port: Any, key: int, line: Line, again: dict[str, int]) -> int:
+    """Carry one key's versions, each written again on the day `again` names."""
+    at, versions = "TIMESTAMPTZ '2030-01-01 00:00:00Z' + INTERVAL {} DAY", []
+    for version, (known, _) in line.items():
+        versions.append(
+            f"SELECT * EXCLUDE (admission_id) REPLACE (CAST(md5('{key}{version}') AS UUID) AS"
+            f" version_id, DATE '2031-01-01' + {key} AS session_date, {at.format(known)} AS"
+            f" known_asof, {ord(version)}.0 AS close) FROM (FROM lake.world.raw_bar LIMIT 1)"
+        )
+    moments = [
+        " UNION ALL ".join(
+            ["SELECT NULL::UUID AS version_id, NULL::TIMESTAMPTZ AS moment WHERE false"]
+            + [
+                f"SELECT CAST(md5('{key}{version}') AS UUID), "
+                + (at.format(day) if day >= 0 else "TIMESTAMPTZ '-infinity'")
+                for version, day in of.items()
+                if day is not None
+            ]
+        )
+        for of in ({name: ended for name, (_, ended) in line.items()}, again)
+    ]
+    return int(port.carry_known("raw_bar", " UNION ALL ".join(versions), *moments))
+
+
+@pytest.mark.proves("product_host.a_restored_workspace_has_its_prices")
+def test_what_a_computer_knew_of_a_key_stands_from_its_first_moment(
+    kept: Kept, tmp_path: Path
+) -> None:
+    """Every moment finds one version at most, and what the computer answered before stays; before
+    it knew the key, the backup's versions stand as they were known."""
+    cases: dict[str, tuple[Line, Line, str]] = {  # what stands here, the backup's, days 0 to 4
+        "it knew the key later": ({"D": (3, None)}, {"A": (1, 2), "B": (2, None)}, "-ABDD"),
+        "it knew the key earlier": ({"D": (1, None)}, {"A": (2, None)}, "-DDDD"),
+        "one ancestor": ({"X": (1, 2), "D": (2, None)}, {"X": (1, 3), "B": (3, None)}, "-XDDD"),
+        "a version before it": ({"D": (2, None)}, {"X": (1, None)}, "-XDDD"),
+        "nothing of its own": ({"X": (1, None)}, {"X": (1, 3), "B": (3, None)}, "-XXBB"),
+        "one that never stood owns no key": (
+            {"X": (1, None), "R": (2, -1)},
+            {"X": (1, 3), "B": (3, None)},
+            "-XXBB",
+        ),
+        "held, never stood": ({"X": (1, -1)}, {"X": (1, 3), "B": (3, None)}, "-XXBB"),
+        "held, never stood, before its own": (
+            {"X": (1, -1), "D": (2, None)},
+            {"X": (1, None)},
+            "-XDDD",
+        ),
+        "held, never stood, after its own": (
+            {"X": (2, -1), "D": (1, None)},
+            {"X": (2, None)},
+            "-DDDD",
+        ),
+        "never stood in either": (
+            {"X": (1, None), "R": (2, -1)},
+            {"X": (1, None), "R": (2, -1)},
+            "-XXXX",
+        ),
+        "the root it was made on": (
+            {"X": (1, 3), "B": (3, None)},
+            {"X": (1, 3), "B": (3, None)},
+            "-XXBB",
+        ),
+    }
+    kept.backups.restore(tmp_path / "restored")
+    with _host(tmp_path / "restored", tmp_path / "another") as port:
+        for key, (name, (here, theirs, finds)) in enumerate(cases.items()):
+            _carry(port, key, here, {})
+            written = _carry(port, key, theirs, dict.fromkeys(theirs, 2))
+            assert written == len(theirs.keys() - here.keys()), name
+            found = [
+                port.lake.execute(
+                    "SELECT close FROM raw_bar_asof(epoch_us(TIMESTAMPTZ '2030-01-01 00:00:00Z'"
+                    f" + INTERVAL {day} DAY)) WHERE session_date = DATE '2031-01-01' + {key}"
+                ).fetchall()
+                for day in range(5)
+            ]
+            assert found == [[] if one == "-" else [(float(ord(one)),)] for one in finds], name
+            assert _carry(port, key, theirs, dict.fromkeys(theirs, 2)) == 0, name
+        again = port.lake.execute(
+            "SELECT DISTINCT session_date - DATE '2031-01-01' FROM lake.world.raw_bar JOIN"
+            " lake.world.rewritten USING (version_id) WHERE session_date > DATE '2030-12-31'"
+            " ORDER BY 1"
+        ).fetchall()
+    assert again == [(0,), (4,), (5,), (6,), (9,), (10,)], (
+        "nothing written again since the computer knew the key"
+    )
+
+
+@pytest.mark.proves("product_host.a_restored_workspace_has_its_prices")
+def test_a_workspace_no_backup_gave_back_is_prepared_as_before(
+    qualified: Path, tmp_path: Path
+) -> None:
+    """A store with prices and no Panel, as a first use stopped on its way leaves it, is no
+    restored one: its preparation is refused by name, and no second one is offered."""
+    workspace = tmp_path / "workspace"
+    shutil.copytree(qualified, workspace)
+    manifest = bind_existing_data_workspace(workspace)
+    admit_market_fixture(workspace, manifest.workspace_id)
+    backups = WorkspaceBackups(
+        workspace, workspace_id=manifest.workspace_id, root=tmp_path / "backups"
+    )
+    backups.create(reason="REQUEST")
+    stopped = tmp_path / "stopped"
+    backups.restore(stopped)
+    (stopped / "held-state" / "generation.json").unlink()
+    with history.own_root(tmp_path / "another"), _served(stopped, recording_provider()) as service:
+        asked: dict[str, Any] = {"method": "POST", "payload": {}}
+        status, _, body = _request(service, "/api/workspace/preparation/plan", **asked)
+    code = json.loads(body)["refused"]
+    assert (status, code) == (400, "workspace_data_update.initialization_required")
+
+
+@pytest.mark.proves("product_host.a_restored_workspace_has_its_prices")
+def test_a_restored_workspaces_update_fetches_only_the_days_since(
+    qualified: Path, tmp_path: Path
+) -> None:
+    """On another computer an earlier study's input is refused by name, a new one is bound from
+    the prices held, and the daily update asks its source for what it asks on the first one."""
+    workspace = tmp_path / "workspace"
+    shutil.copytree(qualified, workspace)
+    manifest = bind_existing_data_workspace(workspace)
+    admit_market_fixture(workspace, manifest.workspace_id)
+    backups = WorkspaceBackups(
+        workspace, workspace_id=manifest.workspace_id, root=tmp_path / "backups"
+    )
+    there, here = recording_provider(), recording_provider()
+    with _served(workspace, there) as service:
+        backups.create(reason="REQUEST")
+        _updated(service)
+    restored = tmp_path / "elsewhere" / "restored"
+    assert backups.restore(restored)["status"] == "RESTORED"
+    # A workspace in use names the input its studies stand on, which stays on its first computer.
+    left = ResearchWorkspaceExperimentInput(
+        input_id="factor-development", binding_hash=f"blake3:{'0' * 64}"
+    )
+    update_research_workspace_manifest(
+        restored,
+        lambda now: now.with_bindings(experiment_inputs=(left,)),
+        gate=WorkspaceMutationGate(),
+    )
+    with history.own_root(tmp_path / "another"), _served(restored, here) as service:
+        ((listed,),) = [one["versions"] for one in _json(service, "/api/research-inputs")["inputs"]]
+        words = refusal_words(INPUT_NOT_IN_BACKUP)
+        assert listed["unreadable"] == INPUT_NOT_IN_BACKUP and listed["detail"] == words["detail"]
+        chosen = f"research_input_id={left.input_id}&input_binding_hash={left.binding_hash}"
+        _, _, body = _request(service, f"/api/experiments/controls?{chosen}")
+        asked = json.loads(body)
+        assert asked["failure_code"] == INPUT_NOT_IN_BACKUP and words.items() <= asked.items()
+        _prepared(service)
+        (anchor,) = read_research_workspace_manifest(restored).experiment_inputs or ()
+        assert anchor.binding_hash != left.binding_hash, "bound anew, from the restored prices"
+        assert not here.calls, "its Features come from the prices it was given"
+        _updated(service)
+    assert sorted(here.calls) == sorted(there.calls)
+
+
+@pytest.mark.proves("product_host.a_restored_workspace_has_its_prices")
+def test_an_older_generation_says_its_prices_are_fetched_again(
+    qualified: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A backup made before one held prices is restored as it was, says that it holds none, and
+    the workspace's first preparation fetches them."""
+    workspace = tmp_path / "workspace"
+    shutil.copytree(qualified, workspace)
+    manifest = bind_existing_data_workspace(workspace)
+    admit_market_fixture(workspace, manifest.workspace_id)
+    backups = WorkspaceBackups(
+        workspace, workspace_id=manifest.workspace_id, root=tmp_path / "backups"
+    )
+    held = ("bar_revision", "workspace_maintenance_event", "universe_manifest")
+    with monkeypatch.context() as older:
+        older.setattr(world_backup, "read", lambda *_: None)
+        older.setattr(backup_module, "MARKET_TABLES", held)
+        assert backups.create(reason="REQUEST").prices is None
+    restored = tmp_path / "restored"
+    assert backups.restore(restored)["prices"] == backup_module.NO_PRICES_HELD
+    source = recording_provider()
+    with history.own_root(tmp_path / "another"), _served(restored, source) as service:
+        _prepared(service)
+    assert {symbols[0] for symbols, *_ in source.calls} >= set(SYMBOLS)
+
+
+def _prepared(service: Any) -> None:
+    """The restored workspace's Features, worked out from its prices by its first preparation."""
+    plan = _json(service, "/api/workspace/preparation/plan", method="POST", payload={})
+    assert plan["status"] == "CONFIRMATION_REQUIRED", plan
+    confirm = {"preparation_plan_hash": plan["plan_hash"]}
+    ran = _json(service, "/api/workspace/preparation/confirm", method="POST", payload=confirm)
+    assert ran["status"] == "ADMITTED", ran
+    service.dispatcher.drain_for_tests()
+    status = _json(service, f"/api/status?task_id={ran['task_id']}")
+    assert status["lifecycle"] == "SUCCEEDED", {
+        k: v for k, v in status.items() if "fail" in k or "detail" in k
+    }
+
+
+def _updated(service: Any) -> None:
+    """The day's data update, run to its end."""
+    planned = _json(service, "/api/data-update/plan", method="POST", payload={})
+    assert planned["status"] == "PLANNED", planned
+    run = {"update_plan_hash": planned["plan_hash"]}
+    ran = _json(service, "/api/data-update/run", method="POST", payload=run)
+    service.dispatcher.drain_for_tests()
+    status = _json(service, f"/api/status?task_id={ran['task_id']}")
+    assert status["lifecycle"] == "SUCCEEDED", {
+        k: v for k, v in status.items() if "fail" in k or "detail" in k
+    }
+    inputs = _json(service, "/api/data-update")["inputs"]
+    assert inputs["data_through"] == NOW.date().isoformat()
+
+
+@contextmanager
+def _served(workspace: Path, provider: Any) -> Iterator[Any]:
+    """The workspace's Host, on this process's data root."""
+    service = LocalPortfolioWebSession(
+        workspace=workspace,
+        workspace_manifest=read_research_workspace_manifest(workspace),
+        resolver=_Resolver(_resolved()),
+        data_provider=provider,
+        data_source_loader=unchanged_membership_source(SYMBOLS),
+        clock=lambda: NOW,
+    )
+    service.start()
+    try:
+        service.operations.stop_file_scrub(None)
+        yield service
+    finally:
+        service.stop()

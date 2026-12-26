@@ -1,0 +1,55 @@
+{
+ "title": {
+  "en": "Stocks that swing with the market",
+  "zh": "市场贝塔"
+ },
+ "names": {
+  "en": [
+   "beta_252",
+   "beta_63",
+   "market_corr_252",
+   "market_corr_63",
+   "low beta",
+   "betting against beta"
+  ],
+  "zh": [
+   "贝塔",
+   "低贝塔",
+   "市场相关性"
+  ]
+ },
+ "claim": {
+  "en": "Stocks that move more than the market earned less than their risk would ask, in the US and in 20 other stock markets.",
+  "zh": "波动幅度大于市场的股票，收益低于其风险所应得，在美国及另外 20 个股票市场均是如此。",
+  "by": [
+   "frazzini"
+  ]
+ },
+ "ignored": {
+  "en": "A book of low-beta stocks trails in a rising market and looks like bad selection, or leads in a falling one and looks like skill.",
+  "zh": "低贝塔组合在上涨行情中落后，看似选股不佳；在下跌行情中领先，看似能力出众。"
+ },
+ "instead": {
+  "en": "Report beta beside every lead, and compare low and high beta at the same market exposure.",
+  "zh": "每项超额都附贝塔，并在相同市场敞口下对比高低贝塔。"
+ },
+ "fails": {
+  "en": "The profit was earned with borrowed money on the calm side. A book without loans gets less risk and not more return.",
+  "zh": "该收益依赖对低贝塔一侧加杠杆；不加杠杆的组合得到的是更低风险，而非更高收益。",
+  "by": [
+   "frazzini"
+  ]
+ },
+ "against": {
+  "en": "When borrowing becomes harder, the same strategy returns little, so it is weakest when money is short.",
+  "zh": "融资收紧时，该策略收益很低，即在资金紧张时最弱。",
+  "by": [
+   "frazzini"
+  ]
+ },
+ "use": [
+  "portfolio risk",
+  "study run"
+ ],
+ "checked": "2026-12-25"
+}

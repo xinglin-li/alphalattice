@@ -1188,9 +1188,8 @@ def pytest_collection(session: Any) -> Any:
         raise
 
 
-PAID_AGENT, PAID_RUN = "paid_agent", "ALPHALATTICE_PAID_AGENT_RUN"
-PERFORMANCE, PERFORMANCE_RUN = "performance", "ALPHALATTICE_PERFORMANCE_RUN"
-ON_REQUEST = {PAID_AGENT: PAID_RUN, PERFORMANCE: PERFORMANCE_RUN}
+PAID_AGENT, PERFORMANCE = requirements.PAID_AGENT, requirements.PERFORMANCE
+ON_REQUEST = requirements.ON_REQUEST
 
 
 def deselect_on_request(config: Any, items: list[Any]) -> None:

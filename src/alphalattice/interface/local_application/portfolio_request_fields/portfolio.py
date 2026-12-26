@@ -63,22 +63,31 @@ class RequestFields(RequestFieldModel):
     formation_session: str | None = None
     """The session the scores are formed on, as YYYY-MM-DD."""
     first_day: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
-    """The first day of the span a strategy's days are exported for, as YYYY-MM-DD."""
+    """The span's first day, as YYYY-MM-DD."""
     last_day: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
-    """The span's last day, as YYYY-MM-DD: at the latest a year before the last session held."""
+    """The span's last day, as YYYY-MM-DD; for a strategy's days, at the latest a year before the
+    last session held."""
     strategy_file: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_-]{0,63}$")
-    """The strategy: its file's name in the workspace's strategies/, without .py."""
+    """The file to judge: its name in the workspace's folder of its kind, without .py. Where the
+    person asked for several versions, judge each in this same turn: each answer counts them and
+    gives the command that closes the question with its conclusion and its lesson."""
+    file_kind: Literal["model"] | None = None
+    """`model` for a model's file, in models/; without it, a strategy's, in strategies/."""
     strategy_idea: str | None = Field(default=None, min_length=1, max_length=300)
-    """The idea a new strategy file tries, in one sentence; written down before its first day."""
+    """The idea a new file tries, in one sentence in the language of the person's own; written down
+    before its first day."""
     strategy_label: str | None = Field(default=None, min_length=1, max_length=60)
-    """A few words that name this version, as `10 names` or `Monthly rebalance`; two versions never
-    share one."""
+    """A few words that name this version by what sets it apart, in the language of the person's
+    sentence; two versions never share one."""
     strategy_chance: float | None = Field(default=None, ge=0, le=1)
-    """The chance, from 0 to 1, that the file beats holding its list after costs."""
+    """The chance, from 0 to 1, that a strategy beats holding its list after costs, or that a
+    model's scores rank what follows."""
     changed_from: str | None = None
-    """The try this file was changed from, by the id its scorecard shows."""
+    """The try this file was changed from, by the id its scorecard shows; a copy that
+    `strategy new <strategy_name> --like <strategy_file>` made of a judged file needs none."""
     strategy_change: str | None = Field(default=None, min_length=1, max_length=150)
-    """What was changed from that try, in one sentence."""
+    """The one thing changed from that try: what it is now and what it was before, in the language
+    of the person's sentence; two versions of a research never share one."""
     strategy_considered: tuple[ConsideredIdea, ...] | None = Field(default=None, max_length=5)
     """What was considered and not run, up to five ideas, each with why; an empty list says that
     nothing was."""

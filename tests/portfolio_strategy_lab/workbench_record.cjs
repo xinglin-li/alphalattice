@@ -65,14 +65,22 @@ run('workbench_record',async()=>{
     const kinds=[...markup.matchAll(/data-action="record-kind" data-value="([^"]*)"[^>]*>([^]*?)<\/button>/g)].map(([,kind,face])=>[kind,words(face).split(' ').at(-1)]);assert.deepEqual(kinds,[['','9'],['research','3'],['backtest','2'],['factor','1'],['day','3']]);
   });
   await check('a finding is said in the record\'s own figures, and only what has none of its own in the words its report closed with',async()=>{
-    const all=[work(20,'research','A',{tries:5,lead:-0.065}),work(19,'research','B',{tries:1,passed:1,word:'passed',lead:0.02}),work(18,'research','C',{tries:3,word:'short'}),work(17,'factor','D'),work(16,'research','E',{state:'running',tries:2,conclusion:null,finished_at:null})];
-    assert.deepEqual(rows(await reader({'/api/workbench/record':listing(all)}).open()).map(row=>row[1]),['Under way 2 tests, 0 passed','5 tests, none passed, best annual excess \u22126.5%','1 test, 1 passed, annual excess +2.0%','3 tests, insufficient sample','D came to something.']);
+    const all=[work(20,'research','A',{tries:5,lead:-0.065}),work(19,'research','B',{tries:1,passed:1,word:'passed',lead:0.02}),work(18,'research','C',{tries:3,word:'short'}),work(15,'research','F',{tries:4,word:'untold',lead:0.145}),work(17,'factor','D'),work(16,'research','E',{state:'running',tries:2,conclusion:null,finished_at:null})];
+    assert.deepEqual(rows(await reader({'/api/workbench/record':listing(all)}).open()).map(row=>row[1]),['Under way 2 tests, 0 passed','5 tests, none passed, best annual excess \u22126.5%','1 test, 1 passed, annual excess +2.0%','3 tests, insufficient sample','4 tests, undetermined, best annual excess +14.5%','D came to something.']);
   });
   await check('over the list stands how its works ended, how many tests they made, and what was lost where every goal is on screen',async()=>{
     const tried={'/api/workbench/researches':{researches:[{goal_id:idOf(6),tried:13,passed_today:2},{goal_id:null,tried:2,passed_today:1}]}},r=reader(tried),markup=await r.open();
     assert.deepEqual(figuresOf(markup),[['Finished','4','Under way 1 \u00b7 Open 1 \u00b7 Stopped 2 \u00b7 Dropped 1'],['Tests','15','3 passed'],['Wasted steps','2','54 s']]);
     assert.deepEqual(figuresOf(await r.press('record-kind','day')).map(row=>row[0]),['Finished','Tests'],'a part of the works says nothing of them all');
     assert.ok(!(await reader({...tried,'/api/workbench/record?states=':{status:'refused'}}).open()).includes('page-strip'),'without the record there is no strip');
+  });
+  await check('at the head stand the person\'s directions in their own words with the day, the newest first and five before the rest; with none there is no such part, and one kept or taken back is shown at once',async()=>{
+    const said=(n,words)=>({id:idOf(n),said:words,said_at:`2026-12-${n}T15:00:00+00:00`,goal_id:null,taken_back_at:null}),held={status:'DIRECTIONS',directions:[said(25,'Look at <b>small</b> companies.'),said(24,'\u5c11\u78b0\u6ce2\u52a8\u5927\u7684')],taken_back:[said(20,'Only technology.')]},r=reader({'/api/tools/directions':held}),markup=await r.open(),name='Research directions';
+    assert.equal(part(markup,name),'Look at &lt;b&gt;small&lt;/b&gt; companies. \u00b7 Dec 25 \u5c11\u78b0\u6ce2\u52a8\u5927\u7684 \u00b7 Dec 24');assert.ok(markup.indexOf(name)<markup.indexOf('page-strip'));
+    assert.ok(!markup.includes('Only technology.'));assert.deepEqual(parts(await reader().open()),[]);
+    assert.equal(part(await reader({'/api/tools/directions':held,'/api/workbench/record':listing([])}).open(),name).split(' ')[0],'Look','also before any work is done');
+    held.directions=Array.from({length:8},(_,i)=>said(25-i,`Wish ${i}.`));r.in('LiveActivity').retained=()=>[{items:[{ordinal:7,payload:{operation:'DIRECTION_KEEP'}}]}];
+    const later=await r.open();assert.ok(part(later,name).startsWith('Wish 0.'));assert.equal(later.split('<details')[0].match(/Wish \d/g).length,5);
   });
   await check('the steps of the goals on screen are asked for ten at a time, and a list without a goal has no column for them',async()=>{
     const goals=Array.from({length:14},(_,i)=>work(60-i,'research','R'+i)),r=reader({'/api/workbench/record':listing(goals)});await r.open();
@@ -128,6 +136,11 @@ run('workbench_record',async()=>{
     assert.ok(about(markup).includes('ID '+idOf(6))&&about(markup).includes('Run by Codex Tests 13 Passed 2'),about(markup));assert.ok(ways(markup).some(n=>n.attrs.href==='https://www.sec.gov/a'));
     assert.ok(words(markup).includes('Not recorded: Lessons'),'what nobody wrote is named on one line');
   });
+  await check('a work says of each direction it was handed that it followed it, or not and why',async()=>{
+    const row=whole(MANY,{directions:[{id:'a',said:'Look at small companies.',followed:false,why:'The list holds none.'},{id:'b',said:'\u5c11\u78b0\u6ce2\u52a8\u5927\u7684',followed:true,why:null}]}),markup=await opened(6,row).open();
+    assert.equal(part(markup,'Research directions'),'Look at small companies. \u00b7 Not followed: The list holds none. \u5c11\u78b0\u6ce2\u52a8\u5927\u7684 \u00b7 Followed');
+    assert.ok(!parts(await opened(6,whole(MANY)).open()).includes('Research directions'));
+  });
   await check('a tab stands only where it has something in it, with how many: the steps that were kept and the tries of a work with several, which lead to their own page',async()=>{
     const list=['one','two'].map(key=>({trial:key,name:key,word:'none',left:null})),files={['/api/experience-research?goal_id='+idOf(6)]:{goal_id:idOf(6),files_tried_in_all:15,to_test:[],tries:[trial('one',1.1,0.05),trial('two',2.95,0.083)]}},row=whole(MANY,{tries:2,passed:1,tries_list:list,best:'two'});
     assert.deepEqual(tabs(await opened(6,row,files).open()),[['','Report'],['tries','Tests 2']],'without steps there is no tab for them');assert.deepEqual(tabs(await opened(5,whole(LEFT)).open()),[]);
@@ -138,10 +151,16 @@ run('workbench_record',async()=>{
     assert.ok(ways(tried).some(n=>{const at=new URLSearchParams(n.attrs.href.slice(1));return at.get('page')==='portfolio-studies'&&at.get('goal')===idOf(6);}));
   });
   await check('a file tried for no goal is its try\'s own page, never in the words its agent was given; one that did not run says why and what to say',async()=>{
-    const markup=await opened(8,whole(FILE,{tries_list:[{trial:idOf(8),name:'x',word:'passed',left:null}]})).open();assert.deepEqual(parts(markup),['Metrics','Return','By year','Final holdings']);assert.deepEqual(figuresOf(markup)[0].slice(0,2),['Annual excess','+8.9%']);
+    const markup=await opened(8,whole(FILE,{tries_list:[{trial:idOf(8),name:'x',word:'passed',left:null}]})).open();assert.deepEqual(parts(markup),['Metrics','Return','By year','Put it to work','Final holdings']);assert.deepEqual(figuresOf(markup)[0].slice(0,2),['Annual excess','+8.9%']);
     assert.ok(!words(markup).includes('better')&&about(markup).includes('Trading rules')&&about(markup).includes('ID '+idOf(8)),about(markup));assert.equal(about(markup).split(idOf(8)).length,2,'its id once');
     const r=opened(2,whole(BROKE,{tries_list:[{trial:idOf(2),name:'x',word:'none',left:null}]}),{'/api/experience-research':{tries:[trial(idOf(2),null,null,{...DID_NOT_RUN,idea:'Hold fewer'})],to_test:[]}}),broke=await r.open();
     assert.deepEqual(parts(broke),['Why it did not run','Rationale','Next step']);assert.equal(part(broke,'Why it did not run'),r.say('tries_failed_line'));assert.ok(!words(broke).includes('KeyError'));
+  });
+  await check('a model tried for no goal says how it ranked what followed, and waits for no book',async()=>{
+    const {lead,t,mark_today,deepest_fall,...own}=trial(idOf(8),1.2,0.01,{kind:'model',measure:{metric:'ic_mean',value:0.0123,t:1.2,mark_today:2.8}});
+    const answers={'/api/experience-research':{tries:[own],to_test:[]}},listed=await reader(answers).open(),r=opened(8,whole(FILE,{tries_list:[{trial:idOf(8),name:'x',word:'failed',left:null}]}),answers),markup=await r.open();
+    assert.ok(words(listed).includes('mean IC 0.012, 2017\u20132025'),words(listed));assert.deepEqual(figuresOf(markup).map(([name,value])=>[name,value]),[['IC','0.012'],['t value','1.20']]);assert.ok(!markup.includes('aria-busy'));
+    assert.ok(!markup.includes('card-held'),'what stands beside its word comes when it comes');
   });
   await check('a factor test stands on its factors by strength, each leading to its own',async()=>{
     const factor=(name,t)=>({factor:name,t,state:'failed',alike:[],ic:0.01,spread:0.001,better:'high',asked:true}),test={study:'t1',tested:53,needed:3.71,passed:0,horizon:1,from:'2019-12-23',to:'2024-12-18',factors:[factor('mom_252_21',2.1),factor('rev_5',0.4)]};
@@ -159,18 +178,21 @@ run('workbench_record',async()=>{
     const onward=r.say('record_ask_on',{name:'Trend Rebound',day:'Dec 24',id:'00000007'});assert.deepEqual(markupNodes(markup).filter(n=>n.attrs['data-action']==='copy-text').map(n=>n.attrs['data-value']),[idOf(7),onward,idOf(7)],'and the whole id is there to copy, beside its name and among what it is');
     assert.equal(part(markup,'Last completed update'),'2026-12-23 \u00b7 2 new, 1 exited, 5 held None on watch');assert.ok(!words(markup).includes(CUT.reason_code)&&!words(markup).includes(CUT.reason));
   });
-  await check('one left open claims no end and no fault and says what to say to go on; one dropped says why; what a session set for itself teaches no research',async()=>{
+  await check('one left open claims no end and no fault and says what to say to go on; one dropped says why; what a session set for itself says what it taught',async()=>{
     const r=opened(4,whole(STALE,{stopped:{where:null,step:null,code:null,why:null,go_on:'',request:{}}})),open=await r.open();assert.match(titled(open),/^Never closed Open /);
     assert.deepEqual(parts(open),['Question','Progress','Next step']);assert.ok(part(open,'Next step').includes(r.say('record_ask_on',{name:'Never closed',day:'Dec 1',id:'00000004'})));assert.ok(!words(open).includes('under way'));
     const left=await opened(5,whole(LEFT)).open();assert.deepEqual(parts(left),['Question','Reason abandoned','Next step']);assert.equal(part(left,'Reason abandoned'),'Too few days.');
-    const did=work(2,'factor','Factor test',{session_work:true,asked:'Reversal (1 month), next 21 trading days',conclusion:'0 of 53 factors passed; Reversal (1 month): failed, t 0.84.',outcome:null}),own=opened(2,whole(did,{taught:[{line:'A wait that reaches its cap can be continued.',saved_at:NOW}]})),markup=await own.open();
-    assert.ok(!words(markup).includes('reaches its cap'));assert.ok(titled(markup).startsWith('Factor test Finished '),titled(markup));assert.equal(part(markup,'Conclusion'),did.asked+' '+did.conclusion,'what it was asked and what came, as the Host says them');
+    const did=work(2,'factor','Factor test',{session_work:true,lesson:'A wait that reaches its cap can be continued.',asked:'Reversal (1 month), next 21 trading days',conclusion:'0 of 53 factors passed; Reversal (1 month): failed, t 0.84.',outcome:null}),own=opened(2,whole(did,{taught:[{line:'A wait that reaches its cap can be continued.',saved_at:NOW}]})),markup=await own.open();
+    assert.ok(words(markup).includes('reaches its cap'));assert.ok(titled(markup).startsWith('Factor test Finished '),titled(markup));assert.equal(part(markup,'Conclusion'),did.asked+' '+did.conclusion,'what it was asked and what came, as the Host says them');
     assert.deepEqual(rows(await reader({'/api/workbench/record':listing([did])}).open())[0].slice(0,2),['Factor test',did.conclusion]);
-    const versions=work(6,'research','Winners go on',{session_work:true,tries:3,passed:0,word:'failed',lead:.012,asked:'Winners go on. They did before.',conclusion:'0 of 3 versions passed; best, twenty: 1.2 points a year ahead, needed 5.0.',outcome:null}),shown=await opened(6,whole(versions,{taught:[{line:'Count the tries.',saved_at:NOW}]})).open();
+    const versions=work(6,'research','Winners go on',{session_work:true,tries:3,passed:0,word:'failed',lead:.012,lesson:'Count the tries.',asked:'Winners go on. They did before.',conclusion:'0 of 3 versions passed; best, twenty: 1.2 points a year ahead, needed 5.0.',outcome:null}),shown=await opened(6,whole(versions,{taught:[{line:'Count the tries.',saved_at:NOW}]})).open();
     assert.deepEqual([part(shown,'Idea'),part(shown,'Conclusion')],[versions.asked,versions.conclusion]);assert.ok(words(shown).includes('Count the tries.'));
+    assert.ok(!parts(shown).includes('Question'),'no sentence, no question');
+    const said=await opened(6,whole(versions,{sentence:'Do the past winners go on?'})).open();
+    assert.deepEqual([part(said,'Question'),part(said,'Idea')],['Do the past winners go on?',versions.asked],'the person asked, and the agent had an idea');assert.ok(titled(said).startsWith('Winners go on '));
   });
   await check('the count beside a name is of what passed, none too, and only a try alone is said by its own verdict',async()=>{
-    for(const [tries,passed,word,said,mark] of [[13,2,'passed','Passed 2/13','is-passed'],[8,0,'failed','Passed 0/8','is-none'],[3,0,'short','Passed 0/3','is-none'],[1,0,'failed','Failed','is-failed'],[1,1,'passed','Passed','is-passed']]){
+    for(const [tries,passed,word,said,mark] of [[13,2,'passed','Passed 2/13','is-passed'],[8,0,'failed','Passed 0/8','is-none'],[3,0,'short','Passed 0/3','is-none'],[1,0,'failed','Failed','is-failed'],[1,0,'untold','Undetermined','is-untold'],[1,1,'passed','Passed','is-passed']]){
       const markup=await opened(6,whole({...MANY,tries,passed,word})).open();assert.ok(titled(markup).startsWith('Momentum '+said+' '),titled(markup));
       assert.ok(markupNodes(markup).some(n=>hasClass(n,'state-mark')&&hasClass(n,mark)),said);
     }

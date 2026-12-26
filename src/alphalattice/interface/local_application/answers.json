@@ -142,6 +142,24 @@
     "meaning": "The trial's steps its sentence delegates to the calling agent (`steps`) and until when (`ends_at`, `ends_at_reading`); absent once they are the person's."
    },
    {
+    "name": "directions",
+    "kind": "object",
+    "required": false,
+    "meaning": "What the person said of how research should go: the `standing` ones, at most five, the newest first, each its `id`, their words (`said`) and the day (`said_on`); `more`, how many others stand; `detail`, what they are and are not. Absent where there is none."
+   },
+   {
+    "name": "earlier",
+    "kind": "object",
+    "required": false,
+    "meaning": "What a research is handed unasked: up to three earlier `works` nearest its question, those that failed first, each its `id`, `question`, how it ended (`came_to`), its `conclusion`, what it `taught` with each lesson's state or why there was `nothing_new`, and the `open_steps` a goal can take up; `lessons`, where an opening asked again has any, are those near this goal by now; `detail` says that they are no evidence, what of the search did not answer and how many ended goals have no review; `left_out` counts the lines that did not fit."
+   },
+   {
+    "name": "end_asks",
+    "kind": "object",
+    "required": false,
+    "meaning": "What the goal's end will ask beyond its declaration, each answer by its field of the submission."
+   },
+   {
     "name": "goal_prompt",
     "kind": "string",
     "required": false,
@@ -833,6 +851,12 @@
     "meaning": "The agent session now bound to the goal (`vendor`, `session_id`)."
    },
    {
+    "name": "directions",
+    "kind": "object",
+    "required": false,
+    "meaning": "What the person said of how research should go: the `standing` ones its opening was handed, which its end answers for, the newest first, each its `id`, their words (`said`) and the day (`said_on`); `more`, how many others stand; `detail`, what they are and are not. Absent where there is none."
+   },
+   {
     "name": "claim",
     "kind": "string",
     "required": true,
@@ -933,10 +957,16 @@
     "meaning": "An offered next action to address a refusal, when available."
    },
    {
+    "name": "taught",
+    "kind": "array",
+    "required": false,
+    "meaning": "Each lesson the goal's end recorded, by its `lesson_id`, with at most three `earlier` ones about the same and how each stands."
+   },
+   {
     "name": "detail",
     "kind": "string",
     "required": false,
-    "meaning": "An optional experience recording offer, present only on the sealing answer."
+    "meaning": "Present only on the sealing answer: for a goal that says what it taught, what to do of the earlier lessons `taught` names; for another, an optional experience recording offer."
    },
    {
     "name": "outcome",
@@ -3207,6 +3237,12 @@
     "meaning": "Where and how the reused study was computed, as recorded."
    },
    {
+    "name": "question_missing",
+    "kind": "string|null",
+    "required": false,
+    "meaning": "That the person's own question is not kept with this work, and how to hand it over."
+   },
+   {
     "name": "attributed_goal_id",
     "kind": "string",
     "required": false,
@@ -4087,6 +4123,12 @@
     "meaning": "Each control: its `path` in the declaration, `label`, `type`, `value` and options or bounds; empty for an Alpha draft."
    },
    {
+    "name": "factor_names",
+    "kind": "object",
+    "required": false,
+    "meaning": "What each factor the input holds is, by its id: its name and what it measures; Factor controls only."
+   },
+   {
     "name": "factor_options",
     "kind": "array",
     "required": false,
@@ -4468,6 +4510,12 @@
     "meaning": "The prepared training source an Alpha lifecycle plan reads; only for such a plan."
    },
    {
+    "name": "question_missing",
+    "kind": "string|null",
+    "required": false,
+    "meaning": "That the person's own question is not kept with this work, and how to hand it over."
+   },
+   {
     "name": "attributed_goal_id",
     "kind": "string",
     "required": false,
@@ -4694,6 +4742,12 @@
     "kind": "object",
     "required": false,
     "meaning": "Where and how the reused study was computed, as recorded: `recorded`, then start time, CPU budget, cores, threads and platform."
+   },
+   {
+    "name": "question_missing",
+    "kind": "string|null",
+    "required": false,
+    "meaning": "That the person's own question is not kept with this work, and how to hand it over."
    },
    {
     "name": "attributed_goal_id",
@@ -5195,7 +5249,7 @@
     "name": "choices",
     "kind": "array",
     "required": true,
-    "meaning": "Each selected factor with its `classification`, `cluster_id`, the `roles` a decision may give it and its `reason_codes`."
+    "meaning": "Each selected factor with its `name` and what it measures, its `classification`, `cluster_id`, the `roles` a decision may give it and its `reason_codes`."
    },
    {
     "name": "limitations",
@@ -6923,7 +6977,7 @@
     "name": "review_standing",
     "kind": "object",
     "required": true,
-    "meaning": "The exact book's latest published Evidence/CRO review: date, analysis-linked prepared/analyzed coverage, sealed reviewed coverage and CRO route/state/reasons, and `cutoff_words`, naming Evidence read on a session after the positions' formation; NOT_REVIEWED with words when none exists."
+    "meaning": "The exact book's latest published Evidence/CRO review: date, analysis-linked prepared/analyzed coverage, sealed reviewed coverage and CRO route/state/reasons, and `cutoff_words`, naming Evidence read on a session after the positions' formation; NOT_REVIEWED with words when none exists. `lapsed` stands only on a review published after its own Evidence had run out, and says that it is expired: the positions need a review made again."
    },
    {
     "name": "standing",
@@ -7723,7 +7777,7 @@
     "name": "detail",
     "kind": "string",
     "required": true,
-    "meaning": "What happened, in words."
+    "meaning": "What happened, in words; first, for a book that a later day of its own update replaced, both days and that no review will take this one."
    },
    {
     "name": "evidence_as_of",
@@ -7747,7 +7801,7 @@
     "name": "next_requests",
     "kind": "object",
     "required": false,
-    "meaning": "For an update held by an open review road, the refusal offers `holding_road` with that road's `ROAD_RUN` request. When preparation returns packets, the answer offers `packet` and `analyst_bundle`, or `packet_<unit>` and `analyst_bundle_<unit>` for each coverage unit."
+    "meaning": "`review`, the start of the update's own review, where a later day of the update replaced this book, or where the preparation given was made for a day the update replaced. For an update held by an open review road, the refusal offers `holding_road` with that road's `ROAD_RUN` request. When preparation returns packets, the answer offers `packet` and `analyst_bundle`, or `packet_<unit>` and `analyst_bundle_<unit>` for each coverage unit."
    },
    {
     "name": "review_key",
@@ -7940,10 +7994,16 @@
     "meaning": "What earlier preparations let this one reuse: selections and documents reused or fetched, by preparation, with service totals; none when nothing is prepared."
    },
    {
+    "name": "detail",
+    "kind": "string",
+    "required": false,
+    "meaning": "Only for a book that a later day of its own update replaced: both days, and that no review will take this one."
+   },
+   {
     "name": "next_requests",
     "kind": "object",
     "required": true,
-    "meaning": "The requests this preview offers, each ready to send: `prepare` for this cutoff, `resume` to read a still-bound Task of this book, and for prepared units `packet_<unit>` and `analyst_bundle_<unit>`; with no Evidence installed, `install`, its issuers named by the Host's rule."
+    "meaning": "The requests this preview offers, each ready to send: `review`, the start of the update's own review, where a later day of the update replaced this book; `prepare` for this cutoff, `resume` to read a still-bound Task of this book, and for prepared units `packet_<unit>` and `analyst_bundle_<unit>`; with no Evidence installed, `install`, its issuers named by the Host's rule."
    },
    {
     "name": "claim",
@@ -10119,13 +10179,13 @@
     "name": "review_standing",
     "kind": "object",
     "required": false,
-    "meaning": "The later sealed review bound to this exact publication. publication.cro_status records its standing at publication time; next_requests.published_review opens the later review when one exists. Its `cutoff_words` name Evidence read on a session after the positions' formation. If its lineage cannot be read, review_standing is UNREADABLE with detail and failure_code; the sealed positions and original continuation requests remain readable."
+    "meaning": "The later sealed review bound to this exact publication. publication.cro_status records its standing at publication time; next_requests.published_review opens the later review when one exists. Its `cutoff_words` name Evidence read on a session after the positions' formation. `lapsed` stands only on a review published after its own Evidence had run out, and says that it is expired: the positions need a review made again. If its lineage cannot be read, review_standing is UNREADABLE with detail and failure_code; the sealed positions and original continuation requests remain readable."
    },
    {
-    "name": "review_expiry_warning",
+    "name": "filings_read_to",
     "kind": "string",
     "required": false,
-    "meaning": "Only when the published review expires before the positions' entry open. Gives both times and names the book-bound evidence_preview request and the cutoff for refreshing."
+    "meaning": "Only with a published review: to what hour its filings were read, New York time, after `Review expired` where the review was made on Evidence that had already run out. Any other review stands for these positions until the next day's take their place, so passing hours never ask for another."
    }
   ]
  },
@@ -10422,6 +10482,12 @@
     "meaning": "The update publications up to and including this one, as recorded. Only with a publication."
    },
    {
+    "name": "stands_on_an_old_answer",
+    "kind": "object",
+    "required": false,
+    "meaning": "Present when a strategy file decides the book and gave no answer for the last session: for how many `sessions` in a row, `since` which one, the session it last `answered` (none when the book is still the judged run's), and the `cause` of the last."
+   },
+   {
     "name": "html",
     "kind": "string|null",
     "required": false,
@@ -10431,7 +10497,7 @@
     "name": "update",
     "kind": "object",
     "required": false,
-    "meaning": "The update's facts: plan hash, target session, decision and score-session counts, score-artifact prediction and fit calls, model vintages and its claim. Only with a publication."
+    "meaning": "The update's facts: plan hash, target session, decision and score-session counts, score-artifact prediction and fit calls, model vintages and its claim. On the newest of several days' books that one update published, also the day it enters on (`entry_session`) and the earlier ones it `replaced`, each with its day and `review_selector`: a review reads the newest alone. Only with a publication."
    },
    {
     "name": "position_rows",
@@ -10467,13 +10533,13 @@
     "name": "review_standing",
     "kind": "object",
     "required": false,
-    "meaning": "The later sealed review bound to this exact publication. publication.cro_status records its standing at publication time; next_requests.published_review opens the later review when one exists. Its `cutoff_words` name Evidence read on a session after the positions' formation. If its lineage cannot be read, review_standing is UNREADABLE with detail and failure_code; the sealed positions and original continuation requests remain readable."
+    "meaning": "The later sealed review bound to this exact publication. publication.cro_status records its standing at publication time; next_requests.published_review opens the later review when one exists. Its `cutoff_words` name Evidence read on a session after the positions' formation. `lapsed` stands only on a review published after its own Evidence had run out, and says that it is expired: the positions need a review made again. If its lineage cannot be read, review_standing is UNREADABLE with detail and failure_code; the sealed positions and original continuation requests remain readable."
    },
    {
-    "name": "review_expiry_warning",
+    "name": "filings_read_to",
     "kind": "string",
     "required": false,
-    "meaning": "Only when the published review expires before the positions' entry open. Gives both times and names the book-bound evidence_preview request and the cutoff for refreshing."
+    "meaning": "Only with a published review: to what hour its filings were read, New York time, after `Review expired` where the review was made on Evidence that had already run out. Any other review stands for these positions until the next day's take their place, so passing hours never ask for another."
    },
    {
     "name": "next_action",
@@ -10975,7 +11041,7 @@
    },
    {
     "name": "pm_route",
-    "kind": "object",
+    "kind": "array",
     "required": false,
     "meaning": "The PM's own route with its key: start the three members together, the message fields and schema, each ruling and the verdict once the wait answers `settled`."
    },
@@ -11845,7 +11911,7 @@
     "name": "review_standing",
     "kind": "object|null",
     "required": true,
-    "meaning": "The exact book's latest published Evidence/CRO review: date, analysis-linked prepared/analyzed coverage, sealed reviewed coverage and CRO route/state/reasons, and `cutoff_words`, naming Evidence read on a session after the positions' formation; NOT_REVIEWED with words when none exists."
+    "meaning": "The exact book's latest published Evidence/CRO review: date, analysis-linked prepared/analyzed coverage, sealed reviewed coverage and CRO route/state/reasons, and `cutoff_words`, naming Evidence read on a session after the positions' formation; NOT_REVIEWED with words when none exists. `lapsed` stands only on a review published after its own Evidence had run out, and says that it is expired: the positions need a review made again."
    },
    {
     "name": "network_use",
@@ -11926,7 +11992,7 @@
     "name": "terms",
     "kind": "object",
     "required": false,
-    "meaning": "What a yes would do: the strategy and its version, the run whose book opens it, the list, the session it first decides after and the one it enters on, what it replaces, the schedule's setting it moves and its past's one line."
+    "meaning": "What a yes would do: the strategy, its version and the name it runs under, the run or the judged try whose book opens it, the list, the session it first decides after and the one it enters on, what it replaces, the prices a file was not judged on that it opens, the schedule's setting it moves and its past's one line."
    },
    {
     "name": "person_questions",
@@ -12452,7 +12518,7 @@
     "name": "detail",
     "kind": "string",
     "required": false,
-    "meaning": "What that next action asks, the same as `checkpoint.detail`; absent where the checkpoint gives none. At a `REFUSED_AT_START` end, why the Task cannot run, its replan, and which start refusals are permanent."
+    "meaning": "What that next action asks, the same as `checkpoint.detail`; absent where the checkpoint gives none. At a `REFUSED_AT_START` end, why the Task cannot run, its replan, and which start refusals are permanent. At a `REFUSED` end, why the road could not go on. For an update that published several days' books, it says first which day's this review reads."
    },
    {
     "name": "checkpoint",
@@ -12476,7 +12542,7 @@
     "name": "failure_code",
     "kind": "string",
     "required": false,
-    "meaning": "A refusal's code, with the step's own answer under `checkpoint`; at a `REFUSED_AT_START` end, the code its Task was refused with at its start (`research_update.binding_changed`)."
+    "meaning": "A refusal's code, with the step's own answer under `checkpoint`; at a `REFUSED_AT_START` end, the code its Task was refused with at its start (`research_update.binding_changed`); at a `REFUSED` end, the code no walk of the road can pass (`alternative_evidence.preparation_of_a_replaced_day`)."
    },
    {
     "name": "running_task_id",
@@ -12500,7 +12566,7 @@
     "name": "outcome",
     "kind": "string",
     "required": false,
-    "meaning": "An ended road's end: `ENDED`, `CANCELLED`, or `REFUSED_AT_START` where a Task the road was given was refused at its start for good and will never run; that refusal offers `replan` when available. A normal end offers any recorded next requests at the top level, including a filled `complete` when the checkpoint has one."
+    "meaning": "An ended road's end: `ENDED`, `CANCELLED`, `REFUSED_AT_START` where a Task the road was given was refused at its start for good and will never run, which offers `replan` when available, or `REFUSED` where no walk of it could pass the refusal, which offers `review`, the start that can. A normal end offers any recorded next requests at the top level, including a filled `complete` when the checkpoint has one."
    }
   ]
  },

@@ -59,7 +59,6 @@
 "task_control.child_stop_deadline": {"owner": "alphalattice.control.task_control", "category": "UNAVAILABLE", "classification_note": "A child still used the Task's resources when its settlement deadline passed."},
 "local_client.road_wait_expired": {"owner": "alphalattice.interface.local_application", "category": "DEADLINE_EXCEEDED", "classification_note": "The road reached its wait limit before a read or repeatable plan answered."},
 "local_client.flow_deadline": {"owner": "alphalattice.interface.local_application", "category": "DEADLINE_EXCEEDED", "classification_note": "The command spent its wait allowance before sending its next operation."},
-"local_client.first_use_progress_full": {"owner": "alphalattice.interface.local_application", "category": "RESOURCE_EXHAUSTED", "classification_note": "First use cannot fit another whole step in its progress room. The read offer names the work to inspect before continuing."},
 "spawn.memory_mode_invalid": {"owner": "alphalattice.kernel.config", "category": "INVALID_ARGUMENT", "classification_note": "Set the process memory policy to observe or enforce."},
 "config.root_unpinned": {"owner": "alphalattice.kernel.config", "category": "FAILED_PRECONDITION", "classification_note": "Set the named root variable to the folder this process may use; ALPHALATTICE_ROOTS_EXPLICIT=1 forbids every default folder."},
 "config.root_unresolvable": {"owner": "alphalattice.kernel.config", "category": "FAILED_PRECONDITION", "classification_note": "Set the named root variable to a folder this process can read; ALPHALATTICE_ROOTS_EXPLICIT=1 forbids any other folder."},
@@ -153,11 +152,30 @@
 "task_control.strategy_unanswered": {"owner": "alphalattice.control.task_control", "category": "UNAVAILABLE", "classification_note": "A strategy's process ended without its one answer, or wrote something that is not one answer to the day asked; nothing of it counts."},
 "task_control.strategy_memory_unheld": {"owner": "alphalattice.control.task_control", "category": "FAILED_PRECONDITION", "classification_note": "This Linux could not prove a native limit on a strategy's memory, so none of its file was given to the process; run it under a systemd user session."},
 "task_control.strategy_no_room": {"owner": "alphalattice.control.task_control", "category": "RESOURCE_EXHAUSTED", "classification_note": "The Host's own memory budget has no room for a strategy's process; nothing started; ask again when other work has finished."},
+"task_control.strategy_fit_invalid": {"owner": "alphalattice.control.task_control", "category": "INVALID_ARGUMENT", "classification_note": "A strategy's fit returned nothing, something that cannot be kept as bytes, or more than 16 MB; the last fit before it stays in use, and a first fit refuses the file."},
+"task_control.strategy_table_too_large": {"owner": "alphalattice.control.task_control", "category": "RESOURCE_EXHAUSTED", "classification_note": "The past days a strategy's fit asks for are more than its process may hold; no process started; learn from fewer sessions."},
+"strategy_learning.rows_differ": {"owner": "alphalattice.control.task_control", "category": "INTERNAL", "classification_note": "A fit's past days gave another number of rows than they were counted to have; the table is not used."},
 "strategy_judge.entry_needed": {"owner": "alphalattice.control.product_host.composition", "category": "INVALID_ARGUMENT", "classification_note": "A file is judged only once its idea, its label and the chance its writer gives it are written down; the request left one out and no try of these bytes stands."},
+"strategy_watch.not_at_work": {"owner": "alphalattice.control.product_host.composition", "category": "NOT_FOUND", "classification_note": "A person or an agent named a strategy that does not run forward."},
+"strategy_watch.history_missing": {"owner": "alphalattice.control.product_host.composition", "category": "FAILED_PRECONDITION", "classification_note": "The running book names no judged history, or one the workspace no longer holds."},
+"strategy_watch.history_too_short": {"owner": "alphalattice.control.product_host.composition", "category": "FAILED_PRECONDITION", "classification_note": "A history under a year promises nothing."},
+"strategy_watch.history_has_no_excess": {"owner": "alphalattice.control.product_host.composition", "category": "FAILED_PRECONDITION", "classification_note": "The strategy is its own benchmark."},
+"strategy_watch.benchmark_missing": {"owner": "alphalattice.control.product_host.composition", "category": "FAILED_PRECONDITION", "classification_note": "The index fund the history is measured against has no prices here."},
+"strategy_watch.cost_not_recorded": {"owner": "alphalattice.control.product_host.composition", "category": "FAILED_PRECONDITION", "classification_note": "The forward record settles a day at 5 and at 10 basis points a side."},
+"strategy_watch.history_unreadable": {"owner": "alphalattice.control.product_host.composition", "category": "INTERNAL", "classification_note": "A stored part of the history failed to read; the log names it."},
 "strategy_judge.list_not_held": {"owner": "alphalattice.control.product_host.composition", "category": "FAILED_PRECONDITION", "classification_note": "The file names a list this workspace holds no dated members of."},
+"strategy_judge.kept_fit_changed": {"owner": "alphalattice.investment.portfolio_strategy_lab", "category": "FAILED_PRECONDITION", "classification_note": "The bytes kept for a fit are no longer the ones it returned; they are given to no process of the file."},
 "strategy_judge.no_past_scores": {"owner": "alphalattice.control.task_control", "category": "FAILED_PRECONDITION", "classification_note": "The file asks a day for a model's scores and no past day holds them; it is refused before it is entered, so no try is spent."},
 "strategy_judge.history_too_short": {"owner": "alphalattice.investment.portfolio_strategy_lab", "category": "FAILED_PRECONDITION", "classification_note": "A file needs a year of prices to be shown, a year to be judged on and the last year, which is kept shut."},
 "strategy_judge.list_cannot_be_held": {"owner": "alphalattice.investment.portfolio_strategy_lab", "category": "FAILED_PRECONDITION", "classification_note": "A member's price that holding the list needs cannot be read, or no member could be bought on a day; the message names it."},
+"strategy_judge.reference_not_in_yet": {"owner": "alphalattice.foundation.feature_engine", "category": "FAILED_PRECONDITION", "classification_note": "The older SPY reference has no verified price yet; a judgement waits for the existing preparation to retry it."},
+"strategy_judge.years_not_in_yet": {"owner": "alphalattice.investment.portfolio_strategy_lab", "category": "FAILED_PRECONDITION", "classification_note": "The list's own older prices have companies nobody has asked for yet; the Task that reads them goes on by itself."},
+"strategy_judge.too_few_prices": {"owner": "alphalattice.investment.portfolio_strategy_lab", "category": "FAILED_PRECONDITION", "classification_note": "A judged year has a price on under 85 percent of its members' days; the message names the year and its share."},
+"strategy_judge.learns_without_sectors": {"owner": "alphalattice.investment.portfolio_strategy_lab", "category": "FAILED_PRECONDITION", "classification_note": "Companies that left the list have no recorded sector, so no past day has a rank inside one."},
+"years_behind.gave_way": {"owner": "alphalattice.control.product_host.composition", "category": "FAILED_PRECONDITION", "classification_note": "The Task gave its place to another; the Host takes it up again when idle."},
+"years_behind.not_permitted": {"owner": "alphalattice.control.product_host.composition", "category": "FAILED_PRECONDITION", "classification_note": "The first use's own hours ended or the person said no; nothing is asked for until they say yes."},
+"years_behind.split_not_settled": {"owner": "alphalattice.control.product_host.composition", "category": "FAILED_PRECONDITION", "classification_note": "A company split since its older part was read, and its own daily has not settled the split."},
+"years_behind.stopped": {"owner": "alphalattice.control.product_host.composition", "category": "INTERNAL", "classification_note": "The reading stopped for a cause its owner did not name; each company read stays."},
 "strategy_judge.stopped": {"owner": "alphalattice.control.product_host.composition", "category": "INTERNAL", "classification_note": "A judgement stopped for a cause its owner did not name; the try stays open and its answers are kept."},
 "strategy_judge.refused": {"owner": "alphalattice.control.product_host.composition", "category": "INTERNAL", "classification_note": "A file could not be entered for a cause its owner did not name; nothing was started."},
 "strategy_judge.another_try": {"owner": "alphalattice.investment.portfolio_strategy_lab", "category": "FAILED_PRECONDITION", "classification_note": "A judgement was asked for under a running try of another file, list or span; no day was shown to the file."},
@@ -188,7 +206,19 @@
 "strategy_days.history_not_open": {"owner": "alphalattice.foundation.feature_engine", "category": "UNAVAILABLE", "classification_note": "The machine's market history or its log is not open in this process, so no day can be read as it was known, nor an export marked."},
 "strategy_days.year_kept_shut": {"owner": "alphalattice.foundation.feature_engine", "category": "INVALID_ARGUMENT", "classification_note": "A span reached the last year, which judges a strategy's file once and is never handed out for research."},
 "strategy_days.span_empty": {"owner": "alphalattice.foundation.feature_engine", "category": "INVALID_ARGUMENT", "classification_note": "No session lies between the two days, or they are in the wrong order."},
+"strategy_days.too_little_to_learn_from": {"owner": "alphalattice.foundation.feature_engine", "category": "FAILED_PRECONDITION", "classification_note": "Fewer sessions lie before a fit's day than the strategy learns from, after the year every past day needs behind it."},
 "strategy_days.day_invalid": {"owner": "alphalattice.control.product_host.composition", "category": "INVALID_ARGUMENT", "classification_note": "A day of the span is no date of the calendar."},
+"data_take.asked_two_ways": {"owner": "alphalattice.foundation.data_layer", "category": "INVALID_ARGUMENT", "classification_note": "A table was asked by no SELECT, name or list, or by more than one of them, or a SELECT was given with fields or days beside it; nothing was read."},
+"data_take.history_view": {"owner": "alphalattice.foundation.data_layer", "category": "INVALID_ARGUMENT", "classification_note": "A statement to be taken names a view of the history; only the market's four views are written to a file."},
+"data_take.name_unknown": {"owner": "alphalattice.foundation.data_layer", "category": "NOT_FOUND", "classification_note": "The register holds no company or fund by a name asked; the answer gives the nearest."},
+"data_take.list_unknown": {"owner": "alphalattice.foundation.data_layer", "category": "NOT_FOUND", "classification_note": "The register holds no index list by the name asked; the answer names the nearest."},
+"data_take.field_unknown": {"owner": "alphalattice.foundation.data_layer", "category": "INVALID_ARGUMENT", "classification_note": "A field is no column of the register's price or company; the answer names the nearest."},
+"data_take.field_is_a_factor": {"owner": "alphalattice.foundation.data_layer", "category": "INVALID_ARGUMENT", "classification_note": "A field is a factor, whose last year is kept shut; strategy days writes the factors of an earlier span."},
+"data_take.day_invalid": {"owner": "alphalattice.foundation.data_layer", "category": "INVALID_ARGUMENT", "classification_note": "A day of a table's span is no date, or the first comes after the last; nothing was read."},
+"data_take.empty": {"owner": "alphalattice.foundation.data_layer", "category": "FAILED_PRECONDITION", "classification_note": "A table would hold no row, as over days with no session; no file was left."},
+"data_take.too_many_rows": {"owner": "alphalattice.foundation.data_layer", "category": "RESOURCE_EXHAUSTED", "classification_note": "A table has more rows than one file may hold; no file was left."},
+"data_take.folder_is_a_link": {"owner": "alphalattice.foundation.data_layer", "category": "FAILED_PRECONDITION", "classification_note": "The workspace's folder for taken tables is a link or stands in one; nothing was written or removed."},
+"data_take.not_written": {"owner": "alphalattice.foundation.data_layer", "category": "RESOURCE_EXHAUSTED", "classification_note": "The disk did not take a table's file, or its folder could not be made; no file was left."},
 "strategy_days.export_failed": {"owner": "alphalattice.control.product_host.composition", "category": "INTERNAL", "classification_note": "An export stopped for a cause its owner did not name; nothing is left under its name."},
 "feature.past_row_unavailable": {"owner": "alphalattice.foundation.feature_engine", "category": "FAILED_PRECONDITION", "classification_note": "A factor row written since the moment asked for cannot be computed again from the inputs its receipt names, so the day it belongs to is refused."},
 "strategy_day.shape_invalid": {"owner": "alphalattice.control.task_control", "category": "INTERNAL", "classification_note": "A day's table does not match its own names and columns, so it is never sent; the day's maker is at fault, not the strategy."},
@@ -197,9 +227,16 @@
 "strategy_new.workspace_absent": {"owner": "alphalattice.control.product_host", "category": "FAILED_PRECONDITION", "message_id": "strategy.workspace_absent", "classification_note": "Writing or checking a strategy needs a research workspace manifest; serve the folder before retrying."},
 "strategy_new.name_invalid": {"owner": "alphalattice.control.task_control", "category": "INVALID_ARGUMENT", "classification_note": "strategy new was given a name no strategy may have; name it in lowercase letters, digits, '-' and '_', starting with a letter."},
 "strategy_new.exists": {"owner": "alphalattice.control.task_control", "category": "ALREADY_EXISTS", "classification_note": "strategy new names a strategy already in the workspace's strategies folder; give another name or edit its file."},
+"strategy_new.start_unknown": {"owner": "alphalattice.control.task_control", "category": "INVALID_ARGUMENT", "classification_note": "strategy new --like names neither a file that ships nor a strategy of this workspace that reads as one."},
 "strategy_new.outside_workspace": {"owner": "alphalattice.control.task_control", "category": "FAILED_PRECONDITION", "classification_note": "strategy new would write through a link out of the workspace; make the strategies folder a plain folder inside it."},
 "strategy_check.file_absent": {"owner": "alphalattice.control.task_control", "category": "NOT_FOUND", "classification_note": "strategy check was given a name with no file in the workspace's strategies folder."},
 "strategy_check.remembers": {"owner": "alphalattice.control.task_control", "category": "FAILED_PRECONDITION", "classification_note": "A strategy answered a day differently when asked again in another order and a fresh process: it keeps something between days or draws by chance."},
+"model_new.workspace_absent": {"owner": "alphalattice.control.product_host", "category": "FAILED_PRECONDITION", "message_id": "model.workspace_absent", "classification_note": "Writing or checking a model's file needs a research workspace manifest; serve the folder before retrying."},
+"model_new.name_taken": {"owner": "alphalattice.control.product_host", "category": "ALREADY_EXISTS", "classification_note": "A model's file has an installed model's name, which would then stand for two; name the file otherwise."},
+"model_new.name_invalid": {"owner": "alphalattice.control.task_control", "category": "INVALID_ARGUMENT", "classification_note": "model new was given a name no model may have; name it in lowercase letters, digits, '-' and '_', starting with a letter."},
+"model_new.exists": {"owner": "alphalattice.control.task_control", "category": "ALREADY_EXISTS", "classification_note": "model new names a model already in the workspace's models folder; give another name or edit its file."},
+"model_new.outside_workspace": {"owner": "alphalattice.control.task_control", "category": "FAILED_PRECONDITION", "classification_note": "model new would write through a link out of the workspace; make the models folder a plain folder inside it."},
+"model_check.file_absent": {"owner": "alphalattice.control.task_control", "category": "NOT_FOUND", "classification_note": "A model was judged by a name with no file in the workspace's models folder."},
 "plugin_new.exists": {"owner": "alphalattice.control.product_host", "category": "ALREADY_EXISTS", "classification_note": "plugin new names a plugin already in the workspace's plugins folder; give another name or edit its files."},
 "local_client.plugin_unavailable": {"owner": "alphalattice.control.product_host", "category": "FAILED_PRECONDITION", "classification_note": "Writing and verifying plugins is the installed entry's; run plugin new or plugin verify through the installed command."},
 "task_control.plugin_guard_unavailable": {"owner": "alphalattice.control.task_control", "category": "FAILED_PRECONDITION", "classification_note": "The guarded child could not install its audit hook, so the plugin never started; nothing is committed; rerun on a standard CPython."},
@@ -254,6 +291,7 @@
 "data_layer.market_mic_ambiguous": {"owner": "alphalattice.foundation.data_layer", "category": "FAILED_PRECONDITION", "classification_note": "An outside MIC has named more than one market; bind the source to its market identity rather than guessing from the code."},
 "data_layer.market_unregistered": {"owner": "alphalattice.foundation.data_layer", "category": "FAILED_PRECONDITION", "classification_note": "A listing or session names a market id with no admitted market record; admit that record first."},
 "data_layer.file_entry_invalid": {"owner": "alphalattice.foundation.data_layer", "category": "INVALID_ARGUMENT", "classification_note": "A strategy file's entry lacked a field or passed its limit; nothing was written."},
+"data_layer.file_change_repeated": {"owner": "alphalattice.foundation.data_layer", "category": "ALREADY_EXISTS", "classification_note": "A version's change repeats the words of another version of the same research, so neither says what it changed; the answer names both, and nothing was written."},
 "data_layer.file_ledger_closed": {"owner": "alphalattice.foundation.data_layer", "category": "UNAVAILABLE", "classification_note": "A strategy file is judged only after its entry is on the log."},
 "data_layer.log_unit_open": {"owner": "alphalattice.foundation.data_layer", "category": "FAILED_PRECONDITION", "classification_note": "What must be on the disk before it is answered cannot be written inside another open unit of the log, which commits only at its own end."},
 "data_layer.file_try_not_open": {"owner": "alphalattice.foundation.data_layer", "category": "FAILED_PRECONDITION", "classification_note": "A run names the open entry of its own file and workspace before its first day."},
@@ -299,6 +337,8 @@
 "workspace_database.market_catalog_attach_in_transaction": {"owner": "alphalattice.control.workspace_runtime", "category": "FAILED_PRECONDITION", "classification_note": "The market catalog is attached before a transaction begins; attach it, then begin the transaction."},
 "market_data_ops.catalog_selection_unpublished": {"owner": "market_data_ops", "category": "FAILED_PRECONDITION", "classification_note": "The workspace still holds market rows its catalog selection has not published; finish the stage that wrote them, then seal again."},
 "market_data_ops.catalog_selection_unavailable": {"owner": "market_data_ops", "category": "FAILED_PRECONDITION", "classification_note": "This data root's market catalog does not hold every version the workspace's or research input's market selection names, as after copying a workspace from another data root; carry them from the data root it was published on, a workspace with world.carry_workspace(<that root>, <its market database>) and a research input with world.carry_selection(<that root>, <its market database>), or restore the workspace from its backup."},
+"research_experiment.input_not_in_backup": {"owner": "alphalattice.control.product_host.research_authoring", "category": "NOT_FOUND", "classification_note": "A workspace a backup gave back names a study input its data root never held, since a backup lists inputs and holds none; the study's results stand, and a new study binds a new input after a preparation."},
+"market_data_ops.backup_prices_newer": {"owner": "market_data_ops", "category": "FAILED_PRECONDITION", "classification_note": "A backup generation keeps its prices in a form this product does not know, as one made by a newer release does; nothing was written; restore it with the release that made it."},
 "data_layer.carried_version_conflict": {"owner": "alphalattice.foundation.data_layer", "category": "FAILED_PRECONDITION", "classification_note": "A carried market version is already held in this data root's catalog with other content; nothing was carried, and the held version stays as it is; report the code."},
 "market_data_ops.selection_read_without_a_holder": {"owner": "market_data_ops", "category": "INTERNAL", "classification_note": "A Market selection was read with no Task, call or connection to hold it, so nothing would release it; nothing was read. Read it inside a Task, held_for_the_call or a connection that binds it, and report the code."},
 "market_data_ops.content_hash_scratch_unowned": {"owner": "market_data_ops", "category": "INTERNAL", "classification_note": "A market index was hashed with no owned scratch for its spill; run the read inside a Task or the workspace's scratch owner, and report the code."},
@@ -321,11 +361,24 @@
 "experience.history_unavailable": {"owner": "alphalattice.foundation.data_layer", "category": "UNAVAILABLE", "classification_note": "The Host's history is not open, so it cannot answer or register the hypothesis."},
 "experience.recall_model_unreadable": {"owner": "alphalattice.control.product_host.composition", "category": "FAILED_PRECONDITION", "classification_note": "A retrieval-store model pack is in the model store but does not verify, so a recall cannot embed its query; nothing was read."},
 "experience.recall_models_missing": {"owner": "alphalattice.control.product_host.composition", "category": "FAILED_PRECONDITION", "classification_note": "The retrieval-store model packs are not installed, so a recall cannot embed its query; nothing was read."},
-"experience.sql_invalid": {"owner": "alphalattice.control.product_host.composition", "category": "INVALID_ARGUMENT", "classification_note": "An agent's statement was empty, over 8,192 characters, more than one statement, or not a SELECT by DuckDB's parser; nothing was read."},
+"experience.sql_invalid": {"owner": "alphalattice.control.product_host.composition", "category": "INVALID_ARGUMENT", "classification_note": "An agent's statement was empty, over 8,192 characters, more than one statement, or not a SELECT; nothing was read or written."},
 "experience.sql_names_a_path": {"owner": "alphalattice.control.product_host.composition", "category": "PERMISSION_DENIED", "classification_note": "An agent's SELECT answered with a path of this machine (a setting or an attached file); the answer was withheld."},
-"experience.sql_off_the_surface": {"owner": "alphalattice.control.product_host.composition", "category": "PERMISSION_DENIED", "classification_note": "An agent's SELECT named a relation or function past the history's views (a log or catalog table, a Host-only column's table, another table function, SHOW or an engine setting); nothing was read."},
+"experience.sql_off_the_surface": {"owner": "alphalattice.control.product_host.composition", "category": "PERMISSION_DENIED", "classification_note": "An agent's SELECT named a relation or function the register does not list (a log or catalog table, a Host-only column's table, another table function, SHOW or an engine setting); nothing was read."},
 "experience.sql_refused": {"owner": "alphalattice.control.product_host.composition", "category": "INVALID_ARGUMENT", "classification_note": "DuckDB refused or failed an agent's SELECT, a file or network read among them; nothing was read."},
+"experience.sql_too_long": {"owner": "alphalattice.control.product_host.composition", "category": "DEADLINE_EXCEEDED", "classification_note": "A statement passed its 20 s; its process alone was ended."},
+"experience.sql_too_large": {"owner": "alphalattice.control.product_host.composition", "category": "RESOURCE_EXHAUSTED", "classification_note": "A statement passed its session's or its process's memory; its process alone was ended."},
+"experience.sql_busy": {"owner": "alphalattice.control.product_host.composition", "category": "RESOURCE_EXHAUSTED", "classification_note": "The statement before it did not end in time, or the Host's work holds the memory it needs; nothing was read."},
+"experience.sql_unreadable": {"owner": "alphalattice.control.product_host.composition", "category": "INVALID_ARGUMENT", "classification_note": "DuckDB's parser stopped inside an agent's statement; the refusal gives the place and the usual cause there, and nothing was read."},
 "experience.recall_query_invalid": {"owner": "alphalattice.control.product_host.composition", "category": "INVALID_ARGUMENT", "classification_note": "A recall query was empty or over 512 characters, or its limit was outside 1 to 20; nothing was read."},
+"experience.finding_by_its_author": {"owner": "alphalattice.foundation.data_layer", "category": "FAILED_PRECONDITION", "classification_note": "A finding named the goal that taught the lesson; nothing was recorded."},
+"experience.finding_needs_lesson": {"owner": "alphalattice.foundation.data_layer", "category": "INVALID_ARGUMENT", "classification_note": "A lesson was said to be the same as, or apart from, a work rather than a later lesson; nothing was recorded."},
+"experience.finding_not_later": {"owner": "alphalattice.foundation.data_layer", "category": "FAILED_PRECONDITION", "classification_note": "A finding named a goal that began before the lesson was known; nothing was recorded."},
+"experience.finding_unknown": {"owner": "alphalattice.foundation.data_layer", "category": "INVALID_ARGUMENT", "classification_note": "A finding other than same, apart, holds or fails."},
+"experience.finding_work_unknown": {"owner": "alphalattice.foundation.data_layer", "category": "NOT_FOUND", "classification_note": "A finding named a lesson, goal, Task or trial that is not this workspace's or has no goal; nothing was recorded."},
+"experience.direction_ambiguous": {"owner": "alphalattice.foundation.data_layer", "category": "INVALID_ARGUMENT", "classification_note": "The characters given end the ids of several directions; nothing was recorded."},
+"experience.direction_unknown": {"owner": "alphalattice.foundation.data_layer", "category": "NOT_FOUND", "classification_note": "A direction to take back is not one this workspace keeps, or its words were forgotten; nothing was recorded."},
+"experience.lesson_unknown": {"owner": "alphalattice.foundation.data_layer", "category": "NOT_FOUND", "classification_note": "A finding named a lesson the log does not hold, whose words were forgotten or whose workspace was deleted; nothing was recorded."},
+"experience.about_invalid": {"owner": "alphalattice.foundation.data_layer", "category": "INVALID_ARGUMENT", "classification_note": "What a lesson is about was not a list of kinds and names; nothing was recorded."},
 "experience.note_incomplete": {"owner": "alphalattice.foundation.data_layer", "category": "INVALID_ARGUMENT", "classification_note": "A note did not say its hypothesis, method and conclusion, or held a blank lesson; nothing was recorded."},
 "experience.layer_unknown": {"owner": "alphalattice.foundation.data_layer", "category": "INVALID_ARGUMENT", "classification_note": "A note named something other than a trial, a Task or a goal."},
 "experience.verdict_unknown": {"owner": "alphalattice.foundation.data_layer", "category": "INVALID_ARGUMENT", "classification_note": "A verdict other than success, failure or inconclusive."},
@@ -340,6 +393,9 @@
 "experience.hypothesis_workspace": {"owner": "alphalattice.foundation.data_layer", "category": "FAILED_PRECONDITION", "classification_note": "The selected hypothesis belongs to a different workspace."},
 "experience.hypothesis_goal": {"owner": "alphalattice.foundation.data_layer", "category": "FAILED_PRECONDITION", "classification_note": "The selected hypothesis belongs to a different goal."},
 "experience.hypothesis_existing_run": {"owner": "research_experiment", "category": "FAILED_PRECONDITION", "classification_note": "An existing run has a different immutable hypothesis association."},
+"goal.direction_reason_required": {"owner": "goal", "category": "INVALID_ARGUMENT", "classification_note": "A conclusion that did not follow a direction of the person's says why; nothing was sealed."},
+"goal.directions_first": {"owner": "goal", "category": "FAILED_PRECONDITION", "classification_note": "A session whose goal the Host opened has not been handed the person's directions; nothing ran, and the same request sent again runs."},
+"goal.taught_lessons_or_nothing_new": {"owner": "goal", "category": "INVALID_ARGUMENT", "classification_note": "What a goal taught is its lessons, or that there was nothing new with why; never both and never neither."},
 "goal.hypothesis_must_be_open": {"owner": "goal", "category": "INVALID_ARGUMENT", "classification_note": "A newly stated hypothesis must be open."},
 "research_experiment.hypothesis_invalid": {"owner": "research_experiment", "category": "INVALID_ARGUMENT", "classification_note": "A retained task has a malformed hypothesis identity."},
 "testing.worker_capture_unavailable": {"owner": "devtools.testing", "category": "UNAVAILABLE", "classification_note": "A worker fault stream or its attempt record cannot be retained; the result does not prove the missing evidence."},
@@ -815,6 +871,38 @@
 "category": "FAILED_PRECONDITION",
 "classification_note": "The selected sizing policy or its carried sleeve count disagrees with the checkpoint."
 },
+"portfolio_update.file_checkpoint_invalid": {
+"owner": "portfolio_update",
+"category": "INVALID_ARGUMENT"
+},
+"portfolio_update.file_day_invalid": {
+"owner": "portfolio_update",
+"category": "INVALID_ARGUMENT"
+},
+"portfolio_update.file_day_mismatch": {
+"owner": "portfolio_update",
+"category": "FAILED_PRECONDITION",
+"classification_note": "A running book goes on with its own judged bytes, on the session it has observed."
+},
+"portfolio_update.model_required": {
+"owner": "portfolio_update",
+"category": "FAILED_PRECONDITION",
+"classification_note": "A model's scores, calibration or study were asked of a strategy that is a file and has none; its days are read through the daily update."
+},
+"portfolio_update.file_run_ended_earlier": {
+"owner": "portfolio_update",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The judged run ended before the last completed session, so the sessions between were never asked; the file is run on to that session first."
+},
+"portfolio_update.file_learned_unnamed": {
+"owner": "portfolio_update",
+"category": "FAILED_PRECONDITION",
+"classification_note": "A file that learns is put to run with what its judged run had learned, and one that does not learn with nothing; nothing was started."
+},
+"portfolio_update.file_opening_invalid": {
+"owner": "portfolio_update",
+"category": "INVALID_ARGUMENT"
+},
 "portfolio_update.forward_risk_axis_invalid": {
 "owner": "portfolio_update",
 "category": "FAILED_PRECONDITION",
@@ -864,6 +952,106 @@
 "owner": "risk_research",
 "category": "FAILED_PRECONDITION",
 "classification_note": "The forecast cannot resolve every listing in the admitted axis."
+},
+"analysis.another_name_needed": {
+"owner": "analysis",
+"category": "INVALID_ARGUMENT",
+"classification_note": "One thing was named, and there is nothing to set beside it."
+},
+"analysis.day_invalid": {
+"owner": "analysis",
+"category": "INVALID_ARGUMENT",
+"classification_note": "The day to count from is no date."
+},
+"analysis.kind_not_taken": {
+"owner": "analysis",
+"category": "INVALID_ARGUMENT",
+"classification_note": "The tool cannot be asked about this kind of thing."
+},
+"analysis.name_unknown": {
+"owner": "analysis",
+"category": "NOT_FOUND",
+"classification_note": "Nothing in the workspace has this name; the answer gives the nearest that stand."
+},
+"analysis.no_close_since": {
+"owner": "analysis",
+"category": "INVALID_ARGUMENT",
+"classification_note": "The last stored close is not after the day to count from."
+},
+"analysis.no_day_in_common": {
+"owner": "analysis",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The things named share fewer than two sessions."
+},
+"analysis.no_moves_of_its_own": {
+"owner": "analysis",
+"category": "INVALID_ARGUMENT",
+"classification_note": "A thing named never moved, or moved exactly as one named before it."
+},
+"analysis.nothing_at_work": {
+"owner": "analysis",
+"category": "FAILED_PRECONDITION",
+"classification_note": "No strategy runs, so `book` names nothing."
+},
+"analysis.prices_not_held": {
+"owner": "analysis",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The workspace holds no prices of the index yet."
+},
+"analysis.share_not_held": {
+"owner": "analysis",
+"category": "NOT_FOUND",
+"classification_note": "A listed company the workspace holds no price of."
+},
+"analysis.strategy_without_a_day": {
+"owner": "analysis",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The strategy has no finished day beside the index."
+},
+"analysis.too_few_days": {
+"owner": "analysis",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The things named share fewer than 60 sessions."
+},
+"analysis.too_many_beside": {
+"owner": "analysis",
+"category": "INVALID_ARGUMENT",
+"classification_note": "More than three things were named beside the first."
+},
+"book_risk.index_prices_not_held": {
+"owner": "book_risk",
+"category": "NOT_FOUND",
+"classification_note": "The workspace holds no price of the S&P 500 fund, so nothing is told beside it."
+},
+"book_risk.prices_too_few": {
+"owner": "book_risk",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The workspace holds no more than a month of the prices a year's figure is worked out from."
+},
+"book_risk.study_not_held": {
+"owner": "book_risk",
+"category": "NOT_FOUND",
+"classification_note": "The workspace no longer holds the study the update goes on from."
+},
+"book_risk.study_too_short": {
+"owner": "book_risk",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The study's report is about fewer than 20 sessions, which say nothing of how good its model is."
+},
+"book_risk.study_without_risk": {
+"owner": "book_risk",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The study kept no risk of its days, so its model has no record."
+},
+"risk_research.positions_not_published": {
+"owner": "risk_research",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The update has published no positions to weigh."
+},
+"services.unanswered": {
+"owner": "services",
+"category": "INTERNAL",
+"classification_note": "A tool's work failed with no code of its own."
 },
 "risk_research.resolved_numerical_binding_mismatch": {
 "owner": "risk_research",
@@ -5972,6 +6160,10 @@
 "owner": "alternative_evidence",
 "category": "FAILED_PRECONDITION"
 },
+"alternative_evidence.preparation_of_a_replaced_day": {
+"owner": "alternative_evidence",
+"category": "FAILED_PRECONDITION"
+},
 "alternative_evidence.preparation_superseded": {
 "owner": "alternative_evidence",
 "category": "FAILED_PRECONDITION"
@@ -7201,6 +7393,11 @@
 "data.current_universe_no_feature_ready_listings": {
 "owner": "data",
 "category": "FAILED_PRECONDITION"
+},
+"data.too_few_companies": {
+"owner": "data",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The list a first use starts on keeps its name only with most of its companies: fewer than eighty of the Nasdaq-100 are ready."
 },
 "data.empty_payload": {
 "owner": "data",
@@ -9983,6 +10180,11 @@
 "category": "FAILED_PRECONDITION",
 "classification_note": "Output create/replace raises OSError; current filesystem state cannot persist the requested answer."
 },
+"local_client.page_write_refused": {
+"owner": "local_client",
+"category": "FAILED_PRECONDITION",
+"classification_note": "A report's page file raises OSError; current filesystem state cannot keep the page."
+},
 "local_client.plan_file_or_draft_document_required": {
 "owner": "local_client",
 "category": "INVALID_ARGUMENT"
@@ -10649,6 +10851,10 @@
 "owner": "native_bridge",
 "category": "FAILED_PRECONDITION",
 "classification_note": "A child usage read fails from I/O/validation or a named read bound; the optional usage source is not usable as configured."
+},
+"native_bridge.app_file_refused": {
+"owner": "native_bridge",
+"category": "INVALID_ARGUMENT"
 },
 "native_bridge.configuration_path_invalid": {
 "owner": "native_bridge",
@@ -14853,6 +15059,10 @@
 "owner": "portfolio_update",
 "category": "FAILED_PRECONDITION"
 },
+"portfolio_update.part_state_invalid": {
+"owner": "portfolio_update",
+"category": "INVALID_ARGUMENT"
+},
 "portfolio_update.performance_history_binding_invalid": {
 "owner": "portfolio_update",
 "category": "FAILED_PRECONDITION"
@@ -15781,6 +15991,11 @@
 "research_authoring.panel_authority_required": {
 "owner": "research_authoring",
 "category": "FAILED_PRECONDITION"
+},
+"research_authoring.list_too_small": {
+"owner": "research_authoring",
+"category": "FAILED_PRECONDITION",
+"classification_note": "A study or a trained strategy measures a company against its sector, and this workspace's list has sectors of fewer than five companies."
 },
 "research_authoring.panel_clock_authority_unverified": {
 "owner": "research_authoring",
@@ -16813,6 +17028,11 @@
 "category": "UNAVAILABLE",
 "classification_note": "The requested update stage has yet to be committed. Wait for the update Task, then read again."
 },
+"research_update.file_days_not_composed": {
+"owner": "research_update",
+"category": "INTERNAL",
+"classification_note": "The Host composes the owner that asks a strategy file with the update that runs its days, so a file's plan never meets an update without one."
+},
 "research_update.stage_unknown": {
 "owner": "research_update",
 "category": "INTERNAL",
@@ -16883,6 +17103,14 @@
 "research_update.task_of_another_strategy": {
 "owner": "research_update",
 "category": "INVALID_ARGUMENT"
+},
+"research_update.index_change_first": {
+"owner": "research_update",
+"category": "FAILED_PRECONDITION"
+},
+"research_update.later_index_changes_not_offered": {
+"owner": "research_update",
+"category": "FAILED_PRECONDITION"
 },
 "research_update.workspace_transition_required": {
 "owner": "research_update",
@@ -18790,6 +19018,18 @@
 "owner": "strategy_activation",
 "category": "FAILED_PRECONDITION"
 },
+"strategy_deploy.not_judged": {
+"owner": "strategy_deploy",
+"category": "FAILED_PRECONDITION"
+},
+"strategy_deploy.file_did_not_run": {
+"owner": "strategy_deploy",
+"category": "FAILED_PRECONDITION"
+},
+"strategy_deploy.prices_behind": {
+"owner": "strategy_deploy",
+"category": "FAILED_PRECONDITION"
+},
 "strategy_deploy.which_goes": {
 "owner": "strategy_deploy",
 "category": "FAILED_PRECONDITION"
@@ -20078,7 +20318,7 @@
 "message_id": "host.start.codex_mcp",
 "next_action": "SERVE_WITH_THE_MCP_TOOL",
 "category": "FAILED_PRECONDITION",
-"classification_note": "A Windows Codex session's own serve, attached or detached, would run the Host under the turn's sandbox token, which a Job breakaway does not shed and which is denied the data root's writes. The alphalattice MCP server, which Codex launches with the person's token, starts it instead; the refusal is the execution environment's, not the caller's authority."
+"classification_note": "A Windows Codex session's own serve, attached or detached, would run the Host under the turn's sandbox token, which a Job breakaway does not shed and which is denied the data root's writes. The alphalattice MCP server, which Codex launches with the person's token, starts it instead, and any other app's agent is given the start to run outside its sandbox (host.start.agent_sandbox); the refusal is the execution environment's, not the caller's authority."
 },
 "host_facts.observation_incomplete": {
 "owner": "devtools.evaluation",

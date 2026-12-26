@@ -33,11 +33,13 @@ from alphalattice.foundation.market_data_ops.sources.providers import (
     ProviderFetchError,
 )
 from alphalattice.foundation.market_data_ops.sources.universe import (
+    NASDAQ_100_STANDARD,
     ORIGINAL_RESEARCH_WHITELIST_STANDARD,
     CandidateMembershipEvidence,
     CurrentUniverseBootstrap,
     CurrentUniverseCandidate,
     CurrentUniverseCandidateManifest,
+    ResearchWhitelistStandard,
     bootstrap_from_candidate_manifest_document,
     candidate_manifest_document,
 )
@@ -330,8 +332,22 @@ class ShortHistoryHydrationProvider(HydrationFixtureProvider):
         )
 
 
+class NotGivenProvider(HydrationFixtureProvider):
+    """Gives no prices for the names in `withheld`."""
+
+    withheld: frozenset[str] = frozenset()
+
+    def fetch_hydration(self, **kwargs) -> HydrationEvidence:
+        evidence = super().fetch_hydration(**kwargs)
+        if kwargs["provider_symbol"] in self.withheld:
+            raise ProviderFetchError("data.provider_fetch_failed", "no answer", retryable=False)
+        return evidence
+
+
 def _bootstrap(
     symbols: Sequence[str] = ("AAPL", "BAD", "FAIL", "MSFT"),
+    standard: ResearchWhitelistStandard = ORIGINAL_RESEARCH_WHITELIST_STANDARD,
+    read_at: datetime = OBSERVED_AT,
 ) -> CurrentUniverseBootstrap:
     candidates = tuple(
         CurrentUniverseCandidate(
@@ -344,30 +360,27 @@ def _bootstrap(
         for symbol in symbols
     )
     provisional = CurrentUniverseCandidateManifest(
-        created_at=OBSERVED_AT,
-        as_of_timestamp=OBSERVED_AT,
-        construction_rule=ORIGINAL_RESEARCH_WHITELIST_STANDARD.construction_rule,
-        data_validity_class=ORIGINAL_RESEARCH_WHITELIST_STANDARD.data_validity_class,
+        created_at=read_at,
+        as_of_timestamp=read_at,
+        construction_rule=standard.construction_rule,
+        data_validity_class=standard.data_validity_class,
         sources=(),
         candidates=candidates,
         content_hash="",
+        minimum_history_calendar_years=standard.minimum_history_calendar_years,
+        minimum_factor_listings=standard.minimum_factor_listings,
     )
     document = candidate_manifest_document(provisional)
     document.pop("content_hash")
-    manifest = CurrentUniverseCandidateManifest(
-        created_at=provisional.created_at,
-        as_of_timestamp=provisional.as_of_timestamp,
-        construction_rule=provisional.construction_rule,
-        data_validity_class=provisional.data_validity_class,
-        sources=provisional.sources,
-        candidates=provisional.candidates,
+    manifest = replace(
+        provisional,
         content_hash=blake3_digest(
             json.dumps(document, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
         ),
     )
     return CurrentUniverseBootstrap(
         source_manifest=manifest,
-        standard=ORIGINAL_RESEARCH_WHITELIST_STANDARD,
+        standard=standard,
     )
 
 
@@ -991,7 +1004,7 @@ def test_same_session_membership_uses_its_unchanged_full_anchor_and_real_rolling
     provider = HydrationFixtureProvider(sessions, provider_wide_failures=0)
     revised = CurrentUniverseOnboarding(
         store=store,
-        bootstrap=_bootstrap((*old_symbols, "NEW")),
+        bootstrap=_bootstrap((*old_symbols, "NEW"), read_at=membership_at),
         profile_path=PROFILE,
         provider=provider,
         as_of_session=target,
@@ -1182,6 +1195,38 @@ def test_scoped_candidate_onboarding_preserves_scope_and_does_not_refetch_other_
         )
     with pytest.raises(ValueError, match="completed_onboarding_binding_invalid"):
         resumed.run(observed_at=OBSERVED_AT)
+
+
+@pytest.mark.proves("market_data_ops.a_list_with_too_few_names_stops_and_goes_on")
+def test_a_list_with_too_few_names_stops_by_name_and_asks_only_for_the_missing(
+    tmp_path, session_dates
+) -> None:
+    """Below its least number of names a Nasdaq-100 is refused and nothing fetched is lost: the
+    same run taken up again asks the provider for the missing one alone, and is complete."""
+    provider = NotGivenProvider(session_dates, provider_wide_failures=0)
+    provider.withheld = frozenset({"NVDA"})
+    runner = CurrentUniverseOnboarding(
+        store=MarketDataRepository(tmp_path / "workspace"),
+        bootstrap=_bootstrap(
+            ("AAPL", "MSFT", "NVDA"), replace(NASDAQ_100_STANDARD, minimum_factor_listings=3)
+        ),
+        profile_path=PROFILE,
+        provider=provider,
+        as_of_session=AS_OF,
+    )
+    short = runner.run(observed_at=OBSERVED_AT)
+    assert (short.status, short.failure_code) == (
+        CurrentUniverseOnboardingStatus.BLOCKED,
+        "data.too_few_companies",
+    )
+    assert short.research_manifest is None
+    asked = dict(provider.hydration_calls)
+    provider.withheld = frozenset()
+    whole = runner.run(observed_at=OBSERVED_AT + timedelta(minutes=1))
+    assert whole.status is CurrentUniverseOnboardingStatus.COMPLETED
+    assert whole.research_manifest is not None
+    assert [one.symbol for one in whole.research_manifest.listings] == ["AAPL", "MSFT", "NVDA"]
+    assert {name for name, n in provider.hydration_calls.items() if n > asked[name]} == {"NVDA"}
 
 
 @pytest.mark.parametrize("case", ["short-history", "holiday-bar", "holiday-after-request"])

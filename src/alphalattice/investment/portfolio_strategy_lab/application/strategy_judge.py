@@ -45,6 +45,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.strategy_book im
     PartAnswer,
     StrategyBook,
 )
+from alphalattice.investment.portfolio_strategy_lab.application.strategy_fits import Learned
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_run import FileRun
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import (
     TOGETHER,
@@ -74,12 +75,16 @@ class JudgedFile:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class GoneOn:
-    """A judged file's run taken on over later days."""
+    """A judged file's run taken on over later days, and its list held over the same ones."""
 
+    sessions: tuple[date, ...]
     path: BookPath
-    """The later days alone."""
+    """The later days alone, as in `beside`."""
+    beside: BookPath
     exits: tuple[ListExit, ...]
     last: LastBook
+    learned: Learned | None = None
+    """What a file that learns had learned by the last of them."""
 
 
 class _Answers:
@@ -137,7 +142,7 @@ def judge_file(trial: RunningTry, market: ListMarket, run: FileRun) -> JudgedFil
         ListBookRefused: What the list lacks to be held, before the file is asked for any day.
         StrategyRefused: What the file did wrong, with the day it did it on.
     """
-    strategy, ends = run.strategy, market.points[-1].holding_end_session
+    strategy, ends = run.file, market.points[-1].holding_end_session
     judged = (strategy.hash, strategy.universe, market.formation_sessions, ends)
     if (trial.file, trial.universe, run.sessions, trial.last) != judged or (
         trial.first != run.sessions[0]
@@ -177,13 +182,23 @@ def go_on(market: ListMarket, run: FileRun, last: LastBook) -> GoneOn:
         last: The book the run ended with.
 
     Raises:
+        ListBookRefused: What the list lacks to be held, before the file is asked for any day.
         PortfolioWalkForwardError: The market does not hold the book, or has no day after it.
         StrategyRefused: What the file did wrong, with the day it did it on.
     """
-    book = _book_of(run.strategy, market, run.ask, lambda _: None, opened=last)
+    listed = hold_the_list(market).held
+    book = _book_of(run.file, market, run.ask, lambda _: None, opened=last)
     path, exits = _walk(market, book)
     run.ask_again()
-    return GoneOn(path, exits, book.last(run.symbols))
+    first = len(market.points) - len(path.gross_simple_returns)
+    beside = BookPath(
+        listed.gross_simple_returns[first:],
+        listed.one_way_turnovers[first:],
+        listed.executed_weights[first:],
+    )
+    learned = None if run.fits is None else run.fits.learned()
+    ended = book.last(run.symbols)
+    return GoneOn(market.formation_sessions[first:], path, beside, exits, ended, learned)
 
 
 def _book_of(

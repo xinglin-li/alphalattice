@@ -1,0 +1,55 @@
+{
+ "title": {
+  "en": "Lopsided returns",
+  "zh": "收益偏度"
+ },
+ "names": {
+  "en": [
+   "skew_252",
+   "skew_63",
+   "idio_skew_252",
+   "coskew_252",
+   "kurt_63",
+   "skewness"
+  ],
+  "zh": [
+   "偏度",
+   "峰度",
+   "协偏度"
+  ]
+ },
+ "claim": {
+  "en": "Stocks expected to have rare large gains earned less: the fifth with the least such skew beat the fifth with the most by 1% a month, after three known factors.",
+  "zh": "预期偏度高、即可能出现罕见大涨的股票收益更低：最低与最高五分位之间，剔除三个已知因子后每月相差 1%。",
+  "by": [
+   "boyer"
+  ]
+ },
+ "ignored": {
+  "en": "Past skewness is used as the forecast, though by itself it forecasts skewness poorly.",
+  "zh": "直接以历史偏度作为预测，而它对未来偏度的预测能力较弱。",
+  "by": [
+   "boyer"
+  ]
+ },
+ "instead": {
+  "en": "Name which skewness is meant: the stock's own, that shared with the market, or that of a single week.",
+  "zh": "注明所指的偏度：个股自身的、与市场共同的，还是单周的。"
+ },
+ "fails": {
+  "en": "A year of daily returns holds few extreme days, and one of them can set the whole figure.",
+  "zh": "一年的日收益中极端日很少，单独一天即可决定整个数值。"
+ },
+ "against": {
+  "en": "The findings do not measure one thing: weekly skew from intraday prices gave 0.19% the week after, and skew shared with the market 3.6% a year.",
+  "zh": "各项研究衡量的并非同一对象：以日内价格计算的周偏度，次周收益差为 0.19%；与市场共同的偏度，每年 3.6%。",
+  "by": [
+   "amaya",
+   "harvey00"
+  ]
+ },
+ "use": [
+  "study run"
+ ],
+ "checked": "2026-12-25"
+}

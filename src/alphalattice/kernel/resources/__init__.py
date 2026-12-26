@@ -19,6 +19,7 @@ from alphalattice.kernel.config import current as process_config
 from .caches import CacheBound, CacheRow, cache_bound, cache_register
 from .cpu_budget import (
     BLAS_THREAD_CAP,
+    BLAS_THREAD_VARIABLES,
     CPU_BUDGET_FILE,
     EXECUTION_DIRECTORY,
     MAXIMUM_CPU_BUDGET,
@@ -50,6 +51,7 @@ from .port import ResourceAmounts, ResourceLease, ResourcesPort
 
 __all__ = [
     "BLAS_THREAD_CAP",
+    "BLAS_THREAD_VARIABLES",
     "CPU_BUDGET_FILE",
     "EXECUTION_DIRECTORY",
     "MAXIMUM_CPU_BUDGET",

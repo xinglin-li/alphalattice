@@ -37,7 +37,10 @@ from alphalattice.control.product_host.composition.research_workspace import (
     update_research_workspace_manifest,
 )
 from alphalattice.control.product_host.storage.inventory import require_storage_capacity
-from alphalattice.control.product_host.storage.retention import require_available_input
+from alphalattice.control.product_host.storage.retention import (
+    require_available_input,
+    restored_from_backup,
+)
 from alphalattice.control.task_control.scratch import own_task_scratch, task_scratch_directory
 from alphalattice.control.task_control.upgrade import RETIRED_DIRECTORY, set_aside
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
@@ -516,8 +519,14 @@ def input_absent(error: BaseException) -> bool:
     workspace's copies, or not kept on this data root (`data_layer.input_missing`)."""
 
     return isinstance(error, FileNotFoundError) or (
-        isinstance(error, DataError) and error.failure.code == "data_layer.input_missing"
+        isinstance(error, DataError)
+        and error.failure.code in {"data_layer.input_missing", INPUT_NOT_IN_BACKUP}
     )
+
+
+INPUT_NOT_IN_BACKUP: Final = "research_experiment.input_not_in_backup"
+"""An earlier study's input, asked for in a workspace a backup gave back on a data root that never
+held it."""
 
 
 def read_factor_bundle(
@@ -716,7 +725,14 @@ def _released_name(inputs: Path, path: Path) -> str:
 def _inputs_root(workspace: Path, binding_hash: str) -> Path:
     """The folder laid out as `research-inputs/` that a binding is read from: its kept view on the
     data root (kernel.data_layer.inputs)."""
-    root: Path = history.research_input_root(binding_hash, workspace)
+    try:
+        root: Path = history.research_input_root(binding_hash, workspace)
+    except DataError as error:
+        if input_absent(error) and restored_from_backup(workspace):
+            raise DataError(
+                f"no backup holds the research input {binding_hash}", code=INPUT_NOT_IN_BACKUP
+            ) from error
+        raise
     return root
 
 
@@ -1173,7 +1189,8 @@ def _seal_factor_inputs(
     candidate = prior_source = None
     if include_alpha_handoff:
         prior = next((v for v in manifest.experiment_inputs or () if v.input_id == input_id), None)
-        if prior is not None:
+        # one a backup's restore names and does not hold gives nothing to reuse
+        if prior is not None and history.research_input_kept(prior.binding_hash, workspace):
             candidate = read_factor_bundle(workspace, prior.binding_hash)
             prior_source = factor_input_paths(workspace, prior.binding_hash)[0]
     index = sources["market-data.duckdb"]

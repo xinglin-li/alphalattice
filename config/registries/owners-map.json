@@ -4903,14 +4903,14 @@
       "note": "The package exports the port declaration. Its implementation is supplied by the owning module."
     },
     "kernel files port": {
-      "description": "File replacement through the kernel files port: a replace a reader briefly holds is retried, then refused by name.",
-      "covers": "atomic and durable file replacement and directory sync",
+      "description": "Exclusive publication and file replacement through the kernel files port: a replace a reader briefly holds is retried, then refused by name.",
+      "covers": "exclusive file publication, atomic and durable replacement, and directory sync",
       "owner": "alphalattice.kernel.files",
       "defined_by": [
         "alphalattice.kernel.files"
       ],
       "folds_in": [],
-      "note": "Capabilities and above reach it through domain_contracts.persistence, which answers its refusal as the workspace conflict."
+      "note": "Shared workspace writers use domain_contracts.persistence for workspace conflicts. The local client uses this port for report and setup publication and gives those failures their local refusal words."
     },
     "kernel layout port": {
       "description": "Data-root and workspace path layout through the kernel layout port.",
@@ -5023,6 +5023,15 @@
       ],
       "folds_in": [],
       "note": "The package exports the port declaration. Its implementation is supplied by the owning module."
+    },
+    "tool": {
+      "description": "A tool answers one question a person or an agent asks by a command, from the desks' fronts and the readers it is handed.",
+      "covers": "each tool's declaration, its work and its words, in one folder that nothing imports",
+      "owner": "alphalattice.tools",
+      "defined_by": [
+        "alphalattice.tools.book_risk.work"
+      ],
+      "folds_in": []
     }
   }
 }

@@ -44,18 +44,22 @@ from urllib.parse import urlsplit
 import alphalattice.foundation.data_layer.experiences as experiences
 import alphalattice.foundation.data_layer.governance as governance
 import alphalattice.foundation.data_layer.knowledge as knowledge
+import alphalattice.foundation.data_layer.lessons as lessons
 import alphalattice.foundation.data_layer.project as project
 import alphalattice.foundation.data_layer.recall as recall
 import alphalattice.foundation.data_layer.return_series as return_series
+import alphalattice.foundation.data_layer.taken as taken
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts import telemetry_names as telemetry
 from alphalattice.capabilities.domain_contracts.environment import offline
 from alphalattice.foundation.data_layer.admit import secrets_in
+from alphalattice.foundation.data_layer.asking import STATEMENTS_IDLE, StatementReader
 from alphalattice.foundation.data_layer.breakdown import goal_trace as traced_goal
 from alphalattice.foundation.data_layer.log import (
     HostLog,
     _committed_guard,
     await_workers,
+    define_in,
     envelope,
     read_committed_log,
     release_committed_log,
@@ -67,7 +71,6 @@ from alphalattice.foundation.data_layer.reading import (
     CONDITION_METRIC_VERSION,
     CONDITION_TYPE,
     CatalogReader,
-    LogReader,
     condition_events,
     reading_session,
 )
@@ -82,11 +85,11 @@ from alphalattice.foundation.data_layer.root import (
     write_carried,
 )
 from alphalattice.kernel import storage
-from alphalattice.kernel.clock import wall_time_ns
+from alphalattice.kernel.clock import utc_now, wall_time_ns
 from alphalattice.kernel.config import Change, process_override
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.egress import direct_session
-from alphalattice.kernel.execution import execution_port, interruptible
+from alphalattice.kernel.execution import Timers, execution_port, interruptible
 from alphalattice.kernel.identity import FileDigestTrust, seal_bytes
 
 if TYPE_CHECKING:
@@ -816,7 +819,7 @@ def _close_history() -> None:
             port = _open.pop("store", None)
             with _catalog_lock:
                 catalog_reader = _open.pop("catalog_reader", None)
-            reading = _open.pop("reading", None)
+            readers = [_open.pop(one, None) for one in ("reading", "asking")]
             _open.pop("experience_recovery_failed", None)
             duckdb = _open.pop("duckdb", None)
             catalog_wal = _open.pop("catalog_wal", None)
@@ -841,7 +844,7 @@ def _close_history() -> None:
         duckdb.close if duckdb is not None else None,
         catalog_wal.close if catalog_wal is not None else None,
         recall.close,
-        partial(reading.close, ended=True) if reading is not None else None,
+        *(partial(one.close, ended=True) for one in readers if one is not None),
         log.close if log is not None else None,
     ):
         if close is None:
@@ -1337,16 +1340,17 @@ def _held_log() -> Iterator[tuple[HostLog, str | None, Path] | None]:
         yield (log, workspace, Path(root)) if current else None
 
 
-def _reader() -> tuple[LogReader, HostLog, str | None] | None:
-    """The open Host's reader, its log and workspace, with the log let go: the reader's process
-    answers in the reader's own turn, however long it takes, while the log is written."""
+def _reader(which: str = "reading") -> tuple[Any, HostLog, str | None] | None:
+    """The open Host's reader, or the agents' (`asking`, a StatementReader), its log and
+    workspace, with the log let go: a reader's process answers in its own turn, however long it
+    takes, while the log is written."""
     with _held_log() as opened:
-        reading = _open.get("reading")
+        reading = _open.get(which)
         return None if opened is None or reading is None else (reading, *opened[:2])
 
 
 def start_log_reader() -> None:
-    """Start the held Host's one reader before a Task needs its first view."""
+    """Start the held Host's reader before a Task needs its first view."""
     if (opened := _reader()) is not None:
         opened[0].start_ahead()
 
@@ -1354,8 +1358,26 @@ def start_log_reader() -> None:
 def release_log_reader() -> None:
     """Release the reading session once its read is answered, keeping the held history."""
     release_committed_log()
-    if (opened := _reader()) is not None:
-        opened[0].close()
+    for which in ("reading", "asking"):
+        if (opened := _reader(which)) is not None:
+            opened[0].close()
+
+
+def stop_statements() -> None:
+    """End the statement in flight, if any, and let none start before the readers are released:
+    a Host's stop joins the requests that wait on one."""
+    if (opened := _reader("asking")) is not None:
+        opened[0].stop()
+
+
+def end_statements_when_idle(timers: Timers) -> None:
+    """End the statements' process once `STATEMENTS_IDLE` passes without one, by the Host's
+    `timers`; a statement in it then sets the time again as it ends."""
+    if (opened := _reader("asking")) is None:
+        return
+    reader: StatementReader = opened[0]
+    idle = timers.job("statements-idle", utc_now, reader.end_if_idle)
+    reader.answered = lambda: idle.arm(utc_now() + STATEMENTS_IDLE)
 
 
 def record_review(
@@ -1365,8 +1387,10 @@ def record_review(
     text: str,
     attribution: str,
     trials: list[str] | None = None,
+    named: Sequence[tuple[tuple[str, str], ...]] = (),
 ) -> dict[str, Any]:
-    """Commit the review and its first experience before acknowledging the note."""
+    """Commit the review, its lessons and its first experience before acknowledging the note; each
+    lesson with the earlier ones it may say the same as, or the opposite of."""
     with _held_log() as held_log:
         if held_log is None or held_log[1] is None:
             raise ValueError("experience.history_unavailable")
@@ -1381,11 +1405,41 @@ def record_review(
                 workspace=workspace,
                 actor=("agent", attribution),
                 trials=trials,
+                named=named,
             )
             experiences.render_pending(log, root / "blobs", refresh=False)
         log.flush()
         note_id, attrs = log.read("SELECT event_id, attrs FROM event WHERE seq = ?", (seq,))[0]
-    return {"note_id": note_id, **json.loads(attrs)}
+        said = lessons.earlier(log, lessons.of_note(log, seq))
+    return {"note_id": note_id, **json.loads(attrs), "lessons": said}
+
+
+def record_finding(
+    lesson: str, found: str, by: tuple[str, str], why: str, attribution: str
+) -> dict[str, Any]:
+    """Record what a later work or lesson of this workspace found of `lesson`."""
+    with _held_log() as held_log:
+        if held_log is None or held_log[1] is None:
+            raise ValueError("experience.history_unavailable")
+        log, workspace, _ = held_log
+        actor = ("agent", attribution)
+        held = lessons.record_finding(log, lesson, found, by, why, workspace=workspace, actor=actor)
+        log.flush()
+        return held
+
+
+def set_lesson_about(
+    lesson: str, named: Sequence[tuple[str, str]], attribution: str
+) -> dict[str, Any]:
+    """Correct what `lesson` is about, for the openings that find it by that."""
+    with _held_log() as held_log:
+        if held_log is None or held_log[1] is None:
+            raise ValueError("experience.history_unavailable")
+        log, workspace, _ = held_log
+        actor = ("agent", attribution)
+        held = lessons.set_about(log, lesson, named, workspace=workspace, actor=actor)
+        log.flush()
+        return held
 
 
 def experience_recovery_failed() -> bool:
@@ -1402,11 +1456,13 @@ def render_in_background() -> None:
 
 
 def render_experiences() -> list[str]:
-    """Refresh versions written by an older renderer, returning the refreshed experiences."""
+    """Refresh versions written by an older renderer, returning the refreshed experiences, once the
+    lessons of the notes saved before a lesson stood by itself are taken over."""
     with _held_log() as held_log:
         if held_log is None:
             return []
         log, _, root = held_log
+        lessons.take_over(log)
         made = experiences.refresh_rendered(log, root / "blobs")
         log.flush()
         return made
@@ -1492,36 +1548,6 @@ def define(
         return define_in(
             log, con, family, name, text, spec, workspace=_open["workspace"], version=version
         )
-
-
-def define_in(
-    log: HostLog,
-    con: sqlite3.Connection,
-    family: str,
-    name: str,
-    text: str,
-    spec: Mapping[str, Any] | None = None,
-    *,
-    workspace: str | None,
-    version: int = 1,
-) -> str:
-    """`define` in `log`'s unit `con`, recorded in `workspace`: this version of a Host definition
-    registered once, and its lineage."""
-    exists = "SELECT 1 FROM definition WHERE family = ? AND name = ? AND version = ?"
-    if con.execute(exists, (family, name, version)).fetchone() is None:
-        key = {"family": family, "name": name, "version": version}
-        body = key | {"spec": dict(spec or {}), "status": "standard", "owner": "host", "text": text}
-        if version > 1:
-            body["relation"] = "not_comparable"
-        log.record(
-            "definition.registered",
-            ("definition", f"{family}/{name}"),
-            key,
-            text=json.dumps(body, sort_keys=True),
-            node="host",
-            workspace=workspace,
-        )
-    return project.require_lineage(con, family, name)
 
 
 def version(family: str, name: str) -> int | None:
@@ -1696,11 +1722,47 @@ def read_experience_class(
     )
 
 
-def read_sql(*, statement: str) -> dict[str, Any] | None:
-    """One agent SELECT over the history's views and their macros, answered by
-    the reader from its locked session (`sql_read.answer`), as one gen_ai `search_memory` span;
-    None if unavailable."""
-    return _search_memory("sql", lambda read: len(read["rows"]), statement=statement)
+def read_sql(
+    *, statement: str, waits: Callable[[], str | None] = lambda: None
+) -> dict[str, Any] | None:
+    """One agent SELECT over the registered views, answered from a locked session
+    (`sql_read.answer`) by a reader of its own, since one may take as long as a reader's deadline
+    and no page waits for it; as one gen_ai `search_memory` span. `waits` is run as that reader
+    says (`StatementReader.read`). None if unavailable."""
+    return _search_memory("sql", lambda read: len(read["rows"]), statement=statement, waits=waits)
+
+
+def take_table(
+    *,
+    statement: str,
+    parquet: bool,
+    waits: Callable[[], str | None] = lambda: None,
+    requested: str | None = None,
+) -> dict[str, Any] | None:
+    """The whole table of one agent SELECT over the market's views, written to one file by the
+    statements' own reader (`taken.take_table`); as one gen_ai `search_memory` span. None if
+    unavailable."""
+    if (opened := _reader("asking")) is None or opened[0].taken is None:
+        return None
+    with taken.staged(opened[0].taken, parquet=parquet) as table:
+        found = _search_memory(
+            "take",
+            lambda read: read["rows"],
+            statement=statement,
+            file=table.staged,
+            parquet=parquet,
+            waits=waits,
+            requested=requested,
+        )
+        if found is None:
+            return None
+        table.name_it()
+    return {"file": str(table.file), "bytes": table.file.stat().st_size} | found
+
+
+def read_surface(*, waits: Callable[[], str | None] = lambda: None) -> dict[str, Any] | None:
+    """What such a SELECT may read, as it stands (`sql_read.described`); None if unavailable."""
+    return _search_memory("surface", lambda read: len(read["market"]), waits=waits)
 
 
 def recall_experiences(
@@ -1744,6 +1806,9 @@ def recall_experiences(
                 "standing": "STALE" if item.stale else "CURRENT",
                 "stale": list(item.stale),
                 "text": item.hit.text,
+                "lessons": lessons.of_review(
+                    log, item.hit.hit.source_id, int(item.hit.hit.version)
+                ),
                 "classes": {trial: classes[trial] for trial in item.trials},
             }
             for item in found
@@ -1814,6 +1879,13 @@ def read_experience_brief(
     )
 
 
+def _told(log: HostLog, waits: Callable[[], str | None]) -> str | None:
+    """What `waits` says, with all it wrote committed for the process that reads next."""
+    said = waits()
+    log.flush()
+    return said
+
+
 def _search_memory(
     name: str,
     count: Callable[[dict[str, Any]], int],
@@ -1824,19 +1896,27 @@ def _search_memory(
     """The reader's `name` read, as one gen_ai `search_memory` client span over the experience
     store, its record count `count` of the answer; the query and the records stay off it, the
     conventions making both opt-in. None while the history is not open."""
-    opened = _reader()
+    asking = name in {"sql", "surface", "take"}
+    opened = _reader("asking" if asking else "reading")
     if opened is None:
         return None
     reading, log, workspace = opened
-    log.flush()
+    if asking:
+        filters["waits"] = partial(_told, log, filters["waits"])
+    else:
+        log.flush()
     if experience_peers is not None and workspace is not None:
-        filters["recorded"] = experiences.recorded(
+        items, total = experiences.recorded(
             log,
             workspace=workspace,
             goal=filters["goal"],
             related=experience_peers,
             cutoff_us=filters["cutoff_us"],
             limit=_PART_ROWS,
+        )
+        filters["recorded"] = lessons.by_themselves(log, items), total
+        filters["lessons"] = lessons.for_opening(
+            log, filters["goal"], cutoff_us=filters["cutoff_us"], limit=_PART_ROWS
         )
     provider = _open.get("tracer")
     if provider is None:

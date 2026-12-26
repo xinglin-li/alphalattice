@@ -845,7 +845,8 @@ class WorkspaceDataIssueApplication:
         ]
         if delegated_by is None and not records:
             return {}
-        scope = rule.scope(every, len(manifest.listings), records)
+        leaving = self.market.leaving_listings(manifest.revision_sha256)
+        scope = rule.scope(every, len(manifest.listings), records, leaving=leaving)
         if not scope["capped"]:
             return {}
         case_count, listing_count = scope["case_count"], scope["affected_listing_count"]

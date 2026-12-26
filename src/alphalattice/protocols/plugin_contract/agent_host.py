@@ -5,13 +5,15 @@ from __future__ import annotations
 import json
 import re
 import tomllib
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import PurePosixPath
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, Field, JsonValue, TypeAdapter
+from pydantic import AfterValidator, Field, JsonValue, TypeAdapter, ValidationError
+from pydantic_core import ErrorDetails
 
 from alphalattice.capabilities.domain_contracts.domain.base import DomainModel, ShortString
+from alphalattice.kernel.config import AgentHost
 from alphalattice.protocols.plugin_contract.contracts import JsonObject
 
 
@@ -30,6 +32,46 @@ def _relative_path(value: str) -> str:
 
 
 RelativePath = Annotated[ShortString, AfterValidator(_relative_path)]
+
+
+def _names_a_variable(value: str) -> str:
+    """The name stands in commands an app's shell runs, so it is a name and nothing more."""
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", value):
+        raise ValueError("is no name of an environment variable")
+    return value
+
+
+VariableName = Annotated[ShortString, AfterValidator(_names_a_variable)]
+
+
+def _names_the_role(value: str) -> str:
+    if "{role}" not in value:
+        raise ValueError("the call has no {role} where the helper's name goes")
+    return value
+
+
+CARD_FOLDER = ".claude/agents"
+"""Where a member's card ships for an app that reads Markdown; `HostProfile.member_card` puts it in
+the form of an app that declares its own."""
+CARD_TOOLS = ("Read", "Write", "Edit", "Grep", "Glob", "Bash")
+"""The tools the shipped cards name."""
+
+
+_ONE_TOOL = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./-]*")
+"""A tool's name as a card's one plain line can hold it, where a comma parts two of them."""
+
+
+def _names_every_tool(value: dict[str, str] | None) -> dict[str, str] | None:
+    """A helper whose tool has no name in its app would hold a part it cannot do."""
+    if value is None:
+        return None
+    if absent := [name for name in CARD_TOOLS if name not in value]:
+        raise ValueError(f"has no name for {', '.join(absent)}, which our cards use")
+    if unknown := [name for name in value if name not in CARD_TOOLS]:
+        raise ValueError(f"names {', '.join(unknown)}, which no card of ours uses")
+    if several := [name for name in CARD_TOOLS if not _ONE_TOOL.fullmatch(value[name])]:
+        raise ValueError(f"gives {', '.join(several)} no single tool's name")
+    return value
 
 
 class HostTelemetry(DomainModel):
@@ -322,30 +364,49 @@ class TomlSetup(DomainModel):
 
 
 class HostProfile(DomainModel):
-    """Read-only declaration of the host file layout and static projection."""
+    """Read-only declaration of the host file layout and static projection.
+
+    The first block is all that an app must say of itself. What it does not do, its file leaves
+    out: no helper for a member's part, no settings file of its own, no telemetry, no wake.
+    """
 
     host_id: ShortString
-    session_variable: ShortString
-    home_variable: ShortString
-    default_home: RelativePath
-    session_directory: RelativePath
+    title: ShortString
+    session_variable: VariableName
+    follow: Annotated[str, Field(min_length=1, max_length=600)]
     configuration: RelativePath
-    local_settings: RelativePath
-    roles: RelativePath
-    role_suffix: Literal[".md", ".toml"]
-    role_model: ShortString
-    role_effort: ShortString
-    skill: RelativePath
-    guide: RelativePath
-    continuation: tuple[ShortString, ...]
+    start_member: Annotated[ShortString, AfterValidator(_names_the_role)] | None = None
+    shell: Literal["posix", "powershell"] = "posix"
+    skill: RelativePath = ".agents/skills/alphalattice-research/SKILL.md"
+    guide: RelativePath = "AGENTS.md"
+    roles: RelativePath = CARD_FOLDER
+    role_suffix: Literal[".md", ".toml"] = ".md"
+    role_tools: Annotated[dict[str, ShortString] | None, AfterValidator(_names_every_tool)] = None
+    role_model: ShortString | None = "model"
+    role_effort: ShortString | None = "effort"
+
+    home_variable: VariableName | None = None
+    default_home: RelativePath | None = None
+    session_directory: RelativePath | None = None
+    local_settings: RelativePath | None = None
+    continuation: tuple[ShortString, ...] = ()
     setup: HostSetupRules | None = None
-    exporter_fields: tuple[tuple[ShortString, ShortString], ...]
-    telemetry: HostTelemetry
-    supports_wake: bool
+    provider: ShortString | None = None
+    producer_id: ShortString | None = None
+    usage_channel: ShortString | None = None
+    exporter_fields: tuple[tuple[ShortString, ShortString], ...] = ()
+    telemetry: HostTelemetry | None = None
+    supports_wake: bool = False
     wake_transport: QueueTransport | None = None
     rollout: RolloutFormat | None = None
     queue_reach: QueueReach | None = None
     toml: TomlSetup | None = None
+
+    @property
+    def keeps_settings(self) -> bool:
+        """Whether setup writes into a settings file of the app's own; without one,
+        `configuration` is the product's mark of the folder it was set up in."""
+        return self.setup is not None or self.toml is not None
 
     @property
     def markdown_setup(self) -> HostSetupRules:
@@ -392,8 +453,87 @@ class HostProfile(DomainModel):
         return {
             key: value
             for key, name in (("role_model", self.role_model), ("role_effort", self.role_effort))
-            if isinstance(value := fields.get(name), str)
+            if name is not None and isinstance(value := fields.get(name), str)
         }
+
+    def member_card(self, card: str) -> str:
+        """A shipped card (`CARD_FOLDER`) as this app reads it: its tools by the app's names, and
+        no model or effort where the app declares none, so the helper runs on the person's model.
+        """
+        _, header, role = card.split("---\n", 2)
+        rows = []
+        for row in header.splitlines(keepends=True):
+            key, _, value = row.partition(":")
+            if key == "tools" and self.role_tools is not None:
+                ours = re.findall(r"(\w+)(?:\([^)]*\))?(?:,|$)", value.strip())
+                named = dict.fromkeys(self.role_tools[name] for name in ours)
+                rows.append(f"tools: {', '.join(named)}\n")
+            elif not (
+                (key == "model" and self.role_model is None)
+                or (key == "effort" and self.role_effort is None)
+            ):
+                rows.append(row)
+        return f"---\n{''.join(rows)}---\n{role}"
+
+
+def app_file_problems(name: str, body: bytes, others: Iterable[AgentHost]) -> list[dict[str, str]]:
+    """What keeps the file `name`.json from declaring an app, each by its field: a name or a value
+    we do not know with the nearest we do, then what one of the `others` already has."""
+    try:
+        app = HostProfile.model_validate_json(body)
+    except ValidationError as error:
+        return [_field_problem(item) for item in error.errors(include_url=False)]
+    folder = PurePosixPath(app.configuration).parent
+    problems = []
+    if not re.fullmatch(r"[a-z][a-z0-9-]*", app.host_id):
+        problems.append(("host_id", "takes small letters, digits and hyphens, a letter first"))
+    elif app.host_id != name:
+        problems.append(("host_id", f"is not the file's name, {name}"))
+    if folder == PurePosixPath():
+        problems.append(("configuration", "names a file in the app's own folder of the project"))
+    if app.role_tools is not None:
+        if app.roles == CARD_FOLDER:
+            problem = "names the folder where the app reads the cards of its own form"
+            problems.append(("roles", problem))
+        if app.role_suffix != ".md":
+            problems.append(("role_suffix", "is .md where setup writes the helpers' cards"))
+    elif app.role_suffix == ".md" and app.roles != CARD_FOLDER:
+        problems.append(("role_tools", "is needed to write the helpers' cards in another folder"))
+    if app.role_suffix == ".md":  # the names a shipped card gives them, which setup keeps
+        for field, ours in (("role_model", "model"), ("role_effort", "effort")):
+            if getattr(app, field) not in (ours, None):
+                problems.append((field, f"is {ours} as our cards say it, or null to leave it out"))
+    for other in others:
+        if other.session_variable == app.session_variable:
+            problems.append(("session_variable", f"already names the sessions of {other.title}"))
+        if PurePosixPath(other.configuration).parent == folder:
+            problems.append(("configuration", f"is in the folder that marks {other.title}"))
+    return [{"field": field, "problem": problem} for field, problem in problems]
+
+
+def _field_problem(item: ErrorDetails) -> dict[str, str]:
+    """One field a file has wrong, with the nearest name or value that works."""
+    from difflib import get_close_matches  # lazy: only a refused file asks for the nearest
+
+    *within, field = [str(part) for part in item["loc"]] or ["the file"]
+    given, known, problem = str(item["input"]), [], item["msg"]
+    if item["type"] == "extra_forbidden":
+        models = (
+            HostSetupRules,
+            HostTelemetry,
+            TomlSetup,
+            RolloutFormat,
+            QueueTransport,
+            QueueReach,
+        )
+        nested = [name for model in models for name in model.model_fields]
+        given, known = field, nested if within else [*HostProfile.model_fields]
+        problem = "is no field of an app's file"
+    elif item["type"] == "literal_error":
+        known = re.findall(r"'([^']*)'", item["ctx"]["expected"])
+    nearest = get_close_matches(given, known, n=1, cutoff=0.5)
+    row = {"field": ".".join([*within, field]), "problem": problem}
+    return row | ({"nearest": nearest[0]} if nearest else {})
 
 
 class Describe(DomainModel):
@@ -506,8 +646,10 @@ class Normalize(DomainModel):
     operation: Literal["normalize"] = "normalize"
     observations: tuple[NativeOtlpName, ...]
 
-    def projection(self, telemetry: HostTelemetry) -> dict[str, JsonValue]:
-        """Apply the same name rules used by the live receiver."""
+    def projection(self, telemetry: HostTelemetry | None) -> dict[str, JsonValue]:
+        """Apply the same name rules used by the live receiver; an app that sends none has none."""
+        if telemetry is None:
+            return {"names": [None for _ in self.observations]}
         names: list[JsonValue] = []
         for item in self.observations:
             name, admitted = telemetry.project_name(item.name, item.service, metric=item.metric)
@@ -607,10 +749,9 @@ class HostReply(DomainModel):
         )
 
 
-def project_guarded_host(host: str, params: Mapping[str, JsonValue]) -> dict[str, JsonValue]:
-    """Project the installed provider's admitted request in the existing child."""
+def project_guarded_host(params: Mapping[str, JsonValue]) -> dict[str, JsonValue]:
+    """Project an app's admitted request in the guarded child; its Host binds the reply to the
+    profile it sent (`HostReply.binds`)."""
     request = HOST_REQUEST.validate_json(json.dumps(params["request"]))
     profile = HostProfile.model_validate_json(json.dumps(params["profile"]))
-    if profile.host_id != host:
-        raise ValueError("invalid native host profile")
     return HostReply.project(request, profile).model_dump(mode="json")

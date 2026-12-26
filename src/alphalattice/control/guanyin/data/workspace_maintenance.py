@@ -42,6 +42,15 @@ _DETAILS: dict[str, str] = {
     "data.truth_review_required": runtime_json(REFUSAL_WORDS_RESOURCE)[
         "data.truth_review_required"
     ]["detail"],
+    "workspace_maintenance.manifest_update_consent_required": (
+        "The index changed its companies: the cause names who joined, who left, the day it "
+        "was seen and why it is asked. No position changed. Ask the person once, with both "
+        "answers where the plan offers both: use the new list; or use it and let daily "
+        "updates take later changes themselves, asking only about an unusual one. A new "
+        "ticker alone counts as one left and one joined, so a holding of it exits: say so. "
+        "Then plan a data update, confirm it with their words and run it; daily updates wait "
+        "until then."
+    ),
     "workspace_maintenance.membership_revision_mismatch": (
         "The research membership changed after this update was planned, so it stopped "
         "before using it. Plan the update again: a stock-list change that stopped "

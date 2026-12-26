@@ -1,0 +1,148 @@
+{
+  "operation": "BOOK_RISK",
+  "name": {
+    "en": "Risk analysis",
+    "zh": "风险分析"
+  },
+  "effect_mode": "READ_ONLY",
+  "input_schema": {
+    "type": "object",
+    "required": [
+      "task_id"
+    ],
+    "properties": {
+      "task_id": {},
+      "beside": {
+        "type": "string",
+        "description": "The Task of another dated update, whose own whole answer stands under `beside`."
+      }
+    }
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "status"
+    ],
+    "properties": {
+      "status": {
+        "type": "string",
+        "description": "`BOOK_RISK`: the book was weighed under its day's model. `REFUSED`: it was not, and the code says why."
+      },
+      "risk_as_of": {
+        "type": "string",
+        "description": "The session whose close the model reads through."
+      },
+      "positions_for": {
+        "type": "string",
+        "description": "The session the positions are for."
+      },
+      "volatility_annualized": {
+        "type": "number",
+        "description": "How much the whole book's return is expected to vary in a year, as a fraction."
+      },
+      "volatility_per_session": {
+        "type": "number",
+        "description": "The same for one session."
+      },
+      "loss_one_day_in_twenty": {
+        "type": "number",
+        "description": "The loss a session passes on one day in twenty, if returns are normal: 1.645 of its volatilities, the 95% value at risk."
+      },
+      "shared_share": {
+        "type": "number",
+        "description": "The part of the book's risk its Sectors carry together; the rest is each company's own."
+      },
+      "companies": {
+        "type": "integer",
+        "description": "How many companies are held."
+      },
+      "as_many_as": {
+        "type": "number",
+        "description": "How many holdings that moved each on its own would spread the risk as far: the square of the diversification ratio."
+      },
+      "sectors": {
+        "type": "array",
+        "description": "Each Sector held: its weight and its share of the book's risk, the largest first. The shares sum to one."
+      },
+      "holdings": {
+        "type": "array",
+        "description": "Each company held: its Sector, its weight and its share of the book's risk, the largest share first. The shares sum to one."
+      },
+      "beside_index": {
+        "type": "object",
+        "description": "The whole book beside the S&P 500 over the last 252 sessions: `beta`, how far the book moves when the index moves by one, and the index's own yearly volatility. It needs more than 21 sessions of prices."
+      },
+      "groups": {
+        "type": "array",
+        "description": "The holdings whose prices moved together over the last 252 sessions, the largest share of risk first: their `names`, the weight in each of their `sectors`, the group's weight and share of the book's risk, and `moves_alike`, the mean correlation of its names. Two groups are one from a mean of 0.4. A holding in no group moved by itself, or has no price for the whole year."
+      },
+      "closest": {
+        "type": "object",
+        "description": "For each holding, the three others whose prices moved closest with its own over the last 252 sessions, each with their correlation."
+      },
+      "past_falls": {
+        "type": "array",
+        "description": "The whole book, its cash too, bought at the start of each bad stretch and held to its end: every fall of the index by a tenth or more since the prices begin, and the book's own worst month of the last year, each beside the index. `path` holds what both had come to by each session. `without_a_price` names what was not listed yet, with its weight; it is given what the others came to on average."
+      },
+      "tilts": {
+        "type": "array",
+        "description": "What the book leans on: its mean rank in momentum, reversal, volatility and liquidity beside the list's plain mean. A rank is a name's place from 0 to 1 inside its own Sector. It is no share of risk."
+      },
+      "model_record": {
+        "type": "object",
+        "description": "Whether the model was right: the volatility it expected of the study's own book against what came, over the last 60 and 250 sessions, and the days that lost more than its one day in twenty. `days` holds, for each session of the shorter one, what the book came to and the loss the model gave one day in twenty to pass. It is the study's book under each day's own model, not today's holdings."
+      },
+      "covered_weight": {
+        "type": "number",
+        "description": "The part of the book's weight the model covers. The rest is in the beta and the past falls alone."
+      },
+      "uncovered": {
+        "type": "array",
+        "description": "Each holding the model does not cover, with its weight: it has no Sector there, or no return for a session up to this day. It is in the beta and the past falls alone."
+      },
+      "not_held": {
+        "type": "array",
+        "description": "Each part left out because the workspace does not hold what it is worked out from, or too little of it, with the reason's code."
+      },
+      "beside": {
+        "type": "object",
+        "description": "The whole answer of the update asked for as `beside`."
+      },
+      "claim": {
+        "type": "string",
+        "description": "`REPORT_ONLY_NEVER_USED_FOR_WEIGHTS`: nothing here decides a holding."
+      }
+    }
+  },
+  "command": {
+    "noun": "portfolio",
+    "verb": "risk",
+    "purpose": "Shows how a dated book could lose, and how much: what carries its risk, what past falls would have cost, and whether the model was right.",
+    "positional": "task_id",
+    "says": {
+      "en": [
+        "How much could I lose with these positions?",
+        "What would a crash like 2020 do to this book?",
+        "Which holdings carry most of the risk?"
+      ],
+      "zh": [
+        "这个组合的持仓最多可能亏多少？",
+        "要是再来一次 2020 年那样的大跌，会怎样？",
+        "风险主要集中在哪几只股票上？"
+      ]
+    }
+  },
+  "route": "/api/tools/book-risk",
+  "readers": [
+    "book_day",
+    "price_history",
+    "day_ranks",
+    "study_record"
+  ],
+  "kept": "update",
+  "page": {
+    "id": "risk-analysis",
+    "after": "evidence",
+    "icon": "speed"
+  }
+}

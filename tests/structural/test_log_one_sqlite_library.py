@@ -58,7 +58,7 @@ def _require_reader(with_log: list[tuple[str, str]], attaching: list[tuple[str, 
     assert attaching == [(READING, "_configure_reading")], (
         f"DuckDB SQLite attach sites: {attaching}"
     )
-    assert with_log == [(READING, "serve")], f"DuckDB log reader sites: {with_log}"
+    assert with_log == [(READING, "_serving")], f"DuckDB log reader sites: {with_log}"
 
 
 @pytest.mark.proves("data_layer.one_sqlite_library_opens_the_log")

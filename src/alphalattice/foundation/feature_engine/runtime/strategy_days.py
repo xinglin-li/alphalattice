@@ -24,7 +24,8 @@ import numpy as np
 
 from alphalattice.capabilities.data.calendar import load_calendar_schedule
 from alphalattice.capabilities.data.errors import DataError, DataQualityError
-from alphalattice.control.task_control.strategy_day import DayTable, FloatArray, sector_ranks
+from alphalattice.capabilities.validation.screening_statistics import sector_ranks
+from alphalattice.control.task_control.strategy_day import DayTable, FloatArray, measured_sectors
 from alphalattice.foundation.feature_engine.producers.reference_data import MarketReference
 from alphalattice.foundation.feature_engine.runtime.past_rows import (
     Builds,
@@ -116,13 +117,14 @@ def _digest(lines: Sequence[str]) -> str:
 
 def lived_days(record: Mapping[str, Any] | None) -> dict[date, int]:
     """The moment each day's first book was made, from the workspace's forward record
-    (`history.read_forward_record`), which says of a day when its book came too late to count.
+    (`history.read_forward_record`), which says of a day when its book came too late to count. Of a
+    day published before the record began only its own files say when, so it is not one of them.
     `strategy_days` finds the moment of a day lived through without one."""
     lived: dict[date, int] = {}
     for chain in (record or {}).get("records", ()):
         for day in chain["days"]:
-            late = day.get("reason") == "BOOK_RECORDED_AFTER_ENTRY_OPEN"
-            if not late and day["status"] != "CORRECTION":
+            unproven = {"BOOK_RECORDED_AFTER_ENTRY_OPEN", "PUBLISHED_BEFORE_THE_RECORD_BEGAN"}
+            if day.get("reason") not in unproven and day["status"] != "CORRECTION":
                 session = date.fromisoformat(day["formation_session"])
                 booked = datetime.fromisoformat(day["booked_at"]) - _EPOCH
                 known = booked // timedelta(microseconds=1)
@@ -153,7 +155,7 @@ def strategy_days(
             as it was known; the refusal names the day and the input.
     """
     market = MarketDataRepository(workspace)
-    manifest = _manifest(market)
+    manifest = workspace_manifest(market)
     begins, _through = _held(market, manifest)
     feature = FeatureStateRepository(market.database, installed_catalog=catalog)
     known = _moments(market, days, now_us=now_us, lived=lived)
@@ -279,15 +281,9 @@ class _Ready:
         listings: Sequence[str],
     ) -> _Ready:
         own = run.members.union
-        if unnamed := next((listing for listing in own if listing not in market.symbols), None):
-            raise DataError(
-                f"listing {unnamed} had no symbol when the day was read",
-                code="strategy_days.symbol_not_known",
-            )
-        if any(listing not in market.actions for listing in own):
-            raise ValueError("listing has no provider mapping")
-        split_prices = manifest.profile.daily_price_basis == "split_adjusted"
-        returns = _returns(market, listings, run.scheduled, split_prices=split_prices)
+        _named(market, own)
+        split = _split_prices(manifest)
+        returns = close_returns(market, listings, run.scheduled, split_prices=split)
         return cls(run, market.symbols, returns, sectors.history(frozenset(own)))
 
     def day(
@@ -320,7 +316,7 @@ class _Ready:
                 sectors=named,
                 factor_ids=tuple(catalog.factor_ids),
                 factors=own,
-                ranks=sector_ranks(own, named),
+                ranks=sector_ranks(own, measured_sectors(named)),
                 sessions=self.run.scheduled[last - RETURNS : last],
                 returns=self.returns[last - RETURNS : last, columns],
                 score_ids=(),
@@ -372,6 +368,24 @@ def closed_sessions(start: date, end: date, *, known_us: int) -> tuple[date, ...
     return tuple(days[venues == 2].astype("datetime64[D]").tolist())
 
 
+def known_at(
+    workspace: Path, days: Sequence[date], *, now_us: int, lived: Mapping[date, int]
+) -> dict[date, int]:
+    """The moment `strategy_days` reads each day at, in microseconds."""
+    known = _moments(MarketDataRepository(workspace), days, now_us=now_us, lived=lived)
+    return {day: at for day, (at, _lived) in known.items()}
+
+
+def as_they_stood(
+    workspace: Path, days: Sequence[date], *, now_us: int, lived: Mapping[date, int]
+) -> dict[str, int]:
+    """How many of `days` are read as they stood then, and how many from the history as it was
+    fetched later: which kind of evidence a run over them is."""
+    known = _moments(MarketDataRepository(workspace), days, now_us=now_us, lived=lived)
+    stood = sum(through for _, through in known.values())
+    return {"as_they_stood": stood, "from_history": len(known) - stood}
+
+
 def _moments(
     market: MarketDataRepository, days: Sequence[date], *, now_us: int, lived: Mapping[date, int]
 ) -> dict[date, tuple[int, bool]]:
@@ -411,7 +425,16 @@ def _opens(start: date, end: date) -> tuple[NDArray[np.datetime64], NDArray[np.i
 def sessions_held(workspace: Path) -> tuple[date, date]:
     """The first and the last session the workspace holds prices of its list for."""
     market = MarketDataRepository(workspace)
-    return _held(market, _manifest(market))
+    return _held(market, workspace_manifest(market))
+
+
+def own_list_since(workspace: Path) -> date:
+    """The first session the workspace saw its list on; what came before it was told by others."""
+    record = MarketDataRepository(workspace).universe_bootstrap(LIST)
+    if record is None:
+        raise _not_prepared()
+    first: date = record.t0_session
+    return first
 
 
 def _held(market: MarketDataRepository, manifest: UniverseManifest) -> tuple[date, date]:
@@ -427,13 +450,40 @@ def listed(
     """Who was on the workspace's list on each of `sessions`, in order, by the market's own
     listings: the names `strategy_days` gives those days."""
     market = MarketDataRepository(workspace)
-    manifest = _manifest(market)
+    manifest = workspace_manifest(market)
     members: dict[date, tuple[str, ...]] = {}
     known = _moments(market, sessions, now_us=now_us, lived=lived)
     for known_us, asked in groupby(sessions, key=lambda day: known[day][0]):
         days = tuple(asked)
         members |= _members(market, manifest, days, known_us).members_by_session(days)
     return members
+
+
+def industries(workspace: Path, session: date, *, known_us: int) -> dict[str, str | None]:
+    """The sector of each name on the workspace's list on `session`, by its listing and as known at
+    the moment: what `strategy_days` tells a file that day. None for a name of none."""
+    market = MarketDataRepository(workspace)
+    members = _members(market, workspace_manifest(market), (session,), known_us)
+    names = members.members_by_session((session,))[session]
+    with market.database.read_transaction(bind_relations=False) as connection:
+        sectors = sectors_at(connection, names, (known_us,))[known_us]
+    ((_, named),) = sectors.history(frozenset(names)).slices((session,))
+    return {listing: named.get(listing) for listing in names}
+
+
+def open_returns(
+    workspace: Path, listings: Sequence[str], sessions: Sequence[date], *, known_us: int
+) -> FloatArray:
+    """Each session's return on each listing, from the open of the session before to its own, by
+    the rules of a day's `returns` and as known at the moment."""
+    market = MarketDataRepository(workspace)
+    held = markets_at(market.path, [known_us], listings, sessions[0], sessions[-1], price="open")
+    if held is None:
+        raise _not_kept()
+    _named(held[0], listings)
+    return close_returns(
+        held[0], listings, sessions, split_prices=_split_prices(workspace_manifest(market))
+    )
 
 
 def _members(
@@ -446,32 +496,54 @@ def _members(
     )
 
 
-def _manifest(market: MarketDataRepository) -> UniverseManifest:
+def workspace_manifest(market: MarketDataRepository) -> UniverseManifest:
+    """The list the workspace holds now, with its companies and their market.
+
+    Raises:
+        DataError: The workspace was not prepared.
+    """
     readiness = market.readiness.load(LIST)
     if readiness is None or readiness.active_manifest_id is None:
         raise _not_prepared()
     return market.load_universe_manifest(readiness.active_manifest_id)
 
 
-def _returns(
+def _named(market: MarketAt, listings: Iterable[str]) -> None:
+    """Refuse a listing the market held no symbol or no provider for at the moment."""
+    for listing in listings:
+        if listing not in market.symbols:
+            raise DataError(
+                f"listing {listing} had no symbol when the day was read",
+                code="strategy_days.symbol_not_known",
+            )
+        if listing not in market.actions:
+            raise ValueError("listing has no provider mapping")
+
+
+def _split_prices(manifest: UniverseManifest) -> bool:
+    return manifest.profile.daily_price_basis == "split_adjusted"
+
+
+def close_returns(
     market: MarketAt, listings: Sequence[str], scheduled: Sequence[date], *, split_prices: bool
 ) -> FloatArray:
-    """Each session's return on each listing close to close: what a share and its dividend were
-    worth at the close for the price of the close before. A session without a price, and the one
-    after it, has none."""
+    """Each session's return on each listing close to close, or open to open where the market was
+    read at its opens: what a share and its dividend were worth at the price for the price of the
+    session before. A session without a price, and the one after it, has none."""
     axis = np.asarray(scheduled, dtype="datetime64[D]")
-    closes = np.full((len(axis), len(listings)), np.nan)
+    prices = np.full((len(axis), len(listings)), np.nan)
     rows = np.searchsorted(axis, market.sessions)
     # A session one exchange alone traded, or another moment's, is none of these.
     on = axis[np.minimum(rows, len(axis) - 1)] == market.sessions
-    closes[rows[on], market.columns[on]] = market.closes[on]
+    prices[rows[on], market.columns[on]] = market.prices[on]
+    prices[~(prices > 0.0)] = np.nan
     shares, cash = shares_and_cash(
         [market.actions.get(listing, ()) for listing in listings],
         scheduled,
         split_prices=split_prices,
     )
-    returns = np.full_like(closes, np.nan)
-    returns[1:] = (closes[1:] * shares[1:] + cash[1:]) / closes[:-1] - 1.0
+    returns = np.full_like(prices, np.nan)
+    returns[1:] = (prices[1:] * shares[1:] + cash[1:]) / prices[:-1] - 1.0
     return returns
 
 
@@ -654,11 +726,16 @@ __all__ = [
     "RETURNS",
     "DayRevisions",
     "StrategyDay",
+    "close_returns",
     "closed_sessions",
     "first_difference",
+    "known_at",
     "listed",
     "lived_days",
     "moments",
+    "open_returns",
+    "own_list_since",
     "sessions_held",
     "strategy_days",
+    "workspace_manifest",
 ]

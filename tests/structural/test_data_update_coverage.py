@@ -145,7 +145,7 @@ def test_materialization_and_readiness_use_the_same_inclusive_bound_meaning():
             "receipt.covered_through_session < request.target_market_session",
         },
         "maintenance/reconciliation.py": {"self.panel_as_of_session < self.target_market_session"},
-        "readiness.py": {"_utc(last_checked_at).date() < reference_session"},
+        "readiness.py": {"us_exchange_session_day(_utc(last_checked_at)) < reference_session"},
     }
     for filename, wanted in paths.items():
         tree = ast.parse((root / filename).read_text(encoding="utf-8"))

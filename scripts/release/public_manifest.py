@@ -18,8 +18,9 @@ import re
 import subprocess
 import sys
 import tomllib
+from bisect import bisect_right
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable, Mapping
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
@@ -30,6 +31,7 @@ ROOT = Path(__file__).resolve().parents[2]
 INTERNAL_ID_BASELINE = "census/public-internal-id-baseline.json"
 TEST_LAYOUT = "config/registries/test-layout.json"
 REVIEW_KEY = "alphalattice.release.review-key.v1"
+REVIEW_RECORD = PurePosixPath("census", "public_release.json").as_posix()
 RULES = [
     {
         "rule": "PRIVATE_CREDENTIAL",
@@ -1437,6 +1439,7 @@ def _import_names(path: str, raw: bytes) -> frozenset[str]:
     return known
 
 
+_TOOL = re.compile(r"src/alphalattice/tools/([a-z][a-z0-9_]*)/tool\.json")
 _HOST_ROUTES = "src/alphalattice/control/product_host/composition/operation_route_families.py"
 
 
@@ -1533,6 +1536,10 @@ def import_closure(
         roots = roots | public_targets(
             _capability_names(blobs["pyproject.toml"]), "capability_target", runtime_modes
         )
+    if runtime_modes is not None:  # a tool's work, which the Host finds by its declaration
+        tools = {m[1] for p in blobs if (m := _TOOL.fullmatch(p)) is not None}
+        work = {f"alphalattice.tools.{name}.work" for name in tools}
+        roots = roots | public_targets(work, "tool_work", runtime_modes)
     edges = {
         path: imported_paths(_import_names(path, raw))
         for path, raw in blobs.items()
@@ -1590,6 +1597,17 @@ def declared_private(blobs: dict[str, bytes]) -> frozenset[str]:
             if "PRIVATE_TEST:" in docstring:
                 found.add(path)
     return frozenset(found)
+
+
+def default_public_config(paths: Iterable[str]) -> set[str]:
+    """Configuration the export needs regardless of which files name it."""
+    return {
+        path
+        for path in paths
+        if path.startswith(
+            ("config/requirements-", "config/registries/", "config/identity-successors/")
+        )
+    }
 
 
 def classify(
@@ -1716,8 +1734,33 @@ def _registry_module_targets(line: str, modules: dict[str, set[str]]) -> set[str
     return targets
 
 
-def scan_public(blobs: dict[str, bytes], decisions: list[dict]) -> tuple[list[dict], list[str]]:
-    """Return location-only findings; never retain matched secrets, IDs or contact values."""
+def public_line_candidates(
+    added: Mapping[str, Mapping[int, str]], private: set[str], tracked: Collection[str]
+) -> set[str]:
+    """Find raw text candidates and registries that must be scanned after projection."""
+    return {
+        path
+        for path, lines in added.items()
+        if (lines and _projectable_registry(path))
+        or any(
+            _line_text_facts(((number, line),))
+            or private_references(path, line, private, tracked)
+            or (path.endswith(".py") and "import" in line)
+            or (path.startswith("config/") and path.endswith(".json") and '":' in line)
+            for number, line in lines.items()
+        )
+    }
+
+
+def scan_public(
+    blobs: dict[str, bytes],
+    decisions: list[dict],
+    *,
+    added: Mapping[str, Collection[int]] | None = None,
+    tracked: Collection[str] | None = None,
+) -> tuple[list[dict], list[str]]:
+    """Return location-only findings, optionally for the staged lines the hook judges."""
+    paths = blobs.keys() if tracked is None else tracked
     private = {r["path"] for r in decisions if r["kind"] == "PRIVATE"}
     private_modules = {}
     for path in sorted(private):
@@ -1730,15 +1773,19 @@ def scan_public(blobs: dict[str, bytes], decisions: list[dict]) -> tuple[list[di
     findings = []
     binary = []
     for row in decisions:
-        if row["kind"] != "PUBLIC":
+        if row["kind"] != "PUBLIC" or (added is not None and row["path"] not in added):
             continue
+        selected = None if added is None else added[row["path"]]
         raw = blobs[row["path"]]
         try:
             text = raw.decode("utf-8-sig")
         except UnicodeError:
             binary.append(row["path"])
             continue
-        if row["path"].endswith(".py"):
+        lines = text.replace("\r\n", "\n").split("\n")
+        if row["path"].endswith(".py") and (
+            selected is None or any("import" in lines[n - 1] for n in selected)
+        ):
             try:
                 statements = _statements(row["path"], raw)
             except SyntaxError:
@@ -1751,6 +1798,8 @@ def scan_public(blobs: dict[str, bytes], decisions: list[dict]) -> tuple[list[di
             )
             imports = {}
             for line, *statement in statements:
+                if selected is not None and line not in selected:
+                    continue
                 names = _absolute(package, *statement)
                 targets = {p for name in names for p in private_modules.get(name, ())}
                 if targets:
@@ -1766,7 +1815,12 @@ def scan_public(blobs: dict[str, bytes], decisions: list[dict]) -> tuple[list[di
                 }
                 for line, targets in sorted(imports.items())
             )
-        scanned = _text_facts(raw, text)
+        numbered = (
+            tuple(enumerate(lines, 1))
+            if selected is None
+            else tuple((n, lines[n - 1]) for n in sorted(selected))
+        )
+        scanned = _text_facts(raw, text) if selected is None else _line_text_facts(numbered)
         for number, column, rule, assessment in scanned:
             findings.append(
                 {
@@ -1783,7 +1837,7 @@ def scan_public(blobs: dict[str, bytes], decisions: list[dict]) -> tuple[list[di
         is_registry = row["path"].startswith("config/") and row["path"].endswith(".json")
         if is_registry and registry_modules is None:
             registry_modules = _registry_private_modules(blobs, private_modules)
-        for number, line in enumerate(text.replace("\r\n", "\n").split("\n"), 1):
+        for number, line in numbered:
             if is_registry and (targets := _registry_module_targets(line, registry_modules or {})):
                 findings.append(
                     {
@@ -1795,7 +1849,7 @@ def scan_public(blobs: dict[str, bytes], decisions: list[dict]) -> tuple[list[di
                         "private_targets": sorted(targets),
                     }
                 )
-            refs = private_references(row["path"], line, private, blobs.keys())
+            refs = private_references(row["path"], line, private, paths)
             findings.extend(
                 {
                     "kind": "FINDING",
@@ -1847,21 +1901,26 @@ _TEXT_RULES = hashlib.sha256(  # SCANS and PRIVATE_PREFIXES, which a loaded code
 ).hexdigest()[:16]
 
 
+def _line_text_facts(numbered: Iterable[tuple[int, str]]) -> list[list[Any]]:
+    """The export text rules applied to the numbered lines their caller owns."""
+    scanned: list[list[Any]] = []
+    for number, line in numbered:
+        for rule, pattern in SCANS.items():
+            for match in pattern.finditer(line):
+                assessment = "REVIEW_REQUIRED"
+                if rule == "NO_INTERNAL_ID" and not re.search(
+                    r"thread|session|codex|claude|agent", line, re.I
+                ):
+                    assessment = "UUID_PURPOSE_UNSETTLED"
+                scanned.append([number, match.start() + 1, rule, assessment])
+    return scanned
+
+
 def _text_facts(raw: bytes, text: str) -> list[Any]:
     """One PUBLIC file's location-only pattern findings, kept by its bytes within a `generate`."""
 
     def found(_data: bytes) -> list[list[Any]]:
-        scanned: list[list[Any]] = []
-        for number, line in enumerate(text.replace("\r\n", "\n").split("\n"), 1):
-            for rule, pattern in SCANS.items():
-                for match in pattern.finditer(line):
-                    assessment = "REVIEW_REQUIRED"
-                    if rule == "NO_INTERNAL_ID" and not re.search(
-                        r"thread|session|codex|claude|agent", line, re.I
-                    ):
-                        assessment = "UUID_PURPOSE_UNSETTLED"
-                    scanned.append([number, match.start() + 1, rule, assessment])
-        return scanned
+        return _line_text_facts(enumerate(text.replace("\r\n", "\n").split("\n"), 1))
 
     def shaped(value: Any) -> bool:
         return isinstance(value, list) and all(
@@ -1885,18 +1944,36 @@ NOT_PROJECTED = {
 """Public registries the projection leaves whole, each with the reason a public test needs it."""
 
 
-def project_public(path: str, raw: bytes, private: set[str], tracked) -> tuple[bytes, list[str]]:
+def _projectable_registry(path: str) -> bool:
+    """Whether the export can rewrite a registry at this path."""
+    return (
+        path.startswith("config/registries/")
+        and path.endswith(".json")
+        and path not in NOT_PROJECTED
+    )
+
+
+type JSONPath = tuple[str | int, ...]
+
+
+def project_public(
+    path: str,
+    raw: bytes,
+    private: set[str],
+    tracked,
+    *,
+    origins: dict[JSONPath, JSONPath] | None = None,
+) -> tuple[bytes, list[str]]:
     """A PUBLIC registry as it is published: each row holding a private reference dropped.
 
     A row is an element of a top-level list or an entry of a top-level object; it is dropped when
     any string in it, key or value, earns a private reference by the scan's own rule; a test-size
     row loses only the private items of the path lists it reads (`size_row`). Any other
     file, an unreadable registry, or one with nothing to drop keeps its exact bytes; the private
-    registry is never changed. Returns the bytes and each dropped row's place, such as
+    registry is never changed. `origins` names source positions when list items change index.
+    Returns the bytes and each dropped row's place, such as
     `reach[3]` or `entries/<key>`."""
-    if not (path.startswith("config/registries/") and path.endswith(".json")):
-        return raw, []
-    if path in NOT_PROJECTED:
+    if not _projectable_registry(path):
         return raw, []
     try:
         text = raw.decode("utf-8-sig")
@@ -1941,7 +2018,13 @@ def project_public(path: str, raw: bytes, private: set[str], tracked) -> tuple[b
     projected: object
     dropped: list[str] = []
 
-    def size_row(place: str, row: dict, node: object) -> dict | None:
+    def moved(public: JSONPath, source: JSONPath) -> None:
+        if origins is not None and public != source:
+            origins[public] = source
+
+    def size_row(
+        place: str, row: dict, node: object, public_path: JSONPath, source_path: JSONPath
+    ) -> dict | None:
         """One test-size row as published, None when it goes. Its path lists (`inputs`, a reader's
         `within`) are what it reads, not who it is: only their private items go, so a public
         node keeps its row (a slow guard keeps its reader); an emptied `within` reads nothing."""
@@ -1949,6 +2032,7 @@ def project_public(path: str, raw: bytes, private: set[str], tracked) -> tuple[b
         if flagged(rest) or any(private_selector(n) for n in (node, row.get("pattern"))):
             dropped.append(place)
             return None
+        kept_items: dict[str, list[int]] = {}
         for field in ("inputs", "within"):
             items = row.get(field)
             if not isinstance(items, list):
@@ -1958,17 +2042,28 @@ def project_public(path: str, raw: bytes, private: set[str], tracked) -> tuple[b
                 continue
             gone = [j for j, item in enumerate(items) if flagged(item) or private_selector(item)]
             dropped.extend(f"{place}.{field}[{j}]" for j in gone)
-            public = [item for j, item in enumerate(items) if j not in gone]
+            retained = [j for j in range(len(items)) if j not in gone]
+            public = [items[j] for j in retained]
+            kept_items[field] = retained
             if field == "within" and items and not public:
                 dropped.append(place)
                 return None
             if len(public) != len(items):
                 row = {**row, field: public}
+        for field, retained in kept_items.items():
+            for position, source in enumerate(retained):
+                moved((*public_path, field, position), (*source_path, field, source))
         return row
 
     if isinstance(data, list):
-        dropped = [f"[{i}]" for i, row in enumerate(data) if flagged(row)]
-        projected = [row for row in data if not flagged(row)]
+        after = []
+        for i, row in enumerate(data):
+            if flagged(row):
+                dropped.append(f"[{i}]")
+            else:
+                moved((len(after),), (i,))
+                after.append(row)
+        projected = after
     elif isinstance(data, dict):
         kept: dict[str, object] = {}
         for key, value in data.items():
@@ -1977,12 +2072,13 @@ def project_public(path: str, raw: bytes, private: set[str], tracked) -> tuple[b
                 for i, row in enumerate(value):
                     place = f"{key}[{i}]"
                     if sizes and isinstance(row, dict):
-                        row = size_row(place, row, row.get("node"))
+                        row = size_row(place, row, row.get("node"), (key, len(rows)), (key, i))
                         if row is None:
                             continue
                     elif flagged(row) or (sizes and private_selector(row)):
                         dropped.append(place)
                         continue
+                    moved((key, len(rows)), (key, i))
                     rows.append(row)
                 kept[key] = rows
             elif isinstance(value, dict):
@@ -1990,10 +2086,20 @@ def project_public(path: str, raw: bytes, private: set[str], tracked) -> tuple[b
                 for name, row in value.items():
                     if sizes and isinstance(row, list) and not flagged(name):
                         # The policy's shape is public and its loader needs it: only nodes go.
-                        members[name] = [n for n in row if not (flagged(n) or private_selector(n))]
-                        dropped += [f"{key}/{name}/{n}" for n in row if n not in members[name]]
+                        retained = []
+                        for i, item in enumerate(row):
+                            if flagged(item) or private_selector(item):
+                                dropped.append(f"{key}/{name}/{item}")
+                            else:
+                                moved((key, name, len(retained)), (key, name, i))
+                                retained.append(item)
+                        members[name] = retained
                     elif sizes and isinstance(row, dict):
-                        if (published := size_row(f"{key}/{name}", row, name)) is not None:
+                        if (
+                            published := size_row(
+                                f"{key}/{name}", row, name, (key, name), (key, name)
+                            )
+                        ) is not None:
                             members[name] = published
                     elif flagged(name, row):
                         dropped.append(f"{key}/{name}")
@@ -2006,6 +2112,72 @@ def project_public(path: str, raw: bytes, private: set[str], tracked) -> tuple[b
     if not dropped:
         return raw, []
     return _like(projected, raw, text), dropped
+
+
+_JSON_TOKEN = re.compile(_REGISTRY_STRING.pattern + r'|[{}[\]:,]|[^{}\[\]:,"\s]+')
+type JSONLocations = dict[tuple[JSONPath, str], tuple[int, int]]
+
+
+def _json_locations(raw: bytes) -> JSONLocations:
+    """Key and value token positions in JSON already parsed by the projection owner."""
+    text = raw.decode("utf-8-sig")
+    starts = [0, *(match.end() for match in re.finditer("\n", text))]
+    stream = iter(_JSON_TOKEN.finditer(text))
+    found: JSONLocations = {}
+
+    def note(trail: JSONPath, kind: str, token: re.Match[str]) -> None:
+        line = bisect_right(starts, token.start())
+        found[trail, kind] = (line, token.start() - starts[line - 1] + 1)
+
+    def walk(token: re.Match[str], trail: JSONPath) -> None:
+        opening = token.group()
+        if opening not in ("[", "{"):
+            note(trail, "value", token)
+            return
+        index = 0
+        for child in stream:
+            value = child.group()
+            if value in ("]", "}"):
+                return
+            if value == ",":
+                continue
+            if opening == "{":
+                key = (*trail, json.loads(value))
+                note(key, "key", child)
+                next(stream)  # colon in this already parsed object
+                walk(next(stream), key)
+            else:
+                walk(child, (*trail, index))
+                index += 1
+
+    walk(next(stream), ())
+    return found
+
+
+def project_added_lines(
+    path: str, raw: bytes, private: set[str], tracked: Collection[str], added: Collection[int]
+) -> tuple[bytes, dict[int, dict[int, int]]]:
+    """The export bytes and edited source lines of their surviving JSON keys and values.
+
+    The nested map is published line, then published column, then source line. A scope
+    that was not reserialized has the same line numbers.
+    """
+    origins: dict[JSONPath, JSONPath] = {}
+    projected, dropped = project_public(path, raw, private, tracked, origins=origins)
+    if not dropped:
+        return raw, {line: {1: line} for line in added}
+    before = _json_locations(raw)
+    selected: dict[int, dict[int, int]] = {}
+    for (trail, kind), (line, column) in _json_locations(projected).items():
+        source = trail
+        for length in range(len(trail), 0, -1):
+            if original := origins.get(trail[:length]):
+                source = (*original, *trail[length:])
+                break
+        source_line, _ = before[source, kind]
+        if source_line in added:
+            selected.setdefault(line, {})[column] = source_line
+    return projected, selected
 
 
 def _like(value: object, raw: bytes, text: str) -> bytes:
@@ -2102,13 +2274,7 @@ def _generate(sha: str, blobs: dict[str, bytes], modes: dict[str, str]) -> tuple
                 config_dependencies.add(path)
     # These files are named by environment setup and by the maintained gate; the identity
     # successor sets are read as one directory by scripts/identity_readout.py, as the ledger is.
-    config_dependencies.update(
-        p
-        for p in blobs
-        if p.startswith("config/requirements-")
-        or p.startswith("config/registries/")
-        or p.startswith("config/identity-successors/")
-    )
+    config_dependencies.update(default_public_config(blobs))
     initial = [
         dict(path=p, kind=classify(p, runtime, tests, config_dependencies, declared=declared)[0])
         for p in sorted(blobs)

@@ -9,8 +9,7 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any, Final, NamedTuple
 
-from alphalattice.foundation.data_layer.history_runtime import define_in
-from alphalattice.foundation.data_layer.log import HostLog
+from alphalattice.foundation.data_layer.log import HostLog, define_in
 
 CONCLUDED: Final = "day.concluded"
 """The event of the word a day's update came to; its subject is the update's Task."""
@@ -45,9 +44,15 @@ _LATEST: Final = (
 )
 _IS_OPENED: Final = f"SELECT 1 FROM event WHERE type = '{OPENED}' AND subject_id = ?"
 _ENTRY_OF: Final = "SELECT coalesce(goal_id, task_id) FROM task WHERE task_id = ?"
+SENTENCE: Final = (
+    "SELECT json_extract(e.attrs, '$.sentence') AS said FROM event e"
+    " WHERE e.type = 'goal.set' AND e.subject_id = ?1 AND said IS NOT NULL ORDER BY e.seq LIMIT 1"
+)
+"""The person's sentence a goal was first given, at its opening or by a later request."""
 _FACTS: Final = (
     "SELECT json_object("
-    "'began', (SELECT json(e.attrs) FROM goal g JOIN event e ON e.seq = g.set_seq"
+    f"'sentence', ({SENTENCE}),"
+    " 'began', (SELECT json(e.attrs) FROM goal g JOIN event e ON e.seq = g.set_seq"
     " WHERE g.goal_id = ?1),"
     " 'began_by', (SELECT e.actor_kind FROM goal g JOIN event e ON e.seq = g.set_seq"
     " WHERE g.goal_id = ?1),"
@@ -152,7 +157,7 @@ def work_facts(
     began, ended = held["began"] or {}, held["ended"] or {}
     entered, asked = held["entered"] or {}, held["asked_by"] or {}
     return WorkFacts(
-        sentence=began.get("sentence"),
+        sentence=held["sentence"],
         began_by=held["began_by"],
         host=began.get("host") or ended.get("host") or entered.get("host") or asked.get("vendor"),
         model=ended.get("model") or entered.get("model"),
@@ -178,6 +183,7 @@ def _record(
 __all__ = [
     "CONCLUDED",
     "OPENED",
+    "SENTENCE",
     "TryFacts",
     "WorkFacts",
     "conclude",

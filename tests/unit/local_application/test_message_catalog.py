@@ -4,7 +4,8 @@ import re
 
 import pytest
 
-from alphalattice.interface.local_application.message_catalog import catalog_words
+from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
+from alphalattice.interface.local_application.message_catalog import catalog_words, factor_named
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/message_catalog.py"
 
@@ -19,3 +20,12 @@ TRADES = re.compile(
 def test_no_word_of_the_product_buys_or_sells() -> None:
     said = [(code, one) for code, forms in catalog_words().items() for one in forms.values()]
     assert [(code, one) for code, one in said if TRADES.search(one)] == []
+
+
+@pytest.mark.proves("local_application.a_factor_is_offered_by_what_it_is")
+def test_every_factor_on_offer_says_what_it_is() -> None:
+    """An agent asked in words picks one from a list: its id alone says nothing to it."""
+    offered = [one.factor_id for one in FeatureCatalog.load().factors]
+    assert [one for one in offered if ": " not in factor_named(one)] == []
+    assert factor_named("rev_21").startswith("Reversal (1 month): ")
+    assert factor_named("a_factor_of_my_own") == "a_factor_of_my_own"

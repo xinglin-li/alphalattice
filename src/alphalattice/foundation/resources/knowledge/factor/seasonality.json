@@ -1,0 +1,48 @@
+{
+ "title": {
+  "en": "The same month, year after year",
+  "zh": "同月效应"
+ },
+ "names": {
+  "en": [
+   "seasonality_12m",
+   "same calendar month",
+   "seasonal returns"
+  ],
+  "zh": [
+   "季节性",
+   "同月效应",
+   "日历效应"
+  ]
+ },
+ "claim": {
+  "en": "Stocks that did well in one calendar month tended to do well in that month again, for up to five years.",
+  "zh": "在某一日历月表现较好的股票，此后至多五年内，在同一月份往往再次表现较好。",
+  "by": [
+   "heston10"
+  ]
+ },
+ "ignored": {
+  "en": "A yearly rhythm is spread over twelve months, and a monthly signal loses it.",
+  "zh": "年度规律被分摊到十二个月，按月的信号因此无法体现。"
+ },
+ "instead": {
+  "en": "Average each stock's return in the coming calendar month over past years, and test it beside 12-month momentum, which shares its newest year.",
+  "zh": "计算每只股票往年同一月份的平均收益，与 12 个月动量一并检验，两者共用最近一年的数据。"
+ },
+ "fails": {
+  "en": "It asks for several years of history of every stock, so new companies have no value.",
+  "zh": "每只股票都需要多年历史，新上市公司没有数值。"
+ },
+ "against": {
+  "en": "A later study finds the same rhythm in other known patterns too, and takes it for their echo and not for a separate finding.",
+  "zh": "后续研究在其他已知规律中也发现同样的节律，认为它是这些规律的反映，而非独立发现。",
+  "by": [
+   "keloharju"
+  ]
+ },
+ "use": [
+  "study run"
+ ],
+ "checked": "2026-12-25"
+}

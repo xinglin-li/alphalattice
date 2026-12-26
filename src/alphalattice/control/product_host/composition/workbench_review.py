@@ -21,7 +21,7 @@ from alphalattice.control.product_host.composition.local_web_query import _optio
 from alphalattice.control.product_host.composition.research_delivery import filing_address
 from alphalattice.control.product_host.composition.work_notes import DayWord
 from alphalattice.evidence.alternative_evidence.documents.contracts import DocumentRejectionCode
-from alphalattice.interface.local_application.person_report import Language
+from alphalattice.interface.local_application.person_report import Language, read_to_words
 from alphalattice.interface.local_application.review_page import (
     Filing,
     ReviewReading,
@@ -38,6 +38,7 @@ from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
     holding_weights,
     qualify_span_handle,
 )
+from alphalattice.oversight.chief_risk_officer.decision.review_standing import review_lapsed
 
 if TYPE_CHECKING:
     from alphalattice.control.product_host.composition.committee import Floor
@@ -132,7 +133,11 @@ def workbench_review(
             shown = _named_in_chinese(shown, application)
         opens = cast(datetime | None, held["opens"])
         passed = opens is not None and opens <= now
-        expired = view.recommendation.evidence_expires_at < now
+        reviewed = view.recommendation
+        expired = review_lapsed(
+            published_at=view.publication.published_at,
+            evidence_expires_at=reviewed.evidence_expires_at,
+        )
         return {
             "status": "REVIEW",
             "selector": chosen.request_fields(),
@@ -146,6 +151,7 @@ def workbench_review(
             },
             "entry_passed": passed,
             "expired": expired,
+            "read_to": read_to_words(reviewed.evidence_as_of, language),
             **{key: value for key, value in shown.items() if key not in {"watch", "verdict"}},
             "companies": watched_companies(shown, language),
             "says": review_says(

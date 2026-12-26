@@ -1,57 +1,60 @@
-"""The paper behind each installed formula, read from the one packaged table.
+"""The paper behind each installed formula, read from the packaged knowledge.
 
 A catalogue's own ``literature_sources`` is part of the core bundle's identity and names a wrong
-paper for some formulas, so no answer shows it for an installed formula: it shows this table's.
+paper for some formulas, so no answer shows it for an installed formula: it shows the paper that
+`knowledge/factor-formulas.json` gives it, from the one table of sources (`known_sources`).
 """
 
 from __future__ import annotations
 
 import json
 from collections.abc import Iterable, Mapping
+from functools import cache
 from importlib.resources import files
 from typing import Any, Final, cast
 
+from alphalattice.capabilities.knowledge.known import (
+    DOI_ADDRESS,
+    Said,
+    entry_of_factor,
+    known_entries,
+    known_sources,
+)
 from alphalattice.foundation.feature_engine.producers.factors.catalog import (
     installed_formula_specs,
 )
 
-DOI_ADDRESS: Final = "https://doi.org/"
-"""Where a paper is opened by its DOI."""
 _ORIGINS: Final = {
     "common": "a common measure, from no one paper",
     "own": "AlphaLattice's own formula, from no paper",
 }
+_AFTER_PUBLICATION: Final = "trap/after-publication"
+"""What a published factor earns afterwards, shown beside every formula that has a paper."""
 
 
-def factor_papers() -> dict[str, Any]:
-    """The table: `papers` by key, each formula's row, the paper `against` each family, and the
-    one on what a factor earns once it is `published`.
-
-    A formula's row holds its `family` and one of `paper` (a key), `person` (whom an indicator is
-    named after) or `origin` (`common` or `own`: no paper).
-    """
-    table = files("alphalattice.foundation.resources").joinpath("knowledge/factor-papers.json")
-    return cast(dict[str, Any], json.loads(table.read_text(encoding="utf-8")))
+@cache
+def factor_formulas() -> Mapping[str, Mapping[str, str]]:
+    """Each installed formula's row, read once a process: its `family` and one of `paper` (a
+    source's key), `person` (whom an indicator is named after) or `origin` (`common` or `own`:
+    no paper)."""
+    table = files("alphalattice.foundation.resources").joinpath("knowledge/factor-formulas.json")
+    return cast(Mapping[str, Mapping[str, str]], json.loads(table.read_text(encoding="utf-8")))
 
 
 def cited_definitions(specifications: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
     """Formulas as an answer shows them: `literature_sources` names the table's paper for an
     installed formula. A note the workspace wrote itself stays as written."""
-    table = factor_papers()
+    formulas = factor_formulas()
     stated = {(s.formula_ref, s.literature_sources): s.factor_id for s in installed_formula_specs()}
 
     def source(one: Mapping[str, Any]) -> list[str]:
         name = stated.get((one["formula_ref"], tuple(one["literature_sources"])))
         if name is None:
             return list(one["literature_sources"])
-        row = table["formulas"][name]
+        row = formulas[name]
         if "paper" not in row:
             return [row.get("person") or _ORIGINS[row["origin"]]]
-        paper = table["papers"][row["paper"]]
-        return [
-            f"{', '.join(paper['authors'])} ({paper['year']}). {paper['title']}. "
-            f"{paper['journal']}. {DOI_ADDRESS}{paper['doi']}"
-        ]
+        return [known_sources()[row["paper"]].cited]
 
     return [{**one, "literature_sources": source(one)} for one in specifications]
 
@@ -82,21 +85,38 @@ def cited_answer(answer: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def page_sources(factor_ids: Iterable[str]) -> dict[str, Any]:
-    """What the factor page names: each of these factors' row with the paper `against` its family,
-    and every paper by its authors with their year, and its DOI. The workspace's own have none."""
-    table = factor_papers()
-    rows = {name: table["formulas"][name] for name in factor_ids if name in table["formulas"]}
+    """What the factor page names: each of these factors' row with the entry that covers it
+    (`known`), what those entries say of its limits, and the papers of both by their authors with
+    their year, and their DOI. The workspace's own factors have none."""
+    formulas, entries = factor_formulas(), known_entries()
+    covered = entry_of_factor()
+    rows = {
+        name: {**formulas[name], "known": covered[name]} for name in factor_ids if name in formulas
+    }
+    said = {
+        key: [_said(entries[key].fails), _said(entries[key].against)]
+        for key in {row["known"] for row in rows.values()}
+    }
+    published = _said(entries[_AFTER_PUBLICATION].claim)
+    named = {row["paper"] for row in rows.values() if "paper" in row}
+    named |= {by for limits in (*said.values(), [published]) for one in limits for by in one["by"]}
     return {
-        "factors": {
-            name: row | {"against": table["against"][row["family"]]} for name, row in rows.items()
-        },
+        "factors": rows,
+        "known": said,
+        "published": published,
         "papers": {
-            key: {"by": f"{', '.join(paper['authors'])} {paper['year']}", "doi": paper["doi"]}
-            for key, paper in table["papers"].items()
+            key: {"by": f"{', '.join(paper.authors)} {paper.year}", "doi": paper.doi}
+            for key in sorted(named)
+            if (paper := known_sources()[key]).doi
         },
-        "published": table["published"],
         "papers_at": DOI_ADDRESS,
     }
 
 
-__all__ = ["cited_answer", "cited_definitions", "factor_papers", "page_sources"]
+def _said(part: Said) -> dict[str, Any]:
+    """One statement of an entry in both languages, with the papers it rests on."""
+    papers = [by for by in part.by if by in known_sources() and known_sources()[by].doi]
+    return {"en": part.en, "zh": part.zh, "by": papers}
+
+
+__all__ = ["cited_answer", "cited_definitions", "factor_formulas", "page_sources"]

@@ -10,12 +10,13 @@ const Chart = (() => {
 
   /* ---- a scale: whole steps from the lowest value to the highest, and the word at each ---- */
   /* Nothing is among the steps, but for what is read near its own height (`close`), and there are `most` at most; what is past the
-   * last by less than `over` of a step is drawn over its edge. What is `counted` has whole steps. */
-  function scaleOf(values, most = 5, over = 0.1, {close = false, counted = false} = {}) {
+   * last by less than `over` of a step is drawn over its edge. What is `counted` has whole steps, and `held` is the step of another picture,
+   * whose scale this one shares. */
+  function scaleOf(values, most = 5, over = 0.1, {close = false, counted = false, held = 0} = {}) {
     const reach = close ? values : [0, ...values], low = Math.min(...reach), high = Math.max(...reach), base = 10 ** Math.floor(Math.log10((high - low || 0.01) / most));
-    const ends = (step) => [Math.floor(low / step + over), Math.ceil(high / step - over)], step = [1, 2, 2.5, 5, 10, 20].map((x) => x * base).find((x) => { const [a, b] = ends(x); return b - a <= most && !(counted && x % 1); });
+    const ends = (step) => [Math.floor(low / step + over), Math.ceil(high / step - over)], step = held || [1, 2, 2.5, 5, 10, 20].map((x) => x * base).find((x) => { const [a, b] = ends(x); return b - a <= most && !(counted && x % 1); });
     const [from, last] = ends(step), to = Math.max(last, from + 1), top = (value) => 100 * (to - value / step) / (to - from);
-    return {step, all: Array.from({length: to - from + 1}, (_, i) => (from + i) * step), top, left: (value) => 100 - top(value)};
+    return {step, all: Array.from({length: to - from + 1}, (_, i) => Number(((from + i) * step).toPrecision(12))), top, left: (value) => 100 - top(value)};
   }
   /* A price's, from its own lowest to its own highest. */
   const near = (values) => scaleOf(values, 5, 0.1, {close: true});
@@ -112,9 +113,9 @@ const Chart = (() => {
   const inkOf = (x) => x.ink ? html` style="--dot-ink:${x.ink}"` : '';
 
   /* ---- the ground of a picture over places, and what the pointer reads of it ---- */
-  /* Which of `n` places have a word under them: at most nine, evenly apart and the last among them. */
-  const spaced = (n) => { const step = Math.ceil(n / 9); return Array.from({length: Math.ceil(n / step)}, (_, k) => n - 1 - k * step).reverse(); };
-  const middle = (plot, i) => 100 * (plot.band ? (i + 0.5) / plot.n : i / (plot.n - 1 || 1));
+  /* Which of `n` places have a word under them: at most `most`, evenly apart and the last among them. */
+  const spaced = (n, most = 9) => { const step = Math.ceil(n / most); return Array.from({length: Math.ceil(n / step)}, (_, k) => n - 1 - k * step).reverse(); };
+  const middle = (plot, i) => 100 * (plot.band || plot.n < 2 ? (i + 0.5) / plot.n : i / (plot.n - 1));
   const sheet = (marks) => html`<svg viewBox="0 0 ${WIDE} ${HIGH}" preserveAspectRatio="none" aria-hidden="true">${marks}</svg>`;
   const put = ([left, top]) => `${(WIDE * left / 100).toFixed(1)} ${(HIGH * top / 100).toFixed(1)}`;
   /* The road through a line's points, joined straight: what lies between two of them was never measured. A day without a value is
@@ -123,6 +124,8 @@ const Chart = (() => {
   const road = (all) => runs(all).map((run) => `M${run.map(put).join('L')}${run.length > 1 ? '' : 'h0'}`).join('');
   /* What lies between the road and a height of its field. */
   const filled = (all, foot) => runs(all).map((run) => `M${run.map(put).join('L')}V${foot}H${put(run[0]).split(' ')[0]}Z`).join('');
+  /* What lies between two roads over the same places. */
+  const enclosed = (low, high) => `M${[...low, ...high.reverse()].map(put).join('L')}Z`;
   /* The same road as points close together, for what a name must not stand on. */
   const along = (all) => runs(all).flatMap((run) => between(run)), between = (all) => all.flatMap(([x, y], i) => { const [a, b] = all[i - 1] || [x, y], n = Math.max(1, Math.ceil(Math.max(x - a, Math.abs(y - b)) / 2)); return Array.from({length: n}, (_, k) => [a + (x - a) * (k + 1) / n, b + (y - b) * (k + 1) / n]); });
   /* `plot`: `n` places, `band` where each is a bar's own slot, `tip(i)` what its sheet says, `dots(i)` how high each line stands
@@ -142,6 +145,7 @@ const Chart = (() => {
       ${below(foot.map(([i, word]) => [middle(plot, i), word]), order, LEAST - tick - room)}
       ${isBlank(said) && isBlank(beside) ? '' : html`<figcaption>${said}${beside}</figcaption>`}</figure>`;
   }
+  const ground = (name, tip) => html`<span class="plot-key is-usual"><span class="hint" data-tip="${tip}" tabindex="0">${name}</span></span>`; // the key of the range behind a line, and under the pointer what the range is
   const sheets = new Map(); // what a dot's own sheet says, by the press that opens it
   /* The last line of a sheet leads where a press on its mark does: what a mark with a `key` opens, or of a day of lines what `go`
    * says, {word, page, extra}. */
@@ -176,38 +180,48 @@ const Chart = (() => {
    * the four it is, and with `under: 'fall'` a pair's falls stand in a lower field under the same days. One or two lines are named
    * where they end, with what they came to there, and more in a legend under them, where a name pointed at leaves the others faint.
    * `mark`, {value, name}, is a dashed line at one value; `calls`, {at, of, name}, names a place of the line `of`; `since`, {at,
-   * name}, is a day from which something held; `go(i)` is where a day leads (`leads`); and the picture a page is of is `tall`. The
-   * scale is `scaled`: `near` is one beside the plain one. A day without a value is null. */
-  function lines(id, {line, names, days, lines: all, draws = 'net', under = '', tell = percent, words = draws === 'level' ? plain : parts, unit = '', mark = null, calls = [], since = null, scaled = scaleOf, label, beside = '', tall = false, go = null}) {
+   * name}, is a day from which something held; `usual`, {name, low, high}, is the range each day lies in as a rule, a quiet ground
+   * behind the lines, named in a key of its own (`ground`); a line whose card says its name and its figure is not `ended` by them; `go(i)` is where a day leads (`leads`); and the picture a page is of is `tall`. The
+   * scale is `scaled`: `near` is one beside the plain one. `one` is for a small picture among several, {scale, high}: their own scale and
+   * its height in px, the lines named once for all of them. A day without a value is null. */
+  function lines(id, {line, names, days, lines: all, draws = 'net', under = '', tell = percent, words = draws === 'level' ? plain : parts, unit = '', mark = null, calls = [], since = null, usual = null, ended = true, scaled = scaleOf, label, beside = '', tall = false, go = null, one = null}) {
     const paired = Boolean(line);
     if (paired) ({days, lines: all} = pair(line, names));
     all = all.filter((x) => known(x.values).length);
-    const plot = {n: days.length, days, all, draws, paired, tell}, wordOf = (x) => paired && draws === 'excess' ? say('excess') : x.name, high = highOf(unit);
-    const shown = DRAWS[draws](all), few = shown.length <= 2, scale = scaled(known([...shown.flatMap((x) => x.values), ...(mark ? [mark.value] : [])]));
+    const plot = {n: days.length, days, all, draws, paired, tell}, wordOf = (x) => paired && draws === 'excess' ? say('excess') : x.name, high = one?.high || highOf(unit);
+    const shown = DRAWS[draws](all), few = shown.length <= 2, scale = one?.scale || scaled(known([...shown.flatMap((x) => x.values), ...(usual ? [...usual.low, ...usual.high] : []), ...(mark ? [mark.value] : [])]));
     const lower = under === 'fall' ? {shown: DRAWS.fall(all), word: say('below')} : null;
     if (lower) lower.scale = scaleOf(known(lower.shown.flatMap((x) => x.values)), 3);
     const through = (values, on = scale) => values.map((value, i) => Number.isFinite(value) ? [middle(plot, i), on.top(value)] : null), said = (value, words) => Number.isFinite(value) ? words(value) : '\u2013';
-    const ends = endsOf(few ? readIn(shown).map((x) => ({top: scale.top(last(x)), name: `${wordOf(x)} ${tell(last(x))}`, cls: look(x), ink: x.ink})) : [], high), foot = lower ? lower.shown.slice(-1).map((x) => ({top: lower.scale.top(last(x)), name: `${lower.word} ${percent(last(x))}`, cls: look(x)})) : [], room = roomOf([...ends, ...foot]);
+    const ends = endsOf(few && ended ? readIn(shown).map((x) => ({top: scale.top(last(x)), name: one ? tell(last(x)) : `${wordOf(x)} ${tell(last(x))}`, cls: look(x), ink: x.ink})) : [], high), foot = lower ? lower.shown.slice(-1).map((x) => ({top: lower.scale.top(last(x)), name: `${lower.word} ${percent(last(x))}`, cls: look(x)})) : [], room = roomOf([...ends, ...foot]);
     /* The names in the field: the dashed line's own, and a place's beside its dot. */
     const speak = calls.map(({at: day, of, name}) => ({...shown[of], name, left: middle(plot, day), top: scale.top(shown[of].values[day])}));
     const [head, level, ...placed] = named([{name: since?.name, sides: HEAD, left: since ? middle(plot, since.at) : 0, top: 0}, {name: mark?.name, sides: LEVEL, left: 100, top: mark ? scale.top(mark.value) : 0}, ...speak], {aside: tickOf([{scale, words}, ...(lower ? [{...lower, words}] : [])]), room, high, ends, roads: shown.flatMap((x) => along(through(x.values)))});
     const dot = (x, left, top, name = '') => html`<i class="plot-spot ${look(x)}" style="left:${at(left)};top:${at(top)}${x.ink ? ';--dot-ink:' + x.ink : ''}" aria-hidden="true">${name}</i>`;
     const roadOf = (x, on, i) => { const points = through(x.values, on), way = road(points); return html`${on !== scale && x.kind === 'ours' ? html`<path class="plot-area" d="${filled(points, 0)}"/>` : ''}<path class="plot-line ${look(x)} is-nth-${i + 1}"${inkOf(x)} d="${way}"/>${plot.n <= EACH ? html`<path class="plot-ends ${look(x)} is-nth-${i + 1}"${inkOf(x)} d="${points.filter(Boolean).map((one) => `M${put(one)}h0`).join('')}"/>` : ''}`; };
     const zero = (on) => on.all[0] < 0 && on.all.at(-1) > 0 ? dashed(on.top(0)) : '', follow = (x, n, i) => html`<i class="plot-dot ${look(x)}" aria-hidden="true" style="${x.ink ? `--dot-ink:${x.ink};` : ''}--dot-at:var(--plot-${n}-${i})"></i>`;
-    const fields = [{scale, words, unit, ends, marks: html`${mark ? dashed(scale.top(mark.value), level) : zero(scale)}${sheet(shown.map((x, i) => roadOf(x, scale, i)))}${since ? upright(middle(plot, since.at), head) : ''}${few ? shown.map((x) => dot(x, middle(plot, lastAt(x)), scale.top(last(x)))) : ''}${speak.map((x, i) => dot(x, x.left, x.top, placed[i]))}${shown.map((x, i) => follow(x, 0, i))}`}];
+    const fields = [{scale, words, unit, ends, marks: html`${mark ? dashed(scale.top(mark.value), level) : zero(scale)}${sheet(html`${usual ? html`<path class="plot-usual" d="${enclosed(usual.low.map((value, i) => [middle(plot, i), scale.top(value)]), usual.high.map((value, i) => [middle(plot, i), scale.top(value)]))}"/>` : ''}${shown.map((x, i) => roadOf(x, scale, i))}`)}${since ? upright(middle(plot, since.at), head) : ''}${few ? shown.map((x) => dot(x, middle(plot, lastAt(x)), scale.top(last(x)))) : ''}${speak.map((x, i) => dot(x, x.left, x.top, placed[i]))}${shown.map((x, i) => follow(x, 0, i))}`}];
     if (lower) fields.push({scale: lower.scale, words, ends: foot, marks: html`${sheet(lower.shown.map((x, i) => roadOf(x, lower.scale, i)))}${lower.shown.map((x, i) => follow(x, 1, i))}`});
     // on a day a line has no value its dot stands far over the picture, where nothing shows it
     plot.dots = (i) => [{shown, scale}, ...(lower ? [lower] : [])].flatMap((x, n) => x.shown.map((one, k) => [`--plot-${n}-${k}`, Number.isFinite(one.values[i]) ? at(x.scale.top(one.values[i])) : '-999%']));
     /* The place under the pointer: where each line stands, and of a pair how far ours is ahead and how far below its peak. */
     plot.tip = (i) => {
       const told = readIn(shown).map((x) => row(look(x), x.ink, wordOf(x), said(x.values[i], tell))), excess = paired && draws === 'net' ? row('', '', say('excess'), percent(ahead(all[1].values[i], all[0].values[i]))) : '';
-      return html`<b>${days[i]}</b>${told}${excess}${lower ? row('', '', lower.word, said(lower.shown.at(-1).values[i], percent)) : ''}${leads(go?.(i))}`;
+      return html`<b>${days[i]}</b>${told}${usual ? row('', '', usual.name, say('between', {from: tell(usual.low[i]), to: tell(usual.high[i])})) : ''}${excess}${lower ? row('', '', lower.word, said(lower.shown.at(-1).values[i], percent)) : ''}${leads(go?.(i))}`;
     };
-    plot.spans = draws !== 'level';
+    plot.spans = draws !== 'level' && !one;
     plot.said = () => plot.chosen ? came(plot) : few ? '' : shown.map((x, i) => html`<span class="plot-key ${look(x)} is-nth-${i + 1}"${inkOf(x)}>${wordOf(x)}</span>`);
     /* Under several years each stands at its first day, under fewer a month, and under less than one a day. */
     const long = Date.parse(days.at(-1)) - Date.parse(days[0]) > 300 * 864e5, turns = days.map((day, i) => [i, day.slice(0, 4)]).filter(([i, year]) => i && year !== days[i - 1].slice(0, 4));
-    return frame(id, plot, fields, {label, beside, room, cls: (tall ? ' is-tall' : '') + (speak.some((x) => x.top * high / 100 < DOT + LINE) ? ' is-headed' : ''), foot: turns.length > 2 ? turns : spaced(days.length).map((i) => [i, long ? days[i].slice(0, 7) : days[i].slice(5)])});
+    return frame(id, plot, fields, {label, beside, room, cls: (tall ? ' is-tall' : '') + (speak.some((x) => x.top * high / 100 < DOT + LINE) ? ' is-headed' : ''), foot: !one && turns.length > 2 ? turns : spaced(days.length, one ? 3 : 9).map((i) => [i, long ? days[i].slice(0, 7) : days[i].slice(5)])});
+  }
+  /* The same story at several times, a small picture of two lines each: `all` of {key, name, note, on, days, lines}, `on` the one the
+   * card speaks of. All have one scale, so a fall in one is as deep as it looks beside another; and each is as high as its own lines
+   * reach down. `beside` stands after the last, under what the two lines are. */
+  function several(id, {label, all, tell = percent, beside = ''}) {
+    const values = (some) => some.flatMap((x) => x.lines.flatMap((line) => line.values)), whole = scaleOf(values(all)), most = Math.max(...values(all));
+    const small = (x) => { const scale = scaleOf([most, ...values([x])], 5, 0.1, {held: whole.step}), high = Math.round(param('plot-high') * (scale.all.length - 1) / (whole.all.length - 1)); return html`<section style="--plot-high:${high}px"><h3${x.on ? html` class="is-on"` : ''}>${x.name}</h3>${x.note ? html`<p>${x.note}</p>` : ''}${lines(`${id}:${x.key}`, {label: `${label} ${x.name}`, days: x.days, lines: x.lines, tell, one: {scale, high}})}</section>`; };
+    return html`<div class="plot-several" role="figure" aria-label="${label}">${all.map(small)}<div class="plot-beside">${readIn(all[0].lines).map((x) => html`<span class="plot-key ${look(x)}">${x.name}</span>`)}${beside}</div></div>`;
   }
   /* What the lines came to over a span drawn on them, between two of their own days: a span starts from nothing, and a fall is
    * from a peak in it. Of a pair the excess is said beside both. A press lets the span go. */
@@ -290,16 +304,20 @@ const Chart = (() => {
   /* `rows` of {key, name, x, y, said, kind, told}, where `told` is what stands beside its dot. `x` and `y` say what each axis
    * counts, {name, words}, and no dot stands past an end of either, where the words are; `mark`, {value, name}, is the dashed
    * line across, at a value of the axis below, named at its head or its foot where the dots' own names leave it room, `same` names the one on which
-   * both axes say the same; `beside` stands under it all, and one that is `lined` is as high as the rows beside it. */
+   * both axes say the same; `beside` stands under it all, and one that is `lined` is as high as the rows beside it.
+   * A row's `near`, {key: how near}, are the few it is drawn to while it is the open one, the thicker the nearer. */
   function points({rows: all, label, x: across, y: up, mark = null, same = '', lined = false, act = 'card', opens = say('opens'), beside = ''}) {
-    const low = scaleOf([...all.map((one) => one.x), ...(mark ? [mark.value] : [])], 8, 1e-9), side = scaleOf([...all.map((one) => one.y), ...(same ? [low.all.at(-1)] : [])], 5, 1e-9), room = Math.max(across.name ? AWAY + roomOf([{name: across.name}]) : LINE, same ? roomOf([{name: same}]) : 0), tick = tickOf([{scale: side, words: up.words || plain}]), order = toldFirst(all);
+    const low = scaleOf([...all.map((one) => one.x), ...(mark ? [mark.value] : [])], 8, 1e-9), side = scaleOf([...all.map((one) => one.y), ...(same ? [low.all.at(-1)] : [])], 5, 1e-9), room = Math.max(across.name ? AWAY + roomOf([{name: across.name}]) : LINE, same ? roomOf([{name: same}]) : 0), tick = tickOf([{scale: side, words: up.words || plain}]), open = all.find((one) => one.key && one.key === Board.opened()), ties = Object.entries(open?.near || {}).length > 0;
+    const order = toldFirst(ties ? all.map((one) => one === open || open.near[one.key] ? {...one, kind: 'lead', told: one.told || one.key} : {...one, told: '', faded: true}) : all);
     const level = same ? [0, low.all.at(-1)].map((value) => [low.left(value), side.top(value)]) : [], high = highOf(up.name, lined ? param('plot-rows') * param('plot-row') : undefined), foot = high - LINE, ends = {...HEAD, 'before-foot': (w) => [HEAD.before(w)[0], foot], 'after-foot': (w) => [HEAD.after(w)[0], foot]};
-    const spots = order.map((one) => ({left: low.left(one.x), top: side.top(one.y), name: one.told})), names = named([...spots, {name: mark?.name, sides: ends, left: mark ? low.left(mark.value) : 0, top: 0}], {aside: tick, room, high, roads: [...(mark ? Array.from({length: 41}, (_, k) => [low.left(mark.value), 2.5 * k]) : []), ...along(level)]});
+    const spots = order.map((one) => ({left: low.left(one.x), top: side.top(one.y), name: one.told})), names = named([...spots, {name: mark?.name, sides: ends, left: mark ? low.left(mark.value) : 0, top: 0}], {aside: tick, room, high, ends: same ? [{top: level[1][1]}] : [], roads: [...(mark ? Array.from({length: 41}, (_, k) => [low.left(mark.value), 2.5 * k]) : []), ...along(level)]});
+    const pointOf = (i) => [spots[i].left, spots[i].top], from = order.findIndex((one) => ties && one.key === open.key), tied = !ties ? [] : order.flatMap((one, i) => one.faded || i === from ? [] : [html`<path class="plot-tie" style="--tie:${open.near[one.key]}" d="${road([pointOf(from), pointOf(i)])}"/>`]);
     const dots = order.map((one, i) => spot(one, `left:${at(spots[i].left)};top:${at(spots[i].top)}`, names[i], act, opens));
-    return html`<figure class="page-picture is-still${up.name ? ' is-named' : ''}" data-dots style="--plot-ends:${room}px;--plot-tick:${tick}px"><div class="page-plot" role="group" aria-label="${label}"><div class="plot-part">${standing(side, up.words || plain, up.name)}<div class="plot-field">${ruled(side.all.map(side.top), low.all.map(low.left))}${same ? html`${sheet(html`<path class="plot-level" d="${road(level)}"/>`)}<small class="plot-ended is-mark" style="top:${at(level[1][1])}">${same}</small>` : ''}${mark ? upright(low.left(mark.value), names.at(-1)) : ''}${dots}</div></div></div>${lying(low, across.words || plain, across.name, LEAST - tick - room)}${isBlank(beside) ? '' : html`<figcaption>${beside}</figcaption>`}<output class="plot-tip"></output></figure>`;
+    return html`<figure class="page-picture is-still${up.name ? ' is-named' : ''}" data-dots style="--plot-ends:${room}px;--plot-tick:${tick}px"><div class="page-plot" role="group" aria-label="${label}"><div class="plot-part">${standing(side, up.words || plain, up.name)}<div class="plot-field">${ruled(side.all.map(side.top), low.all.map(low.left))}${same ? html`${sheet(html`<path class="plot-level" d="${road(level)}"/>${tied}`)}<small class="plot-ended is-mark" style="top:${at(level[1][1])}">${same}</small>` : sheet(tied)}${mark ? upright(low.left(mark.value), names.at(-1)) : ''}${dots}</div></div></div>${lying(low, across.words || plain, across.name, LEAST - tick - room)}${isBlank(beside) ? '' : html`<figcaption>${beside}</figcaption>`}<output class="plot-tip"></output></figure>`;
   }
 
   /* ---- pairs: how far one amount stands from another ---- */
+  /* No mark passes the end of its row, where the figures stand. */
   /* On a scale from nothing to `top`: a ring where it was, a dot where it is in the colour of its `tone`, and the line between
    * them; one that did not move is a dot alone. */
   const share = (value, top) => at(100 * value / top);
@@ -330,7 +348,7 @@ const Chart = (() => {
    * is no amount stands `on` a line of its own: rows of places from 0 to 100, {left, ground, marks}, with `marks`, [value, word], where
    * `left` puts them, and the ground up to one of them. */
   function pairs({label, rows: all, names = null, tell = (value) => fmt(value, 1) + '%', act = 'card', whole: parted = false, on = null}) {
-    const scale = on ? {left: on.left} : scaleOf(all.flatMap((x) => [x.now, x.was]).filter(Number.isFinite), 4), some = all.some((x) => x.on), both = names && !on && Number.isFinite(all[0]?.was), plainly = all.some((x) => x.tone) ? '' : 'one';
+    const scale = on ? {left: on.left} : scaleOf(all.flatMap((x) => [x.now, x.was]).filter(Number.isFinite), 4, 1e-9), some = all.some((x) => x.on), both = names && !on && Number.isFinite(all[0]?.was), plainly = all.some((x) => x.tone) ? '' : 'one';
     /* The two stand over their own marks, or where those are close to one another, each on its own side; and none passes the end of
      * its row, where the figures end. */
     const over = both ? [['was', names[0]], ['now', names[1]]].map(([side, name]) => [all[0][side], `${name} ${tell(all[0][side])}`]).sort((a, b) => a[0] - b[0]) : [], close = both && (scale.left(over[1][0]) - scale.left(over[0][0])) * LEAST / 200 < (wideOf(over[0][1]) + wideOf(over[1][1])) / 2 + LINE;
@@ -434,5 +452,5 @@ const Chart = (() => {
   }
   /* The line of a few days alone, with no word. */
   const spark = (values) => { const scale = near(known(values)); return html`<span class="plot-spark" aria-hidden="true">${sheet(html`<path class="plot-line" d="${road(values.map((value, i) => Number.isFinite(value) ? [100 * i / (values.length - 1 || 1), scale.top(value)] : null))}"/>`)}</span>`; };
-  return {lines, near, spark, bars, falls, cells, path, points, pairs, sides, ahead, shift, shiftTop, shiftScale, parts, led, grab, trace, drop, focused, whole, keys: keyed};
+  return {lines, ground, several, near, spark, bars, falls, cells, path, points, pairs, sides, ahead, shift, shiftTop, shiftScale, parts, led, grab, trace, drop, focused, whole, keys: keyed};
 })();

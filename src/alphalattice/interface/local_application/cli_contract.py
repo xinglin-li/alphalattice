@@ -50,7 +50,7 @@ from alphalattice.interface.local_application.cli_invocation import CLI_CALL, co
 from alphalattice.interface.local_application.cli_refused import refused as refused
 from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.interface.local_application.request_offers import (
-    _STAND_IN,
+    STAND_IN,
     _powershell,
 )
 from alphalattice.interface.local_application.request_offers import (
@@ -87,7 +87,7 @@ from alphalattice.interface.local_application.thin_cli import (
 from alphalattice.interface.local_application.thin_cli import (
     WORKSPACE_HEADER as WORKSPACE_HEADER,
 )
-from alphalattice.kernel.config import data_root
+from alphalattice.kernel.config import AGENT_HOSTS, data_root
 from alphalattice.kernel.door import (
     SCHEMA_VERSION as SCHEMA_VERSION,
 )
@@ -269,18 +269,6 @@ person; codes, statuses and stored text stay as they are."""
 
 TRACE_VARIABLES: Final = {"TRACEPARENT": "traceparent", "BAGGAGE": "baggage"}  # W3C, as text
 
-AGENT_HOST_WAITS: Final = {
-    "claude-code": "on Claude Code, run this command in the foreground with --max-wait 540 and "
-    "the Bash call's timeout at 600000, and act on its printed answer, which leads with its step; "
-    "at its cap, run the continuation it prints. Never save, cut or parse the answer",
-    "codex": "on Codex with no active goal, register the wake with --notify codex-queue (activity "
-    "wait --task, or an agent verb) and end your turn; the Host's queued line wakes you. Under an "
-    "active goal (get_goal), keep this one call and read its output again at each yield: the "
-    "goal's next turn starts before a queued line is taken. Save the output and use head or tail "
-    "only on the saved file after completion",
-}
-"""Each vendor's own way to wait for a follow, which its first line names."""
-
 _SESSION_ID = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 
 
@@ -453,6 +441,10 @@ LINE_AGAIN: ContextVar[Callable[[], str | None]] = ContextVar(
 SESSION_LAUNCHES: ContextVar[int | None] = ContextVar("alphalattice_session_launches", default=None)
 """How many CLI launches this agent session has made, this one included: set by
 `cli.main` from `count_launch`, carried by every envelope as `session_launches`."""
+
+REFUSAL_SAID: ContextVar[list[str] | None] = ContextVar("alphalattice_refusal_said", default=None)
+"""Why the running command's last answer refused, as its envelope says it: `cli.main` sets the
+list, each envelope writes it, and the command's call span ends with it."""
 
 _LAUNCH_LINE: Final = b"1\n"
 
@@ -919,14 +911,7 @@ _DAMAGED = ClientRefusal(
 _ANSWERS_MISSING: Final = ClientRefusal(
     "INVALID_INPUT",
     "GIVE_A_FOLDER_WITH_WRITTEN_ANSWERS",
-    "No answer.json was found in the folder or in the folders inside it; this command "
-    "sends the answers the specialists wrote into their bundles. If the review's "
-    "preparation wrote no Analyst bundle because no holding filed anything new "
-    "(NOTHING_NEW), there is nothing to send. Named with `--package`, this answer "
-    "offers that strategy's last published CRO review as `last_review`, with its own "
-    "date and its `review` read. If the CRO's basis changed, no new review could be "
-    "written today: convene the committee on the date's positions without one, say so, "
-    "and name that review with its own date, never as today's.",
+    "local_client.review_answers_missing",
 )
 """`review continue` with no answer to send, the strategy it names after the colon."""
 
@@ -1092,6 +1077,12 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ClientRefusal("INVALID_INPUT", "NAME_THE_STRATEGY_AGAIN", "strategy_new.name_invalid"),
     ),
     (
+        "strategy_new.start_unknown:",
+        ClientRefusal(
+            "INVALID_INPUT", "NAME_A_STRATEGY_TO_START_FROM", "strategy_new.start_unknown"
+        ),
+    ),
+    (
         "strategy_new.outside_workspace:",
         ClientRefusal(
             "REFUSED", "REPLACE_THE_LINKED_STRATEGIES_FOLDER", "strategy_new.outside_workspace"
@@ -1107,6 +1098,27 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
             ClientRefusal("REFUSED", "CHANGE_THE_FILE_THEN_CHECK_AGAIN", "strategy_check.failed"),
         )
         for prefix in ("strategy_check.", "strategy_file.", "task_control.strategy_")
+    ),
+    # A model's file and its check, the same way.
+    (
+        "model_new.exists:",
+        ClientRefusal("INVALID_INPUT", "NAME_ANOTHER_MODEL_OR_EDIT_ITS_FILE", "model_new.exists"),
+    ),
+    (
+        "model_new.name_taken:",
+        ClientRefusal("INVALID_INPUT", "NAME_ANOTHER_MODEL", "model_new.name_taken"),
+    ),
+    (
+        "model_new.name_invalid:",
+        ClientRefusal("INVALID_INPUT", "NAME_THE_MODEL_AGAIN", "model_new.name_invalid"),
+    ),
+    (
+        "model_new.outside_workspace:",
+        ClientRefusal("REFUSED", "REPLACE_THE_LINKED_MODELS_FOLDER", "model_new.outside_workspace"),
+    ),
+    (
+        "model_new.workspace_absent",
+        ClientRefusal("REFUSED", "SERVE_A_RESEARCH_WORKSPACE", "model.workspace_absent"),
     ),
     # A model's scaffold and contract (EX): each refusal says the way on (OP12).
     (
@@ -1308,10 +1320,6 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
     (
         "local_client.flow_deadline",
         ClientRefusal("REFUSED", _INSPECT, "local_client.flow_deadline"),
-    ),
-    (
-        "local_client.first_use_progress_full",
-        ClientRefusal("REFUSED", _INSPECT, "local_client.first_use_progress_full"),
     ),
     (
         "data_layer.host_running",
@@ -1661,6 +1669,10 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ),
     ),
     (
+        "local_client.page_write_refused",
+        ClientRefusal("REFUSED", "EXPORT_THE_REPORT_AGAIN", "local_client.page_write_refused"),
+    ),
+    (
         "local_client.output_format_unavailable:",
         ClientRefusal(
             "REFUSED",
@@ -1881,6 +1893,8 @@ def client_refusal(code: str) -> ClientRefusal:
     if code in {
         "agent_bundle.not_prepared",
         "workspace_backup.generation_before_blake3",
+        "market_data_ops.backup_prices_newer",
+        "data_layer.carried_version_conflict",
         "tryout.first_use_workspace",
         "tryout.not_first_use",
     }:
@@ -1968,7 +1982,10 @@ READ_OPERATIONS: frozenset[str] = frozenset(
         "EXPERIENCE_CLASS",
         "EXPERIENCE_RECALL",
         "EXPERIENCE_RESEARCH",
+        "STRATEGY_WATCH",
         "EXPERIENCE_SQL",
+        "DATA_SHOW",
+        "DATA_ASK",
         "RESEARCH_INPUTS",
         "RESEARCH_INPUT_READBACK",
         "MODEL_TRAINING_INPUT_READBACK",
@@ -2002,6 +2019,14 @@ READ_OPERATIONS: frozenset[str] = frozenset(
         "FEATURE_REVIEW",
         "OPERATION_LIST",
         "WORKSPACE_SHOW",
+        # tools: written from their declarations
+        "BOOK_RISK",
+        "DIRECTION_LIST",
+        "ANALYZE_COMPARE",
+        "ANALYZE_FORETELL",
+        "ANALYZE_LOOK",
+        "ANALYZE_RELATE",
+        # /tools
     }
 )
 """Operations that change nothing and are never recorded as activity.
@@ -2172,7 +2197,7 @@ def client_failure(
             "wait_status": "MAX_WAIT_REACHED",
             "next_requests": {"retry": dict(document)},
         }
-    elif code in {"local_client.flow_deadline", "local_client.first_use_progress_full"}:
+    elif code == "local_client.flow_deadline":
         known = {"next_requests": {"read": _task_read_after_delivery(document)}}
     elif code in {HOST_ABORTED, TREE_MEMORY_LIMIT}:
         known = {
@@ -2285,7 +2310,7 @@ def envelope(
 
         # What it installs, named by the label table beside the ids the answer keeps.
         titles = titles_in(body, chinese=ANSWER_LANGUAGE.get() == "zh")
-    return cli_answer(
+    answer = cli_answer(
         operation=operation,
         outcome=outcome,
         body=body,
@@ -2303,6 +2328,10 @@ def envelope(
         notices=deprecation_notices,
         extra=extra | ({"workbench": offer} if (offer := WORKBENCH_OFFER.get()) else {}),
     )
+    if (said := REFUSAL_SAID.get()) is not None:
+        code = str(answer["failure_code"] or refusal_code(owner) or answer["status"])
+        said[:] = [code.partition(":")[0]]  # what follows may be the caller's own word
+    return answer
 
 
 STEP_FIELDS: Final = (
@@ -2487,6 +2516,14 @@ def operation_schema(
     }
 
 
+SAID_BY_ITS_WORDS: Final[Mapping[tuple[str, str], Mapping[str, str]]] = {
+    ("model", "judge"): {"file_kind": "model"}
+}
+"""The fields a command's own words say. No command has an option for such a field, and a request
+that holds it is printed as the command that says it."""
+SAID_FIELDS: Final = frozenset(name for said in SAID_BY_ITS_WORDS.values() for name in said)
+
+
 @functools.cache
 def command_table() -> dict[str, Any]:
     """Read the generated CLI operation contract.
@@ -2567,6 +2604,10 @@ def choices(request: dict[str, object]) -> list[str]:
     operation = str(request.get("operation"))
     contract = table["fields"].get(operation, {})
     left = [name for name in contract.get("required", []) if request.get(name) is None]
+    # What a command is asked about is left too where its list names nothing.
+    shown = table["positional"].get(operation)
+    if shown in contract.get("required", []) and request.get(shown) == []:
+        left.append(shown)
     # One of an either-or pair is required (a plan's declaration, as YAML or as a document):
     # a request giving none leaves it, named as the owner wrote it, else the first.
     groups = table.get("alternatives", {}).get(operation, [])
@@ -2705,7 +2746,7 @@ def request_problem(request: Mapping[str, object]) -> str | None:
         pending: list[object] = [value]
         while pending:
             inner = pending.pop()
-            if isinstance(inner, str) and _STAND_IN.fullmatch(inner):
+            if isinstance(inner, str) and STAND_IN.fullmatch(inner):
                 problems.append(f"{name} holds the stand-in {inner}")
                 break
             if isinstance(inner, dict):
@@ -2788,20 +2829,27 @@ def command(
     names = {op: name for name, ops in table["commands"].items() for op in ops}
     if operation not in names:
         return None
+    words = names[operation].split(" ")
+    for own, said in SAID_BY_ITS_WORDS.items():
+        if said.items() <= request.items():
+            words = [*own]
+            request = {name: value for name, value in request.items() if name not in said}
     left = choices(request)
     # A choice inside an object is given inside that object, so its flag takes the object
     # whole, the part the owner filled shown and the fields to give named.
     inside = {name.split(".", 1)[0] for name in left if "." in name}
     shown = table["positional"].get(operation)
-    parts = [*prefix, *names[operation].split(" ")]
+    parts = [*prefix, *words]
     last: list[str] = []
-    if isinstance(request.get(shown), str) and shown not in left:
-        # A positional the parser would read as an option comes last, after `--`.
-        given = _given(str(request[shown]))
-        if given.startswith("-") and not left:
-            last = ["--", given]
+    about = request.get(shown)
+    if isinstance(about, (str, list, tuple)) and shown not in left:
+        # One positional may be a file's path; of several, each is a name as it stands. One the
+        # parser would read as an option comes last, after `--`.
+        named = [_given(about)] if isinstance(about, str) else [str(one) for one in about]
+        if any(one.startswith("-") for one in named) and not left:
+            last = ["--", *named]
         else:
-            parts.append(given)
+            parts += named
     for key, value in request.items():
         if key in {"operation", shown} or value is None or key in inside:
             continue
@@ -2975,7 +3023,7 @@ def wait_event(
 def follow_returns() -> str:
     """When a follow returns and how this host waits for it, never by polling."""
     session = agent_session(cli_invocation.environment())
-    way = AGENT_HOST_WAITS.get(session[0]) if session else None
+    way = AGENT_HOSTS[session[0]].follow if session else None
     way = way or "let your shell wait or run this in the background"
     return f"{_FOLLOW_RETURNS}{way}, and do not poll it"
 
@@ -2997,6 +3045,7 @@ __all__ = [
     "INSTANCE_HEADER",
     "LANGUAGE_HEADER",
     "MAXIMUM_REQUEST_BODY_BYTES",
+    "REFUSAL_SAID",
     "REQUEST_LANGUAGE",
     "SCHEMA_VERSION",
     "SESSION_LAUNCHES",

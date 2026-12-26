@@ -43,8 +43,8 @@ const LivePrices = (() => {
   }
   /* What is missing, and what that changes in a result. */
   function gaps(v, backfilled) {
-    const missing = out(v), young = missing.filter((x) => x.why === 'young').length, span = count(Math.round(years(v.sessions)));
-    const whose = `${many(missing.length, 'gap_out')}${young ? say('gap_out_young', {n: count(young), years: span}) : ''}`;
+    const missing = out(v), of = (why) => missing.filter((x) => x.why === why).length, young = of('young'), fresh = of('new'), span = count(Math.round(years(v.sessions)));
+    const whose = `${many(missing.length, 'gap_out')}${young ? say('gap_out_young', {n: count(young), years: span}) : ''}${fresh ? say('gap_out_new', {n: count(fresh)}) : ''}`;
     const all = [
       v.missing && [say('gap_late', {day: when(v.missing.closes)}), say('gap_late_then', {day: when(v.missing.holdings)})],
       missing.length && [btnAttrs(whose, 'card', OUT, 'text-btn'), say('gap_out_then')],
@@ -53,14 +53,16 @@ const LivePrices = (() => {
     return all.length ? Board.card('gaps', {name: say('gaps')}, html`<ul class="data-gaps">${all.map(([what, then]) => html`<li><span>${what}</span><b>${then}</b></li>`)}</ul>`) : '';
   }
   /* ---- the companies not used, opened from the line that counts them: each reason once, and under it its companies ---- */
-  const OUT = 'out', WHYS = ['young', 'history', 'prices', 'sector'];
+  const OUT = 'out', WHYS = ['new', 'young', 'history', 'prices', 'sector'];
   function opened(v, key) {
     if (key !== OUT) return null;
     const span = count(Math.round(years(v.sessions)));
     const group = (why) => {
-      const held = out(v).filter((x) => x.why === why), word = say('why_' + why, {years: span}), young = why === 'young';
+      const held = out(v).filter((x) => x.why === why), word = say('why_' + why, {years: span}), young = why === 'young', fresh = why === 'new';
       const columns = [{key: 'name', word: t('workbench.page.review_company'), say: (x) => html`${x.name}${x.name === x.ticker ? '' : html`<small>${x.ticker}</small>`}`, by: (x) => x.name},
-        young && {key: 'years', word: say('years_held'), width: 'number', say: (x) => fmt(x.years, 1), by: (x) => x.years}].filter(Boolean);
+        young && {key: 'years', word: say('years_held'), width: 'number', say: (x) => fmt(x.years, 1), by: (x) => x.years},
+        fresh && {key: 'sessions', word: say('sessions_held'), width: 'number', say: (x) => count(x.sessions), by: (x) => x.sessions},
+        fresh && {key: 'ranked', word: say('ranked_from'), say: (x) => x.ranked_from, by: (x) => x.ranked_from}].filter(Boolean);
       return held.length ? Panel.section(html`${word} \u00b7 ${countText(held.length, 'workbench.page.review_companies_one', 'workbench.page.review_companies')}`, DataTable.render('prices-' + why, {label: word, rows: held, key: (x) => x.ticker, columns, order: [young ? 'years' : 'name'], plain: true})) : '';
     };
     return {name: many(out(v).length, 'out'), body: html`${WHYS.map(group)}`};

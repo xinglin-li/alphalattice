@@ -14,7 +14,7 @@ The authenticated workspace binds event identity and scopes session and trial re
 
 At first use, your agent asks once, in the product's exact words:
 
-> May AlphaLattice keep this workspace up to date until you say stop? Each day it downloads new market data and SEC filings, within 3 filings per company, 600 documents and 3 GB overall. Your agent reads the filings with up to three helpers, usually in under 10 minutes, on your own agent plan's usage. You can change any part by saying so, now or later. If you say no, this first use still finishes, asks before any helper reads, and no daily updates follow.
+> May AlphaLattice keep this workspace up to date until you say stop? Each day it downloads new market data and SEC filings, within 3 filings per company, 600 documents and 3 GB overall, and takes the changes an index makes to its own companies, naming them in that day's report and asking you only about an unusual one. Your agent reads the filings with up to three helpers, usually in under 10 minutes, on your own agent plan's usage. You can change any part by saying so, now or later. If you say no, this first use still finishes, asks before any helper reads, and no daily updates follow.
 
 Your relayed yes sets the default SEC acquisition consent, who reads the filings and the workspace network. It is your own continuing permission, separate from the first-use goal's 24-hour delegation. The delegation never overwrites your network setting, including a setting that keeps it off. A research run's offline hold and the operator's offline switch still take precedence.
 
@@ -54,7 +54,11 @@ Existing keyed product submissions retain their original recorded authority, but
 telemetry alone cannot attribute a Claude subagent to a committee member.
 
 The Codex binding authorizer still reads only the bounded first `session_meta` record
-to prove a thread's parent. It never reads turns or token records. This authorization
+to prove a thread's parent. It never reads turns or token records. Two other readings open
+the same file at its start, each for one setting: the list of tools the app gave the session,
+to find the one that starts helpers, and whether its first turn's sandbox may only read. Each
+stops at that record, at most the sixteenth, and nothing a person or an agent wrote is kept,
+returned or sent. This authorization
 source is separate from observational lineage in the catalog. Prior file-derived
 usage observations remain readable in the release that owns them. Since 0.2.10 the product opens
 its new storage format. It allocates no transcript-reading checkpoints.

@@ -2,10 +2,10 @@
 // each state it may be in, and what a press opens. The pages' own scripts run over one small day; layout, motion and touch
 // are the browser walk's.
 const {run,assert,vm,makeContext,check,q,settle,markupNodes,ancestors,hasClass} = require('./workbench_route_context.cjs');
-const {BOOK,RAN,DAYS,RECORD,COMPANY,COMPANIES,REVIEW,DONE,work,recorded,HOLDINGS,WATCHED,line,words,rowsOf,figuresOf} = require('./workbench_day.cjs');
+const {RUNS_AS,IN_LINE,BELOW,watched,BOOK,RAN,DAYS,RECORD,COMPANY,COMPANIES,REVIEW,DONE,work,recorded,HOLDINGS,WATCHED,line,words,rowsOf,figuresOf} = require('./workbench_day.cjs');
 const {missing,countIn} = require('./page_lists.cjs');
 
-const STRATEGY={key:BOOK,name:'Trend Rebound',state:'in_use',standing:'in use',forward:true,judged:{kind:'none',from:'2024-04-02',to:'2026-12-22'},said:'',built:[],basis:['Backtest','after costs'],opened:[{key:'excess',name:'Excess',value:'+7.5%',amount:0.075,meaning:''}],spans:[{name:'All',line:line(['2024-04-02',0,0],['2026-12-22',0.7,0.4])}]};
+const STRATEGY={key:BOOK,runs_as:RUNS_AS,name:'Trend Rebound',state:'in_use',standing:'in use',forward:true,against:'S&P 500',judged:{kind:'none',from:'2024-04-02',to:'2026-12-22'},said:'',built:[],basis:['Backtest','after costs'],opened:[{key:'excess',name:'Excess',value:'+7.5%',amount:0.075,meaning:''}],spans:[{name:'All',line:line(['2024-04-02',0,0],['2026-12-22',0.7,0.4])}]};
 const BACKTEST={id:'entry-1',name:'Trend Rebound Book',summary:'',raw:{kind:'INSTALLED_RESULT',status:'SUCCEEDED',entry_id:'entry-1',recorded_at:'2026-12-20T12:00:00Z'}};
 /* A day with no positions, as the Host says why. */
 const STOPPED={status:'NO_BOOK',date:'2026-12-22',days:['2026-12-23','2026-12-21'],said:'The update for Dec 22 was interrupted',why:'A price waits.',ask:'',work:'work-1'},CLOSED={...STOPPED,date:'2026-12-20',days:['2026-12-23','2026-12-21'],said:'No trading on Dec 20',why:'',work:null};
@@ -14,8 +14,8 @@ const OFF={status:'DISABLED',next_due_at:null},NOW=Date.parse('2026-12-23T12:00:
 const answer=value=>{if(value instanceof Error)throw value;return value;};
 const read=strategies=>{if(strategies instanceof Error)throw strategies;return {status:'STRATEGIES',names:['Strategy','S&P 500'],strategies};};
 /* One page of a day: what the Host answers for it, for the schedule and for the strategies, and what waits on the person. */
-function reader({hash='#page=overview',day=RAN,state={},decisions=[],schedule=OFF,strategies=[STRATEGY],backtests=[BACKTEST],record=RECORD,done=DONE,days=DAYS,researches=[],tasks=[],inspectorDom=false,first=null}={}) {
-  const c=makeContext({hash,historyRows:backtests,inspectorDom,body:async url=>first&&first[url.split('?')[0]]?first[url.split('?')[0]]:url.startsWith('/api/research-update/automation')?schedule:url.startsWith('/api/workbench/strategies?')?read(strategies):recorded(url)?answer(recorded(url,record,days,done)):url==='/api/workbench/researches'?{researches:answer(researches)}:url.startsWith('/api/experience-research')?{tries:[],to_test:[]}:{}}),p=c.probe;
+function reader({hash='#page=overview',day=RAN,state={},decisions=[],schedule=OFF,strategies=[STRATEGY],backtests=[BACKTEST],record=RECORD,done=DONE,days=DAYS,researches=[],tasks=[],work=[IN_LINE],inspectorDom=false,first=null}={}) {
+  const c=makeContext({hash,historyRows:backtests,inspectorDom,body:async url=>first&&first[url.split('?')[0]]?first[url.split('?')[0]]:url.startsWith('/api/research-update/automation')?schedule:url.startsWith('/api/workbench/strategies?')?read(strategies):url.startsWith('/api/strategy/watch')?watched(url,answer(work)):recorded(url)?answer(recorded(url,record,days,done)):url==='/api/workbench/researches'?{researches:answer(researches)}:url.startsWith('/api/experience-research')?{tries:[],to_test:[]}:{}}),p=c.probe;
   p.Data.today=()=>({value:day,error:null,loading:false,...state});p.Data.todayAsked=()=>q(c).get('date')||'';p.Data.decisions=()=>decisions;p.Data.tasks=()=>tasks;c.Date=class extends Date{constructor(...at){super(...(at.length?at:[NOW]));}static now(){return NOW;}};p.Data.navigationIntent=()=>({generation:1});p.Data.performanceMode=()=>'forward';c.queueMicrotask=queueMicrotask;c.patchMain=()=>{};if(first)p.Data.preparation=()=>first['/api/workspace/preparation'];p.readRoute();
   const page=()=>String(p.LiveViews.page()),part=(markup,name)=>words(String(markup).split(`data-part="${name}"`)[1]?.split('</section>')[0].split('</li>')[0].replace(/^[^>]*>/,'')||'');
   const card=(markup,name)=>words(String(markup).split(`data-part="${name}"`)[1]?.split('</section>')[0].replace(/^[^>]*>/,'')||'');
@@ -34,6 +34,13 @@ run('workbench_today',async()=>{
     assert.ok(lead.endsWith('Trend Rebound +70.0% S&P 500 +40.0% 2024-04 2026-12 Not assessed 2024-04-02 to 2026-12-22 Backtest \u00b7 after costs'),lead);
     assert.ok(/class="plot-line is-ours /.test(markup)&&/class="plot-line is-index /.test(markup),'two lines over the same days');
     assert.equal(r.head(markup,'actions'),'Open report');assert.ok(r.head(markup,'state').includes('2026-12-23'),'the day stands beside it');
+  });
+  await check('a day of another strategy than the one in use is led by its own name and line, and a file\'s day opens its holdings by its own ID',async()=>{
+    const newer={...STRATEGY,key:'try-9',name:'Calm names',against:'Equal-weight benchmark',file:true},older={...STRATEGY,state:'stopping',standing:'stopping',forward:false},strategies=[newer,older];
+    const markup=await reader({strategies}).open();assert.ok(words(markup).startsWith('Trend Rebound '),words(markup).slice(0,80));
+    const of=(page,html)=>markupNodes(html).filter(n=>n.tag==='a').map(n=>new URLSearchParams((n.attrs.href||'').slice(1))).filter(to=>to.get('page')===page),r=reader({hash:'#page=overview&strategy=try-9',strategies,day:{...RAN,book_task_id:'try-9',strategy:'Calm names',file:true}}),own=await r.open();
+    assert.ok(words(own).startsWith('Calm names '),words(own).slice(0,80));assert.deepEqual([...new Set(of('portfolio',own).map(to=>[to.get('strategy'),to.get('book')].join()))],['try-9,']);
+    const held=reader({hash:HELD+'&strategy=try-9',strategies,day:{...RAN,book_task_id:'try-9',strategy:'Calm names',file:true}});let opened=0;held.p.Data.openPortfolio=()=>{opened++;};assert.ok(words(await held.open()).includes('Calm names'));assert.equal(opened,0,'there is no whole book to read after it');
   });
   await check('a new workspace is one line and what to say to the agent; while its first prices come it is the agent\'s line and what has come so far, and none of the record',async()=>{
     const TASK='00000000-0000-0000-0000-000000000001',stages=['freeze_sources','prepare_data','prepare_features','publish_inputs','verify_inputs'],none={status:'NO_BOOK',date:null},unprepared={status:'INITIALIZATION_REQUIRED',task_id:null,inputs:[],profile:'us-current-index-research',sources:['yfinance'],limits:[]};
@@ -83,6 +90,12 @@ run('workbench_today',async()=>{
     const wayOf=async record=>new URLSearchParams(markupNodes(partOf(await reader({record}).open(),'agent')).find(n=>hasClass(n,'page-row')).attrs.href.slice(1)),own=await wayOf(RECORD),past=await wayOf({...RECORD,entries:[before]});
     assert.deepEqual([own.get('page'),own.get('review_publication')],['report','review-23'],'the day in view opens its report');
     assert.deepEqual([past.get('page'),past.get('date'),past.get('forward_update'),past.get('open')],['overview','2026-12-22','update-22','report'],'another day is read first, and opens on its own');
+  });
+  await check('a strategy below its history is worth a look before anything else, and opens on its own page; one in line, or not read, says nothing',async()=>{
+    const r=reader({work:[BELOW]}),markup=await r.open(),card=partOf(markup,'agent').replace(/^[^]*?<\/figure>/,'');
+    assert.equal(words(card),'2 worth attention Trend Rebound Below its history since 12-17 Daily update 1 on watch '+AGE);
+    const to=new URLSearchParams(markupNodes(card).find(n=>n.tag==='a').attrs.href.slice(1));assert.deepEqual([to.get('page'),to.get('strategy')],['strategies',BOOK]);
+    for(const work of [[IN_LINE],Error('fixture.unreadable: Not read.')]){const other=words(partOf(await reader({work}).open(),'agent'));assert.ok(other.includes('1 worth attention')&&!other.includes('history'),other);}
   });
   await check('a research with a try that passes is worth a look before a risk in what is held, the most passes first, where its last try was in these days',async()=>{
     const research=(goal_id,title,passed_today,asked_at)=>({goal_id,title,question:'',began_at:asked_at,asked_at,tried:13,passed:passed_today,passed_today,lesson:null,to_test:0,best:null,tries:[]});

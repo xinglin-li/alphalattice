@@ -12,10 +12,7 @@ import numpy.typing as npt
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import stage_canonical_digest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
-    ActiveMetricsError,
-    active_path_metrics,
-)
+from alphalattice.capabilities.portfolio_backtesting.active_metrics import beta
 from alphalattice.capabilities.portfolio_backtesting.contracts import (
     PortfolioBacktestWorkspace,
     PortfolioCostPolicy,
@@ -38,6 +35,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.contracts import
     PortfolioResearchSpec,
     PortfolioSupportCoverage,
     SealedPortfolioBoundaryState,
+    beta_disposition,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.report_projection import (
     project_declared_path_report,
@@ -527,17 +525,8 @@ class PortfolioResearchExecutor:
         )
         wealth = float(np.prod(1.0 + net))
         anchor: npt.NDArray[np.float64] = np.asarray(ledger.anchor_simple_returns, dtype=np.float64)
-        # The Backtesting owner, not a local expression. `active_path_metrics`
-        # is the same `cov / var` the economic metric set uses, and calling it
-        # is what keeps one beta semantics in the product.
-        try:
-            beta: float | None = active_path_metrics(
-                portfolio_simple=net, benchmark_simple=anchor
-            ).beta
-        except ActiveMetricsError:
-            # The owner refuses a benchmark that did not move. That is a fact
-            # about the path, not an error to paper over with a zero.
-            beta = None
+        # None over a benchmark that did not move: a fact about the path, not a zero.
+        benchmark_beta = beta(net, anchor)
         economic_identity: dict[str, object] = {
             "kind": "PortfolioEconomicLedger",
             "execution_ledger_hash": ledger.ledger_hash,
@@ -546,12 +535,8 @@ class PortfolioResearchExecutor:
             "platform_one_way_cost_bps": f"{spec.cost.platform_one_way_cost_bps}",
             "net_simple_returns": tuple(float(value) for value in net),
             "cumulative_net_wealth": wealth,
-            "benchmark_beta": None if beta is None else float(beta),
-            "benchmark_beta_disposition": (
-                "ANCHOR_DEGENERATE_BETA_NOT_ESTIMABLE"
-                if beta is None
-                else "BACKTESTING_ACTIVE_PATH_BETA_NET_VS_ANCHOR_FULL_PATH"
-            ),
+            "benchmark_beta": benchmark_beta,
+            "benchmark_beta_disposition": beta_disposition(benchmark_beta),
         }
         economics = PortfolioEconomicLedger(
             **economic_identity,

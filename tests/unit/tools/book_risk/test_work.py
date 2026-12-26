@@ -1,0 +1,279 @@
+"""What the book's risk answers of a dated book and the model of its day."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import date
+from uuid import UUID
+
+import numpy as np
+import pytest
+
+from alphalattice.investment.risk_research.surfaces.decomposition import (
+    INSTALLED_RISK_DECOMPOSITION_RECIPE,
+    FactorIdiosyncraticRiskSurface,
+)
+from alphalattice.protocols.plugin_contract.readers import (
+    BookDay,
+    DayRanks,
+    NotHeld,
+    PriceHistory,
+    StudyRecord,
+)
+from alphalattice.tools.book_risk import work
+
+TEST_SOURCE = "src/alphalattice/tools/book_risk/work.py"
+
+
+@pytest.mark.proves("tools.a_books_risk_is_told_by_sector_and_by_company")
+def test_a_books_risk_is_told_by_the_sectors_and_companies_that_carry_it() -> None:
+    """Each held name's share of the whole matrix, the largest first, and its Sector's sum; a name
+    the model lacks is named with its weight, and each part nothing is held for is left out and
+    named."""
+    exposures = np.array([[1.0, 0.0], [0.0, 1.0], [0.0, 1.0], [1.0, 0.0]])
+    model = FactorIdiosyncraticRiskSurface.create(
+        recipe=INSTALLED_RISK_DECOMPOSITION_RECIPE,
+        formation_session=date(2026, 1, 5),
+        ordered_listing_ids=("A", "B", "C", "D"),
+        ordered_factor_ids=("energy", "technology"),
+        exposures=exposures,
+        factor_covariance=np.array([[4e-4, 1e-4], [1e-4, 9e-4]]),
+        idiosyncratic_variance=np.array([1e-4, 2e-4, 3e-4, 1e-4]),
+        conditional_volatility=np.array([0.01, 0.02, 0.03, 0.01]),
+        producer_identity="PRODUCER",
+    )
+    weights = np.array([0.3, 0.5, 0.1, 0.0])
+    scale = np.diag(model.rescaling)
+    inside = exposures @ model.factor_covariance @ exposures.T
+    whole = scale @ (inside + np.diag(model.idiosyncratic_variance)) @ scale
+    variance = weights @ whole @ weights
+    a, b, c, _ = weights * (whole @ weights) / variance
+    sectors = {"A": "Energy", "B": "Technology", "C": "Technology", "D": "Energy"}
+    names = {v: f"{v} Inc." for v in "ABCDE"}
+    session = date(2026, 1, 5)
+    book = BookDay(
+        formation=session,
+        entry=date(2026, 1, 6),
+        listings=tuple("ABCD"),
+        weights=weights,
+        names=names,
+        sectors=sectors,
+        uncovered={"E": 0.1},
+        covered=0.9,
+        model=model,
+        variances=np.diag(whole),
+        study_task=None,
+    )
+
+    def nothing(code):
+        def read(*_asked):
+            raise NotHeld(code)
+
+        return read
+
+    def answered(one, price_history):
+        return work.answer(
+            task_id=UUID(int=1),
+            book_day=lambda _task: one,
+            price_history=price_history,
+            day_ranks=nothing("no.ranks"),
+            study_record=nothing("no.study"),
+        )
+
+    asked = []
+
+    def unpriced(listings, through):
+        asked.append((listings, through))
+        raise NotHeld("no.prices")
+
+    said = answered(book, unpriced)
+    assert len(asked) == 1  # three parts go without them, for one read
+
+    assert said["volatility_annualized"] == pytest.approx((variance * 252) ** 0.5)
+    assert (said["risk_as_of"], said["positions_for"]) == ("2026-01-05", "2026-01-06")
+    ordered = sorted((("A", 0.3, a), ("B", 0.5, b), ("C", 0.1, c)), key=lambda row: -row[2])
+    assert said["holdings"] == [
+        {
+            "listing_id": name,
+            "name": f"{name} Inc.",
+            "sector": sectors[name],
+            "weight": weight,
+            "share": pytest.approx(share),
+        }
+        for name, weight, share in ordered
+    ]
+    assert [(row["sector"], row["weight"], row["share"]) for row in said["sectors"]] == [
+        ("Technology", pytest.approx(0.6), pytest.approx(b + c)),
+        ("Energy", pytest.approx(0.3), pytest.approx(a)),
+    ]
+    assert (said["covered_weight"], said["uncovered"]) == (0.9, [{"name": "E Inc.", "weight": 0.1}])
+    alone = replace(book, weights=np.array([1.0, 0.0, 0.0, 0.0]), uncovered={}, covered=1.0)
+    one = answered(alone, nothing("no.prices"))
+    assert (one["companies"], one["as_many_as"], one["uncovered"]) == (1, pytest.approx(1.0), [])
+    assert one["volatility_per_session"] == pytest.approx(whole[0, 0] ** 0.5)
+    apart = weights @ np.sqrt(np.diag(whole))
+    assert (said["companies"], said["as_many_as"]) == (3, pytest.approx(apart**2 / variance))
+    assert said["loss_one_day_in_twenty"] == pytest.approx(1.645 * variance**0.5, rel=1e-3)
+    assert [(row["part"], row["reason"]) for row in said["not_held"]] == [
+        ("beside_index", "no.prices"),
+        ("groups", "no.prices"),
+        ("past_falls", "no.prices"),
+        ("tilts", "no.ranks"),
+        ("model_record", "no.study"),
+    ]
+    assert not {"beside_index", "groups", "past_falls", "tilts", "model_record"} & said.keys()
+
+    # one price is no year, and the model's figures stand without it
+    asked.clear()
+
+    def one_day(listings, through):
+        asked.append((listings, through))
+        return PriceHistory((session,), np.ones((1, len(listings))), np.ones(1))
+
+    young = answered(book, one_day)
+    assert asked == [(("A", "B", "C", "E"), session)]  # what the model lacks may have a price
+    assert (young["past_falls"], young["holdings"]) == ([], said["holdings"])
+    assert [(row["part"], row["reason"]) for row in young["not_held"][:2]] == [
+        ("beside_index", "book_risk.prices_too_few"),
+        ("groups", "book_risk.prices_too_few"),
+    ]
+
+
+@pytest.mark.proves("tools.a_past_fall_is_told_with_todays_holdings")
+def test_a_book_beside_the_index_holds_its_cash_and_skips_a_day_without_a_price() -> None:
+    """Half in one name that moves twice as far as the index and half in cash moves as far as it;
+    an index that never moved gives no beta."""
+    index = np.cumprod(1.0 + np.tile([0.01, -0.01, 0.02], 20))
+    twice = np.r_[1.0, np.cumprod(1.0 + 2.0 * (index[1:] / index[:-1] - 1.0))]
+    worth = np.column_stack([twice, np.full(60, np.nan)])
+    worth[5] = np.nan
+    days = tuple(date.fromordinal(date(2026, 1, 1).toordinal() + at) for at in range(60))
+
+    told = work.beside_index(PriceHistory(days, worth, index), np.array([0.4, 0.1]))
+
+    assert told["beta"] == pytest.approx(1.0)
+    with pytest.raises(NotHeld, match=r"book_risk\.prices_too_few"):
+        work.beside_index(PriceHistory(days, worth, np.ones(60)), np.array([0.4, 0.1]))
+
+
+@pytest.mark.proves("tools.holdings_that_moved_together_are_told_as_a_group")
+def test_holdings_that_moved_together_are_told_as_a_group() -> None:
+    """Two that follow one path and two that follow another are two groups, whatever their
+    Sectors; one that moved by itself, and one without a price all year, are in none."""
+    draw = np.random.default_rng(7).normal(0.0, 0.01, (120, 5))
+    path = np.column_stack([draw[:, 0], draw[:, 1], draw[:, 0], draw[:, 1], draw[:, 2], draw[:, 3]])
+    path[:, 2:4] += draw[:, 3:5] / 4
+    worth = np.vstack([np.ones(6), np.cumprod(1.0 + path, axis=0)])
+    worth[:3, 5] = np.nan
+    held = work.Held(
+        tuple("ABCDEF"),
+        tuple("ABCDEF"),
+        ("Chips", "Oil", "Power", "Oil", "Food", "Food"),
+        np.array([0.1, 0.2, 0.3, 0.1, 0.2, 0.1]),
+    )
+
+    known, tie = work._ties(worth)
+
+    chips, oil = work.groups(known, tie, held, np.array([0.2, 0.1, 0.4, 0.1, 0.1, 0.1]))
+
+    assert (chips["names"], chips["sectors"]) == (["C", "A"], {"Power": 0.3, "Chips": 0.1})
+    assert (chips["weight"], chips["share"]) == (pytest.approx(0.4), pytest.approx(0.6))
+    came = worth[1:] / worth[:-1] - 1.0
+    assert chips["moves_alike"] == pytest.approx(np.corrcoef(came[:, 0], came[:, 2])[0, 1])
+    assert (oil["names"], oil["sectors"]) == (["B", "D"], {"Oil": pytest.approx(0.3)})
+    closest = work._closest(known, tie, held.names, few=1)
+    assert closest["A"] == {"C": round(chips["moves_alike"], 3)}
+    assert "F" not in closest
+    known, tie = work._ties(worth[:, :1])
+    assert work.groups(known, tie, work.Held(*(one[:1] for one in held)), np.ones(1)) == []
+
+
+@pytest.mark.proves("tools.a_past_fall_is_told_with_todays_holdings")
+def test_a_past_fall_is_told_with_todays_holdings_bought_at_its_high() -> None:
+    """Every fall of a tenth or more, from its high to its low, the last one unfinished; a name
+    without a price then is named and given what the others came to, and a fifth is in cash."""
+    index = np.array([1.0, 1.1, 1.05, 1.1, 0.88, 0.95, 1.2, 1.14, 1.3, 1.0, 1.04])
+    old = np.array([1.0, 2.0, 2.0, 2.0, 1.0, 1.0, 1.0, 1.0, 4.0, 3.0, 3.0])
+    young = np.array([np.nan] * 5 + [1.0, 1.0, 1.0, 1.0, 0.5, 0.5])
+    days = tuple(date(2026, 3, day) for day in range(1, 12))
+    prices = PriceHistory(days, np.column_stack([old, young]), index)
+
+    told = work.past_falls(prices, np.array([0.6, 0.2]), ["Old", "Young"])
+
+    first, second = told
+    assert (first["from"], first["to"], first["kind"]) == (
+        "2026-03-04",
+        "2026-03-05",
+        "INDEX_FALL",
+    )
+    assert (first["book"], first["index"]) == (pytest.approx(-0.4), pytest.approx(-0.2))
+    assert first["without_a_price"] == [{"name": "Young", "weight": 0.2}]
+    assert first["path"] == {
+        "sessions": ["2026-03-04", "2026-03-05"],
+        "book": [0.0, -0.4],
+        "index": [0.0, -0.2],
+    }
+    assert (second["from"], second["to"]) == ("2026-03-09", "2026-03-10")
+    assert second["book"] == pytest.approx(0.6 * -0.25 + 0.2 * -0.5)
+    assert second["without_a_price"] == []
+
+
+@pytest.mark.proves("tools.a_past_fall_is_told_with_todays_holdings")
+def test_the_years_worst_month_stands_for_a_fall_it_shares_days_with() -> None:
+    """One stretch is told once: a fall inside the worst month leaves, one before it stays."""
+    index = np.ones(60)
+    index[[8, 9]] = 0.85
+    index[41:46] = 0.8
+    ours = np.where(np.arange(60) < 41, 1.0, 0.7)
+    first = date(2026, 1, 1).toordinal()
+    prices = PriceHistory(
+        tuple(date.fromordinal(first + at) for at in range(60)), ours[:, None], index
+    )
+
+    told = work.past_falls(prices, np.array([1.0]), ["Ours"])
+
+    assert [row["kind"] for row in told] == ["INDEX_FALL", "WORST_MONTH_OF_THE_YEAR"]
+    assert (told[0]["to"], told[1]["to"]) == ("2026-01-09", "2026-02-11")
+
+
+@pytest.mark.proves("tools.a_tilt_is_the_books_mean_rank_beside_the_lists")
+def test_a_tilt_is_the_books_mean_rank_beside_the_lists_plain_mean() -> None:
+    """Weighed over the names that have a rank; a measure the day does not hold is not told."""
+    ranks = np.array([[0.0, 0.9], [0.5, np.nan], [1.0, 0.1]])
+    day = DayRanks(("A", "B", "C"), ("mom_252_21", "vol_252"), ranks)
+
+    told = work.tilts(day, ["C", "B", "GONE"], np.array([0.6, 0.2, 0.2]))
+
+    assert told == [
+        {
+            "measure": "momentum",
+            "factor": "mom_252_21",
+            "book": pytest.approx((0.6 * 1.0 + 0.2 * 0.5) / 0.8),
+            "list": pytest.approx(0.5),
+        },
+        {
+            "measure": "volatility",
+            "factor": "vol_252",
+            "book": pytest.approx(0.1),
+            "list": pytest.approx(0.5),
+        },
+    ]
+
+
+@pytest.mark.proves("tools.a_models_record_is_what_it_expected_against_what_came")
+def test_a_models_record_counts_the_days_past_its_loss() -> None:
+    """A model that expected one per cent a day beside a book that moved by two."""
+    came = np.tile([0.02, -0.02], 40)
+    days = tuple(date.fromordinal(date(2026, 1, 1).toordinal() + at) for at in range(80))
+
+    told = work.model_record(StudyRecord(days, np.full(80, 0.01), came))
+
+    sixty, all_held = told["spans"]
+    assert (sixty["sessions"], all_held["sessions"]) == (60, 80)
+    assert sixty["expected_volatility_annualized"] == pytest.approx(0.01 * 252**0.5)
+    assert sixty["came_volatility_annualized"] == pytest.approx(0.02 * (60 / 59 * 252) ** 0.5)
+    assert (sixty["days_beyond_the_loss"], sixty["days_beyond_expected"]) == (30, 3.0)
+    each = told["days"]
+    assert (told["through"], each["sessions"][-1]) == (days[-1].isoformat(),) * 2
+    assert each["sessions"] == [day.isoformat() for day in days[-60:]]
+    assert (each["came"], set(each["loss_line"])) == (came[-60:].tolist(), {-0.01645})

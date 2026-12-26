@@ -36,6 +36,7 @@ from alphalattice.kernel.door import Door, FamilyRoute
 from alphalattice.kernel.execution import process_execution
 from alphalattice.kernel.execution.events import Events
 from alphalattice.kernel.identity import FileDigestTrust, TrustEntry
+from devtools.testing import lock_order
 from devtools.testing.performance import (
     Operation,
     judged,
@@ -209,6 +210,7 @@ def test_each_kernel_operation_stays_within_its_budget(benchmark, operation, req
     """A kernel operation's mean call is within its node's budget, its 99% interval settled under
     it; an operation the node lists no budget for is measured and reported, not judged. A row whose
     call takes pytest's request is first built from the fixtures it needs, a running Host's."""
+    assert not lock_order.installed(), "performance.locks_recorded: the row would time the recorder"
     budget = node_budget(operation.name, operation.budget)
     call = operation.call(request) if signature(operation.call).parameters else operation.call
     benchmark(call)

@@ -1,0 +1,55 @@
+{
+ "title": {
+  "en": "Where the risks are written",
+  "zh": "风险因素在哪里"
+ },
+ "names": {
+  "en": [
+   "risk factors",
+   "Item 1A",
+   "10-K"
+  ],
+  "zh": [
+   "风险因素",
+   "年报"
+  ]
+ },
+ "claim": {
+  "en": "Risk Factors, Item 1A of an annual report, holds what the company itself says could go wrong, each risk under its own heading.",
+  "zh": "年报 Item 1A“风险因素”载明公司自述的风险，每项风险单列标题。",
+  "by": [
+   "cfr_risk"
+  ]
+ },
+ "ignored": {
+  "en": "Its length is counted as danger, though much of it is the same from year to year and from company to company.",
+  "zh": "以篇幅衡量风险，而其中许多内容年年相同，各公司也大同小异。"
+ },
+ "instead": {
+  "en": "Compare it with last year's and read what is new or gone. Risks that any company could name stand at the end, under General Risk Factors.",
+  "zh": "与上年对比，重点看新增和删除的内容。任何公司都适用的风险列在末尾的“一般风险因素”之下。",
+  "by": [
+   "cfr_risk"
+  ]
+ },
+ "fails": {
+  "en": "A quarterly report gives only material changes since the annual one, so silence there means that none was reported.",
+  "zh": "季报仅列示年报以来的重大变化，未提及表示未报告变化。",
+  "by": [
+   "sec_1a"
+  ]
+ },
+ "against": {
+  "en": "It is written to protect the company as well as to inform. What has happened already stands in the discussion of results or in legal proceedings.",
+  "zh": "其撰写目的既为告知，也为免责。已经发生的事项，见经营讨论或法律诉讼部分。",
+  "see": [
+   "filing/discussion-of-results",
+   "filing/legal-proceedings"
+  ]
+ },
+ "use": [
+  "evidence search",
+  "evidence quote"
+ ],
+ "checked": "2026-12-25"
+}

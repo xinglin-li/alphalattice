@@ -7,8 +7,8 @@ const LiveHoldings = (() => {
   const say = (key, slots) => t('workbench.page.holdings_' + key, slots);
   const day = (iso) => String(iso).slice(5);
   /* Whether the day on screen is one the book ran: a replayed one takes its place only once it is read. */
-  const ran = () => Data.performanceMode() === 'forward' || Data.portfolioReading() && Data.acceptedMode() === 'forward';
-  const asked = () => hashParams().get('performance') === 'forward'; // a day the book ran, whether or not its read has come
+  const ran = () => Boolean(running()?.file) || Data.performanceMode() === 'forward' || Data.portfolioReading() && Data.acceptedMode() === 'forward';
+  const asked = () => hashParams().get('performance') === 'forward' || hashParams().has('strategy'); // a day the book ran, whether or not its read has come
   /* Another day is on its way: the one on screen stays whole until it comes. */
   const reading = () => Boolean(Data.today().other || !asked() && Data.portfolioReading());
   /* A day of the backtest, as the book's own read tells it. */
@@ -37,23 +37,25 @@ const LiveHoldings = (() => {
     return v && (!named() || [v.earlier_update, v.selector.update_task_id].includes(named())) ? v : null;
   }
 
-  /* No strategy runs here, or none did on the day asked for: the page says so, and what to say so that one does. */
+  /* No strategy runs here, or none did on the day asked for: the page says so, and what to say so that one does; the strategy
+   * file asked for has no day yet. */
   function noneRuns() {
     const {value, loading, error} = Data.today();
     return !loading && !error && value?.status !== 'TODAY';
   }
   function none() {
-    const v = Data.today().value, saved = LiveStrategies.first();
-    return html`${objectHead(t(dockWord('portfolio')), '', '', v?.date ? LiveToday.days(v) : '', [], {plain: true})}${v?.date ? LiveToday.missed(v) : emptyState(say('none'), '', 'page-empty', '', {ask: saved ? say('none_ask', {name: saved.name}) : saved === null ? t('workbench.page.strategies_none_ask') : ''})}`;
+    const v = Data.today().value, file = hashParams().has('strategy'), saved = file ? null : LiveStrategies.first();
+    return html`${objectHead(t(dockWord('portfolio')), '', '', v?.date ? LiveToday.days(v) : '', [], {plain: true})}${v?.date ? LiveToday.missed(v) : file ? emptyState(LiveToday.say('no_day'), '', 'page-empty') : emptyState(say('none'), '', 'page-empty', '', {ask: saved ? say('none_ask', {name: saved.name}) : saved === null ? t('workbench.page.strategies_none_ask') : ''})}`;
   }
 
   /* ---- the day: a book the group opens, and the switcher ---- */
   /* No book in the address is the running strategy's; a day it ran stands at that day's update, which a link may name
-   * though no later one exists. What a day's page shows is its own read and its companies': the whole book comes after them. */
+   * though no later one exists. What a day's page shows is its own read and its companies': the whole book comes after them,
+   * and a strategy file has none. */
   function ensure() {
     if (!DATA_PAGES.has(app.page)) return;
     const v = running();
-    if (!v || Data.today().loading || app.book && !asked() || app.book && ran() && (named() ? [named()] : [v.earlier_update || '', v.selector.update_task_id]).includes(Data.portfolioUpdate())) return;
+    if (!v || v.file || Data.today().loading || app.book && !asked() || app.book && ran() && (named() ? [named()] : [v.earlier_update || '', v.selector.update_task_id]).includes(Data.portfolioUpdate())) return;
     const {value, error} = app.page === 'portfolio' ? companiesOf(v) : {value: v};
     if (!value && !error) return;
     void Data.openPortfolio(v.book_task_id, null, app.page, app.compareOther || null, null, 'forward', Data.navigationIntent().generation, named() || v.earlier_update || ''); // the same visit: the day is not asked for again

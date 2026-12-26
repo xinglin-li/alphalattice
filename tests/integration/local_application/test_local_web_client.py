@@ -791,7 +791,11 @@ def test_authored_text_is_never_a_reference_and_one_reference_has_two_spellings(
         whole_references({"result_hash": "blake3:" + authored}, tmp_path)
     compact_plan = "blake3:abcdef123456"
     plan = compact_plan + "0" * 52
-    ReferenceLedger(tmp_path).record([plan, task])
+    other = str(uuid4())
+    for _start in range(2):  # a Host started again writes no line twice
+        ReferenceLedger(tmp_path).record({"last": [plan, task], "tasks": [{"task_id": other}]})
+    kept = (tmp_path / "runtime" / client.REFERENCE_LEDGER_NAME).read_text("utf-8").splitlines()
+    assert kept[-3:] == [plan, other, f"{other} task_id"] and len(set(kept)) == len(kept)
     issued = {"history_entry_id": f"result:{plan}", "result_hash": plan}
     compact = short_references(issued)
     assert compact == {"history_entry_id": f"result:{compact_plan}", "result_hash": compact_plan}
@@ -855,7 +859,7 @@ def test_compact_output_is_non_authoritative_and_saved_exports_stay_exact(tmp_pa
     assert view["omitted_sections"] and len(json.dumps(view)) < len(original) / 10
     assert body["json"] == original
     output = tmp_path / "exact.json"
-    _save_output(output, body, json.dumps(body).encode(), "json")
+    _save_output(output, body, "json")
     assert output.read_bytes() == original.encode("utf-8")
 
 

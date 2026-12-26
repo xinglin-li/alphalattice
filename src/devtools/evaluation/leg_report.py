@@ -12,6 +12,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
+from devtools.evaluation.real_use_report import storage_lines
 from devtools.evaluation.scenario_person import asking
 
 
@@ -128,7 +129,8 @@ def timing(out: Path) -> dict[str, Any] | None:
 
 def day_table(real_use: Path, days: Iterable[str], close: str) -> list[str]:
     """A real use's own measures, a day a row, each from that day's report, with its close as one
-    row beside them: a close that could not be proved hides no day's numbers."""
+    row beside them: a close that could not be proved hides no day's numbers. Under it stands
+    what the leg left on the disk, read once its Hosts were stopped."""
     lines = [
         "| Day | Minutes to report | Wall | Product | Agent alone | Dollars | Turns | Journey |",
         "|---|---:|---:|---:|---:|---:|---:|---|",
@@ -147,7 +149,9 @@ def day_table(real_use: Path, days: Iterable[str], close: str) -> list[str]:
         row += [dollars, None if turns is None else len(turns), read.get("journey_status")]
         cells = ("unmeasured" if cell is None else str(cell) for cell in row)
         lines.append(f"| {day} | {' | '.join(cells)} |")
-    return [*lines, f"| close | {close} | | | | | | |"]
+    stood = real_use / "storage.json"
+    storage = storage_lines(json.loads(stood.read_bytes()) if stood.is_file() else None)
+    return [*lines, f"| close | {close} | | | | | | |", *storage]
 
 
 def graded(out: Path) -> str:

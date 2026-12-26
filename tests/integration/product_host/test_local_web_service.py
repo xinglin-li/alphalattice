@@ -829,7 +829,8 @@ def test_read_routes_and_registered_read_requests_do_not_refresh_activity(live, 
 
     def close_while_idle(reader):
         assert dispatcher._handing_over
-        releasing.set_result(None)
+        if not releasing.done():  # the Host has two readers, the agents' beside the pages'
+            releasing.set_result(None)
         assert finish_release.wait(20)
         close_reader(reader)
         release_settled.set()

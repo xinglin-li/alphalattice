@@ -1,0 +1,162 @@
+{
+  "name": {
+    "en": "Look",
+    "zh": "概览"
+  },
+  "question": {
+    "en": "How has it done, and how does it move?",
+    "zh": "它表现如何，波动多大？"
+  },
+  "says": {
+    "en": [
+      "How much is Nvidia up this year?",
+      "If I had put $10,000 in Microsoft three months ago, what is it worth?",
+      "How many stocks do I hold, and how big is the largest?"
+    ],
+    "zh": [
+      "英伟达今年涨了多少？",
+      "三个月前买一万美元微软，现在值多少？",
+      "特斯拉一天跌超过 5% 常见吗？"
+    ]
+  },
+  "takes": [
+    "SHARE",
+    "INDEX",
+    "SECTOR",
+    "STRATEGY",
+    "BOOK"
+  ],
+  "input_schema": {
+    "type": "object",
+    "required": [
+      "names"
+    ],
+    "properties": {
+      "names": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "minItems": 1,
+        "maxItems": 5,
+        "description": "One to five of: a symbol, `SPY`, `book` (the strategy at work), `strategy:<name>`, `sector:<name>`."
+      },
+      "since": {
+        "type": "string",
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+        "description": "The day to count from, at its close (YYYY-MM-DD). Left out, `look` and `relate` take the last 252 sessions; `compare` gives the returns of those, and its leads over every day all of them have."
+      },
+      "amount": {
+        "type": "number",
+        "exclusiveMinimum": 0,
+        "description": "Dollars put in at that close, to say what they are worth now."
+      }
+    }
+  },
+  "positional": "names",
+  "figures": {
+    "return": {
+      "unit": "fraction",
+      "meaning": "What a dollar put in came to, its dividends put back in"
+    },
+    "return_by_price": {
+      "unit": "fraction",
+      "meaning": "The same by its price alone; of a share and SPY"
+    },
+    "return_this_year": {
+      "unit": "fraction",
+      "meaning": "The same as `return` from the last close of the year before, whatever day was asked"
+    },
+    "index_return": {
+      "unit": "fraction",
+      "meaning": "SPY's over the same days, with its dividends"
+    },
+    "deepest_fall_since": {
+      "unit": "fraction",
+      "meaning": "Its deepest fall in those days, from its high to its low"
+    },
+    "worth": {
+      "unit": "usd",
+      "meaning": "What the amount is worth now, its dividends put back in"
+    },
+    "worth_by_price": {
+      "unit": "usd",
+      "meaning": "The same by its price alone"
+    },
+    "last_day": {
+      "unit": "fraction",
+      "meaning": "Its last session's return"
+    },
+    "last_day_stands": {
+      "unit": "fraction",
+      "meaning": "The part of all its days that returned less than the last one"
+    },
+    "volatility_annualized": {
+      "unit": "fraction",
+      "meaning": "How far its daily returns spread over the last 252 sessions, as a yearly rate"
+    },
+    "deepest_fall": {
+      "unit": "fraction",
+      "meaning": "Its deepest fall in the last 252 sessions, from its high to its low"
+    },
+    "falls_of_5pct": {
+      "unit": "count",
+      "meaning": "How many of its days lost 5% or more"
+    },
+    "share_of_falls_of_5pct": {
+      "unit": "fraction",
+      "meaning": "The part of its days those are"
+    },
+    "worst_month": {
+      "unit": "fraction",
+      "meaning": "Its worst whole month, `count` being how many there are"
+    },
+    "mean_of_worst_months": {
+      "unit": "fraction",
+      "meaning": "The mean of the worst twentieth of its whole months, `count` being how many those are"
+    },
+    "traded_a_day": {
+      "unit": "usd",
+      "meaning": "The money traded in it a day, over the last 20 sessions; of a share and SPY"
+    },
+    "holdings": {
+      "unit": "count",
+      "meaning": "How many companies the book holds"
+    },
+    "largest_weight": {
+      "unit": "fraction",
+      "meaning": "The weight of the largest of them"
+    },
+    "last_price": {
+      "unit": "usd",
+      "meaning": "Its last close; with a strategy among the names, its last open"
+    }
+  },
+  "facts": {
+    "sector": {
+      "type": "string",
+      "description": "A share's Sector."
+    },
+    "filings": {
+      "type": "array",
+      "description": "Its last three filings held here, each with its `form`, the day it was `public`, the end of its `period` and its `title`."
+    },
+    "in_the_book": {
+      "type": "object",
+      "description": "Its `weight` in the book, its `rank` by weight and `of` how many; absent when the book does not hold it."
+    },
+    "largest": {
+      "type": "string",
+      "description": "The book's largest holding."
+    },
+    "positions_for": {
+      "type": "string",
+      "description": "The session the book's positions are for."
+    }
+  },
+  "readers": [
+    "book_now",
+    "courses",
+    "last_filings"
+  ]
+}

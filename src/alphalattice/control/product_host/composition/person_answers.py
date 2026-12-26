@@ -43,6 +43,7 @@ from alphalattice.interface.local_application.questions import (
     HOST_WORDED,
     AnalystReadLimit,
     network_question,
+    runs_as,
 )
 from alphalattice.kernel.door import AskedQuestion, Decisions, DoorRefusal
 from alphalattice.kernel.execution import EVENTS, EventDeadline
@@ -162,7 +163,7 @@ def live(host: _Host, asked: AskedQuestion, heads: dict[str, Goal | None]) -> bo
         return host.roads.asks(str(road), asked.id)
     if asked.code == DEPLOY_QUESTION:  # its strategy was put to work by another yes
         owner = host.activations
-        return owner is None or asked.request["strategy_name"] not in owner.running()
+        return owner is None or runs_as(asked.request["terms"]) not in owner.running()
     if asked.code == "network.workspace_access":
         return bool(network_question(host.workspace_session.workspace, host.dispatcher.clock()))
     return True

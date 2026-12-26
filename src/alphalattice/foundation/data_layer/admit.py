@@ -64,7 +64,7 @@ def admit(
     bad = [name for name in NUMERIC if name in attrs and not _number(attrs[name])]
     if bad or _parts_malformed(attrs.get("parts")):
         raise _refuse("event_attrs_form", f"{', '.join(bad) or 'parts'} malformed")
-    hits = secrets_in(attrs) + (["text"] if text and _text_secret(text) else [])
+    hits = secrets_in(attrs) + (["text"] if text and text_secret(text) else [])
     hits += _body_secret(body) + _setting_value(row["type"], attrs)
     if hits:
         raise _refuse(
@@ -85,8 +85,9 @@ def _number(value: Any) -> bool:
     return isinstance(value, int | float) and not isinstance(value, bool)
 
 
-def _text_secret(text: str) -> bool:
-    """Skip the regex on event text with none of its required literal prefixes."""
+def text_secret(text: str) -> bool:
+    """Whether an event's text holds a credential, which the log refuses. The regex is skipped on
+    a text with none of its required literal prefixes."""
     return any(literal in text for _, literal, _ in _SECRET_VALUE_FORMS) and bool(
         SECRET_VALUE.search(text)
     )

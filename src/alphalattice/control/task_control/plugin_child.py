@@ -172,11 +172,22 @@ class GuardedPlugin:
             finally:
                 shutil.rmtree(home)
         result = child_answer(completed.returncode, frame)
-        assert completed.peak_bytes is not None  # a run of a kind reads its tree
-        receipt = self.invocation.staged_receipt(  # the peak its tree's owner read (`peak_source`)
-            context.invocation_id, wall_ms=result["wall_ms"], peak_bytes=completed.peak_bytes
+        receipt = self.invocation.staged_receipt(
+            context.invocation_id,
+            wall_ms=result["wall_ms"],
+            peak_bytes=measured_peak(completed.peak_bytes, result),
         )
         return GuardedRun(receipt, result["lifetime_peak_bytes"], completed.capped)
+
+
+def measured_peak(tree: int | None, result: Mapping[str, Any]) -> int:
+    """A run's peak as something read it: its tree's owner (`peak_source`), else the child, its
+    system's high-water mark before what it held at its end. One nothing read is refused: a
+    receipt never says 0 for a memory nobody saw."""
+    if read := tree or result["lifetime_peak_bytes"] or result["private_bytes"]:
+        return int(read)
+    code = "task_control.plugin_child_unanswered"
+    raise StagingRefused(code, f"nothing read the memory its run held; {NEXT[code]}")
 
 
 def lease_memory_refused(held_bytes: int, lease: Lease) -> StagingRefused:
@@ -364,11 +375,11 @@ def child_answer(returncode: int, frame: bytes) -> Mapping[str, Any]:
             named = StagingRefused(code, f"{detail}; {NEXT[code]}", refusals)
         else:
             result: Mapping[str, Any] = answer["result"]
-            lifetime = result.get("lifetime_peak_bytes", -1)
+            held = [result.get(name, -1) for name in ("lifetime_peak_bytes", "private_bytes")]
             if (
                 returncode != 0
                 or not (type(wall := result.get("wall_ms")) is int and wall >= 0)
-                or not (lifetime is None or (type(lifetime) is int and lifetime >= 0))
+                or not all(one is None or (type(one) is int and one >= 0) for one in held)
             ):
                 raise ValueError("a result without a clean exit")
     except (ValueError, KeyError, TypeError, AttributeError) as error:

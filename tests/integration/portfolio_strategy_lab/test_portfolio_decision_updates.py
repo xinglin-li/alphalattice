@@ -31,6 +31,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.calibration impo
 )
 from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
     PortfolioDecisionCheckpoint,
+    PortfolioEntryBook,
     PortfolioUpdatePublication,
     advance_decision_state,
     continue_issued_observations,
@@ -40,6 +41,9 @@ from alphalattice.investment.portfolio_strategy_lab.application.decision_updates
     source_revision_impact,
     transition_decision_checkpoint,
     verify_issued_continuation,
+)
+from alphalattice.investment.portfolio_strategy_lab.application.file_book import (
+    PortfolioFileCheckpoint,
 )
 from alphalattice.investment.portfolio_strategy_lab.policies.post_observed_authority import (
     FrozenHistoricalBookRecipe,
@@ -919,6 +923,44 @@ def test_checkpoint_input_epoch_and_pending_guards(numerical, monkeypatch):
         PortfolioUpdatePublication.model_validate(raw)
 
 
+@pytest.mark.proves("portfolio_strategy_lab.a_files_running_book_is_never_opened_as_a_model")
+def test_the_ledger_opens_a_running_book_of_either_kind_as_its_own(numerical, tmp_path):
+    """One reader gives back a model's checkpoint or a file's, each as it was sealed; a reader of
+    models finds no model under a file's name."""
+    models = numerical.checkpoint
+    book = models.initial_book
+    files = PortfolioFileCheckpoint.create(
+        activated_at=NOW,
+        strategy_id="trend-half",
+        name="The stronger half",
+        file_hash=fixture_digest("file"),
+        entry=str(uuid4()),
+        opening_hash=fixture_digest("run"),
+        universe="us-current-index-research",
+        parts=1,
+        largest_name=1.0,
+        ordered_listing_ids=models.ordered_listing_ids,
+        listing_labels=models.listing_labels,
+        initial_book=PortfolioEntryBook.create(
+            schedule=book.schedule,
+            next_position=book.next_position,
+            weights=book.weights,
+            cash=book.cash,
+            sleeves=(book.weights,),
+            part_cash=(book.cash,),
+        ),
+        source_hashes=(fixture_digest("run"),),
+    )
+    store = PortfolioLedgerStore.for_workspace(tmp_path)
+    for value in (models, files):
+        store.publish_decision_checkpoint(value)
+        found = store.load_running_book(value.content_hash)
+        assert (type(found), found) == (type(value), value)
+    assert store.load_decision_checkpoint(models.content_hash) == models
+    with pytest.raises(ContentAddressedStoreError, match="artifact_missing"):
+        store.load_decision_checkpoint(files.content_hash)
+
+
 @pytest.mark.parametrize(
     "lookup", ["publication-name", "content-hash", "legacy-before-review-name", "missing"]
 )
@@ -1097,11 +1139,12 @@ def _assert_shared_continuation_reads(numerical, tmp_path, monkeypatch):
         plan_hash="today",
         source_snapshot_hash=published.content_hash,
         observed_through=published.through,
+        pending_proposal=None,
     )
     app._load_plan = plans.__getitem__
     monkeypatch.setattr(
         store,
-        "load_decision_checkpoint",
+        "load_running_book",
         lambda _: SimpleNamespace(history_hash="history", content_hash="checkpoint"),
         raising=False,
     )
@@ -1117,7 +1160,7 @@ def _assert_shared_continuation_reads(numerical, tmp_path, monkeypatch):
         app.verify_continued_market(today, previous)
         assert len(heads) == 2, heads
         branch = advancement._branch(
-            SimpleNamespace(parent_hash="previous", target=published.through)
+            SimpleNamespace(parent_hash="previous", target=published.through, file_hash=None)
         )
     assert branch == (value,)
     assert len(heads) == len(set(heads)) == 4, heads

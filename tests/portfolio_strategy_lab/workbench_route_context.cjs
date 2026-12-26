@@ -21,6 +21,9 @@ const fixedScript = name => {
 };
 const build = fs.readFileSync(path.join(project, 'scripts/build_local_web_ui.py'), 'utf8');
 const files = [...build.slice(build.indexOf('APP_FILES = ['), build.indexOf('\n]', build.indexOf('APP_FILES = ['))).matchAll(/"js\/app\/([^"\n]+)"/g)].map(m => m[1]).filter(name => name!=='boot.js');
+// Each tool draws its own page from its own folder, as the build takes it.
+const tools = path.resolve(appDir, '../../../../../../tools');
+files.push(...fs.readdirSync(tools).map(name => path.join(tools, name, 'page.js')).filter(file => fs.existsSync(file)).map(file => path.relative(appDir, file)));
 const failures = [], counts = {routes:0, rendered_routes:0, registered_pages:0, object_addresses:0, opener_checks:0, offered_rows:0, object_tab_pairs:0, study_shapes:0, renderer_shapes:0, recovery_documents:0};
 const H = 'a'.repeat(64), ID = '11111111-2222-3333-4444-555555555555';
 const clone = value => JSON.parse(JSON.stringify(value));

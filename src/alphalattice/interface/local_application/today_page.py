@@ -11,12 +11,16 @@ from __future__ import annotations
 import math
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from datetime import date, datetime
+from datetime import datetime
 from decimal import Decimal
 from itertools import pairwise
 from typing import Any, Final
 
-from alphalattice.interface.local_application.person_report import Language, put_off_words
+from alphalattice.interface.local_application.person_report import (
+    Language,
+    day_words,
+    put_off_words,
+)
 from alphalattice.interface.local_application.record_report import why_said
 from alphalattice.interface.local_application.strategy_page import (
     score_word,
@@ -72,7 +76,7 @@ def today_page(
     word, at = ("owed", facts["picked"]) if owed else ("first", first)
     return {
         "result": _result(result, language),
-        "waits": "" if result else _word(word, language, day=_day(at, language)),
+        "waits": "" if result else _word(word, language, day=day_words(at, language)),
         "owed": owed,
         "counts": _counts(day["counts"], len(put_off)),
         "put_off": put_off,
@@ -119,9 +123,9 @@ def day_without(day: str, facts: Mapping[str, Any], language: Language) -> dict[
         `said`, why in one sentence; `why`, the reason of an update that stopped, as the research
         log gives it; and `ask`, what to say to an agent of a day that only waits for one.
     """
-    why, slots = facts["why"], {"day": _day(day, language)}
+    why, slots = facts["why"], {"day": day_words(day, language)}
     if "at" in facts:
-        slots["at"] = _day(facts["at"], language)
+        slots["at"] = day_words(facts["at"], language)
     stopped = {"state": why, "reason_code": facts.get("code"), "reason": None}
     waits = strategy_name(facts["package"], language) if why == "waits" else ""
     return {
@@ -163,11 +167,6 @@ def _counts(counts: Mapping[str, int], put_off: int) -> dict[str, int]:
 
 def _word(key: str, language: Language, **slots: object) -> str:
     return worded(f"report.today.{key}", language).format(**slots)
-
-
-def _day(iso: str, language: Language) -> str:
-    at = date.fromisoformat(iso)
-    return f"{at.month} 月 {at.day} 日" if language == "zh" else f"{at:%b} {at.day}"
 
 
 def _moved(day: Mapping[str, Any]) -> dict[str, str]:

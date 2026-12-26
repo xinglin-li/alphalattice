@@ -35,6 +35,7 @@ from alphalattice.foundation.data_layer.array_archive import open_npz, write_npz
 from alphalattice.foundation.data_layer.chain import canonical, digest
 from alphalattice.foundation.data_layer.encoders import DEADLINE_SECONDS, SHORTLIST
 from alphalattice.foundation.data_layer.log import HostLog, uuid7
+from alphalattice.foundation.data_layer.passages import fused
 from alphalattice.kernel.execution import execution_port
 from alphalattice.kernel.identity import blake3_hex, is_blake3
 from alphalattice.kernel.resources import carry_resource_lease, cpu_width, worker_width
@@ -180,6 +181,9 @@ class SearchHit:
     rowid: int
     channels: tuple[str, ...] = ()
     """The channels that found the chunk: "lexical", "vector" or both, in that order."""
+    likeness: float | None = None
+    """How like the question it is in meaning, as the vector channel scored it; None where that
+    channel did not find it."""
 
 
 @dataclass(frozen=True)
@@ -207,22 +211,16 @@ def fuse(
 ) -> tuple[SearchHit, ...]:
     """Fuse the calibrated top-50 channels, with source row order breaking equal scores."""
 
-    def normalized(hits: Sequence[SearchHit]) -> dict[str, float]:
-        if not hits:
-            return {}
-        low, high = min(hit.score for hit in hits), max(hit.score for hit in hits)
-        return {
-            hit.chunk.chunk_id: (hit.score - low) / (high - low) if high > low else 1.0
-            for hit in hits
-        }
-
-    lexical_scores, vector_scores = normalized(lexical), normalized(vector)
+    words = {hit.chunk.chunk_id: hit.score for hit in lexical}
+    likeness = {hit.chunk.chunk_id: hit.score for hit in vector}
+    scores = fused(words, likeness)
     hits = {hit.chunk.chunk_id: hit for hit in (*lexical, *vector)}
     ranked = (
         replace(
             hit,
-            score=0.5 * lexical_scores.get(key, 0.0) + 0.5 * vector_scores.get(key, 0.0),
-            channels=("lexical",) * (key in lexical_scores) + ("vector",) * (key in vector_scores),
+            score=scores[key],
+            channels=("lexical",) * (key in words) + ("vector",) * (key in likeness),
+            likeness=likeness.get(key),
         )
         for key, hit in hits.items()
     )

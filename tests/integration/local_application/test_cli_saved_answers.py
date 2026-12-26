@@ -6,8 +6,11 @@ import argparse
 import io
 import json
 import shlex
+import shutil
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from pathlib import Path
+from threading import Barrier
 from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
@@ -16,6 +19,7 @@ import pytest
 
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.interface.local_application import cli, client
+from alphalattice.interface.local_application.answer_heads import HEADS, PRINT_BYTES
 from alphalattice.interface.local_application.answers import (
     answer_problem,
     continuation_problem,
@@ -573,12 +577,41 @@ def test_an_accepted_bundle_heads_the_compact_answer_before_its_queued_task_deta
             assert cli.main(line, serve=lambda _: 99) == code
             printed = json.loads(capsys.readouterr().out)
             fields = ("status", "next_action", "waiting_on", "wait_status", "pm_key")
+            if shown != "full" and command[1] != "submit":  # its step stands at the top
+                assert list(printed)[:2] == ["status", "next_action"]
+                printed["data"] = {**printed, **printed["data"]}
             step = [key for key in fields if key in printed["data"]]
-            assert list(printed["data"])[: len(step)] == step and len(step) >= 3
+            assert shown != "full" or list(printed["data"])[: len(step)] == step
+            assert len(step) >= 3
             assert ("wait_status" in step) == (code == 3)
             wait = (printed["next_commands"] or {}).get("wait", "")
             member = "committee wait --update u --role PM --key k --seen 3 --max-wait 540"
             assert wait.endswith(member) == ("waiting_on" in step)
+    # A wait prints its reader's messages past its head's bound, and keeps its next command there.
+    long = [{"id": f"M{n}", "role": "CRO", "kind": "REPLY", "text": "t" * 1_600} for n in (1, 2, 3)]
+    fake_host.answer = waiting | {"seen": 3, "for_you": ["M1", "M2", "M3"], "messages": long}
+    line = ["--workspace", str(tmp_path), "--view", "summary", "committee", "wait", *keyed]
+    cli.main([*line, "--max-wait", "0.05"], serve=lambda _: 99)
+    out = capsys.readouterr().out
+    printed = json.loads(out)
+    assert printed["data"]["messages"] == long and len(out) > PRINT_BYTES
+    assert "committee wait" in (printed.get("next_command") or printed["next_commands"]["wait"])
+    # The longest message the floor takes is longer than that in Chinese: the wait offered reads
+    # its words, from the cursor before it, and that read's own wait goes on from after it.
+    whole = {"id": "M2", "role": "CRO", "kind": "REPLY", "text": "长" * 4_000, "row": {"by": "长"}}
+    fake_host.answer = waiting | {"seen": 3, "for_you": ["M2", "M3"]}
+    fake_host.answer |= {"messages": [long[0], whole, long[2]]}
+    cli.main([*line, "--max-wait", "0.05"], serve=lambda _: 99)
+    out = capsys.readouterr().out
+    offered = (json.loads(out)["next_commands"] or {})["wait"]
+    assert len(out) <= PRINT_BYTES and "messages.1.text" in json.loads(out)["omitted_sections"]
+    assert offered.endswith("--seen 1 --max-wait 540 --section messages.1.text")
+    cli.main(
+        [*line, "--seen", "1", "--max-wait", "0.05", *offered.split()[-2:]], serve=lambda _: 99
+    )
+    read = json.loads(capsys.readouterr().out)
+    assert read["data"]["value"] == whole["text"]
+    assert read["next_commands"]["wait"].endswith("--seen 2 --max-wait 540")
     # The stances addressed to a member show whole in each view, past the compact display's
     # cut of a long text, each message with all its fields while they fit (`step_payload`), and
     # the printed wait's cursor passes what the view delivers, the summary's projection too; a
@@ -758,9 +791,8 @@ def test_an_answer_saved_as_json_or_yaml_reads_back_alike(tmp_path: Path) -> Non
     }
     export = {"json": json.dumps(answer), "yaml": "status: OK\n", "html": "<p/>"}
     for name, body in (("answer", answer), ("export", export)):
-        raw = json.dumps(body).encode("utf-8")
-        client._save_output(tmp_path / f"{name}.json", body, raw, "json")
-        client._save_output(tmp_path / f"{name}.yaml", body, raw, "yaml")
+        client._save_output(tmp_path / f"{name}.json", body, "json")
+        client._save_output(tmp_path / f"{name}.yaml", body, "yaml")
         as_json = client._response_document(tmp_path / f"{name}.json")
         as_yaml = client._response_document(tmp_path / f"{name}.yaml")
         assert as_yaml == as_json == json.loads(json.dumps(answer))
@@ -772,7 +804,7 @@ def test_an_answer_saved_as_json_or_yaml_reads_back_alike(tmp_path: Path) -> Non
         "yaml": "experiment:\n  kind: factor.screening-development\n",
     }
     saved = tmp_path / "draft.yaml"
-    client._save_output(saved, answer, json.dumps(answer).encode("utf-8"), "yaml")
+    client._save_output(saved, answer, "yaml")
     assert client._response_document(saved) == answer
     declaration = tmp_path / "declaration.yaml"
     client._save_declaration(declaration, answer)
@@ -1127,3 +1159,123 @@ def test_a_read_alias_preserves_its_field_map_and_explicit_selection() -> None:
     package = {"operation": "CONTROLS", "strategy_package_id": "pkg-b"}
     controls = named_read(package, {"status": "CONTROLS", "strategy_package_id": "pkg-b"})
     assert client.continued("CONTROLS", controls, {}, allowed("CONTROLS")) == package
+
+
+@pytest.mark.proves("local_application.a_reports_page_stands_in_its_own_file")
+@pytest.mark.parametrize("pages", [("one", "one"), ("one", "two")], ids=["same", "different"])
+def test_coming_to_the_same_report_name_together(tmp_path, monkeypatch, pages):
+    """Real file publication interleaves two exports between name selection and exclusive create."""
+    import errno
+
+    from alphalattice.interface.local_application.record_report import short
+
+    goal, barrier = str(uuid4()), Barrier(2)
+    stem = f"record-{short(goal)}"
+    document = {"operation": "GOAL_EXPORT", "goal_id": goal}
+    opened = Path.open
+
+    def first(path):
+        return path.parent == tmp_path / "output" and path.name == stem + ".html"
+
+    def open_together(path, mode="r", *args, **kwargs):
+        sibling = path.parent == tmp_path / "output" and path.name.startswith(f".{stem}.html.")
+        if mode == "xb" and (first(path) or sibling):
+            barrier.wait(timeout=5)
+        return opened(path, mode, *args, **kwargs)
+
+    def unsupported_link(path, target):
+        raise OSError(errno.EOPNOTSUPP, "This project volume has no hardlinks", path)
+
+    monkeypatch.setattr(Path, "open", open_together)
+    monkeypatch.setattr(Path, "hardlink_to", unsupported_link)
+
+    def export(text):
+        return client.report_page(tmp_path, document, {"goal_id": goal, "html": text})
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        replies = list(workers.map(export, pages))
+    assert all("report_page" in reply for reply in replies), replies
+    names = [Path(reply["report_page"]["file"]) for reply in replies]
+    assert tuple(name.read_text("utf-8") for name in names) == pages
+    assert len(set(names)) == len(set(pages))
+    assert sorted(name.name for name in set(names)) == [
+        f"{stem}{suffix}.html" for suffix in ([""] if pages[0] == pages[1] else ["-2", ""])
+    ]
+
+
+@pytest.mark.proves("local_application.a_reports_page_stands_in_its_own_file")
+def test_a_completed_goal_names_its_page_and_keeps_the_answer_it_gives_once(
+    tmp_path: Path, fake_host, capsys, monkeypatch
+) -> None:
+    """Given no `--output`, a goal's one file keeps its latest whole answer, each page in it named
+    by its file; its next step is sent from there. A page that cannot be written is named by its
+    refusal, and any other write keeps nothing: run again, it reads by `--section`."""
+    goal, page, inner = str(uuid4()), f"<!doctype html><p>{'g' * 40_000}</p>", "<p>Delivery</p>"
+    delivery = {"html": inner, "rows": ["r" * 5_000]}
+    report = {"goal_id": goal, "html": page, "portfolio_deliveries": [delivery]}
+    export = {"operation": "GOAL_EXPORT", "goal_id": goal}
+    sealed = {"status": "COMPLETE", "goal_id": goal, "next_requests": {"export": export}}
+    fake_host.answer = {**sealed, "report": report}
+    done = tmp_path / "done.yaml"
+    done.write_text("outcome: ACHIEVED\nsummary: Done.\n", encoding="utf-8")
+    here = ["--workspace", str(tmp_path)]
+    line = [*here, "goal", "submit", goal, "--revision", f"blake3:{'a' * 64}", "--file", str(done)]
+
+    printed = []
+    for _ in range(2):
+        assert cli.main(line, serve=lambda _: 99) == 0
+        printed.append(capsys.readouterr().out)
+
+    first, again = map(json.loads, printed)
+    assert all(len(text) <= PRINT_BYTES for text in printed)
+    opened = first["report_page"]["file"]
+    assert again["report_page"]["file"] == opened and Path(opened).read_text("utf-8") == page
+    saved = Path(first["output_file"])
+    folder = tmp_path / "output" / "answers"
+    assert saved == folder / f"goal-submit-{goal}.json" and again["output_file"] == str(saved)
+    kept = json.loads(saved.read_text("utf-8"))["report"]
+    assert kept["html"] == {"file": opened}
+    apart = kept["portfolio_deliveries"][0]
+    assert Path(apart["html"]["file"]).read_text("utf-8") == inner
+    assert apart["rows"] == delivery["rows"] and "report" in first["omitted_sections"]
+    read = [*here, "answer", "show", "--file", str(saved), "--section", "report"]
+    assert cli.main(read, serve=lambda _: 99) == 0
+    sent = [*here, "request", "--from", str(saved), "--action", "export"]
+    assert cli.main(sent, serve=lambda _: 99) == 0
+    assert fake_host.sent[-1] == export
+    capsys.readouterr()
+
+    fake_host.answer = {"status": "PLANNED", "calibration": {"rows": ["r" * 9_000]}}
+    plan = [*here, "research-update", "plan", "--package", "p", "--date", "2026-12-24"]
+    assert cli.main(plan, serve=lambda _: 99) == 0
+    shown = json.loads(capsys.readouterr().out)
+    assert "calibration" in shown["omitted_sections"] and "output_file" not in shown
+    assert [path.name for path in folder.iterdir()] == [saved.name]
+    given = {
+        ("activity", "wait"): ["--goal", goal],
+        ("committee", "wait"): ["--update", "u", "--role", "PM", "--key", "k"],
+        ("review", "continue"): ["--dir", str(tmp_path)],
+        ("committee", "open"): ["--update", goal],
+        ("goal", "show"): [goal],
+        ("research-update", "run"): ["--plan", f"blake3:{'a' * 64}"],
+        ("task", "show"): [goal],
+    }
+    asked = list[object]()
+    with monkeypatch.context() as patched:
+        patched.setattr(client, "run", lambda args, *_a, **_k: asked.append(args.section) or 0)
+        read = [words for words, head in HEADS.items() if not head.kept_by]
+        for words in read:  # a part its head leaves out is asked of the command itself
+            cli.main([*here, *words, *given.get(words, ()), "--section", "a.b"], serve=lambda _: 99)
+    assert asked == ["a.b"] * len(read)
+
+    fake_host.answer = {**sealed, "report": {**report, "html": page + "<!-- another -->"}}
+    pages = tmp_path / "output" / "pages"
+    shutil.rmtree(pages)
+    pages.write_text("A file where the pages' folder stood.", encoding="utf-8")
+    Path(opened).with_stem(f"{Path(opened).stem}-2").mkdir()
+    for view in ("summary", "full"):
+        assert cli.main([*here, "--view", view, *line[2:]], serve=lambda _: 99) == 0
+        out = capsys.readouterr().out
+        failed = json.loads(out)
+        assert failed["local_failure"]["failure_code"] == client.PAGE_REFUSED
+        assert failed["status"] == "COMPLETE" and "ggg" not in out

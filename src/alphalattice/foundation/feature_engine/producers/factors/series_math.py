@@ -112,29 +112,7 @@ def grouped_pair_rolling_apply(
     return output
 
 
-def centered_beta(asset: np.ndarray, market: np.ndarray) -> float:
-    """Fit the market slope of an asset-return window with an intercept.
-
-    Args:
-        asset: Asset observations in the paired window.
-        market: Market observations of equal length and order.
-
-    Returns:
-        Centered cross-product over centered market sum of squares; flat market windows are missing.
-
-    Raises:
-        ValueError: Paired arrays have incompatible lengths or shapes.
-    """
-    x = asset - float(np.mean(asset))
-    y = market - float(np.mean(market))
-    denominator = float(np.dot(y, y))
-    if denominator <= 0.0:
-        return float("nan")
-    return float(np.dot(x, y) / denominator)
-
-
 __all__ = [
-    "centered_beta",
     "finite_positive",
     "grouped_pair_rolling_apply",
     "log_return",

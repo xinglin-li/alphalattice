@@ -170,7 +170,8 @@ def split(line: str, quoting: str) -> list[str] | None:
     return parts if parts and join(parts, quoting) == line else None
 
 
-_STAND_IN = re.compile(r"<[^<>]+>")
+STAND_IN: Final = re.compile(r"<[^<>]+>")
+"""What stands in an offer where its reader is to write: `<what to write>`."""
 
 
 def stand_in(line: str, part: str, name: str, quoting: str) -> str | None:
@@ -227,7 +228,7 @@ def bundle_command(parts: Sequence[str], *, cwd: Path | None = None) -> str:
         flag, equals, operand = part.partition("=") if part.startswith("-") else ("", "", part)
         kind = path_flag or flag
         path_value = (
-            operand and "://" not in operand and operand != "-" and not _STAND_IN.fullmatch(operand)
+            operand and "://" not in operand and operand != "-" and not STAND_IN.fullmatch(operand)
         )
         path_source = operand.startswith(".") or any(mark in operand for mark in ("/", "\\"))
         if path_value and (

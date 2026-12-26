@@ -56,7 +56,7 @@ CLASSIFIED: dict[str, str] = {
     "control/product_host/composition/portfolio_finalization.py::"
     "HostReleasedArtifacts.open_released": NOT_MOVED,
     "control/product_host/composition/portfolio_updates.py::"
-    "PortfolioUpdateApplication._checkpoint": WORKSPACE,
+    "PortfolioUpdateApplication.running": WORKSPACE,
     "control/product_host/composition/portfolio_updates.py::"
     "PortfolioUpdateApplication.model_bindings_match": WORKSPACE,
     "control/product_host/composition/portfolio_updates.py::PortfolioUpdateApplication.plan": (
@@ -75,6 +75,10 @@ CLASSIFIED: dict[str, str] = {
         "and rechecked by the worker, its offer and REPORT standing"
     ),
     "control/product_host/composition/strategy_activation.py::StrategyActivation._state": WORKSPACE,
+    "control/product_host/composition/strategy_activation.py::StrategyActivation.continues": (
+        WORKSPACE + "; for a strategy file the row's hash is that of its judged bytes, which no "
+        "recipe's rule can move"
+    ),
     "control/product_host/composition/strategy_activation.py::StrategyActivation.running": (
         WORKSPACE
     ),

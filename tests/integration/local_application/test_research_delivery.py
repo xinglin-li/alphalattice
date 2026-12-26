@@ -347,7 +347,7 @@ def test_delivery_renderer_keeps_units_gaps_and_escapes_commentary(monkeypatch, 
     ]
     portfolio["result"].update(sharpe=0.0000012345, sortino=0.123456789)
     factor_classes = {
-        "POSITIVE_OOS_EVIDENCE": "Positive out-of-sample evidence",
+        "POSITIVE_OOS_EVIDENCE": "Undetermined",  # its study names no members: today's
         "DIRECTIONAL_NOT_CONFIRMED": "Positive direction out of sample, not confirmed",
         "MIXED_OOS_EVIDENCE": "Mixed out-of-sample evidence",
         "NO_DETECTABLE_EFFECT": "No detectable effect",

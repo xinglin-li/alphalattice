@@ -185,6 +185,30 @@ def test_a_correction_only_adds_null_to_a_frozen_answer_fields_kind(key, before,
 
 @pytest.mark.proves("architecture.surface_corrections_only_add_null")
 @pytest.mark.parametrize(
+    ("change", "accepted"),
+    [
+        pytest.param({}, True, id="a kind never sent"),
+        pytest.param({"sent_since": "since October"}, False, id="no commit named"),
+        pytest.param({"sent_since": None}, False, id="no commit at all"),
+        pytest.param({"required": False}, False, id="more than its kind"),
+        pytest.param({"schema": {"type": "string"}}, False, id="the same kind"),
+    ],
+)
+def test_a_correction_names_since_when_another_kind_was_sent(change, accepted):
+    """A field whose declared kind no release ever sent becomes the one sent since a named commit,
+    and nothing else of it moves."""
+    key, since = "answer:A.text", change.get("sent_since", "a" * 40)
+    after = {"required": True, "schema": {"type": "array"}}
+    after |= {name: change[name] for name in ("required", "schema") if name in change}
+    row = {"from": _TEXT, "to": after, "release": "0.2.13", "reason": "Always a list."}
+    row |= {} if since is None else {"sent_since": since}
+    manifest = {"release": "0.2.12", "entries": {key: _TEXT}, "corrections": {key: row}}
+    problems = surface_problems(manifest, {key: after}, previous=json.loads(json.dumps(manifest)))
+    assert (problems == []) is accepted, problems
+
+
+@pytest.mark.proves("architecture.surface_corrections_only_add_null")
+@pytest.mark.parametrize(
     ("heading", "told"),
     [("## 0.2.13 (unreleased)", True), ("## 0.2.13", True), ("## 0.2.14 (unreleased)", False)],
     ids=["pending", "cut", "another-release"],
@@ -719,6 +743,7 @@ def test_every_documented_command_line_parses(
             "task-id",
             "trial",
             "unit",
+            "update-task-id",
         ],
         dummy_id,
     )
@@ -745,6 +770,7 @@ def test_every_documented_command_line_parses(
             "key": "1" * 32,
             "risk-kind": "risk-covariance-development",
             "tickers": "AAPL",
+            "names": "AAPL",
             "unit": "u01",
             "cro-folder": "cro",
             "session": "2026-12-03-documentation",
@@ -830,6 +856,41 @@ def test_goal_record_operations_are_validated_without_request_selectors(tmp_path
         owner.read_text(encoding="utf-8").replace("GoalStore", "OtherStore"), encoding="utf-8"
     )
     assert len(incomplete_offers(tmp_path)) == 5
+
+
+@pytest.mark.proves("architecture.one_generator_writes_what_a_service_declares")
+def test_the_generator_brings_a_tools_rows_to_the_front_before_the_tables_made_of_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A row that reads otherwise is written, and read by a process that starts after it, which
+    writes the tables; a declaration the front cannot take stops the generator."""
+    from types import SimpleNamespace
+
+    from devtools.architecture import operation_registry as registry
+
+    asked: list[list[str]] = []
+
+    def run(command: list[str], **_: object) -> SimpleNamespace:
+        asked.append(command[1:])
+        return SimpleNamespace(returncode=7)
+
+    monkeypatch.setattr(registry.sys, "argv", ["operation_registry", "--write"])
+    monkeypatch.setattr(registry.spawn, "run", run)
+    row = tmp_path / "rows.py"
+    row.write_text("old", encoding="utf-8")
+    write = registry.tool_table.write
+    monkeypatch.setattr(registry.tool_table, "written", lambda _root: {"rows.py": "new"})
+    monkeypatch.setattr(registry.tool_table, "write", lambda _root: write(tmp_path))
+    assert registry.main() == 7
+    assert asked == [["-m", "devtools.architecture.operation_registry", "--write"]]
+    assert row.read_text(encoding="utf-8") == "new" and not write(tmp_path)
+
+    def refused(_root: Path) -> bool:
+        raise registry.tool_table.ToolRefused("tools.route_met_twice: /api/status")
+
+    monkeypatch.setattr(registry.tool_table, "write", refused)
+    assert registry.main() == 1
+    assert "route_met_twice: /api/status" in capsys.readouterr().out and len(asked) == 1
 
 
 @pytest.mark.proves("architecture.scan_facts_kept_by_bytes_under_seal_and_byte_cap")

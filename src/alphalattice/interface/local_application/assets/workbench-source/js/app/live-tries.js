@@ -11,7 +11,7 @@ const LiveTries = (() => {
   const chosen = (rows) => rows.find((row) => Researches.keyOf(row) === hashParams().get('goal')) || newest(rows);
   const titleOf = (row) => row.title || say('loose');
   /* A try with too few days and one that never ran are no failures: each is counted by itself, and has no dot. */
-  const APART = ['short', 'stopped', 'elsewhere', 'lost'], apart = (tries) => APART.map((kind) => [kind, tries.filter((x) => kindOf(x) === kind).length]).filter(([, n]) => n);
+  const APART = ['untold', 'short', 'stopped', 'elsewhere', 'lost'], apart = (tries) => APART.map((kind) => [kind, tries.filter((x) => kindOf(x) === kind).length]).filter(([, n]) => n);
   /* The mark a try has to pass today, which every try the workspace made has raised, those of its other researches too. */
   const counted = (one, x) => say('counted', {mark: fmt(scoreOf(x).today, 2), n: count(one.files_tried_in_all)});
   const best = (tries) => tries.reduce((most, x) => (scoreOf(x).score ?? -Infinity) > (most ? scoreOf(most).score : -Infinity) ? x : most, null);
@@ -22,14 +22,13 @@ const LiveTries = (() => {
    * its place. */
   const from = (tries, x) => { const one = tries.find((y) => y.trial === x.changed_from); return one ? say('changed_from', {name: nameOf(one)}) : ''; };
   function figures(row, one) {
-    const x = one && best(one.tries), passed = row?.passed_today, held = !row || !one && row.best;
-    const since = one && one.passed !== passed ? say('passed_then', {n: count(one.passed)}) : passed ? say('unproved') : '';
+    const x = one && best(one.tries), passed = row?.passed_today, untold = one?.tries.filter((y) => kindOf(y) === 'untold').length, held = !row || !one && row.best;
+    const since = one && one.passed !== passed ? say('passed_then', {n: count(one.passed)}) : passed ? say('unproved') : untold ? t('workbench.page.judged_untold_n', {n: count(untold)}) : '';
     const cell = (name, value, note = '', tip = '') => (x || held) && {name: say(name), value: x ? value() : undefined, note: x ? note : '', tip};
     return Board.strip([
       {name: t('workbench.page.judged_passed'), value: row ? `${count(passed)}/${count(row.tried)}` : undefined, note: since},
       cell('best', () => btnAttrs(nameOf(x), 'card', x.trial, 'table-open'), x && from(one.tries, x)),
-      cell('excess', () => Researches.excess(x), x && span(x, Researches.years), say('excess_tip')),
-      cell('fall', () => share(x.deepest_fall)),
+      ...(x && ranks(x) ? [{name: 'IC', value: rankOf(x), note: span(x, Researches.years)}] : [cell('excess', () => Researches.excess(x), x && span(x, Researches.years), say('excess_tip')), cell('fall', () => share(x.deepest_fall))]),
     ], row ? titleOf(row) : say('research'));
   }
 
@@ -69,8 +68,8 @@ const LiveTries = (() => {
    * beside its list's in the same place. */
   const stood = (one, end) => ({value: html`<span class="hint" data-tip="${say('t_tip')} \u00b7 ${counted(one, end)}" tabindex="0">t ${fmt(scoreOf(end).score, 2)}</span>`, note: say('stands', {word: wordOf(end), mark: fmt(scoreOf(end).today, 2)})});
   function picture(one, shown) {
-    const [x, ...more] = placedOf(one), v = x && !more.length && Researches.tried(x.trial).value;
-    if (!x) return '';
+    const [x, ...more] = placedOf(one), v = x && !more.length && judged(x) && Researches.tried(x.trial).value;
+    if (!x || !more.length && ranks(x)) return ''; // one model's file alone has no course
     if (!more.length) return Board.card('line', {name: t('workbench.page.strategies_returns'), value: v ? share(v.ahead) : '', note: t('workbench.page.strategies_excess')}, v ? lined(x, v) : Board.held());
     return Board.card('t', {name: say('picture'), ...stood(one, endOf(one)), tools: roadSaid(one)}, drawn(one, {shown}));
   }
@@ -87,7 +86,7 @@ const LiveTries = (() => {
   /* A study's results stand on their own page. */
   const PAGE_OF = {'factor.screening-development': ['factor', 'test'], 'alpha.model-development': ['alpha', 'study'], 'risk.covariance-development': ['risk', 'study']};
   const studyOf = (x) => { const [page, key] = PAGE_OF[x.method]; return {page, extra: {[key]: x.task}}; };
-  const ORDER = ['passed', 'failed', 'short', 'running', 'queued', 'none', 'elsewhere', 'lost', 'stopped'];
+  const ORDER = ['passed', 'untold', 'failed', 'short', 'running', 'queued', 'none', 'elsewhere', 'lost', 'stopped'];
   /* `row` is the research in view and `one` its tries; a table whose research or tries are still read holds their place. */
   function table(rows = [], row = null, one = null) {
     const tries = one?.tries || null, held = new Map((tries || []).map((x) => [x.trial, x])), parent = (x) => held.get(x.changed_from), spans = tries ? alike(tries, span) : '';
@@ -104,7 +103,7 @@ const LiveTries = (() => {
     const research = rows.length > 1 ? picker('researchPick', rows.map((x) => ({value: Researches.keyOf(x), title: titleOf(x), meta: Researches.tally(x.tried, x.passed_today)})), {action: 'research-choose', selected: Researches.keyOf(row), label: say('research')}) : '';
     const road = one ? roadOf(one) : new Set(), n = (kind) => tries?.filter(among(kind)).length, kind = kindIn(tries || []), kinds = Board.choose(say('ended'), 'tries-show', kind, [['all', say('all'), n('all')], ...['passed', 'failed', ...apart(tries || []).map(([one]) => one)].map((one) => [one, t('workbench.page.judged_' + one), n(one)])]);
     return DataTable.render('tries', {label: say('name'), rows: tries && tries.filter(among(kind)), key: (x) => x.trial, columns, order: ['t'], unit: say('unit'), lead: html`${research}${kinds}`, find: {word: say('find'), of: (x) => `${nameOf(x)} ${x.idea || ''}`},
-      open: (x) => PAGE_OF[x.method] && x.task ? studyOf(x) : waits(x) ? null : {}, ink: (x) => inkOf(x, DataTable.ticked('tries'), road), compare: 'tries-compare', empty: html`<p class="page-none">${say('no_such')}</p>`});
+      open: (x) => PAGE_OF[x.method] && x.task ? studyOf(x) : waits(x) ? null : {}, ink: (x) => inkOf(x, DataTable.ticked('tries'), road), compare: 'tries-compare', among: judged, empty: html`<p class="page-none">${say('no_such')}</p>`});
   }
   /* The one colour of a try wherever it stands: its dot's in the picture, or while it is ticked its own among the few compared. */
   const INKS = ['var(--try-1)', 'var(--try-2)', 'var(--try-3)', 'var(--try-4)', 'var(--try-5)'];
@@ -117,23 +116,28 @@ const LiveTries = (() => {
   /* ---- one try, opened ---- */
   /* What it came to, each part under the line that answers it: its course beside its list, each year, what was changed from the try
    * it came from, how its months fall and what it held at the end; and at the right what it is. One that did not run says why. One
-   * that came to no figure here has nothing to open to: it is on its way, or its result is another page's or another workspace's. */
-  const judged = (x) => x.deepest_fall !== undefined, waits = (x) => !judged(x) && !x.failed;
+   * that came to no figure here has nothing to open to: it is on its way, or its result is another page's or another workspace's. A
+   * model's file holds no book (`judged`): it opens to how it ranked what followed, and to what was changed. */
+  const judged = (x) => x.deepest_fall !== undefined, ranks = (x) => x.kind === 'model' && Boolean(x.measure), waits = (x) => !judged(x) && !ranks(x) && !x.failed;
+  /* Why it has no verdict, and for a strategy's file where it can have one. */
+  const untoldOf = (x) => [t('report.strategy.untold'), judged(x) && t('report.strategy.untold_way')].filter(Boolean).join(I18N.zh ? '' : ' ');
   function opened(one, key) {
     const x = one.tries.find((y) => y.trial === key);
     if (!x || waits(x)) return null;
-    const {value: v, error} = judged(x) ? Researches.tried(x.trial) : {}, body = !judged(x) ? broken(x) : error ? notRead(say('try_not_read'), error, '', btn(t('Try again'), 'researches-again')) : html`${kindOf(x) === 'short' ? note(say('too_short')) : ''}${returns(x, v)}${byYear(v)}`;
-    return {kind: stateOf(x), name: nameOf(x), measures: judged(x) ? measures(x, v) : [], body: html`${body}${changed(one, x, v)}${v ? html`${byMonth(x, v)}${lastBook(x, v)}` : ''}${x.failed ? html`${Panel.section(say('go_on'), toAsk(say('ask_again', {name: nameOf(x), id: x.trial.slice(-8)})))}${others(one)}` : ''}`, aside: about(one, x, v)};
+    const short = kindOf(x) === 'short' ? note(say('too_short')) : kindOf(x) === 'untold' ? note(untoldOf(x)) : '', {value: v, error} = judged(x) ? Researches.tried(x.trial) : {}, body = ranks(x) ? short : !judged(x) ? broken(x) : error ? notRead(say('try_not_read'), error, '', btn(t('Try again'), 'researches-again')) : html`${short}${returns(x, v)}${byYear(v)}`;
+    return {kind: stateOf(x), name: nameOf(x), measures: judged(x) || ranks(x) ? measures(x, v) : [], body: html`${body}${toUse(x, v)}${changed(one, x, v)}${v ? html`${byMonth(x, v)}${lastBook(x, v)}` : ''}${x.failed ? html`${Panel.section(say('go_on'), toAsk(say('ask_again', {name: nameOf(x), id: x.trial.slice(-8)})))}${others(one)}` : ''}`, aside: about(one, x, v || (ranks(x) ? Researches.tried(x.trial).value : null))};
   }
+  /* One that passes today and does not run: what to say in the conversation to put it to work. What is copied has its whole id. */
+  const toUse = (x, v) => v && !v.at_work && Researches.kindOf(x) === 'passed' ? Panel.section(say('use'), toAsk(...[x.trial.slice(-8), x.trial].map((id) => say('use_ask', {name: nameOf(x), id})))) : '';
   /* What the page of its work says of its tries: the best of them by its name, with its measures over its course beside its list. Of an
    * only try it is all that one opens to, with what it is. `leading` holds the same places while they are read. */
   const LED = 4, strip = (all) => Board.strip(all.map(([name, value, tone, note]) => ({name, value, tone, note})), say('best')), leading = () => ({body: Panel.section(say('best'), html`${strip(['excess', 't', 'sharpe', 'fall'].map((name) => [say(name)]))}${Board.held()}`)});
   function led(one) {
-    const only = one.tries.length === 1 && opened(one, one.tries[0].trial), x = best(one.tries.filter(judged));
+    const only = one.tries.length === 1 && opened(one, one.tries[0].trial), x = best(one.tries.filter((y) => judged(y) || ranks(y)));
     if (only) return {body: html`${only.measures.length ? Panel.section(say('measures'), strip(only.measures)) : ''}${only.body}`, aside: only.aside.slice(1)};
     if (!x) return {};
-    const {value: v, error} = Researches.tried(x.trial), to = link(nameOf(x), 'portfolio-studies', 'text-btn', {goal: Researches.keyOf(one), card: x.trial, part: ''});
-    return {body: Panel.section(say('best'), html`${strip(measures(x, v).slice(0, LED))}${error ? notRead(say('try_not_read'), error, '', btn(t('Try again'), 'researches-again')) : v ? html`${aheadBy(v)}${lined(x, v, 'net', 'fall')}` : Board.held()}`, {said: html`${to}${stateOf(x)}`})};
+    const {value: v, error} = judged(x) ? Researches.tried(x.trial) : {}, to = link(nameOf(x), 'portfolio-studies', 'text-btn', {goal: Researches.keyOf(one), card: x.trial, part: ''});
+    return {body: Panel.section(say('best'), html`${strip(measures(x, v).slice(0, LED))}${error ? notRead(say('try_not_read'), error, '', btn(t('Try again'), 'researches-again')) : v ? html`${aheadBy(v)}${lined(x, v, 'net', 'fall')}` : judged(x) ? Board.held() : ''}`, {said: html`${to}${stateOf(x)}`})};
   }
   /* Beside one that did not run, what its research has to show all the same: the strongest that were judged. */
   const THREE = 3;
@@ -151,10 +155,11 @@ const LiveTries = (() => {
   const times = (value) => say('times', {n: fmt(value, 1)}), two = (value) => fmt(value, 2);
   const FIGURES = {yearly: ['yearly_return', plain], rough: ['yearly_volatility', plain], sharpe: ['sharpe', two], fall: ['deepest_fall', share], traded: ['traded_a_year', times], cost: ['costs_a_year', (value) => plain(value, 2)], names: ['names_held', (value) => fmt(value, 0)], largest: ['largest_name', plain], cash: ['cash', plain]};
   const figure = (book, name) => { const [key, how] = FIGURES[name]; return book?.[key] === undefined ? '' : how(book[key]); };
-  /* Its measures: what it earned over its list, how sure that is, and its risk and its trading, each beside the list's own. */
+  const rankOf = (x) => ranks(x) ? fmt(x.measure.value, 3) : '';
+  /* Its measures: what it earned over its list, or how a model ranked, how sure that is, and its risk and its trading, each beside the list's own. */
   function measures(x, v) {
-    const {score, today} = scoreOf(x), own = (name) => v ? figure(v.strategy, name) : Board.bar(), its = (name) => { const said = figure(v?.list, name); return said && say('list_has', {value: said}); }, cost = figure(v?.strategy, 'cost');
-    return [[say('excess'), Researches.excess(x), '', Researches.years(x.from, x.to)], [say('t'), score === undefined ? '' : two(score), '', say('mark_now', {mark: two(today)})], [say('sharpe'), own('sharpe'), '', its('sharpe')], [say('fall'), share(x.deepest_fall), '', its('fall')], [say('traded'), own('traded'), '', cost && say('costs_it', {value: cost})]].filter(([, value]) => !isBlank(value));
+    const {score, today} = scoreOf(x), own = (name) => v ? figure(v.strategy, name) : judged(x) ? Board.bar() : '', its = (name) => { const said = figure(v?.list, name); return said && say('list_has', {value: said}); }, cost = figure(v?.strategy, 'cost');
+    return [[say('excess'), Researches.excess(x), '', Researches.years(x.from, x.to)], ['IC', rankOf(x), '', Researches.years(x.from, x.to)], [say('t'), score === undefined ? '' : two(score), '', say('mark_now', {mark: two(today)})], [say('sharpe'), own('sharpe'), '', its('sharpe')], [say('fall'), share(x.deepest_fall), '', its('fall')], [say('traded'), own('traded'), '', cost && say('costs_it', {value: cost})]].filter(([, value]) => !isBlank(value));
   }
   /* Its course and its list's over the days it was judged on, with how far each stood below its own peak under them. */
   function returns(x, v) {
@@ -179,13 +184,13 @@ const LiveTries = (() => {
   }
   /* The idea in its own words and the try it was changed from, then every figure before the change and after it, with the list's. */
   function changed(one, x, v) {
-    const from = one.tries.find((y) => y.trial === x.changed_from), old = from && judged(from) ? Researches.tried(from.trial).value : null, own = (y, of) => y && judged(y) ? of(y) : '';
+    const from = one.tries.find((y) => y.trial === x.changed_from), old = from && judged(from) ? Researches.tried(from.trial).value : null, own = (y, of) => y && (judged(y) || ranks(y)) ? of(y) : '';
     if (!x.idea && !from) return '';
-    const own2 = [[say('excess'), Researches.excess], [say('t'), (y) => two(scoreOf(y).score)]].map(([name, of]) => ({name, was: own(from, of), now: own(x, of), list: ''}));
+    const own2 = [[say('excess'), Researches.excess], ['IC', rankOf], [say('t'), (y) => two(scoreOf(y).score)]].map(([name, of]) => ({name, was: own(from, of), now: own(x, of), list: ''}));
     const rows = [...own2, ...Object.keys(FIGURES).map((name) => ({name: say(name), was: figure(old?.strategy, name), now: figure(v?.strategy, name), list: figure(v?.list, name)}))].filter((row) => !isBlank(row.was) || !isBlank(row.now));
     const column = (key, word, sum = '') => ({key, word, sum, width: 'figures', say: (row) => row[key]});
     return Panel.section(say(from ? 'what_changed' : 'idea'), html`${x.idea ? html`<p>${x.idea}</p>` : ''}${from ? html`<p class="page-note">${say('changed')} ${waits(from) ? nameOf(from) : btnAttrs(nameOf(from), 'card', from.trial, 'text-btn')}</p>` : ''}
-      ${rows.length ? DataTable.render('try-changed', {label: say('what_changed'), rows, key: (row) => row.name, plain: true, columns: [{key: 'name', word: say('measure'), say: (row) => row.name}, from && column('was', say('before')), judged(x) && column('now', say('it')), column('list', say('its_list'))].filter(Boolean)}) : ''}`);
+      ${rows.length ? DataTable.render('try-changed', {label: say('what_changed'), rows, key: (row) => row.name, plain: true, columns: [{key: 'name', word: say('measure'), say: (row) => row.name}, from && column('was', say('before')), (judged(x) || ranks(x)) && column('now', say('it')), column('list', say('its_list'))].filter(Boolean)}) : ''}`);
   }
   /* How its months fall by how far ahead of its list each was; a few months say nothing of it. */
   const MONTHS = 12;
@@ -209,8 +214,9 @@ const LiveTries = (() => {
     const stood = (word, of, tries) => { const kind = Researches.endedAs(word); return html`${Board.state(kind, t('workbench.page.judged_' + kind))}${of === undefined ? '' : html`<small>${[say('mark', {mark: two(of)}), tries].filter(Boolean).join(' \u00b7 ')}</small>`}`; };
     return [
       {title: say('about'), rows: held([[t('workbench.page.record_id'), hashCell(x.trial, Infinity)], [say('at'), exactly(x.asked_at)], [t('workbench.page.record_list'), Window.listsNow().name], [say('span'), x.from && html`<span data-tip="${t('workbench.page.judged_span', {from: x.from, to: x.to})}">${Researches.months(x.from, x.to)}</span>${Researches.biased(x).map((word) => html`<small>${word}</small>`)}`]])},
-      {title: say('trades'), rows: held([[say('costs'), v ? say('a_side', {n: fmt(v.basis_points_a_side, 0)}) : ''], [say('parts'), says?.parts > 1 ? say('in_parts', {n: count(says.parts)}) : ''], [say('names'), figure(v?.strategy, 'names')], [say('largest'), figure(v?.strategy, 'largest')], [say('most'), says?.largest_name ? plain(says.largest_name, 0) : ''], [say('cash'), figure(v?.strategy, 'cash')]])},
-      {title: say('verdict'), rows: judged(x) ? held([[say('then'), stood(x.word, mark)], [say('now'), stood(x.word_today, today, say('of_all', {n: count(one.files_tried_in_all)}))]]) : []},
+      {title: say('trades'), rows: held([[say('costs'), v?.basis_points_a_side ? say('a_side', {n: fmt(v.basis_points_a_side, 0)}) : ''], [say('parts'), says?.parts > 1 ? say('in_parts', {n: count(says.parts)}) : ''], [say('names'), figure(v?.strategy, 'names')], [say('largest'), figure(v?.strategy, 'largest')], [say('most'), says?.largest_name ? plain(says.largest_name, 0) : ''], [say('cash'), figure(v?.strategy, 'cash')]])},
+      {title: say('verdict'), rows: judged(x) || ranks(x) ? held([[say('then'), stood(x.word, mark)], [say('now'), stood(x.word_today, today, say('of_all', {n: count(one.files_tried_in_all)}))]]) : []},
+      Researches.robust(v || undefined),
     ];
   }
 

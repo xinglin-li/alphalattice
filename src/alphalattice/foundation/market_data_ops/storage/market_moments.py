@@ -1,5 +1,5 @@
 """What the machine's market history held at several moments, read in one statement each for
-closes, corporate actions and symbols."""
+prices, corporate actions and symbols."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 
@@ -25,19 +25,27 @@ class MarketAt:
 
     symbols: Mapping[str, str]
     sessions: NDArray[np.datetime64]
-    """Each close's session."""
+    """Each price's session."""
     columns: NDArray[np.intp]
-    """Each close's listing, by its place among those asked for."""
-    closes: NDArray[np.float64]
+    """Each price's listing, by its place among those asked for."""
+    prices: NDArray[np.float64]
+    """The closes, or the opens where those were asked for."""
     actions: Mapping[str, Sequence[CorporateActionEvent]]
     """Each listing's active actions under its provider; a listing with no provider is absent."""
 
 
 def markets_at(
-    database: Path, moments: Sequence[int], listings: Sequence[str], start: date, end: date
+    database: Path,
+    moments: Sequence[int],
+    listings: Sequence[str],
+    start: date,
+    end: date,
+    *,
+    price: Literal["close", "open"] = "close",
 ) -> tuple[MarketAt, ...] | None:
     """The market at each of `moments`, in microseconds and at most `world_reads.MOMENTS` of
-    them, with the closes and actions of these sessions; None where the history is not open."""
+    them, with the closes, or opens, and actions of these sessions; None where the history is
+    not open."""
     with world_reads.reading(database) as world:
         if world is None:
             return None
@@ -49,7 +57,7 @@ def markets_at(
             for place in _places(seen, moments):
                 symbols[place][listing] = symbol
         bars = world.sql(
-            f"SELECT listing_id, session_date, close, seen FROM {held['bars']}"
+            f"SELECT listing_id, session_date, {price} AS price, seen FROM {held['bars']}"
             " WHERE session_date BETWEEN ? AND ?",
             params=[start, end],
         ).to_arrow_table()
@@ -63,10 +71,10 @@ def markets_at(
     names = bars.column("listing_id").to_numpy(zero_copy_only=False)
     columns = np.searchsorted(np.asarray(listings, dtype=object), names)
     sessions = bars.column("session_date").to_numpy().astype("datetime64[D]")
-    closes, marks = bars.column("close").to_numpy(), bars.column("seen").to_numpy()
+    prices, marks = bars.column("price").to_numpy(), bars.column("seen").to_numpy()
     shown = [(marks >> place) & 1 == 1 for place in range(len(moments))]
     return tuple(
-        MarketAt(symbols[place], sessions[own], columns[own], closes[own], actions[place])
+        MarketAt(symbols[place], sessions[own], columns[own], prices[own], actions[place])
         for place, own in enumerate(shown)
     )
 

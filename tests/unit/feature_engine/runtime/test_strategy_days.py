@@ -53,13 +53,15 @@ def test_an_action_changes_the_day_it_takes_effect(actions, split_prices, shares
 @pytest.mark.proves("feature_engine.a_lived_day_is_known_when_its_first_book_was_made")
 def test_a_lived_day_is_known_when_its_first_book_was_made() -> None:
     """Neither a later book of the day, a correction or another strategy's, nor a book its record
-    calls late moves the moment."""
+    calls late or was never told of moves the moment."""
     late = {"status": "BACKFILLED", "reason": "BOOK_RECORDED_AFTER_ENTRY_OPEN"}
+    untold = {"status": "BACKFILLED", "reason": "PUBLISHED_BEFORE_THE_RECORD_BEGAN"}
     booked = [
         ("2026-08-03", "2026-08-03T21:00:00.000007+00:00", {"status": "NO_REVIEW"}),
         ("2026-08-03", "2026-08-03T20:00:00+00:00", {"status": "CORRECTION"}),
         ("2026-08-03", "2026-08-03T22:00:00+00:00", {"status": "OUTCOME_NOT_YET_SETTLED"}),
         ("2026-07-31", "2026-08-04T21:00:00+00:00", late),
+        ("2026-07-30", "2026-07-30T21:00:00+00:00", untold),
     ]
     days = [{"formation_session": day, "booked_at": made} | said for day, made, said in booked]
 

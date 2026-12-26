@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from alphalattice.capabilities.data.errors import DataError
@@ -19,6 +19,7 @@ from alphalattice.foundation.market_data_ops.sources.filing_price_binding import
 from alphalattice.foundation.market_data_ops.sources.manifest import MarketProfile
 from alphalattice.foundation.market_data_ops.storage.world import (
     CALENDARS,
+    LATEST,
     PROVIDERS,
     _arrow,
     market_of,
@@ -42,11 +43,13 @@ class FilingPriceStore:
         self._market = market
         self._list = f"{workspace}/{universe}/"
 
-    def receipts(self) -> dict[str, dict[str, Any]]:
-        """Each settled security's last receipt, by its unit."""
+    def receipts(self, *, known_us: int = LATEST) -> dict[str, dict[str, Any]]:
+        """Each settled security's last receipt written by the moment `known_us`, by its unit."""
         rows = self._port.log.read(
-            "SELECT spec, version FROM definition_current WHERE family = ? AND instr(name, ?) = 1",
-            (_RECEIPT, self._list),
+            "SELECT d.spec, d.version FROM definition d JOIN event e ON e.seq = d.registered_seq"
+            " WHERE d.family = ? AND instr(d.name, ?) = 1 AND e.recorded_us <= ?"
+            " ORDER BY d.version",
+            (_RECEIPT, self._list, known_us),
         )
         found = [json.loads(spec) | {"version": version} for spec, version in rows]
         return {receipt["unit"]: receipt for receipt in found}
@@ -66,19 +69,27 @@ class FilingPriceStore:
         proved: bool,
         observed_at: datetime,
         version: int,
+        read_through: date,
+        still: Callable[[], None],
     ) -> None:
-        """Publish a security's verified sessions, then its receipt.
+        """Publish a security's verified sessions, then its receipt, which says through which
+        session its splits were read.
 
-        One can be `proved` without `bars`, by the prices already kept.
+        One can be `proved` without `bars`, by the prices already kept. `still` raises where they
+        may no longer be kept: it is asked in the writer's own turn, before the first row and
+        again right before the commit, so a stop until then leaves no receipt.
 
         A stop between the two leaves the security unsettled; its next publish finds the same rows.
         """
         port = self._port
         with port.admitting():
+            still()
             if bars:
                 self._publish(unit, needs, bars, actions, observed_at)
+                still()
             listing = self.listing(unit) if proved else None
             spec = {"unit": unit, "listing_id": listing, "coverage": list(coverage)}
+            spec["read_through"] = read_through.isoformat()
             port.after_commit(
                 lambda: _defined(
                     _RECEIPT,
@@ -115,7 +126,7 @@ class FilingPriceStore:
                 "listing_id": listing,
                 "market_id": port.market_id(mic, calendars),
                 "currency": market.currency,
-                "issuer_name": needs[0].issuer,
+                "issuer_name": needs[0].issuer if needs else unit,
                 "first_session": bars[0].session_date,
             }
             port.publish("listing", provider, _arrow([row]))

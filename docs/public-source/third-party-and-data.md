@@ -52,7 +52,7 @@ Admitted live Evidence uses `httpx` to read `https://www.sec.gov/files/company_t
 
 Requests use the [project's declared SEC contact](../../src/alphalattice/evidence/alternative_evidence/sources/sec-contact.json). An operator who needs a different contact can set `SEC_USER_AGENT` to a contact containing `@`. Each client starts at most five requests per second, with at least 0.2 seconds between starts. Response and attempt caps, delayed retries for 429 and server errors, and allowed-path checks apply. This limit applies per client.
 
-Live admission requires source consent and workspace network authority. Otherwise Evidence uses its recorded package offline. Reused local filings imply no fresh acquisition. User-supplied official documents carry declared access rights for local research; AlphaLattice grants no license.
+Live admission requires source consent and workspace network authority. Otherwise Evidence uses its recorded package offline. Reused filings require no fresh acquisition. The filing date is the SEC's official publication day, and the review states its reading cutoff. User-supplied official documents carry declared access rights for local research; AlphaLattice grants no license.
 
 ## Cost and scope
 

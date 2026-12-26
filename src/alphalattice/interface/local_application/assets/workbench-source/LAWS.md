@@ -803,14 +803,14 @@ standing; its Report owns the sealed deliverable.
 | Page | Its question | What leads |
 |---|---|---|
 | Overview | how is today, and what needs me | the strategy beside the index |
-| Strategies | how does it earn, and how steadily | its course beside the index, its highest day and the month it went ahead named, with its falls; then its last rebalances and what it holds |
+| Strategies | does each at work do as its history did, and how does it earn | those at work, each with its state, the one below its history first; then of the one in view its excess in the range its history gives and its fall beside the deepest of that history; then its course beside the index, its highest day and the month it went ahead named, with its falls; then its last rebalances and what it holds |
 | Holdings | where is the money, and the risk | how far each industry stands from the list, and the part of the risk each holding brings beside its weight |
 | Rebalance | what moved, and why | what each industry held before and holds now |
 | Risks | which holdings need care | how many companies stand at each level and what their risks are about, a press away each, then the companies to look at, the heaviest first, with the one that is read beside them |
 | Models | does its ranking hold, and what does it look at | its rank IC month by month under the mean of its last six, and what each tenth of its ranking earned, read beside the list of models |
 | Data | is it fresh and whole | how much of the list each kind of data covers |
 | Settings | what runs by itself | the switches |
-| Research log | what was done, and what it came to | how the works stand and how much was tested, then a row a work |
+| Research log | what was done, and what it came to | the person's directions, how the works stand and how much was tested, then a row a work |
 | Backtests | did any version pass, and what led there | every try by its t value, under the mark that rises with them, joined to the one it came from; on the Overview the dots and the mark alone |
 | Compare | which of these, on the same days | their courses over the days they share |
 | Factor tests | which factors still tell what follows | every factor by its t value and how much it separates |
@@ -833,7 +833,8 @@ The research log lists everything done in the workspace, a row of one line a wor
 then the last moved: its name after the mark of its kind, what it came to, its steps and how many were wasted, how long it took
 and how long ago it was done. What it came to is a finding out of the record's own figures: how many of its tests passed and
 what the best earned above its benchmark, or what a day changed; one that is not finished says how it stands, and why; any
-other has the words its report closed with. Over the rows stand how many of them ended each way, how much was tested, and the steps wasted where every
+other has the words its report closed with. At the head stand the person's standing directions in their own words with the day,
+the newest first and five before the rest; the page writes none, and with none there is no such part. Over the rows stand how many of them ended each way, how much was tested, and the steps wasted where every
 goal is on screen. The page has the head of an opened thing, since the agent's other pages will stand beside it as its tabs.
 An address with a day lists that day's alone, by the reader's own zone, and a press lets the day go. A finished day opens that
 day's own report; any other work opens on a page of its own (LS5), in one order of parts named by nouns, and the parts nobody

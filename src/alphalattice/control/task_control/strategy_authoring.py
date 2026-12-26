@@ -1,61 +1,49 @@
-"""`strategy new` and `strategy check`: a strategy's file written to run as it stands, then run
-as the platform would run it, with no Host, nothing put to work and nobody asked.
+"""`strategy new` and `strategy check`: a strategy's own files to start from, and its exam.
 
-`strategy new <name>` writes `strategies/<name>.py` from one of two files that already work:
-holding every name of a list, or one half of the shipped pair. `strategy check <name>` reads what
-the file says of itself, then asks it for made-up days in its own guarded child
-(`strategy_child`), one at a time, and checks each answer as the platform would
-(`strategy_file`): a dozen days, or as many as it takes for each part to have its turn and the
-first to be asked again. It asks the same days again in the other order, in a fresh child: a file
-that answers a day differently keeps something between days or draws by chance, and what a past
-run showed would not be what a live day does. The first fault stops the check and is named with
-its line, its day and what to change. The bytes that pass are kept under their hash, and only
-those bytes ever run.
-
-The made-up days hold what a real one does and what trips a file: a hundred names that change
-from day to day, missing values, a name with no sector and one with a short history. Their
-numbers have the right signs and sizes, and no meaning.
+`strategy new <name>` writes `strategies/<name>.py` from a file that already works: one of `STARTS`,
+or a strategy of the workspace, whose copy says at its top which bytes it came from (`came_from`).
+`strategy check <name>` asks a file what each of its parts holds on made-up days, a dozen, or as
+many as it takes for each part to have its turn and the first to be asked again, and holds each
+answer to what a strategy may answer (`strategy_file`). How a file is written, asked twice and
+kept is every kind's (`file_exam`).
 """
 
 from __future__ import annotations
 
-import ntpath
-import re
-import tempfile
+import ast
 from collections import Counter
-from collections.abc import Callable, Collection, Mapping, Sequence
-from datetime import date, timedelta
+from collections.abc import Callable, Collection, Mapping
+from io import StringIO
 from pathlib import Path
-from typing import Any, Final, Protocol, Self
-
-import numpy as np
+from typing import Any, Final
 
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceSecurityError
+from alphalattice.capabilities.domain_contracts.ranked_history import RANKED_SESSIONS
+from alphalattice.control.task_control.authored_file import AuthoredFile, keep
+from alphalattice.control.task_control.file_exam import (
+    DAYS,
+    Asked,
+    asked_twice,
+    check_file,
+    sample_days,
+    write_new,
+)
 from alphalattice.control.task_control.strategy_child import StrategyChild
-from alphalattice.control.task_control.strategy_day import DayTable, FloatArray, sector_ranks
+from alphalattice.control.task_control.strategy_day import DayTable
 from alphalattice.control.task_control.strategy_file import (
-    ABSENT,
-    REMEMBERS,
+    STRATEGY,
+    PartShares,
     StrategyFile,
     checked_shares,
-    keep,
-    read_strategy,
-    refusal_words,
     within_limit,
 )
 from alphalattice.control.task_control.strategy_guard import StrategyRefused
 from alphalattice.control.workspace_runtime.paths import make_confined_parents, resolve_confined
 
-FOLDER: Final = "strategies"
-"""The workspace folder that holds the strategies' files."""
-CHECKED: Final = f"{FOLDER}/.checked"
-"""Where the bytes that passed a check are kept, each file under its own hash."""
+EXAMPLE: Final = "strongest-twenty"
+"""The file a first use on the Nasdaq-100 starts with."""
 SCORES: Final = ("trend", "rebound")
 """The two installed models, by the names a strategy's file reads their scores under."""
-_NAME = re.compile(r"[a-z][a-z0-9_-]*")
-_DAYS = 12
-_NAMES = 100
-_RETURNS = 252
 
 _ABOUT = '''"""{title}
 
@@ -68,7 +56,8 @@ What it does not hand out stays cash. `day` gives:
     day.date      the day
     day.names     the names on the list that day
     day.factors   each name's factor values, a column for each factor: day.factors["vol_63"]
-    day.ranks     the same factors as ranks from 0 to 1 inside the name's sector, 1 the largest
+    day.ranks     the same factors as ranks from 0 to 1 inside the name's sector, 1 the largest;
+                  missing in a sector of fewer than five names
     day.sector    each name's sector: day.sector[name]
     day.returns   the last 252 sessions' returns: a row for a session, a column for a name
     day.scores    the installed models' scores. A past day holds none yet, so `strategy judge`
@@ -76,7 +65,7 @@ What it does not hand out stays cash. `day` gives:
     day.held      what this part holds now, each held name's share of it: `name in day.held`,
                   and `return day.held` leaves it as it is. A name in it may have left the list:
                   day.names no longer has it, and it can be kept or sold but not bought
-
+{learns}
 factors, ranks, returns and scores are pandas DataFrames; sector and held are Series by name. A
 value can be missing. Nothing else can be opened: no other file, no network, no other day. Keep
 nothing between days: each answer comes from its own day alone. numpy, pandas, scipy, scikit-learn
@@ -86,6 +75,8 @@ and statsmodels can be imported. `alphalattice strategy new` printed what each f
 '''
 _TOP = """name = "{title}"
 universe = "us-current-index-research"  # the list whose names it may hold: the workspace's own
+# A name is shown once it has traded for this many sessions: 253 for a year of returns.
+reads = {reads}
 # The money is in this many equal parts and each session one is due: with 1 the whole book is asked
 # for every day, with 21 a part is asked for about once a month.
 parts = {parts}
@@ -113,90 +104,174 @@ def positions(day):
     invested = 0.5 if market.tail(21).std() > market.std() else 1.0
     return dict.fromkeys((stay + new)[:HOLD], invested / HOLD)
 """
+_STRONGEST = """HOLD = 20
+LEAVE = 40  # a held name stays until this many are stronger
+
+
+def positions(day):
+    # What each name rose over the last year, its last month left out.
+    rise = day.factors["mom_252_21"].dropna().sort_index()
+    order = list(rise.sort_values(ascending=False, kind="stable").index)
+    stay = [name for name in order[:LEAVE] if name in day.held]
+    new = [name for name in order if name not in stay]
+    return dict.fromkeys((stay + new)[:HOLD], 1 / HOLD)
+"""
+_MAY_LEARN = """
+A file can learn from past days too: `alphalattice strategy new --like slow-ridge` writes one.
+"""
+_LEARNS = """
+    day.model     what fit(day) returned the last time it was asked: this day's own copy
+
+fit(day) is asked on the first day, then at the pace `fit_every` names: "quarter", or a number of
+sessions from 21 to 252. In it, `x, y = day.learn(sessions=1260, ahead=21)` gives the past days,
+once and with both numbers written out: x their ranks, a row for each name on each day, and y the
+return that followed over `ahead` sessions, only where it was known by then. What it returns, at
+most 16 MB, is kept as day.model until the next fit. A fit that fails keeps the last one.
+"""
+_IMPORTS = """import numpy as np
+import pandas as pd
+
+"""
+_SLOW_RIDGE = """fit_every = "quarter"  # how often fit(day) is asked
+PENALTY = 0.01
+HOLD = 30
+LEAVE = 60  # a held name stays until this many score higher
+
+
+def fit(day):
+    x, y = day.learn(sessions=1260, ahead=21)
+    columns, y = x.columns, y.to_numpy()
+    x = np.nan_to_num(x.to_numpy(), nan=0.5)
+    x -= x.mean(axis=0)
+    slope = np.linalg.solve(
+        x.T @ x / len(x) + PENALTY * np.eye(len(columns)), x.T @ (y - y.mean()) / len(x)
+    )
+    return pd.Series(slope, index=columns)
+
+
+def positions(day):
+    score = (day.ranks.fillna(0.5) @ day.model).sort_index()
+    order = list(score.sort_values(ascending=False, kind="stable").index)
+    stay = [name for name in order[:LEAVE] if name in day.held]
+    pick = (stay + [name for name in order if name not in stay])[:HOLD]
+    calm = 1 / day.returns[pick].tail(63).std().clip(lower=0.001)
+    return (calm / calm.sum()).dropna()
+"""
 STARTS: Final[Mapping[str, str]] = {
-    "hold-the-list": _ABOUT.replace("{title}", "Hold the list, every name the same.")
-    + _TOP.format(title="Hold the list", parts=1, largest_name=0.05)
+    "hold-the-list": _ABOUT.replace("{title}", "Hold the list, every name the same.").replace(
+        "{learns}", _MAY_LEARN
+    )
+    + _TOP.format(title="Hold the list", reads=1, parts=1, largest_name=0.05)
     + _HOLD_THE_LIST,
-    "momentum": _ABOUT.replace("{title}", "Hold the 35 names that rose most, less in rough times.")
-    + _TOP.format(title="Momentum", parts=3, largest_name=0.06)
+    "momentum": _ABOUT.replace(
+        "{title}", "Hold the 35 names that rose most, less in rough times."
+    ).replace("{learns}", _MAY_LEARN)
+    + _TOP.format(title="Momentum", reads=253, parts=3, largest_name=0.06)
     + _MOMENTUM,
+    EXAMPLE: _ABOUT.replace("{title}", "Hold the 20 names that rose most, in equal parts.").replace(
+        "{learns}", _MAY_LEARN
+    )
+    + _TOP.format(title="The strongest twenty", reads=RANKED_SESSIONS, parts=1, largest_name=0.05)
+    + _STRONGEST,
+    "slow-ridge": _ABOUT.replace(
+        "{title}", "Weigh every factor by what the last years taught."
+    ).replace("{learns}", _LEARNS)
+    + _IMPORTS
+    + _TOP.format(title="Slow ridge", reads=253, parts=21, largest_name=0.06)
+    + _SLOW_RIDGE,
 }
 """The files `strategy new` can start from, each one that passes its check as it stands."""
 
-# What a made-up factor value lies between, by the words in its name; -0.5 to 0.5 where none fits.
-_BETWEEN: Final[Sequence[tuple[tuple[str, ...], float, float]]] = (
-    (("dollar_volume",), 1e7, 1e10),
-    (("amihud",), 1e-12, 1e-9),
-    (("corwin",), 0.0, 0.02),
-    (("volume_corr", "volume_zscore", "volume_trend"), -1.0, 1.0),
-    (("vol_",), 0.1, 0.6),
-    (("beta",), 0.2, 1.8),
-    (("rsi", "stoch", "directional"), 0.0, 100.0),
-    (("trend_r2", "consistency", "52w_low"), 0.0, 1.0),
-    (("max_21", "top5"), 0.005, 0.08),
-    (("min_21",), -0.08, -0.005),
-    (("52w_high", "drawdown"), -0.5, 0.0),
-)
 
-
-class Asked(Protocol):
-    """A strategy's child as a check uses it (`strategy_child.StrategyChild`)."""
-
-    start_seconds: float
-    days_seconds: float
-    peak_bytes: int
-    memory_held: bool
-
-    def __enter__(self) -> Self:
-        """Load the file."""
-        ...
-
-    def __exit__(self, *_: object) -> None:
-        """End it, and know its peak."""
-        ...
-
-    def shares(self, day: DayTable, held: Mapping[str, float]) -> list[tuple[object, object]]:
-        """Its unchecked answer for a day."""
-        ...
+_FROM: Final = "came_from"
+_ITS_CHECK: Final = "`alphalattice strategy check {}`"
+"""How a file's own first lines name it."""
 
 
 def new_strategy(
-    workspace: Path, name: str, factors: Mapping[str, str], *, start: str = "hold-the-list"
+    workspace: Path, name: str, factors: Mapping[str, str], *, start: str | None = None
 ) -> dict[str, Any]:
-    """`strategy new`: write a strategy's file that runs as it stands.
+    """Write the default shipped strategy, or copy the named workspace or shipped start."""
+    if start is None:
+        text = STARTS["hold-the-list"].replace("{file}", name)
+        return write_new(workspace, STRATEGY, name, text, factors)
+    shown = STRATEGY.shown(start)
+    try:
+        path = resolve_confined(workspace, shown)
+        source = path.read_bytes()
+    except FileNotFoundError as error:
+        if start not in STARTS:
+            raise ValueError(f"strategy_new.start_unknown:{start}") from error
+        text = STARTS[start].replace("{file}", name)
+        shown = start
+    except (OSError, WorkspaceSecurityError) as error:
+        raise ValueError(f"strategy_new.start_unknown:{start}") from error
+    else:
+        try:
+            text = _copy(STRATEGY.read(source), start, name)
+            STRATEGY.read(text.encode())
+        except StrategyRefused as error:
+            raise ValueError(f"strategy_new.start_unknown:{start}") from error
+    return write_new(workspace, STRATEGY, name, text, factors) | {"source": shown}
 
-    Args:
-        workspace: The workspace whose `strategies/` folder takes the file.
-        name: The file's name, without `.py`.
-        factors: The factors a day gives, each with the formula it is worked out by.
-        start: The working file it starts from, one of `STARTS`.
 
-    Returns:
-        `WRITTEN`, the file and the factors a day gives, each with its formula.
+def came_from(file: AuthoredFile) -> str | None:
+    """The hash of the workspace's file this one was copied from, as its top says it."""
+    said = _said(file.source).get(_FROM)
+    value = said.value if said is not None else None
+    return value.value if isinstance(value, ast.Constant) and isinstance(value.value, str) else None
+
+
+def _said(source: bytes) -> dict[str, ast.Assign | ast.AnnAssign]:
+    """Each name a file's top sets, with the statement that sets it."""
+    return {
+        target.id: node
+        for node in ast.parse(source).body
+        if isinstance(node, ast.Assign | ast.AnnAssign)
+        for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
+        if isinstance(target, ast.Name)
+    }
+
+
+def _copy(file: StrategyFile, start: str, name: str) -> str:
+    """Copy the strategy with its new check command and the exact source revision."""
+    said = _said(file.source)
+    lines = StringIO(file.source.decode("utf-8-sig"), newline=None).readlines()
+    parent = f'{_FROM} = "{file.hash}"'
+    if (older := said.get(_FROM)) is None:
+        lines.insert(said["name"].lineno - 1, f"{parent}  # {STRATEGY.shown(start)} as it stood\n")
+    else:
+        first, last = older.lineno - 1, older.end_lineno
+        assert last is not None and older.end_col_offset is not None
+        before = lines[first].encode()[: older.col_offset].decode()
+        after = lines[last - 1].encode()[older.end_col_offset :].decode()
+        lines[first:last] = [f"{before}{parent}{after}"]
+    return "".join(lines).replace(_ITS_CHECK.format(start), _ITS_CHECK.format(name))
+
+
+def example() -> StrategyFile:
+    """The file a first use starts with, in the exact bytes it ships in."""
+    return STRATEGY.read(STARTS[EXAMPLE].replace("{file}", EXAMPLE).encode())
+
+
+def check_example(
+    workspace: Path,
+    factors: Mapping[str, str],
+    *,
+    child: Callable[[bytes, Path], Asked] = StrategyChild,
+) -> StrategyFile:
+    """Put the shipped example through its check on this computer and keep its bytes. The
+    workspace gets its copy to read and change where it has none; a copy it has stays as it is.
 
     Raises:
-        ValueError: `strategy_new.name_invalid`, `strategy_new.exists` or
-            `strategy_new.outside_workspace`, each with the name.
+        StrategyRefused: What the file did wrong here.
     """
-    if not _NAME.fullmatch(name) or ntpath.isreserved(name):
-        raise ValueError(f"strategy_new.name_invalid:{name}")
-    try:
-        path = make_confined_parents(workspace, _shown(name))
-    except (OSError, WorkspaceSecurityError) as error:
-        raise ValueError(f"strategy_new.outside_workspace:{name}") from error
-    try:
-        with path.open("x", encoding="utf-8", newline="\n") as written:
-            written.write(STARTS[start].replace("{file}", name))
-    except FileExistsError as error:
-        raise ValueError(f"strategy_new.exists:{name}") from error
-    return {
-        "status": "WRITTEN",
-        "strategy": name,
-        "file": _shown(name),
-        "factors": dict(factors),
-        "next_action": "WRITE_POSITIONS_THEN_STRATEGY_CHECK",
-        "next": f"write positions(day) in {_shown(name)}, then `strategy check {name}`",
-    }
+    file = example()
+    _exam(file, factors, child)
+    keep(make_confined_parents(workspace, f"{STRATEGY.checked}/any").parent, file)
+    if not resolve_confined(workspace, STRATEGY.shown(EXAMPLE)).exists():
+        new_strategy(workspace, EXAMPLE, factors, start=EXAMPLE)
+    return file
 
 
 def check_strategy(
@@ -206,108 +281,68 @@ def check_strategy(
     *,
     child: Callable[[bytes, Path], Asked] = StrategyChild,
 ) -> dict[str, Any]:
-    """`strategy check`: run a strategy's file on made-up days, stopping at the first fault.
+    """`strategy check`: run a strategy's file on made-up days, stopping at the first fault
+    (`file_exam.check_file`).
 
     Args:
         workspace: The workspace whose `strategies/<name>.py` is checked.
         name: The file's name, without `.py`.
         factors: The factors a day gives.
         child: Runs the file; its own guarded child when omitted.
-
-    Returns:
-        `PASSED`, with what the file says of itself, its hash and what it cost; or `FAILED`, with
-        the fault's code, what is wrong and what to change.
     """
-    try:
-        try:
-            source = resolve_confined(workspace, _shown(name)).read_bytes()
-        except (OSError, WorkspaceSecurityError) as error:
-            raise StrategyRefused(ABSENT, "there is no such file in this workspace") from error
-        strategy = read_strategy(source)
-        # Every part has its turn, and the first is asked again with what it holds.
-        days = sample_days(factors, max(_DAYS, strategy.parts + 1))
-        found = _asked(strategy, days, child)
-    except StrategyRefused as refused:
-        return {
-            "status": "FAILED",
-            "strategy": name,
-            "failed": refusal_words(refused, _shown(name)),
-            "next_action": "CHANGE_THE_FILE_THEN_CHECK_AGAIN",
-        }
-    keep(make_confined_parents(workspace, f"{CHECKED}/any").parent, strategy)
+    return check_file(workspace, STRATEGY, name, lambda file: _exam(file, factors, child))
+
+
+def _exam(
+    strategy: StrategyFile, factors: Collection[str], child: Callable[[bytes, Path], Asked]
+) -> dict[str, Any]:
+    """Ask the file for each of its parts in turn, each told what it holds by then."""
+    # Every part has its turn, and the first is asked again with what it holds.
+    days = sample_days(factors, max(DAYS, strategy.parts + 1), scores=SCORES)
+    held = [PartShares({}, {})] * strategy.parts
+    given = [held[0]]
+    cut = 0
+
+    def ask(child: Asked, number: int) -> dict[str, float]:
+        return answer(strategy, child, days[number], given[number].shares)
+
+    def fill(number: int, shares: dict[str, float]) -> None:
+        nonlocal cut
+        due = number % strategy.parts
+        elsewhere = Counter[str]()
+        for other in (*held[:due], *held[due + 1 :]):
+            elsewhere.update({n: share / strategy.parts for n, share in other.shares.items()})
+        held[due] = within_limit(
+            shares,
+            largest_name=strategy.largest_name,
+            part=1 / strategy.parts,
+            elsewhere=elsewhere,
+            departed=shares.keys() - set(days[number].names),
+        )
+        cut += bool(held[due].cut)
+        given.append(held[(number + 1) % strategy.parts])
+
+    cost = asked_twice(strategy, days, child, ask, fill)
+    last = held[(len(days) - 1) % strategy.parts]
     return {
-        "status": "PASSED",
-        "strategy": name,
-        "name": strategy.name,
-        "universe": strategy.universe,
         "parts": strategy.parts,
         "largest_name": strategy.largest_name,
-        "hash": strategy.hash,
-        **found,
-        "next_action": "JUDGE_IT_ON_ITS_PAST",
-        "next": f"`strategy judge {name}` runs these exact bytes over their past and answers with "
-        "a scorecard; made-up days say nothing of what it earns. `strategy judge --help` names "
-        "what to write down first. An edit makes another strategy, which is checked again",
-    }
-
-
-def _asked(
-    strategy: StrategyFile, days: Sequence[DayTable], child: Callable[[bytes, Path], Asked]
-) -> dict[str, Any]:
-    """Ask the file every day twice, in two children and two orders."""
-    given: list[Mapping[str, float]] = []
-    answers: list[dict[str, float]] = []
-    cut = 0
-    held: list[Mapping[str, float]] = [{} for _ in range(strategy.parts)]
-    scratch = Path(tempfile.gettempdir())
-    with child(strategy.source, scratch) as first:
-        for number, day in enumerate(days):
-            due = number % strategy.parts
-            given.append(held[due])
-            answers.append(answer(first, day, held[due]))
-            elsewhere = Counter[str]()
-            for other in (*held[:due], *held[due + 1 :]):
-                elsewhere.update({n: share / strategy.parts for n, share in other.items()})
-            part = within_limit(
-                answers[-1],
-                largest_name=strategy.largest_name,
-                part=1 / strategy.parts,
-                elsewhere=elsewhere,
-                departed=answers[-1].keys() - set(day.names),
-            )
-            cut += bool(part.cut)
-            held[due] = part.shares
-    with child(strategy.source, scratch) as again:
-        differs = [
-            day.day
-            for day, before, said in reversed(list(zip(days, given, answers, strict=True)))
-            if answer(again, day, before) != said
-        ]
-    if differs:
-        refused = StrategyRefused(REMEMBERS, "it answers this day differently when asked again")
-        refused.day = min(differs)
-        raise refused
-    found: dict[str, Any] = {
         "sample": {
             "days": len(days),
-            "names_held": len(part.shares),
-            "cash": round(part.cash, 4),
+            "names_held": len(last.shares),
+            "cash": round(last.cash, 4),
             "days_cut": cut,
         },
-        "start_seconds": round(first.start_seconds, 1),
-        "day_milliseconds": round(1000 * first.days_seconds / len(days), 1),
-        "peak_megabytes": round(max(first.peak_bytes, again.peak_bytes) / 1e6),
+        **cost,
     }
-    if not first.memory_held:
-        found["unproved"] = {
-            "memory": "this system only watches a strategy's memory, so a short rise past its "
-            "2 GB can be missed"
-        }
-    return found
 
 
-def answer(child: Asked, day: DayTable, held: Mapping[str, float]) -> dict[str, float]:
-    """What a file's part holds from the next open, checked; a refusal says which day it was."""
+def answer(
+    strategy: StrategyFile, child: Asked, day: DayTable, held: Mapping[str, float]
+) -> dict[str, float]:
+    """What a file's part holds from the next open, checked; a refusal says which day it was. The
+    file is shown the names that have traded for as long as it reads."""
+    day = day.traded_for(strategy.reads)
     try:
         return checked_shares(child.shares(day, held), day.names, held)
     except StrategyRefused as refused:
@@ -315,68 +350,12 @@ def answer(child: Asked, day: DayTable, held: Mapping[str, float]) -> dict[str, 
         raise
 
 
-def sample_days(factors: Collection[str], count: int = _DAYS) -> list[DayTable]:
-    """`count` made-up days of a hundred names, the same on every machine."""
-    rng = np.random.default_rng(20260101)
-    pool = [f"NAME{number:03d}" for number in range(_NAMES + count // 3)]
-    sectors = [("Energy", "Health", "Industrials", "Technology")[n % 4] for n in range(len(pool))]
-    returns = rng.normal(0.0004, 0.015, size=(_RETURNS + count, len(pool)))
-    returns[:200, 5] = np.nan  # a young name
-    sessions = _weekdays(date(2023, 1, 2), _RETURNS + count)
-    days = []
-    for number in range(count):
-        first = number // 3  # every third day a name leaves the list and another joins it
-        on = range(first, first + _NAMES)
-        values = np.column_stack([_values(rng, factor) for factor in factors])
-        values[rng.random(values.shape) < 0.02] = np.nan
-        sector = [None if n == 9 else sectors[n] for n in on]
-        until = number + _RETURNS
-        days.append(
-            DayTable(
-                day=sessions[until - 1],
-                names=tuple(pool[n] for n in on),
-                sectors=tuple(sector),
-                factor_ids=tuple(factors),
-                factors=values,
-                ranks=sector_ranks(values, sector),
-                sessions=tuple(sessions[number:until]),
-                returns=returns[number:until, first : first + _NAMES],
-                score_ids=SCORES,
-                scores=rng.normal(size=(_NAMES, len(SCORES))),
-            )
-        )
-    return days
-
-
-def _values(rng: np.random.Generator, factor: str) -> FloatArray:
-    low, high = next(
-        ((low, high) for words, low, high in _BETWEEN if any(word in factor for word in words)),
-        (-0.5, 0.5),
-    )
-    return rng.uniform(low, high, size=_NAMES)
-
-
-def _weekdays(day: date, count: int) -> list[date]:
-    found: list[date] = []
-    while len(found) < count:
-        if day.weekday() < 5:
-            found.append(day)
-        day += timedelta(days=1)
-    return found
-
-
-def _shown(name: str) -> str:
-    return f"{FOLDER}/{name}.py"
-
-
 __all__ = [
-    "CHECKED",
-    "FOLDER",
+    "EXAMPLE",
     "SCORES",
     "STARTS",
-    "Asked",
     "answer",
+    "came_from",
     "check_strategy",
     "new_strategy",
-    "sample_days",
 ]

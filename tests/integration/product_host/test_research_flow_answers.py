@@ -1438,8 +1438,15 @@ def test_the_first_intent_is_the_way_forward_and_names_it_in_words() -> None:
     )
 
     forward = PortfolioResearchOperations._forward_intents
-    shut = SimpleNamespace(first_use=lambda: None)
-    empty = SimpleNamespace(_packages={}, activations=None, installed=lambda: False, goals=shut)
+    shut = SimpleNamespace(first_use=lambda: None, first_use_list=lambda: None)
+    nothing_runs = SimpleNamespace(running_files=())
+    empty = SimpleNamespace(
+        _packages={},
+        activations=None,
+        installed=lambda: False,
+        goals=shut,
+        workspace_manifest=nothing_runs,
+    )
     (none,) = forward(empty)
     assert none["status"] == "NO_RESEARCH_STRATEGY_INSTALLED"
     assert none["detail"] == RUN_FORWARD_WORDS[False] and "need no Factor study" in none["detail"]
@@ -1452,11 +1459,24 @@ def test_the_first_intent_is_the_way_forward_and_names_it_in_words() -> None:
         activations=object(),
         _activation_offer=lambda _package: {"status": "INACTIVE"},
         goals=shut,
+        workspace_manifest=nothing_runs,
     )
     (bookless,) = forward(installed)
     assert (bookless["status"], bookless["detail"]) == ("NO_BOOK_YET", INSTALLED_BOOK_WORDS[False])
     # Under an open first use, the book is its numerical check, never a review before activation.
-    road = SimpleNamespace(first_use=object, first_use_delegation=lambda _goal: {"active": True})
+    first = SimpleNamespace(declaration=SimpleNamespace(target_date=date(2026, 8, 12)))
+    road = SimpleNamespace(
+        first_use=lambda: first, first_use_delegation=lambda _goal: {"active": True}
+    )
+    # The update a file or a book that runs is offered keeps the open first use's own date.
+    plan = {"operation": "RESEARCH_UPDATE_PLAN", "strategy_package_id": "PKG"}
+    for goals, dated in ((shut, {}), (road, {"observed_through": "2026-08-11"})):
+        empty.goals = goals
+        empty.workspace_manifest = SimpleNamespace(running_files=("PKG",))
+        assert forward(empty)[0]["next_requests"] == {"update": plan | dated}
+        running = SimpleNamespace(**{**vars(installed), "goals": goals})
+        running._activation_offer = lambda _package: {"status": "ACTIVE"}
+        assert forward(running)[0]["next_requests"] == {"update": plan | dated}
     installed.goals = road
     assert forward(installed)[0]["detail"] == INSTALLED_BOOK_WORDS[True]
     assert bookless["next_requests"] == {

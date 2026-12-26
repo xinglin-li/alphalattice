@@ -1,0 +1,51 @@
+{
+ "title": {
+  "en": "Too few years to tell",
+  "zh": "样本太短"
+ },
+ "names": {
+  "en": [
+   "how many years",
+   "sample length",
+   "power",
+   "track record"
+  ],
+  "zh": [
+   "样本长度",
+   "检验功效",
+   "业绩期"
+  ]
+ },
+ "claim": {
+  "en": "A few years seldom tell a good strategy from luck: a real lead is missed far more often than it is found.",
+  "zh": "几年的数据很少能把好策略与运气区分开：真实的超额更多时候是被漏掉，而不是被发现。",
+  "by": [
+   "measured"
+  ]
+ },
+ "ignored": {
+  "en": "A sound idea is dropped after two flat years, or a lucky one kept after two good ones.",
+  "zh": "可靠的想法因两年平淡而被放弃，碰巧的想法因两年走运而被保留。"
+ },
+ "instead": {
+  "en": "Say beforehand how many years the expected lead needs. Report the lead with its error, and call a short span undecided and not failed.",
+  "zh": "事先说明预期超额需要多少年才能检验。报告超额及其误差；样本过短时，结论应为无法判断，而非未通过。"
+ },
+ "fails": {
+  "en": "A very large lead, or a comparison with little noise, as two versions of one strategy day by day.",
+  "zh": "超额极大，或对比本身噪声很小时不受影响，例如同一策略两个版本的逐日对比。"
+ },
+ "against": {
+  "en": "More years are no cure where the market has changed: old years can answer a question about a market that is gone.",
+  "zh": "市场已经改变时，增加年份无济于事：较早的年份回答的可能是一个不复存在的市场。"
+ },
+ "measured": {
+  "en": "With a lead whose yearly ratio of return to risk is truly 0.5, a t-value of 1.96 was reached in 10% of simulated spans of 2 years, 20% of 5 years, 35% of 10 years and 61% of 20 years (100,000 spans each).",
+  "zh": "超额的年化信息比率真实值为 0.5 时，模拟中 t 值达到 1.96 的比例：2 年 10%，5 年 20%，10 年 35%，20 年 61%（各 100,000 段）。",
+  "when": "2026-12-25"
+ },
+ "use": [
+  "strategy judge"
+ ],
+ "checked": "2026-12-25"
+}

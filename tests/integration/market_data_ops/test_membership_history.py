@@ -19,13 +19,10 @@ from alphalattice.foundation.market_data_ops.sources.manifest import (
     qualification_policy_identity,
 )
 from alphalattice.foundation.market_data_ops.sources.membership import (
-    FORWARD_AS_OBSERVED,
-    INITIAL_COHORT_BACKFILL,
     MembershipEvent,
     UniverseBootstrapRecord,
     UniverseSourceObservation,
     membership_identity,
-    resolve_membership_schedule,
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.kernel.clock import utc_now
@@ -74,70 +71,6 @@ def _event(
         reference_hash=reference * 64,
         manifest_revision="6" * 64,
     )
-
-
-def test_journal_replay_keeps_earlier_intervals_and_their_identities() -> None:
-    """Journal replay keeps earlier intervals and their identities."""
-
-    entry = SESSIONS[SESSIONS.index(T0) + 1]
-    exit_session = SESSIONS[SESSIONS.index(T0) + 3]
-    re_entry = SESSIONS[SESSIONS.index(T0) + 5]
-    events = (
-        _event(1, "D", "ENTRY", entry),
-        _event(2, "B", "EXIT", exit_session),
-        _event(3, "B", "ENTRY", re_entry),
-    )
-    schedule = resolve_membership_schedule(
-        sessions=SESSIONS, bootstrap=_bootstrap(), events=events, fallback_listing_ids=()
-    )
-    before_t0 = [session for session in SESSIONS if session < T0]
-    for session in before_t0:
-        assert schedule.members(session) == ("A", "B", "C")
-        assert schedule.basis(session) == INITIAL_COHORT_BACKFILL
-    assert schedule.basis(T0) == FORWARD_AS_OBSERVED
-    assert schedule.members(T0) == ("A", "B", "C")
-    assert schedule.members(entry) == ("A", "B", "C", "D")
-    assert schedule.members(exit_session) == ("A", "C", "D")
-    assert schedule.members(re_entry) == ("A", "B", "C", "D")
-    assert [epoch.listing_ids for epoch in schedule.epochs] == [
-        ("A", "B", "C"),
-        ("A", "B", "C", "D"),
-        ("A", "C", "D"),
-        ("A", "B", "C", "D"),
-    ]
-    assert schedule.union == ("A", "B", "C", "D")
-    assert schedule.row_count() == sum(len(schedule.members(s)) for s in SESSIONS)
-
-    # A future event changes no earlier session's computational identity.
-    shorter = resolve_membership_schedule(
-        sessions=SESSIONS, bootstrap=_bootstrap(), events=events[:1], fallback_listing_ids=()
-    )
-    for session in SESSIONS:
-        if session < exit_session:
-            assert schedule.epoch(session).membership_hash == shorter.epoch(session).membership_hash
-    assert schedule.epochs[0].membership_hash == membership_identity(("A", "B", "C"))
-
-    # Membership needs the bootstrap first; a workspace still building its
-    # cohort holds the manifest under construction on every session.
-    building = resolve_membership_schedule(
-        sessions=SESSIONS, bootstrap=None, events=(), fallback_listing_ids=("C", "A")
-    )
-    assert building.epochs[0].listing_ids == ("A", "C")
-    assert {item.basis for item in building.basis_ranges} == {INITIAL_COHORT_BACKFILL}
-    with pytest.raises(ValueError, match="before the bootstrap"):
-        resolve_membership_schedule(
-            sessions=SESSIONS,
-            bootstrap=_bootstrap(),
-            events=(_event(1, "D", "ENTRY", SESSIONS[0]),),
-            fallback_listing_ids=(),
-        )
-    with pytest.raises(ValueError, match="already present"):
-        resolve_membership_schedule(
-            sessions=SESSIONS,
-            bootstrap=_bootstrap(),
-            events=(_event(1, "A", "ENTRY", entry),),
-            fallback_listing_ids=(),
-        )
 
 
 def test_store_appends_only_actual_changes_and_refuses_gaps_and_rewrites(

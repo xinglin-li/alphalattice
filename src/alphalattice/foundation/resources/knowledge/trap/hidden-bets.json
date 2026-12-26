@@ -1,0 +1,57 @@
+{
+ "title": {
+  "en": "The return is the market, an industry or a style",
+  "zh": "超额来自市场、行业或风格"
+ },
+ "names": {
+  "en": [
+   "alpha",
+   "beta",
+   "factor exposure",
+   "style",
+   "sector bet"
+  ],
+  "zh": [
+   "阿尔法",
+   "贝塔",
+   "风格暴露",
+   "行业偏离"
+  ]
+ },
+ "claim": {
+  "en": "A strategy's lead is often a larger share of the market, one industry or a known style, and not a choice of stocks.",
+  "zh": "策略的超额往往来自更高的市场敞口、某一行业或已知风格，而非选股。",
+  "by": [
+   "measured"
+  ]
+ },
+ "ignored": {
+  "en": "A rising market is taken for skill, and the lead goes when the market turns.",
+  "zh": "把市场上涨当成能力，市场转向时超额随之消失。"
+ },
+ "instead": {
+  "en": "Take the market's share out first, then the industries' and the styles', and report what is left with its error.",
+  "zh": "先扣除市场部分，再扣除行业与风格部分，报告剩余超额及其误差。"
+ },
+ "fails": {
+  "en": "Where the bet is the idea itself, as a choice between industries, it is to be judged as one and not taken out.",
+  "zh": "若敞口本身就是投资想法，例如行业选择，应直接对其评估，而非扣除。"
+ },
+ "against": {
+  "en": "What is left depends on the model: the standard ones give even a passive index a return of its own that it cannot have.",
+  "zh": "剩余部分取决于所用模型：标准模型甚至会给被动指数算出它本不可能有的超额。",
+  "by": [
+   "cremers"
+  ]
+ },
+ "measured": {
+  "en": "Of seven strategies compared over the same days in September 2026, all seven lost the part of their lead that came from the choice of industries, at the same time.",
+  "zh": "2026 年 9 月以相同日期对比七个策略，来自行业配置的那部分超额同时减弱，七个无一例外。",
+  "when": "2026-09"
+ },
+ "use": [
+  "portfolio risk",
+  "strategy judge"
+ ],
+ "checked": "2026-12-25"
+}

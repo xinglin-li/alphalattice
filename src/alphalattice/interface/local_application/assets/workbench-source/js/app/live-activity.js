@@ -91,7 +91,7 @@ const LiveActivity = (() => {
   function subjectLine(f, g, locators = false) {
     const s = f.payload.subject || {};
     const parts = [];
-    if (f.ops.length && f.caller === 'EXTERNAL_AUTOMATION' && !(['codex', 'claude-code'].includes(s.agent_vendor) && typeof s.agent_session === 'string' && s.agent_session)) parts.push(t('Session unknown'));
+    if (f.ops.length && f.caller === 'EXTERNAL_AUTOMATION' && !(s.agent_vendor && typeof s.agent_session === 'string' && s.agent_session)) parts.push(t('Session unknown'));
     const identity = (value) => /^[0-9a-f]{16,}$|^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(String(value));
     const named = (label, value) => locators ? html`${label} ${identity(value) ? hashCell(value, SHORT.id) : locatorCell(value)}` : label + ' ' + (identity(value) ? shortRef(value) : value);
     if (g.task_id) parts.push(locators ? html`${t('Task')} ${hashCell(g.task_id, SHORT.id)}` : t('Task') + ' ' + shortRef(g.task_id));
@@ -599,7 +599,7 @@ const LiveActivity = (() => {
   function usageOf(session, host) {
     const all = S.observer?.native_usage || null;
     if (!session) return all;
-    const own = ['codex', 'claude-code'].includes(host) ? all?.sessions?.[host + ':' + session] : null;
+    const own = host ? all?.sessions?.[host + ':' + session] : null;
     return own || (['OFF', 'UNAVAILABLE'].includes(all?.status) ? all : null);
   }
   function usageNote(session, host) {

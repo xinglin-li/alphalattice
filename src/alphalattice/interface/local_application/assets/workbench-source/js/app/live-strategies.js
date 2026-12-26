@@ -1,5 +1,5 @@
 /* One strategy: what it does in a sentence, its figures beside the index's own, its line over its backtest or since it began
- * to run, and what each year, month and, for the one that runs, day came to. From the Host's values
+ * to run, and what each year, month and, for the one that runs, day came to; over it those at work (`LiveWatch`). From the Host's values
  * (`/api/workbench/strategies`, the day's and Record's); another strategy is chosen beside its name. */
 const LiveStrategies = (() => {
   const S = {key: '', value: null, error: null, again: 0, span: '', by: ''};
@@ -41,7 +41,7 @@ const LiveStrategies = (() => {
     const keyOf = (span) => span.key || span.name, shown = spans.find((span) => keyOf(span) === S.span) || x.spans.at(-1) || spans[0], {line} = shown;
     const ways = new Map(shown.key === RAN ? (LiveHistory.ran(x.key) || []).map((one) => [one.day, one.way]) : []), go = (i) => { const [page, extra] = ways.get(line[i].date) || []; return page && {word: say('that_day'), page, extra: {...extra, list: ''}}; };
     return {led: Chart.led(line), lengths: spans.length > 1 ? Board.choose(say('span'), 'strategy-span', keyOf(shown), spans.map((span) => [keyOf(span), span.name])) : '',
-      picture: Chart.lines(`${x.key}:${keyOf(shown)}:${under}`, {line, names: [x.name, S.value.names[1]], ...marked(line, shown.key === RAN || shown === x.spans.at(-1)), under, go, label: x.name, beside: said && shown === x.spans.at(-1) ? '' : html`<span class="plot-beside">${Board.judged({...x.judged, from: line[0].date, to: line.at(-1).date})}${shown.key === RAN ? '' : html`<span>${x.basis.join(' \u00b7 ')}</span>`}</span>`})};
+      picture: Chart.lines(`${x.key}:${keyOf(shown)}:${under}`, {line, names: [x.name, shown.key === RAN ? S.value.names[1] : x.against], ...marked(line, shown.key === RAN || shown === x.spans.at(-1)), under, go, label: x.name, beside: said && shown === x.spans.at(-1) ? '' : html`<span class="plot-beside">${Board.judged({...x.judged, from: line[0].date, to: line.at(-1).date})}${shown.key === RAN ? '' : html`<span>${x.basis.join(' \u00b7 ')}</span>`}</span>`})};
   }
   /* Its course beside the index, with how far it stood below its own peak. */
   function course(x, v) {
@@ -50,7 +50,7 @@ const LiveStrategies = (() => {
   }
   /* How steadily it was ahead: what each month came to above the index, and what the year up to each day did. */
   function steady(x) {
-    const index = S.value.names[1];
+    const index = x.against;
     const months = x.monthly && Chart.bars('months:' + x.key, {label: say('monthly'), parts: true, rows: [...x.periods.month].reverse().map((row) => ({name: row.key, value: row.amounts.excess, kind: row.amounts.excess < 0 ? 'loss' : 'gain', said: [[say('excess'), row.excess], [x.name, row.ours], [index, row.index]]}))});
     const rolling = x.rolling && Chart.lines('rolling:' + x.key, {label: say('rolling'), draws: 'level', words: Chart.parts, days: x.rolling.days, lines: [{kind: 'ours', name: say('excess'), values: x.rolling.values}]});
     const cards = [months && Board.card('months', {name: say('monthly'), value: x.monthly.value, note: x.monthly.note}, months), rolling && Board.card('rolling', {name: say('rolling'), value: x.rolling.value, note: x.rolling.note}, rolling)].filter(Boolean);
@@ -59,13 +59,13 @@ const LiveStrategies = (() => {
   /* What each year, month and day it ran came to, one of the three at a press: a day opens on what it changed. */
   const MOVES = ['opened', 'increased', 'reduced', 'exited'], TONES = {good: 'passed', warn: 'watch', bad: 'failed'};
   const moved = (key, word, of) => ({key, word, say: (row) => { const {[key]: said} = of(row); return said ? html`<span class="${key === 'excess' ? Board.toneOf(said) : ''}">${said}</span>` : ''; }, by: (row) => row.amounts?.[key], width: 'number'});
-  const sides = (of = (row) => row) => [moved('ours', LiveToday.say('ours'), of), moved('index', S.value.names[1], of), moved('excess', say('excess'), of)];
+  const sides = (against, of = (row) => row) => [moved('ours', LiveToday.say('ours'), of), moved('index', against, of), moved('excess', say('excess'), of)];
   const span = ({key, from, to}) => key.length > 4 ? key : html`${key} <small>${from.slice(5)} \u2013 ${to.slice(5)}</small>`;
   /* `settled`: what each day that ended came to, one held before the first update among them. */
   function dayColumns(settled) {
     const own = new Map(settled.map((one) => [one.date, one])), of = (row) => own.get(row.day) || {ours: row.net == null ? row.counts ? say('unsettled') : '' : signed(100 * row.net, 'ratio', 1).replace(/%?$/, '%')};
     const kind = (move) => ({key: move, word: LiveToday.say(move), width: 'count', least: 1, by: (row) => row.counts?.[move], say: (row) => row.counts?.before == null ? '' : count(row.counts[move] || 0)});
-    return [{key: 'when', word: t('workbench.page.history_day'), say: (row) => row.day, by: (row) => row.day}, ...sides(of).map((x) => ({...x, by: undefined, least: x.key === 'index' ? 1 : undefined})), ...MOVES.map(kind),
+    return [{key: 'when', word: t('workbench.page.history_day'), say: (row) => row.day, by: (row) => row.day}, ...sides(S.value.names[1], of).map((x) => ({...x, by: undefined, least: x.key === 'index' ? 1 : undefined})), ...MOVES.map(kind),
       {key: 'review', word: LiveToday.say('review'), say: (row) => row.verdict ? Board.state(TONES[row.verdict.tone], t('report.' + row.verdict.word, row.verdict.slots)) : row.waits ? LiveToday.unfinished(row.waits) : ''}];
   }
   function periods(x, v) {
@@ -73,13 +73,15 @@ const LiveStrategies = (() => {
     if (!kinds.length) return '';
     const kind = kinds.includes(S.by) ? S.by : kinds[0], lead = Board.choose(say('by'), 'strategy-by', kind, kinds.map((one) => [one, say('by_' + one)])), label = say('by_' + kind);
     if (kind === 'day') return DataTable.render('day', {label, rows: days === undefined ? null : days || [], key: (row) => row.update || row.day, plain: true, lead, columns: dayColumns(own), open: (row) => row.way && {page: row.way[0], extra: row.way[1]}, empty: days ? '' : LiveHistory.failed()});
-    return DataTable.render(kind, {label, rows: x.periods[kind], key: (row) => row.key, plain: true, lead, columns: [{key: 'when', word: say('when'), say: span, by: (row) => row.key}, ...sides(), moved('fall', t('workbench.board.fall'), (row) => row)]});
+    return DataTable.render(kind, {label, rows: x.periods[kind], key: (row) => row.key, plain: true, lead, columns: [{key: 'when', word: say('when'), say: span, by: (row) => row.key}, ...sides(x.against), moved('fall', t('workbench.board.fall'), (row) => row)]});
   }
   /* ---- what it holds now, on the first screen with its course, and the last days its book changed ---- */
   /* Of the one that runs on its latest day, of any other on the last day of its backtest. A day it ran opens as that day; one of its
-   * backtest opens nothing, since no page tells what it changed. */
+   * backtest opens nothing, since no page tells what it changed. A strategy file has only days it ran, and is asked for them by its
+   * own ID: one that stopped or is stopping shows the last of them. */
   const TEN = 10, bookOf = (x, v) => v ? LiveCompany.cards(v) : LiveCompany.book(x.key), heldIn = (value) => (value?.rows || []).filter((row) => row.now > 0).sort((a, b) => b.now - a.now);
-  const dayOf = (x, v, one) => v?.days.includes(one.date) ? {page: 'portfolio', extra: {book: x.key, performance: 'forward', date: one.date, session: '', forward_update: '', list: 'changes'}} : null;
+  const NO_DAY = {book: '', strategy: '', performance: '', session: '', date: '', forward_update: ''};
+  const dayOf = (x, v, one) => (v ? v.days.includes(one.date) : x.file) ? {page: 'portfolio', extra: {...NO_DAY, ...LiveToday.whose({book: x.key, file: x.file}), date: one.date, list: 'changes'}} : null;
   function recent(x, v, value) {
     if (!value) return Board.card('recent', {name: say('recent'), ic: 'swap'}, Board.held());
     if (!value.moves?.length) return '';
@@ -93,17 +95,18 @@ const LiveStrategies = (() => {
     const rows = heldIn(value);
     return rows.length ? Board.card('holds', {name: say('holds'), ic: 'pie', tools: holdings(x, say('holds_all', {n: count(rows.length)}))}, DataTable.render('holds', {label: say('holds'), rows: rows.slice(0, TEN), key: (row) => 'held:' + row.ticker, plain: true, open: true,
       peek: (row) => LiveCompany.small(row, {name: LiveToday.company(row), sector: row.sector, weight: html`${row.before > 0 ? html`<span class="still">${fmt(row.before, 2)} \u2192</span> ` : ''}${share(row)}`, days: value.days.length}), columns: [
-      {key: 'company', word: LiveToday.say('company'), say: LiveToday.company}, {key: 'sector', word: LiveToday.say('sector'), say: (row) => LiveToday.sectorKind(row.sector)}, {key: 'days', word: say('days', {n: count(value.days.length)}), say: (row) => Chart.spark(row.close), width: 'number'}, {key: 'weight', word: LiveToday.say('weight'), say: share, width: 'number'}]})) : '';
+      LiveToday.names(), {key: 'sector', word: LiveToday.say('sector'), say: (row) => LiveToday.sectorKind(row.sector)}, {key: 'days', word: say('days', {n: count(value.days.length)}), say: (row) => Chart.spark(row.close), width: 'number'}, {key: 'weight', word: LiveToday.say('weight'), say: share, width: 'number'}]})) : '';
   }
   /* A company it holds, opened on the day the book is of. */
   function opened(x, v, value, key) {
     const row = heldIn(value).find((one) => 'held:' + one.ticker === key);
     return !row ? null : v ? LiveToday.opened(v, key) : LiveCompany.opened({date: value.date, book_task_id: x.key}, row.id, {name: LiveToday.company(row), ticker: row.ticker, row: {...row, now: share(row)}});
   }
-  /* What it is, beside what it did: its rule with what trading takes, and the days it was measured on. */
-  const about = (x) => [{title: say('rule'), rows: x.built.map((one) => [one.name, one.value])}, {title: say('about'), rows: [[say('measured'), x.judged.from && t('workbench.page.judged_span', {from: x.judged.from, to: x.judged.to})], [t('workbench.page.record_id'), hashCell(x.key, Infinity)]].filter(([, value]) => value)}];
+  /* What it is, beside what it did: its rule with what trading takes, of a file what stands beside its verdict, and the days it was
+   * measured on. */
+  const about = (x) => [{title: say('rule'), rows: x.built.map((one) => [one.name, one.value])}, Researches.robust(x), {title: say('about'), rows: [[say('measured'), x.judged.from && t('workbench.page.judged_span', {from: x.judged.from, to: x.judged.to})], ...x.read.map((one) => [one.name, one.value]), [t('workbench.page.record_id'), hashCell(x.key, Infinity)]].filter(([, value]) => value)}];
   /* What it holds: the one that runs on its latest day, any other on the last day of its backtest. */
-  const holdings = (x, word = say('holdings')) => link(word, 'portfolio', 'text-btn', {book: x.forward ? '' : x.key, performance: '', session: '', date: '', forward_update: '', list: ''});
+  const holdings = (x, word = say('holdings')) => link(word, 'portfolio', 'text-btn', {...NO_DAY, ...(x.file ? {strategy: x.key} : {book: x.forward ? '' : x.key}), list: ''});
   /* Every strategy in one table once there are two: how each was judged, over which months, and what it came to. A press on
    * one makes the page its own; two or more ticked open beside one another. */
   const byMonth = (judged) => ({...judged, from: judged.from.slice(0, 7), to: judged.to.slice(0, 7)});
@@ -111,9 +114,10 @@ const LiveStrategies = (() => {
   const told = (key, word, least) => ({key, word, say: (x) => { const f = x.opened.find((one) => one.key === key); return f ? html`<span class="${Board.toneOf(f.value)}">${f.value}</span>` : ''; }, by: (x) => amount(x, key), width: 'number', least});
   function every(all, x) {
     if (all.length < 2) return '';
+    const against = new Set(all.map((one) => one.against)).size > 1 && {key: 'against', word: say('against'), say: (one) => one.against, by: (one) => one.against, least: 1}; // where they do not all stand beside the same
     const word = (key) => all.flatMap((one) => one.opened).find((one) => one.key === key)?.name, some = (key, least) => word(key) && told(key, word(key), least);
     const table = DataTable.render('strategies', {label: say('every'), rows: all, key: (one) => one.key, here: x.key, plain: true, compare: 'strategies-compare', open: (one) => ({page: 'strategies', extra: {strategy: one.key}}), columns: [{key: 'name', word: t('workbench.nav.strategies'), say: (one) => html`${one.name} <small>${one.standing}</small>`, by: (one) => one.name},
-        {key: 'judged', word: say('judged'), say: (one) => Board.judged(byMonth(one.judged)), width: 'judged'}, some('annual', 1), some('excess'), some('sharpe', 1), some('drawdown', 1)].filter(Boolean)});
+        {key: 'judged', word: say('judged'), say: (one) => Board.judged(byMonth(one.judged)), width: 'judged'}, some('annual', 1), some('excess'), against, some('sharpe', 1), some('drawdown', 1)].filter(Boolean)});
     return Board.card('strategies', {name: say('every'), tools: DataTable.comparison('strategies')}, table);
   }
   /* The others stand beside it while they are few, and in a list once they are many. */
@@ -130,21 +134,24 @@ const LiveStrategies = (() => {
     read();
     const {value: v} = S, again = failed();
     const head = objectHead(t('workbench.nav.strategies'), '', '', '', [], {plain: true});
-    if (!v) return html`${head}${again || waiting()}`;
-    if (!v.strategies.length) return html`${head}${Board.lost(v.lost)}${again || emptyState(say('none'), '', 'page-empty', '', {ask: say('none_ask')})}`;
+    if (!v && !again) return html`${head}${waiting()}`;
+    if (!v?.strategies.length) { const working = LiveWatch.table([]); return html`${head}${working && html`<div class="page-column">${working}</div>`}${v ? Board.lost(v.lost) : ''}${again || (working ? '' : emptyState(say('none'), '', 'page-empty', '', {ask: say('none_ask')}))}`; } // one at work has its own answer
     const x = chosen(v.strategies), day = running(x), book = Data.today().loading ? {} : bookOf(x, day), held = book.value?.status === 'COMPANIES' ? book.value : book.value || book.error ? {} : null, standing = html`<span class="page-running${x.forward ? '' : ' is-still'}">${x.standing}</span>${Board.judged(x.judged)}<span>${x.basis.join(' · ')}</span>`;
-    return html`${head}<div class="page-column is-on-fifths">${Board.title(x.name, standing, html`${others(v.strategies, x)}${holdings(x)}`)}<div class="page-said">${x.said}</div>${Board.strip(x.opened.filter((f) => f.key !== 'turnover').map((f) => ({name: f.name, value: f.value, tone: f.key === 'excess' || f.key === 'beyond' ? Board.toneOf(f.value) : '', note: f.note, tip: f.meaning})), x.name, true)}
-      ${Panel.beside(html`${course(x, day)}${holds(x, held)}${recent(x, day, held)}${steady(x)}${periods(x, day)}`, about(x))}${every(v.strategies, x)}${Board.lost(v.lost)}${again}${Panel.follow({tables: ['holds'], read: (key) => opened(x, day, held, key)})}</div>`;
+    return html`${head}<div class="page-column is-on-fifths">${LiveWatch.table(v.strategies, x)}${Board.title(x.name, standing, html`${others(v.strategies, x)}${holdings(x)}`)}<div class="page-said">${x.said}</div>${Board.strip(x.opened.filter((f) => f.key !== 'turnover').map((f) => ({name: f.name, value: f.value, tone: f.key === 'excess' || f.key === 'beyond' ? Board.toneOf(f.value) : '', note: f.note, tip: f.meaning})), x.name, true)}
+      ${Panel.beside(html`${LiveWatch.cards(x)}${course(x, day)}${holds(x, held)}${recent(x, day, held)}${steady(x)}${periods(x, day)}`, about(x))}${every(v.strategies, x)}${Board.lost(v.lost)}${again}${Panel.follow({tables: ['holds'], read: (key) => opened(x, day, held, key)})}</div>`;
   }
-  /* The strategy the first page leads with, read once the day has come: undefined while on its way, null where there is none. */
+  /* The strategy the first page leads with, the one its day is of, read once the day has come: undefined while on its way, null
+   * where there is none. */
+  const leading = (all) => all.find((x) => x.key === Data.today().value?.book_task_id) || chosen(all);
   function first() {
     if (!Data.today().loading) read();
-    return S.value ? chosen(S.value.strategies) || null : S.error ? null : undefined;
+    return S.value ? leading(S.value.strategies) || null : S.error ? null : undefined;
   }
-  const table = () => S.value ? every(S.value.strategies, chosen(S.value.strategies)) : '';
+  const table = () => S.value ? every(S.value.strategies, leading(S.value.strategies)) : '';
   const set = (name) => (value) => { S[name] = value; patchMain(); };
+  const below = () => S.value || S.error ? LiveWatch.below(S.value?.strategies || []) : []; // once the strategies are read, by whose names they are told, or cannot be
   /* All of them, as the comparison reads them. */
   const all = () => { read(); return S; };
-  return {shows, page, first, all, failed, drawn, table, observe: () => { if (shows()) read(); }, again: () => { S.again++; patchMain(); }, span: set('span'), by: set('by'),
+  return {shows, page, first, below, all, failed, drawn, table, observe: () => { if (shows()) read(); }, again: () => { S.again++; patchMain(); }, span: set('span'), by: set('by'),
     choose: (key) => { S.span = ''; replaceHash({strategy: key}); patchMain(); }};
 })();

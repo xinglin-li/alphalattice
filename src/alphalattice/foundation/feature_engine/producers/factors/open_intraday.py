@@ -36,6 +36,7 @@ from typing import TYPE_CHECKING, Final
 
 import numpy as np
 
+from alphalattice.capabilities.portfolio_backtesting.active_metrics import beta
 from alphalattice.capabilities.quant.factor_contracts import FactorFamily, FactorSpec, FactorTrack
 from alphalattice.foundation.feature_engine.catalog.observation_clock import (
     NO_ECONOMIC_SKIP,
@@ -456,11 +457,8 @@ def gap_absorption(source: pd.DataFrame, specification: FactorSpec) -> pd.Series
     """
 
     def evaluate(gap: np.ndarray, intraday: np.ndarray) -> float:
-        variance = float(np.var(gap, ddof=1))
-        if variance <= 0.0:
-            return float("nan")
-        covariance = float(np.cov(gap, intraday, ddof=1)[0, 1])
-        return -covariance / variance
+        slope = beta(intraday, gap)
+        return float("nan") if slope is None else -slope
 
     return _rolling_pair(source, specification, evaluate)
 

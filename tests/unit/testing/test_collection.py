@@ -1,3 +1,4 @@
+import gc
 import traceback
 from contextlib import nullcontext
 from types import SimpleNamespace
@@ -9,6 +10,13 @@ from devtools.testing import collection
 from tests import pytest_environment as environment
 
 TEST_SOURCE = "src/devtools/testing/collection.py"
+
+
+@pytest.mark.proves("testing.a_collected_object_costs_no_test_a_collection")
+def test_what_the_collection_loaded_is_no_running_tests_to_collect():
+    """A whole pass over it took a second and more of whichever unit test it fell in, once a
+    worker (1225-C4-7). pytest and this suite's conftest alone load tens of thousands."""
+    assert gc.get_freeze_count() > 10_000
 
 
 @pytest.mark.proves("testing.worker_collection_refusal_is_named")

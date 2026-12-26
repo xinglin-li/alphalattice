@@ -12,7 +12,8 @@ standard) records it as eligible in a frozen workspace manifest.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, replace
-from datetime import datetime
+from datetime import datetime, timedelta
+from typing import Final
 
 from alphalattice.capabilities.data.enums import UniverseIndex
 from alphalattice.capabilities.data.universe import (
@@ -50,6 +51,20 @@ ORIGINAL_RESEARCH_WHITELIST_STANDARD = ResearchWhitelistStandard(
 )
 _ORIGINAL_YEARS = ORIGINAL_RESEARCH_WHITELIST_STANDARD.minimum_history_calendar_years
 _ORIGINAL_LISTINGS = ORIGINAL_RESEARCH_WHITELIST_STANDARD.minimum_factor_listings
+NASDAQ_100_STANDARD = replace(
+    ORIGINAL_RESEARCH_WHITELIST_STANDARD,
+    construction_rule="current NASDAQ100; quality filtered",
+    minimum_history_calendar_years=2,
+    minimum_factor_listings=80,
+)
+"""The list a first use starts on. With fewer than eighty of its names it is not the index."""
+NASDAQ_100_PRICES: Final = timedelta(days=840)
+"""How far back its prices go: the 567 sessions the risk desk reads, with a week to spare."""
+_INDEXES = {
+    ORIGINAL_RESEARCH_WHITELIST_STANDARD.construction_rule: tuple(FROZEN_UNIVERSE_SOURCES),
+    NASDAQ_100_STANDARD.construction_rule: (UniverseIndex.NASDAQ100,),
+}
+"""The indexes each rule takes its names from."""
 
 
 @dataclass(frozen=True)
@@ -239,7 +254,7 @@ def bootstrap_from_candidate_manifest_document(
     except (KeyError, TypeError, ValueError) as exc:
         raise ValueError("persisted candidate manifest is malformed") from exc
     if (
-        manifest.construction_rule != ORIGINAL_RESEARCH_WHITELIST_STANDARD.construction_rule
+        manifest.construction_rule not in _INDEXES
         or manifest.data_validity_class != ORIGINAL_RESEARCH_WHITELIST_STANDARD.data_validity_class
         or manifest.candidates != tuple(sorted(manifest.candidates, key=lambda item: item.symbol))
         or not 1 <= manifest.minimum_history_calendar_years <= _ORIGINAL_YEARS
@@ -266,6 +281,7 @@ def bootstrap_from_candidate_manifest_document(
         source_manifest=manifest,
         standard=replace(
             ORIGINAL_RESEARCH_WHITELIST_STANDARD,
+            construction_rule=manifest.construction_rule,
             minimum_history_calendar_years=manifest.minimum_history_calendar_years,
             minimum_factor_listings=manifest.minimum_factor_listings,
         ),
@@ -280,6 +296,7 @@ def _build_candidate_manifest(
     fetched: dict[UniverseIndex, FetchedUniverseSource],
     *,
     timestamp: datetime,
+    standard: ResearchWhitelistStandard,
 ) -> CurrentUniverseCandidateManifest:
     """Union source symbols without misusing volatile display names as identity.
 
@@ -326,30 +343,25 @@ def _build_candidate_manifest(
     provisional = CurrentUniverseCandidateManifest(
         created_at=timestamp,
         as_of_timestamp=timestamp,
-        construction_rule=ORIGINAL_RESEARCH_WHITELIST_STANDARD.construction_rule,
-        data_validity_class=ORIGINAL_RESEARCH_WHITELIST_STANDARD.data_validity_class,
+        construction_rule=standard.construction_rule,
+        data_validity_class=standard.data_validity_class,
         sources=tuple(sources),
         candidates=candidates,
         content_hash="",
+        minimum_history_calendar_years=standard.minimum_history_calendar_years,
+        minimum_factor_listings=standard.minimum_factor_listings,
     )
     logical = candidate_manifest_document(provisional)
     logical.pop("content_hash")
-    return CurrentUniverseCandidateManifest(
-        created_at=provisional.created_at,
-        as_of_timestamp=provisional.as_of_timestamp,
-        construction_rule=provisional.construction_rule,
-        data_validity_class=provisional.data_validity_class,
-        sources=provisional.sources,
-        candidates=provisional.candidates,
-        content_hash=_canonical_hash(logical),
-    )
+    return replace(provisional, content_hash=_canonical_hash(logical))
 
 
 def discover_current_universe_candidates(
     *,
     observed_at: datetime | None = None,
+    standard: ResearchWhitelistStandard = ORIGINAL_RESEARCH_WHITELIST_STANDARD,
 ) -> CurrentUniverseBootstrap:
-    """Fetch all three original sources and return their deterministic union.
+    """Fetch the indexes `standard` takes its names from and return their deterministic union.
 
     ``fetch_universe_source`` is bounded, validates the expected HTML table,
     and fails closed on source/schema errors. The caller must persist the
@@ -357,9 +369,10 @@ def discover_current_universe_candidates(
     """
     timestamp = observed_at or observation_time()
     fetched: dict[UniverseIndex, FetchedUniverseSource] = {
-        index: fetch_universe_source(config) for index, config in FROZEN_UNIVERSE_SOURCES.items()
+        index: fetch_universe_source(FROZEN_UNIVERSE_SOURCES[index])
+        for index in _INDEXES[standard.construction_rule]
     }
     return CurrentUniverseBootstrap(
-        source_manifest=_build_candidate_manifest(fetched, timestamp=timestamp),
-        standard=ORIGINAL_RESEARCH_WHITELIST_STANDARD,
+        source_manifest=_build_candidate_manifest(fetched, timestamp=timestamp, standard=standard),
+        standard=standard,
     )

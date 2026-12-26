@@ -1,0 +1,39 @@
+# compare
+
+## How it is used
+
+<!-- use: written from tool.json -->
+Which did better, and is the difference real?
+谁表现更好，差异是否显著？
+
+`alphalattice analyze compare <names> [--since]`
+
+It answers:
+
+- Which has been worth holding these three years, JPMorgan or Bank of America?
+- Did my strategy really do better than the S&P 500?
+- Which swings more, Nvidia or Tesla?
+- 摩根大通和美国银行，三年来谁更值得拿？
+- 我的策略真的比标普 500 好吗？
+- 英伟达和特斯拉，谁的波动更大？
+<!-- /use -->
+
+## What its answer means
+
+What each came to is told for the last 252 sessions, as every tool here tells it, and the leads for all the days the names share, since a difference takes years to show. With a day named, everything counts from that day. A day counts where all the names have a price on it and on the one before. Dividends are put back in, and a strategy's days are after its costs, which the answer says: the book at work and a strategy's newest backtest may bear different ones, and that alone can set them apart. With the book or a strategy among the names, everything counts from open to open.
+
+`lead_a_year` is the mean of the daily differences from the first name, as a yearly rate. Its error is how far that mean would move had the same months come in another order: days that follow each other are kept together, 21 at a time, as a strategy file's verdict does it. Under 252 sessions the lead is told for its days and never as a yearly rate.
+
+The word says whether luck alone could have made the lead. It is `better` or `worse` when the lead is larger than `lead_needed`, whichever way it goes, and luck calls any of the names either one in twenty times. With more names each needs a larger lead, since one of five looks good by luck more often than one of two. What was asked before is not counted. Under 504 sessions there is no word: `too short`.
+
+`more_years` is how long it would take to tell the two apart if the lead and the swings stay as they are. An error halves when the years are four times as many, so a small lead takes decades. Of 470 large companies over ten years, 94 pairs in 100 are not told apart, and that is a finding, not a failure.
+
+Two yearly returns with nothing behind them, such as "A made 18% and B 15%", cannot be compared. Ask how long both ran, and on which days.
+
+## When it deceives
+
+- **A thing chosen for its past.** A share is often asked about because it rose. Its lead was picked from many, so it is larger than it will be, and the word does not know it.
+- **The average day beside the money.** A lead is of the average day. Of two with the same average, the one that swings more leaves its holder with less, so a small lead and the returns can disagree. The answer says when they do.
+- **An error narrower than it should be.** When one thing leads for a year or more and then trails, months kept together do not hold all of it, and luck is called better two to three times too often.
+- **A Sector.** Its return is that of equal parts bought once and left; its lead is of equal parts each day. A company with no price on a session stands at its last one until the next, as in every index.
+- **What it leaves out.** A lead does not say why, nor that it goes on, nor what a person should hold.

@@ -22,6 +22,7 @@ from alphalattice.capabilities.domain_contracts import spans
 from alphalattice.capabilities.domain_contracts.source_identity import (
     source_role_acquisition,
 )
+from alphalattice.control.product_host.composition import goal_opening
 from alphalattice.control.product_host.composition.answer_turns import (
     CURRENT_OPERATION as _CURRENT_OPERATION,
 )
@@ -92,6 +93,8 @@ from alphalattice.evidence.alternative_evidence.sources.admission import (
     record_evidence_source_consent,
     set_workspace_network,
 )
+from alphalattice.foundation.feature_engine.runtime.strategy_days import LIST
+from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.activity import (
     ACTIVITY_REFUSAL_DAYS,
     opens_goal,
@@ -148,6 +151,18 @@ if TYPE_CHECKING:
 _ASKED_BY_THEIR_OWNER = frozenset({"COMMITTEE_DAILY_ASK", "GOAL_OPEN"})
 """Operations whose owner puts only the questions no answer of the person's already covers."""
 
+_MEASURED_BY_SECTOR = frozenset(
+    {
+        "EXPERIMENT_CONTROLS",
+        "EXPERIMENT_PLAN",
+        "FEATURE_TRIAL",
+        "MODEL_TRAINING_INPUT_PLAN",
+        "RESEARCH_STRATEGY_CONTROLS",
+        "RESEARCH_STRATEGY_PLAN",
+    }
+)
+"""Where a study or a trained strategy begins: each measures a company against its sector."""
+
 
 class PortfolioOperationsDispatch(_PortfolioOperationsCore):
     """One request's execution: delivery, observation, memory and the Host's own operations."""
@@ -188,6 +203,14 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 )
 
         def run() -> dict[str, object]:
+            if request.operation in _MEASURED_BY_SECTOR and self._list_has_small_sectors():
+                return worded_refusal(
+                    {
+                        "status": "REFUSED",
+                        "failure_code": "research_authoring.list_too_small",
+                        "next_commands": self.judge_task.instead_of_a_study(),
+                    }
+                )
             answer = self._execute_request(request, caller=caller, agent_execution=agent_execution)
             return named_books(answer, self._packages, request.strategy_package_id)
 
@@ -210,6 +233,13 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 with request_deadline(answer_deadline()):
                     return self._deliver_questions(request, run(), caller)
             return self._deliver_questions(request, run(), caller)
+
+    def _list_has_small_sectors(self) -> bool:
+        """Whether the workspace's list stands with sectors no figure is measured against."""
+        listed = MarketDataRepository(
+            self.workspace_session.workspace
+        ).current_quality_filtered_research_manifest(market_profile_id=LIST)
+        return listed is not None and listed.has_small_sectors
 
     def _deliver_questions(
         self,
@@ -443,6 +473,10 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                     )
                 finally:
                     REQUEST_PROVENANCE.reset(scope)
+        sentence = None
+        if request.operation != "GOAL_OPEN":  # whose own opening keeps it
+            # Kept with its work alone: no answer, refusal or record after this is handed it.
+            sentence, request = request.person_sentence, replace(request, person_sentence=None)
         if caller != "HUMAN":
             run = partial(self._execute_request, caller=caller, agent_execution=agent_execution)
             if (answered := self._yes_in_turn(request, provenance, run)) is not None:
@@ -503,11 +537,17 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                     bundle_reference=bundle_reference,
                 )
             if goal is None and opens_goal(request.operation, provenance, member=member):
-                goal = self._open_session_goal(request.operation, provenance)
+                goal = self._open_session_goal(request.operation, provenance, sentence)
+            elif goal is not None and sentence is not None:
+                self._observe(partial(goal_opening.asked_later, goal, sentence, caller))
             if not daily and not request.operation.startswith("GOAL_"):
                 # Before the work, which may deliver to the Session's binding (AUTOBIND).
                 self._autobind(provenance, goal)
                 self._name_goal(provenance, goal)
+            if goal is not None and caller != "HUMAN":
+                told = goal_opening.before_a_try(self.goals.store, request.operation, goal, caller)
+                if told is not None:
+                    return worded_refusal(told, **self._network())
         except ValueError as error:
             # A request naming a goal it cannot count toward is refused before it runs.
             code = public_failure(error, "goal.refused")
@@ -544,7 +584,8 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 _carried(
                     self._execute_observed(request, caller=caller, agent_execution=agent_execution),
                     request,
-                ),
+                )
+                | goal_opening.question_not_kept(None, sentence),
                 **self._network(),
             )
             if request.operation == "RUN":
@@ -646,18 +687,23 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 self.goals.store.release_relay(str(relayed["key"]), _claimed(relayed, confirmation))
             elif question_id:
                 EVENTS.publish(("question", str(question_id)))
+        missing = goal_opening.question_not_kept(goal, sentence)
         if goal is not None:
-            self._observe(
+            place = self._observe(
                 lambda: self.goals.attribute(
                     goal, request, body, provenance, delegation=delegation, relayed=relayed
                 )
             )
+            if place is not None:
+                missing |= goal_opening.question_missing(
+                    self.goals.store, request.operation, goal, place
+                )
             self._settle_first_use(goal)
             body = self.goals.resume_decided(
                 goal, request, body, lambda r: self.execute(r, caller=caller)
             )
             body = {**body, "attributed_goal_id": str(goal.goal_id)}
-        answer = worded_refusal(_carried(body, request), **self._network())
+        answer = worded_refusal(_carried(body, request) | missing, **self._network())
         if request.operation == "RUN":
             self.goals.offer_first_use_recovery(answer, goal=goal or completed)
         return answer
@@ -897,6 +943,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             **self._delivery_parts(request, now),
             "read_data_decisions": self.data_issues.rule_decisions,
             "read_left_out": self.data_issues.left_out,
+            "read_index": None if (data := self.data_update) is None else data.index_notes,
         }
 
     def day_report(

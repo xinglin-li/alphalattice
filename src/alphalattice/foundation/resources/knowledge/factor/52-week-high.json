@@ -1,0 +1,57 @@
+{
+ "title": {
+  "en": "Nearness to the 52-week high",
+  "zh": "距 52 周高点"
+ },
+ "names": {
+  "en": [
+   "dist_52w_high",
+   "drawdown_252",
+   "sessions_since_252_high",
+   "recovery_ratio_252",
+   "new high",
+   "at_own_high_share_63",
+   "drawdown_from_63d_high",
+   "dist_52w_low",
+   "one-year peak"
+  ],
+  "zh": [
+   "52 周高点",
+   "创新高",
+   "一年新高"
+  ]
+ },
+ "claim": {
+  "en": "How near a stock stood to its 52-week high forecast its later return better than its past return did.",
+  "zh": "股价距 52 周高点的远近，对后续收益的预测能力强于过去涨幅。",
+  "by": [
+   "george"
+  ]
+ },
+ "ignored": {
+  "en": "Nearness to the high and momentum are counted as two findings, though the first explains a large part of the second.",
+  "zh": "把接近高点与动量算作两个独立发现，而前者能解释后者的很大一部分收益。",
+  "by": [
+   "george"
+  ]
+ },
+ "instead": {
+  "en": "Test the two together and keep what each adds with the other held fixed. Take the high from prices adjusted for splits: an unadjusted high may never be reached again after one.",
+  "zh": "两者放在一起检验，只保留控制对方之后的增量。高点须取拆股调整后的价格，否则拆股后可能再也无法触及原高点。"
+ },
+ "fails": {
+  "en": "It was shown for the 52-week high alone. Nothing here covers the 52-week low, or the high of another window.",
+  "zh": "结论仅针对 52 周高点，不涉及 52 周低点，也不涉及其他窗口的高点。"
+ },
+ "against": {
+  "en": "Of the published patterns tested again without the weight of tiny companies, most did not hold, so test this one on large companies by themselves.",
+  "zh": "降低微型公司的影响后重新检验，多数已发表的规律不再成立，因此应在大公司中单独检验。",
+  "see": [
+   "trap/tiny-companies"
+  ]
+ },
+ "use": [
+  "study run"
+ ],
+ "checked": "2026-12-25"
+}

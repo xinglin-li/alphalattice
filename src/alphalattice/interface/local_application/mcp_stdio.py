@@ -38,12 +38,14 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
 )
 from alphalattice.kernel.execution import ThreadWork, execution_port
 
-from .cli import _workspace, workspace_data_root_refusal
+from . import answer_heads
+from .cli import _workspace, needs, workspace_data_root_refusal
 from .cli import main as run_command
 from .cli_contract import (
     CONTROL_OPERATIONS,
     READ_OPERATIONS,
     client_failure,
+    client_refusal,
     command,
     command_table,
     entry,
@@ -53,13 +55,16 @@ from .cli_contract import (
     refusal_words,
     worded,
 )
+from .cli_profile import SENTENCE_CHARACTERS
 from .client import (
     COMPACT_UUID_REFERENCE,
+    PAGE_REFUSED,
     LocalResearchClient,
     _bundle_directory,
     attached,
     compact_display,
     delivery_record,
+    pages_apart,
     report_page,
     saved_answer_bytes,
     saved_answer_json,
@@ -163,6 +168,19 @@ _SERVE_SCHEMA: dict[str, Any] = {
     },
     "additionalProperties": False,
 }
+_LOOKUP_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "sentence": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": SENTENCE_CHARACTERS,
+            "description": "The wish, the question or the refusal, in English or Chinese.",
+        }
+    },
+    "required": ["sentence"],
+    "additionalProperties": False,
+}
 _ISSUE_CHOICE = (
     "data_issue_case_token",
     "data_issue_evidence_hash",
@@ -187,6 +205,24 @@ for _tool_schema in (_WAIT_SCHEMA, _STEP_WAIT_SCHEMA, _ISSUE_SCHEMA):
     }
 _COMPOSED_RETRIES = frozenset({"wait_task", "resolve_data_issue"})
 _SUMMARY_BYTES = 8 * 1024
+_SUMMARY: Final = "alphalattice.mcp-result-summary.v1"
+_RESOURCE_BYTES: Final = 160
+"""What the address of a saved answer's resource takes of a head's print."""
+_SUMMARY_FIELDS: Final = (
+    "status",
+    "failure_code",
+    "refused",
+    "next_action",
+    "workspace_id",
+    "caller",
+    "task_id",
+    "goal_id",
+    "lifecycle",
+    "receipt_hash",
+    "case_token",
+    "report_page",
+)
+"""What a result too long to print whole keeps at its top, beside its `summary`."""
 _RESOURCE_SLOTS = 8
 _RESOURCE_NOT_FOUND = -32002
 
@@ -210,6 +246,13 @@ def _journey() -> dict[str, tuple[str, str, dict[str, Any]]]:
 
 TOOLS = {
     **_journey(),
+    "lookup": (
+        "LOOKUP",
+        "Say in a sentence, in any words, what you want to do or know, or paste a refusal: the "
+        "nearest commands, way out or knowledge, and where another question goes. Ask it first "
+        "when an answer offers no next step.",
+        _LOOKUP_SCHEMA,
+    ),
     "wait_task": (
         "STATUS",
         "Wait within the caller's tool deadline and read the Task's latest state.",
@@ -227,9 +270,10 @@ TOOLS = {
         _SERVE_SCHEMA,
     ),
 }
-"""The journey's tools, and three composed ones: a bounded wait on a Task's status, a
-data-issue choice that asks for the person's grant when it needs one, and the Host's start
-from this server, which its agent runs outside the turn's sandbox (`serve_held`)."""
+"""The journey's tools, and four composed ones: the product asked in a sentence, a bounded wait
+on a Task's status, a data-issue choice that asks for the person's grant when it needs one, and
+the Host's start from this server, which its agent runs outside the turn's sandbox
+(`serve_held`)."""
 
 
 class _ArgumentsValidator(Protocol):
@@ -531,7 +575,16 @@ def _request(
                         answer, raw = _issue_result(client, document, approval_task_id)
                     else:
                         answer, raw = client.exchange(document)
-                        answer = {**answer, **report_page(workspace, document, answer)}
+                        page = report_page(workspace, document, answer)
+                        answer, unwritten = pages_apart(workspace, document, answer, page)
+                        answer |= page
+                        if unwritten:  # the owner's outcome stands, its page's failure beside it
+                            refusal = client_refusal(PAGE_REFUSED)
+                            answer["local_failure"] = {
+                                "failure_code": PAGE_REFUSED,
+                                "detail": refusal.detail,
+                                "next_action": refusal.next_action,
+                            }
                 return _OwnerReply(answer, raw, workspace_connection_key(workspace))
         except HostStartRefusal as error:
             if error.contact is None:
@@ -582,11 +635,11 @@ class _Resources:
             write_sealed_file,
         )
 
-        assert reply.raw is not None and reply.workspace_key is not None
+        assert reply.workspace_key is not None
         key = str(uuid4())
         uri = f"alphalattice://answers/{key}"
         path = self.root / f"{key}.json"
-        payload = saved_answer_json(reply.answer, reply.raw)
+        payload = reply.whole or saved_answer_json(reply.answer)
         digest = write_sealed_file(path, payload)
         resource = _SavedResource(reply.workspace_key, path, len(payload), digest)
         with self.lock:
@@ -616,34 +669,43 @@ class _Resources:
                 raise _resource_refusal(str(error)) from error
 
 
-def _tool_result(reply: _OwnerReply, resources: _Resources) -> types.CallToolResult:
+def _head(name: str, document: Mapping[str, Any]) -> answer_heads.Head | None:
+    """The row of the command this tool answers as, whose answer it cuts to the same head."""
+    if name == "wait_task":
+        return answer_heads.HEADS[("activity", "wait")]
+    commands = command_table()["commands"].items()
+    words = next((said for said, sent in commands if document.get("operation") in sent), "")
+    return answer_heads.HEADS.get(tuple(words.split()))
+
+
+def _tool_result(
+    reply: _OwnerReply, resources: _Resources, head: answer_heads.Head | None = None
+) -> types.CallToolResult:
     answer = delivery_record(reply.answer)
     if reply.whole is not None:
-        answer = {**answer, "resource_uri": resources.save(reply._replace(raw=reply.whole))}
+        answer = {**answer, "resource_uri": resources.save(reply)}
     code = refusal_code(answer)
     if code:
         words = refusal_words(code)
         answer = {**words, **error_projection(answer), **answer, "failure_code": code}
-    rendered = json.dumps(answer, ensure_ascii=False)
-    if reply.raw is not None and len(rendered.encode("utf-8")) > _SUMMARY_BYTES:
-        uri = resources.save(reply)
-        fields = (
-            "status",
-            "failure_code",
-            "refused",
-            "next_action",
-            "workspace_id",
-            "caller",
-            "task_id",
-            "goal_id",
-            "lifecycle",
-            "receipt_hash",
-            "case_token",
-            "report_page",
+    if head and reply.raw is not None:
+        top: dict[str, Any] = {
+            key: answer[key] for key in (*_SUMMARY_FIELDS, "next_requests") if key in answer
+        }
+        drawn = answer_heads.draw(
+            {**top, "representation": _SUMMARY, "data": answer},
+            head,
+            room=answer_heads.PRINT_BYTES - _RESOURCE_BYTES,
         )
-        summary = {
-            **{key: answer[key] for key in fields if key in answer},
-            "representation": "alphalattice.mcp-result-summary.v1",
+        answer = {"summary" if key == "data" else key: part for key, part in drawn.items()}
+        if drawn["omitted_sections"]:
+            answer["resource_uri"] = resources.save(reply)
+    rendered = json.dumps(answer, ensure_ascii=False)
+    if not head and reply.raw is not None and len(rendered.encode("utf-8")) > _SUMMARY_BYTES:
+        uri = resources.save(reply)
+        summary: dict[str, Any] = {
+            **{key: answer[key] for key in _SUMMARY_FIELDS if key in answer},
+            "representation": _SUMMARY,
             "resource_uri": uri,
         }
         compact = compact_display(answer, budget=_SUMMARY_BYTES - 1024)
@@ -777,7 +839,7 @@ def serve_workspace(arguments: dict[str, Any], *, cwd: Path) -> dict[str, Any]:
         return answer
     from .goals import first_use_begins  # lazy: a project's first start
 
-    begins = first_use_begins(project, workspace, codex=True)  # its one client
+    begins = first_use_begins(project, workspace, host="codex")  # its one client
     return {**answer, **begins, "detail": f"{begins['detail']} {answer['detail']}"}
 
 
@@ -807,6 +869,25 @@ def member_session(
     if not {"committee_key", "step"} & arguments.keys() or not isinstance(thread, str):
         return None
     return ("codex", thread) if (client or "").lower().startswith("codex") else None
+
+
+def _looked_up(
+    named: Path | None,
+    bind: Callable[[Path], AbstractContextManager[None]],
+    sentence: str,
+    *,
+    served: Path | None,
+) -> dict[str, Any]:
+    """The product's own answer to a sentence, made in this process; the workspace this
+    connection reads, where it has one that opens, adds its lessons."""
+    from alphalattice.interface.local_application import lookup  # lazy: the first question
+
+    with suppress(LocalResearchClientError, WorkspaceDataRootRefusal):
+        at = _read_workspace(named, served=served)
+        if not isinstance(at, dict):
+            with bind(at[0]):
+                return lookup.answer(sentence, needs, workspace=at[0])
+    return lookup.answer(sentence, needs)
 
 
 def tool_request(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
@@ -844,6 +925,7 @@ _ANNOTATIONS: Final = {
         read_only_hint=False, destructive_hint=False, open_world_hint=False
     ),
     "reflection_read": types.ToolAnnotations(read_only_hint=True),
+    "lookup": types.ToolAnnotations(read_only_hint=True, open_world_hint=False),
     # It starts a loopback Host or reuses one and initializes only an empty workspace: an
     # additive change on this machine alone, which a client may admit without asking.
     "serve_workspace": types.ToolAnnotations(
@@ -991,6 +1073,11 @@ def _server(
             if answer.get("status") in _SERVING and isinstance(answer.get("workspace"), str):
                 served = Path(answer["workspace"])  # the unbound wait's fallback, never a choice
             return await grant.run(_tool_result, _OwnerReply(answer), resources, control=True)
+        if name == "lookup":
+            told = await grant.run(
+                _looked_up, named, bind, arguments["sentence"], served=served, control=True
+            )
+            return await grant.run(_tool_result, _OwnerReply(told), resources, control=True)
         if "step" in document:
             if not (codex := member_session(client(context), context.meta, arguments)):
                 raise MCPError(types.INVALID_PARAMS, "Unknown tool or invalid arguments")
@@ -1053,7 +1140,8 @@ def _server(
                     )
                 finally:
                     active = False
-            return await grant.run(_tool_result, reply, resources, control=control)
+            head = _head(name, document)
+            return await grant.run(_tool_result, reply, resources, head, control=control)
         except Exception as error:
             raise MCPError(types.INTERNAL_ERROR, "Unable to read the workspace") from error
 

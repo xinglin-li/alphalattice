@@ -1,5 +1,7 @@
 """What the factor page says of a finished study, and the t value its correction asks for."""
 
+import html
+from copy import deepcopy
 from statistics import NormalDist
 from typing import Any
 
@@ -7,12 +9,14 @@ import numpy as np
 import pytest
 
 from alphalattice.capabilities.validation.screening_statistics import benjamini_yekutieli
+from alphalattice.interface.local_application.experiment_report import factor_report_section
 from alphalattice.interface.local_application.factor_page import (
     FactorCame,
     factor_came,
     factor_test,
     needed_t,
 )
+from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.interface.local_application.record_report import (
     FileCame,
     asked_said,
@@ -82,7 +86,7 @@ def _study(**scope: bool) -> dict[str, Any]:
 def test_a_study_says_every_factor_it_tested_the_strongest_first() -> None:
     """The count, the ones that passed and the mark speak of the same factors: every one tested,
     each with whether the study was asked about it. One without a t value stands last."""
-    found = factor_test(_study(), 21)
+    found = factor_test(_study(survivorship_bias=False), 21)
 
     ended = [(one["factor"], one["asked"], one["state"], one["better"]) for one in found["factors"]]
     assert ended == [
@@ -101,9 +105,18 @@ def test_a_study_says_every_factor_it_tested_the_strongest_first() -> None:
 
 
 @pytest.mark.proves("local_application.a_factor_stands_by_its_studys_own_results")
-def test_a_study_on_each_days_own_members_names_no_survivorship_bias() -> None:
-    assert factor_test(_study(), 21)["todays_members"] is True
-    assert factor_test(_study(survivorship_bias=False), 21)["todays_members"] is False
+def test_no_factor_passes_on_a_list_of_todays_members() -> None:
+    """The one that would have passed is told apart, and every other figure stays."""
+    own, todays = factor_test(_study(survivorship_bias=False), 21), factor_test(_study(), 21)
+    assert (own["todays_members"], todays["todays_members"]) == (False, True)
+    assert [one["state"] for one in todays["factors"]] == ["untold", "failed", "failed", "short"]
+    assert (own["passed"], todays["passed"]) == (1, 0)
+    first = own["factors"][0] | {"state": "untold"}
+    assert todays["factors"] == [first, *own["factors"][1:]]
+    changed = {"todays_members", "passed", "factors"}
+    assert {k: v for k, v in own.items() if k not in changed} == {
+        k: v for k, v in todays.items() if k not in changed
+    }
 
 
 @pytest.mark.proves("local_application.a_factor_stands_by_its_studys_own_results")
@@ -125,7 +138,8 @@ def test_a_factor_reaches_the_mark_where_the_studys_own_correction_passes_it(str
 @pytest.mark.proves("local_application.a_factor_stands_by_its_studys_own_results")
 def test_a_study_in_one_line_names_the_highest_of_those_it_was_asked_about() -> None:
     """Never one that it tested beside them, though it came higher."""
-    assert factor_came(_study(), 21) == FactorCame(21, 4, 1, 3, "mom_252_21", "passed", 4.4)
+    came = factor_came(_study(survivorship_bias=False), 21)
+    assert came == FactorCame(21, 4, 1, 3, "mom_252_21", "passed", 4.4)
 
 
 @pytest.mark.proves("local_application.a_factor_stands_by_its_studys_own_results")
@@ -240,8 +254,58 @@ def test_files_nobody_asked_for_are_named_by_the_idea_they_share(
             "1 of 3 versions passed; best, b: 4.0 points a year ahead, needed 3.0.",
         ),
         ([FileCame("a", "none", None, None, None)] * 2, "0 of 2 versions passed."),
+        (
+            [
+                FileCame("ridge", "failed", 0.0312, 0.02, 0.0507, ranks=True),
+                FileCame("trees", "failed", 0.0104, 0.02, 0.0507, ranks=True),
+            ],
+            "0 of 2 versions passed; best, ridge: mean IC 0.031, needed 0.051.",
+        ),
     ],
-    ids=["too-short", "behind", "did-not-run", "the-best-is-by-t", "none-ran"],
+    ids=["too-short", "behind", "did-not-run", "the-best-is-by-t", "none-ran", "models-rank"],
 )
 def test_what_files_came_to_is_one_sentence(files: list[FileCame], said: str | None) -> None:
     assert files_said(files, "en") == said
+
+
+@pytest.mark.proves("local_application.a_factor_stands_by_its_studys_own_results")
+@pytest.mark.parametrize(
+    ("scope", "said"),
+    [
+        ({"survivorship_bias": False}, "Positive out-of-sample evidence"),
+        ({"survivorship_bias": True}, "Undetermined"),
+        (None, "Undetermined"),
+    ],
+    ids=["each-days-members", "todays-members", "says-neither"],
+)
+def test_a_factor_reads_in_its_report_as_on_its_page(
+    scope: dict[str, bool] | None, said: str
+) -> None:
+    """One that would pass on today's members is undetermined, with the reason under the table;
+    every other class keeps its words, and the study's record is as it was."""
+    classes = {"f": "POSITIVE_OOS_EVIDENCE", "g": "NO_DETECTABLE_EFFECT"}
+    body: dict[str, Any] = {
+        "document": {"factor": {"factor_ids": ["f", "g"]}},
+        "result": {
+            "evidence_report": {
+                "items": [
+                    {"factor_id": name, "classification": kept, "mean_oriented_rank_ic": 0.034}
+                    for name, kept in classes.items()
+                ]
+            }
+        },
+    }
+    clocks = ("declared", "evaluated", "input", "availability", "outcome", "selected_event")
+    timing: dict[str, Any] = dict.fromkeys((*clocks, "training")) | {
+        "notices": [],
+        "temporal_scope": scope,
+    }
+    body["timing"] = None if scope is None else timing
+    before = deepcopy(body)
+    drawn = factor_report_section(body)
+
+    why = html.escape(catalog_words()["report.strategy.untold"]["en"])
+    assert f"<td>f</td><td>{said}</td><td>0.034" in drawn
+    assert "<td>g</td><td>No detectable effect</td>" in drawn
+    assert (why in drawn) == (said == "Undetermined")
+    assert body == before

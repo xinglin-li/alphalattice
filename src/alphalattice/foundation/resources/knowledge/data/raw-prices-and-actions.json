@@ -1,0 +1,52 @@
+{
+ "title": {
+  "en": "Prices as traded, and what changed the share",
+  "zh": "原始价格与公司行动"
+ },
+ "names": {
+  "en": [
+   "adjusted close",
+   "split",
+   "dividend",
+   "total return"
+  ],
+  "zh": [
+   "复权",
+   "拆股",
+   "分红",
+   "总回报"
+  ]
+ },
+ "claim": {
+  "en": "An adjusted price is not what the share traded at: each dividend and split rewrites the whole series before it.",
+  "zh": "复权价不是当时的成交价：每次分红或拆股，都会改写此前的整段序列。",
+  "by": [
+   "measured"
+  ]
+ },
+ "ignored": {
+  "en": "A rule that reads the price itself, such as a least price or the value traded, gives other answers after the next dividend.",
+  "zh": "直接使用价格的规则，如最低价格或成交额，下一次分红后结果就会改变。"
+ },
+ "instead": {
+  "en": "Keep prices as traded, with splits and dividends apart, and work out adjusted returns from the two. Say on which basis each price stands, never adjust twice, and use the source's adjusted close only as a check.",
+  "zh": "保留原始成交价，拆股与分红另行记录，再由两者计算复权收益。注明每个价格的口径，不重复复权；数据源的复权价仅用于核对。"
+ },
+ "fails": {
+  "en": "Returns hardly change, since every earlier price moves by one factor; within one day, open and close stand on the same basis.",
+  "zh": "收益率几乎不受影响，因为此前的价格按同一比例调整；同一交易日内，开盘价与收盘价口径相同。"
+ },
+ "against": {
+  "en": "Some sources give only prices that are already adjusted for splits. Those can be used, if it is written down and no split before that day is applied again.",
+  "zh": "部分数据源只提供已按拆股调整的价格。此类数据可以使用，但须注明，且不得再次应用此前的拆股。"
+ },
+ "measured": {
+  "en": "For 472 US-listed shares, the close of 22 December 2016 adjusted for dividends up to December 2026 stood at 84% of the close itself at the median. 386 of them paid 1,548 dividends in the last year.",
+  "zh": "472 只美股 2016 年 12 月 22 日的收盘价，按截至 2026 年 12 月的分红复权后，中位数为原收盘价的 84%。其中 386 只在最近一年共分红 1,548 次。",
+  "when": "2026-12-25"
+ },
+ "use": [
+  "data ask"
+ ],
+ "checked": "2026-12-25"
+}

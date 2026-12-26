@@ -1,0 +1,78 @@
+{
+  "over": {
+    "en": "{title}, {days} sessions to {last}: {said}; together {whole} of its daily moves.",
+    "zh": "{title}，截至 {last} 的 {days} 个交易日：{said}；合计解释其日波动的 {whole}。"
+  },
+  "index": {
+    "en": "the S&P 500",
+    "zh": "标普 500 指数"
+  },
+  "over_one": {
+    "en": "{title}, {days} sessions to {last}: {said} of its daily moves.",
+    "zh": "{title}，截至 {last} 的 {days} 个交易日：{said}的日波动。"
+  },
+  "then": {
+    "en": "{a}, {b}",
+    "zh": "{a}，{b}"
+  },
+  "and_then": {
+    "en": "{a} {b}",
+    "zh": "{a}{b}"
+  },
+  "explains": {
+    "en": "{title} explains {share}",
+    "zh": "{title}解释 {share}"
+  },
+  "adds": {
+    "en": "{title} adds {share}",
+    "zh": "{title}再增加 {share}"
+  },
+  "sector_adds": {
+    "en": "its Sector without itself ({title}) adds {share}",
+    "zh": "所属行业（{title}，不含自身）再增加 {share}"
+  },
+  "slope": {
+    "en": "Taken alone, for each 1% of {title} it moved {value}%, give or take {error}%.",
+    "zh": "单独来看，{title}每变动 1%，其平均变动 {value}%（标准误 {error}%）。"
+  },
+  "worst": {
+    "en": "On the {days} worst days of {title} it averaged {came}, against {market}.",
+    "zh": "{title}跌幅最大的 {days} 个交易日，其平均收益率 {came}，{title}为 {market}。"
+  },
+  "change": {
+    "en": "Over the last {days} sessions that slope was {lately}, from {before} in the year before: a change of {value}, give or take {error}.",
+    "zh": "该斜率近 {days} 个交易日为 {lately}，此前一年为 {before}，变化 {value}（标准误 {error}）。"
+  },
+  "no_cause": {
+    "en": "They moved together; that does not say which moved the other.",
+    "zh": "以上仅为同步波动，不代表因果关系。"
+  },
+  "within_luck": {
+    "en": "The change over the last 63 sessions is not told apart from luck.",
+    "zh": "近 63 个交易日的变化不显著。"
+  },
+  "shorter": {
+    "en": "Asked from {asked}, counted from {day}: not all of them have earlier prices.",
+    "zh": "要求自 {asked} 起算，实际自 {day} 起算：并非每一项都有更早的行情。"
+  },
+  "late": {
+    "en": "The figures end on {day}, the last day all of them have.",
+    "zh": "数据截至 {day}，即各项都有行情的最后一日。"
+  },
+  "left_out": {
+    "en": "Sessions left out because one of them has no price: {days}.",
+    "zh": "因部分项目缺少行情，已剔除 {days} 个交易日。"
+  },
+  "todays_list": {
+    "en": "A Sector here is made of the companies on today's list; those that have left it are missing, so its past looks better than it was.",
+    "zh": "行业由当前名单中的公司组成，不含已退出名单的公司，因此历史表现偏高。"
+  },
+  "replayed": {
+    "en": "All of {title}'s days are a backtest, after costs of {bps} basis points a side; none was held for real.",
+    "zh": "{title}的全部数据来自回测（已扣单边 {bps} 个基点的成本），并非实际持有。"
+  },
+  "lived": {
+    "en": "{title}'s days before {day} are a backtest; all of its days bear costs of {bps} basis points a side.",
+    "zh": "{title}在 {day} 之前的数据来自回测；全部数据已扣单边 {bps} 个基点的成本。"
+  }
+}

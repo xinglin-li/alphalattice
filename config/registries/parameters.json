@@ -115,7 +115,7 @@
 "count": 1,
 "description": "Hold at most two MiB of original wires per Task stage, and per call, to reuse a digest by comparing the same bytes."
 },
-"src/alphalattice/investment/portfolio_strategy_lab/application/strategy_book.py::_NOTHING::1e-12": {
+"src/alphalattice/investment/portfolio_strategy_lab/application/strategy_book.py::NOTHING::1e-12": {
 "class": "EXECUTION",
 "count": 1,
 "description": "A share this small is what rounding leaves of a name that was sold."
@@ -145,7 +145,7 @@
 "count": 1,
 "description": "A day's row for one name: its place on the axis, and what was held, asked and got."
 },
-"src/alphalattice/investment/portfolio_strategy_lab/application/strategy_trial.py::judged_span::1000000": {
+"src/alphalattice/investment/portfolio_strategy_lab/application/strategy_trial.py::span_of::1000000": {
 "class": "METHOD",
 "count": 1,
 "description": "Microseconds in a second."
@@ -170,10 +170,90 @@
 "count": 1,
 "description": "Points in a whole return."
 },
-"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_scorecard.py::tried::1000000.0": {
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_scorecard.py::common::1000000.0": {
 "class": "METHOD",
 "count": 1,
 "description": "Microseconds in a second."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_watch.py::DRAWN::40000": {
+"class": "METHOD",
+"count": 1,
+"description": "The healthy years drawn to set the alarm's bar: another set moves the share that speaks by less than half a point."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_watch.py::IN_RANGE::0.8": {
+"class": "METHOD",
+"count": 1,
+"description": "How often one new day of a healthy strategy lies in its usual range."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_watch.py::NEEDED::20": {
+"class": "METHOD",
+"count": 1,
+"description": "The forward days before the range and the alarm say anything."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_watch.py::SLACK::0.1": {
+"class": "METHOD",
+"count": 1,
+"description": "How many of the history's deviations a day may fall short before the alarm counts it."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_watch.py::SPEAKS::0.1": {
+"class": "METHOD",
+"count": 1,
+"description": "The share of healthy strategies the alarm speaks of within a year."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_watch.py::_DIGITS::6": {
+"class": "METHOD",
+"count": 1,
+"description": "The digits a figure of the watch is given with."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_watch.py::_WIDE::2": {
+"class": "METHOD",
+"count": 1,
+"description": "The two sides of the usual range: what it leaves out lies half below it and half above."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/beside_a_word.py::DEARER::2": {
+"class": "METHOD",
+"count": 1,
+"description": "Two times what a trade was charged: a cost the lead is worked out at besides, and no bar."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/beside_a_word.py::DEARER::3": {
+"class": "METHOD",
+"count": 1,
+"description": "Three times what a trade was charged: a cost the lead is worked out at besides, and no bar."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_lead.py::RUN::4": {
+"class": "METHOD",
+"count": 1,
+"description": "How many times the sessions a model looks ahead are kept together in its error, so that luck calls a model better no more often than is said."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/model_scorecard.py::LATELY::126": {
+"class": "METHOD",
+"count": 1,
+"description": "The last days a judged model is read on by themselves: six months of sessions."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/model_scorecard.py::_in_words::2": {
+"class": "METHOD",
+"count": 1,
+"description": "The place, after the ranking's, of the sentence on the word the ranking would get today."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/model_scorecard.py::sentences::100": {
+"class": "METHOD",
+"count": 1,
+"description": "Points in a whole return."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/application/model_trial.py::_SHARE::0.8": {
+"class": "METHOD",
+"count": 1,
+"description": "The share of its list a model's day is read on, for a list too short for a study's hundred names."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/application/model_trial.py::facts::2": {
+"class": "METHOD",
+"count": 1,
+"description": "The middle of the names read, halfway through them in order."
+},
+"src/alphalattice/investment/alpha_research/evaluation/record.py::CHANCE::2.0": {
+"class": "METHOD",
+"count": 1,
+"description": "The t under which a mean, or a change of it, cannot be told from chance."
 },
 "src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_lead.py::TOGETHER::21": {
 "class": "METHOD",
@@ -184,6 +264,11 @@
 "class": "METHOD",
 "count": 1,
 "description": "The fewest sessions a word is spoken over: the shortest of the spans measured at which luck passes the first file's bar as often as is said."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_lead.py::LEAST_RUNS::4": {
+"class": "METHOD",
+"count": 1,
+"description": "The fewest runs of days kept together that an error is trusted over; with fewer the span is too short to tell."
 },
 "src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_lead.py::_LUCK::0.05": {
 "class": "METHOD",
@@ -354,6 +439,26 @@
 "class": "METHOD",
 "count": 2,
 "description": "The staged raw-bar row ends with ingestion_id and original observed_at, after the RawDailyBar fields."
+},
+"src/alphalattice/foundation/market_data_ops/runtime/filing_prices.py::_SAME_CLOSE::0.001": {
+"class": "METHOD",
+"count": 1,
+"description": "How near two reads of one close are; the smallest split moves it a hundred times as far."
+},
+"src/alphalattice/foundation/market_data_ops/runtime/filing_prices.py::days::10": {
+"class": "METHOD",
+"count": 1,
+"description": "Days to spare beside the calendar days that hold the sessions a security is ranked by."
+},
+"src/alphalattice/foundation/market_data_ops/runtime/filing_prices.py::days::2": {
+"class": "METHOD",
+"count": 1,
+"description": "Half of the ratio of calendar days to sessions, taken as three to two."
+},
+"src/alphalattice/foundation/market_data_ops/runtime/filing_prices.py::days::3": {
+"class": "METHOD",
+"count": 1,
+"description": "The ratio of calendar days to sessions, taken as three to two."
 },
 "src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::half::2": {
 "class": "METHOD",
@@ -1301,10 +1406,6 @@
 "class": "METHOD",
 "count": 1
 },
-"src/alphalattice/capabilities/portfolio_backtesting/active_metrics.py::active_path_metrics::2": {
-"class": "METHOD",
-"count": 1
-},
 "src/alphalattice/capabilities/portfolio_backtesting/clocks.py::__post_init__::2": {
 "class": "METHOD",
 "count": 2
@@ -1416,10 +1517,6 @@
 "src/alphalattice/capabilities/portfolio_backtesting/metrics.py::realized_annualized_volatility::252.0": {
 "class": "METHOD",
 "count": 1
-},
-"src/alphalattice/capabilities/portfolio_backtesting/metrics.py::sharpe::252.0": {
-"class": "METHOD",
-"count": 2
 },
 "src/alphalattice/capabilities/portfolio_backtesting/metrics.py::sortino_ratio::252.0": {
 "class": "METHOD",
@@ -2934,14 +3031,6 @@
 "class": "METHOD",
 "count": 1
 },
-"src/alphalattice/foundation/factor_research/evaluation/rank_correlation.py::average_ranks_over_rows::2": {
-"class": "METHOD",
-"count": 1
-},
-"src/alphalattice/foundation/factor_research/evaluation/rank_correlation.py::average_ranks_over_rows::2.0": {
-"class": "METHOD",
-"count": 1
-},
 "src/alphalattice/foundation/factor_research/evaluation/rank_correlation.py::bottom::0.1": {
 "class": "METHOD",
 "count": 1
@@ -2950,9 +3039,10 @@
 "class": "METHOD",
 "count": 1
 },
-"src/alphalattice/foundation/factor_research/evaluation/rank_correlation.py::pairwise_rank_correlations::2": {
+"src/alphalattice/capabilities/validation/screening_statistics.py::pairwise_rank_correlations::2": {
 "class": "METHOD",
-"count": 1
+"count": 1,
+"description": "The fewest rows two columns share for a correlation; with fewer, there is none."
 },
 "src/alphalattice/foundation/factor_research/evaluation/rank_correlation.py::percentiles::0.5": {
 "class": "METHOD",
@@ -2963,10 +3053,6 @@
 "count": 1
 },
 "src/alphalattice/foundation/factor_research/evaluation/rank_correlation.py::result::0.5": {
-"class": "METHOD",
-"count": 1
-},
-"src/alphalattice/foundation/factor_research/evaluation/rank_correlation.py::stable_column_orders::2": {
 "class": "METHOD",
 "count": 1
 },
@@ -4749,6 +4835,11 @@
 "count": 1,
 "description": "A strategy's day holds the last 252 scheduled sessions' returns, about one year."
 },
+"src/alphalattice/foundation/feature_engine/runtime/strategy_training.py::later::2": {
+"class": "METHOD",
+"count": 1,
+"description": "A holding formed at a close begins at the next open, so the first return it has ends at the open after that."
+},
 "src/alphalattice/foundation/feature_engine/runtime/strategy_days.py::_BATCH::64": {
 "class": "EXECUTION",
 "count": 1,
@@ -4778,6 +4869,11 @@
 "class": "EXECUTION",
 "count": 1,
 "description": "With 3 over 2, the calendar days read back to be sure of 252 sessions; only the last 252 are used."
+},
+"src/alphalattice/foundation/feature_engine/panels/late_members.py::EVERY_FACTOR::277": {
+"class": "METHOD",
+"count": 1,
+"description": "The most sessions back the last close of the month thirteen before stands, which a factor chosen by the calendar's months reads."
 },
 "src/alphalattice/foundation/feature_engine/runtime/service.py::PREPARATION_HOST_LISTINGS::17": {
 "class": "LIMIT",
@@ -5131,6 +5227,86 @@
 "class": "METHOD",
 "count": 1
 },
+"src/alphalattice/foundation/feature_engine/runtime/dated_days.py::days::2": {
+"class": "EXECUTION",
+"count": 1,
+"description": "With 3, calendar days for sessions: the days read back for a year of them; it changes no value."
+},
+"src/alphalattice/foundation/feature_engine/runtime/dated_days.py::days::365": {
+"class": "EXECUTION",
+"count": 1,
+"description": "With 3, how far before the first day a name's bars are read from: past every one the list's own older prices hold."
+},
+"src/alphalattice/foundation/feature_engine/runtime/dated_days.py::days::3": {
+"class": "EXECUTION",
+"count": 2,
+"description": "With 2, calendar days for sessions: the days read back for a year of them; it changes no value."
+},
+"src/alphalattice/foundation/feature_engine/runtime/dated_days.py::days::30": {
+"class": "EXECUTION",
+"count": 1,
+"description": "With 3 over 2, the calendar days read back to be sure of 252 sessions; only the last 252 are used."
+},
+"src/alphalattice/foundation/market_data_ops/runtime/filing_prices.py::_RANKED_BY::277": {
+"class": "METHOD",
+"count": 1,
+"description": "The sessions kept before a company's first day on a list, to rank it by and never held or counted: one more than the most a factor reads."
+},
+"src/alphalattice/foundation/market_data_ops/runtime/filing_prices.py::_SOLD_BY::10": {
+"class": "EXECUTION",
+"count": 1,
+"description": "The sessions priced after a company's last day on a list, past the few in which every book has sold it."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/application/dated_trial.py::LEAST_PRICED::0.85": {
+"class": "LIMIT",
+"count": 1,
+"description": "The least share of a year's member days with a price for that year to be judged: under it the judgement would be of the companies that happened to be served."
+},
+"src/alphalattice/control/product_host/composition/years_behind_task.py::_BEFORE::400": {
+"class": "EXECUTION",
+"count": 1,
+"description": "The calendar days before the first known members the market reference is read from: past the year their factors read."
+},
+"src/alphalattice/control/product_host/composition/years_behind_task.py::_AGAIN::15": {
+"class": "EXECUTION",
+"count": 1,
+"description": "The minutes a source that did not answer is left alone before it is asked again."
+},
+"src/alphalattice/foundation/feature_engine/runtime/dated_days.py::MEMBERS_KNOWN::2019": {
+"class": "METHOD",
+"count": 1,
+"description": "The first session the Nasdaq-100's members are known for: the one after a fund that holds the index first filed them in public, 2019-08-28."
+},
+"src/alphalattice/foundation/feature_engine/runtime/dated_days.py::MEMBERS_KNOWN::29": {
+"class": "METHOD",
+"count": 1,
+"description": "The first session the Nasdaq-100's members are known for: the one after a fund that holds the index first filed them in public, 2019-08-28."
+},
+"src/alphalattice/foundation/feature_engine/runtime/dated_days.py::MEMBERS_KNOWN::8": {
+"class": "METHOD",
+"count": 1,
+"description": "The first session the Nasdaq-100's members are known for: the one after a fund that holds the index first filed them in public, 2019-08-28."
+},
+"src/alphalattice/capabilities/domain_contracts/ranked_history.py::RANKED_SESSIONS::253": {
+"class": "METHOD",
+"count": 1,
+"description": "The closes a year of returns is made of: what the first use's strategy reads of a company before it can rank it."
+},
+"src/alphalattice/foundation/market_data_ops/sources/universe.py::days::840": {
+"class": "LIMIT",
+"count": 1,
+"description": "The Nasdaq-100 start's price window: the 567 sessions the risk desk reads, with a week to spare."
+},
+"src/alphalattice/foundation/market_data_ops/sources/universe.py::minimum_factor_listings::80": {
+"class": "METHOD",
+"count": 1,
+"description": "The Nasdaq-100 start stands on at least 80 of its names; with fewer it is not the index."
+},
+"src/alphalattice/foundation/market_data_ops/sources/universe.py::minimum_history_calendar_years::2": {
+"class": "LIMIT",
+"count": 1,
+"description": "The Nasdaq-100 start reads two years of prices, so its list needs no longer history."
+},
 "src/alphalattice/foundation/market_data_ops/sources/universe.py::bootstrap_from_candidate_manifest_document::64": {
 "class": "METHOD",
 "count": 1
@@ -5470,11 +5646,6 @@
 "src/alphalattice/investment/alpha_research/evaluation/metrics.py::values::2": {
 "class": "METHOD",
 "count": 1
-},
-"src/alphalattice/investment/alpha_research/evaluation/record.py::_CHANCE::2.0": {
-"class": "METHOD",
-"count": 1,
-"description": "The t under which a model's mean rank IC, or a change of it, cannot be told from chance."
 },
 "src/alphalattice/investment/alpha_research/evaluation/record.py::_FIRST::10": {
 "class": "METHOD",
@@ -8524,6 +8695,11 @@
 "src/alphalattice/investment/portfolio_strategy_lab/application/executor.py::ledger_hash::64": {
 "class": "METHOD",
 "count": 1
+},
+"src/alphalattice/investment/portfolio_strategy_lab/application/file_day.py::_WHOLE::1e-09": {
+"class": "METHOD",
+"count": 1,
+"description": "How far above one rounding may take a day's shares; the file's own check allows the same."
 },
 "src/alphalattice/investment/portfolio_strategy_lab/application/finalization.py::candidate_hash::64": {
 "class": "METHOD",
@@ -12877,26 +13053,6 @@
 "count": 1,
 "description": "The forecast horizon in the Harvey-Leybourne-Newbold correction, which shrinks the Diebold-Mariano statistic."
 },
-"src/alphalattice/capabilities/validation/return_model_statistics.py::lag::100.0": {
-"class": "METHOD",
-"count": 1,
-"description": "The 100-period scale in the Newey-West lag rule, which sets how fast the lag grows with sample length."
-},
-"src/alphalattice/capabilities/validation/return_model_statistics.py::lag::2.0": {
-"class": "METHOD",
-"count": 1,
-"description": "The numerator of the Newey-West lag rule's exponent of 2/9, which sets how the lag grows with length."
-},
-"src/alphalattice/capabilities/validation/return_model_statistics.py::lag::4.0": {
-"class": "METHOD",
-"count": 1,
-"description": "The multiplier in the Newey-West lag rule, scaling the automatic HAC lag count."
-},
-"src/alphalattice/capabilities/validation/return_model_statistics.py::lag::9.0": {
-"class": "METHOD",
-"count": 1,
-"description": "The denominator of the Newey-West lag rule's exponent of 2/9, which sets how the lag grows with length."
-},
 "src/alphalattice/capabilities/validation/return_model_statistics.py::p_value::2.0": {
 "class": "METHOD",
 "count": 1,
@@ -13012,6 +13168,11 @@
 "count": 1,
 "description": "The monthly tuple's 9, passed as the profile's minimum calendar years."
 },
+"src/alphalattice/control/task_control/strategy_day.py::FEWEST::5": {
+"class": "METHOD",
+"count": 1,
+"description": "The fewest names a sector has for one to be measured against it, as for every factor."
+},
 "src/alphalattice/capabilities/validation/screening_statistics.py::MINIMUM_CORRELATION_OBSERVATIONS::2": {
 "class": "LIMIT",
 "count": 1,
@@ -13056,26 +13217,6 @@
 "class": "METHOD",
 "count": 2,
 "description": "Retain the declared Factor evidence horizon in the foundation and its report."
-},
-"src/alphalattice/capabilities/validation/screening_statistics.py::lag::100.0": {
-"class": "METHOD",
-"count": 1,
-"description": "The sample size at which the Newey-West lag rule's scaling term equals one."
-},
-"src/alphalattice/capabilities/validation/screening_statistics.py::lag::2.0": {
-"class": "METHOD",
-"count": 1,
-"description": "The numerator of the Newey-West lag exponent, which is two-ninths of the sample-size term."
-},
-"src/alphalattice/capabilities/validation/screening_statistics.py::lag::4.0": {
-"class": "METHOD",
-"count": 1,
-"description": "The coefficient of the Newey-West lag rule, which scales its sample-size term to set the lag length."
-},
-"src/alphalattice/capabilities/validation/screening_statistics.py::lag::9.0": {
-"class": "METHOD",
-"count": 1,
-"description": "The denominator of the Newey-West lag exponent, which sets the power applied to the sample-size term."
 },
 "src/alphalattice/capabilities/validation/screening_statistics.py::newey_west_mean_test::2.0": {
 "class": "METHOD",
@@ -13362,6 +13503,16 @@
 "count": 1,
 "description": "The width of each embedding vector the encoder emits and the index stores, which every vector must match."
 },
+"src/alphalattice/foundation/data_layer/passages.py::CHANNEL::50": {
+"class": "LIMIT",
+"count": 1,
+"description": "The candidates each channel of an in-memory search gives the fusion, the number recall's own search takes."
+},
+"src/alphalattice/foundation/data_layer/passages.py::fused::0.5": {
+"class": "METHOD",
+"count": 1,
+"description": "Each channel's equal share of the fused relevance, words and meaning alike."
+},
 "src/alphalattice/foundation/data_layer/encoders.py::PAIR_TOKENS::256": {
 "class": "LIMIT",
 "count": 1,
@@ -13411,6 +13562,31 @@
 "class": "METHOD",
 "count": 1,
 "description": "The power that squares each deviation from the mean, the second moment used in layer normalization's variance."
+},
+"src/alphalattice/foundation/data_layer/earlier_works.py::ALIKE::0.15": {
+"class": "METHOD",
+"count": 1,
+"description": "The least likeness in meaning, a cosine of the retrieval store's encoder, of an earlier work handed to an opening; it keeps out unlike questions, measured at most 0.13, and can miss a work asked about in another language."
+},
+"src/alphalattice/foundation/data_layer/earlier_works.py::FEW::8": {
+"class": "LIMIT",
+"count": 1,
+"description": "The reviews an opening's search or a goal's end brings into the search itself, about 0.02 s each; more are brought in behind an opening, which searches by words alone until then."
+},
+"src/alphalattice/foundation/data_layer/earlier_works.py::_LESSONS::500": {
+"class": "LIMIT",
+"count": 1,
+"description": "The most lessons those of an opening's own goal are chosen from, as a brief's are."
+},
+"src/alphalattice/foundation/data_layer/earlier_works.py::MOST::3": {
+"class": "LIMIT",
+"count": 1,
+"description": "The most earlier works an opening is handed, so its agent reads them all."
+},
+"src/alphalattice/foundation/data_layer/earlier_works.py::_QUESTION::512": {
+"class": "LIMIT",
+"count": 1,
+"description": "The most characters of a goal's title and objective that its earlier works are searched by."
 },
 "src/alphalattice/foundation/data_layer/experiences.py::RENDERER_VERSION::2": {
 "class": "METHOD",
@@ -13541,6 +13717,86 @@
 "class": "METHOD",
 "count": 1,
 "description": "The per-side cost lane, in basis points, a research book's outcome score carries; its outcome keeps every lane."
+},
+"src/alphalattice/foundation/data_layer/asking.py::ANSWER_BYTES::4000000": {
+"class": "LIMIT",
+"count": 1,
+"description": "The bytes one answer to a statement may take before the Host refuses to read it."
+},
+"src/alphalattice/foundation/data_layer/asking.py::READ_SECONDS::20.0": {
+"class": "LIMIT",
+"count": 1,
+"description": "The seconds an agent's statement may run before its own process is ended and it is told to ask a smaller question."
+},
+"src/alphalattice/foundation/data_layer/asking.py::START_SECONDS::60.0": {
+"class": "EXECUTION",
+"count": 1,
+"description": "The seconds the statements' process may take to open its views before it is ended, counted in no statement's own time."
+},
+"src/alphalattice/foundation/data_layer/asking.py::WAIT_SECONDS::20.0": {
+"class": "LIMIT",
+"count": 1,
+"description": "The seconds an agent's statement waits for the one before it, before it is told that it was not started."
+},
+"src/alphalattice/foundation/data_layer/asking.py::_ask::1000000.0": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Bytes to megabytes, in the words of an answer that is too large."
+},
+"src/alphalattice/foundation/data_layer/asking.py::held::1000000000.0": {
+"class": "EXECUTION",
+"count": 1,
+"description": "The bytes in a gigabyte, to say a process's memory limit in a refusal."
+},
+"src/alphalattice/foundation/data_layer/asking.py::minutes::5": {
+"class": "EXECUTION",
+"count": 1,
+"description": "The minutes the statements' process stays after the last one before it is ended."
+},
+"src/alphalattice/foundation/data_layer/asking.py::timeout::10": {
+"class": "EXECUTION",
+"count": 1,
+"description": "The seconds to wait for the statements' process to be reaped after it was killed."
+},
+"src/alphalattice/foundation/data_layer/register_asked.py::_ALIKE::0.75": {
+"class": "EXECUTION",
+"count": 1,
+"description": "How like a name asked one that stands must be to be offered in its place."
+},
+"src/alphalattice/foundation/data_layer/register_asked.py::_NEAR::3": {
+"class": "EXECUTION",
+"count": 1,
+"description": "How many names that stand are offered for one nothing here has."
+},
+"src/alphalattice/foundation/data_layer/sql_read.py::TAKEN_ROWS::5000000": {
+"class": "LIMIT",
+"count": 1,
+"description": "The most rows one taken table may hold; ten years of the S&P 500 take a quarter of them."
+},
+"src/alphalattice/foundation/data_layer/sql_read.py::take::1000000.0": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Bytes to megabytes, to say how much room the disk has in a refusal."
+},
+"src/alphalattice/foundation/data_layer/reading.py::SESSION_BYTES::1000000000": {
+"class": "LIMIT",
+"count": 1,
+"description": "The bytes a statement's DuckDB session may hold, half of what its process may, so that the session refuses first."
+},
+"src/alphalattice/foundation/data_layer/reading.py::_OUTLASTS::25.0": {
+"class": "EXECUTION",
+"count": 1,
+"description": "The seconds after which a statement's process ends itself: five more than its Host allows, for a Host that died."
+},
+"src/alphalattice/foundation/data_layer/reading.py::_OUTLASTS::65.0": {
+"class": "EXECUTION",
+"count": 1,
+"description": "The seconds after which a process still opening its views ends itself: five more than its Host allows."
+},
+"src/alphalattice/foundation/data_layer/reading.py::threads::4": {
+"class": "LIMIT",
+"count": 1,
+"description": "The share of the cores a statement's session may use: one in four, so that the pages keep the rest."
 },
 "src/alphalattice/foundation/data_layer/reading.py::YEAR_SESSIONS::252": {
 "class": "METHOD",
@@ -13726,6 +13982,21 @@
 "class": "LIMIT",
 "count": 1,
 "description": "Hash the exact typed Panel contents in fixed-size Arrow batches so the digest never needs a second full part."
+},
+"src/alphalattice/foundation/data_layer/directions.py::_SHORT::8": {
+"class": "LIMIT",
+"count": 1,
+"description": "The last characters of a direction's id that name it, as the entries of the Research log are named."
+},
+"src/alphalattice/foundation/data_layer/lessons.py::EARLIER::3": {
+"class": "LIMIT",
+"count": 1,
+"description": "The most earlier lessons a new one is held against, so its author reads them all."
+},
+"src/alphalattice/foundation/data_layer/lessons.py::_NAME::120": {
+"class": "LIMIT",
+"count": 1,
+"description": "The most characters of a name a lesson is about."
 },
 "src/alphalattice/foundation/data_layer/log.py::ATTRS_CHARACTERS::4096": {
 "class": "LIMIT",
@@ -13937,7 +14208,7 @@
 "count": 1,
 "description": "The default number of trial rows the experience read returns, newest first, when no limit is given."
 },
-"src/alphalattice/foundation/data_layer/reading.py::_receive::8": {
+"src/alphalattice/foundation/data_layer/reading.py::received::8": {
 "class": "EXECUTION",
 "count": 1,
 "description": "The eight-byte length header that frames each answer read from the reader's pipe."
@@ -13997,7 +14268,7 @@
 "count": 1,
 "description": "The embedding vector length, 512, that the held retrieval model is registered with."
 },
-"src/alphalattice/foundation/data_layer/recall.py::dimension::512": {
+"src/alphalattice/foundation/data_layer/recall.py::model::512": {
 "class": "METHOD",
 "count": 1,
 "description": "The embedding vector length, 512, that the model manifest and the stored model entry declare."
@@ -14121,6 +14392,16 @@
 "class": "LIMIT",
 "count": 1,
 "description": "The most rows an agent's read-only SQL answers with; a longer answer is cut and says so."
+},
+"src/alphalattice/foundation/data_layer/sql_read.py::cutoff::0.75": {
+"class": "EXECUTION",
+"count": 1,
+"description": "How alike an unknown view's name must be to one a refusal offers; factor and sector are 0.67 alike and are not the same."
+},
+"src/alphalattice/foundation/data_layer/sql_slips.py::cutoff::0.75": {
+"class": "EXECUTION",
+"count": 1,
+"description": "How alike a word must be to one of SQL's own to be read as its misspelling, such as FRM for FROM."
 },
 "src/alphalattice/foundation/data_layer/store.py::DERIVED_REWRITE::0.5": {
 "class": "EXECUTION",
@@ -14266,6 +14547,66 @@
 "class": "METHOD",
 "count": 1,
 "description": "Take a 64-bit zero for a 64-bit column and a 32-bit zero otherwise, so the zero's bytes match the slot."
+},
+"src/alphalattice/capabilities/validation/screening_statistics.py::newey_west_lag::100.0": {
+"class": "METHOD",
+"count": 1,
+"description": "The sample size at which the Newey-West lag rule's scaling term equals one."
+},
+"src/alphalattice/capabilities/validation/screening_statistics.py::newey_west_lag::2.0": {
+"class": "METHOD",
+"count": 1,
+"description": "The numerator of the Newey-West lag exponent, which is two-ninths of the sample-size term."
+},
+"src/alphalattice/capabilities/validation/screening_statistics.py::newey_west_lag::4.0": {
+"class": "METHOD",
+"count": 1,
+"description": "The coefficient of the Newey-West lag rule, which scales its sample-size term to set the lag length."
+},
+"src/alphalattice/capabilities/validation/screening_statistics.py::newey_west_lag::9.0": {
+"class": "METHOD",
+"count": 1,
+"description": "The denominator of the Newey-West lag exponent, which sets the power applied to the sample-size term."
+},
+"src/alphalattice/capabilities/validation/screening_statistics.py::average_ranks_over_rows::2": {
+"class": "METHOD",
+"count": 1,
+"description": "The number of dimensions the ranked block must have, a matrix of rows by columns."
+},
+"src/alphalattice/capabilities/validation/screening_statistics.py::average_ranks_over_rows::2.0": {
+"class": "METHOD",
+"count": 1,
+"description": "The rank a tie shares, the average of its first and last one-based positions in sorted order."
+},
+"src/alphalattice/capabilities/validation/screening_statistics.py::stable_column_orders::2": {
+"class": "METHOD",
+"count": 1,
+"description": "The number of dimensions the sorted block must have, a matrix of rows by columns."
+},
+"src/alphalattice/capabilities/portfolio_backtesting/active_metrics.py::ROUNDINGS::64": {
+"class": "METHOD",
+"count": 1,
+"description": "How many roundings of the largest number it came from a deviation has to pass to be one; a real one passes them a billion times over."
+},
+"src/alphalattice/capabilities/portfolio_backtesting/active_metrics.py::beta::2": {
+"class": "METHOD",
+"count": 1,
+"description": "The fewest sessions a beta is worked out from; with fewer, there is none."
+},
+"src/alphalattice/capabilities/portfolio_backtesting/metrics.py::sharpe_ratio::252.0": {
+"class": "METHOD",
+"count": 1,
+"description": "The trading sessions of a year, whose square root scales a daily ratio to a Sharpe ratio of a year."
+},
+"src/alphalattice/capabilities/validation/screening_statistics.py::shared::0.5": {
+"class": "METHOD",
+"count": 1,
+"description": "The place of a sector's only value, halfway between its smallest and its largest."
+},
+"src/alphalattice/capabilities/validation/screening_statistics.py::shared::2": {
+"class": "METHOD",
+"count": 1,
+"description": "The two ends of a tie, whose middle place its equal values share."
 }
 },
 "note": "Six registries name what the product is made of. Three are already held where they live: the packages (``config/package-architecture.json``, the structural guards), the operations (``operations.py``, ``operation_registry``) and the identity roles (``config/identity-roles.json``, the source-identity guards). The other three are held here, each against a baseline in ``config/registries/`` that may only shrink:",

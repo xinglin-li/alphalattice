@@ -1,0 +1,320 @@
+"""What world must hold for its prices and companies to be read by themselves: the basis a
+provider's prices come in, each company's name, and the index lists it stands in.
+
+The workspace knows all three: its market profile the basis, its candidate list the indexes, and
+the owner of the companies' names the names. A reader of the catalog alone holds none of them, so
+the Host writes them to world when one differs from what was written last (`admit_companies`)."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping, Sequence
+from contextlib import closing
+from datetime import UTC, datetime
+from functools import partial
+from pathlib import Path
+from typing import Any, Final
+
+from alphalattice.capabilities.data.calendar import us_session_day_window
+from alphalattice.control.workspace_runtime.database import open_workspace_database
+from alphalattice.control.workspace_runtime.storage.readiness import WorkspaceReadinessRepository
+from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.chain import canonical, digest
+from alphalattice.foundation.data_layer.store import KNOWN, newest
+from alphalattice.kernel import storage
+
+from .world import (
+    MARKET_OBSERVED,
+    _record_admission_summary,
+    world_listing,
+)
+
+COMPANIES: Final = "companies"
+"""The dataset its admissions are recorded as."""
+LIST: Final = "index-list/"
+"""What a list's universe is named after, before the list's own name: `index-list/SP500`."""
+_LAST: Final = (
+    "SELECT json_extract(attrs, '$.mark'), json_extract(attrs, '$.published_lists'), occurred_us"
+    " FROM event WHERE type = 'admission' AND json_extract(attrs, '$.dataset') = ?"
+    " AND subject_id = ? ORDER BY seq DESC LIMIT 1"
+)
+_PUBLISHED: Final = (
+    "SELECT published.key, max(published.value) FROM event"
+    " JOIN json_each(event.attrs, '$.published_lists') AS published"
+    " WHERE event.type = 'admission' AND json_extract(event.attrs, '$.dataset') = ?"
+    " AND published.key IN (SELECT value FROM json_each(?)) GROUP BY published.key"
+)
+_LEGACY_PUBLICATIONS: Final = (
+    "SELECT json_extract(attrs, '$.lists_as_of') FROM event"
+    " WHERE type = 'admission' AND json_extract(attrs, '$.dataset') = ?"
+    " AND json_extract(attrs, '$.lists_as_of') IS NOT NULL"
+)
+
+
+def admit_companies(
+    database: Path, workspace_id: str, names: Mapping[str, str]
+) -> dict[str, Any] | None:
+    """Write to world the price basis of the workspace's provider, the names of its companies by
+    their symbols (`names`) and the index lists of its candidate list. None when nothing differs
+    from its last admission, and with no Host history, market database or market profile. A company
+    world does not hold yet waits for its prices; a list older than the one world took last moves
+    none. Another writer is not waited for: while one has world nothing is written, and
+    `waits_since` is when the last admission was, None before the first."""
+    port = history.store()
+    if port is None or not database.is_file():
+        return None
+    with closing(open_workspace_database(database, read_only=True)) as connection:
+        profiles, providers, bases = _columns(
+            connection.sql(
+                "SELECT market_profile_id, provider, daily_price_basis FROM market_profile"
+                " ORDER BY 1"
+            )
+        )
+        symbols, held_as = _columns(
+            connection.sql("SELECT display_symbol, listing_id FROM listing")
+        )
+    if not providers:
+        return None
+    # A company world has no listing of yet is left out of the mark too: once its prices come it
+    # stands, the mark differs, and it is named.
+    stands = _standing(port)
+    known_as = zip(symbols, (world_listing(one) for one in held_as), strict=True)
+    listings = {symbol: listing for symbol, listing in known_as if listing in stands}
+    asked = {
+        "basis": dict(zip(providers, bases, strict=True)),
+        "names": {listings[one]: names[one] for one in names if one in listings},
+    }
+    lists, observed = _lists(database, profiles, listings)
+    held = port.log.read(_LAST, (COMPANIES, workspace_id))
+    last_mark, last_lists, last_at = held[0] if held else (None, None, None)
+    mark = None
+    if last_lists is not None and json.loads(last_lists) == observed:
+        mark = digest(canonical([asked, lists, observed]))
+        if mark == last_mark:
+            return None
+    with port.writing_now() as lake:
+        if lake is None:
+            return {"waits_since": last_at}
+        if lists:
+            published = dict(port.log.read(_PUBLISHED, (COMPANIES, json.dumps(tuple(lists)))))
+            prior_indexes = lists.keys() - published.keys()
+            if prior_indexes:
+                published.update(_legacy_publications(port, lake, prior_indexes))
+            admitted = {
+                name: stamp for name, stamp in observed.items() if stamp >= published.get(name, "")
+            }
+            if admitted != observed:
+                observed = admitted
+                lists = {name: lists[name] for name in admitted}
+                mark = None
+        mark = mark or digest(canonical([asked, lists, observed]))
+        # The workspace's completed mark describes only what made it through this write.
+        current = port.log.read(_LAST, (COMPANIES, workspace_id))
+        if current and current[0][0] == mark:
+            return None
+        started = port.log.clock()
+        for provider, basis in asked["basis"].items():
+            _define_basis(provider, basis)
+        with port.admitting():
+            known = f'{started} AS "{KNOWN}"'
+            lineage = port.log.require_lineage("provider", min(asked["basis"]))
+            rows = {"listing": _name(port, lake, lineage, asked["names"], known)}
+            if lists:
+                rows["universe_member"] = _place(port, lake, lineage, lists, observed, known)
+            port.after_commit(
+                partial(
+                    _record_admission_summary,
+                    workspace_id,
+                    sorted(asked["basis"]),
+                    {"dataset": COMPANIES, "mark": mark, "published_lists": observed, "rows": rows},
+                    started,
+                )
+            )
+    return {"rows": rows}
+
+
+def _utc_stamp(value: str) -> datetime:
+    stamp = datetime.fromisoformat(value)
+    return (stamp if stamp.tzinfo is not None else stamp.replace(tzinfo=UTC)).astimezone(UTC)
+
+
+def _legacy_publications(port: Any, lake: Any, indexes: set[str]) -> dict[str, str]:
+    """The old summaries guarded every known roster with one shared observation."""
+    lineages = dict(
+        port.log.read(
+            "SELECT definition_id, substr(name, ?) FROM definition_lineage"
+            " WHERE family = 'universe' AND name IN (SELECT value FROM json_each(?))",
+            (len(LIST) + 1, json.dumps(sorted(LIST + name for name in indexes))),
+        )
+    )
+    if not lineages:
+        return {}
+    latest = max(
+        (_utc_stamp(at) for (at,) in port.log.read(_LEGACY_PUBLICATIONS, (COMPANIES,))),
+        default=None,
+    )
+    if latest is None:
+        return {}
+    (held,) = _columns(
+        lake.sql(
+            "SELECT DISTINCT universe_id FROM lake.world.universe_member"
+            " WHERE universe_id IN (SELECT unnest(?::VARCHAR[]))",
+            params=[list(lineages)],
+        )
+    )
+    stamp = latest.isoformat(timespec="microseconds")
+    return {lineages[universe]: stamp for universe in held}
+
+
+def _standing(port: Any) -> frozenset[str]:
+    """The listings world holds."""
+    with closing(storage.cursor(port.lake)) as cursor:
+        (listing,) = _columns(
+            cursor.sql(f"SELECT listing_id::VARCHAR FROM {newest('listing')} WHERE NOT retracted")
+        )
+    return frozenset(listing)
+
+
+def _columns(relation: Any) -> list[list[Any]]:
+    """A small relation's columns, each a list."""
+    return [
+        list(column.to_numpy(zero_copy_only=False)) for column in relation.to_arrow_table().columns
+    ]
+
+
+def _lists(
+    database: Path, profiles: list[str], listings: Mapping[str, str]
+) -> tuple[dict[str, list[str]], dict[str, str]]:
+    """Each index's companies by world listing and the observation they come from."""
+    lists: dict[str, set[str]] = {}
+    observed: dict[str, str] = {}
+    readiness = WorkspaceReadinessRepository(database.parent)
+    for profile in profiles:
+        record = readiness.load(profile)
+        document: Any = record.active_candidate_manifest_document if record else None
+        if document is None:
+            continue
+        stamps = {
+            str(source["index"]): _utc_stamp(source["retrieved_at"]).isoformat(
+                timespec="microseconds"
+            )
+            for source in document["sources"]
+        }
+        for index, published_at in stamps.items():
+            if published_at > observed.get(index, ""):
+                observed[index] = published_at
+                lists[index] = set()
+        for one in document["candidates"]:
+            for source in one["source_memberships"]:
+                index = str(source["index"])
+                if observed[index] == stamps[index] and one["symbol"] in listings:
+                    lists[index].add(listings[one["symbol"]])
+    return {name: sorted(members) for name, members in lists.items()}, observed
+
+
+def _define_basis(provider: str, basis: str) -> None:
+    """The basis of a provider's prices, in its definition: a new version of it when the one that
+    stands says another, or none."""
+    history.define("provider", provider, f"The {provider} market data provider, as 0.2.7 named it.")
+    port = history.store()
+    assert port is not None
+    ((version, spec),) = port.log.read(
+        "SELECT version, spec FROM definition_current WHERE family = 'provider' AND name = ?",
+        (provider,),
+    )
+    if json.loads(spec).get("daily_price_basis") != basis:
+        history.define(
+            "provider",
+            provider,
+            f"The {provider} market data provider, its daily prices {basis.replace('_', ' ')}.",
+            json.loads(spec) | {"daily_price_basis": basis},
+            version=version + 1,
+        )
+
+
+def _written(port: Any, lake: Any, table: str, provider: str, asked: Any, query: str) -> int:
+    """How many rows of `table` world wrote from `query`, which reads what was `asked` of it."""
+    lake.register("asked", asked)
+    try:
+        moved = lake.sql(query).to_arrow_table()
+    finally:
+        lake.unregister("asked")
+    return port.publish(table, provider, moved, MARKET_OBSERVED).rows if moved.num_rows else 0
+
+
+def _name(port: Any, lake: Any, provider: str, names: Mapping[str, str], known: str) -> int:
+    """Each listing world holds under another name than `names` gives, written again with it."""
+    asked = _table(listing_id=list(names), issuer_name=list(names.values()))
+    return _written(
+        port,
+        lake,
+        "listing",
+        provider,
+        asked,
+        "SELECT h.listing_id::VARCHAR AS listing_id, h.market_id::VARCHAR AS market_id,"
+        " h.universe_class, h.currency, a.issuer_name, h.first_session::VARCHAR AS first_session,"
+        f" h.last_session::VARCHAR AS last_session, {known} FROM {newest('listing')} h"
+        " JOIN asked a ON a.listing_id = h.listing_id::VARCHAR"
+        " WHERE NOT h.retracted AND h.issuer_name IS DISTINCT FROM a.issuer_name ORDER BY 1",
+    )
+
+
+def _place(
+    port: Any,
+    lake: Any,
+    provider: str,
+    lists: Mapping[str, list[str]],
+    observed: Mapping[str, str],
+    known: str,
+) -> int:
+    """Publish each list at its source day, correcting any earlier reading of that day."""
+    universes = {
+        name: history.define(
+            "universe", LIST + name, f"The companies of {name}, as its source names them."
+        )
+        for name in lists
+    }
+    # Keep an empty list in the request so its departed companies are still closed.
+    days = {
+        name: us_session_day_window(_utc_stamp(stamp))[0].date().isoformat()
+        for name, stamp in observed.items()
+    }
+    pairs = [
+        (universes[name], one, days[name])
+        for name, members in lists.items()
+        for one in members or (None,)
+    ]
+    return _written(
+        port,
+        lake,
+        "universe_member",
+        provider,
+        _table(
+            universe_id=[u for u, _, _ in pairs],
+            listing_id=[one for _, one, _ in pairs],
+            observed_day=[day for _, _, day in pairs],
+        ),
+        "WITH supplied AS (SELECT universe_id, listing_id, observed_day::DATE AS day FROM asked),"
+        " days AS (SELECT DISTINCT universe_id, day FROM supplied),"
+        " last AS (SELECT h.universe_id, h.listing_id::VARCHAR AS listing_id,"
+        " h.valid_from, h.valid_to, d.day"
+        f" FROM {newest('universe_member')} h JOIN days d USING (universe_id) WHERE NOT h.retracted"
+        " QUALIFY row_number() OVER (PARTITION BY h.universe_id, h.listing_id"
+        " ORDER BY h.valid_from DESC) = 1),"
+        " moved AS (SELECT universe_id, listing_id, CASE WHEN l.valid_to = a.day"
+        " THEN l.valid_from ELSE a.day END AS valid_from, NULL::DATE AS valid_to,"
+        " false AS retracted FROM supplied a LEFT JOIN last l USING (universe_id, listing_id)"
+        " WHERE listing_id IS NOT NULL AND (l.valid_from IS NULL OR l.valid_to IS NOT NULL)"
+        " UNION ALL"
+        " SELECT universe_id, listing_id, valid_from,"
+        " CASE WHEN valid_from < l.day THEN l.day END, valid_from >= l.day"
+        " FROM last l ANTI JOIN supplied USING (universe_id, listing_id) WHERE valid_to IS NULL)"
+        " SELECT universe_id, listing_id, valid_from::VARCHAR AS valid_from,"
+        f" valid_to::VARCHAR AS valid_to, retracted, {known} FROM moved ORDER BY 1, 2",
+    )
+
+
+def _table(**columns: Sequence[str | None]) -> Any:
+    import pyarrow as pa  # lazy: the optional data extra, as DuckDB
+
+    return pa.table({name: pa.array(held, pa.string()) for name, held in columns.items()})

@@ -1,5 +1,7 @@
 """Data and preparation request fields and their public descriptions."""
 
+from typing import Literal
+
 from pydantic import ConfigDict, Field
 
 from alphalattice.kernel.identity import BLAKE3_PATTERN
@@ -36,6 +38,19 @@ class RequestFields(RequestFieldModel):
     research input's version takes no pin (`storage.input_pin_retired`)."""
     update_plan_hash: str | None = Field(default=None, pattern=BLAKE3_PATTERN)
     """An update plan, by the hash its PLAN answered."""
+    later_index_changes: bool | None = Field(default=None, strict=True)
+    """true: the person's yes to this change covers the index's own later ones too, which the daily
+    update then takes by itself, asking only about an unusual one."""
+    table_names: str | None = Field(default=None, min_length=1, max_length=8192)
+    """The companies of the table, with commas between: symbols, or names as `data show` spells
+    them (`NVDA, Coca-Cola`)."""
+    table_list: str | None = Field(default=None, min_length=1, max_length=60)
+    """The companies of the table by their index list as it is today: SP500, NASDAQ100, DJIA."""
+    table_fields: str | None = Field(default=None, min_length=1, max_length=512)
+    """The table's columns, with commas between, of `price` and `company` as `data show` lists
+    them; every number of a day when absent. Symbol and day always stand first."""
+    table_format: Literal["csv", "parquet"] | None = None
+    """`csv`, which any Python and any spreadsheet opens, when absent; or `parquet`."""
     storage_cap_bytes: str | None = Field(default=None, min_length=1, max_length=32)
     """`auto`, or a positive whole byte cap for managed writes; changes no result identity."""
     backup_generations_kept: int | None = Field(default=None, ge=1, le=100, strict=True)

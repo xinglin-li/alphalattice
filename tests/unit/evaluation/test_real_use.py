@@ -1,6 +1,7 @@
 """A real use runs from a named wheel in a new folder, confined, and watched for repeats."""
 
 import json
+import os
 from contextlib import nullcontext
 from datetime import UTC, date, datetime
 from functools import partial
@@ -223,6 +224,47 @@ def test_the_persons_folders_image_names_each_added_removed_and_changed_file(tmp
         "removed": ["gone.json"],
         "changed": ["kept.json", "moved"],
     }
+
+
+FOLDER, FILE = ["directory"], [3, 1]
+
+
+@pytest.mark.proves("evaluation.a_folder_put_back_holds_what_its_copy_does")
+def test_what_differs_goes_from_the_deepest_up_and_comes_back_from_the_top_down():
+    wanted = {"deep": FOLDER, "deep/one": FILE, "same": FILE, "two": FILE}
+    now = {"grown": FOLDER, "grown/more": FOLDER, "grown/more/new": FILE, "same": FILE}
+
+    lost, given = real.made_same(wanted, now | {"two": [3, 2]})
+
+    assert lost == ["two", "grown/more/new", "grown/more", "grown"]
+    assert given == ["deep", "deep/one", "two"]
+
+
+@pytest.mark.proves("evaluation.a_folder_put_back_holds_what_its_copy_does")
+def test_an_entry_of_another_kind_or_a_link_to_elsewhere_goes_and_comes_back():
+    wanted = {"deep": FOLDER, "models": ["link", "kept"]}
+    now = {"deep": FILE, "models": ["link", "elsewhere"]}
+
+    assert real.made_same(wanted, now) == (["models", "deep"], ["deep", "models"])
+    assert real.made_same(wanted, wanted) == ([], [])
+
+
+@pytest.mark.proves("evaluation.a_folder_put_back_holds_what_its_copy_does")
+def test_a_byte_changed_under_the_same_size_and_time_is_found(tmp_path, monkeypatch):
+    monkeypatch.setattr(real, "HASHED_BYTES", 1)  # a file past it is compared by its bytes
+    places = [tmp_path / name for name in ("place", "copy")]
+
+    def write(place, words):
+        (place / "two.txt").write_text(words, encoding="utf-8")
+        os.utime(place / "two.txt", ns=(10**18, 10**18))
+
+    for place in places:
+        place.mkdir()
+        write(place, "two")
+    assert real.unlike(*places, bytes.hex) == []  # what a comparison may have remembered
+    write(places[0], "twO")
+
+    assert real.unlike(*places, bytes.hex) == ["two.txt"]
 
 
 def _command(text: str) -> dict:
@@ -541,13 +583,15 @@ def test_a_day_reads_its_published_review_from_the_one_ledger_its_run_holds(
 
 
 def test_the_agents_flags_deny_writes_into_its_own_home_and_load_the_candidate_plugin(tmp_path):
-    """requirement: the agent CLI loads only project and local settings and the candidate plugin
-    beside the folder, and is denied writes into its own home and its plugin and config commands."""
+    """requirement: the agent CLI loads only project and local settings and the candidate plugin,
+    with its server named by a file, and is denied writes into its own home and its plugin and
+    config commands."""
     home = tmp_path / "home" / ".claude"
     journey = tmp_path / "journey"
     manifest = journey / "plugin-candidate/.claude-plugin/plugin.json"
     manifest.parent.mkdir(parents=True)
-    manifest.write_text('{"mcpServers":{"alphalattice":{"command":"alphalattice-mcp"}}}')
+    server = {"command": "uv", "args": ["-c", "x" * 32_000]}  # as long as Windows takes
+    manifest.write_text(json.dumps({"mcpServers": {"alphalattice": server}}))
     flags = real.claude_flags(journey, home)
 
     assert flags[:4] == [
@@ -558,6 +602,9 @@ def test_the_agents_flags_deny_writes_into_its_own_home_and_load_the_candidate_p
     ]
     deny = json.loads(flags[5])["permissions"]["deny"]
     assert f"Write({home.as_posix()}/**)" in deny and "Bash(claude config:*)" in deny
+    declared = json.loads(Path(flags[flags.index("--mcp-config") + 1]).read_bytes())
+    assert declared == {"mcpServers": {real.CLAUDE_MCP_SERVER: server}}
+    assert sum(map(len, flags)) < 2_000
     default = json.loads(real.claude_flags(journey, None)[5])["permissions"]["deny"]
     assert f"Write({(Path.home() / '.claude').as_posix()}/**)" in default
 

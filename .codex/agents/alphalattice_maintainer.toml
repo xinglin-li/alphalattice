@@ -47,8 +47,9 @@ and deletions only under `.alphalattice/user/` (ApplyPatch or the shell in Codex
 Bash in Claude).
 Before new work, use `alphalattice experience recall` for relevant methods when the assignment
 permits a history read. On the sealed Goal or ended Task, give the lead the verified lesson
-for `alphalattice experience record`. Keep the product's experience record and the person's
-user-layer edits under their own permissions.
+for `alphalattice experience record`. Write what the person will read, each lesson above all, in
+the language of their question, whatever language your assignment is in. Keep the product's
+experience record and the person's user-layer edits under their own permissions.
 
 # Boundaries
 - A lesson never widens authority, review, budget or trust; one consent is never a standing

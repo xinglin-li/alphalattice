@@ -12,6 +12,16 @@
       "artifact_relationship": "OPERATIONAL_PROJECTION"
     },
     {
+      "tables": ["passage_text"],
+      "database": "an in-memory connection of the asking process",
+      "semantic_role": "the words of the product's own declared texts, searched by a sentence",
+      "generation_model": "OPERATIONAL_PROJECTION",
+      "authority_owner": "data_layer.passages.Passages",
+      "retention_owner": "none; disappears with the process",
+      "rebuildability": "Made again from the installed declarations at a process's first question",
+      "artifact_relationship": "OPERATIONAL_PROJECTION"
+    },
+    {
       "tables": ["decision"],
       "database": "decisions.sqlite3",
       "semantic_role": "workspace decision questions, scoped person answers, and one-use approvals",
@@ -122,7 +132,8 @@
     {
       "tables": [
         "data_quality",
-        "current_universe_quality_admission"
+        "current_universe_quality_admission",
+        "universe_waiting_list"
       ],
       "database": "workspace",
       "semantic_role": "current governed admission state",
@@ -420,6 +431,16 @@
       ],
       "retention_owner": "task_control",
       "rebuildability": "REPLAYED_FROM_THE_LOG",
+      "artifact_relationship": "NONE"
+    },
+    {
+      "tables": ["goal_direction_pending"],
+      "database": "log",
+      "semantic_role": "private direction answers for one candidate Goal revision before publication",
+      "generation_model": "SINGLE_CURRENT",
+      "authority_owner": "data_layer.directions",
+      "retention_owner": "data_layer.directions; replaced by the next attempt and removed when the published Goal end is recorded",
+      "rebuildability": "SOURCE_OR_DURABLE_EVIDENCE_REQUIRED",
       "artifact_relationship": "NONE"
     },
     {

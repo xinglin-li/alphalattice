@@ -243,6 +243,13 @@ def _yes_origin(record: Mapping[str, object]) -> dict[str, str]:
     return {"relayed_by": by, "words": words, **origin, "scope": _YES_SCOPE}
 
 
+def persons_setting(workspace: Path, now: datetime) -> tuple[bool, dict[str, str]] | None:
+    """The person's own setting, past any offline hold: whether it is on, and the yes it came
+    from, if it was one. None where they set nothing."""
+    control, set_by, persons = _control(workspace, now)
+    return (bool(control), set_by or {}) if persons else None
+
+
 def persons_stop(workspace: Path | None, now: datetime) -> bool:
     """Whether the person's own setting holds the control off: their stop.
 
@@ -250,8 +257,8 @@ def persons_stop(workspace: Path | None, now: datetime) -> bool:
     """
     if workspace is None:
         return False
-    control, _set_by, persons = _control(workspace, now)
-    return persons and control is False
+    own = persons_setting(workspace, now)
+    return own is not None and not own[0]
 
 
 def workspace_permits(workspace: Path, now: datetime) -> bool:
@@ -368,6 +375,7 @@ __all__ = [
     "NETWORK_SWITCH",
     "NetworkAccess",
     "network_access",
+    "persons_setting",
     "persons_stop",
     "set_network_access",
     "standing_access",

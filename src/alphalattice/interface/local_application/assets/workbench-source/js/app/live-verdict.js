@@ -90,10 +90,10 @@ const LiveVerdict = (() => {
   /* One line on a holding: its risk, what else was found, or why nothing could be. */
   const lineOf = (v, h) => watched(v, h)?.line || h.found.find((f) => !f.eases)?.words || h.found[0]?.words || (h.level === 'missed' ? unread(v, h).join(I18N.zh ? '；' : '; ') || say('no_record') : '');
 
-  /* How far the verdict goes: when it was given, how much of the book it read in full and in part, and that the entry it was made for has passed. */
+  /* How far the verdict goes: when it was given, how much of the book it read in full and in part, that the entry it was made for has passed, that it had lapsed when it was published, and to what hour filings were read. */
   function extent(v) {
     const part = ({count: n, share}) => ({n: count(n), share}), at = v.times?.published;
-    return html`<span>${at ? html`${aged(at, say('reviewed', {date: ago(at)}))} \u00b7 ` : ''}${say('in_full', part(v.whole))}</span>${v.partly.count ? link(say('in_part', part(v.partly)), 'evidence', '', {...context(), reach: 'partly'}) : ''}${v.entry_passed ? html`<span class="page-chip">${say('past')}</span>` : ''}`;
+    return html`<span>${at ? html`${aged(at, say('reviewed', {date: ago(at)}))} \u00b7 ` : ''}${say('in_full', part(v.whole))}</span>${v.partly.count ? link(say('in_part', part(v.partly)), 'evidence', '', {...context(), reach: 'partly'}) : ''}${v.entry_passed ? html`<span class="page-chip">${say('past')}</span>` : ''}${v.expired ? html`<span class="page-chip">${t('report.expired')}</span>` : ''}${v.read_to ? html`<span>${v.read_to}</span>` : ''}`;
   }
 
   /* ---- which companies stand on the page ---- */
@@ -257,7 +257,7 @@ const LiveVerdict = (() => {
     return html`${objectHead(t(dockWord('evidence')), '', '', dayPicker(v), tools())}<div class="page-column${v || S.error ? '' : ' is-reading'}"${busy}>${body}</div>`;
   }
   const facts = () => S.value?.status === 'REVIEW' ? [{title: t('The review'), body: proof()}] : [];
-  const proof = () => kv([[t('Book'), html`<span class="mono">${S.value?.selector?.update_task_id || S.value?.selector?.experiment_task_id || ''}</span>`], [t('Holdings date'), S.value?.date || ''], [t('Review publication'), html`<span class="mono">${S.value?.publication || ''}</span>`], [t('Evidence as-of'), S.value?.times?.as_of || ''], [t('Evidence expiry'), S.value?.times?.expires || '']]);
+  const proof = () => kv([[t('Book'), html`<span class="mono">${S.value?.selector?.update_task_id || S.value?.selector?.experiment_task_id || ''}</span>`], [t('Holdings date'), S.value?.date || ''], [t('Review publication'), html`<span class="mono">${S.value?.publication || ''}</span>`], [t('Evidence as-of'), S.value?.times?.as_of || '']]);
   return {pages, shows, page, desk, facts, proof, routeContext: () => ({...context(), reach: '', topic: ''}),
     choose: (value) => navigate('evidence', {...JSON.parse(value), reach: '', topic: '', card: '', part: ''}),
     reach: (kind) => { replaceHash({reach: kind, topic: '', card: '', part: ''}); patchMain(); },

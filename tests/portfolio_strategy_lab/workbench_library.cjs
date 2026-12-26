@@ -9,6 +9,7 @@ const vm = require('node:vm');
 // Create each harness context in one place; only an explicit app directory adds library defaults.
 library.context = function(c, appDir) {
   c.DATA_PAGES ??= new Set(['portfolio', 'performance', 'compare']); // the book's pages, for a harness that leaves the router out
+  c.TOOL_PAGES ??= []; // the tools' pages, for a harness that leaves their list out
   const context = vm.createContext(arguments.length === 1 ? c : library.into(c, appDir));
   for (const [owner, file] of [['CommitteeAgenda','live-committee.js'],['ReviewPositions','review-positions.js']])
     if (appDir && fs.existsSync(path.join(appDir,file)) && !vm.runInContext(`typeof ${owner} !== 'undefined'`, context))
@@ -211,7 +212,7 @@ library.words = (appDir, routeUrl = null) => {
     html: (parts, ...values) => parts.reduce((out, part, i) => out + part + (values[i] ?? ''), ''),
     ...(routeUrl ? {routeUrl} : {}), ...library(appDir)};
   library.context(c);
-  for (const name of ['html.js', '../data/zh.js', 'i18n.js', 'status.js', 'icons.js', 'components.js'])
+  for (const name of ['html.js', '../data/zh.js', 'i18n.js', 'status.js', 'icons.js', 'tools.js', 'components.js'])
     vm.runInContext(fs.readFileSync(path.join(appDir, name), 'utf8'), c);
   return vm.runInContext('({MESSAGE_WORDS, I18N, t, said, html, link, coded, badge, countText, actorWords, ACTORS, codeWords, declaredCodeWord, stageOf, stageWord, stateLine, stateOf, signed, typedBtn, refCell, hashCell, locatorCell, codeCell, notRead, refusal, refusalParts, causeLine, evidenceRow, goalReferenceIntegrity, hint, objectRow, stat, figureTile, glyphWord, measureStrip, TONE, EVIDENCE, CODE_WORDS, STATES, STAGES, MESSAGE_KINDS})', c);
 };

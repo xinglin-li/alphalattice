@@ -8,7 +8,7 @@ A number is worth what its making is worth. This page says what AlphaLattice doe
 In five lines:
 
 - **The more you try, the higher the bar.** Every strategy tried is counted, and the one you pick has to beat the best that luck alone would give among that many.
-- **Only what was known that day.** Every price and filing carries the moment it became public. Nothing later than the decision is used.
+- **Only what was known that day.** Prices stand as of the close of the day a decision is made. A filing counts from the day the SEC published it, and each review says how late it read.
 - **Measured against doing nothing.** Each strategy is compared with simply holding the same list, after the same costs.
 - **Overlapping days are not counted twice.** Errors are estimated over blocks of 21 days, so many days do not look like much evidence.
 - **"We cannot tell" is an answer.** A result no different from luck says so.
@@ -17,8 +17,8 @@ In five lines:
 
 | What | How | What it guards against |
 |---|---|---|
-| Members by date | A day's list holds only [members already announced](../../src/alphalattice/foundation/market_data_ops/sources/membership.py); a page that uses today's list says it carries survivorship bias | Seeing only the companies that lived |
-| When each figure became public | A day's decision takes what was public [two hours after the close](../../src/alphalattice/capabilities/causal_inputs/availability.py); a filing counts from the moment it was accepted | Looking ahead |
+| Members by date | On the Nasdaq-100 a strategy file is judged on the [companies the index held on each day](../../src/alphalattice/foundation/market_data_ops/sources/membership.py). Anything read on today's list says that it carries survivorship bias, and what would have passed there reads Undetermined | Seeing only the companies that lived |
+| When each figure became public | A day's decision takes prices as of that day's close. A filing keeps the day the SEC published it, and `known_day` is the first session whose close could have used it. A review says up to what hour it read | Looking ahead |
 | Dividends and splits | Prices are kept on the split basis they came in; dividends and later splits are [worked out here](../../src/alphalattice/foundation/market_data_ops/publication/projection.py), and a spin-off is not taken for a split | A dividend read as a fall |
 | Doubtful prices | Jumps close to a split ratio, and jumps of five times or more, are [held back before use](../../src/alphalattice/foundation/market_data_ops/sources/price_integrity.py) | One wrong price spoiling a factor |
 
@@ -58,9 +58,11 @@ In five lines:
 |---|---|---|
 | Traded at the open, valued at the close | Holdings [drift with prices](../../src/alphalattice/capabilities/portfolio_backtesting/engine.py), and each trade pays its cost | Pretending to trade at a price nobody could have |
 | Costs on every trade | A strategy file pays [5 basis points a side](../../src/alphalattice/investment/portfolio_strategy_lab/application/strategy_trial.py); a portfolio study is worked out [at 5, 10 and 20](../../src/alphalattice/investment/portfolio_strategy_lab/contracts.py) | A gain that a little cost removes |
+| Said at two and three times the cost | [The excess left](../../src/alphalattice/investment/portfolio_strategy_lab/reporting/beside_a_word.py), with its error, beside every verdict that has two years or more | An excess that only cheap trading carries |
 | Against holding the list | The same days and [the same costs](../../src/alphalattice/investment/portfolio_strategy_lab/application/strategy_judge.py) | Taking a rising market for skill |
 | A bar that rises with the tries | [Šidák's adjustment](../../src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_lead.py) for the number of files tried | One good result in thirty by luck |
 | The last year is kept shut | A strategy file is [judged up to a year before the newest price](../../src/alphalattice/foundation/feature_engine/runtime/strategy_day_export.py), and the data exported for writing one ends there too | Adjusting until it looks right |
+| The days since it was written | [Counted for each file](../../src/alphalattice/investment/portfolio_strategy_lab/reporting/beside_a_word.py), and once two years of them are judged, its excess over them | A past the file was fitted to |
 | Asked twice | [The same days in another order](../../src/alphalattice/investment/portfolio_strategy_lab/application/strategy_run.py) have to give the same answer | A strategy that remembers what it should not |
 | The chance is said first | The agent writes its chance of success before the work and is [scored afterwards](../../src/alphalattice/foundation/data_layer/history_file_results.py) | Having known it all along |
 

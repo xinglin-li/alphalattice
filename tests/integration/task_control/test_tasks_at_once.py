@@ -278,6 +278,7 @@ def _holders(tables: list[tuple[str, Any]]) -> str:
         module = next((m for m, v in list(sys.modules.items()) if vars(v) is obj), None)
         return f"module {module}" if module else type(obj).__qualname__
 
+    gc.unfreeze()  # a module the collection loaded can be the holder (tests/conftest.py)
     objects = gc.get_objects()  # read once; never a holder in a chain
 
     def chain(obj: object) -> list[str]:

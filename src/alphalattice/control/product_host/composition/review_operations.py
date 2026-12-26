@@ -236,7 +236,7 @@ def execute(
                 reference = bundle.get("bundle_reference")
                 if bundle.get("status") == "AGENT_BUNDLE_READY" and isinstance(reference, str):
                     operations.dispatcher.admit_reader(reference, seconds=_BUNDLE_READER_SECONDS)
-            return result
+            return _of_its_day(operations, book, result)
         case "AGENT_ANSWER_SUBMIT":
             result = submit_agent_answer(operations, request, caller, _selector)
             reference = result.get("bundle_reference")
@@ -354,10 +354,11 @@ def execute(
                     **(outcome.next_requests or {}),
                     **(packets or carried),
                 }
-            return body
+            return _of_its_day(operations, book, body)
         case "EVIDENCE_PREVIEW":
             try:
-                return operations.review.preview_evidence(selector, caller=caller)
+                preview = operations.review.preview_evidence(selector, caller=caller)
+                return _of_its_day(operations, book, preview)
             except DataError as error:
                 if error.failure.code != "data_layer.knowledge_snapshot_missing":
                     raise
@@ -509,6 +510,17 @@ def execute(
                 body, accepted_bundle, accepted_receipt=accepted_receipt
             )
     raise ValueError("portfolio_research.operation_unknown")
+
+
+def _of_its_day(
+    operations: host.PortfolioResearchOperations, book: BookSelector | None, body: dict[str, object]
+) -> dict[str, object]:
+    """The answer with what stands of the day its book enters on (`said_of_its_day`). A road's own
+    step reads its update's newest book, of which there is nothing to say."""
+    assert operations.review is not None
+    if ROAD_STEP.get() is not None:
+        return body
+    return operations.review.said_of_its_day(book, body)
 
 
 def _prepare_tryout(

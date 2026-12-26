@@ -25,6 +25,12 @@ const PAGE_GROUPS = [
 const DOCK_WORDS = {overview: 'workbench.nav.overview', 'portfolio-studies': 'workbench.nav.backtests', factor: 'workbench.nav.factors', alpha: 'workbench.nav.models', 'alpha-compare': 'workbench.nav.compare', requests: 'workbench.nav.record', strategies: 'workbench.nav.strategies', portfolio: 'workbench.nav.holdings', changes: 'workbench.nav.changes', evidence: 'workbench.nav.risks', report: 'workbench.nav.report',
   data: 'workbench.page.data', performance: 'workbench.page.holdings_performance', compare: 'workbench.page.compare', 'team-committee': 'workbench.page.team_committee', 'evidence-stream': 'workbench.page.evidence_stream', books: 'workbench.page.books', 'evidence-reading': 'workbench.page.evidence_reading', handoff: 'workbench.page.handoff',
   kit: 'workbench.page.kit', models: 'workbench.page.models', lab: 'workbench.page.lab', foundation: 'workbench.page.foundation', risk: 'workbench.page.risk', 'feature-research': 'workbench.page.feature_research', advanced: 'workbench.page.advanced', history: 'workbench.page.history', goal: 'workbench.page.goal', 'goal-conversation': 'workbench.page.goal_conversation', 'goal-results': 'workbench.page.goal_results', team: 'workbench.page.team', 'team-outputs': 'workbench.page.team_outputs', storage: 'workbench.page.storage'};
+for (const {id, after, icon: ic, word} of TOOL_PAGES) {
+  const rows = SIDE.map(([, all]) => all).find((all) => all.some(([key]) => key === after));
+  rows.splice(rows.findIndex(([key]) => key === after) + 1, 0, [id, ic]);
+  PAGE_GROUPS.push({place: id, word: PAGE_GROUPS.find(({place}) => place === after).word, pages: [id]});
+  DOCK_WORDS[id] = word;
+}
 const DOCK_PARTS = {advanced: '#governance'}; // a row whose page is a section of another: the address opens there
 const GROUP_OF = {};
 for (const item of PAGE_GROUPS) for (const page of item.pages) GROUP_OF[page] = item;
@@ -65,11 +71,12 @@ const Window = (() => {
   /* The one rule of a row: the first page and those of a day carry what the page on screen names of one
    * (`LiveToday.dayNamed`: the date, the book, its update, the review) and leave the rest to the Host, which they ask. A
    * day read before is never taken for it. Every other row opens its own page. */
-  const DAY = new Set(['overview', 'portfolio', 'changes', 'evidence']);
+  const OF_A_TOOL = new Set(TOOL_PAGES.map((x) => x.id)), DAY = new Set(['overview', 'portfolio', 'changes', 'evidence', ...OF_A_TOOL]);
   function entryUrlOf(key) {
     if (!DAY.has(key)) return railUrl(key);
-    const {selector, publication, ...of} = LiveToday.dayNamed(), day = {...of, performance: of.date || of.forward_update || of.book ? 'forward' : '', session: ''};
+    const {selector, publication, ...of} = LiveToday.dayNamed(), day = {...of, performance: !of.strategy && (of.date || of.forward_update || of.book) ? 'forward' : '', session: ''};
     if (['portfolio', 'changes'].includes(key)) return routeUrl('portfolio', {...(DATA_PAGES.has(app.page) ? {} : day), list: key === 'changes' ? 'changes' : ''}); // the group's own rows keep a replayed day too
+    if (OF_A_TOOL.has(key)) return routeUrl(key, day);
     if (key === 'overview' || !selector) return routeUrl('overview', {...day, ...(key === 'overview' ? {} : {open: 'review'})});
     return routeUrl('evidence', DayReport.at(selector, publication).extra);
   }

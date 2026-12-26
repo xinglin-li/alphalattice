@@ -24,6 +24,8 @@ from alphalattice.interface.local_application.web import LocalWebError
 from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
     portfolio_update_positions,
 )
+from alphalattice.protocols.plugin_contract.readers import Course, NotHeld
+from alphalattice.tools.look import work as look
 from tests.integration.portfolio_strategy_lab.test_updated_recommendation_review import (
     seed_update,
 )
@@ -385,3 +387,41 @@ def test_a_company_it_cannot_read_is_refused_by_name(read, query, refused):
     """A read names its company, or takes them all, on a day it can read."""
     with pytest.raises(LocalWebError, match=refused):
         getattr(company_days, read)(SimpleNamespace(), query)
+
+
+@pytest.mark.proves("product_host.a_company_swings_the_same_on_its_page_and_in_a_tool")
+@pytest.mark.parametrize("missing", [None, 200], ids=["a whole year", "a session without a price"])
+def test_an_opened_company_and_a_look_at_it_say_one_swing_and_one_fall(prices, missing):
+    """Both from the same closes, the last 252 sessions here; the page holds its own in 32 bits. A
+    year with a session missing gives neither, since a return over two sessions is not a day's."""
+    closes = 100 + 10 * np.sin(np.arange(299) / 5)
+    if missing is not None:
+        closes[missing] = np.nan
+        close = prices.close.copy()
+        close[missing, 0] = np.nan
+        prices = replace(prices, close=close)
+    days = np.array(DAYS[:299], dtype="datetime64[D]")
+    course = Course("A", "SHARE", "A", "CLOSE", days, closes[:, None], closes, price=closes)
+
+    def book_now():
+        raise NotHeld("analysis.nothing_at_work")
+
+    told = look.answer(
+        names=["A"],
+        say=lambda key, **_: key,
+        courses=lambda _names: (course,),
+        book_now=book_now,
+        last_filings=lambda _symbol: (),
+        since=DAYS[250].isoformat(),
+    )
+    figures = told.subjects[0].figures
+    swing, fall = prices.swings(0)
+    if missing is not None:
+        assert (swing, fall) == (None, None)
+        assert {"volatility_annualized", "deepest_fall"} == {
+            one.figure for one in told.lacks if one.needs == "253 sessions in a row"
+        }
+        assert not {"volatility_annualized", "deepest_fall"} & set(figures)
+        return
+    assert figures["volatility_annualized"].value == pytest.approx(swing, abs=1e-6)
+    assert abs(figures["deepest_fall"].value) == pytest.approx(abs(fall), abs=1e-6)

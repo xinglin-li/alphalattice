@@ -17,11 +17,14 @@ run('workbench_side_dock', async () => {
     return {markup:side.innerHTML,rows:markupNodes(side.innerHTML).filter(n=>n.attrs['data-entry']).map(n=>({at:n.attrs['data-entry'],said:said(side.innerHTML,n.attrs['data-entry']),lit:n.attrs['aria-current'],page:new URLSearchParams(n.attrs.href.split('#')[1]).get('page')}))};};
   // Eleven entries, every one always there: the day first, then research, the portfolio and the agent under their names, Data and Settings at the foot. No count, nothing that unfolds, and none for the report.
   for(const [lang,words,titles] of [['en',['Overview','Backtests','Factor tests','Models','Strategies','Holdings','Rebalance','Risks','Research log','Data','Settings'],['Research','Portfolio','Agent']],['zh',['\u603b\u89c8','\u56de\u6d4b','\u56e0\u5b50\u68c0\u9a8c','\u6a21\u578b','\u7b56\u7565','\u6301\u4ed3','\u8c03\u4ed3','\u98ce\u9669\u63d0\u793a','\u7814\u7a76\u8bb0\u5f55','\u6570\u636e','\u8bbe\u7f6e'],['\u7814\u7a76','\u7ec4\u5408','\u667a\u80fd\u4f53']]]) await check('Eleven entries under three names/'+lang,()=>{
-    const {markup,rows}=drawn(localizedContext(lang));
+    const c=localizedContext(lang),drew=drawn(c),{markup}=drew,served=vm.runInContext('TOOL_PAGES',c);
+    // A service's own row stands after the row it names; the eleven stay as they are without it.
+    for(const {id,after} of served)assert.ok(drew.rows.findIndex(r=>r.at===id)>drew.rows.findIndex(r=>r.at===after)&&drew.rows.some(r=>r.at===after),id+' stands after '+after);
+    const ours=at=>!served.some(x=>x.id===at),rows=drew.rows.filter(r=>ours(r.at));
     assert.deepEqual(rows.map(r=>r.at),['overview','portfolio-studies','factor','alpha','strategies','portfolio','changes','evidence','requests','data','settings']);
     assert.deepEqual(rows.map(r=>r.said),words,'each its whole name, with no count');
     assert.deepEqual([...markup.matchAll(/<h2 class="side-title">([^<]*)<\/h2>/g)].map(m=>m[1]),titles);
-    assert.deepEqual(markup.split('<h2 class="side-title">').map(part=>[...part.matchAll(/data-entry="([^"]*)"/g)].length),[1,3,4,3],'one of the agent, and the foot after it');
+    assert.deepEqual(markup.split('<h2 class="side-title">').map(part=>[...part.matchAll(/data-entry="([^"]*)"/g)].filter(m=>ours(m[1])).length),[1,3,4,3],'one of the agent, and the foot after it');
     assert.deepEqual(rows.filter(r=>r.lit).map(r=>[r.at,r.lit]),[['overview','page']],'the page in view is lit');
     counts.places=(counts.places||0)+1;
   });

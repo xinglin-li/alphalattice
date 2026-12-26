@@ -1,5 +1,5 @@
 /* Models: whether each still ranks the returns that follow, what it looks at, and which companies it likes now. Every model trained
- * here stands in a list, those in use first, and beside it the one that is read (`Reader`): its figures, then what stands behind
+ * here or written as a file stands in a list, those in use first, and beside it the one that is read (`Reader`): its figures, then what stands behind
  * them, each in a part whose first line is its answer, and at the right what it is. It draws the Host's one value
  * (`/api/workbench/models`). The methods a model can be trained with, and the plugins, open from the page's menu. */
 const LiveRanking = (() => {
@@ -21,8 +21,8 @@ const LiveRanking = (() => {
   }
 
   /* ---- a model in words and figures ---- */
-  const nameOf = (m) => m.name || methodWords(m.method);
-  const MARKS = {holds: 'passed', fading: 'watch', unproven: 'short'};
+  const nameOf = (m) => m.name || methodWords(m.method), keyOf = (m) => m.task_id || m.trial; // a model's own file is judged, never trained by a study
+  const MARKS = {holds: 'passed', fading: 'watch', untold: 'untold', unproven: 'short'};
   const kindOf = (m) => m.unread ? 'lost' : MARKS[m.standing] || 'none', standOf = (m) => m.unread ? t('workbench.page.judged_lost') : say(m.standing || 'no_record');
   const days = (n) => pluralText(n, 'workbench.page.model_day_one', 'workbench.page.model_day', {n: count(n)}), every = (n) => pluralText(n, 'workbench.page.model_every_one', 'workbench.page.model_every', {n: count(n)});
   const ic = (value) => fmt(value, 3), scoreOf = (value) => say('t', {t: fmt(value, 2)});
@@ -36,7 +36,7 @@ const LiveRanking = (() => {
 
   /* ---- what stands behind its figures, each part under its answer, which its head says while it is folded ---- */
   const part = (title, {n = null, value = '', note = '', shut = false}, body) => Panel.section(title, html`${value ? Board.led(value, note) : ''}${body}`, {n, shut, said: value ? html`<b class="num">${value}</b> ${note}` : ''});
-  const pictured = (m, name) => `model:${m.task_id}:${name}`, marked = (value) => ({value, name: say('mean')});
+  const pictured = (m, name) => `model:${keyOf(m)}:${name}`, marked = (value) => ({value, name: say('mean')});
   /* How many went the right way, and how many the wrong one. */
   const split = (rows, of, word) => { const right = rows.filter((x) => of(x) > 0).length; return {value: count(right), note: say(word, {n: count(rows.length - right)})}; };
   /* Whether its ranking still holds: how each month came out, and over them the mean of the six up to it. */
@@ -49,7 +49,7 @@ const LiveRanking = (() => {
    * has the colour. */
   function tenths(m) {
     const values = m.record.tenths.map((x) => x.excess), last = values.length - 1, rises = values.every((value, i) => !i || value > values[i - 1]), ends = {0: 'tenth_low', [last]: 'tenth_high'};
-    if (values.includes(null)) return '';
+    if (!values.length || values.includes(null)) return '';
     return part(say('tenths'), {value: earned(values[last]), note: `${say('tenth_said', {every: every(m.record.horizon)})}${say(rises ? 'tenth_rises' : 'tenth_mixed')}`},
       Chart.bars(pictured(m, 'tenths'), {label: say('tenths'), parts: true, unit: say('tenth_unit'), rows: values.map((value, i) => ({name: say('tenth', {n: count(i + 1)}), foot: ends[i] ? say(ends[i], {n: count(i + 1)}) : '', value, kind: i === last ? '' : 'rest', said: [[say('tenth_excess'), earned(value)], ['t', fmt(m.record.tenths[i].t, 2)]]}))}));
   }
@@ -94,19 +94,23 @@ const LiveRanking = (() => {
       html`${DataTable.render('model-trainings', {label: say('trainings'), rows, key: (x) => x.month, plain: true, columns, under: (x) => html`<span class="num">${Researches.months(x.start, x.end)}</span>`})}${more}`);
   }
   function excess(v, m) {
+    if (m.record.excess === null) return '';
     const {months} = m.record, word = say('excess', {n: count(v.names)});
     return part(say('excess_months', {n: count(v.names)}), {shut: true, ...split(months, (x) => x.excess, 'months_ahead')},
       Chart.bars(pictured(m, 'excess'), {label: word, parts: true, mark: marked(m.record.excess), rows: months.map((x) => ({name: x.month, value: x.excess, kind: x.excess < 0 ? 'loss' : 'gain', said: [[word, earned(x.excess)]]}))}));
   }
 
   /* ---- one model, read ---- */
+  /* Where it was made: the study that trained it, or the try a file of its own was judged in. */
+  const wayOf = (m) => { const to = (word, ...way) => link(html`${say(word)}${icon('arrow')}`, way[0], 'text-btn compact', way[1]); return m.trial ? to('its_try', 'portfolio-studies', {goal: m.goal || Researches.LOOSE, card: m.trial, part: ''}) : to('open_study', 'alpha', {study: m.task_id, card: '', part: ''}); };
   const years = ({start, end}) => Math.round((Date.parse(end) - Date.parse(start)) / 31557600e3); // of 365.25 days
   function facts(m) {
     const r = m.record, newest = m.trainings[0], learned = newest || m;
     return [{title: say('what'), rows: [
-      [say('method'), methodWords(m.method)],
-      [say('features'), count(m.features)],
-      [say('learns'), html`${pluralText(years(learned), 'workbench.page.model_years_one', 'workbench.page.model_years', {n: count(years(learned))})} \u00b7 <span class="num">${Researches.months(learned.start, learned.end)}</span>`],
+      [say('method'), m.trial ? say('own_file') : methodWords(m.method)],
+      m.trial && [say('judged'), when(m.made)],
+      !m.trial && [say('features'), count(m.features)],
+      !m.trial && [say('learns'), html`${pluralText(years(learned), 'workbench.page.model_years_one', 'workbench.page.model_years', {n: count(years(learned))})} \u00b7 <span class="num">${Researches.months(learned.start, learned.end)}</span>`],
       r && [say('ahead'), say('ahead_said', {days: days(r.horizon)})],
       (r?.trained || newest) && [say('last'), html`<span class="num">${r?.trained || newest.month}</span>`],
       r?.next && [say('next'), html`<span class="num">${r.next}</span>`],
@@ -120,7 +124,7 @@ const LiveRanking = (() => {
       r && {name: say('recent'), value: ic(r.recent), note: r.before === null ? '' : say('before', {ic: ic(r.before)})},
       m.excess !== null && {name: r ? pluralText(r.horizon, 'workbench.page.model_excess_day', 'workbench.page.model_excess_days', {n: count(v.names), days: count(r.horizon)}) : say('excess', {n: count(v.names)}), value: earned(m.excess), tone: Board.toneOf(earned(m.excess)), note: m.excess_t === null ? '' : scoreOf(m.excess_t)},
       r && {name: say('scored'), value: count(r.days), note: say('scored_from', {month: r.start.slice(0, 7)})}], nameOf(m));
-    const missing = m.unread ? notRead(say('records_not_read'), {body: m.unread}, '', btn(t('Try again'), 'ranking-again')) : m.standing ? '' : emptyState(say('no_record_said'), '', '', '', {ask: say('no_record_ask', {name: nameOf(m)})});
+    const missing = m.standing === 'untold' && !m.unread ? html`<p>${t('report.strategy.untold')}</p>` : m.unread ? notRead(say('records_not_read'), {body: m.unread}, '', btn(t('Try again'), 'ranking-again')) : m.standing ? '' : emptyState(say('no_record_said'), '', '', '', {ask: say('no_record_ask', {name: nameOf(m)})});
     const said = r ? html`<p>${say('said', {n: count(r.names), days: days(r.horizon)})}</p>` : '', pair = (...all) => all.some((x) => !isBlank(x)) ? html`<div class="reader-pair">${all}</div>` : '';
     const parts = html`${r ? pair(byMonth(m), tenths(m)) : ''}${pair(leans(m), first(m))}${trainings(m)}${r ? excess(v, m) : ''}`;
     return html`<div class="reader-parts">${missing}${said}${m.ic === null && m.excess === null ? '' : figures}${Panel.beside(parts, facts(m))}</div>`;
@@ -147,9 +151,9 @@ const LiveRanking = (() => {
   const ORDERS = {use: (m) => m.serves.length ? 1 : 0, ic: (m) => m.ic ?? -1}, MANY = 4;
   function list(v) {
     const by = ORDERS[S.order], rows = v && [...v.models].sort((a, b) => by(b) - by(a) || String(b.made).localeCompare(a.made));
-    return Reader.draw('model', {label: say('all'), part: 26, stands: true, lead: v && v.models.length >= MANY ? Board.choose(say('order'), 'ranking-order', S.order, Object.keys(ORDERS).map((x) => [x, say('order_' + x)])) : '', rows, key: (m) => m.task_id,
+    return Reader.draw('model', {label: say('all'), part: 26, stands: true, lead: v && v.models.length >= MANY ? Board.choose(say('order'), 'ranking-order', S.order, Object.keys(ORDERS).map((x) => [x, say('order_' + x)])) : '', rows, key: keyOf,
       row: (m) => ({mark: markOf(m), name: nameOf(m), aside: aged(m.made), under: html`${wordOf(m)}${m.serves.length ? html`<span class="page-chip">${say('in_use')}</span>` : ''}`, figure: m.ic === null ? '' : html`${say('ic')} ${ic(m.ic)}`}),
-      read: (m) => ({name: nameOf(m), state: html`${Board.state(kindOf(m), standOf(m))}${m.serves.length ? html`<span class="page-chip">${say('in_use')}</span>` : ''}`, tools: link(html`${say('open_study')}${icon('arrow')}`, 'alpha', 'text-btn compact', {study: m.task_id, card: '', part: ''}), body: reading(v, m)})});
+      read: (m) => ({name: nameOf(m), state: html`${Board.state(kindOf(m), standOf(m))}${m.serves.length ? html`<span class="page-chip">${say('in_use')}</span>` : ''}`, tools: wayOf(m), body: reading(v, m)})});
   }
   function page() {
     read();

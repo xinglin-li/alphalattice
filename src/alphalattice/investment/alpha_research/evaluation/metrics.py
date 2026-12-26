@@ -11,6 +11,7 @@ from typing import Final, Literal
 import numpy as np
 import numpy.typing as npt
 
+from alphalattice.capabilities.portfolio_backtesting.active_metrics import sample_deviation
 from alphalattice.capabilities.validation.screening_statistics import (
     average_ranks,
     gross_decile_spread,
@@ -488,7 +489,7 @@ def aggregate_candidate_metrics(
     )
     rank_mean = _metric_or_unavailable(rank_ics, reason=rank_reason)
     if len(rank_ics) >= 2:
-        dispersion = float(np.std(np.asarray(rank_ics, dtype=np.float64), ddof=1))
+        dispersion = sample_deviation(np.asarray(rank_ics, dtype=np.float64))
         icir = (
             _available(float(np.mean(rank_ics)) / dispersion)
             if dispersion > 0.0 and math.isfinite(dispersion)

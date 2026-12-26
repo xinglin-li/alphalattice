@@ -1,0 +1,55 @@
+{
+ "title": {
+  "en": "A ticker is not a company",
+  "zh": "股票代码不等于公司"
+ },
+ "names": {
+  "en": [
+   "ticker",
+   "symbol change",
+   "share class",
+   "CUSIP",
+   "ISIN"
+  ],
+  "zh": [
+   "股票代码",
+   "更名",
+   "股份类别"
+  ]
+ },
+ "claim": {
+  "en": "A ticker names a listing for a time. It can change, pass to another company, or stand for one of several share classes.",
+  "zh": "股票代码只在一段时间内对应某只证券：它可能变更、转给另一家公司，或只代表多个股份类别之一。",
+  "by": [
+   "measured"
+  ]
+ },
+ "ignored": {
+  "en": "Two companies' histories are joined into one, or one history ends at a change of name and looks like a failure.",
+  "zh": "两家公司的历史被拼接为一段，或更名使历史中断，看似公司消失。"
+ },
+ "instead": {
+  "en": "Join on an identifier of the security, keep tickers with their dates, and treat each share class as a security of its own.",
+  "zh": "以证券标识符关联，代码须附起止日期，每个股份类别作为独立证券处理。"
+ },
+ "fails": {
+  "en": "Within one day, on one exchange, a ticker names one listing only.",
+  "zh": "同一交易日、同一交易所内，代码唯一对应一只证券。"
+ },
+ "against": {
+  "en": "Identifiers change as well: a company that goes on under the same ticker can receive a new one, so a change needs its own dated record.",
+  "zh": "标识符同样会变：沿用原代码的公司也可能获得新的标识符，因此变更须单独记录日期。",
+  "by": [
+   "measured"
+  ]
+ },
+ "measured": {
+  "en": "Two funds that follow the same index reported the same 503 positions for 30 September 2025, and all 503 matched by identifier, share classes included.",
+  "zh": "两只跟踪同一指数的基金，2025 年 9 月 30 日均报告 503 个持仓，按标识符逐一匹配，全部一致，含不同股份类别。",
+  "when": "2026-12-23"
+ },
+ "use": [
+  "data ask"
+ ],
+ "checked": "2026-12-25"
+}

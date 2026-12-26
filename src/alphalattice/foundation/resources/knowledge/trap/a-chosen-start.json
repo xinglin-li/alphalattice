@@ -1,0 +1,49 @@
+{
+ "title": {
+  "en": "The start was chosen after the result",
+  "zh": "事后选择起始日"
+ },
+ "names": {
+  "en": [
+   "start date",
+   "backtest window",
+   "sample period"
+  ],
+  "zh": [
+   "起始日期",
+   "回测区间"
+  ]
+ },
+ "claim": {
+  "en": "Moving the first day of a test until it looks good is one more way of trying many times.",
+  "zh": "反复移动回测的起始日直到结果好看，等同于多次检验。",
+  "by": [
+   "measured"
+  ]
+ },
+ "ignored": {
+  "en": "The span is told as if it had been the only one, and a chance stretch becomes the evidence.",
+  "zh": "报告时仿佛只有这一段区间，偶然的一段行情成了证据。"
+ },
+ "instead": {
+  "en": "Fix the first day before the first run, or take the longest span there is. Then show the lead year by year.",
+  "zh": "首次运行前确定起始日，或使用可得的最长区间，并逐年列示超额。"
+ },
+ "fails": {
+  "en": "A start set by the data, as the first day a company list exists, is no choice.",
+  "zh": "由数据决定的起始日不属于选择，例如股票池最早可得的日期。"
+ },
+ "against": {
+  "en": "Old years may truly not belong, as before a rule or a market changed. Then the reason is given before the result is seen.",
+  "zh": "较早的年份有时确实不适用，例如制度或市场结构改变之前；此时应在看到结果之前说明理由。"
+ },
+ "measured": {
+  "en": "With no lead at all, a 10-year test passed 1.96 on either side in 5% of 20,000 simulated histories with a fixed start, and in 15% where the start was picked from the first five years.",
+  "zh": "在没有任何超额的 20,000 段模拟历史中，10 年检验在固定起始日下有 5% 超过 1.96（双侧）；从前五年中挑选起始日时为 15%。",
+  "when": "2026-12-25"
+ },
+ "use": [
+  "strategy judge"
+ ],
+ "checked": "2026-12-25"
+}

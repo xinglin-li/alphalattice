@@ -69,7 +69,7 @@ Set up AlphaLattice in this folder as "For AI agents" in the README of https://g
 
 In the Codex terminal or the ChatGPT desktop app, you can [install the plugin](docs/public-source/install.md#codex) instead.
 
-Once Codex confirms setup, **start a new session in the same folder**. Trust the folder if prompted, then send the following request.
+Once Codex confirms setup, **start a new session in the same folder**. The plugin needs no folder trust. For project configuration, follow Codex's prompt. Then send the following request.
 
 ```text
 Positions for December 22, 2026, reviewed.
@@ -100,20 +100,20 @@ if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 
 
 ## For AI agents
 
-If the user asks you to install or use AlphaLattice, follow these steps in the folder they opened. Do not clone this repository, build it or run `uv sync`. Those are development steps and cannot start a first run. If you already cloned this repository into that folder, delete that clone first.
+If the user asks you to install or use AlphaLattice, follow these steps in the folder they opened. Do not clone this repository, build it or run `uv sync`. Those are development steps and cannot start a first run. If that folder holds a clone of this repository, leave it as it is and ask the user to open a new, empty folder.
 
 “Positions” means research holdings for a specific date in AlphaLattice. Never open an account or use a brokerage tool.
 
 1. **Download.** You need [uv](https://docs.astral.sh/uv/getting-started/installation/). Run the command below in PowerShell or Bash. Repeat until it ends with `READY`. On macOS and Linux, use `curl` in place of `curl.exe`.
 
 ```text
-curl.exe -fL --retry 5 --retry-all-errors -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.0/alphalattice-0.3.0-py3-none-any.whl -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.0/alphalattice-runtime-requirements.txt -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.0/alphalattice-runtime-overrides.txt -o alphalattice-codex.toml https://raw.githubusercontent.com/xinglin-li/alphalattice/v0.3.0/.codex/config.toml ; uvx --isolated --managed-python --python 3.14 --from alphalattice==0.3.0 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -c "print('READY')"
+curl.exe -fL --retry 5 --retry-all-errors -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.0/alphalattice-0.3.0-py3-none-any.whl -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.0/alphalattice-runtime-requirements.txt -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.0/alphalattice-runtime-overrides.txt ; uvx --isolated --managed-python --python 3.14 --from alphalattice==0.3.0 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -c "import os; print('READY' if os.path.isfile('alphalattice-0.3.0-py3-none-any.whl') else 'RUN IT AGAIN')"
 ```
 
-2. **Set up only after `READY`.** Run the following as one command. End it with the flag for your host, `--host codex` or `--host claude-code`.
+2. **Set up only after `READY`.** Run the command below with `--host codex` or `--host claude-code` for your app. Setup preserves existing settings.
 
 ```text
-mkdir .codex ; cp alphalattice-codex.toml .codex/config.toml ; uvx --offline --isolated --managed-python --python 3.14 --from alphalattice==0.3.0 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . configure --host codex
+uvx --offline --isolated --managed-python --python 3.14 --from alphalattice==0.3.0 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . configure --host codex
 ```
 
 3. **End your turn as soon as you see `LOCAL_DECLARATIONS_VALIDATED`**, regardless of any other steps offered. The guide, specialists and local server load only at session startup. Tell the user to open a new session in the same folder, trust the folder if prompted and paste their request there. Provide the request ready to paste, with their date and in their language. The report uses that language. For example, `Positions for December 22, 2026, reviewed.` or `给我 2026 年 12 月 22 日的持仓，要复核过的。`
@@ -130,7 +130,7 @@ mkdir .codex ; cp alphalattice-codex.toml .codex/config.toml ; uvx --offline --i
 Positions for December 22, 2026, reviewed.
 ```
 
-The example strategy usually selects just over a hundred stocks from about 500 large US companies. The report shows each weight, its change since the previous day and the companies to watch.
+Your first portfolio holds twenty companies of the Nasdaq-100 in equal parts, chosen by one short Python file you can open and change. Ask for the S&P 500 instead, and two trained models choose just over a hundred companies from about 500. The report shows each weight, its change since the previous day and the companies to watch.
 
 ### Ask why
 
@@ -164,7 +164,7 @@ AlphaLattice checks what happened 1, 5 or 21 trading days later using data on yo
 Does buying the past year's biggest winners beat holding every large US company? Try eight versions, changing one thing at a time.
 ```
 
-Your agent writes each version as one Python file. AlphaLattice backtests it day by day over past prices, compares it with holding every stock in its universe at equal weight, and says whether its excess return can be told from luck. Every version you test raises the bar. In the run at the top of this page all eight versions beat the list, and none by enough to rule out luck. For now a strategy file is judged; it does not run every day yet.
+Your agent writes each version as one Python file. AlphaLattice backtests it day by day over past prices, compares it with holding every stock in its universe at equal weight, and says whether its excess return can be told from luck. Every version you test raises the bar. In the run at the top of this page all eight versions beat the list, and none by enough to rule out luck. Say yes to one that was judged, and it runs every trading day with your daily update, its results beside the range its own past leads you to expect.
 
 ### Add a factor of your own
 
@@ -205,7 +205,7 @@ The report opens in the Workbench. You can also save it as one HTML file that op
 ## How it works
 
 1. **Collect data.** AlphaLattice downloads prices and filings to your computer and records each batch.
-2. **Calculate factors and train models.** The example strategy retrains quarterly on about five years of data, using only prices available at the time.
+2. **Calculate factors and train models.** On the S&P 500 list, the example strategy retrains quarterly on about five years of data, using only prices available at the time.
 3. **Build the portfolio.** AlphaLattice selects stocks by score, assigns weights by rule, accounts for trading costs and estimates risk.
 4. **Read filings.** Your agent checks each company’s new filings for events that could affect holdings.
 5. **Convene the committee.** Four roles cover portfolio management, stock selection, risk and review. Each writes independently before the group debates the findings.
@@ -214,7 +214,7 @@ The report opens in the Workbench. You can also save it as one HTML file that op
 ## How we research, and how we test
 
 - **The more you try, the higher the bar.** Every strategy tried is counted, and the one you pick has to beat the best that luck alone would give among that many.
-- **Only what was known that day.** Every price and filing carries the moment it became public. Nothing later than the decision is used.
+- **Only what was known that day.** Prices stand as of the close of the day a decision is made. A filing counts from the day the SEC published it, and each review says how late it read.
 - **Measured against doing nothing.** Each strategy is compared with simply holding the same list, after the same costs.
 - **Overlapping days are not counted twice.** Errors are estimated over blocks of 21 days, so many days do not look like much evidence.
 - **"We cannot tell" is an answer.** A result no different from luck says so.
@@ -243,7 +243,7 @@ See the [design principles](docs/public-source/design-principles.md) for details
 
 ## The Workbench
 
-In the Claude Code and Codex desktop apps, the Workbench opens in the built-in browser, beside your conversation. In a terminal, your agent gives you a link to open in your own browser. It speaks English and Chinese.
+In the Claude Code and Codex desktop apps, the Workbench opens in the built-in browser, beside your conversation. In a terminal, your agent gives you a link to open in your own browser. In [Orca](docs/public-source/agent-apps.md#what-we-saw-in-each-app), run Claude Code in its terminal and open that link in Orca's browser. It speaks English and Chinese.
 
 <p align="center">
   <picture>
@@ -260,7 +260,7 @@ In the Claude Code and Codex desktop apps, the Workbench opens in the built-in b
 | **Factor tests** | The factors tested, the t value of each and which ones clear the threshold |
 | **Models** | The strategies each model serves and whether its scores agreed with later returns |
 | **Strategies** | The return, drawdown, turnover and cost of each strategy |
-| **Holdings** and **Rebalance** | Each weight, and what is new, increased, reduced or exited |
+| **Holdings** and **Rebalance** | Each weight, and what is new, increased, reduced or exited. Open a company for its own history and reasons |
 | **Risks** | The committee’s verdict and the companies to watch, with the filings behind them |
 | **Research log** | The conclusion, steps and time of every piece of work. Each opens its report, and you can go through what was done step by step |
 | **Data** | How recent and complete your prices and filings are |
@@ -287,12 +287,12 @@ We measured 0.3.0 on one Windows desktop, with one run per case. The first portf
 | Daily update and review | 12.1 min, $0.46 | 16.9 min, $0.08 |
 | One question, eight strategies judged | 11.4 min, $0.32 | 14.9 min, $0.05 |
 
-The background service has a 10 GB memory budget. See the [release notes](docs/public-source/release-notes.md) for test conditions.
+The background service has a 10 GB memory budget. See the [release notes](docs/public-source/release-notes.md) for test conditions. <!-- CUT: 0.3.1 measurements -->
 
 ## What it cannot tell you
 
 - **The built-in strategy is an example.** It illustrates the full workflow without recommending the strategy or proving it profitable.
-- **Survivorship bias inflates historical results.** Studies start from today’s list of companies, which omits those that failed or dropped out earlier.
+- **Survivorship bias inflates historical results.** On the S&P 500 list, studies start from today's companies, which omits those that failed or dropped out earlier, so a result that would have passed there reads Undetermined. On the Nasdaq-100 a strategy file is judged on the companies the index held on each day.
 - **The default screen requires about ten years of price history.** That excludes newer companies such as Palantir, CrowdStrike and Arm.
 - **Reviews cover SEC filings only.** They exclude news and cap the number of filings. Files over 20 MB are skipped. The report names the affected companies.
 - **These holdings are for research only.** They are neither investment advice nor orders. AlphaLattice never trades.
@@ -335,9 +335,6 @@ From 0.2.13 or later, follow the [upgrade steps](docs/public-source/upgrading.md
 
 Still to come:
 
-- **Your own strategy, every day.** A strategy file can be tested today. Once you approve it, it will also run each day, with its results beside what its history led you to expect.
-- **Quick answers.** Ask about one stock, an industry or your portfolio and hear back in seconds, with no study to set up.
-- **Lessons that last.** What a study taught will be kept, checked against later work and handed to the next agent.
 - **Your agents in view.** Who does the work, with which prompts and skills, and how well it goes.
 - **A wider search.** Several strategies tried in one request, where a return came from, and when a strategy stopped working.
 - **More choices.** Your own stock universe, schedule, risk model and data source.

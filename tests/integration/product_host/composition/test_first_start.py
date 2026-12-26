@@ -13,8 +13,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Never
 
+import duckdb
 import pytest
 
+from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.environment import package_versions
 from alphalattice.control.data_platform.maintenance.contracts import (
     MaintenanceTrigger,
@@ -23,7 +25,7 @@ from alphalattice.control.data_platform.maintenance.contracts import (
 from alphalattice.control.data_platform.maintenance.registry import (
     DuckDbWorkspaceMaintenanceRegistry,
 )
-from alphalattice.control.product_host.composition import first_start
+from alphalattice.control.product_host.composition import day_facts, first_start
 from alphalattice.control.product_host.composition.local_web_session import (
     LocalPortfolioWebSession,
 )
@@ -38,6 +40,11 @@ from alphalattice.control.workspace_runtime.database import WorkspaceDatabase
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.foundation.data_layer import history, history_execution_outcomes, history_startup
 from alphalattice.foundation.data_layer.upgrade import PROGRESS, Family, UpgradeRunner
+from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
+from alphalattice.foundation.market_data_ops.storage.duckdb import (
+    MarketDataRepository,
+    holds_market,
+)
 from alphalattice.interface.local_application import cli
 from alphalattice.interface.local_application.client import (
     LocalResearchClient,
@@ -47,6 +54,7 @@ from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.identity import blake3_filename
 from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.host_requests import _json, _request
+from tests.workspace_maintenance.acquisition_manifest import acquisition_manifest
 
 TEST_SOURCE = "src/alphalattice/control/product_host/composition/first_start.py"
 OUTCOMES = Path("artifacts/data-operations/execution-outcomes")
@@ -468,6 +476,54 @@ def test_first_start_reuses_only_the_recorded_family_inputs(
                     assert committed == list(
                         first_start.FileDigestTrust.stamp(workspace / "new-store.json")
                     )
+
+
+@pytest.mark.proves("product_host.first_start_asks_a_clean_workspace_once")
+def test_a_new_workspace_read_before_its_first_data_starts_again(tmp_path: Path) -> None:
+    """A question about its data update, or its index, leaves maintenance tables and no market in a
+    new workspace: its next start stands, and so does the one after its first market. One that
+    holds a part of an older release's market tables is still refused."""
+    workspace = tmp_path / "workspace"
+    initialize_research_workspace(workspace)
+    host = _started(workspace)
+    try:
+        answer = LocalResearchClient(workspace).request({"operation": "DATA_UPDATE_PLAN"})
+        assert answer["failure_code"] == "workspace_data_update.not_configured", answer
+        assert host.operations.data_update.index_notes(date(2026, 12, 24)) == []
+        # A study asked here is answered in the product's words: no market is no list yet.
+        client = LocalResearchClient(workspace)
+        studies = client.request({"operation": "EXPERIMENT_CONTROLS"})
+        assert "CatalogException" not in json.dumps(studies), studies
+        for operation in ("DATA_ISSUES", "PENDING_DECISIONS"):  # nothing waits, and it says so
+            assert client.request({"operation": operation}).get("status") != "REFUSED", operation
+    finally:
+        host.stop()
+    store = MarketDataRepository(workspace)
+    assert store.path.is_file()
+    assert store.source_admission_manifest(market_profile_id="no-market") is None
+    assert not holds_market(store)
+    # A decision table that cannot be read is never taken for none.
+    panel = PanelStateRepository(store.database, market_data=store)
+    assert panel.feature_input_decisions() == ()
+    with store.database.connect(read_only=False) as broken:
+        broken.execute("CREATE TABLE feature_input_agent_case (case_token VARCHAR)")
+    with pytest.raises(duckdb.BinderException, match="case_json"):
+        panel.feature_input_decisions()
+    with store.database.connect(read_only=False) as mended:
+        mended.execute("DROP TABLE feature_input_agent_case")
+    assert day_facts.index_listing(workspace) is None
+    assert day_facts.listing_prices(workspace, ["one"], date(2026, 12, 1), date(2026, 12, 24)) == {}
+
+    _started(workspace).stop()
+    store.bootstrap(acquisition_manifest())
+    assert holds_market(store)
+    _started(workspace).stop()
+
+    with store.database.connect(read_only=False) as broken:
+        broken.execute("COMMENT ON TABLE market_profile IS NULL")
+        broken.execute("DROP TABLE raw_daily_bar_current")
+    with pytest.raises(DataError, match="complete market tables"):
+        _started(workspace)
 
 
 @pytest.mark.proves("product_host.first_start_asks_a_clean_workspace_once")

@@ -21,6 +21,7 @@ from itertools import chain
 from typing import TYPE_CHECKING, Any, Final, Literal, Protocol
 
 from alphalattice.capabilities.domain_contracts import telemetry_names as telemetry
+from alphalattice.kernel.config import AGENT_HOSTS
 
 from .contracts import (
     ObservationReadCursor,
@@ -438,8 +439,8 @@ class LogObservations:
                     AND json_extract(attrs, '$.observation.source_kind') = 'PRODUCT_OPERATION'
                     AND json_extract(attrs, '$.observation.authority') = 'OPERATIONAL_ASSERTION'
                     AND json_extract(attrs, '$.subject.agent_vendor')
-                        IN ('codex', 'claude-code')))"""
-            args = [self._workspace, native_session_id]
+                        IN (SELECT value FROM json_each(?))))"""
+            args = [self._workspace, native_session_id, json.dumps(list(AGENT_HOSTS))]
         elif native_session_id is not None:
             where += f" AND {_NATIVE_SESSION} = ?"
             args.append(native_session_id)

@@ -39,8 +39,7 @@ def holdings(readback: Mapping[str, Any]) -> list[dict[str, Any]]:
     history = tuple(Publication.model_validate(v) for v in readback.get("history", []))
     positions = portfolio_update_positions(value, history)
     previous = positions.preceding or positions.weights
-    book = None if value.pending_proposal is None else value.pending_proposal.input
-    components = getattr(book, "components", None) or (() if book is None else (book,))
+    components = _parts(getattr(value.pending_proposal, "input", None))
     names = [f"C{n}" for n in range(1, len(components) + 1)]  # a component's floor alias
     scores: dict[str, dict[str, float]] = {}
     for name, component in zip(names, components, strict=False):
@@ -228,6 +227,24 @@ _FACTS: Final = {
         "{kept}; past the exit line at {out}, held by tranches formed on earlier sessions until "
         "each rebalances: {tranche}.",
     ),
+    "asked": (
+        "ALPHA.held",
+        "publication",
+        "The strategy is a file, so no score ranks its names. At the {formation} close it asked "
+        "for {n} names, {share:.0%} of the part due; held today and not asked for then: {other}.",
+    ),
+    "silent": (
+        "ALPHA.held",
+        "publication",
+        "The strategy is a file, and at the {formation} close it gave no answer ({why}); the book "
+        "keeps what it held.",
+    ),
+    "scoreless": (
+        "ALPHA.cost",
+        "publication",
+        "A strategy file gives no scores, so none is set against the {cost:.3%} cost of today's "
+        "change.",
+    ),
     "spread": (
         "ALPHA.cost",
         "publication",
@@ -297,6 +314,12 @@ _FACTS: Final = {
         "Package hash {same} the installed book's; observed through {seen}; enters {entry} "
         "from the {formation} close; the update advanced its data through the {target} session.",
     ),
+    "bytes": (
+        "CRO.process",
+        "publication",
+        "The bytes that answered {same} those put to work; observed through {seen}; enters {entry} "
+        "from the {formation} close; the update advanced its data through the {target} session.",
+    ),
     "caps": (
         "CRO.rules",
         "publication",
@@ -311,14 +334,25 @@ _FACTS: Final = {
 """Each fact's question, source record and the Host's words; a writer gives its values."""
 
 
+def _traded(held: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """What the floor's own holdings say was traded and cost, whatever else can be read."""
+    from alphalattice.capabilities.portfolio_backtesting.contracts import (  # lazy: on use
+        PortfolioCostPolicy,
+        PortfolioPerSideCostAssumption,
+    )
+
+    moved = np.asarray([0.5 * sum(abs(h["change"]) for h in held)])
+    side = [
+        PortfolioPerSideCostAssumption.from_bps_per_side(b).platform_cost_bps for b in ("5", "10")
+    ]
+    cost = [
+        PortfolioCostPolicy().cost_fraction(one_way_turnover=moved, cost_bps=b)[0] for b in side
+    ]
+    return {"components": [], "settled": [], "turnover": moved[0], "cost": cost}
+
+
 def _view(readback: Mapping[str, Any], held: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """The book's sealed records as the facts read them, by reading and differencing only."""
-    from alphalattice.capabilities.portfolio_backtesting.contracts import (
-        PortfolioCostPolicy as Policy,
-    )
-    from alphalattice.capabilities.portfolio_backtesting.contracts import (
-        PortfolioPerSideCostAssumption as Side,
-    )
     from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
         PortfolioUpdatePublication as Publication,
     )
@@ -326,10 +360,7 @@ def _view(readback: Mapping[str, Any], held: Sequence[Mapping[str, Any]]) -> dic
         installed_strategies,
     )
 
-    moved = np.asarray([0.5 * sum(abs(h["change"]) for h in held)])
-    side = [Side.from_bps_per_side(b).platform_cost_bps for b in ("5", "10")]
-    cost = [Policy().cost_fraction(one_way_turnover=moved, cost_bps=b)[0] for b in side]
-    view: dict[str, Any] = {"components": [], "settled": [], "turnover": moved[0], "cost": cost}
+    view = _traded(held)
     try:
         value = Publication.model_validate(readback["publication"])
         earlier = [Publication.model_validate(v) for v in readback.get("history", [])]
@@ -393,8 +424,16 @@ def _scores(part: Any) -> dict[str, float]:
 
 
 def _parts(book_input: Any) -> tuple[Any, ...]:
-    """A book input's component inputs, one for a single-component book."""
+    """A book input's component inputs, one for a single-component book; none for a strategy
+    file's answer, which no model scored, and none without an input."""
+    if book_input is None or _files_answer(book_input) is not None:
+        return ()
     return tuple(getattr(book_input, "components", None) or (book_input,))
+
+
+def _files_answer(book_input: Any) -> Any | None:
+    """A book input that is a strategy file's answer; None for a model's, or for none."""
+    return book_input if getattr(book_input, "kind", None) == "FileDayAnswer" else None
 
 
 def _listed(items: Iterable[str]) -> str:
@@ -452,7 +491,7 @@ def _book(readback: Mapping[str, Any], held: Sequence[Mapping[str, Any]]) -> dic
     try:
         return _view(readback, held)
     except (ArithmeticError, LookupError, TypeError, ValueError, AttributeError):
-        return {"components": [], "settled": [], "turnover": 0.0, "cost": [0.0, 0.0]}
+        return _traded(held)
 
 
 def _read(writer: Any, *records: Any) -> Said:
@@ -615,7 +654,26 @@ def _alpha_values(held: Sequence[Mapping[str, Any]], view: Mapping[str, Any]) ->
     said = [s for c in view["components"] for s in _component_values(c, *rules)]
     names = [k for c in view["components"] for k in c["mine"]]
     shared = _listed(sorted({alias[k] for k in names if names.count(k) > 1}))
+    said += _file_values(held, view)
     return [*said, ("shared", dict(shared=shared) if names else None)]
+
+
+def _file_values(held: Sequence[Mapping[str, Any]], view: Mapping[str, Any]) -> Said:
+    """What a strategy file asked for, or why it did not answer; nothing for a model's book."""
+    answer = _files_answer(getattr(view.get("proposal"), "input", None))
+    if answer is None:
+        return []
+    formation, why = answer.formation_session, answer.no_answer
+    if why is not None:
+        said = ("silent", dict(formation=formation, why=why.words))
+    else:
+        asked = dict(answer.asked)
+        other = _listed(h["alias"] for h in _held(held) if h["listing_id"] not in asked)
+        said = (
+            "asked",
+            dict(formation=formation, n=len(asked), share=sum(asked.values()), other=other),
+        )
+    return [said, ("scoreless", dict(cost=view["cost"][0]))]
 
 
 def _component_values(
@@ -659,9 +717,9 @@ def _risk_values(
     readback: Mapping[str, Any], held: Sequence[Mapping[str, Any]], view: Mapping[str, Any]
 ) -> Said:
     """How the book can hurt today, each against its cap or its weight."""
-    risk, recipe = readback.get("date_risk") or {}, view.get("recipe")
+    risk, most = readback.get("date_risk") or {}, _name_cap(readback, view)
     w = sorted((h["weight"] for h in held), reverse=True) or [0.0]
-    cap = f"{recipe.aggregate_name_cap:.0%} name" if recipe else "undeclared name"
+    cap = "undeclared name" if most is None else f"{most:.0%} name"
     view_ = dict(view=risk_view(risk, held)) if risk.get("risk_status") == "EVALUATED" else None
     covered = risk.get("covered_weight")
     return [
@@ -671,6 +729,14 @@ def _risk_values(
     ]
 
 
+def _name_cap(readback: Mapping[str, Any], view: Mapping[str, Any]) -> float | None:
+    """The most of the book one name may be: the installed recipe's, or the strategy file's own."""
+    if (recipe := view.get("recipe")) is not None:
+        return float(recipe.aggregate_name_cap)
+    declared = (readback.get("file") or {}).get("largest_name")
+    return None if declared is None else float(declared)
+
+
 def _cro_values(
     readback: Mapping[str, Any],
     evidence: Mapping[str, Any],
@@ -678,10 +744,10 @@ def _cro_values(
     view: Mapping[str, Any],
 ) -> Said:
     """What is wrong or undisclosed, each against the book, the minimum or the declaration."""
-    scope, split, recipe, proposal = (
+    scope, split, most, proposal = (
         evidence.get("scope_coverage") or {},
         evidence.get("coverage") or {},
-        view.get("recipe"),
+        _name_cap(readback, view),
         view.get("proposal"),
     )
     weight = {h["alias"]: h["weight"] for h in held}
@@ -690,9 +756,15 @@ def _cro_values(
         for c in evidence.get("issue_cards") or ()
     ]
     flagged = sum(weight[a] for a in {a for _, hit, _ in cards for a in hit})
-    sealed = (readback.get("realized_performance") or {}).get("strategy_package_hash")
-    used = getattr(getattr(proposal, "input", None), "strategy_package_hash", sealed)
-    same = "matches" if not sealed or used == sealed else "differs from"
+    decided = getattr(proposal, "input", None)
+    if (answer := _files_answer(decided)) is not None:
+        fact, sealed = "bytes", (readback.get("file") or {}).get("file_hash")
+        same = "match" if answer.file_hash == sealed else "cannot be shown to be"
+    else:
+        fact = "package"
+        sealed = (readback.get("realized_performance") or {}).get("strategy_package_hash")
+        used = getattr(decided, "strategy_package_hash", sealed)
+        same = "matches" if not sealed or used == sealed else "differs from"
     largest = max((h["weight"] for h in held), default=0.0)
     when = getattr(proposal, "schedule", None)
     seen = getattr(view.get("value"), "observed_through", None)
@@ -706,8 +778,8 @@ def _cro_values(
         ("flagged", dict(flagged=flagged, cards=len(cards))),
         *_coverage(scope, split),
         ("review", dict(now=review_now(readback))),
-        ("package", dict(same=same, seen=seen, target=target, **dates) if when else None),
-        ("caps", dict(w=largest, cap=recipe.aggregate_name_cap) if recipe else None),
+        (fact, dict(same=same, seen=seen, target=target, **dates) if when else None),
+        ("caps", None if most is None else dict(w=largest, cap=most)),
         ("dissents", {}),
     ]
 

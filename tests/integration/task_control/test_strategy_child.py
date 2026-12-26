@@ -21,9 +21,11 @@ from packaging.requirements import Requirement
 
 from alphalattice.capabilities.domain_contracts import spawn, waits
 from alphalattice.control.task_control import strategy_child, strategy_guard
-from alphalattice.control.task_control.strategy_authoring import STARTS, sample_days
+from alphalattice.control.task_control.file_exam import sample_days, sample_past
+from alphalattice.control.task_control.strategy_authoring import STARTS
 from alphalattice.control.task_control.strategy_child import StrategyChild
 from alphalattice.control.task_control.strategy_guard import StrategyRefused
+from alphalattice.control.task_control.strategy_learning import Learns
 from tests._support.process_end import process_end
 
 TEST_SOURCE = "src/alphalattice/control/task_control/strategy_child.py"
@@ -196,15 +198,19 @@ def test_a_child_at_fault_leaves_no_process_and_no_file(
 
 @pytest.mark.proves("task_control.a_strategys_child_ends_whole")
 def test_a_file_loads_the_numerical_libraries_and_no_engine(tmp_path: Path) -> None:
-    """One real child fits with scikit-learn, names a time zone and answers; a file that asks
-    for an engine that opens files by itself is told, by its line, that it is not there."""
+    """One real child fits with scikit-learn, answers by the fitted model read back from its bytes,
+    and names a time zone; a file that asks for an engine that opens files by itself is told, by
+    its line, that it is not there."""
     fits = STARTS["hold-the-list"].replace(
         "def positions(day):\n",
-        "import pandas as pd\nfrom sklearn.linear_model import Ridge\n\n\ndef positions(day):\n"
+        "import pandas as pd\nfrom sklearn.linear_model import Ridge\n\n\ndef fit(day):\n"
+        "    x, y = day.learn(sessions=60, ahead=5)\n"
+        "    return Ridge().fit(x.fillna(0.5), y)\n\n\ndef positions(day):\n"
         "    pd.Timestamp(day.date, tz='America/New_York')\n"
-        "    Ridge().fit(day.scores, day.returns.iloc[-1])\n",
+        "    assert len(day.model.predict(day.ranks.fillna(0.5))) == len(day.names)\n",
     )
     with StrategyChild(fits.encode(), tmp_path) as child:
+        child.model = _fit(fits, tmp_path, child)
         answer = child.shares(DAY, {"NAME001": 1.0})
     with (
         pytest.raises(StrategyRefused, match="strategy_import_refused: duckdb") as refused,
@@ -214,3 +220,76 @@ def test_a_file_loads_the_numerical_libraries_and_no_engine(tmp_path: Path) -> N
 
     assert dict(answer) == dict.fromkeys(DAY.names, 0.01) and refused.value.line == 1
     assert child.start_seconds > 0 and (child.memory_held or sys.platform != "win32")
+
+
+_LEARNS = """
+import os
+import numpy as np
+
+HERE = os.path.dirname(os.environ["HOME"])
+
+
+def fit(day):
+    x, y = day.learn(sessions=60, ahead=5)
+    given = "past.table" in os.listdir(HERE)
+    x = x.fillna(0.5).to_numpy()
+    slope = np.linalg.solve(x.T @ x + np.eye(x.shape[1]), x.T @ y.to_numpy())
+    return {"slope": slope, "asked": [], "given": given}
+
+
+def positions(day):
+    day.model["asked"].append(day.date)
+    alone = day.model["given"] and "past.table" not in os.listdir(HERE)
+    share = 0.25 if alone and len(day.model["asked"]) == 1 else 0.5
+    best = (day.ranks.fillna(0.5).to_numpy() @ day.model["slope"]).argmax()
+    return {day.names[best]: share}
+"""
+
+
+def _fit(source: str, scratch: Path, child: StrategyChild | None = None) -> bytes:
+    """What a file's own new child learns, or one that has started."""
+    with sample_past(Learns("quarter", 60, 5), DAY).written(scratch) as written:
+        if child is not None:
+            return child.fit(DAY, written)
+        with StrategyChild(source.encode(), scratch) as own:
+            return own.fit(DAY, written)
+
+
+@pytest.mark.proves("task_control.a_fit_is_made_and_read_in_its_files_own_processes")
+def test_two_processes_learn_the_same_bytes_and_one_reads_the_others(tmp_path: Path) -> None:
+    """What a fit returned comes back as equal bytes from two processes. The second first
+    answers days by what the other learned: it reads that afresh for each, though the file changes
+    its copy, and finds no file of past days where the fit had its own."""
+    first = _fit(_LEARNS, tmp_path)
+    with StrategyChild(_LEARNS.encode(), tmp_path) as child:
+        child.model = first
+        answers = [child.shares(DAY, {}) for _ in range(2)]
+        second = _fit(_LEARNS, tmp_path, child)
+
+    assert first == second and len(first) > 100
+    assert answers[0] == answers[1] and [share for _, share in answers[0]] == [0.25]
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.proves("task_control.a_fit_is_made_and_read_in_its_files_own_processes")
+@pytest.mark.parametrize(
+    ("returns", "code", "words"),
+    [
+        pytest.param("None", "strategy_fit_invalid", "returned nothing", id="nothing"),
+        pytest.param("lambda: 1", "strategy_fit_invalid", "cannot be kept", id="no-bytes"),
+        pytest.param("bytes(17_000_000)", "strategy_fit_invalid", "17.0 MB", id="too-large"),
+        pytest.param("day.model", "strategy_failed", "no model", id="its-own-model"),
+        pytest.param("open('/etc/hosts')", "strategy_read_refused", "hosts", id="opens-a-file"),
+    ],
+)
+def test_a_fit_that_returns_nothing_to_keep_is_refused(
+    tmp_path: Path, returns: str, code: str, words: str
+) -> None:
+    """What cannot be handed on as a few megabytes is named, and the process and its past days
+    are gone."""
+    source = "def fit(day):\n    return " + returns + "\n\n\ndef positions(day):\n    return {}\n"
+
+    with pytest.raises(StrategyRefused, match=code) as refused:
+        _fit(source, tmp_path)
+
+    assert words in refused.value.detail and not list(tmp_path.iterdir())

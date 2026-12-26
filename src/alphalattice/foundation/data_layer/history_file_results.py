@@ -1,4 +1,4 @@
-"""What a strategy file's try came to, on the log beside its entry.
+"""What a file's try came to, on the log beside its entry.
 
 `record_result` writes the measures of a running try and ends it as completed; `record_failure`
 ends one its own file stopped. Each is one unit, so a try that has ended always has its scorecard
@@ -10,9 +10,11 @@ read (`strategy_lead.word`), and is stored nowhere.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
 from typing import Final, NamedTuple
 
 from alphalattice.foundation.data_layer import return_series
@@ -23,17 +25,21 @@ from alphalattice.foundation.data_layer.history_file_tries import (
     counted,
     fail,
 )
-from alphalattice.foundation.data_layer.history_runtime import define_in
-from alphalattice.foundation.data_layer.log import HostLog, uuid7
+from alphalattice.foundation.data_layer.log import HostLog, define_in, uuid7
 
-SCORECARD: Final = "strategy_scorecard"
-"""The artifact type of a judged file's scorecard; its body is its workspace's."""
-_SCORECARD_TEXT: Final = "A strategy file's scorecard: its book and its list's on the same days."
 LEAD: Final = "strategy_lead"
 LEAD_ERROR: Final = "strategy_lead_error"
 SESSIONS: Final = "strategy_judged_sessions"
 """How many sessions a file was judged on: with the lead, its error and the files tried, all that
 the word it got is worked out from (`strategy_lead.word`)."""
+RANKING: Final = "model_ranking"
+RANKING_ERROR: Final = "model_ranking_error"
+RANKED_DAYS: Final = "model_ranked_days"
+DAYS_TOGETHER: Final = "model_days_together"
+"""How many days stay together in a model's error: the one number more its word needs."""
+_RANKING_YEAR: Final = "model_ranking_in_a_year"
+_COUNTED: Final = frozenset({SESSIONS, RANKED_DAYS, DAYS_TOGETHER})
+"""The measures that count sessions; every other is a ratio."""
 _METRICS: Final[Mapping[str, tuple[str, str]]] = {
     LEAD: ("higher", "A file's yearly return above holding its own list, both after costs."),
     LEAD_ERROR: ("none", "How far a file's yearly lead would move had the days come otherwise."),
@@ -44,7 +50,45 @@ _METRICS: Final[Mapping[str, tuple[str, str]]] = {
     "book_traded_a_year": ("none", "The share of itself a book trades one way in a year."),
     "book_costs_a_year": ("lower", "The return a book gives up to its trading costs in a year."),
 }
-"""Each measure's better direction and what it is; every one but the sessions is a ratio."""
+"""Each measure's better direction and what it is."""
+_MODEL_METRICS: Final[Mapping[str, tuple[str, str]]] = {
+    RANKING: ("higher", "How a model's scores ranked what followed, on average, -1 to 1."),
+    _RANKING_YEAR: ("higher", "The same over one calendar year."),
+    RANKING_ERROR: ("none", "How far a model's ranking would move had the days come otherwise."),
+    RANKED_DAYS: ("none", "How many days a model's scores were read on."),
+    DAYS_TOGETHER: ("none", "How many days stay together in a model's error."),
+}
+
+
+class Scorecard(NamedTuple):
+    """How a kind of file's scorecard stands on the log; its body is its workspace's."""
+
+    type: str
+    """Its artifact type."""
+    text: str
+    lead: str
+    """The measure its word is of."""
+    error: str
+    metrics: Mapping[str, tuple[str, str]]
+
+
+SCORECARDS: Final[Mapping[str, Scorecard]] = {
+    "strategy": Scorecard(
+        "strategy_scorecard",
+        "A strategy file's scorecard: its book and its list's on the same days.",
+        LEAD,
+        LEAD_ERROR,
+        _METRICS,
+    ),
+    "model": Scorecard(
+        "model_scorecard",
+        "A model file's scorecard: how its scores ranked the returns that followed.",
+        RANKING,
+        RANKING_ERROR,
+        _MODEL_METRICS,
+    ),
+}
+"""Each kind of file's, by the kind an entry names."""
 CHANCE_SCORE: Final = "chance_brier_score"
 """What a settled chance scores: the square of how far it stood from what came."""
 _CHANCE_TEXT: Final = "How far the chance given at an entry stood from what came, squared."
@@ -54,12 +98,37 @@ TOO_SHORT: Final = "span_too_short"
 BOOK_MEASURES: Final = tuple(name for name in _METRICS if name.startswith("book_"))
 """What is measured of the file's book and of its list's alike."""
 _RESULT: Final = (
-    "SELECT a.content_digest, max(CASE WHEN n.name = ? THEN m.value END),"
-    " max(CASE WHEN n.name = ? THEN m.value END)"
+    "SELECT a.content_digest,"
+    " max(CASE WHEN n.name IN (SELECT value FROM json_each(?)) THEN m.value END),"
+    " max(CASE WHEN n.name IN (SELECT value FROM json_each(?)) THEN m.value END)"
     " FROM artifact a LEFT JOIN measure m ON m.artifact_id = a.artifact_id"
     " LEFT JOIN definition_name n ON n.definition_id = m.metric_id AND n.family = 'metric'"
-    " WHERE a.trial_id = ? AND a.type_id = (SELECT definition_id FROM definition_name"
-    " WHERE family = 'artifact_type' AND name = ?) GROUP BY a.artifact_id"
+    " WHERE a.trial_id = ? AND a.type_id IN (SELECT definition_id FROM definition_name"
+    " WHERE family = 'artifact_type' AND name IN (SELECT value FROM json_each(?)))"
+    " GROUP BY a.artifact_id"
+)
+
+
+_EPOCH: Final = datetime.fromtimestamp(0, UTC)
+YEAR_OPENED: Final = "strategy_file.year_opened"
+_YEAR_TEXT: Final = "The prices kept from a judged strategy file were opened to put it to work."
+_YEAR_SPEC: Final = {
+    "work": False,
+    "subject": "trial",
+    "required": ["after", "through"],
+    "text": "none",
+    "durable": True,
+}
+_YEAR: Final = (
+    "SELECT recorded_us FROM event WHERE type = ? AND subject_id = ? ORDER BY seq LIMIT 1"
+)
+YEAR_SHOWN: Final = "strategy_file.year_shown"
+_SHOWN_TEXT: Final = "What the prices kept from a judged strategy file came to, once all were read."
+_SHOWN_SPEC: Final = _YEAR_SPEC | {"required": ["through", "list_revision", "document"]}
+_SHOWN: Final = (
+    "SELECT json_extract(attrs, '$.document') FROM event WHERE type = ? AND subject_id = ?"
+    " AND json_extract(attrs, '$.through') = ? AND json_extract(attrs, '$.list_revision') = ?"
+    " ORDER BY seq LIMIT 1"
 )
 _CHANCE: Final = (
     "SELECT p.prediction_id, p.confidence, p.score, json_extract(e.attrs, '$.came_true'),"
@@ -73,6 +142,28 @@ _NEWEST: Final = (
     " JOIN definition_name n ON n.definition_id = r.method_id"
     " WHERE n.family = 'method' AND n.name = ? AND json_extract(r.params, '$.file') = ?"
     " AND s.workspace_id = ? AND t.state <> 'cancelled' ORDER BY t.registered_seq DESC LIMIT 1"
+)
+_ENDED: Final = (
+    "SELECT 1 FROM trial t JOIN recipe r ON r.recipe_key = t.recipe_key"
+    " JOIN selection s ON s.selection_id = t.selection_id"
+    " JOIN definition_name n ON n.definition_id = r.method_id"
+    " WHERE n.family = 'method' AND n.name = ? AND json_extract(r.params, '$.file') = ?"
+    " AND s.workspace_id = ? AND t.state IN ('completed', 'failed') LIMIT 1"
+)
+_WRITTEN: Final = (
+    "SELECT min(e.recorded_us) FROM trial t JOIN recipe r ON r.recipe_key = t.recipe_key"
+    " JOIN definition_name n ON n.definition_id = r.method_id"
+    " JOIN event e ON e.seq = t.registered_seq"
+    " WHERE n.family = 'method' AND n.name = ? AND json_extract(r.params, '$.file') = ?"
+)
+_JUDGED: Final = (
+    "SELECT t.trial_id, h.goal_id, e.recorded_us, a.content_digest FROM artifact a"
+    " JOIN trial t ON t.trial_id = a.trial_id JOIN selection s ON s.selection_id = t.selection_id"
+    " JOIN event e ON e.seq = t.ended_seq"
+    " LEFT JOIN hypothesis h ON h.hypothesis_id = t.hypothesis_id"
+    " WHERE a.type_id = (SELECT definition_id FROM definition_name"
+    " WHERE family = 'artifact_type' AND name = ?) AND s.workspace_id = ? AND t.state = 'completed'"
+    " ORDER BY t.registered_seq DESC"
 )
 
 
@@ -99,8 +190,28 @@ class FileResult:
     chance its writer gave it is left unscored."""
 
 
+@dataclass(frozen=True)
+class ScoresResult:
+    """What a judged model came to, as the log keeps it."""
+
+    scorecard: str
+    """The digest of its scorecard's document."""
+    lead: float
+    """How its scores ranked what followed, on average, from -1 to 1."""
+    error: float | None
+    """None over a span too short for one."""
+    days: int
+    """How many days it is the average of."""
+    together: int
+    """How many of them stay together in the error."""
+    years: Sequence[tuple[int, float]]
+    """Each calendar year's own."""
+    tells: bool
+    """Whether the span is long enough for the ranking to mean anything."""
+
+
 class Chance(NamedTuple):
-    """The chance a file was given at its entry to beat holding its list, and what came."""
+    """The chance a file was given at its entry to come out above zero, and what came."""
 
     given: float
     came_true: bool | None
@@ -115,7 +226,8 @@ class TryResult(NamedTuple):
 
     scorecard: str
     lead: float | None
-    """None, like the error, when its own file stopped it."""
+    """A strategy's lead over its list, or how a model's scores ranked what followed; None, like
+    the error, when its own file stopped it."""
     error: float | None
 
 
@@ -124,7 +236,6 @@ class StandingResult(NamedTuple):
 
     scorecard: str
     lead: float | None
-    """None, like the error, when its own file stopped it."""
     error: float | None
     files_then: int
     """How many files had been tried when this one started, itself among them."""
@@ -134,12 +245,19 @@ class StandingResult(NamedTuple):
     chance: Chance
 
 
-def measures_of(result: FileResult) -> list[tuple[str, int, dict[str, str | int], float]]:
+def measures_of(
+    result: FileResult | ScoresResult,
+) -> list[tuple[str, int, dict[str, str | int], float]]:
     """A result as the measures the log keeps: each one's name, version, whose it is and value.
 
     Raises:
         KeyError: A book lacks one of `BOOK_MEASURES`.
     """
+    if isinstance(result, ScoresResult):
+        error = [] if result.error is None else [(RANKING_ERROR, 1, {}, result.error)]
+        years = [(_RANKING_YEAR, 1, {"year": year}, mean) for year, mean in result.years]
+        counted = [(RANKED_DAYS, 1, {}, result.days), (DAYS_TOGETHER, 1, {}, result.together)]
+        return [(RANKING, 1, {}, result.lead), *error, *counted, *years]
     measures: list[tuple[str, int, dict[str, str | int], float]] = [
         (LEAD, 1, {}, result.lead),
         (LEAD_ERROR, 1, {}, result.error),
@@ -155,9 +273,9 @@ def measures_of(result: FileResult) -> list[tuple[str, int, dict[str, str | int]
     return measures
 
 
-def settled(given: float, result: FileResult | None) -> Chance:
+def settled(given: float, result: FileResult | ScoresResult | None) -> Chance:
     """What came of the chance `given` once a try ended with `result`; None did not run. It came
-    true when the lead is above zero, whatever word that lead gets."""
+    true when the lead, or a model's ranking, is above zero, whatever word that gets."""
     if result is None:
         return Chance(given, None, None, NOT_RUN)
     if not result.tells:
@@ -168,7 +286,12 @@ def settled(given: float, result: FileResult | None) -> Chance:
 
 
 def record_result(
-    log: HostLog, workspace: str, trial: str, result: FileResult, *, actor: tuple[str, str]
+    log: HostLog,
+    workspace: str,
+    trial: str,
+    result: FileResult | ScoresResult,
+    *,
+    actor: tuple[str, str],
 ) -> None:
     """Keep a running try's result and end it as completed: all of it or none of it.
 
@@ -176,26 +299,40 @@ def record_result(
         DataError: `trial` is no running try of this workspace.
     """
     measures = measures_of(result)
+    kind = "model" if isinstance(result, ScoresResult) else "strategy"
     with log.unit() as con:
         complete(log, workspace, trial, actor=actor)
-        artifact = _scorecard(log, con, workspace, trial, result.scorecard, actor)
+        artifact = _scorecard(log, con, workspace, trial, result.scorecard, actor, kind)
         log.record(
             "result.recorded", artifact, {"measures": measures}, workspace=workspace, actor=actor
         )
-        recipe = con.execute("SELECT recipe_key FROM trial WHERE trial_id = ?", (trial,)).fetchone()
-        series, body = return_series.produced(
-            trial, recipe[0], result.months, result.monthly_returns, 1
-        )
-        log.record(
-            "artifact.produced",
-            ("artifact", uuid7()),
-            series,
-            body=body,
-            workspace=workspace,
-            actor=actor,
-        )
+        if isinstance(result, FileResult):
+            _keep_returns(log, con, workspace, trial, result, actor)
         _settle(log, con, workspace, trial, actor, result)
     log.flush()
+
+
+def _keep_returns(
+    log: HostLog,
+    con: sqlite3.Connection,
+    workspace: str,
+    trial: str,
+    result: FileResult,
+    actor: tuple[str, str],
+) -> None:
+    """The months of a file's own book, as the series other results are set beside."""
+    recipe = con.execute("SELECT recipe_key FROM trial WHERE trial_id = ?", (trial,)).fetchone()
+    series, body = return_series.produced(
+        trial, recipe[0], result.months, result.monthly_returns, 1
+    )
+    log.record(
+        "artifact.produced",
+        ("artifact", uuid7()),
+        series,
+        body=body,
+        workspace=workspace,
+        actor=actor,
+    )
 
 
 def record_failure(
@@ -205,12 +342,13 @@ def record_failure(
     fault: FileFault,
     scorecard: str,
     *,
+    kind: str = "strategy",
     actor: tuple[str, str],
 ) -> None:
     """End a running try by what its own file did, with the scorecard that says it."""
     with log.unit() as con:
         fail(log, workspace, trial, fault, actor=actor)
-        _scorecard(log, con, workspace, trial, scorecard, actor)
+        _scorecard(log, con, workspace, trial, scorecard, actor, kind)
         _settle(log, con, workspace, trial, actor)
     log.flush()
 
@@ -221,7 +359,7 @@ def _settle(
     workspace: str,
     trial: str,
     actor: tuple[str, str],
-    result: FileResult | None = None,
+    result: FileResult | ScoresResult | None = None,
 ) -> None:
     """Say what came of the chance a try was entered with: a score, or why it has none."""
     prediction, given, *_ = con.execute(_CHANCE, (trial, METHOD)).fetchone()
@@ -245,26 +383,78 @@ def _scorecard(
     trial: str,
     digest: str,
     actor: tuple[str, str],
+    kind: str,
 ) -> tuple[str, str]:
     """A try's scorecard as its artifact, its type and measures defined before the first."""
-    for name, (direction, text) in _METRICS.items():
-        unit = "sessions" if name == SESSIONS else "ratio"
+    card = SCORECARDS[kind]
+    for name, (direction, text) in card.metrics.items():
+        unit = "sessions" if name in _COUNTED else "ratio"
         spec = {"unit": unit, "direction": direction, "params": {}}
         define_in(log, con, "metric", name, text, spec, workspace=workspace)
-    kept = {"storage": "none", "table": None, "measures": sorted(_METRICS), "keep": "forever"}
-    define_in(log, con, "artifact_type", SCORECARD, _SCORECARD_TEXT, kept, workspace=workspace)
+    kept = {"storage": "none", "table": None, "measures": sorted(card.metrics), "keep": "forever"}
+    define_in(log, con, "artifact_type", card.type, card.text, kept, workspace=workspace)
     artifact = ("artifact", uuid7())
     profile = {
-        "type": SCORECARD,
+        "type": card.type,
         "type_version": 1,
         "identity_kind": "content",
         "storage": "none",
-        "meaning": _SCORECARD_TEXT,
+        "meaning": card.text,
         "trial_id": trial,
         "content_digest": digest,
     }
     log.record("artifact.produced", artifact, profile, workspace=workspace, actor=actor)
     return artifact
+
+
+def open_year(
+    log: HostLog, workspace: str, trial: str, *, after: date, through: date, actor: tuple[str, str]
+) -> None:
+    """Mark that the prices kept from a judged try are shown to it, before any of them is read. A
+    try whose year is open keeps its first mark."""
+    with log.unit() as con:
+        if con.execute(_YEAR, (YEAR_OPENED, trial)).fetchone() is None:
+            define_in(
+                log, con, "event_type", YEAR_OPENED, _YEAR_TEXT, _YEAR_SPEC, workspace=workspace
+            )
+            span = {"after": after.isoformat(), "through": through.isoformat()}
+            log.record(YEAR_OPENED, ("trial", trial), span, workspace=workspace, actor=actor)
+    log.flush()
+
+
+def year_opened(log: HostLog, trial: str) -> date | None:
+    """The day the prices kept from a try were first shown to it, or None while they are shut."""
+    found = log.read(_YEAR, (YEAR_OPENED, trial))
+    if not found:
+        return None
+    return (_EPOCH + timedelta(microseconds=found[0][0])).date()
+
+
+def record_year(
+    log: HostLog,
+    workspace: str,
+    trial: str,
+    *,
+    through: date,
+    list_revision: str,
+    document: str,
+    actor: tuple[str, str],
+) -> None:
+    """Keep what a try's opened prices came to by one session for one version of its list, named
+    by its document, once every one of them was read."""
+    with log.unit() as con:
+        define_in(log, con, "event_type", YEAR_SHOWN, _SHOWN_TEXT, _SHOWN_SPEC, workspace=workspace)
+        shown = {"through": through.isoformat(), "list_revision": list_revision}
+        shown |= {"document": document}
+        log.record(YEAR_SHOWN, ("trial", trial), shown, workspace=workspace, actor=actor)
+    log.flush()
+
+
+def year_shown(log: HostLog, trial: str, through: date, list_revision: str) -> str | None:
+    """The document of what a try's opened prices came to by a session for that version of its
+    list, or None while no run through them has ended there."""
+    found = log.read(_SHOWN, (YEAR_SHOWN, trial, through.isoformat(), list_revision))
+    return str(found[0][0]) if found else None
 
 
 def newest_try(log: HostLog, workspace: str, file: str) -> str | None:
@@ -273,9 +463,41 @@ def newest_try(log: HostLog, workspace: str, file: str) -> str | None:
     return str(found[0][0]) if found else None
 
 
+def judged_before(log: HostLog, workspace: str, file: str) -> bool:
+    """Whether a try of these bytes has had its verdict in a workspace."""
+    return bool(log.read(_ENDED, (METHOD, file, workspace)))
+
+
+def first_entered(log: HostLog, file: str) -> date:
+    """The day these bytes were first entered in any workspace of this log: the first at which it
+    is proved that they were as they are."""
+    ((at,),) = log.read(_WRITTEN, (METHOD, file))
+    return (_EPOCH + timedelta(microseconds=at)).date()
+
+
+class JudgedTry(NamedTuple):
+    """A try whose file ran over its span."""
+
+    trial: str
+    goal: str | None
+    """The research it was entered for."""
+    ended_us: int
+    scorecard: str
+    """Its document, by its content's digest."""
+
+
+def judged(log: HostLog, workspace: str, kind: str) -> list[JudgedTry]:
+    """Every try of a kind of file that ran over its span in a workspace, the last entered
+    first."""
+    return [JudgedTry(*row) for row in log.read(_JUDGED, (SCORECARDS[kind].type, workspace))]
+
+
 def try_result(con: sqlite3.Connection, trial: str) -> TryResult | None:
     """What a try came to, or None while it is open and when a person stopped it."""
-    found = con.execute(_RESULT, (LEAD, LEAD_ERROR, trial, SCORECARD)).fetchone()
+    cards = SCORECARDS.values()
+    named = ([card.lead for card in cards], [card.error for card in cards])
+    types = json.dumps([card.type for card in cards])
+    found = con.execute(_RESULT, (*map(json.dumps, named), trial, types)).fetchone()
     return None if found is None else TryResult(*found)
 
 
@@ -295,21 +517,33 @@ def file_result(log: HostLog, trial: str) -> StandingResult | None:
 __all__ = [
     "BOOK_MEASURES",
     "CHANCE_SCORE",
+    "DAYS_TOGETHER",
     "LEAD",
     "LEAD_ERROR",
     "NOT_RUN",
-    "SCORECARD",
+    "RANKED_DAYS",
+    "RANKING",
+    "RANKING_ERROR",
+    "SCORECARDS",
     "SESSIONS",
     "TOO_SHORT",
     "Chance",
     "FileResult",
+    "JudgedTry",
+    "ScoresResult",
     "StandingResult",
     "TryResult",
     "file_result",
+    "first_entered",
+    "judged",
     "measures_of",
     "newest_try",
+    "open_year",
     "record_failure",
     "record_result",
+    "record_year",
     "settled",
     "try_result",
+    "year_opened",
+    "year_shown",
 ]

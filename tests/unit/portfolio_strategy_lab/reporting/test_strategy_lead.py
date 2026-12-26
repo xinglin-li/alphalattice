@@ -5,12 +5,17 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import (
     SPOKEN_FROM,
     TOGETHER,
+    UNTOLD_SAID,
+    UNTOLD_WAY,
     Lead,
     Word,
     bar,
+    error_of,
+    kept_together,
     lead,
     word,
 )
@@ -49,7 +54,26 @@ def test_a_span_of_one_block_has_a_lead_and_no_error(sessions: int) -> None:
 
     assert found.yearly == pytest.approx(ahead.mean() * 252)
     assert (found.error is None) == (sessions <= TOGETHER)
-    assert word(found, 1, sessions) is Word.TOO_SHORT
+    assert word(found, 1, sessions, todays_members=False) is Word.TOO_SHORT
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_leads_error_is_the_block_bootstraps_own")
+def test_a_model_that_looks_far_ahead_is_given_the_error_its_shared_sessions_leave() -> None:
+    """Readings whose neighbours share 20 of 21 sessions, 60 made-up spans of a thousand days. The
+    true error is worked out from the overlap; days kept together no longer than it give 82%."""
+    draw, days, ahead = np.random.default_rng(7), 1000, 21
+    shared = np.arange(1 - ahead, ahead)
+    true = np.sqrt(np.sum((ahead - abs(shared)) * (1 - abs(shared) / days)) / days)
+
+    given = [
+        error_of(
+            np.convolve(draw.normal(size=days + ahead - 1), np.ones(ahead), "valid"),
+            together=kept_together(ahead),
+        )
+        for _ in range(60)
+    ]
+
+    assert 0.88 < np.mean(given) / true < 1.02
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_files_word_follows_its_lead_and_the_files_tried")
@@ -84,5 +108,18 @@ def test_the_bar_rises_with_the_files_tried_and_on_a_shorter_span(
 )
 def test_the_word_a_lead_is_given(found: Lead | None, files: int, missing: int, said: Word) -> None:
     """A lead of 1.715 errors passes for one file and not for two; however large, it has no word
-    on a span one session too short."""
-    assert word(found, files, SPOKEN_FROM - missing) is said
+    on a span one session too short. On today's members the one word that changes is better."""
+    sessions = SPOKEN_FROM - missing
+    assert word(found, files, sessions, todays_members=False) is said
+    on_todays = Word.UNTOLD if said is Word.BETTER else said
+    assert word(found, files, sessions, todays_members=True) is on_todays
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_files_word_follows_its_lead_and_the_files_tried")
+def test_the_reason_nobody_can_tell_is_one_sentence_wherever_it_is_read() -> None:
+    """The scorecard's words and the pages', and the question that puts a file to work."""
+    words = catalog_words()
+    assert words["report.strategy.untold"]["en"] == UNTOLD_SAID
+    assert words["report.strategy.untold_way"]["en"] == UNTOLD_WAY
+    asked = words["strategy_deploy.past_of_a_file_untold"]
+    assert all(asked[tongue].endswith(words["report.strategy.untold"][tongue]) for tongue in asked)

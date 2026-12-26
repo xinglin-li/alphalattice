@@ -977,6 +977,7 @@ def test_an_open_review_reuses_its_sealed_bundles_at_the_reopened_workspace(
         EvidenceReviewBundles,
     )
     from alphalattice.control.product_host.composition.roads import RoadLedger
+    from alphalattice.protocols.actor_execution.bundles import BUNDLE_CATEGORY, bundle_slot
 
     original = host(workspace_artifacts=True)
     _sub_agents_read(original)
@@ -998,6 +999,7 @@ def test_an_open_review_reuses_its_sealed_bundles_at_the_reopened_workspace(
     relative = folders[0].relative_to(origin)
     binding = EvidenceReviewBundles(original.review).agent_bundle(str(folders[0]))
     assert binding is not None
+    record = original.review.artifacts._path(BUNDLE_CATEGORY, binding.record_hash)
     ledger = original.session.operations.roads.ledger
     raw = RoadLedger(ledger.workspace_id, log=ledger._log).read(road)
     assert raw is not None and raw.checkpoint[3]["answer_folders"] == [
@@ -1028,8 +1030,9 @@ def test_an_open_review_reuses_its_sealed_bundles_at_the_reopened_workspace(
         if where == "copied-cold-host":
             _continue_with_cold_review_host(root, road, host, capsys, monkeypatch)
             return
+        if where == "in-flight-copy":  # before a Host opens it: on Windows a reader holds the file
+            (root / record.relative_to(origin)).unlink()
         reopened = host(root, workspace_artifacts=True)
-    from alphalattice.protocols.actor_execution.bundles import BUNDLE_CATEGORY, bundle_slot
 
     folder = root / relative
     if where == "second-copy":
@@ -1052,7 +1055,6 @@ def test_an_open_review_reuses_its_sealed_bundles_at_the_reopened_workspace(
         assert EvidenceReviewBundles(reopened.review).agent_bundle(str(folder)) == binding
         return
     if where == "in-flight-copy":
-        reopened.review.artifacts._path(BUNDLE_CATEGORY, binding.record_hash).unlink()
         refused = _run(reopened, road_id=road)
         assert refused.get("failure_code") == "road.folder_outside_workspace", refused
         still_held = reopened.session.operations.roads.ledger.read(road)
@@ -2513,7 +2515,7 @@ def _oversized_analyst_dispatch(
         summary = _lead(service, capsys, *line, view="summary")
     file = Path(summary["full_answer"]["file"])
     assert file == Path(summary["output_file"]) and file.is_relative_to(workspace / "output")
-    assert file.read_bytes() == raw
+    assert json.loads(file.read_bytes()) == whole
     saved = _lead(
         service,
         capsys,
@@ -3359,7 +3361,10 @@ class _ScriptedHost:
         self.skipped = skipped
         self.early_carried: set[str] | None = None  # what the date briefed beside the book carried
         self.preparations = 0
-        self.review = SimpleNamespace(briefed_by=self._briefed_by)
+        self.review = SimpleNamespace(
+            briefed_by=self._briefed_by,
+            unfiled_briefs=lambda selector: frozenset(),  # every carried reading is filed
+        )
         self.standing: int | None = None  # the person's answer: read here, up to this many
         self.asked: list[int] = []  # each reading choice asked, by its count of bundles
 
@@ -4360,6 +4365,182 @@ def test_a_completed_update_cannot_rewake_a_road_waiting_for_its_writer(
     host.settle()
     assert host.preparations == 1
     assert roads.ledger.read(road_id).checkpoint is not None
+
+
+@pytest.mark.proves("product_host.a_lead_drives_a_review_in_three_road_runs")
+@pytest.mark.parametrize(
+    ("came_in", "stands"),
+    [
+        pytest.param(set(), False, id="the-committee-reads-at-once"),
+        pytest.param(set(), True, id="the-review-made-stands"),
+        pytest.param({"u04"}, False, id="a-name-came-in"),
+    ],
+)
+def test_a_later_day_with_nothing_newly_filed_ends_reviewed(
+    scripted: Any, tmp_path: Path, came_in: set[str], stands: bool
+) -> None:
+    """A day whose holdings filed nothing since they were read goes on to its review by the
+    readings that stand: the CRO is asked over the day's own positions, or the review already
+    made of them is its end. Only a name that came in is read first."""
+    host, roads = scripted(set(), {"u01", "u02"} | came_in)
+    host.read, host.states[host.update] = {"u01", "u02"}, "SUCCEEDED"
+    published, plain = "blake3:" + "c" * 64, host.execute
+
+    def execute(request: Any, caller: str = "HUMAN") -> dict[str, Any]:
+        answer: dict[str, Any] = plain(request, caller=caller)
+        if stands and request.operation == "EVIDENCE_CRO":
+            return answer | {
+                "state": "REVIEW_PUBLISHED",
+                "review_publication_hash": published,
+                "next_requests": {},
+            }
+        return answer
+
+    host.execute = execute
+    given = {
+        "strategy_package_id": "BAL",
+        "bundle_directory": str(tmp_path / "ws" / "review"),
+        "update_task_id": host.update,
+    }
+    answer = roads.run(
+        road="evidence-review", given=given, road_id=None, decision=None, checkpoint=None,
+        wake=None, wait_seconds=20, caller="EXTERNAL_AUTOMATION",
+    )  # fmt: skip
+    asked = []
+    while answer["status"] == "JUDGEMENT":
+        asked.append(answer["next_action"])
+        _read_and_send(roads, answer)
+        answer = _ran(roads, answer["road_id"], answer["checkpoint_seq"])
+    assert asked == ["DISPATCH_ANALYSTS"] * bool(came_in) + ["DISPATCH_CRO"] * (not stands)
+    assert host.briefed == [("update_task_id", name) for name in sorted(came_in)]
+    assert (answer["status"], answer["checkpoint"]["status"]) == ("ENDED", "REVIEW_PUBLISHED")
+    publication = answer["checkpoint"]["publication"]
+    assert publication["review_publication_hash"] == published
+    assert publication["subject"] == host.dated
+    assert "review" not in (answer.get("next_requests") or {})
+
+
+@pytest.mark.proves("product_host.a_lead_drives_a_review_in_three_road_runs")
+def test_an_updates_review_names_the_day_it_reads_and_the_days_that_one_replaced(
+    scripted: Any, tmp_path: Path
+) -> None:
+    """regression (12-26): an update had published two entry days. Asked to review the earlier,
+    an agent read the newest day's filings and its review first and found the day out last."""
+    from alphalattice.control.product_host.composition.evidence_road import EVIDENCE_REVIEW
+
+    host, roads = scripted(set(), {"u01"})
+    host.states[host.update], plain, days = "SUCCEEDED", host.execute, {}
+
+    def execute(request: Any, caller: str = "HUMAN") -> dict[str, Any]:
+        answer: dict[str, Any] = plain(request, caller=caller)
+        if request.operation == "RESEARCH_UPDATE_READBACK":
+            answer["update"] |= days
+        return answer
+
+    host.execute = execute
+
+    def started(folder: str) -> dict[str, Any]:
+        given = {
+            "strategy_package_id": "BAL",
+            "bundle_directory": str(tmp_path / "ws" / folder),
+            "update_task_id": host.update,
+        }
+        answer: dict[str, Any] = roads.run(
+            road="evidence-review", given=given, road_id=None, decision=None, checkpoint=None,
+            wake=None, wait_seconds=20, caller="EXTERNAL_AUTOMATION",
+        )  # fmt: skip
+        return answer
+
+    one = started("one")
+    roads.cancel(one["road_id"])
+    earlier = {**host.dated, "update_publication_hash": "blake3:" + "a" * 64}
+    days |= {
+        "entry_session": "2026-12-28",
+        "replaced": [{"entry_session": "2026-12-24", "review_selector": earlier}],
+    }
+    two = started("two")
+    assert one["next_action"] == two["next_action"] == "DISPATCH_ANALYSTS"
+    assert "2026-12" not in one["detail"]
+    first = two["detail"].removesuffix(one["detail"])
+    assert first != two["detail"] and first.index("2026-12-28") < first.index("2026-12-24")
+    # So does a road that finds the newest day reviewed before: that answer brings its own `book`.
+    found = {"book": {"result_hash": None}, "positions": {"update_task_id": host.update, **days}}
+    assert EVIDENCE_REVIEW.refs(found | {"status": "REVIEW_PUBLISHED"})["says_first"] in first
+
+
+@pytest.mark.proves("product_host.a_refused_step_stops_its_road")
+def test_a_preparation_of_a_replaced_day_ends_its_road_and_leaves_the_update_free(
+    scripted: Any, tmp_path: Path
+) -> None:
+    """regression (12-26): the road stayed open on a refusal no walk of it could pass, so each new
+    start on the update joined it and met the refusal again. The start it offers now goes on."""
+    code = "alternative_evidence.preparation_of_a_replaced_day"
+    host, roads = scripted(set(), {"u01"})
+    host.states[host.update], plain = "SUCCEEDED", host.execute
+    words = "Prepared for 2026-12-24, which 2026-12-28 replaced."
+
+    def execute(request: Any, caller: str = "HUMAN") -> dict[str, Any]:
+        if request.operation == "EVIDENCE_PREPARE" and request.preparation_binding_hash:
+            host.sent.append(request.operation)
+            return {"status": "REFUSED", "failure_code": code, "detail": words}
+        answer: dict[str, Any] = plain(request, caller=caller)
+        return answer
+
+    host.execute = execute
+    given = {
+        "strategy_package_id": "BAL",
+        "bundle_directory": str(tmp_path / "ws" / "review"),
+        "update_task_id": host.update,
+        "evidence_as_of": "2026-12-26T09:33:08+00:00",
+        "preparation_binding_hash": "blake3:" + "f" * 64,
+    }
+
+    def run(**sent: Any) -> dict[str, Any]:
+        named = {"road": None, "given": None, "road_id": None} | sent
+        answer: dict[str, Any] = roads.run(
+            **named, decision=None, checkpoint=None, wake=None, wait_seconds=20,
+            caller="EXTERNAL_AUTOMATION",
+        )  # fmt: skip
+        return answer
+
+    ended = run(road="evidence-review", given=given)
+    assert (ended["status"], ended["failure_code"], ended["detail"]) == ("ENDED", code, words)
+    assert run(road_id=ended["road_id"]) == ended
+    offered = ended["next_requests"]["review"]
+    assert offered.pop("operation") == "ROAD_RUN"
+    again = run(road=offered["road"], given=offered["road_inputs"])
+    assert again["road_id"] != ended["road_id"]
+    assert again["next_action"] == "DISPATCH_ANALYSTS", again
+
+
+@pytest.mark.proves("product_host.a_lead_drives_a_review_in_three_road_runs")
+def test_a_day_whose_holdings_never_filed_ends_in_its_own_words(
+    scripted: Any, tmp_path: Path
+) -> None:
+    """With no reading to stand on there is no review: the road ends saying why, and names no
+    step, since every review request would be refused."""
+    host, roads = scripted(set(), {"u01"})
+    host.read, host.states[host.update], plain = {"u01"}, "SUCCEEDED", host.execute
+    words = "No holding filed anything with the SEC in the last 90 days."
+
+    def execute(request: Any, caller: str = "HUMAN") -> dict[str, Any]:
+        answer: dict[str, Any] = plain(request, caller=caller)
+        if request.operation == "EVIDENCE_PREPARE":
+            return answer | {"disposition": "NOTHING_FILED", "detail": words}
+        return answer | ({"next_requests": {}} if request.operation == "EVIDENCE_CRO" else {})
+
+    host.execute = execute
+    given = {
+        "strategy_package_id": "BAL",
+        "bundle_directory": str(tmp_path / "ws" / "review"),
+        "update_task_id": host.update,
+    }
+    answer = roads.run(
+        road="evidence-review", given=given, road_id=None, decision=None, checkpoint=None,
+        wake=None, wait_seconds=20, caller="EXTERNAL_AUTOMATION",
+    )  # fmt: skip
+    assert (answer["status"], answer["checkpoint"]["detail"]) == ("ENDED", words)
+    assert not answer.get("next_requests") and "CRO_REVIEW_DOSSIER" not in host.sent
 
 
 @pytest.mark.proves("product_host.a_lead_drives_a_review_in_three_road_runs")

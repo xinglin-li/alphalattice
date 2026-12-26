@@ -65,6 +65,7 @@ BEFORE: dict[str, tuple[str, ...]] = {
         "._authority",
         "control.product_host.composition.research_update_automation.ResearchUpdateAutomation"
         "._lock",
+        "control.product_host.composition.strategy_watch._ONE_PROMISE",
         "control.product_host.composition.task_supervision.TaskSupervisor._lock",
         "control.product_host.composition.verification_sweep.StudyVerificationSweep.admission",
         "control.product_host.composition.workspace_activity.WorkspaceActivity._keeping",
@@ -101,11 +102,13 @@ BEFORE: dict[str, tuple[str, ...]] = {
         "control.product_host.composition.native_usage_reader.NativeUsageReader._reading",
         "control.product_host.composition.strategy_day_operations._ONE_EXPORT",
         "evidence.alternative_evidence.storage.world._ADMITTING",
+        "foundation.data_layer.asking.StatementReader._turn",  # its `waits` publishes first
         "foundation.data_layer.knowledge.NumpyVectorIndex._guard",
         "foundation.data_layer.log.HostLog._lexical_guard",
         "foundation.data_layer.log.HostLog.knowledge_cache_lock",
         "foundation.data_layer.recall._guard",
         "foundation.data_layer.risk_history._writing",
+        "foundation.data_layer.taken._ONE_TAKE",  # held over the reader's turn
     ),
 }
 """The locks outside the order a thread may hold when it takes the data layer's, by the reason:
@@ -146,6 +149,7 @@ AFTER: dict[str, tuple[str, ...]] = {
         "foundation.data_layer.result_receipts.ResultReceiptFrontier.lock",
         "foundation.market_data_ops.storage.market_snapshots._READ_LOCK",
         "interface.local_application.company_names.CompanyNames._lock",
+        "interface.local_application.lookup._BUILDING",
         "investment.alpha_research.experiments.development_chunk_identity._VERIFIED_CHUNK_LOCK",
         "investment.alpha_research.scores.heterogeneous_replay"
         ".AdmittedHeterogeneousCurrentClosure._array_lock",
@@ -165,6 +169,7 @@ AFTER: dict[str, tuple[str, ...]] = {
         "foundation.data_layer.encoders.StaticEncoder._lock",
         "foundation.data_layer.history_runtime._catalog_lock",
         "foundation.data_layer.log._committed_guard",
+        "foundation.data_layer.passages.Passages._lock",
         "foundation.data_layer.reading.CatalogReader._lock",
         "foundation.data_layer.reading.LogReader._turn",
         "kernel.storage.port._LOCK",
@@ -176,6 +181,7 @@ AFTER: dict[str, tuple[str, ...]] = {
         "control.product_host.composition.application_session._TASK_READER_POLICY",
         "control.product_host.composition.plugin_operations._staging_lock",
         "control.product_host.composition.work_notes.WorkNotes._starting",
+        "control.product_host.composition.years_behind_task.YearsBehind._starting",
         "control.task_control.child._ExclusiveStop._lock",
         "control.task_control.child._WORKER_LOCK",
         "control.task_control.plugin_staging.PluginStaging._lock",
@@ -229,6 +235,7 @@ AFTER: dict[str, tuple[str, ...]] = {
         "evidence.alternative_evidence.runtime.execution.TaskCpuLeases._turn",
         "evidence.alternative_evidence.runtime.progress.PreparationProgress._lock",
         "evidence.alternative_evidence.runtime.service.EvidenceWriter._turn",
+        "foundation.data_layer.asking.StatementReader._state",
         "foundation.data_layer.history_runtime._lock",
         "foundation.market_data_ops.runtime.universe_onboarding.CurrentUniverseOnboarding"
         "._stream_hydrations.refill_gate",

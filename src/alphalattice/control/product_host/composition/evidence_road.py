@@ -33,6 +33,7 @@ from pydantic import ValidationError
 from alphalattice.control.product_host.composition.answer_turns import ANALYST_PART_ANSWERS
 from alphalattice.control.product_host.composition.evidence_review_application import (
     CARRIED_LISTINGS,
+    REPLACED_DAY,
     ReviewOutcome,
 )
 from alphalattice.control.product_host.composition.evidence_review_bundles import (
@@ -60,6 +61,7 @@ from alphalattice.interface.local_application.cli_contract import (
     RequestProvenance,
     outcome_of,
     task_state,
+    worded,
     worded_refusal,
 )
 from alphalattice.interface.local_application.client import (
@@ -476,8 +478,10 @@ def _analyses(walk: RoadWalk) -> dict[str, Any] | None:
     bundle; until then the road holds at the Analysts' briefs. A first use's book: filed only,
     each unit as its answers complete, then the road goes on to the date's positions."""
     bundles = walk.held.get("analyst_bundles") or []
+    if not bundles and not _first_use(walk):  # nothing to read: the CRO's bundle is held
+        return _publication(walk) if walk.held.get("cro_bundle") else {"status": WAITING}
     if not bundles:
-        return None if _first_use(walk) else {"status": WAITING}
+        return None
     if _first_use(walk):
         return _book_filed(walk, bundles)
     answers, failed = _analyst_answers(walk, bundles)
@@ -771,6 +775,10 @@ def _preparation(walk: RoadWalk) -> dict[str, Any] | None:
     except LocalResearchClientError as error:
         return _refused(error)
     if isinstance(ready, dict):
+        if ready.get("failure_code") == REPLACED_DAY:  # this start again, without that binding
+            named = {k: v for k, v in walk.inputs.items() if k not in _CAPTURED and v is not None}
+            start = {"operation": "ROAD_RUN", "road": EVIDENCE_REVIEW.name, "road_inputs": named}
+            return {**ready, "next_requests": {"review": start}}
         if found.update and not _first_use(walk) and ready.get("failure_code") == UNFILED:
             return _carried_briefs(walk) or ready  # sealed with nothing to read, its carry unfiled
         return ready
@@ -792,6 +800,8 @@ def _keep_round(walk: RoadWalk, prepared: str) -> None:
         walk.kept["round"] = prepared[-12:]
 
 
+_CAPTURED: Final = frozenset({"evidence_as_of", "preparation_binding_hash"})
+"""The inputs that name one captured preparation."""
 UNFILED: Final = "alternative_evidence.briefed_reading_unfiled"
 HOLDER_ENDED: Final = "road.briefs_holder_ended"
 
@@ -827,12 +837,15 @@ def _briefs_holder(walk: RoadWalk, unfiled: frozenset[str]) -> str | None:
 
 
 def _briefs(walk: RoadWalk) -> dict[str, Any] | None:
-    """The book's Analyst briefs; a first use's book with nothing to read goes on to the date.
+    """The book's Analyst briefs; with nothing to read, its review by the readings that stand
+    (`_review_by_what_stands`), and a first use's book goes on to the date.
     A first use's briefs keep the listings the book's preview names, which the date reads
     (`_book_listings`), and brief the date's positions beside the book's when they are
     published (`_early_date`): one pool of Analysts, the date's marked as the date's."""
     if not _first_use(walk):
-        return _carried_briefs(walk) or _prepared(walk, _root(walk))
+        final = _carried_briefs(walk) or _prepared(walk, _root(walk))
+        nothing = final.get("next_action") == "READ_EVIDENCE"
+        return _review_by_what_stands(walk, _root(walk)) if nothing else final
     ready: ReviewPreparation = walk.state["ready"]
     issuers = _issuer_listings(ready.preview).values()
     listings = frozenset(one for held in issuers for one in held)
@@ -933,18 +946,38 @@ def _date_read(
     finally:
         CARRIED_LISTINGS.reset(token)
     marked = {"date_again": True} if again else {}
-    if final.get("next_action") != "READ_EVIDENCE":
-        return {**final, **marked}
-    # The date's Evidence and CRO read, as its readback offers it; its `review` is this road's
-    # own start (`review_requests`), never a request its walk sends.
-    review = walk.chain.offered(found.readback, "evidence_state")
+    if final.get("next_action") == "READ_EVIDENCE":
+        final = _review_by_what_stands(walk, root)
+    return {**final, **marked}
+
+
+def _review_by_what_stands(walk: RoadWalk, root: Path) -> dict[str, Any]:
+    """The review of a book whose filings were all read before: the one already made of these
+    positions, its end, or the CRO's bundle over them, asked at once. A book no reading is held
+    of, since none of its holdings filed, ends there in its preparation's words."""
+    found: ReviewSubject = walk.state["found"]
+    # A date's `review` is this road's own start (`review_requests`), never sent by its walk.
+    offer = "evidence_state" if found.update else "review"
+    review = walk.chain.offered(found.readback, offer)
     if review is None:
         return walk.chain.stop("book_readback", found.readback)
+    subject = {("positions" if found.update else "book"): found.subject}
     try:
         evidence = walk.chain.send("evidence", review)
+        if evidence.get("state") == "REVIEW_PUBLISHED":
+            publication = {
+                "review_publication_hash": evidence["review_publication_hash"],
+                "subject": {key: value for key, value in review.items() if key != "operation"},
+                "state": evidence["state"],
+            }
+            return {**evidence, **subject, "status": "REVIEW_PUBLISHED", "publication": publication}
+        prepared = walk.state["ready"].prepared
+        if prepared.get("disposition") == "NOTHING_FILED":
+            words = {"next_action": "READ_EVIDENCE", "detail": prepared.get("detail")}
+            return {**subject, "status": "EVIDENCE_PREPARED", **words}
         read = review_read(
             walk.chain,
-            package,
+            walk.inputs["strategy_package_id"],
             evidence,
             [],
             roles=set(),
@@ -954,8 +987,7 @@ def _date_read(
         )
     except LocalResearchClientError as error:
         return _refused(error)
-    # the CRO judges the date's book: its selector
-    return {"positions": found.subject, **read, **marked}
+    return {**subject, **read}  # the CRO judges this book, by its selector
 
 
 def _book_listings(walk: RoadWalk) -> frozenset[str] | dict[str, Any]:
@@ -1072,6 +1104,12 @@ def _refs(final: Mapping[str, Any]) -> dict[str, Any]:
     if isinstance(book := final.get("book") or final.get("positions"), dict):
         kept = ("task_id", "result_hash", "review_selector")  # a date's: its update's own selector
         refs["book"] = {key: book[key] for key in kept if key in book}
+    positions = final.get("positions")
+    if isinstance(positions, dict) and (replaced := positions.get("replaced")):
+        refs["says_first"] = cast(str, worded("evidence_review.reads_the_newest_day")).format(
+            newest=positions["entry_session"],
+            replaced=", ".join(dict.fromkeys(day["entry_session"] for day in replaced)),
+        )
     if isinstance(evidence := final.get("evidence"), dict):
         refs["evidence"] = {
             key: evidence[key]
@@ -1203,6 +1241,9 @@ EVIDENCE_REVIEW = RoadSpec(
                 "RESULTS",
                 "REPORT",
                 "EVIDENCE",
+                # the review of a book with nothing left to read (`_review_by_what_stands`)
+                "EVIDENCE_DOSSIER",
+                "EVIDENCE_CRO",
             ),
             _briefs,
             after=("preparation",),
@@ -1277,6 +1318,7 @@ EVIDENCE_REVIEW = RoadSpec(
         "agent_bundle.admission_busy": "WAIT_FOR_ANSWER_ADMISSION",
         "workspace_context.writer_busy": "WAIT_FOR_THE_GATE",
         "alternative_evidence.preparation_superseded": "WALK_AGAIN",
+        REPLACED_DAY: "END",
     },
     walk=_chain,
     refs=_refs,

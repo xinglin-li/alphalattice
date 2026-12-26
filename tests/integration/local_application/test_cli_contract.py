@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Iterator
+from functools import partial
 from io import BytesIO, TextIOWrapper
 from pathlib import Path
 from types import SimpleNamespace
@@ -285,7 +286,8 @@ def _assert_offered_commands_parse_as_printed(
     expected = {name: [program, *arguments] for name, (_, arguments) in cases.items()}
 
     task = str(uuid4())
-    floor = committee.Floor(uuid4(), "a" * 64, {"update_task_id": task}, [], frozenset())
+    opened = {"update_task_id": task, "session": ["claude-code", str(uuid4())]}
+    floor = committee.Floor(uuid4(), "a" * 64, opened, [], frozenset())
     monkeypatch.setenv("ALPHALATTICE_SHELL", quoting)
     monkeypatch.setattr(committee, "bundle_route_command", lambda: (program,))
     route = " ".join(committee.pm_route(floor))
@@ -608,18 +610,24 @@ def test_the_tasks_that_run_at_once_are_set_beside_the_waiting_places(live) -> N
 def test_an_agent_statement_is_answered_through_the_cli(
     read_only_live: LocalPortfolioWebSession, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """`experience sql` answers one SELECT over the Host's history views through the real CLI
-    entry, and refuses by name the log's workspace table whose folder only the Host holds."""
+    """`data ask` and `experience sql` answer one SELECT over the registered views alike through the
+    real CLI entry, `data show` lists them, and the log's workspace table, whose folder only the
+    Host holds, is refused by name."""
     workspace = read_only_live.workspace
-    statement = ("--statement", "SELECT count(*) AS trials FROM experience")
-    code, body, _ = _inprocess_cli(workspace, "experience", "sql", *statement, capsys=capsys)
-    assert (code, body["outcome"], body["operation"]) == (0, "OK", "EXPERIENCE_SQL"), body
-    read = {key: body["data"][key] for key in ("columns", "rows", "truncated")}
-    assert read == {"columns": ["trials"], "rows": [[0]], "truncated": False}, body
-    named = ("--statement", "SELECT folder FROM log.workspace")
-    code, body, _ = _inprocess_cli(workspace, "experience", "sql", *named, capsys=capsys)
-    assert body["failure_code"] == "experience.sql_off_the_surface", body
-    assert str(workspace.parent.resolve()).lower() not in json.dumps(body["data"]).lower()
+    ask = partial(_inprocess_cli, workspace, capsys=capsys)
+    statement = "SELECT count(*) AS trials FROM experience"
+    for asked in (("experience", "sql", "--statement"), ("data", "ask")):
+        code, body, _ = ask(*asked, statement)
+        assert (code, body["outcome"]) == (0, "OK"), body
+        read = {key: body["data"][key] for key in ("columns", "rows", "truncated", "notes")}
+        assert read == {"columns": ["trials"], "rows": [[0]], "truncated": False, "notes": []}
+        code, body, _ = ask(*asked, "SELECT folder FROM log.workspace")
+        assert body["failure_code"] == "experience.sql_off_the_surface", body
+        assert body["data"]["statement_error"] in body["detail"], "what to change is read first"
+        assert str(workspace.parent.resolve()).lower() not in json.dumps(body["data"]).lower()
+    code, body, _ = ask("data", "show")
+    assert (code, body["outcome"], body["operation"]) == (0, "OK", "DATA_SHOW"), body
+    assert set(body["data"]["market"]) == {"price", "company", "member", "filing"}
 
 
 def test_every_answer_is_one_envelope_and_exits_by_its_outcome(
@@ -1943,9 +1951,17 @@ def test_each_wait_takes_the_reread_its_compact_answer_offers() -> None:
     assert parse(cli.floor_numbers([*committee, "--seen=M3"])).committee_seen == 3
     for given in (["--seen", ""], ["--seen="]):  # a member that has seen no message yet
         assert parse(cli.floor_numbers([*committee, *given])).committee_seen == 0
-    # The forms agents try read as the command they mean: the PM's verdict is a submit, and a
-    # research update's Task is the update the committee verbs name.
+    # The forms agents try read as the command they mean: the PM's verdict is a submit, a model's
+    # file is judged as a strategy's is, and a research update's Task is the update the committee
+    # verbs name.
     assert parse(["committee", "verdict", "--update", "u"]).operations == ("COMMITTEE_SUBMIT",)
+    for kind, said in (("model", "model"), ("strategy", None)):  # and keeps the kind it named
+        judged = parse([kind, "judge", "slow-ridge"])
+        assert (judged.operations, judged.strategy_file) == (("STRATEGY_JUDGE",), "slow-ridge")
+        assert getattr(judged, "file_kind", None) == said
+        for option in ("--kind", "--file-kind"):
+            with pytest.raises(SystemExit):
+                parse([kind, "judge", "slow-ridge", option, "model"])
     assert parse(["research-update", "show", "--update", "u"]).task_id == "u"
 
 
@@ -2489,7 +2505,8 @@ def test_a_compact_answer_holds_its_next_requests_to_the_read(
         assert client.saved_answer(saved)["answer"] == body
         before, sent = saved.read_bytes(), len(fake_host.sent)
         if format == "json":
-            assert before == fake_host.raw  # The transport's exact bytes, not a projection.
+            # The transport's whole value, not a projection, a line a part so a search ends.
+            assert before == client.saved_answer_json(body)
         command = ["--view", "summary", "answer", "show", "--file", str(saved)]
         command += ["--section", long_key]
         assert cli.main(command, serve=lambda _: 99) == 0
@@ -2525,7 +2542,7 @@ def test_a_compact_answer_holds_its_next_requests_to_the_read(
         info, whole = shown["data"]["error_info"], fake_host.answer["error_info"]
         assert (
             size <= 32768
-            and saved.read_bytes() == fake_host.raw
+            and saved.read_bytes() == client.saved_answer_json(fake_host.answer)
             and "show" in shown["next_requests"]
         )
         if count == 40:  # about 10 KiB, over its 8 KiB share: the whole answer still fits

@@ -1,5 +1,6 @@
 """Deterministic product tests; see README.md for the boundary rules."""
 
+import os
 import platform
 import sys
 
@@ -17,4 +18,5 @@ if sys.platform == "win32" and hasattr(platform, "_wmi_query"):
 
 from devtools.testing import lock_order
 
-lock_order.install()  # before a product module makes a lock
+if not os.environ.get("ALPHALATTICE_PERFORMANCE_RUN"):  # a speed row times the product's own locks
+    lock_order.install()  # before a product module makes a lock

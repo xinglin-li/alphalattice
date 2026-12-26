@@ -468,12 +468,23 @@ def fidelity_floor(role="CRO", point="T1", following=None):
 
 
 @pytest.mark.parametrize(
-    "role,point,following", [("CRO", "T1", {"T2": "RESERVE"}), ("ALPHA", "T2", {})]
+    "role,point,following",
+    [
+        pytest.param("CRO", TENSION_POINT, {"T2": "RESERVE"}, id="an unrelated reply"),
+        pytest.param("ALPHA", "T2", {}, id="an empty reply"),
+    ],
 )
-def test_a_reply_only_replaces_the_positions_it_explicitly_states(role, point, following):
-    """A later unrelated or empty reply leaves each earlier point's position in the report."""
+def test_a_reply_only_replaces_the_positions_it_explicitly_states(role, point, following, tmp_path):
+    """A later unrelated or empty reply leaves each earlier point's position in the report, whose
+    page an exported answer names by its file."""
     closed, report, evidence = fidelity_floor(role, point, following)
     assert report_fidelity(closed, report, **evidence) == []
+    (tmp_path / "report.html").write_bytes(report["html"].encode())
+    report["html"] = {"file": str(tmp_path / "report.html")}
+    assert report_fidelity(closed, report, **evidence) == []
+    unread = report | {"html": {"failure_code": "local_client.page_write_refused"}}
+    with pytest.raises(ValueError, match="page_write_refused"):
+        report_fidelity(closed, unread, **evidence)
     report["commentary"].pop(0)
     assert f"report.standing_missing:{role}:{point}:M1" in report_fidelity(
         closed, report, **evidence

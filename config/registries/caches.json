@@ -27,9 +27,9 @@
         "src/alphalattice/control/product_host/plugins/registry.py::_product_agent_hosts"
       ],
       "definition_line": 806,
-      "key": "One installed agent-host catalog for the process",
-      "dependency_coverage": "Installed agent-host entry points, packaged manifests and verified registrations",
-      "invalidation_rule": "A new process reads the installed catalog again",
+      "key": "One catalog of the declared agent apps for the process",
+      "dependency_coverage": "The files of agent_apps, the one adapter's source and the verified registrations",
+      "invalidation_rule": "A new process reads the files again",
       "size_bound": "1 entry",
       "bound_scope": "1 entry per process",
       "eviction": "Process exit",
@@ -4625,6 +4625,86 @@
         "path_expression": "In-memory _LISTED in its module, instance, or call namespace"
       },
       "description": "Keeps the workspace's list and the roster admitted from it, so the reads of one page prove them once."
+    },
+    "src/alphalattice/capabilities/knowledge/known.py::known_entries::packaged-knowledge-entries": {
+      "owner": "alphalattice.capabilities.knowledge",
+      "defined_by": [
+        "src/alphalattice/capabilities/knowledge/known.py::known_entries"
+      ],
+      "definition_line": 107,
+      "key": "none: one value a process",
+      "dependency_coverage": "Exact: the entries the installed package ships, read whole",
+      "invalidation_rule": "none needed: a package's files change with its installation, and the process with it",
+      "size_bound": "1 value a process, the package's own entries",
+      "bound_scope": "per process",
+      "eviction": "none; it lives as long as the process",
+      "safe_to_drop": "Yes: read again from the package",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory functools.cache of known_entries"
+      },
+      "source_commit": "23a571a18",
+      "description": "Keeps the knowledge entries the package ships after their first reading, so a question reads no file again."
+    },
+    "src/alphalattice/capabilities/knowledge/known.py::known_sources::packaged-knowledge-sources": {
+      "owner": "alphalattice.capabilities.knowledge",
+      "defined_by": [
+        "src/alphalattice/capabilities/knowledge/known.py::known_sources"
+      ],
+      "definition_line": 122,
+      "key": "none: one value a process",
+      "dependency_coverage": "Exact: the packaged table of sources, read whole",
+      "invalidation_rule": "none needed: the table changes with its installation, and the process with it",
+      "size_bound": "1 value a process, the package's own table",
+      "bound_scope": "per process",
+      "eviction": "none; it lives as long as the process",
+      "safe_to_drop": "Yes: read again from the package",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory functools.cache of known_sources"
+      },
+      "source_commit": "23a571a18",
+      "description": "Keeps the packaged table of the sources that entries and formulas name after its first reading."
+    },
+    "src/alphalattice/foundation/feature_engine/catalog/papers.py::factor_formulas::packaged-factor-formula-table": {
+      "owner": "alphalattice.foundation.feature_engine",
+      "defined_by": [
+        "src/alphalattice/foundation/feature_engine/catalog/papers.py::factor_formulas"
+      ],
+      "definition_line": 36,
+      "key": "none: one value a process",
+      "dependency_coverage": "Exact: the packaged table of installed formulas, read whole",
+      "invalidation_rule": "none needed: the table changes with its installation, and the process with it",
+      "size_bound": "1 value a process, the package's own table",
+      "bound_scope": "per process",
+      "eviction": "none; it lives as long as the process",
+      "safe_to_drop": "Yes: read again from the package",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory functools.cache of factor_formulas"
+      },
+      "source_commit": "23a571a18",
+      "description": "Keeps the packaged table that says which paper or person each installed formula has after its first reading."
+    },
+    "src/alphalattice/interface/local_application/lookup.py::_built::sentence-search-of-the-product": {
+      "owner": "alphalattice.interface.local_application",
+      "defined_by": [
+        "src/alphalattice/interface/local_application/lookup.py::_built"
+      ],
+      "definition_line": 200,
+      "key": "the encoder's folder, whether it is installed, and the reader of what each command needs",
+      "dependency_coverage": "Exact: what is declared in the installed package; the encoder's arrival makes another key",
+      "invalidation_rule": "another key, once the encoder is installed",
+      "size_bound": "1 entry, lru_cache maxsize 1",
+      "bound_scope": "per process",
+      "eviction": "LRU at one",
+      "safe_to_drop": "Yes: built again at the next question",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory functools.lru_cache of _built"
+      },
+      "source_commit": "23a571a18",
+      "description": "Keeps the search over what the product offers after the first question, and builds it anew once the encoder is there."
     }
   }
 }

@@ -9,9 +9,11 @@ import shutil
 import threading
 from collections import Counter
 from collections.abc import Iterator
-from contextlib import closing
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, contextmanager
 from dataclasses import replace
 from datetime import UTC, date, datetime
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, NamedTuple, cast
@@ -21,27 +23,36 @@ import pytest
 
 from alphalattice.capabilities.domain_contracts.telemetry_names import SPAN_PRODUCT_OPERATION
 from alphalattice.control.product_host.composition import record_operations as record
+from alphalattice.control.product_host.composition import strategy_documents, strategy_scorecards
+from alphalattice.control.product_host.composition import strategy_judge_task as judging
 from alphalattice.control.product_host.composition.goal_ends import GoalEnds
 from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceManifest,
     publish_research_workspace_manifest,
 )
-from alphalattice.control.product_host.composition.strategy_scorecards import (
-    CATEGORY,
-    scorecard_store,
-)
 from alphalattice.control.product_host.publication.goals import (
     GoalStore,
     session_work_declaration,
 )
+from alphalattice.control.task_control.authored_file import keep
 from alphalattice.control.task_control.contracts import TaskLifecycle
-from alphalattice.control.task_control.strategy_authoring import CHECKED, STARTS
-from alphalattice.control.task_control.strategy_file import keep, read_strategy
-from alphalattice.foundation.data_layer import experiences, history, history_file_results
+from alphalattice.control.task_control.model_authoring import START
+from alphalattice.control.task_control.model_file import MODEL, read_model
+from alphalattice.control.task_control.strategy_authoring import STARTS
+from alphalattice.control.task_control.strategy_file import STRATEGY, read_strategy
+from alphalattice.control.workspace_runtime.content_store import verified_array_read_scope
+from alphalattice.control.workspace_runtime.verified_facts import VerifiedRun, verified_file_scope
+from alphalattice.foundation.data_layer import (
+    directions,
+    experiences,
+    history,
+    history_file_results,
+)
 from alphalattice.foundation.data_layer import history_file_tries as tries
 from alphalattice.foundation.data_layer.history_entries import Done
 from alphalattice.foundation.data_layer.history_file_results import (
     SESSIONS,
+    ScoresResult,
     measures_of,
     record_failure,
     record_result,
@@ -58,10 +69,12 @@ from alphalattice.interface.local_application.goals import (
     Goal,
     GoalCompletion,
     GoalDeclaration,
+    GoalDirection,
     GoalReference,
     GoalSession,
     GoalSubmission,
 )
+from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.interface.local_application.person_report import Language
 from alphalattice.interface.local_application.record_report import (
     STAYS,
@@ -71,7 +84,13 @@ from alphalattice.interface.local_application.record_report import (
 )
 from alphalattice.interface.local_application.review_page import verdict_words
 from alphalattice.interface.local_application.web import LocalWebError
-from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import bar
+from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import (
+    Lead,
+    Word,
+    bar,
+    word,
+)
+from alphalattice.kernel.identity import blake3_from_filename
 from tests._support.history_fixtures import FILE_ENTRY
 from tests._support.history_fixtures import recording_history as recording_history
 from tests.integration.data_layer.test_experiences import REQUESTED
@@ -213,10 +232,17 @@ class Bench(NamedTuple):
         return task_id
 
     def file(
-        self, name: str, goal: str | None, lead: float | None, scorecard: str = RESULT.scorecard
+        self,
+        name: str,
+        goal: str | None,
+        lead: float | None,
+        scorecard: str = RESULT.scorecard,
+        model: ScoresResult | None = None,
     ) -> str:
-        """A strategy file judged to this lead, or stopped by its own fault."""
+        """A strategy file judged to this lead, or stopped by its own fault; or a `model`'s."""
         entry = replace(FILE_ENTRY, file=f"blake3:{name}", label=name, goal=goal)
+        if model is not None:
+            entry = replace(entry, kind="model", costs={})
         trial = tries.enter(self.log, self.workspace, entry, actor=AGENT).trial_id
         under = {"judge": entry.judge, "costs": entry.costs}
         tries.start(self.log, self.workspace, trial, entry.file, **under, actor=AGENT)
@@ -224,7 +250,8 @@ class Bench(NamedTuple):
             fault, card = tries.FileFault.OVER_TIME, "blake3:" + "b" * 64
             record_failure(self.log, self.workspace, trial, fault, card, actor=AGENT)
         else:
-            result = replace(RESULT, lead=lead, sessions=1008, scorecard=scorecard)
+            judged = replace(RESULT, lead=lead, sessions=1008, scorecard=scorecard)
+            result = model or judged
             record_result(self.log, self.workspace, trial, result, actor=AGENT)
         self.keys[name] = trial
         return trial
@@ -316,7 +343,7 @@ def test_the_list_says_each_work_in_its_own_words(worked: Bench) -> None:
     assert stands == {
         "First use": ("day", "finished", SAID.summary),
         "Calm names": ("research", "finished", SAID.summary),
-        "loose": ("backtest", "finished", "better"),
+        "loose": ("backtest", "finished", "cannot be told on this list"),
         "day": ("day", "finished", None),
         "Dropped": ("research", "dropped", None),
         "Stuck": ("research", "stopped", None),
@@ -324,7 +351,7 @@ def test_the_list_says_each_work_in_its_own_words(worked: Bench) -> None:
     }
     calm, day = rows["Calm names"], rows["day"]
     assert (calm["asked"], calm["lesson"]) == ("What of Calm names?", "Two years are few.")
-    assert (calm["tries"], calm["passed"], calm["word"]) == (3, 1, "passed")
+    assert (calm["tries"], calm["passed"], calm["word"]) == (3, 0, "untold")
     assert (calm["outcome"], calm["finished_at"]) == ("PARTLY_ACHIEVED", NOW.isoformat())
     assert (day["title"], day["conclusion_in_report"]) == ("calm-book · 2026-12-28", True)
     assert rows["Dropped"]["reason"] == "The list was the wrong one."
@@ -432,6 +459,9 @@ def by_themselves(bench: Bench) -> Bench:
             bodies[task] = body
         if name.endswith("reviewed"):
             bench.task("chief_risk_officer.portfolio_review", "SUCCEEDED", goal_id=goal)
+        if name in {"one factor test", "a day asked for"}:
+            note = experiences.note_text("A claim", "A test", INTERNAL, ["One month is short."])
+            history.record_review("goal", goal, "failure", note, "claude", None)
     bench.keys["the day"] = bench.task(DAY, "SUCCEEDED")
     bench.goal("Calm names", **ENDED)
     bench.host.goal_ends.read()
@@ -451,7 +481,10 @@ def test_what_a_session_did_by_itself_is_listed_by_what_it_finished(by_themselve
     assert rows.keys() == {*held, "the day", "Calm names"}
     said = ("kind", "title", "asked", "conclusion")
     assert {name: tuple(rows[name][one] for one in said) for name in held} == held
-    assert {(rows[name]["outcome"], rows[name]["lesson"]) for name in held} == {(None, None)}
+    assert {name: (rows[name]["outcome"], rows[name]["lesson"]) for name in held} == {
+        "four factor tests": (None, None),
+        "one factor test": (None, "One month is short."),
+    }
     whole: Any = record.listing(by_themselves.host)
     assert (whole["total"], whole["counts"]) == (
         4,
@@ -527,7 +560,7 @@ def test_a_day_or_a_file_under_a_sessions_own_work_stands_as_itself(bench: Bench
     assert (own["conclusion"], own["conclusion_in_report"]) == (None, True)
     needed = f"{100 * bar(2, 1008) * RESULT.error:.1f}"  # two files were ever tried here
     assert (file["title"], file["asked"]) == ("calm", FILE_ENTRY.idea)
-    assert file["conclusion"] == f"Passed: 20.0 points a year ahead, needed {needed}."
+    assert file["conclusion"] == f"Undetermined: 20.0 points a year ahead, needed {needed}."
 
 
 @pytest.mark.proves("composition.every_finished_work_stands_in_one_list")
@@ -547,12 +580,13 @@ def test_a_day_or_a_file_under_a_sessions_own_work_stands_as_itself(bench: Bench
 def test_versions_a_session_tried_by_itself_go_by_their_idea(
     bench: Bench, language: Language, came: str
 ) -> None:
-    """The first one's idea was written before its first day, so it names the work in place of a
-    string of files; what came is a sentence of the page's language, and the lesson its review
-    recorded is the work's. The words its agent closed it with are still the goal's alone."""
+    """The first one's idea was written before its first day, so it names the work; what came is a
+    sentence of the page's language, and the lesson is its review's. What its agent closed it with
+    is the goal's alone, and the person's sentence stands in no row and no shared report."""
     declared = session_work_declaration("STRATEGY_JUDGE", "codex")
     ended = ENDED | {"submission": SAID.model_copy(update={"summary": INTERNAL})}
-    goal = bench.goal("eight versions", declared=declared, **ended)
+    asked = goal_history.Opening(sentence="少碰大盘股")
+    goal = bench.goal("eight versions", declared=declared, beside=asked, **ended)
     for name, lead in {"baseline": 0.007, "twenty": 0.012, "fifty": -0.004}.items():
         bench.file(name, goal, lead)
     note = experiences.note_text("Nothing holds", "Three files", INTERNAL, ["Count the tries."])
@@ -561,9 +595,12 @@ def test_versions_a_session_tried_by_itself_go_by_their_idea(
     try:
         row = listed(bench)["eight versions"]
         whole: Any = record.show(bench.host, goal, faced=True)
+        shared: Any = record.show(bench.host, goal, export=True)
     finally:
         REQUEST_LANGUAGE.reset(spoken)
 
+    assert whole["sentence"] == "少碰大盘股"
+    assert "少碰大盘股" not in json.dumps([row, shared], ensure_ascii=False)
     said = came.format(needed=f"{100 * bar(3, 1008) * RESULT.error:.1f}")
     assert (row["title"], row["asked"]) == (FILE_ENTRY.idea.rstrip("."), None)
     assert row["conclusion"] == said
@@ -633,28 +670,209 @@ def test_a_first_use_is_a_day_of_its_strategy(
 
 @pytest.mark.proves("composition.every_finished_work_stands_in_one_list")
 @pytest.mark.parametrize(
-    ("days", "word"),
-    [(1008, "passed"), (60, "short"), (None, "none")],
-    ids=["long", "short", "lost"],
+    ("days", "members", "word"),
+    [
+        (1008, {"todays_members": False}, "passed"),
+        (1008, {}, "untold"),
+        (60, {}, "short"),
+        (None, {}, "none"),
+    ],
+    ids=["long", "long-on-todays-members", "short", "lost"],
 )
 def test_a_try_of_before_is_judged_by_its_scorecards_days(
-    bench: Bench, monkeypatch: pytest.MonkeyPatch, days: int | None, word: str
+    bench: Bench,
+    monkeypatch: pytest.MonkeyPatch,
+    days: int | None,
+    members: dict[str, bool],
+    word: str,
 ) -> None:
     """The log did not always keep how many days a file was judged on. A number that is missing is
     never one: with the scorecard lost as well there is no word."""
     kept = [one for one in measures_of(replace(RESULT, lead=0.2)) if one[0] != SESSIONS]
     monkeypatch.setattr(history_file_results, "measures_of", lambda _result: kept)
-    scorecard = {"span": {"sessions": days}, "strategy": {"deepest_fall": -0.2}}
-    digest = scorecard_store(bench.host.workspace_session.workspace).publish_document(
-        category=CATEGORY,
-        payload=json.dumps(scorecard).encode(),
-        extension="json",
-    )
+    scorecard = {"span": {"sessions": days} | members, "strategy": {"deepest_fall": -0.2}}
+    digest = strategy_documents.publish(bench.host.workspace_session.workspace, scorecard)
     bench.file("calm", None, 0.2, scorecard=RESULT.scorecard if days is None else digest)
 
     row = listed(bench)["calm"]
 
     assert (row["word"], row["passed"]) == (word, int(word == "passed"))
+
+
+WHOLE: dict[str, dict[str, Any]] = {
+    "strategy": {
+        "lead": {"yearly": 0.3, "error": RESULT.error},
+        "strategy": {
+            "yearly_return": 0.4,
+            "deepest_fall": -0.21,
+            "traded_a_year": 3.0,
+            "costs_a_year": 0.003,
+        },
+        "held_list": {"yearly_return": 0.1, "deepest_fall": -0.3},
+        "daily": {"sessions": [], "strategy": [], "list": []},
+    },
+    "model": {
+        "kind": "model",
+        "ahead": 21,
+        "ranking": {"mean": 0.05, "error": 0.01, "sessions_together": 84},
+        "first_names": {"names": 35, "above_the_rest": 0.004, "error": 0.002},
+        "lately": {"sessions": 126, "mean": 0.011},
+        "names_read": {"fewest": 430, "middle": 470, "most": 492},
+        "days_left_out": {"too_few_names": 2, "no_order": 1},
+        "daily": {
+            "sessions": ["2025-12-04", "2025-12-05"],
+            "ranking": [0.05, 0.05],
+            "first_names": [0.01, 0.01],
+        },
+    },
+}
+"""A scorecard of each kind as its judge keeps it, on a list of today's members."""
+SPAN = {
+    "first": "2017-01-03",
+    "last": "2025-12-05",
+    "prices_through": "2025-12-23",
+    "sessions": 2247,
+}
+
+
+@pytest.mark.proves("composition.an_id_finds_its_work_whole")
+@pytest.mark.parametrize("kind", ["strategy", "model"])
+@pytest.mark.parametrize("tongue", ["en", "zh"])
+@pytest.mark.parametrize("export", [False, True], ids=["read", "report"])
+def test_a_loose_file_says_that_its_list_cannot_tell_in_the_reports_words_from_one_opening(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch, kind: str, tongue: str, export: bool
+) -> None:
+    """Its word, its days and its judge's whole answer come from its scorecard, opened once. The
+    answer's own sentences are English; that the list cannot tell is a sentence of the catalog."""
+    folder = bench.host.workspace_session.workspace
+    kept = {"name": "own", "file": "blake3:own", "span": SPAN} | WHOLE[kind]
+    digest = strategy_documents.publish(folder, kept)
+    ranked = ScoresResult(digest, 0.05, 0.01, 2247, 84, [], tells=True)
+    asked = {"en": "Do calm names lead?", "zh": "平静的股票是否领先"}[tongue]
+    monkeypatch.setitem(globals(), "FILE_ENTRY", replace(FILE_ENTRY, idea=asked))
+    trial = bench.file("own", None, 0.3, digest, ranked if kind == "model" else None)
+    session = bench.host.workspace_session
+    monkeypatch.setattr(judging, "sessions_held", lambda _folder: (NOW.date(), NOW.date()))
+    judge = SimpleNamespace(session=session)
+    bench.host.judge_task.answer = partial(judging.StrategyJudgeCommand.answer, judge)
+    opened = openings(monkeypatch)
+    language = REQUEST_LANGUAGE.set(tongue)
+    try:
+        with a_request():
+            found: Any = record.show(bench.host, trial, export=export)
+    finally:
+        REQUEST_LANGUAGE.reset(language)
+
+    words = catalog_words()
+    said, way = (words[f"report.strategy.{key}"] for key in ("untold", "untold_way"))
+    own, other = ("zh-CN", "en") if tongue == "zh" else ("en", "zh-CN")
+    assert opened == [digest]
+    assert found["word"] == "untold" and said[own] in found["conclusion"]
+    assert (way[own] in found["conclusion"]) == (kind == "strategy")
+    for text in (found["conclusion"], found.get("html", "")):
+        assert not any(html.escape(one[other]) in text or one[other] in text for one in (said, way))
+    assert not export or html.escape(said[own]) in found["html"]
+
+
+@contextmanager
+def a_request(session: VerifiedRun | None = None) -> Iterator[None]:
+    """What the Host's dispatcher puts around every request it serves, `session` its own memory."""
+    with verified_array_read_scope(), verified_file_scope(models_of=session):
+        yield
+
+
+def openings(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The scorecards opened from now on, each by its name at each opening of its file."""
+    strategy_scorecards.kept_line.cache_clear()  # a folder's name may be an earlier case's
+    opened: list[str] = []
+    read = Path.read_bytes
+
+    def counted(path: Path) -> bytes:
+        if strategy_documents.CATEGORY in path.parts and (name := blake3_from_filename(path.stem)):
+            opened.append(name)
+        return read(path)
+
+    monkeypatch.setattr(Path, "read_bytes", counted)
+    return opened
+
+
+@pytest.mark.proves("composition.an_id_finds_its_work_whole")
+def test_a_request_opens_its_scorecard_once_and_a_removed_one_is_not_answered_from_memory(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Another request reads a second scorecard between this one's line and its whole answer; and
+    a scorecard removed after it was read is missing to the next request."""
+    folder = bench.host.workspace_session.workspace
+    mine, other = (
+        strategy_documents.publish(
+            folder, {"name": name, "file": f"blake3:{name}", "span": SPAN} | WHOLE["strategy"]
+        )
+        for name in ("mine", "other")
+    )
+    trial, second = (
+        bench.file(name, None, 0.3, card) for name, card in (("mine", mine), ("other", other))
+    )
+    monkeypatch.setattr(judging, "sessions_held", lambda _folder: (NOW.date(), NOW.date()))
+    judge = SimpleNamespace(session=bench.host.workspace_session)
+    whole = partial(judging.StrategyJudgeCommand.answer, judge)
+    between: list[Any] = []
+    memory = VerifiedRun()
+
+    def answered(asked: str, standing: Any) -> dict[str, Any]:
+        if asked == trial and not between:
+            with ThreadPoolExecutor(1) as beside:
+                between.append(beside.submit(shown, second).result())
+        return whole(asked, standing)
+
+    def shown(asked: str) -> Any:
+        with a_request(memory):
+            return record.show(bench.host, asked)
+
+    bench.host.judge_task.answer = answered
+    opened = openings(monkeypatch)
+
+    assert shown(trial)["word"] == between[0]["word"] == "untold"
+    assert sorted(opened) == sorted([mine, other])
+
+    store = strategy_documents.store(folder)
+    category = strategy_documents.CATEGORY
+    store.artifact_path(category=category, content_hash=mine, extension="json").unlink()
+    lost = shown(trial)
+    assert (lost["state"], lost["found"]) == ("unreadable", [])
+    assert lost["reason_code"].startswith("content_store.artifact_missing")
+
+
+@pytest.mark.proves("composition.an_id_finds_its_work_whole")
+def test_a_file_passes_only_where_its_scorecard_says_each_days_members(bench: Bench) -> None:
+    """The log says how far a file led and not on whose members: its scorecard does. The one on
+    today's members is counted apart in the list, in what a session's own work came to, and in why
+    it was left; so is one whose scorecard is lost."""
+    folder = bench.host.workspace_session.workspace
+    span = {"first": "2021-12-01", "last": "2025-12-05", "sessions": 1008}
+    known, todays = (
+        strategy_documents.publish(
+            folder, {"span": span | said, "strategy": {"deepest_fall": -0.2}}
+        )
+        for said in ({"todays_members": False}, {})
+    )
+    declared = session_work_declaration("STRATEGY_JUDGE", "codex")
+    work = bench.goal("its own files", declared=declared, **ENDED)
+    bench.file("known", work, 0.3, scorecard=known)
+    bench.file("todays", work, 0.2, scorecard=todays)
+    bench.file("lost", work, 0.1)
+
+    row = listed(bench)["its own files"]
+    shown = record.show(bench.host, work)
+
+    assert (row["word"], row["passed"], row["tries"]) == ("passed", 1, 3)
+    assert row["conclusion"].startswith("1 of 3 versions passed, 2 undetermined; best, known: ")
+    assert [one["word"] for one in shown["tries_list"]] == ["passed", "untold", "untold"]
+    best = f"{0.3 / RESULT.error:.2f}"
+    assert [one["left"] for one in shown["tries_list"]] == [
+        None,
+        entry_word("left.untold", "en", t=f"{0.2 / RESULT.error:.2f}", best=best),
+        entry_word("left.untold", "en", t=f"{0.1 / RESULT.error:.2f}", best=best),
+    ]
 
 
 @pytest.mark.proves("composition.every_finished_work_stands_in_one_list")
@@ -956,7 +1174,7 @@ def test_an_id_opens_its_work_whole(worked: Bench) -> None:
 
     calm = shown("Calm names")
     assert [(one["name"], one["word"]) for one in calm["tries_list"]] == [
-        ("calm", "passed"),
+        ("calm", "untold"),
         ("calmer", "failed"),
         ("broken", "none"),
     ]
@@ -1035,14 +1253,21 @@ def test_an_entry_says_who_asked_it_and_which_step_was_taken_up(bench: Bench) ->
     that sentence nor whether the person looked."""
     weighed = {"idea": "Trade it daily.", "why": "The costs would take the lead."}
     came = GoalSubmission.model_validate(
-        SAID.model_dump() | {"considered": [weighed], "follow_ups": ["Go on.", "Vary the list."]}
+        SAID.model_dump()
+        | {"considered": [weighed], "follow_ups": ["Go on.", "Vary the list."]}
+        | {"taught": {"nothing_new": "It was known."}}
     )
     first = bench.goal("First", **ENDED | {"submission": came})
     asked = goal_history.Opening("少碰大盘股", "claude-code", f"{first[-8:]}-b")
     later = bench.goal("Later", beside=asked, **ENDED)
-    ending = goal_history.Ending("claude-code", "a-model")
+    more: Any = {"workspace": bench.workspace, "goal": None, "actor": ("agent", "A")}
+    wish = directions.keep(bench.log, "多往小公司找", **more)
+    given = GoalDirection(direction=wish.id[-8:], followed=False, why="名单里没有小公司")
+    ending = goal_history.Ending("claude-code", "a-model", {wish.id: given})
     store = bench.host.goals.store
-    goal_history.closed(store.head(UUID(later)), ending.given())
+    ended = store.head(UUID(later))
+    goal_history.prepare_end(ended, ending)
+    goal_history.closed(ended, ending.given())
     assert open_work(bench.log, bench.workspace, later)
 
     before, found = (cast(Any, record.show(bench.host, one)) for one in (first, later))
@@ -1050,14 +1275,18 @@ def test_an_entry_says_who_asked_it_and_which_step_was_taken_up(bench: Bench) ->
     names = [(one["name"], one["taken_up_by"]) for one in before["steps"]]
     assert names == [(f"{first[-8:]}-a", None), (f"{first[-8:]}-b", later)]
     assert (before["considered"], found["considered"]) == ([weighed], None)
+    assert [one["line"] for one in before["taught"]] == ["Nothing new: It was known."]
     assert (before["sentence"], before["opened_in_workbench_at"]) == (None, None)
     assert (found["sentence"], found["took_up"]) == ("少碰大盘股", f"{first[-8:]}-b")
     assert found["by"] == {"host": "claude-code", "model": "a-model"}
+    answer = {"id": wish.id, "said": "多往小公司找", "followed": False, "why": "名单里没有小公司"}
+    assert (before["directions"], found["directions"]) == ([], [answer])
     assert found["opened_by"] == "agent" and found["opened_in_workbench_at"]
     for one in (first, later):
         shared: Any = record.show(bench.host, one, export=True)
         assert set(found) - set(shared) == STAYS
-        assert "少碰大盘股" not in json.dumps(shared, ensure_ascii=False)
+        said = json.dumps(shared, ensure_ascii=False)
+        assert not [one for one in ("少碰大盘股", "多往小公司找", "没有小公司") if one in said]
     assert "a-model" in shared["html"] and f"{first[-8:]}-b" in shared["html"]
 
 
@@ -1065,7 +1294,7 @@ def test_an_entry_says_who_asked_it_and_which_step_was_taken_up(bench: Bench) ->
 def test_a_try_says_what_was_changed_from_its_parent(bench: Bench) -> None:
     """In its agent's sentence, and in the lines that differ, read from the two files as they were
     checked; where one is no longer kept, the sentence alone."""
-    folder = bench.host.workspace_session.workspace / CHECKED
+    folder = bench.host.workspace_session.workspace / STRATEGY.checked
     source = STARTS["hold-the-list"]
     files = [read_strategy(f"{top}{source}".encode()) for top in ("", "# It says more.\n")]
     for one in files:
@@ -1090,34 +1319,83 @@ def test_a_try_says_what_was_changed_from_its_parent(bench: Bench) -> None:
 
 
 @pytest.mark.proves("composition.an_id_finds_its_work_whole")
+def test_a_models_try_is_said_by_its_ranking_and_its_own_word(bench: Bench) -> None:
+    """The fourth file tried: 2.35 errors pass over days a month of which stays together, and not
+    over a model's 84, whose word its scorecard has too. A work of a session's own says the same."""
+    for name in ("one", "two", "three"):
+        bench.file(name, None, 0.1)
+    ranked = ScoresResult(RESULT.scorecard, 0.0235, 0.01, 2247, 84, [], tells=True)
+    found = Lead(0.0235, 0.01)
+    assert word(found, 4, 2247, todays_members=False) is Word.BETTER
+    assert word(found, 4, 2247, todays_members=False, together=84) is Word.LUCK
+
+    declared = session_work_declaration("STRATEGY_JUDGE", "codex")
+    work = bench.goal("its own model", declared=declared, **ENDED)
+    bench.file("ranks", work, 0.0, model=ranked)
+
+    shown: Any = record.show(bench.host, work, faced=True)
+    needed = f"{bar(4, 2247, together=84) * 0.01:.3f}"
+    assert shown["conclusion"] == f"Failed: mean IC 0.024, needed {needed}."
+    (one,) = shown["tries_list"]
+    assert (one["name"], one["word"]) == ("ranks", "failed")
+    assert one["value"] == entry_word("ranking", "en", ic="0.024") == "mean IC 0.024"
+
+
+@pytest.mark.proves("composition.an_id_finds_its_work_whole")
+def test_a_model_is_left_for_how_it_ranked_and_never_for_points_a_year(bench: Bench) -> None:
+    """A goal may try strategies and models: beside the best, each says why it was left in the
+    measure of its own kind, against the bar its own days give."""
+    goal = bench.goal("Quiet names", state="OPEN")
+    bench.file("held", goal, 0.3)
+    for name, ic in (("luck", 0.012), ("nothing", -0.004), ("backwards", -0.08)):
+        ranked = ScoresResult(RESULT.scorecard, ic, 0.01, 2247, 84, [], tells=True)
+        bench.file(name, goal, 0.0, model=ranked)
+
+    shown = record.show(bench.host, goal)
+
+    assert [one["left"] for one in shown["tries_list"]] == [
+        None,
+        entry_word("left.luck", "en", t="1.20", mark=f"{bar(4, 2247, together=84):.2f}"),
+        entry_word("left.ranked_nothing", "en", ic="-0.004"),
+        entry_word("left.ranked_wrong", "en", ic="-0.080"),
+    ]
+
+
+@pytest.mark.proves("composition.an_id_finds_its_work_whole")
 def test_versions_under_one_label_go_by_the_names_their_files_have(bench: Bench) -> None:
     """A label that names one version alone is its name; two that share one are told apart by what
-    each file calls itself, and by the label again where a file is no longer kept."""
-    folder = bench.host.workspace_session.workspace / CHECKED
-    source = STARTS["hold-the-list"]
-    title = re.search(r'name = "([^"]*)"', source)
-    assert title is not None
-    files = [
-        read_strategy(source.replace(title[1], name).encode())
-        for name in ("Winners 10", "Winners monthly", "Winners 60")
-    ]
+    each file calls itself, a model's as a strategy's, and by the label again where a file is no
+    longer kept."""
+    workspace = bench.host.workspace_session.workspace
+
+    def called(source: str, name: str) -> bytes:
+        title = re.search(r'name = "([^"]*)"', source)
+        assert title is not None
+        return source.replace(title[1], name).encode()
+
+    held = STARTS["hold-the-list"]
+    files = {
+        read_strategy(called(held, "Winners 10")): "momentum",
+        read_strategy(called(held, "Winners monthly")): "momentum",
+        read_model(called(START, "Winners ranked")): "momentum",
+        read_strategy(called(held, "Winners 60")): "60 names",
+    }
     goal = bench.goal("Winners", **ENDED)
-    for one, label in zip(files, ("momentum", "momentum", "60 names"), strict=True):
-        keep(folder, one)
-        tries.enter(
-            bench.log,
-            bench.workspace,
-            replace(FILE_ENTRY, file=one.hash, label=label, goal=goal),
-            actor=AGENT,
-        )
+    for one, label in files.items():
+        keep(workspace / one.kind.checked, one)
+        entry = replace(FILE_ENTRY, file=one.hash, label=label, goal=goal)
+        if one.kind is MODEL:
+            entry = replace(entry, kind="model", costs={})
+        tries.enter(bench.log, bench.workspace, entry, actor=AGENT)
 
     def names() -> list[str]:
         found: Any = record.show(bench.host, goal)
         return [one["name"] for one in found["tries_list"]]
 
-    assert names() == ["Winners 10", "Winners monthly", "60 names"]
-    shutil.rmtree(folder)
-    assert names() == ["momentum", "momentum", "60 names"]
+    assert names() == ["Winners 10", "Winners monthly", "Winners ranked", "60 names"]
+    for kind in (STRATEGY, MODEL):
+        shutil.rmtree(workspace / kind.checked)
+    assert names() == ["momentum", "momentum", "momentum", "60 names"]
 
 
 @pytest.mark.proves("composition.an_id_finds_its_work_whole")

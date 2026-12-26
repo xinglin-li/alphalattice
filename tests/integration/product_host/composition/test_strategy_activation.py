@@ -85,6 +85,25 @@ def test_a_replaced_strategy_closes_and_comes_back_with_its_own_book(tmp_path: P
     assert back.takeover == _taken(DRAFTED) and closing.closes_after == LAST
 
 
+def test_a_file_and_an_installed_strategy_take_each_others_place(tmp_path: Path) -> None:
+    """Both ways it is one write: a file runs by its judged bytes, beside no installed package,
+    and each comes back on its own book."""
+    owner = _owner(tmp_path, book(BOOK, "first"))
+    judged = fixture_digest("the judged bytes")
+    opened = SimpleNamespace(
+        strategy_id="mine-1", file_hash=judged, content_hash=fixture_digest("its book")
+    )
+    owner.ledger.publish_decision_checkpoint = lambda _: None
+    answer = owner.start_file("mine-1", lambda _at: opened, lambda _: _taken(BOOK))
+    assert answer["replaced"] == [BOOK] and owner.running() == ("mine-1",)
+    assert owner._state(BOOK)["status"] == "CLOSING" and owner.continues(RUN) == (BOOK, LAST)
+    owner.resume(BOOK, lambda _: _taken("mine-1"))
+    assert owner.running() == (BOOK,) and owner.continues(judged) == ("mine-1", LAST)
+    owner.resume("mine-1", lambda _: _taken(BOOK))
+    [file] = [v for v in owner.manifest().decision_updates or () if v.runs]
+    assert (file.checkpoint_hash, file.closes_after) == (opened.content_hash, None)
+
+
 @pytest.mark.parametrize("refused", ["the-terms", "not-closing"])
 def test_a_refused_swap_leaves_the_manifest_as_it_was(tmp_path: Path, refused: str) -> None:
     owner = _owner(tmp_path, book(BOOK, "first"), book(DRAFTED, "second"))
@@ -106,6 +125,8 @@ def test_no_start_writes_while_a_daily_update_is_bound_to_the_rows(tmp_path: Pat
     owner.updating = lambda: RUN
     with pytest.raises(ValueError, match=rf"strategy_activation\.update_unfinished:{RUN}"):
         owner.resume(BOOK, lambda _: _taken(DRAFTED))
+    with pytest.raises(ValueError, match=rf"strategy_activation\.update_unfinished:{RUN}"):
+        owner.start_file("mine-1", lambda _at: None, lambda _: _taken(DRAFTED))
     assert owner.manifest() == before
     way = explain(f"strategy_activation.update_unfinished:{RUN}")
     assert str(RUN) in way["detail"] and way["next_requests"]["task"]["task_id"] == str(RUN)

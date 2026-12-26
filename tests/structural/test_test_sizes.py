@@ -14,6 +14,7 @@ from xml.etree import ElementTree as ET
 import pytest
 
 from alphalattice.capabilities.domain_contracts import spawn
+from tests._support.hang_guard import suite_bound
 from tests.structural.pytest_support import child_environment, descriptor_provenance
 from tests.structural.size_fixture_support import (
     _CASES,
@@ -64,7 +65,7 @@ def _sample(case, header, body):
     return f"{header}def test_sample({fixtures}):\n{body}\n"
 
 
-def _layer_child(root, cwd, target, extra=(), timeout=20, **given):
+def _layer_child(root, cwd, target, extra=(), *, bound, **given):
     """One nested pytest of the layer cases: the collection plugin and the repository's pytest
     configuration, no conftest, the outer run's lane, stage, selection and events cleared."""
     environment = {
@@ -91,14 +92,14 @@ def _layer_child(root, cwd, target, extra=(), timeout=20, **given):
         capture_output=True,
         text=True,
         encoding="utf-8",
-        timeout=timeout,
+        timeout=bound,
         creationflags=getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
         | getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
 
 
 @pytest.fixture(scope="session")
-def plain_layer_run(tmp_path_factory):
+def plain_layer_run(request, tmp_path_factory):
     """Run every plain layer case as one file of one nested pytest session.
 
     The cases differ only in their file, never in configuration, environment or child plugins,
@@ -119,7 +120,11 @@ def plain_layer_run(tmp_path_factory):
             )
         target.write_text(_sample(name, header, body), encoding="utf-8")
     result = _layer_child(
-        root, shared, shared / "tests", ["--continue-on-collection-errors"], timeout=120
+        root,
+        shared,
+        shared / "tests",
+        ["--continue-on-collection-errors"],
+        bound=suite_bound(request),
     )
     nodes: dict[str, list] = {}
     for element in ET.parse(shared / "child.xml").iter("testcase"):
@@ -344,7 +349,7 @@ def unnamed_builtins(tmp_path: Path, case: str) -> None:
     ids=LAYER_IDS,
 )
 def test_explicit_layers_refuse_resources_and_keep_their_execution_bound(
-    tmp_path, monkeypatch, plain_layer_run, case, layer, header, body, refused
+    tmp_path, monkeypatch, request, plain_layer_run, case, layer, header, body, refused
 ):
     if case == "network-caught":
         import socket
@@ -509,7 +514,7 @@ def _memory_checks_read_no_host():
             capture_output=True,
             text=True,
             encoding="utf-8",
-            timeout=30,
+            timeout=suite_bound(request),
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
             | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0),
         )
@@ -689,6 +694,7 @@ def _memory_checks_read_no_host():
         tmp_path,
         target,
         phase_args,
+        bound=suite_bound(request),
         ALPHALATTICE_PIPELINE_NODE_SECONDS=str(recorded) if "-nodes-" in case else "",
         ALPHALATTICE_TEST_LANE="merge"
         if case in {"size-live-large-merge", "size-live-large-missing"}
@@ -990,7 +996,7 @@ def _collect_here(monkeypatch, capsys, public, args, root, given):
 )
 @pytest.mark.proves("testing.layer_contract")
 def test_collection_resolves_owned_size_or_names_the_conflict(
-    tmp_path, monkeypatch, capsys, declared
+    tmp_path, monkeypatch, capsys, request, declared
 ):
     """Owned size declarations enforce their bounds and provenance, refusing invalid catalogs."""
     if declared == ("required-file",):
@@ -1797,11 +1803,13 @@ def test_collection_resolves_owned_size_or_names_the_conflict(
             capture_output=True,
             text=True,
             encoding="utf-8",
-            timeout=45,
+            timeout=suite_bound(request),
             creationflags=getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0),
         )
     if sibling_race:
-        assert not sibling.exists() and sibling.with_name(sibling.name + "-moved").is_dir()
+        assert not sibling.exists(), result.stdout + result.stderr
+        # beside this test's folder, whose number the next case on this worker takes again
+        sibling.with_name(sibling.name + "-moved").rmdir()
     if post_stage == "commit":
         assert result.returncode == 5 and "SIZE_ITEMS=[]" in result.stdout
         return
@@ -2652,7 +2660,7 @@ COLLECT_NODES = (
 
 
 @pytest.mark.proves("testing.a_large_row_takes_its_nodes_defaults_owner")
-def test_a_large_row_takes_its_nodes_defaults_owner():
+def test_a_large_row_takes_its_nodes_defaults_owner(request):
     """A Large row whose owner is not its node's defaults owner is refused where it is written."""
     from fnmatch import fnmatchcase
 
@@ -2677,7 +2685,7 @@ def test_a_large_row_takes_its_nodes_defaults_owner():
         capture_output=True,
         text=True,
         encoding="utf-8",
-        timeout=600,
+        timeout=suite_bound(request),
     )
     line = [row for row in child.stdout.splitlines() if row.startswith("SIZE_NODES=")]
     assert line, child.stdout[-2000:] + child.stderr[-2000:]

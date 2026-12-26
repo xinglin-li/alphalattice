@@ -13,6 +13,11 @@ over an answer that comes after it. After the last day it may write nothing more
 is waited for before its folder is removed and its memory given back to the Host, and it can be
 asked nothing more. While its end is not proved, both are kept.
 
+A file that learns is asked for a fit in a child of its own (`fit`), which is given the past days
+as a file in its folder. What the fit returned comes back as bytes, at most `MODEL_BYTES`. They
+are never opened here: they are kept, hashed and handed to the later children of the same file
+(`model`), which read them behind the guard.
+
 Its memory is reserved in the serving Host's budget before it starts, and one the Host has no room
 for is refused. The child's own limit holds it to that memory natively on Windows and Linux, and
 a Linux that cannot do so is given none of the file; on macOS the memory is watched, and
@@ -39,7 +44,9 @@ from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.control.task_control import plugin_guard, strategy_guard
 from alphalattice.control.task_control.plugin_child import NEXT, child_command, child_environment
 from alphalattice.control.task_control.strategy_day import DayTable
-from alphalattice.control.task_control.strategy_guard import StrategyRefused
+from alphalattice.control.task_control.strategy_guard import MODEL_BYTES, StrategyRefused
+from alphalattice.control.task_control.strategy_learning import WrittenPast
+from alphalattice.kernel.files import replace_with_retry
 from alphalattice.kernel.resources import TaskResource
 
 MEMORY_BYTES = 2_000_000_000
@@ -48,10 +55,14 @@ START_SECONDS = 120.0
 """How long the child may take to load the runtime and the file."""
 DAY_SECONDS = 10.0
 """How long one day's answer may take."""
+FIT_SECONDS = 300.0
+"""How long one fit may take."""
 RUN_SECONDS = 1800.0
 """How long one child may be kept, all its days together."""
 ANSWER_BYTES = 1 << 20
 """The longest answer read: several thousand names."""
+FIT_BYTES = MODEL_BYTES * 4 // 3 + 1024
+"""The longest answer of a fit: what it returned, written in letters."""
 SLOW = "task_control.strategy_too_slow"
 UNANSWERED = "task_control.strategy_unanswered"
 NO_ROOM = "task_control.strategy_no_room"
@@ -64,9 +75,10 @@ class Exchange(ABC):
     """A strategy's child as its asker keeps it: one question at a time, each within its limits,
     and nothing given back before the child has ended. `StrategyChild` is the process itself."""
 
-    def __init__(self, source: bytes, scratch: Path) -> None:
-        """Bind the file's bytes and the folder its child's own scratch folder is made in."""
-        self._source, self._scratch = source, scratch
+    def __init__(self, source: bytes, scratch: Path, *, asks: str = "positions") -> None:
+        """Bind the file's bytes, the folder its child's own scratch folder is made in, and the
+        function of the file that answers for a day."""
+        self._source, self._scratch, self._asks = source, scratch, asks
         self._listens = False
         """Whether it can be asked."""
         self._may_run = False
@@ -75,10 +87,16 @@ class Exchange(ABC):
         self._folder: Path | None = None
         self._asked = -1
         self._ends = 0.0
+        self.model: bytes | None = None
+        """What the file's last fit returned, for the days asked from now on."""
+        self._told: bytes | None = None
+        """The one its child has."""
         self.start_seconds = 0.0
         """What the start took, the runtime and the file loaded."""
         self.days_seconds = 0.0
         """What the file's own code took, all its days together."""
+        self.fit_seconds = 0.0
+        """What its fit took."""
         self.peak_bytes = 0
         """The most memory the child held, known once it has ended."""
         self.memory_held = False
@@ -89,9 +107,9 @@ class Exchange(ABC):
         """Start the child, with `folder` as its own."""
 
     @abstractmethod
-    def _line(self, message: bytes, seconds: float) -> bytes:
-        """Send a message and read the child's next line, both within `seconds`; TimeoutError
-        past them."""
+    def _line(self, message: bytes, seconds: float, longest: int) -> bytes:
+        """Send a message and read the child's next line, at most one byte more than `longest`,
+        both within `seconds`; TimeoutError past them."""
 
     @abstractmethod
     def _rest(self, seconds: float) -> bytes:
@@ -137,6 +155,7 @@ class Exchange(ABC):
         opened = {
             "source": base64.b64encode(self._source).decode(),
             "scratch": str(self._folder),
+            "asks": self._asks,
             "lease": {"network": False, "threads": 1, "timeout_ms": RUN_SECONDS * 1000},
         }
         self._ask(json.dumps(opened).encode() + b"\n", START_SECONDS, "its start")
@@ -163,19 +182,41 @@ class Exchange(ABC):
             self._end()
             self._may_run = False
 
-    def shares(self, day: DayTable, held: Mapping[str, float]) -> list[tuple[object, object]]:
-        """Ask the file what the part due on `day` holds from the next open, given what it holds
-        now: its answer as it gave it, a pair for each name, unchecked."""
-        answer = self._ask(day.message(self._asked + 1, held), DAY_SECONDS, day.day.isoformat())
+    def shares(
+        self, day: DayTable, held: Mapping[str, float] | None
+    ) -> list[tuple[object, object]]:
+        """Ask the file for its number for each name on `day`: a strategy's shares from the next
+        open, given what the part due that day holds now, or a model's scores, which are told of
+        none. Its answer as it gave it, a pair for each name, unchecked."""
+        new = None if self.model == self._told else self.model
+        message = day.message(self._asked + 1, held, model=new)
+        answer = self._ask(message, DAY_SECONDS, day.day.isoformat())
+        self._told = self.model
         self.days_seconds += answer["seconds"]
         return [(name, share) for name, share in answer["shares"]]
 
-    def _ask(self, message: bytes, limit: float, what: str) -> dict[str, Any]:
+    def fit(self, day: DayTable, past: WrittenPast) -> bytes:
+        """Ask the file what it learns by `day` from its past days, whose file becomes the
+        child's: what it returned, as bytes this process does not open."""
+        assert self._folder is not None
+        given = self._folder / past.path.name
+        replace_with_retry(past.path, given)
+        told = dict(past.header) | {"path": str(given)}
+        message = day.message(self._asked + 1, None, past=told)
+        answer = self._ask(message, FIT_SECONDS, f"its fit on {day.day.isoformat()}", fit=True)
+        self.fit_seconds = answer["seconds"]
+        return base64.b64decode(answer["model"])
+
+    def _ask(self, message: bytes, limit: float, what: str, *, fit: bool = False) -> dict[str, Any]:
         """Send one question and read its one answer; anything else ends the child."""
         self._asked += 1
         left = self._ends - time.monotonic()
+        longest = FIT_BYTES if fit else ANSWER_BYTES
         return self._bounded(
-            limit, what, lambda within: read_answer(self._line(message, within), self._asked), left
+            limit,
+            what,
+            lambda within: read_answer(self._line(message, within, longest), self._asked, fit=fit),
+            left,
         )
 
     def _bounded[T](
@@ -224,9 +265,9 @@ class StrategyChild(Exchange):
         assert session.memory is not None
         require_limit(sys.platform, session.memory.capped, session.memory.unproved)
 
-    def _line(self, message: bytes, seconds: float) -> bytes:
+    def _line(self, message: bytes, seconds: float, longest: int) -> bytes:
         with self._within(seconds) as session:
-            return next_line(session, message)
+            return next_line(session, message, longest)
 
     def _rest(self, seconds: float) -> bytes:
         with self._within(seconds) as session:
@@ -266,14 +307,16 @@ def require_limit(system: str, held: bool, unproved: str | None) -> None:
         raise StrategyRefused(UNHELD, f"this system cannot hold it to {limit} ({why})")
 
 
-def next_line(session: spawn.InteractiveSession, message: bytes) -> bytes:
+def next_line(
+    session: spawn.InteractiveSession, message: bytes, longest: int = ANSWER_BYTES
+) -> bytes:
     """A child's next line, at most one byte more than an answer may be. A stop, a limit or a
     deadline met meanwhile is raised instead, whatever the child still wrote."""
     assert session.child is not None and session.child.stdout is not None
     line = b""
     try:
         session.send(message)
-        line = session.child.stdout.readline(ANSWER_BYTES + 1)
+        line = session.child.stdout.readline(longest + 1)
     except (OSError, ValueError):  # a child that ended closed its streams
         pass
     if line:
@@ -299,16 +342,18 @@ def rest_of(session: spawn.InteractiveSession) -> bytes:
     return more
 
 
-def read_answer(line: bytes, asked: int) -> dict[str, Any]:
+def read_answer(line: bytes, asked: int, *, fit: bool = False) -> dict[str, Any]:
     """The one answer to question `asked`, or the child's own refusal of it. Question 0 is the
-    start, answered by the seconds it took; a day is answered by them and its shares.
+    start, answered by the seconds it took; a day is answered by them and its shares, and a fit
+    by them and what it returned.
 
     Raises:
         StrategyRefused: The child's refusal; or `task_control.strategy_unanswered` for a line
             that is too long, missing, no JSON, cut short, or an answer to another question.
     """
-    if len(line) > ANSWER_BYTES:
-        raise StrategyRefused(UNANSWERED, "its answer was longer than a megabyte")
+    if len(line) > (FIT_BYTES if fit else ANSWER_BYTES):
+        words = "than what fit may return" if fit else "than a megabyte"
+        raise StrategyRefused(UNANSWERED, f"its answer was longer {words}")
     try:
         if not line.endswith(b"\n"):
             raise ValueError("a line cut short")
@@ -316,7 +361,8 @@ def read_answer(line: bytes, asked: int) -> dict[str, Any]:
         if type(answer["id"]) is not int or answer["id"] != asked:
             raise ValueError("not this question's answer")
         if (error := answer.get("error")) is None:
-            return _shaped(answer["result"], ("seconds", "shares") if asked else ("seconds",))
+            fields = ("model", "seconds") if fit else ("seconds", "shares")
+            return _shaped(answer["result"], fields if asked else ("seconds",))
         if error["code"] not in _REFUSES or type(error["line"]) not in (int, type(None)):
             raise ValueError("no refusal a child makes")
         refused = StrategyRefused(error["code"], str(error["detail"])[:300], error["line"])
@@ -327,7 +373,8 @@ def read_answer(line: bytes, asked: int) -> dict[str, Any]:
 
 
 def _shaped(result: Any, fields: tuple[str, ...]) -> dict[str, Any]:
-    """A result that has exactly these fields: seconds as a number, shares as pairs."""
+    """A result that has exactly these fields: seconds as a number, shares as pairs and what a
+    fit returned as bytes in letters."""
     pairs = result.get("shares", [])
     if (
         sorted(result) != list(fields)
@@ -336,6 +383,7 @@ def _shaped(result: Any, fields: tuple[str, ...]) -> dict[str, Any]:
         or not all(isinstance(pair, list) and len(pair) == 2 for pair in pairs)
     ):
         raise ValueError("neither an answer nor a refusal")
+    base64.b64decode(result.get("model", ""), validate=True)
     found: dict[str, Any] = result
     return found
 

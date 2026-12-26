@@ -15,7 +15,7 @@ const LiveHistory = (() => {
   }
 
   /* A day opens on what it changed, by the update that made it. */
-  const way = ({book, day, update}) => ['portfolio', {performance: 'forward', book, date: day, forward_update: update, session: '', list: 'changes'}];
+  const way = (x) => ['portfolio', {...LiveToday.whose(x), date: x.day, forward_update: x.update, session: '', list: 'changes'}];
   /* The days one strategy ran, the newest first, each with the way to it; undefined while they are read, null where they were
    * not. */
   function ran(book) {
@@ -33,9 +33,9 @@ const LiveHistory = (() => {
   /* ---- the work of the last days ---- */
   const WEEK = 7 * 864e5;
   /* Where a day's report is: the day in view has its own, and another day is read first. */
-  function report({book, day, update}) {
+  function report({book, file, day, update}) {
     const v = Data.today().value;
-    return v?.selector?.update_task_id === update ? LiveToday.reportAt(v) : {page: 'overview', extra: {performance: 'forward', book: book || '', date: day, forward_update: update, session: '', open: 'report'}};
+    return v?.selector?.update_task_id === update ? LiveToday.reportAt(v) : {page: 'overview', extra: {...LiveToday.whose({book, file}), date: day, forward_update: update, session: '', open: 'report'}};
   }
   /* How much was finished in seven days, and what of it is worth a look, by worth: a research with tries that pass, the most of
    * them first, then the last day's review where it names a risk in what is held. Undefined while the list, its days or the

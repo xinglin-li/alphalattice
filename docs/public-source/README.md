@@ -21,8 +21,10 @@ claims and limits. AlphaLattice executes no trades and promises no future return
 | [Research flows](research-flows.md) | Studies, books, forward research, review |
 | [Methods](methods.md) ([中文](methods.zh-CN.md)) | How each kind of result is tested |
 | [Agents](agents.md) | Specialists, Goals, Team |
+| [Where a change goes](where-a-change-goes.md) | The place, the example and the check for each kind of change |
 | [Extending](extending.md) | Extension choices and trials |
 | [Plugins](plugins.md) | Write and verify a workspace plugin |
+| [Agent apps](agent-apps.md) | Add your agent app with one file |
 | [Formula factors](formula-factors.md) | Formulas, recipes, trial, review |
 | [Data and care](data-and-care.md) | Updates, issues, backup, storage |
 | [Privacy](privacy.md) | Usage reader and controls |

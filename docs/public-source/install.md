@@ -134,12 +134,12 @@ your agent the [repository link and a research intent](getting-started.md).
 /plugin install alphalattice --marketplace xinglin-li/alphalattice
 ```
 
-The plugin starts AlphaLattice's server through uv, with nothing else to install first
+The plugin starts AlphaLattice's server through uv, the one thing to install first
 ([how it starts](cli.md#mcp-over-stdio)). When a release runner
 loads a plugin copy for an isolated wheel, that copy's manifest starts MCP through the
 same resolver, wheel and dependency arguments as the recorded AlphaLattice launch.
 
-插件通过 uv 启动 AlphaLattice 的服务，不需要先安装别的东西（[启动方式](cli.md#mcp-over-stdio)）。发布运行器使用隔离 wheel 加载
+插件通过 uv 启动 AlphaLattice 的服务，只需要先装好 uv（[启动方式](cli.md#mcp-over-stdio)）。发布运行器使用隔离 wheel 加载
 插件副本时，副本的清单会用 AlphaLattice 启动记录中的同一解析器、wheel 和依赖参数
 启动 MCP 服务器。
 

@@ -1219,8 +1219,8 @@
       "roots": [
         "workspace"
       ],
-      "semantic_role": "The scorecard each judged strategy file ended with, bound to its try's result on the log and to the Task receipt that names it.",
-      "authority_owner": "product_host.composition.strategy_judge_task.StrategyJudgeCommand",
+      "semantic_role": "The scorecard each judged strategy file ended with, bound to its try's result on the log and to the Task receipt that names it; and what a file that learns had learned, bound to the scorecard or the day's answer that names it.",
+      "authority_owner": "product_host.composition.strategy_documents.publish",
       "retention_owner": "product_host",
       "rebuildability": "PHYSICAL_RETENTION_REQUIRED",
       "artifact_relationship": "WRITTEN_BY_ITS_OWNER",

@@ -16,6 +16,7 @@ from alphalattice.capabilities.domain_contracts.sealing import (
     scoped_payload_digest,
     seal_payload_digest,
 )
+from alphalattice.control.data_platform.index_changes import IndexChangeTaken
 from alphalattice.foundation.feature_engine.contracts import canonical_hash
 from alphalattice.foundation.feature_engine.inputs.contracts import FeatureCandidateRecheck
 from alphalattice.foundation.market_data_ops.sources.contracts import CandidateDataRecheck
@@ -991,6 +992,11 @@ class WorkspaceDataChange(_SealedDataUpdate):
     full_history_listing_ids: tuple[str, ...] = ()
     valuation_manifest: UniverseManifest | None = None
     book_heads: tuple[tuple[str, str], ...] = ()
+    taken_under: IndexChangeTaken | None = Field(default=None, exclude_if=lambda v: v is None)
+    """The rule and the yes it is taken under; None where a person approves this very change."""
+    renamed: tuple[tuple[str, str], ...] = Field(default=(), exclude_if=lambda v: not v)
+    """Each company that only changed its ticker, by its old and its new one: with a yes
+    a position held under the old one exits."""
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def scope(self) -> Self:
@@ -1023,6 +1029,8 @@ class WorkspaceDataChange(_SealedDataUpdate):
             or self.additions
             or self.removals
             or self.valuation_manifest is not None
+            or self.taken_under is not None
+            or self.renamed
         ):
             raise ValueError("workspace_data_update.audit_change_invalid")
         if self.full_history_listing_ids != tuple(sorted(set(self.full_history_listing_ids))):

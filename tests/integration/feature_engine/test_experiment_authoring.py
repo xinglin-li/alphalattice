@@ -470,6 +470,11 @@ def test_an_exported_declaration_reads_back_as_it_was_written() -> None:
     # PyYAML's own dumper leaves the string bare, and the declaration loader reads a number.
     assert load_safe_yaml_document(exported)["feature"]["reason"] == 1e-10
     assert load_safe_yaml_document(rewrite_in_declaration_dialect(exported)) == document
+    # regression (12-26): a form's own words to whoever fills it never reached an agent.
+    form = "# One to three lessons.\ntaught: 风险  # or nothing_new\n"
+    assert rewrite_in_declaration_dialect(form) == form
+    misread = "# A name.\nname: 1e-10\n"
+    assert load_safe_yaml_document(rewrite_in_declaration_dialect(misread)) == {"name": "1e-10"}
 
 
 def test_every_desk_section_refuses_a_key_its_contract_does_not_name() -> None:

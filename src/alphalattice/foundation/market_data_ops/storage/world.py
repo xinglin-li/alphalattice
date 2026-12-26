@@ -2232,14 +2232,14 @@ def _admit(
     listings = run(
         "SELECT l.listing_id, l.mic, p.currency, p.calendar_id, p.provider,"
         " strftime(least(min(b.first), min(m.effective_from), min(a.effective_date),"
-        " min(h.first)), '%Y-%m-%d')"
+        " min(h.first)), '%Y-%m-%d'), any_value(h.name)"
         f" FROM {w}.listing l JOIN {w}.market_profile p USING (market_profile_id)"
         f" LEFT JOIN (SELECT listing_id, min(session_date) AS first FROM {w}.raw_daily_bar_current"
         " GROUP BY ALL) b USING (listing_id)"
         f" LEFT JOIN {w}.provider_symbol_mapping m USING (listing_id)"
         f" LEFT JOIN {w}.corporate_action_current a USING (listing_id)"
         " JOIN temp.market_ids i ON i.old = l.listing_id"
-        " LEFT JOIN (SELECT listing_id, min(first_session) AS first"
+        " LEFT JOIN (SELECT listing_id, min(first_session) AS first, any_value(issuer_name) AS name"
         f" FROM {newest('listing')} WHERE NOT retracted GROUP BY ALL) h ON h.listing_id = i.new"
         " GROUP BY ALL ORDER BY l.listing_id"
     ).fetchall()
@@ -2290,6 +2290,7 @@ def _admit(
                 "market_id": markets[market_of(row[3])],
                 "universe_class": row[1],
                 "currency": row[2],
+                "issuer_name": row[6],  # the name world holds stands (world_companies)
                 "first_session": row[5],
             }
             | _known(observed.get(row[0], latest)),
@@ -2344,7 +2345,7 @@ def _sessions(
     the last, since world holds the sessions between. Calendars disagreeing on a session are
     refused by name."""
     codes: dict[str, set[str]] = {}
-    for *_, calendar, _, _ in dated:
+    for _, _, _, calendar, *_ in dated:
         codes.setdefault(market_of(calendar), set()).update(re.split("[_+]", calendar))
     if not codes:
         return {}
@@ -2455,7 +2456,7 @@ def _symbols(
             at = observed.get(listing, latest) if known is None else known
             out.setdefault(provider, []).append(row | _known(at))
     display = dict(run(f"SELECT listing_id, display_symbol FROM {WORKSPACE}.listing").fetchall())
-    for listing, *_, first in dated:
+    for listing, _, _, _, _, first, _ in dated:
         for alias, symbol in ((LISTING_ALIAS, listing), (DISPLAY_ALIAS, display[listing])):
             valid = aliases.get((providers[alias], ids[listing]), first)
             row = {"listing_id": ids[listing], "symbol": symbol, "valid_from": valid}

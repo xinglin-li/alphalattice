@@ -218,6 +218,10 @@ src/alphalattice/control/task_control/timing.py
 src/alphalattice/control/task_control/child.py
 src/alphalattice/control/task_control/ledger.py
 src/alphalattice/control/task_control/queue.py
+src/alphalattice/control/task_control/authored_file.py
+src/alphalattice/control/task_control/file_exam.py
+src/alphalattice/control/task_control/model_authoring.py
+src/alphalattice/control/task_control/model_file.py
 src/alphalattice/control/task_control/strategy_authoring.py
 src/alphalattice/control/task_control/strategy_day.py
 src/alphalattice/control/task_control/strategy_file.py

@@ -1,0 +1,3724 @@
+{
+ "schema": "alphalattice.local-application.requests",
+ "commands": {
+  "activity list": {
+   "en": [
+    "What is running right now, and how far along is it?",
+    "Show me the recent activity and what each job is doing.",
+    "List the jobs in progress and their current state."
+   ],
+   "zh": [
+    "现在有哪些任务在跑，各跑到哪一步了？",
+    "把最近的动态列给我，看看每个任务的状态。",
+    "列一下正在进行的任务和它们的进度。"
+   ]
+  },
+  "activity notify": {
+   "en": [
+    "Let my agent chat know when that job ends, so it can carry on.",
+    "Tell my chat the moment this stops, so I don't have to check.",
+    "Ping me in chat when the job finishes or needs a decision."
+   ],
+   "zh": [
+    "任务结束了就在对话里通知一声，让它接着干。",
+    "这件事一停下来就告诉我，我不想自己盯着。",
+    "做完或者要我拍板的时候，在聊天里叫我一下。"
+   ]
+  },
+  "activity recent": {
+   "en": [
+    "What did the agent ask for lately, and in which session?",
+    "Show the latest requests, grouped by the agent's conversation.",
+    "Which requests went out most recently?"
+   ],
+   "zh": [
+    "最近都让系统做了哪些事，按对话分开看看。",
+    "把最新的请求按对话和目标分组列出来。",
+    "最近发出去的请求有哪些？"
+   ]
+  },
+  "activity refusals": {
+   "en": [
+    "How often did the system refuse things this week?",
+    "Count the refusals over the last few days, most common first.",
+    "Which refusals keep coming up?"
+   ],
+   "zh": [
+    "这几天系统拒绝了多少次，哪些最常见？",
+    "数一数最近几天的拒绝情况，常见的排前面。",
+    "哪些拒绝总是反复出现？"
+   ]
+  },
+  "activity wait": {
+   "en": [
+    "Tell me when that run has finished or needs me.",
+    "Hold on until the current job ends or asks for my input.",
+    "Wait for the work to finish, then come back to me."
+   ],
+   "zh": [
+    "等这次任务跑完或需要我的时候再告诉我。",
+    "先等着，任务结束或要我拍板再说。",
+    "别急，等这个活干完或者要我决定了再回来。"
+   ]
+  },
+  "analyst-reads set": {
+   "en": [
+    "The lead should read each analyst's bundle, my answer applies going forward.",
+    "Set who reads the analysts' bundles on later reviews.",
+    "From now on, the lead reads the analysts' bundles this way."
+   ],
+   "zh": [
+    "以后分析师的材料由首席来读，就这么定。",
+    "后面的审查，分析师的材料谁来看，你照我说的记下。",
+    "分析师材料的阅读方式我定一下，以后都这样。"
+   ]
+  },
+  "analyst-reads show": {
+   "en": [
+    "Who reads the analysts' bundles at the moment?",
+    "Show my standing answer on how the bundles are read.",
+    "How many bundles does my answer cover?"
+   ],
+   "zh": [
+    "现在分析师的材料是谁在看？",
+    "把我对材料阅读方式的答复给我看看。",
+    "我这个答复管多少份材料？"
+   ]
+  },
+  "analyze compare": {
+   "en": [
+    "Which has been worth holding these three years, JPMorgan or Bank of America?",
+    "Did my strategy really do better than the S&P 500?",
+    "Which swings more, Nvidia or Tesla?"
+   ],
+   "zh": [
+    "摩根大通和美国银行，三年来谁更值得拿？",
+    "我的策略真的比标普 500 好吗？",
+    "英伟达和特斯拉，谁的波动更大？"
+   ]
+  },
+  "analyze foretell": {
+   "en": [
+    "Where might Apple trade tomorrow?",
+    "How much could Nvidia move over the next month?",
+    "Were the ranges you gave me last month right?"
+   ],
+   "zh": [
+    "苹果明天大概什么价位？",
+    "英伟达下个月会波动多大？",
+    "你上个月说的波动，估得准吗？"
+   ]
+  },
+  "analyze look": {
+   "en": [
+    "How much is Nvidia up this year?",
+    "If I had put $10,000 in Microsoft three months ago, what is it worth?",
+    "How many stocks do I hold, and how big is the largest?"
+   ],
+   "zh": [
+    "英伟达今年涨了多少？",
+    "三个月前买一万美元微软，现在值多少？",
+    "特斯拉一天跌超过 5% 常见吗？"
+   ]
+  },
+  "analyze relate": {
+   "en": [
+    "Does Exxon follow the market or the energy industry?",
+    "How much does Nvidia fall on the market's worst days?",
+    "Does my strategy just follow the S&P 500?"
+   ],
+   "zh": [
+    "埃克森美孚跟着大盘走，还是跟着能源板块走？",
+    "大盘大跌的那几天，英伟达平均跌多少？",
+    "苹果和大盘的走势有多一致？"
+   ]
+  },
+  "answer show": {
+   "en": [
+    "Open the full saved answer here on this machine.",
+    "Show me the whole text of that saved answer, offline.",
+    "Can I see the complete saved answer and save a copy?"
+   ],
+   "zh": [
+    "把保存好的完整回答在本机打开给我看。",
+    "离线把那份回答的全文调出来看看。",
+    "能把完整回答看一遍，再存一份副本吗？"
+   ]
+  },
+  "automation set": {
+   "en": [
+    "Update this strategy every day by itself.",
+    "Stop the automatic daily updates.",
+    "The book holds one million dollars; use that for its liquidity."
+   ],
+   "zh": [
+    "以后每天自动更新这个策略。",
+    "别再每天自动更新了。",
+    "这个组合按一百万美元算资金，看流动性够不够。"
+   ]
+  },
+  "automation show": {
+   "en": [
+    "Is the daily update on, and when does it run next?",
+    "Which strategies update by themselves?",
+    "Did the automatic update run today?"
+   ],
+   "zh": [
+    "每天的自动更新开着吗，下次什么时候跑？",
+    "哪些策略会自己更新？",
+    "今天的自动更新跑了没有？"
+   ]
+  },
+  "backup list": {
+   "en": [
+    "Which backups do I have, and where are they kept?",
+    "List my saved backups, without making a new one.",
+    "Show me the backup copies and the folder they're in."
+   ],
+   "zh": [
+    "我有哪些备份，放在哪里？",
+    "只列一下现有备份，不用新做。",
+    "把备份列给我，顺便告诉我存在哪。"
+   ]
+  },
+  "backup restore": {
+   "en": [
+    "Restore my backup onto a new folder.",
+    "Bring back the last backup into a fresh directory.",
+    "I lost the data; restore it from the backup to a new place."
+   ],
+   "zh": [
+    "把备份恢复到一个新文件夹里。",
+    "数据丢了，从备份里还原到新地方。",
+    "用备份把最近的数据拿回来，放到新目录。"
+   ]
+  },
+  "backup run": {
+   "en": [
+    "Back up my workspace now, keeping the newest copies.",
+    "Make a backup of what can't be rebuilt, outside the workspace.",
+    "Run a backup and keep only the latest generations."
+   ],
+   "zh": [
+    "现在给工作区做一次备份，保留最新的几份。",
+    "把重建不了的数据备份到工作区外面。",
+    "做个备份，旧的删掉，留最新的。"
+   ]
+  },
+  "book draft": {
+   "en": [
+    "Draft a portfolio from the best candidate of this study.",
+    "Make a portfolio book from one of the study's candidates.",
+    "Turn this finished study into a portfolio draft."
+   ],
+   "zh": [
+    "用这次研究里的一个候选，起草一份组合。",
+    "把研究里挑出的一个候选做成组合草稿。",
+    "把这次研究做成组合草稿。"
+   ]
+  },
+  "book export": {
+   "en": [
+    "Export the delivery report for this portfolio.",
+    "Give me the report for this book, with its comparison and review.",
+    "Send me the final report file of this portfolio."
+   ],
+   "zh": [
+    "把这个组合的交付报告导出来。",
+    "这组合的报告，连同对比和审查一起给我。",
+    "把组合的最终报告存成文件给我。"
+   ]
+  },
+  "bundle prepare": {
+   "en": [
+    "Prepare the bundle for the specialist, and tell me where to put the answer.",
+    "Build the complete package for the analyst in its own folder.",
+    "Set up the analyst's packet and name the answer file."
+   ],
+   "zh": [
+    "把专员的材料包准备好，告诉我答案放哪。",
+    "给分析师把材料包整理到它自己的文件夹里。",
+    "把分析师的材料包备齐，答案文件名告诉我。"
+   ]
+  },
+  "bundle submit": {
+   "en": [
+    "Send the analyst's answer in, and tell me if anything is wrong.",
+    "Submit this answer to its bundle and check it.",
+    "Hand in the specialist's answer, and list any problems."
+   ],
+   "zh": [
+    "把分析师的回答交上去，有问题告诉我。",
+    "这份回答提交进材料包，看看合不合格。",
+    "专员的答复交上去，哪里不对列出来。"
+   ]
+  },
+  "calibration plan": {
+   "en": [
+    "Plan how to calibrate this package's scores.",
+    "How would the scores be turned into expected returns? Don't fit anything yet.",
+    "Draft a calibration from the latest scores."
+   ],
+   "zh": [
+    "规划一下怎么校准这个包的分数。",
+    "分数怎么换算成预期收益？先别拟合。",
+    "用最新的评分，先排一个校准计划。"
+   ]
+  },
+  "calibration run": {
+   "en": [
+    "Run the calibration now, or use the one that's already done.",
+    "Go ahead and calibrate this package's input.",
+    "Calibrate the package from the plan I made."
+   ],
+   "zh": [
+    "按计划把校准跑起来，做过的就直接用。",
+    "现在就把这个包的输入校准一下。",
+    "用我排的计划校准这个包。"
+   ]
+  },
+  "calibration show": {
+   "en": [
+    "How did the calibration come out, and what input did it produce?",
+    "Show the latest calibration for this strategy.",
+    "Where did the calibration end up, and what did it publish?"
+   ],
+   "zh": [
+    "校准结果怎么样，出了什么输入？",
+    "这个策略最近一次校准给我看看。",
+    "校准跑完了，发布了什么？"
+   ]
+  },
+  "candidate compare": {
+   "en": [
+    "Compare two of my saved candidates from their stored evidence.",
+    "Which of these two candidates is better? Show me side by side, no winner picked.",
+    "Put these two alpha candidates next to each other."
+   ],
+   "zh": [
+    "把我存的两个候选拿来对比一下。",
+    "这两个候选放一起比，不用替我选。",
+    "两个 Alpha 候选并排看看。"
+   ]
+  },
+  "committee ask-daily": {
+   "en": [
+    "Ask me the committee question for today's daily update.",
+    "What does the committee want from me for today's daily?",
+    "Put today's committee question to me, without changing settings."
+   ],
+   "zh": [
+    "把今天这次更新的投委会问题拿来问问我。",
+    "今天这次更新，投委会想让我定什么？",
+    "把投委会的问题提给我，设置先不动。"
+   ]
+  },
+  "committee daily": {
+   "en": [
+    "From now on, hold the committee on every daily update.",
+    "Stop holding the committee every day.",
+    "Set whether the committee meets on later dates."
+   ],
+   "zh": [
+    "以后每次更新都开投委会。",
+    "不用每天都开投委会了。",
+    "后面几天的更新要不要开投委会，帮我定一下。"
+   ]
+  },
+  "committee open": {
+   "en": [
+    "Open the investment committee on today's published positions.",
+    "Convene the committee on this date's positions.",
+    "Which committee is open right now, and what is it reading?"
+   ],
+   "zh": [
+    "拿今天公布的持仓把投委会开起来。",
+    "就这个日期的仓位，召开一次投委会。",
+    "现在哪个投委会开着，它在看什么？"
+   ]
+  },
+  "committee show": {
+   "en": [
+    "What is the committee discussing, and who has said what?",
+    "Why did the committee disagree about these positions?",
+    "Show me the committee's messages I haven't seen."
+   ],
+   "zh": [
+    "投委会现在在讨论什么，谁说了什么？",
+    "投委会对这些持仓为什么有分歧？",
+    "把我还没看的投委会发言给我看。"
+   ]
+  },
+  "committee submit": {
+   "en": [
+    "Send my view to the committee.",
+    "Post this member's message to the committee's floor.",
+    "Add my opinion to the committee discussion."
+   ],
+   "zh": [
+    "把我的看法发给投委会。",
+    "把这条意见交给投委会讨论。",
+    "我的意见加到投委会的讨论里。"
+   ]
+  },
+  "committee verdict": {
+   "en": [
+    "Give the committee my final ruling on this.",
+    "Close the committee with the manager's decision.",
+    "Record how the committee ends: hold, change or stop."
+   ],
+   "zh": [
+    "把最后的裁定交给投委会。",
+    "由基金经理下结论，把这次投委会结束。",
+    "记下投委会的结论：维持、调整还是停下。"
+   ]
+  },
+  "committee wait": {
+   "en": [
+    "Wait until the committee asks me something or replies to my note.",
+    "Hold my seat on the committee until someone addresses me.",
+    "Tell me when the committee comes back to my message."
+   ],
+   "zh": [
+    "等投委会有话要跟我说，或者回复我的意见。",
+    "我在投委会里等着，有人点名再叫我。",
+    "投委会回我的话了再告诉我。"
+   ]
+  },
+  "cpu-budget set": {
+   "en": [
+    "Let the system use this many CPU cores, and let these many tasks wait.",
+    "Cap the processing power for work at a set number of cores.",
+    "Change how much CPU the research may use."
+   ],
+   "zh": [
+    "让系统用这么多个 CPU 核，多少个任务排队等。",
+    "研究最多占几个核，帮我定一下。",
+    "把计算资源的上限改一改。"
+   ]
+  },
+  "cpu-budget show": {
+   "en": [
+    "How much CPU is the research allowed, and how busy is the machine?",
+    "Show the CPU limit and the current load.",
+    "Is the computer overloaded, and how many tasks are queued?"
+   ],
+   "zh": [
+    "研究能用多少 CPU，机器现在忙不忙？",
+    "看看算力上限和当前负载。",
+    "电脑是不是太满了，排队的任务有几个？"
+   ]
+  },
+  "curation show": {
+   "en": [
+    "What did the factor study find, and what do I have to decide?",
+    "Show me the factor curation choices and what I must name.",
+    "Which factors can I keep from this study?"
+   ],
+   "zh": [
+    "因子研究出来什么了，我要定哪些？",
+    "把因子筛选的选项给我看看，还有要说明什么。",
+    "这次研究里哪些因子能留下？"
+   ]
+  },
+  "curation submit": {
+   "en": [
+    "Keep these factors, and here is why.",
+    "Record my decision on which factors stay.",
+    "Choose the factors to keep and write down the reason."
+   ],
+   "zh": [
+    "这些因子留下，理由是这个。",
+    "把因子去留的决定记下来。",
+    "选好要留的因子，理由写上。"
+   ]
+  },
+  "data ask": {
+   "en": [
+    "Which sector did best this year?",
+    "List the companies that fell more than ten percent last week.",
+    "What did the price close at on each day of March?"
+   ],
+   "zh": [
+    "今年哪个行业表现最好？",
+    "上周跌了百分之十以上的有哪些公司？",
+    "把三月每天的收盘价列出来。"
+   ]
+  },
+  "data show": {
+   "en": [
+    "What prices and company data do we have, and from which day?",
+    "Which tables can I ask a question of?",
+    "How fresh is the price data here?"
+   ],
+   "zh": [
+    "这里有哪些行情和公司数据，从哪天开始？",
+    "能查询哪些数据表，各有哪些列？",
+    "手上的股价更新到哪一天了？"
+   ]
+  },
+  "data take": {
+   "en": [
+    "Give me every close of the S&P 500 for ten years in a file.",
+    "Put all of Nvidia's daily prices into a spreadsheet.",
+    "My own script needs the whole price table, not the first thousand rows."
+   ],
+   "zh": [
+    "把标普 500 十年的收盘价存成一个文件给我。",
+    "把英伟达每天的价格导出成表格。",
+    "我自己的脚本要用整张行情表，不只是前一千行。"
+   ]
+  },
+  "data-update confirm": {
+   "en": [
+    "Approve the data change you proposed.",
+    "Yes, go ahead with the planned data update, by its plan.",
+    "Confirm the data update so it can start."
+   ],
+   "zh": [
+    "你提的那个数据改动，批准。",
+    "数据更新按计划同意开始。",
+    "把数据更新确认下来，让它开跑。"
+   ]
+  },
+  "data-update plan": {
+   "en": [
+    "Plan the data update, but don't fetch anything yet.",
+    "What data would change if we updated now? Show me the plan.",
+    "Draft a data update plan and check for membership changes."
+   ],
+   "zh": [
+    "先排个数据更新的计划，别下载。",
+    "现在更新的话数据会变什么？给我看计划。",
+    "数据更新要动哪些，先列个计划。"
+   ]
+  },
+  "data-update run": {
+   "en": [
+    "Update the data now, within the network allowed.",
+    "Go ahead and run the data update I planned.",
+    "Start the data update as planned."
+   ],
+   "zh": [
+    "按计划现在更新数据，网络该用多少用多少。",
+    "把我排的数据更新跑起来。",
+    "数据更新开始吧。"
+   ]
+  },
+  "data-update show": {
+   "en": [
+    "What's the state of my data, and how did the last update go?",
+    "Show the latest data update.",
+    "Is my data up to date?"
+   ],
+   "zh": [
+    "我的数据现在什么状态，上次更新怎样？",
+    "看看最近一次数据更新。",
+    "数据是最新的吗？"
+   ]
+  },
+  "decision answer": {
+   "en": [
+    "Yes, approve that plugin, and go ahead.",
+    "Here is my answer to your question: go with the first option.",
+    "I'm answering your question now, yes to it."
+   ],
+   "zh": [
+    "这个插件可以，批准吧。",
+    "你问的那件事，我的答复是按第一个办。",
+    "我现在回你的问题，同意。"
+   ]
+  },
+  "decision list": {
+   "en": [
+    "What is waiting on me right now?",
+    "Show everything that needs my answer.",
+    "List the questions I still have to decide on."
+   ],
+   "zh": [
+    "现在有哪些事在等我拍板？",
+    "把所有等我回复的事列给我。",
+    "还有哪些问题要我定？"
+   ]
+  },
+  "decision wait": {
+   "en": [
+    "Wait a couple of minutes for the person's answer.",
+    "Hold until they reply to what I asked.",
+    "Has the person answered my question yet?"
+   ],
+   "zh": [
+    "等一两分钟，看对方怎么回答。",
+    "我问的问题，等他答复了再继续。",
+    "刚才问的问题，有回复了吗？"
+   ]
+  },
+  "declaration convert": {
+   "en": [
+    "Convert this declaration between JSON and YAML.",
+    "Change this file from one format to the other.",
+    "Make this settings file YAML instead of JSON."
+   ],
+   "zh": [
+    "把这份声明在 JSON 和 YAML 之间转一下。",
+    "这个文件换个格式存。",
+    "把设置文件改成 YAML 格式。"
+   ]
+  },
+  "direction keep": {
+   "en": [
+    "Stay away from very volatile stocks from now on.",
+    "Remember that I don't want bank stocks in any research.",
+    "Keep this as my standing wish for how research should go."
+   ],
+   "zh": [
+    "以后别碰波动太大的股票。",
+    "记住，我不想研究银行股。",
+    "把这句话当作以后研究的要求记下来。"
+   ]
+  },
+  "direction list": {
+   "en": [
+    "What have I told you about how research should go?",
+    "List my standing wishes.",
+    "Which of my wishes still stand?"
+   ],
+   "zh": [
+    "我以前对研究提过哪些要求？",
+    "把我定过的方针列出来。",
+    "我说过的要求，哪些还算数？"
+   ]
+  },
+  "direction take-back": {
+   "en": [
+    "Forget what I said about avoiding small companies.",
+    "That wish of mine no longer holds.",
+    "Take back the direction I gave last week."
+   ],
+   "zh": [
+    "我说过别碰小公司，这条不算了。",
+    "之前那个要求作废。",
+    "上周定的方针收回。"
+   ]
+  },
+  "event declare": {
+   "en": [
+    "Log this event to the activity feed.",
+    "Record that I finished this step, so it shows in the feed.",
+    "Put this note about my work into the activity list."
+   ],
+   "zh": [
+    "把这件事记进动态里。",
+    "记一下这一步做完了，让动态里能看到。",
+    "把这条工作记录加到活动列表。"
+   ]
+  },
+  "evidence continue": {
+   "en": [
+    "Let the reader keep going through the next batch of sources.",
+    "Continue the reading of this evidence packet for a bit more.",
+    "Have the source reading carry on another round."
+   ],
+   "zh": [
+    "让读材料的那边接着读下一批来源。",
+    "证据包接着读一轮。",
+    "再读一轮原始资料，直到够用。"
+   ]
+  },
+  "evidence documents": {
+   "en": [
+    "What SEC filings do I have saved, newest first?",
+    "List the filings kept in the workspace.",
+    "Show me the documents already downloaded."
+   ],
+   "zh": [
+    "我存了哪些 SEC 文件，最新的在前？",
+    "把工作区里留着的披露文件列出来。",
+    "已经下载的文件给我看看。"
+   ]
+  },
+  "evidence export": {
+   "en": [
+    "Export the published review with its evidence.",
+    "Give me the review with the quotes that back it up.",
+    "Save the review and its evidence as a file."
+   ],
+   "zh": [
+    "把发布的审查连同证据导出来。",
+    "审查结论和引用的原文一起存成文件。",
+    "把审查和依据存成文件给我。"
+   ]
+  },
+  "evidence install": {
+   "en": [
+    "Set up what reading the filings needs on this computer.",
+    "Install the search models for the filings.",
+    "The review says a part is missing; install it."
+   ],
+   "zh": [
+    "把读财报需要的组件装上。",
+    "安装搜索财报用的模型。",
+    "审查提示缺组件，帮我装好。"
+   ]
+  },
+  "evidence ledger": {
+   "en": [
+    "Show me the ledger of which issuers the review covered by topic.",
+    "Read the evidence ledger, twenty groups a page.",
+    "What topics did each company get covered on?"
+   ],
+   "zh": [
+    "看看这份账本，每家公司按议题覆盖了哪些。",
+    "把证据台账一页二十组翻给我。",
+    "每家公司都讨论了哪些话题？"
+   ]
+  },
+  "evidence packet": {
+   "en": [
+    "Show me the evidence packet for this analyst.",
+    "Give me the prepared packet, the whole thing or just one part.",
+    "Open the analyst's evidence pack for me."
+   ],
+   "zh": [
+    "把这位分析师的证据包拿出来。",
+    "证据包整个或其中一部分给我看。",
+    "打开分析师的证据材料。"
+   ]
+  },
+  "evidence preview": {
+   "en": [
+    "What evidence would be gathered for this book, before anything is downloaded?",
+    "Preview the evidence plan: scope and sources, nothing fetched.",
+    "Show what the evidence step would cover, without starting it."
+   ],
+   "zh": [
+    "下载之前，先看看这个组合要收哪些证据。",
+    "证据的范围和来源先预览给我，不去拿。",
+    "证据这一步会覆盖哪些，先别开始。"
+   ]
+  },
+  "evidence quote": {
+   "en": [
+    "Open the filings the search found and quote the exact line.",
+    "Put this company on my list, since its filing says so.",
+    "Which sentence in the filing says it?"
+   ],
+   "zh": [
+    "把搜到的财报打开，原句摘出来。",
+    "这家公司的财报里写了，把它加进名单。",
+    "财报里是哪一句说的？"
+   ]
+  },
+  "evidence refresh": {
+   "en": [
+    "Refresh the evidence for this book.",
+    "Update the evidence on this book from the latest filings.",
+    "Please redo the evidence check on this book."
+   ],
+   "zh": [
+    "这个组合的证据更新一下。",
+    "用最新的披露把证据刷新一遍。",
+    "这个组合的证据重新查一遍。"
+   ]
+  },
+  "evidence run": {
+   "en": [
+    "Gather evidence for this book, and just the sources, no conclusions.",
+    "Start gathering the evidence for the top holdings.",
+    "Collect and seal the sources for this book, without any findings yet."
+   ],
+   "zh": [
+    "把这个组合的证据收齐，只要原始资料，不要结论。",
+    "给前几名持仓开始收证据。",
+    "这个组合的材料先收好封存，别急着下结论。"
+   ]
+  },
+  "evidence search": {
+   "en": [
+    "Which companies mention a labour shortage in their filings?",
+    "Which of these companies say this for the first time?",
+    "Search the SEC filings for this phrase across my list."
+   ],
+   "zh": [
+    "哪些公司在财报里提到缺人？",
+    "这几家里，谁是第一次在财报里这么说？",
+    "在名单上的公司财报里搜这句话。"
+   ]
+  },
+  "evidence select": {
+   "en": [
+    "Choose which published analysis the review should read.",
+    "Use the newer analysis for this book's review.",
+    "Set which analysis goes into the review."
+   ],
+   "zh": [
+    "选一下审查要读哪份已发布的分析。",
+    "这个组合的审查改用新的那份分析。",
+    "定一下审查用哪份分析。"
+   ]
+  },
+  "evidence show": {
+   "en": [
+    "Where does the evidence and review for this book stand?",
+    "Show me this book's evidence and review status.",
+    "How far along is the evidence for this portfolio?"
+   ],
+   "zh": [
+    "这个组合的证据和审查进展到哪了？",
+    "这个组合的证据和复核状态给我看。",
+    "这组合的证据做到哪一步了？"
+   ]
+  },
+  "evidence submit": {
+   "en": [
+    "Here is the analyst's answer to the packet; file the findings.",
+    "Submit the analyst's findings for this evidence.",
+    "Send in the analyst's answers for the packet."
+   ],
+   "zh": [
+    "分析师对证据包的回答交上去，结论记下来。",
+    "把分析师的发现提交上去。",
+    "证据包的答复提交吧。"
+   ]
+  },
+  "evidence-consent set": {
+   "en": [
+    "Let the system download SEC filings, up to these limits.",
+    "Set how many filings and how many bytes it may pull from the SEC.",
+    "I allow the SEC download, with these caps per company."
+   ],
+   "zh": [
+    "允许系统去 SEC 下载披露，每家公司限这些。",
+    "从 SEC 拉取的份数和大小，上限定一下。",
+    "同意去 SEC 下载资料，按这个额度来。"
+   ]
+  },
+  "evidence-consent show": {
+   "en": [
+    "What am I allowing the system to download from the SEC?",
+    "Show my SEC download permission and its limits.",
+    "How much SEC data may the system pull right now?"
+   ],
+   "zh": [
+    "我允许系统从 SEC 下多少东西？",
+    "SEC 下载的许可和额度给我看看。",
+    "现在系统能从 SEC 拉多少数据？"
+   ]
+  },
+  "experience about": {
+   "en": [
+    "This lesson is filed under the wrong subject; correct it.",
+    "Change what that lesson is about.",
+    "The lesson is really about costs, not about momentum."
+   ],
+   "zh": [
+    "这条经验归错了主题，改一下。",
+    "改一下那条经验讲的是什么。",
+    "这条经验说的其实是成本，不是动量。"
+   ]
+  },
+  "experience brief": {
+   "en": [
+    "Before I start on this, what should I already know from past work?",
+    "Give me a short briefing of the lessons and decisions for this kind of work.",
+    "What have we learned that bears on the next piece of work?"
+   ],
+   "zh": [
+    "动手之前，过去的经验里有哪些要先知道的？",
+    "把这类工作的教训和决定给我简单讲一下。",
+    "下一步要做的事，之前学到了哪些有用的？"
+   ]
+  },
+  "experience class": {
+   "en": [
+    "Show me every trial of this kind, with its results and the spread.",
+    "How did all the tries in this family turn out?",
+    "Read me the results of this whole class of experiments."
+   ],
+   "zh": [
+    "把这一类的试验全部列出来，看结果和分布。",
+    "这一族的尝试都是怎么结束的？",
+    "把这整类实验的结果念给我听。"
+   ]
+  },
+  "experience list": {
+   "en": [
+    "Show me the saved reviews alongside the recorded trials.",
+    "List past reviews, the trials and the lessons we wrote down.",
+    "What reviews and lessons do we have on file?"
+   ],
+   "zh": [
+    "把保存的复盘和记录下来的试验一起给我看。",
+    "列一下过去的复盘、试验和写下的教训。",
+    "我们存了哪些复盘和经验？"
+   ]
+  },
+  "experience recall": {
+   "en": [
+    "Find what we learned that's most relevant to this question.",
+    "Recall the past experiences that match my query.",
+    "Search our past experience for anything about this idea."
+   ],
+   "zh": [
+    "帮我找找和这个问题最相关的过往经验。",
+    "把跟我这句话最对口的经验调出来。",
+    "在过去的经验里搜一下这个想法。"
+   ]
+  },
+  "experience record": {
+   "en": [
+    "Write down my review of that finished run and its verdict.",
+    "Record what I concluded about this idea, and whether it passed.",
+    "Save my notes on how that test went, and the verdict."
+   ],
+   "zh": [
+    "把我对那次跑完的复盘和结论记下来。",
+    "这个想法我的结论记一下，过没过也写上。",
+    "那次测试怎么样，我的看法和结论存起来。"
+   ]
+  },
+  "experience research": {
+   "en": [
+    "Show me everything we tried on this research question, in order.",
+    "Read the whole history of this research, and where each attempt ended.",
+    "What did we try for this question, and what did each one come to?"
+   ],
+   "zh": [
+    "这个研究问题我们试过的都按顺序给我看。",
+    "把这项研究的完整经过读一遍，每次尝试结果如何。",
+    "这个问题我们都试过什么，各自怎么样了？"
+   ]
+  },
+  "experience sql": {
+   "en": [
+    "Run a read-only query over our research history.",
+    "Count how often each method was tried.",
+    "Answer this from the history's tables with one SELECT."
+   ],
+   "zh": [
+    "对研究历史跑一条只读查询。",
+    "数一数每种方法试过多少次。",
+    "用一条 SELECT 从历史记录里查出答案。"
+   ]
+  },
+  "experience weigh": {
+   "en": [
+    "This new result bears out what we learned before.",
+    "The old lesson does not hold here; note why.",
+    "These two lessons say the same thing."
+   ],
+   "zh": [
+    "这次的结果印证了以前的经验。",
+    "那条老经验在这里不成立，记下原因。",
+    "这两条经验说的是一回事。"
+   ]
+  },
+  "feature activate": {
+   "en": [
+    "Turn on this formula factor for my daily research.",
+    "Activate the factor I reviewed, so it feeds the daily run.",
+    "Put this factor into the daily list for good."
+   ],
+   "zh": [
+    "把这个公式因子打开，用在每天的研究里。",
+    "审过的因子现在激活，进每天的运行。",
+    "这个因子正式加进每日的因子清单。"
+   ]
+  },
+  "feature controls": {
+   "en": [
+    "What formulas can I write, and what settings does this input take?",
+    "Show me the formula language and an editable declaration for this input.",
+    "I have an idea for a factor of my own: add it and see whether it is any use."
+   ],
+   "zh": [
+    "这份数据能写哪些公式，有什么设置？",
+    "把公式语法和这个输入可改的声明给我看看。",
+    "我想加一个自己的因子，再检验它有没有用。"
+   ]
+  },
+  "feature deactivate": {
+   "en": [
+    "Remove that formula factor from the daily list.",
+    "Take this factor out of the daily research.",
+    "Stop using this factor in the daily run."
+   ],
+   "zh": [
+    "把那个公式因子从每日清单里去掉。",
+    "这个因子从每天的研究里拿掉。",
+    "每天的运行里别再用这个因子了。"
+   ]
+  },
+  "feature list": {
+   "en": [
+    "Which formula factors do I have, and which are active?",
+    "Show the factors in my plans, with their latest trial.",
+    "What factors are set up, and how did their last test go?"
+   ],
+   "zh": [
+    "我有哪些公式因子，哪些在用？",
+    "把我计划里的因子列出来，附上最近一次试验。",
+    "现在建了哪些因子，上次测试怎样？"
+   ]
+  },
+  "feature plan": {
+   "en": [
+    "Plan a change to a factor from its setup, but don't build it.",
+    "Draft the factor plan and save it for later.",
+    "What would it take to add this factor? Plan it only."
+   ],
+   "zh": [
+    "按设置先规划一下因子的改动，先不建。",
+    "把因子的计划写好存下来，回头再说。",
+    "要加这个因子，得做哪些？先列个计划。"
+   ]
+  },
+  "feature review": {
+   "en": [
+    "Show me the review packet for this factor.",
+    "How is this factor doing on its tests and coverage?",
+    "Is this factor ready to activate? Give me its review."
+   ],
+   "zh": [
+    "把这个因子的审核材料给我看看。",
+    "这个因子测试和覆盖情况怎么样？",
+    "这个因子能启用吗？把审核结果给我。"
+   ]
+  },
+  "feature run": {
+   "en": [
+    "Build the values for the planned factor now.",
+    "Go ahead and compute the factor I planned.",
+    "Build that factor's numbers from the raw and cleaned data."
+   ],
+   "zh": [
+    "把计划好的因子数值现在算出来。",
+    "按计划把这个因子算一遍。",
+    "用原始和处理过的数据，把这个因子的值做出来。"
+   ]
+  },
+  "feature show": {
+   "en": [
+    "How did the factor build come out, and what can it feed?",
+    "Show me the saved factor plan and its next steps.",
+    "What columns did the build produce, and are they right?"
+   ],
+   "zh": [
+    "因子构建的结果怎么样，能喂给谁用？",
+    "把保存的因子计划和下一步给我看看。",
+    "这次构建出了哪些列，对不对？"
+   ]
+  },
+  "first-use prepare": {
+   "en": [
+    "Set up my first run from the date I named, all the way through.",
+    "I am new here: get the data, the positions and the review ready for that day.",
+    "Build me a reviewed book for the date I named."
+   ],
+   "zh": [
+    "按我说的日期，把第一次的整套流程跑通。",
+    "第一次用，帮我把数据、持仓和审查都备好。",
+    "我定了个日子，那天的持仓从头给我做出来。"
+   ]
+  },
+  "foundation draft": {
+   "en": [
+    "Draft an alpha declaration that builds on the sealed base.",
+    "Write up a new alpha on top of the locked base data.",
+    "Start a model description that uses the sealed foundation."
+   ],
+   "zh": [
+    "在封存的底座上起草一份 Alpha 声明。",
+    "基于锁定的底座数据，写一个新的 Alpha。",
+    "用已封存的底座，起草一份模型说明。"
+   ]
+  },
+  "foundation export": {
+   "en": [
+    "Export the sealed base as a JSON file.",
+    "Save the locked base to a file I can open.",
+    "Give me the sealed base as JSON."
+   ],
+   "zh": [
+    "把封存的底座导出成 JSON 文件。",
+    "把锁定的底座存成文件给我。",
+    "底座的内容用 JSON 给我一份。"
+   ]
+  },
+  "foundation list": {
+   "en": [
+    "Which sealed bases do I have, and which are still current?",
+    "List the locked bases, including the old and refused ones.",
+    "Show every base we've sealed, and its status."
+   ],
+   "zh": [
+    "我封存过哪些底座，哪些还在用？",
+    "把锁定的底座列出来，旧的和被拒的也列上。",
+    "我们封过的底座都给我看看，状态如何。"
+   ]
+  },
+  "foundation preview": {
+   "en": [
+    "Show me what base the curated factor study would seal, but seal nothing.",
+    "Preview the base before I lock anything in.",
+    "What would be locked in from this study? Just show me."
+   ],
+   "zh": [
+    "看看精选因子研究会封哪个底座，先别封。",
+    "锁定之前，先给我预览一下底座。",
+    "这次研究会锁进什么？只给我看看。"
+   ]
+  },
+  "foundation seal": {
+   "en": [
+    "Lock in the base I just previewed.",
+    "Seal that base now, the one we just looked at.",
+    "Go ahead and seal the base I checked."
+   ],
+   "zh": [
+    "刚预览的那个底座，锁定吧。",
+    "把刚才看过的底座现在封存。",
+    "我看过的底座，封起来。"
+   ]
+  },
+  "foundation show": {
+   "en": [
+    "Show me that sealed base, read from its record.",
+    "What's in this locked base, by its hash?",
+    "Open the sealed base and tell me what it holds."
+   ],
+   "zh": [
+    "把那个封存的底座按记录给我看看。",
+    "这个锁定底座里装的是什么？",
+    "打开封存的底座，看看里面有什么。"
+   ]
+  },
+  "foundation summary": {
+   "en": [
+    "Give me the label details of this sealed base.",
+    "What's the short description of that base?",
+    "Summarize this base's label, without re-checking it."
+   ],
+   "zh": [
+    "这个封存底座的标签信息给我讲讲。",
+    "那个底座简单介绍一下是什么。",
+    "把底座的标签摘一下，不用重新核对。"
+   ]
+  },
+  "goal abandon": {
+   "en": [
+    "Close this research question as abandoned, and note why.",
+    "I'm giving up on this idea; close it and say why.",
+    "Drop this question and record the reason."
+   ],
+   "zh": [
+    "这个研究问题不做了，关掉并写明原因。",
+    "这个想法放弃了，关掉，理由也记上。",
+    "这个问题不继续了，把原因记下来。"
+   ]
+  },
+  "goal attach": {
+   "en": [
+    "Attach this result to the research question as evidence.",
+    "Add that output to the question's record under this stage.",
+    "File this exact result against the question as proof."
+   ],
+   "zh": [
+    "把这个结果作为证据挂到研究问题上。",
+    "这份输出放进这个问题的记录里，记在这一步下面。",
+    "这个结果当证据存到问题里。"
+   ]
+  },
+  "goal continue": {
+   "en": [
+    "Draft the next study that continues this research question.",
+    "Carry this question forward, but don't run anything yet.",
+    "Give me the next draft that builds on this question."
+   ],
+   "zh": [
+    "把这个研究问题接着往下做，先起草下一步。",
+    "这个问题往下推一推，先别跑。",
+    "给我一份接着这个问题做的草稿。"
+   ]
+  },
+  "goal export": {
+   "en": [
+    "Export this research question's record, with its book deliveries, as a file.",
+    "Save the whole research record for this question as a document.",
+    "Give me this question's full record in a format I can share."
+   ],
+   "zh": [
+    "把这个研究问题的记录连同组合交付导出成文件。",
+    "这个问题的完整研究记录存下来，我要留档。",
+    "把这个问题的记录导出来，我要发给别人看。"
+   ]
+  },
+  "goal list": {
+   "en": [
+    "Show me my research questions, newest first.",
+    "List the open questions from this chat.",
+    "Which research questions have I started?"
+   ],
+   "zh": [
+    "把我的研究问题按最新的排给我看。",
+    "这次对话里开过的问题列出来。",
+    "我开过哪些研究问题？"
+   ]
+  },
+  "goal narrative": {
+   "en": [
+    "Show me this question's saved revision as it was recorded.",
+    "How did this question read when we last saved it?",
+    "Give me the recorded version of this question's plan."
+   ],
+   "zh": [
+    "把这个问题保存的那一版按记录原样给我看。",
+    "我们上次存的时候，这个问题是什么样？",
+    "给我这个问题计划的存档版本。"
+   ]
+  },
+  "goal note": {
+   "en": [
+    "Note that we decided to drop the momentum leg.",
+    "Write down my conclusion on this question.",
+    "Record this open hypothesis against the research question."
+   ],
+   "zh": [
+    "记一下，动量那条腿我们决定去掉。",
+    "这个问题我的结论记下来。",
+    "把这个待验证的假设记在研究问题里。"
+   ]
+  },
+  "goal open": {
+   "en": [
+    "Start a new piece of research on this question.",
+    "Open a new research goal and record everything under it.",
+    "Reopen the research with this id."
+   ],
+   "zh": [
+    "就这个问题开始一项新研究。",
+    "新建一个研究目标，之后的工作都记在它下面。",
+    "把这个编号的研究重新打开。"
+   ]
+  },
+  "goal profile": {
+   "en": [
+    "How long did each stage of this question take, and how complete is it?",
+    "Show the timing and coverage of this research question.",
+    "Where did the time go on this question?"
+   ],
+   "zh": [
+    "这个问题每一步花了多久，完成度怎样？",
+    "把这个研究问题的耗时和覆盖情况给我看。",
+    "这个问题的时间都花在哪了？"
+   ]
+  },
+  "goal reference": {
+   "en": [
+    "Check one named reference in this question's saved version.",
+    "Verify that this piece of the question still matches its owner.",
+    "Is that one reference from the question still valid?"
+   ],
+   "zh": [
+    "核对这个问题存档版里的某一条引用。",
+    "问题里这一项还和它的来源对得上吗？",
+    "问题里这条引用还有效吗？"
+   ]
+  },
+  "goal revise": {
+   "en": [
+    "Change this question's plan, and record why I changed it.",
+    "Revise the question's setup; if the objective changes, the old results count as after-the-fact.",
+    "Update the research question with the new scope and the reason."
+   ],
+   "zh": [
+    "这个问题的计划改一下，理由也记上。",
+    "问题的设置改一改；目标要是变了，之前的结果就算事后补的。",
+    "研究问题按新的范围改，改的原因写上。"
+   ]
+  },
+  "goal schema": {
+   "en": [
+    "What does a research question's setup need to look like?",
+    "Show me the blank form for opening a research question.",
+    "Give me the template for writing a question's plan."
+   ],
+   "zh": [
+    "研究问题的设置该怎么写？",
+    "给我看看开一个研究问题的空白表格。",
+    "写问题计划的模板给我一份。"
+   ]
+  },
+  "goal show": {
+   "en": [
+    "Show me this question's latest version, and check it still holds.",
+    "Open the research question and tell me where it stands.",
+    "Where does this question stand, with all its evidence checked?"
+   ],
+   "zh": [
+    "把这个问题最新的版本给我看，并确认它还成立。",
+    "打开这个研究问题，告诉我进展到哪了。",
+    "这个问题现在怎么样，证据都核对过了吗？"
+   ]
+  },
+  "goal submit": {
+   "en": [
+    "Submit the finished write-up, and tell me if anything is still missing.",
+    "Close out this question with its final document.",
+    "Hand in this question's completion, and show what's still missing."
+   ],
+   "zh": [
+    "把写好的结论交上去，有缺的告诉我。",
+    "用最终文档把这个问题收尾。",
+    "这个问题的完成稿提交，还缺什么列出来。"
+   ]
+  },
+  "goal take": {
+   "en": [
+    "Let me continue this research question in this chat.",
+    "Bind this conversation to the open question so its work is recorded under it.",
+    "Take over this question and keep working on it here."
+   ],
+   "zh": [
+    "这次对话里接着做这个研究问题。",
+    "把这个对话绑到这个问题上，之后的工作记在它名下。",
+    "接手这个问题，在这里继续做。"
+   ]
+  },
+  "handoff preview": {
+   "en": [
+    "Preview the alpha declaration built on this curated decision.",
+    "Show me what the next alpha would look like, without planning it.",
+    "What would the new alpha be based on this factor choice?"
+   ],
+   "zh": [
+    "预览一下基于这次精选决定的 Alpha 声明。",
+    "下一个 Alpha 会是什么样？先别排计划。",
+    "根据这个因子的选择，新 Alpha 会是什么样？"
+   ]
+  },
+  "history list": {
+   "en": [
+    "Show me the past studies, installed results and reviews.",
+    "What have we run before, one page at a time?",
+    "List the earlier studies and reviews we've done."
+   ],
+   "zh": [
+    "把过去的研究、安装过的结果和审查列给我。",
+    "之前跑过什么，一页一页翻给我看。",
+    "我们做过的研究和审查都列一下。"
+   ]
+  },
+  "host stop": {
+   "en": [
+    "Stop the background service but keep the unfinished jobs.",
+    "Shut AlphaLattice down on this computer for now.",
+    "Stop the service safely and let the jobs resume later."
+   ],
+   "zh": [
+    "把后台服务停掉，没做完的任务留着。",
+    "先把这台电脑上的 AlphaLattice 关了。",
+    "安全地停下服务，任务以后接着跑。"
+   ]
+  },
+  "incident list": {
+   "en": [
+    "What went wrong recently, and what was done about it?",
+    "Show the open incidents, open ones first.",
+    "List the problems the supervisor has logged and their fixes."
+   ],
+   "zh": [
+    "最近出了什么问题，做了哪些处理？",
+    "把还没解决的事故列出来，未解决的排前面。",
+    "监督程序记下的问题都有哪些，怎么处理的？"
+   ]
+  },
+  "incident remediate": {
+   "en": [
+    "Fix the open incident by cancelling the run.",
+    "Recover from that incident the way the system suggests.",
+    "Re-plan the stuck job to clear the incident."
+   ],
+   "zh": [
+    "按系统给的办法处理那个事故，取消或重新来。",
+    "这个事故就按系统建议的恢复一下。",
+    "卡住的那个任务重新排，把事故清掉。"
+   ]
+  },
+  "input confirm": {
+   "en": [
+    "Confirm the research input capture, and save the new version.",
+    "Yes, seal the new input version from the plan.",
+    "Go ahead and lock in the new version of the input."
+   ],
+   "zh": [
+    "确认这次研究输入的采集，把新版本存下来。",
+    "按计划封存新的输入版本，同意。",
+    "把输入的新版本锁定吧。"
+   ]
+  },
+  "input list": {
+   "en": [
+    "Which research inputs do I have, and what versions?",
+    "List each input and its versions, and flag any that can't be read.",
+    "Show my data inputs and tell me if one is broken."
+   ],
+   "zh": [
+    "我有哪些研究输入，各有哪些版本？",
+    "把每个输入和版本列出来，读不了的标出来。",
+    "数据输入都有哪些，有没有坏的？"
+   ]
+  },
+  "input plan": {
+   "en": [
+    "Plan a new version of the input from my local files, no internet.",
+    "What would a new input version take? Just plan it offline.",
+    "Draft a plan to capture the input from what's already on this computer."
+   ],
+   "zh": [
+    "用本地文件规划一个新的输入版本，不联网。",
+    "要做新的输入版本，得怎么做？离线先排个计划。",
+    "用这台电脑上已有的东西，规划一下输入的采集。"
+   ]
+  },
+  "input show": {
+   "en": [
+    "How did the input capture go, and what version did it produce?",
+    "Show me the latest input capture and what it saved.",
+    "What came out of the last input capture?"
+   ],
+   "zh": [
+    "输入采集怎么样，出了哪个版本？",
+    "最近一次输入采集给我看看，存了什么。",
+    "上次采集的结果是什么？"
+   ]
+  },
+  "issue confirm": {
+   "en": [
+    "Yes, go with this option for the data issue on that company.",
+    "Record my choice for the data problem on this holding.",
+    "I approve the option for that data issue."
+   ],
+   "zh": [
+    "这家公司的数据问题，就按这个选项办，同意。",
+    "这个持仓的数据问题，我的选择记下来。",
+    "那个数据问题的处理方式我同意。"
+   ]
+  },
+  "issue delegate": {
+   "en": [
+    "Let the system pick the option for this data issue when it's stuck.",
+    "Allow automation to confirm one option for that blocked data review.",
+    "Give the automation permission to decide this data question."
+   ],
+   "zh": [
+    "这个数据问题卡住了，让系统替我选一个办法。",
+    "让自动流程替我确认那个被卡住的数据审核的一个选项。",
+    "这个数据问题的决定权交给自动流程。"
+   ]
+  },
+  "issue list": {
+   "en": [
+    "What data issues are open, and what are the options?",
+    "List the data problems with their evidence and decisions.",
+    "Show me the issues for this company, page by page."
+   ],
+   "zh": [
+    "现在有哪些数据问题，选项是什么？",
+    "数据问题和证据、决定都列给我。",
+    "这家公司的数据问题，一页一页看。"
+   ]
+  },
+  "issue preview": {
+   "en": [
+    "What happens if I choose this option for the data issue?",
+    "Show me the effect of that data fix before I apply it.",
+    "Preview this data issue option, but change nothing."
+   ],
+   "zh": [
+    "这个数据问题选这个办法，会怎样？",
+    "数据修正之前，先给我看看影响。",
+    "预览一下这个选项，什么都别改。"
+   ]
+  },
+  "issue revoke": {
+   "en": [
+    "Cancel the data grant I gave earlier.",
+    "Take back that permission on the data issue.",
+    "Revoke the approval I gave for this data change."
+   ],
+   "zh": [
+    "把之前给的数据授权收回。",
+    "那个数据问题的许可撤掉。",
+    "这次数据改动我批过的，撤销吧。"
+   ]
+  },
+  "model activate": {
+   "en": [
+    "Turn on this reviewed model for my research.",
+    "Activate the model I checked, so I can use it.",
+    "Enable this alpha model in my workspace."
+   ],
+   "zh": [
+    "把审过的这个模型打开，用来做研究。",
+    "我检查过的模型，现在激活。",
+    "在工作区里把这个模型启用。"
+   ]
+  },
+  "model check": {
+   "en": [
+    "Check whether this model passes its contract.",
+    "Does my model meet all its checks? Tell me what's wrong.",
+    "Run the model's tests and tell me what failed."
+   ],
+   "zh": [
+    "这个模型过得了它的检查吗？",
+    "模型的各项检查跑一遍，哪里不对说一下。",
+    "帮我把模型测一遍，哪项没过告诉我。"
+   ]
+  },
+  "model deactivate": {
+   "en": [
+    "Take that model out of my list.",
+    "Stop using this alpha model in this workspace.",
+    "Remove the model from the active catalog."
+   ],
+   "zh": [
+    "把那个模型从我的列表里去掉。",
+    "这个工作区别再用这个模型了。",
+    "把模型从启用列表里拿下来。"
+   ]
+  },
+  "model judge": {
+   "en": [
+    "Do my model's scores say anything about what came next?",
+    "Judge my model file over the past.",
+    "How well did the scores rank the stocks?"
+   ],
+   "zh": [
+    "我的模型打的分，对后面的涨跌有用吗？",
+    "拿历史检验一下我的模型文件。",
+    "打分排的名次，准不准？"
+   ]
+  },
+  "model list": {
+   "en": [
+    "Which models do I have installed, and what's each one's review?",
+    "Show my alpha models and their review packets.",
+    "What models are available, including the ones from extensions?"
+   ],
+   "zh": [
+    "我装了哪些模型，每个的审核材料都在吗？",
+    "把 Alpha 模型列出来，连同审核资料。",
+    "能用的模型都有哪些，包括扩展里的？"
+   ]
+  },
+  "model new": {
+   "en": [
+    "Write me a model file that scores each stock every day.",
+    "I want to try my own scoring model.",
+    "Start a model file I can fill in."
+   ],
+   "zh": [
+    "给我写一个每天给股票打分的模型文件。",
+    "我想试试自己的打分模型。",
+    "建一个模型文件，打分的办法我来填。"
+   ]
+  },
+  "model sandbox": {
+   "en": [
+    "Try this model on a copy of my workspace, without touching the real one.",
+    "Test the model in a safe copy and tell me it changed nothing.",
+    "Run one study with the model in a sandbox first."
+   ],
+   "zh": [
+    "在工作区的副本上先试一下这个模型，别动正式的。",
+    "拿个安全副本测测模型，确认没改动原来的数据。",
+    "先在沙盒里跑一次模型研究。"
+   ]
+  },
+  "model scaffold": {
+   "en": [
+    "Set up a new alpha model from my description.",
+    "Create a skeleton for a new model from its declaration.",
+    "Make a starter model I can fill in with my own logic."
+   ],
+   "zh": [
+    "按我的描述给我搭一个新的 Alpha 模型框架。",
+    "用这份说明生成一个新模型的骨架。",
+    "帮我先搭个模型壳子，逻辑我自己补。"
+   ]
+  },
+  "network set": {
+   "en": [
+    "Turn the internet access for this workspace on.",
+    "Allow this workspace to reach the network now.",
+    "Turn off the network for this workspace."
+   ],
+   "zh": [
+    "把这个工作区的联网打开。",
+    "这个工作区现在可以上网了。",
+    "把这个工作区的网断开。"
+   ]
+  },
+  "network show": {
+   "en": [
+    "Can this workspace go online, and what decided that?",
+    "Is the internet on for this workspace right now?",
+    "Show me the network setting and who set it."
+   ],
+   "zh": [
+    "这个工作区能不能上网，是谁定的？",
+    "现在这个工作区联网了吗？",
+    "网络设置给我看看，是谁设的。"
+   ]
+  },
+  "operation list": {
+   "en": [
+    "List every operation and what it needs.",
+    "Show me all the operations and their required fields.",
+    "Which commands exist, and what do they take?"
+   ],
+   "zh": [
+    "把每个操作和它需要的内容列出来。",
+    "所有操作和必填项给我看一下。",
+    "一共有哪些命令，各要什么参数？"
+   ]
+  },
+  "plugin list": {
+   "en": [
+    "What plugins and capabilities do I have installed?",
+    "List every installed capability with its state.",
+    "Which factors can I run right now?"
+   ],
+   "zh": [
+    "我装了哪些插件和能力？",
+    "把每个已装的能力和状态列给我。",
+    "现在有哪些因子可以直接用？"
+   ]
+  },
+  "plugin new": {
+   "en": [
+    "Write me a plugin skeleton for a factor I want to test.",
+    "Make a new factor plugin, and I'll write its logic.",
+    "Set up a plugin folder for my new factor."
+   ],
+   "zh": [
+    "帮我给想测的因子写一个插件骨架。",
+    "新建一个因子插件，逻辑我自己写。",
+    "给我的新因子建个插件文件夹。"
+   ]
+  },
+  "plugin run": {
+   "en": [
+    "Run that factor with the settings I give it.",
+    "Use the installed capability with these parameters.",
+    "Run one of my plugins and show me the result."
+   ],
+   "zh": [
+    "用我给的参数跑一下那个因子。",
+    "用这些参数把装好的功能运行一遍。",
+    "跑一下我的某个插件，结果给我看。"
+   ]
+  },
+  "plugin verify": {
+   "en": [
+    "Check my plugin on a sample and tell me what's wrong.",
+    "Does my factor plugin run correctly? Verify it.",
+    "Test the plugin's code on its sample data."
+   ],
+   "zh": [
+    "拿样本数据测一下我的插件，有问题说出来。",
+    "我的因子插件能正常跑吗？检查一下。",
+    "用样本数据验证一下插件的代码。"
+   ]
+  },
+  "portfolio risk": {
+   "en": [
+    "How much could I lose with these positions?",
+    "What would a crash like 2020 do to this book?",
+    "Which holdings carry most of the risk?"
+   ],
+   "zh": [
+    "这个组合的持仓最多可能亏多少？",
+    "要是再来一次 2020 年那样的大跌，会怎样？",
+    "风险主要集中在哪几只股票上？"
+   ]
+  },
+  "portfolio show": {
+   "en": [
+    "Show me that exact book's saved report.",
+    "What's the latest forward result for this portfolio?",
+    "Let me see the portfolio's report as it was saved."
+   ],
+   "zh": [
+    "把那个组合的已保存报告给我看看。",
+    "这个组合最新的前向结果是什么？",
+    "组合的报告按保存的样子给我看。"
+   ]
+  },
+  "portfolio-update plan": {
+   "en": [
+    "Plan a portfolio update for the installed package, but don't fit anything.",
+    "What would updating the portfolio involve? Just plan it.",
+    "Draft the update for this portfolio's observed sessions."
+   ],
+   "zh": [
+    "给已装的包排个组合更新计划，先不拟合。",
+    "组合更新要做什么？先排个计划。",
+    "把这个组合已观察到的交易日的更新排出来。"
+   ]
+  },
+  "portfolio-update run": {
+   "en": [
+    "Run the planned portfolio update now.",
+    "Go ahead and update the portfolio, or reuse the one already done.",
+    "Update the portfolio book from the plan I made."
+   ],
+   "zh": [
+    "把排好的组合更新现在跑起来。",
+    "组合更新开始，已经做过的就直接用。",
+    "用我排的计划更新组合。"
+   ]
+  },
+  "portfolio-update show": {
+   "en": [
+    "How did the portfolio update go, and what book did it produce?",
+    "Show the latest portfolio update for this strategy.",
+    "What did the last portfolio update publish?"
+   ],
+   "zh": [
+    "组合更新怎么样，出了什么组合？",
+    "这个策略最近一次组合更新给我看看。",
+    "上次组合更新发布了什么？"
+   ]
+  },
+  "preparation confirm": {
+   "en": [
+    "Start the workspace preparation we planned.",
+    "Yes, get the preparation going now.",
+    "Kick off the setup of the workspace from the plan."
+   ],
+   "zh": [
+    "把我们排好的工作区准备开始做。",
+    "同意，现在就开始准备。",
+    "按计划把工作区的准备启动起来。"
+   ]
+  },
+  "preparation plan": {
+   "en": [
+    "Plan the first-time setup for this workspace, without downloading anything.",
+    "What does getting this workspace ready involve? Just plan it.",
+    "Plan how to recover the setup that stopped halfway."
+   ],
+   "zh": [
+    "规划一下工作区第一次的准备，先别下载。",
+    "把工作区准备好要做什么？先排个计划。",
+    "停在半路的准备，规划一下怎么接上。"
+   ]
+  },
+  "preparation preview": {
+   "en": [
+    "How is the setup going so far, and what does the universe look like?",
+    "Show me the preliminary market view while preparation runs.",
+    "What's been loaded so far in the preparation?"
+   ],
+   "zh": [
+    "准备进行到哪了，股票范围是什么样？",
+    "准备还在跑的时候，先给我看看初步的市场情况。",
+    "准备工作目前加载了哪些？"
+   ]
+  },
+  "preparation show": {
+   "en": [
+    "How did the latest preparation go, and what did it produce?",
+    "Show me the setup run and the inputs it finished.",
+    "What did the preparation publish?"
+   ],
+   "zh": [
+    "最近一次准备怎么样，做出了什么？",
+    "准备的过程和已完成的输入给我看看。",
+    "准备工作发布了哪些东西？"
+   ]
+  },
+  "problem report": {
+   "en": [
+    "Write up a problem report I can review before anything is sent.",
+    "Make a cleaned-up report of what went wrong, without private details.",
+    "Can you prepare a bug report for me to look over?"
+   ],
+   "zh": [
+    "把出的问题写成一份脱敏报告，我看过再说。",
+    "整理一份去掉隐私的问题说明给我过目。",
+    "帮我写个问题报告，先别发，我要先看。"
+   ]
+  },
+  "record list": {
+   "en": [
+    "What have we done here lately, newest first?",
+    "List every piece of research with what it came to.",
+    "Find the work we did on momentum last month."
+   ],
+   "zh": [
+    "这里最近做过什么，最新的排前面？",
+    "做过的研究都列出来，结论也带上。",
+    "上个月做的动量研究在哪里？"
+   ]
+  },
+  "record show": {
+   "en": [
+    "Go on with that earlier piece of work.",
+    "Open this record and tell me what came next.",
+    "Give me the whole entry for this id, and its report."
+   ],
+   "zh": [
+    "接着做上次那项研究。",
+    "打开这条记录，告诉我接下来要做什么。",
+    "这个编号的整条记录和报告给我。"
+   ]
+  },
+  "recovery list": {
+   "en": [
+    "What unfinished jobs are there, and can each be resumed?",
+    "Show every stuck job and what recovery is allowed.",
+    "Which jobs are still open, and what state are they in?"
+   ],
+   "zh": [
+    "还有哪些没做完的任务，能接着跑吗？",
+    "卡住的任务都列出来，能怎么恢复。",
+    "还没结束的任务有哪些，现在是什么状态？"
+   ]
+  },
+  "recovery run": {
+   "en": [
+    "Resume the stuck job from where it stopped.",
+    "Retry the blocked study now that its file was repaired.",
+    "Recover the job that needs it."
+   ],
+   "zh": [
+    "把卡住的任务从停的地方接着跑。",
+    "文件修好了，把被卡住的研究重新试一次。",
+    "需要恢复的那个任务，恢复一下。"
+   ]
+  },
+  "recovery show": {
+   "en": [
+    "What stopped this job, and what can be recovered?",
+    "Show what's still good in the stopped job and how to restart it.",
+    "Why did it stop, and is it safe to continue?"
+   ],
+   "zh": [
+    "这个任务为什么停了，能恢复吗？",
+    "停下的任务里哪些还是好的，怎么重启？",
+    "它为什么停的？接着做安全吗？"
+   ]
+  },
+  "reflection read": {
+   "en": [
+    "What did we conclude on that closed question?",
+    "Read the summary we wrote for that finished question.",
+    "Show the digest of that question we closed."
+   ],
+   "zh": [
+    "那个已经结束的问题，我们得出了什么结论？",
+    "把那个问题收尾时写的总结读给我。",
+    "那个关掉的问题的摘要给我看看。"
+   ]
+  },
+  "release freeze": {
+   "en": [
+    "Freeze this saved result as the candidate for release.",
+    "Lock this development result in as the version to finalize.",
+    "Pick this result as the release candidate."
+   ],
+   "zh": [
+    "把这个保存的结果冻结，作为待发布的版本。",
+    "这份开发结果锁定，准备定稿。",
+    "把这个结果定为发布候选。"
+   ]
+  },
+  "release show": {
+   "en": [
+    "What's the state of the release candidate, and what's next?",
+    "Show where the candidate stands and the next allowed step.",
+    "Is the release candidate ready, and what can I do next?"
+   ],
+   "zh": [
+    "发布候选现在什么状态，下一步能做什么？",
+    "候选版本进展到哪了，下一步允许做什么？",
+    "发布候选准备好了吗？接下来能干嘛？"
+   ]
+  },
+  "request": {
+   "en": [
+    "Send this whole request document to the workspace.",
+    "Run the next step of the answer you saved earlier.",
+    "Submit this full request so the work starts."
+   ],
+   "zh": [
+    "把这份完整的请求整个提交上去。",
+    "接着把上次保存的回答里的下一步发出去。",
+    "把这份请求提交，让工作开始跑。"
+   ]
+  },
+  "research-update plan": {
+   "en": [
+    "Plan the research update to the latest completed session for this strategy.",
+    "What would a research update bring current? Plan it, don't run it.",
+    "Draft the update up to the close before this date."
+   ],
+   "zh": [
+    "给这个策略排一个研究更新计划，更新到最近一个完成的交易日。",
+    "研究更新会把什么更新到最新？先排计划，别跑。",
+    "把更新排到这个日期之前最近的收盘。"
+   ]
+  },
+  "research-update run": {
+   "en": [
+    "Bring the strategy's positions up to the latest close.",
+    "Make today's positions now.",
+    "Run the planned update of the strategy."
+   ],
+   "zh": [
+    "把策略的持仓更新到最近的收盘。",
+    "现在就把今天的持仓算出来。",
+    "按计划更新这个策略。"
+   ]
+  },
+  "research-update show": {
+   "en": [
+    "What does my strategy hold for the next session?",
+    "What should I buy at the next open?",
+    "What did the strategy buy and sell in its last update?"
+   ],
+   "zh": [
+    "策略下一个交易日持有哪些股票？",
+    "明天开盘该买什么？",
+    "上次更新调了哪些仓位？"
+   ]
+  },
+  "result compare": {
+   "en": [
+    "Compare these two saved results, and tell me what differs.",
+    "How do these two installed-strategy results compare? No winner, just the differences.",
+    "Put the two results side by side and show me the gaps."
+   ],
+   "zh": [
+    "把这两个保存的结果比一下，看哪里不一样。",
+    "这两个策略的结果怎么比？不用选赢家，只看差别。",
+    "两个结果并排放，差距给我看。"
+   ]
+  },
+  "result export": {
+   "en": [
+    "Give me the export list for this saved result.",
+    "What files come with this result? Just the list, nothing recomputed.",
+    "Show the manifest of this saved result."
+   ],
+   "zh": [
+    "这个保存的结果的导出清单给我。",
+    "这个结果带哪些文件？只列清单，不重算。",
+    "这个结果的清单看一下。"
+   ]
+  },
+  "result list": {
+   "en": [
+    "Show me the saved results, with their details.",
+    "List the results for that run, without opening the reports.",
+    "What results do I have saved?"
+   ],
+   "zh": [
+    "把保存的结果列给我，带上细节。",
+    "那次运行的结果列一下，报告先别打开。",
+    "我存了哪些结果？"
+   ]
+  },
+  "result show": {
+   "en": [
+    "Open that saved backtest's report for me.",
+    "Show me the period, holdings and figures of this result.",
+    "Let me see the report without running it again."
+   ],
+   "zh": [
+    "把那个保存的回测报告给我打开。",
+    "这个结果的时间区间、持仓和指标给我看。",
+    "报告给我看看，别重新跑。"
+   ]
+  },
+  "review continue": {
+   "en": [
+    "Keep the review going, and show me the next step.",
+    "Move the review forward now that the analysts have answered.",
+    "Carry on with the review and tell me what's next."
+   ],
+   "zh": [
+    "审查接着往下走，告诉我下一步。",
+    "分析师都回了，把审查往下推一推。",
+    "接着审查，有什么要我定的告诉我。"
+   ]
+  },
+  "review dossier": {
+   "en": [
+    "Show me the full review file for this portfolio.",
+    "Give me the dossier of the risk officer's review.",
+    "Let me read the whole review pack for this book."
+   ],
+   "zh": [
+    "把这个组合的完整审查材料给我看看。",
+    "风控的审查文件拿给我看。",
+    "这份组合的审查资料，整套给我。"
+   ]
+  },
+  "review finding": {
+   "en": [
+    "What is the one finding from the risk review, with its sources?",
+    "Show me one finding from the review and the evidence behind it.",
+    "Tell me a single risk finding and where it comes from."
+   ],
+   "zh": [
+    "风控审查里有哪条发现？拿来给我讲讲依据。",
+    "把审查里的某一条结论和它的出处给我。",
+    "说一条风险发现，附上证据出处。"
+   ]
+  },
+  "review request": {
+   "en": [
+    "Ask for a risk review of this portfolio.",
+    "I want the risk officer to review this book.",
+    "Request a review of my portfolio from the risk side."
+   ],
+   "zh": [
+    "让风控给这个组合做一次审查。",
+    "我要风控审一下这个组合。",
+    "帮我申请一次组合的风控审查。"
+   ]
+  },
+  "review submit": {
+   "en": [
+    "Here is the risk officer's answer; file it into the review.",
+    "Submit the reviewer's answer and record the accepted risks.",
+    "Send in the risk review answer, and the accepted risks go on the record."
+   ],
+   "zh": [
+    "风控的回复交上去，接受的风险记到档案里。",
+    "把复核意见提交，认可的风险入账。",
+    "审查的答复提交上去，接受的风险公布出来。"
+   ]
+  },
+  "risk-link add": {
+   "en": [
+    "Attach this completed risk report to the portfolio as evidence.",
+    "Link the risk study to the book, but don't change the weights.",
+    "Add that risk report to this portfolio."
+   ],
+   "zh": [
+    "把这份完成的风险报告作为证据挂到组合上，权重不动。",
+    "把风险研究连到这个组合上，别改权重。",
+    "这份风险报告加到这个组合里。"
+   ]
+  },
+  "risk-link export": {
+   "en": [
+    "Export the risk report linked to this portfolio as HTML.",
+    "Give me the linked risk report as a web page with its hash.",
+    "Save the risk report of this book as an HTML file."
+   ],
+   "zh": [
+    "把和这个组合挂着的风险报告导出成 HTML。",
+    "把挂接的风险报告做成网页给我，带上校验码。",
+    "这个组合的风险报告存成 HTML 文件。"
+   ]
+  },
+  "risk-link list": {
+   "en": [
+    "Which risk reports are linked to this portfolio?",
+    "List the risk reports on this book and how to export each.",
+    "What risk reports does this portfolio have?"
+   ],
+   "zh": [
+    "这个组合挂了哪些风险报告？",
+    "列出这个组合的风险报告，每份怎么导出。",
+    "这个组合有哪些风险报告？"
+   ]
+  },
+  "road cancel": {
+   "en": [
+    "Cancel the whole road, and stop its running step safely.",
+    "Stop this multi-step process now; keep what's already done.",
+    "Call off the road and keep the finished steps."
+   ],
+   "zh": [
+    "把整条流程取消，正在跑的那一步安全停下。",
+    "这个多步流程现在停掉，做完的留着。",
+    "取消这条路线，已完成的步骤保留。"
+   ]
+  },
+  "road propose": {
+   "en": [
+    "Show me the steps of this road for these inputs.",
+    "Which road fits these inputs, and is it already approved?",
+    "What's waiting on me in the road that these briefs named?"
+   ],
+   "zh": [
+    "这些输入对应的流程步骤给我看看。",
+    "这些输入适合哪条流程，已经批准了吗？",
+    "这些简报提到的那条流程，还有什么等我的？"
+   ]
+  },
+  "road run": {
+   "en": [
+    "Approve this road and walk through it.",
+    "Start the road and tell me when it needs my decision.",
+    "Run the multi-step process until it asks me something."
+   ],
+   "zh": [
+    "批准这条流程，然后跑起来。",
+    "把流程开始，要我拍板时告诉我。",
+    "流程一直跑，到要问我的时候停下。"
+   ]
+  },
+  "schema show": {
+   "en": [
+    "What fields does this request need, and what does its answer look like?",
+    "Show me the form a request must take before I send it.",
+    "Give me the template and shape for this command's input."
+   ],
+   "zh": [
+    "这个请求要填哪些内容，回来的答复长什么样？",
+    "发之前，给我看看这类请求的格式模板。",
+    "把这个操作的输入模板和返回结构给我看看。"
+   ]
+  },
+  "score plan": {
+   "en": [
+    "Plan how to score this package's models for that trading day.",
+    "What's the plan for scoring the models? Nothing scored yet.",
+    "Draft the scoring for this package, but don't score it."
+   ],
+   "zh": [
+    "规划一下这个包的模型在那个交易日怎么打分。",
+    "模型打分的计划怎么排？先别打分。",
+    "这个包的打分先排个计划，不急着算。"
+   ]
+  },
+  "score run": {
+   "en": [
+    "Score the models now, or reuse the score already published.",
+    "Run the scoring I planned.",
+    "Go ahead and score the package's models."
+   ],
+   "zh": [
+    "现在给模型打分，已经发布过的分数就直接用。",
+    "把我排的打分跑一下。",
+    "开始给这个包的模型打分。"
+   ]
+  },
+  "score show": {
+   "en": [
+    "What are the latest scores for this strategy?",
+    "How did the scoring come out, and what did it publish?",
+    "Show me the score snapshot from that run."
+   ],
+   "zh": [
+    "这个策略最近的分数是多少？",
+    "打分结果怎么样，发布了什么？",
+    "那次运行的分数快照给我看看。"
+   ]
+  },
+  "serve": {
+   "en": [
+    "Start the workbench so I can open it in my browser.",
+    "Is the research server running on this computer yet?",
+    "Turn on the local server for my workspace."
+   ],
+   "zh": [
+    "帮我把工作台启动起来，我要在浏览器里打开。",
+    "这台电脑上的研究服务现在跑起来了吗？",
+    "把我这个工作区的本地服务开起来。"
+   ]
+  },
+  "session bind": {
+   "en": [
+    "Connect this agent chat to this project, so I don't have to repeat the workspace.",
+    "Bind this session to the workspace so commands know where to go.",
+    "Let this conversation work on this project by default."
+   ],
+   "zh": [
+    "把这个对话绑到这个项目上，以后不用再说工作区。",
+    "让这次对话默认就在这个工作区里干活。",
+    "把当前聊天和这个项目连起来。"
+   ]
+  },
+  "session exporters": {
+   "en": [
+    "Show me the settings that send my agent's activity here.",
+    "How do I connect my agent's telemetry?",
+    "Print the exporter settings for my agent."
+   ],
+   "zh": [
+    "把 agent 的活动数据接过来要怎么设置？",
+    "把导出器的设置打印出来。",
+    "怎么接收我的 agent 的遥测数据？"
+   ]
+  },
+  "session unbind": {
+   "en": [
+    "Disconnect this chat from the project; the research stays as it is.",
+    "Remove this project's link to my chat.",
+    "Unlink this session from the workspace, keeping all the data."
+   ],
+   "zh": [
+    "把这个对话和项目断开，研究内容不动。",
+    "解除这个项目和对话的绑定。",
+    "这次对话不用绑在项目上了，数据都保留。"
+   ]
+  },
+  "session usage": {
+   "en": [
+    "How much did my agent conversations use?",
+    "Show the usage numbers for the chats bound to this project.",
+    "What did my agent sessions cost in usage?"
+   ],
+   "zh": [
+    "我的代理对话用了多少？",
+    "把绑定在这个项目上的对话用量看一下。",
+    "这些对话的用量数字给我看看。"
+   ]
+  },
+  "storage cap": {
+   "en": [
+    "How much disk is this workspace allowed to use?",
+    "What is the storage limit, and how much room is left?",
+    "Show the size cap and the free space on the disk."
+   ],
+   "zh": [
+    "这个工作区最多能占多少硬盘？",
+    "存储上限是多少，还剩多少空间？",
+    "看看容量上限和磁盘剩余空间。"
+   ]
+  },
+  "storage confirm": {
+   "en": [
+    "Yes, go ahead and clear the space you planned.",
+    "Apply the cleanup now, the one I already agreed to.",
+    "Confirm the storage cleanup and delete what it lists."
+   ],
+   "zh": [
+    "行，按计划把空间清出来吧。",
+    "把刚才说好的清理现在执行。",
+    "确认清理，删掉列出的那些数据。"
+   ]
+  },
+  "storage pin": {
+   "en": [
+    "Keep this research input from being cleared out.",
+    "Pin this data so cleanup never touches it.",
+    "Can I lock this input in so it stays on disk?"
+   ],
+   "zh": [
+    "这份研究输入别清掉，帮我留着。",
+    "把这份数据钉住，清理时不要动它。",
+    "能不能把这个输入锁住，一直留在硬盘上？"
+   ]
+  },
+  "storage plan": {
+   "en": [
+    "Draft a list of old data I could clear, for me to check first.",
+    "Plan a cleanup of old chunks and missing workspaces, and show me first.",
+    "What could be cleared from storage? Give me the list to confirm."
+   ],
+   "zh": [
+    "先列一份可以清掉的旧数据，我看过再说。",
+    "把旧数据块和缺失的工作区清理方案排出来，删之前给我看。",
+    "存储里哪些可以清？列个清单让我确认。"
+   ]
+  },
+  "storage rebuild": {
+   "en": [
+    "Rebuild the evidence index for me.",
+    "Can you rebuild the search index that was dropped?",
+    "Recreate the old evidence index from scratch."
+   ],
+   "zh": [
+    "帮我把证据索引重建一下。",
+    "之前那个检索索引能不能重新建一遍？",
+    "把旧的证据索引从头重做。"
+   ]
+  },
+  "storage reclaim": {
+   "en": [
+    "Show me what a storage cleanup would delete before anything happens.",
+    "Plan a cleanup of disk space and ask me before it runs.",
+    "What could I free up on disk, and what would go?"
+   ],
+   "zh": [
+    "先告诉我清理存储会删掉什么，别动手。",
+    "帮我规划一次腾空间的清理，删之前问我。",
+    "能腾出多少磁盘空间，具体删哪些？"
+   ]
+  },
+  "storage set": {
+   "en": [
+    "Set the storage limit for this workspace to a fixed size.",
+    "Let the workspace size its own storage automatically.",
+    "Change how much disk this workspace may use."
+   ],
+   "zh": [
+    "把这个工作区的存储上限改成固定大小。",
+    "让工作区自己决定占用多少空间。",
+    "调一下这个工作区能占的硬盘容量。"
+   ]
+  },
+  "storage show": {
+   "en": [
+    "How much disk is each part using, and what's pending cleanup?",
+    "Show my storage use and any missing workspaces.",
+    "Is anything taking too much space right now?"
+   ],
+   "zh": [
+    "各部分各占多少硬盘，还有哪些待清理？",
+    "看看存储用量，有没有缺失的工作区。",
+    "现在哪样东西占的空间最多？"
+   ]
+  },
+  "strategy activate": {
+   "en": [
+    "Start running this strategy, nothing runs yet.",
+    "Turn on the strategy I installed so that it updates every day.",
+    "The book looks right; make it the one that runs."
+   ],
+   "zh": [
+    "现在还没有策略在跑，把这个启用。",
+    "把装好的策略打开，让它每天更新。",
+    "这份组合没问题，正式用它。"
+   ]
+  },
+  "strategy build": {
+   "en": [
+    "Build the strategy with the default studies and set it up.",
+    "Run every study the strategy needs and install it.",
+    "Train the models for the large list and make a strategy of them."
+   ],
+   "zh": [
+    "用默认的研究把策略搭起来，风险那项也一起做。",
+    "把这个策略需要的研究全跑完，然后装好。",
+    "在大名单上训练模型，做成一个策略。"
+   ]
+  },
+  "strategy check": {
+   "en": [
+    "Test my strategy file on a few made-up days.",
+    "Does this strategy run without errors? Check it.",
+    "Run my strategy on some sample days and tell me what's wrong."
+   ],
+   "zh": [
+    "拿几天模拟数据测一下我的策略文件。",
+    "这个策略能跑通吗？帮我检查一遍。",
+    "用几天样本跑一下策略，有问题直接告诉我改哪里。"
+   ]
+  },
+  "strategy controls": {
+   "en": [
+    "What settings can I change for this strategy's preparation?",
+    "Show me the options I have before preparing the strategy.",
+    "Which finished studies can become a strategy?"
+   ],
+   "zh": [
+    "这个策略准备时有哪些设置可以调？",
+    "准备策略之前，给我看看有哪些选项。",
+    "哪些做完的研究能做成策略？"
+   ]
+  },
+  "strategy days": {
+   "en": [
+    "Write the strategy's daily inputs over a span to a folder for my own research.",
+    "Export what the strategy sees each day to Parquet files.",
+    "Give me a folder of the strategy's daily data for my own analysis."
+   ],
+   "zh": [
+    "把策略每天看到的数据导出到一个文件夹，我自己研究。",
+    "这段时间里策略每天拿到的东西，存成 Parquet 文件给我。",
+    "给我一个文件夹，放策略的每日数据，我自己分析。"
+   ]
+  },
+  "strategy deactivate": {
+   "en": [
+    "Stop the running strategy, but keep its history.",
+    "Turn off that strategy; I want it stopped now.",
+    "Shut down the strategy that's running and keep the record."
+   ],
+   "zh": [
+    "把正在跑的策略停掉，历史记录保留。",
+    "那个策略关掉，现在就停。",
+    "停掉在跑的策略，记录别删。"
+   ]
+  },
+  "strategy deploy": {
+   "en": [
+    "Put this strategy in place of the one that is running now.",
+    "Go back to the strategy I used before.",
+    "I like how that file was judged; start running it instead."
+   ],
+   "zh": [
+    "把现在跑的策略换成这个。",
+    "换回我以前用的那个策略。",
+    "那个文件的成绩不错，改用它来跑。"
+   ]
+  },
+  "strategy install": {
+   "en": [
+    "Install this prepared strategy as a research option here.",
+    "Add the finished strategy to this workspace so it can be used.",
+    "Put the strategy I prepared into my research list."
+   ],
+   "zh": [
+    "把准备好的策略装进这个工作区，当研究用。",
+    "把做好的策略加到这里，马上能用。",
+    "把我准备好的策略放进研究清单。"
+   ]
+  },
+  "strategy judge": {
+   "en": [
+    "Run my strategy over the past and show me its scorecard.",
+    "Would this idea have beaten just holding the whole list?",
+    "Is my strategy file any good, or was it luck?"
+   ],
+   "zh": [
+    "拿过去的数据把我的策略跑一遍，给我看成绩单。",
+    "这个想法放到历史上，能跑赢整个名单吗？",
+    "我写的策略到底行不行，还是碰运气？"
+   ]
+  },
+  "strategy new": {
+   "en": [
+    "Write me a new strategy file I can edit.",
+    "I have a trading idea; turn it into a strategy I can test.",
+    "Create a strategy file that runs as it is, then I'll fill in the rule."
+   ],
+   "zh": [
+    "给我写一个新策略文件，我再填规则。",
+    "我有个选股的想法，帮我做成能测的策略。",
+    "先建一个能跑的策略文件，每天怎么选我自己写。"
+   ]
+  },
+  "strategy plan": {
+   "en": [
+    "Plan how to prepare the strategy from its tests, but don't run it.",
+    "What would it take to prepare this strategy? Just plan it.",
+    "Draft the preparation steps for the strategy and hold off on running."
+   ],
+   "zh": [
+    "先规划怎么准备这个策略，别真跑。",
+    "做这个策略要怎么准备？先列个计划看看。",
+    "把策略的准备步骤排出来，先不要开跑。"
+   ]
+  },
+  "strategy run": {
+   "en": [
+    "Go ahead and prepare the strategy's inputs now.",
+    "Run the strategy preparation I planned.",
+    "Start preparing the strategy from the tests I picked."
+   ],
+   "zh": [
+    "就按计划把策略的输入准备起来。",
+    "开始跑我刚定的策略准备。",
+    "用我选的测试，现在把策略准备上。"
+   ]
+  },
+  "strategy show": {
+   "en": [
+    "How is the strategy's preparation going, and what is still missing?",
+    "Show me what the strategy has prepared so far.",
+    "Which inputs does this strategy still lack before it can run?"
+   ],
+   "zh": [
+    "策略准备到哪一步了，还缺什么？",
+    "给我看看策略目前已经准备好了什么。",
+    "这个策略要能跑起来，还差哪些输入？"
+   ]
+  },
+  "strategy watch": {
+   "en": [
+    "Is my strategy still doing what its history promised?",
+    "How has my strategy done since it went live, compared with before?",
+    "The strategy lost money lately; is that normal for it?"
+   ],
+   "zh": [
+    "我的策略最近表现正常吗？",
+    "上线以来的收益，和它过去的样子比怎么样？",
+    "最近一直在亏，这算正常回撤吗？"
+   ]
+  },
+  "strategy-book controls": {
+   "en": [
+    "What settings does this strategy's portfolio have, and their limits?",
+    "Show me the portfolio options I can change.",
+    "What can I tune in the portfolio, and what are the caps?"
+   ],
+   "zh": [
+    "这个策略的组合有哪些可调的设置，上限多少？",
+    "给我看看组合里能改的选项。",
+    "组合能调哪些参数，各有什么限制？"
+   ]
+  },
+  "strategy-book preview": {
+   "en": [
+    "Show me what the portfolio would do with these settings, before running it.",
+    "Preview the portfolio from its current settings.",
+    "What would the book look like, without running anything?"
+   ],
+   "zh": [
+    "先看看用这些设置，组合会变成什么样，不跑。",
+    "组合按现在的设置预览一下。",
+    "不跑任何东西，先给我看看组合大概的样子。"
+   ]
+  },
+  "strategy-book review": {
+   "en": [
+    "Have the strategy's latest positions reviewed.",
+    "Ask the risk officer to look at today's positions of my strategy.",
+    "Start the review of this strategy's book."
+   ],
+   "zh": [
+    "给策略最新的持仓安排一次审查。",
+    "让风控看看我的策略今天的持仓。",
+    "开始审查这个策略的组合。"
+   ]
+  },
+  "strategy-book run": {
+   "en": [
+    "Run the portfolio with these settings, or reuse the one I already got.",
+    "Go ahead and run the strategy's portfolio now.",
+    "Run the portfolio book with my settings."
+   ],
+   "zh": [
+    "按这些设置把组合跑起来，已经跑过就直接用。",
+    "现在就把策略的组合跑一遍。",
+    "用我的设置跑组合。"
+   ]
+  },
+  "study compare": {
+   "en": [
+    "Compare these two finished portfolios on the same input.",
+    "How do these two books differ? Don't pick a winner.",
+    "Set the two completed portfolio studies side by side."
+   ],
+   "zh": [
+    "同样的输入下，把这两个完成的组合比一下。",
+    "这两个组合哪里不一样？不用选谁赢。",
+    "两个做完的组合研究并排看看。"
+   ]
+  },
+  "study continue": {
+   "en": [
+    "Continue that study: draft, plan and run its next version.",
+    "Pick up the saved study and take its next step.",
+    "Carry on with the study and run the next version."
+   ],
+   "zh": [
+    "接着做那个研究：草拟、规划、再跑下一版。",
+    "把保存的研究接着往下做一步。",
+    "研究接着做，下一版直接跑。"
+   ]
+  },
+  "study controls": {
+   "en": [
+    "Which factors, models and dates can a new study use?",
+    "Show me the options and an editable form for a new study.",
+    "I want to test a pattern in the prices; where do I start?"
+   ],
+   "zh": [
+    "新研究能选哪些因子、模型和日期？",
+    "新研究的选项和可改的表格给我看看。",
+    "想检验股价里的一个规律，从哪里开始？"
+   ]
+  },
+  "study draft": {
+   "en": [
+    "Copy that finished study's setup, so I can edit it.",
+    "Start a new study from this one, on the same or another input.",
+    "Take the old study's settings and let me change them."
+   ],
+   "zh": [
+    "把做完的那个研究的设置拿来，我改一改。",
+    "用这个研究的设置另起一个，输入可以换。",
+    "旧研究的设置拿来，我自己改。"
+   ]
+  },
+  "study export": {
+   "en": [
+    "Export this verified study as files, with its hash.",
+    "Save the study as JSON, YAML and a web page.",
+    "Give me the study's files for sharing."
+   ],
+   "zh": [
+    "把这个核对过的研究导出成文件，带上校验码。",
+    "研究存成 JSON、YAML 和网页给我。",
+    "研究的文件拿来给我，我要分享。"
+   ]
+  },
+  "study list": {
+   "en": [
+    "Show me all the studies, with their input and what I chose.",
+    "List every study run so far.",
+    "Which studies have I done?"
+   ],
+   "zh": [
+    "所有研究都列给我，带上输入和我选的参数。",
+    "到目前为止跑过的研究都列一下。",
+    "我做过哪些研究？"
+   ]
+  },
+  "study plan": {
+   "en": [
+    "Do last month's biggest gainers keep rising?",
+    "Test whether this signal predicts returns, but plan it first.",
+    "Plan a study from this setup, but don't run it yet."
+   ],
+   "zh": [
+    "上个月涨得最多的股票，后面还会涨吗？",
+    "想验证这个信号能不能预测收益，先排计划。",
+    "按这个设置规划一个研究，先别跑。"
+   ]
+  },
+  "study promote": {
+   "en": [
+    "Run the explored study on the full universe.",
+    "Take the tested study and run it on all the stocks.",
+    "Promote this study to the whole universe."
+   ],
+   "zh": [
+    "把探索过的研究放到全部股票上跑一遍。",
+    "测过的研究拿到全部股票上去跑。",
+    "这个研究推到整个股票范围去做。"
+   ]
+  },
+  "study run": {
+   "en": [
+    "Run the study plan I kept.",
+    "Go ahead and run it, and test my idea while it's going.",
+    "Start the kept plan, with my hypothesis checked."
+   ],
+   "zh": [
+    "把留着的研究计划跑起来。",
+    "跑吧，跑的时候顺便验证我的想法。",
+    "计划开始跑，我的假设要一起验证。"
+   ]
+  },
+  "study show": {
+   "en": [
+    "Is the study plan still valid, and what comes next?",
+    "How did that study come out?",
+    "Show me that saved study and whether it still matches the code."
+   ],
+   "zh": [
+    "这份研究计划还有效吗，接下来干什么？",
+    "那个研究的结果怎么样？",
+    "那个保存的研究给我看看，还和代码对得上吗？"
+   ]
+  },
+  "study summary": {
+   "en": [
+    "What model and results did that study produce?",
+    "Give me the main numbers of the study without re-checking it.",
+    "Summarize the study's model and metrics."
+   ],
+   "zh": [
+    "那次研究得出什么模型和结果？",
+    "研究的主要数字给我讲一下，不用重新核对。",
+    "研究的模型和指标概括一下。"
+   ]
+  },
+  "study verify": {
+   "en": [
+    "Check the saved study still matches the installed code.",
+    "Is this study still consistent with what's installed? Don't recompute.",
+    "Confirm this study still holds up against its evidence."
+   ],
+   "zh": [
+    "看看保存的研究和装的代码还对得上吗。",
+    "这份研究和现在装的东西还一致吗？别重算。",
+    "研究的证据还能对得上吗，核实一下。"
+   ]
+  },
+  "study verify-all": {
+   "en": [
+    "Check every saved study's evidence in full, but let waiting work go first.",
+    "Verify all the studies, and yield when other work comes in.",
+    "Go through all my saved studies and check each one's evidence."
+   ],
+   "zh": [
+    "把所有保存的研究的证据完整核一遍，有别的活就让路。",
+    "所有研究都核对一遍，有其他工作进来就先让它。",
+    "我存的研究全部核对证据，一个一个查。"
+   ]
+  },
+  "task cancel": {
+   "en": [
+    "Cancel that job, as long as it's still the version I read.",
+    "Stop the running job now.",
+    "Call off that job I started."
+   ],
+   "zh": [
+    "那个任务取消，前提是还是我看过的那一版。",
+    "正在跑的那个任务现在停掉。",
+    "我开的那个任务不做了。"
+   ]
+  },
+  "task list": {
+   "en": [
+    "Show me all my jobs and their states, a page at a time.",
+    "What jobs has this workspace run?",
+    "List the jobs for this chat."
+   ],
+   "zh": [
+    "所有任务和状态一页一页给我看。",
+    "这个工作区跑过哪些任务？",
+    "这次对话的任务列一下。"
+   ]
+  },
+  "task show": {
+   "en": [
+    "How is that job doing, and did it hit any trouble?",
+    "Show me this job's stages and timing, and wait if it's still moving.",
+    "Tell me where the job is and whether it failed."
+   ],
+   "zh": [
+    "那个任务跑得怎么样，有没有出问题？",
+    "任务的各阶段和耗时给我看，还在跑就等一下。",
+    "任务跑到哪了，失败没有？"
+   ]
+  },
+  "training plan": {
+   "en": [
+    "Plan the model inputs for this component on this input, but don't fit anything.",
+    "What training inputs does this model need? Plan them only.",
+    "Draft the training inputs plan for this component."
+   ],
+   "zh": [
+    "给这个组件在这份输入上规划模型输入，先不拟合。",
+    "这个模型要什么训练输入？只排计划。",
+    "这个组件的训练输入计划先排出来。"
+   ]
+  },
+  "training run": {
+   "en": [
+    "Prepare the planned model inputs now.",
+    "Go ahead and prepare the training inputs I planned.",
+    "Build the model inputs from the plan, or reuse the ones already made."
+   ],
+   "zh": [
+    "把计划好的模型输入现在准备好。",
+    "开始准备我排好的训练输入。",
+    "按计划做模型输入，做过的直接用。"
+   ]
+  },
+  "training show": {
+   "en": [
+    "How did the model-input preparation go, and what sources did it use?",
+    "Show me the training inputs I prepared and their support.",
+    "What inputs came out of the training prep?"
+   ],
+   "zh": [
+    "模型输入准备得怎么样，用了哪些来源？",
+    "我准备的训练输入和覆盖情况给我看看。",
+    "训练准备出来的输入是什么？"
+   ]
+  },
+  "trial list": {
+   "en": [
+    "Show me the factor trials, and where each one is.",
+    "List my feature trials and their current step.",
+    "Which trials are running, and at what step?"
+   ],
+   "zh": [
+    "因子试验都列出来，各自到哪一步了。",
+    "我的因子试验和当前步骤列一下。",
+    "哪些试验在跑，跑到哪一步？"
+   ]
+  },
+  "trial run": {
+   "en": [
+    "Start the trial for this feature, or reopen it.",
+    "Build the planned factor, screen it and rerun the finished study.",
+    "Run the factor trial from the start."
+   ],
+   "zh": [
+    "这个因子的试验开始，或者接着做。",
+    "把计划好的因子建出来，筛一遍，已完成的研究重跑。",
+    "因子试验从头跑一遍。"
+   ]
+  },
+  "trial show": {
+   "en": [
+    "Show me this factor trial's steps, and its comparison when done.",
+    "How far did the trial get, and what did it find?",
+    "What's the status of that factor trial?"
+   ],
+   "zh": [
+    "这个因子试验的步骤给我看看，做完了有对比。",
+    "试验进行到哪了，发现了什么？",
+    "那个因子试验现在什么情况？"
+   ]
+  },
+  "tryout run": {
+   "en": [
+    "Let me try it out for five minutes in a separate space.",
+    "Start a quick five-minute trial I can look at.",
+    "Open a short trial in its own workspace so I can see how it works."
+   ],
+   "zh": [
+    "给我五分钟，在单独的空间里试一下。",
+    "先开一个五分钟的试用，我看看效果。",
+    "开个小试用，在自己的工作区里跑一下。"
+   ]
+  },
+  "upgrade acknowledge": {
+   "en": [
+    "I've seen the upgrade changes on the overview, so record that.",
+    "Confirm the installed upgrade items I just looked at.",
+    "Mark the upgrade overview as read by me."
+   ],
+   "zh": [
+    "升级概览里的改动我看过了，记一下。",
+    "我刚看过的已装升级项，确认一下。",
+    "升级概览我已经看过，记下来。"
+   ]
+  },
+  "upgrade show": {
+   "en": [
+    "What did the upgrade change: saved studies, reviews and waiting jobs?",
+    "Show me what the installed upgrade touched.",
+    "What's different after the upgrade, and what's still waiting?"
+   ],
+   "zh": [
+    "这次升级改了什么：保存的研究、审查和排队的任务？",
+    "升级动了哪些东西，给我看看。",
+    "升级之后有什么不一样，还有什么在等？"
+   ]
+  },
+  "usage-reading set": {
+   "en": [
+    "Let the system read my agent sessions' usage for this workspace.",
+    "Turn off reading the usage of the agent chats here.",
+    "Allow or stop reading agent usage in this workspace."
+   ],
+   "zh": [
+    "允许系统读取这个工作区里代理对话的用量。",
+    "这里别再读取代理对话的用量了。",
+    "这个工作区读不读代理用量，你定一下。"
+   ]
+  },
+  "usage-reading show": {
+   "en": [
+    "Can the system read my agent usage, and what does it keep?",
+    "Is usage reading on for this workspace, and what's stored?",
+    "What telemetry does the system receive from my agents?"
+   ],
+   "zh": [
+    "系统能不能读我代理的用量，留了什么？",
+    "这个工作区的用量读取开着吗，存了哪些？",
+    "系统从我的代理那边收到哪些记录？"
+   ]
+  },
+  "workbench link": {
+   "en": [
+    "Give me a one-time link to open the workbench.",
+    "Make me a fresh single-use link to the running server.",
+    "I need a new link into the workbench, please."
+   ],
+   "zh": [
+    "给我一个只能用一次的工作台链接。",
+    "重新生成一条能打开工作台的新链接。",
+    "我要进工作台，给我发个新的链接。"
+   ]
+  },
+  "workspace show": {
+   "en": [
+    "Give me an overview of this workspace and what to do next.",
+    "What can I do here?",
+    "What is the state of everything right now?"
+   ],
+   "zh": [
+    "给我讲讲这个工作区，接下来该做什么？",
+    "我在这里能做些什么？",
+    "现在整体是什么情况？"
+   ]
+  }
+ },
+ "families": {
+  "activity": "It lists requests and Tasks, not what research came to: `record list`.",
+  "analyst-reads": "It sets who reads a review's bundles; the reading itself is `bundle prepare`.",
+  "analyze": "It tells how names did and moved, and how far they may move, never a direction or a price. Whether a pattern predicts returns is `study plan`; whether a rule would have beaten its list is `strategy judge`; which companies fit a condition is `data ask`; what a book could lose is `portfolio risk`.",
+  "answer": "It opens a saved file as it was; for today's state use the read that made it, or `workspace show`.",
+  "automation": "It makes no positions now: `research-update run`. Whether the strategy does well is `strategy watch`.",
+  "backup": "It frees no disk space: `storage reclaim`.",
+  "book": "It drafts from a finished study; an installed strategy's own book is `strategy-book run`, and today's holdings are `research-update show`.",
+  "bundle": "It carries one specialist's material; the review it belongs to is `review continue`.",
+  "calibration": "It fits scores already made: `score run` makes them.",
+  "candidate": "It compares two candidates of studies; two finished results are `result compare`.",
+  "committee": "It discusses positions already published; the risk officer's review is `review request`, and how much a book could lose is `portfolio risk`.",
+  "cpu-budget": "It bounds computing, not disk: `storage cap`.",
+  "curation": "It keeps factors a study has measured; to measure one, use `study plan`.",
+  "data": "It answers one question of the prices, companies, lists and filings here. How a name you give has done is `analyze look`; whether something predicts returns is `study plan`; whether a rule would have made money is `strategy judge`; newer prices are `data-update run`.",
+  "data-update": "It fetches data and makes no positions: `research-update run`. To ask the data a question, use `data ask`.",
+  "decision": "It lists and answers questions put to the person; a data problem's options are `issue list`.",
+  "declaration": "It changes a file's format, not its content; what a study may choose is `study controls`.",
+  "direction": "It keeps the person's wishes; what research has taught is `experience recall`.",
+  "event": "It notes that something happened; a conclusion is kept by `goal note`, a lesson by `experience record`.",
+  "evidence": "It reads what filings say, not how a price moved: `analyze look`. The judgment on a book is `review request`.",
+  "evidence-consent": "It bounds filings from the SEC; the network as a whole is `network set`.",
+  "experience": "It tells what was learned and tried here, not what a market did: `analyze look`. One piece of work whole is `record show`.",
+  "feature": "It defines and builds a formula factor. Whether a factor predicts is `trial run` or `study plan`; whether a rule makes money is `strategy judge`.",
+  "first-use": "It is for the first dated book; later days are `research-update run`.",
+  "foundation": "It seals what a study rests on and runs nothing: `study run`.",
+  "goal": "It keeps a piece of research and its conclusion; the calculation is `study plan` or `strategy judge`, and all past work is `record list`.",
+  "handoff": "It previews what one study gives the next; to run it, use `study plan`.",
+  "history": "It lists saved results by their kind; what came of each work, in words, is `record list`.",
+  "host": "It stops the service, not a strategy: `strategy deactivate`. One job is stopped by `task cancel`.",
+  "incident": "It handles faults the supervisor recorded; a Task that merely stopped is `recovery list`, a data problem `issue list`.",
+  "input": "It keeps a version of the prepared data; to fetch newer data, use `data-update run`.",
+  "issue": "It settles problems in the data; other questions for the person are `decision list`.",
+  "model": "It holds models that score stocks. A rule that says what to hold is `strategy new`; an installed model is tested by `study plan`.",
+  "network": "It opens or closes the network; how much may come from the SEC is `evidence-consent set`.",
+  "operation": "It lists every operation by name; for one that fits a wish, ask here in a sentence.",
+  "plugin": "It runs and checks installed capabilities; a factor written as a formula is `feature plan`, a strategy `strategy new`.",
+  "portfolio": "It reads one dated or kept book. What the strategy holds next is `research-update show`; how the strategy does over time is `strategy watch`.",
+  "portfolio-update": "It updates a package's book with sizes from its scores; the running strategy's day is `research-update run`.",
+  "preparation": "It fills a new workspace; later prices come by `data-update run`.",
+  "problem": "It writes a report of a fault in the product; a fault the Host can repair is `incident list`.",
+  "record": "It lists and opens past work; what it all taught on a subject is `experience recall`.",
+  "recovery": "It takes up stopped Tasks; a finished piece of research goes on by `record show` and `goal open`.",
+  "reflection": "It reads how a closed question ran; its lessons are `experience brief`.",
+  "release": "It freezes a development result; to run a strategy, use `strategy deploy`.",
+  "request": "It sends a request you already have; to find which one you need, ask here in a sentence.",
+  "research-update": "It makes and shows a strategy's positions for a date. Whether they do well is `strategy watch`; what they could lose is `portfolio risk`.",
+  "result": "It reads kept strategy results and runs nothing; to test an idea, use `strategy judge`.",
+  "review": "It is the risk officer's review of a book; the discussion of it is `committee open`, the reading of filings `evidence run`.",
+  "risk-link": "It ties a finished Risk study to a book; what a book could lose is `portfolio risk`.",
+  "road": "It walks a fixed series of steps; one of them alone has its own command.",
+  "schema": "It gives a request's form; what a study may choose on your data is `study controls`.",
+  "score": "It scores an installed package's models; whether a model's scores are worth anything is `model judge` or `study plan`.",
+  "serve": "It starts the service and the Workbench; a link into one that runs is `workbench link`.",
+  "session": "It ties this conversation to a workspace; the research it works on is `goal take`.",
+  "storage": "It shows and frees disk space; computing cores are `cpu-budget set`, and a copy to keep is `backup run`.",
+  "strategy": "It runs or judges a rule that says what to hold. Whether a pattern or factor predicts returns is `study plan`; how a name or a sector has done is `analyze look`; what the strategy holds is `research-update show`.",
+  "strategy-book": "It replays an installed strategy over the past; a file of your own is judged by `strategy judge`, and the next positions are `research-update show`.",
+  "study": "It measures whether a factor or model predicts returns, or tests a book of one. A rule of your own that picks stocks is `strategy judge`; how something did, with no claim, is `analyze look`.",
+  "task": "It shows and stops one job; a strategy is stopped by `strategy deactivate`, the service by `host stop`.",
+  "training": "It prepares a model's inputs and fits nothing: `study run` does.",
+  "trial": "It tests one formula factor; a study of several, or of a model, is `study plan`.",
+  "tryout": "It shows the product on sample data; your own first book is `first-use prepare`.",
+  "upgrade": "It shows what an upgrade changed; a copy to go back to is `backup run`.",
+  "usage-reading": "It allows usage to be read; the figures are `session usage`.",
+  "workbench": "It gives a link to the running Host; to start one, use `serve`.",
+  "workspace": "It gives the state now; past work is `record list`."
+ },
+ "guide": [
+  {
+   "text": [
+    "# Requests and capability routes",
+    "Last checked: 2026-12-25 against 0.3.0 at develop `86dae6bb858cb3f2b372f4b6e79fa8c4a03e9908`",
+    "",
+    "When the person's request is not already an answer's offered next step, ask `alphalattice lookup \"<sentence>\"`: it names the nearest commands, a refusal's way out or what is known. This index lists every route it searches. Start from the relevant controls or read, then follow its `next_action`, `next_commands` and `next_templates`; do not manufacture a field or edit product source to obtain a missing capability. The [operating contract](operating.md) holds command syntax, saved answers and waits; the [research contract](research-contract.md) holds evidence and claims.",
+    "",
+    "The routes below identify every command family. Their `--help` forms inspect the accepted request; use help only for a form or field the answer leaves unclear, not as a script to run before each step. Reads and plans do not authorize a run, confirmation or activation. Reads, local exports and requested Task cancellation are the agent's actions; a separate prerequisite decision keeps its own authority. Ask only for a currently required person-owned decision; discover ids and take and disclose defaults yourself.",
+    "",
+    "For a person-only request that needs a decision now, complete its reads, prepare the exact sendable command and include one plain question naming that decision in your response. Through `person_confirmation`, relay only the person's words that answer that question. If the person has not answered that question, leave it open and ask it again. A delegated decision is disclosed rather than asked again. Put permission conditions for later work in the relevant later step.",
+    "",
+    "## Start, coordinate and inspect",
+    ""
+   ]
+  },
+  {
+   "columns": [
+    "The person asks",
+    "Route",
+    "Cost, change and authority"
+   ],
+   "rows": [
+    {
+     "asks": "Build a reviewed book for the date I named.",
+     "note": "Follow `first_use.road` (`--section first_use.road` when the printed answer leaves it out) through the date's positions, Risk, Evidence and CRO review, committee and delivery report; the [lead's flow](research-lead.md) holds the order. Reserved decisions still ask.",
+     "family": "first-use"
+    },
+    {
+     "asks": "What can I do with this workspace?",
+     "note": "Read only; its intents offer the next requests.",
+     "family": "workspace"
+    },
+    {
+     "asks": "Report a problem.",
+     "route": "`alphalattice problem report --output \"<workspace>/output/<session>/report.json\"`",
+     "note": "Writes a redacted local report; show it and ask before sending as the “Report a problem” section of the [operating contract](operating.md) says."
+    },
+    {
+     "asks": "Open the local workstation.",
+     "note": "Starts the workspace Host; prepares no research data and grants no network authority.",
+     "family": "serve"
+    },
+    {
+     "asks": "Do this research, continue it or stop it.",
+     "family": "goal",
+     "note": "Records the objective, delegation, Tasks, references and completion; abandoning closes its delegated network access."
+    },
+    {
+     "asks": "Tell me when work ends or needs me.",
+     "note": "Read, wait or register a wake; admits no research calculation.",
+     "family": "activity"
+    },
+    {
+     "asks": "What happened to that Task, or stop the current work?",
+     "route": "`alphalattice task list --session-id <session-id>`; `alphalattice task cancel <task>`; `alphalattice task show <task>`",
+     "note": "On a stop request, admit no new work, find the current goal or session's running Tasks, follow a returned `next_cursor` with `--cursor <next_cursor>`, cancel the requested work, then read its outcome; the agent needs no further consent. Cancellation requested is not cancellation completed."
+    },
+    {
+     "asks": "Continue work that stopped.",
+     "note": "Reads the bound recovery or re-plan; recovery resumes kept work, re-planning can admit a new Task.",
+     "family": "recovery"
+    },
+    {
+     "asks": "Show and address the workspace incident.",
+     "note": "Uses the incident owner's admitted remedy; never assumes a damaged result is valid.",
+     "family": "incident"
+    },
+    {
+     "asks": "Reflect on how that closed question ran.",
+     "route": "`alphalattice reflection read --goal <goal>`; `alphalattice reflection read --road-id <road>`; `alphalattice reflection read --task <task>`",
+     "note": "Reads the recorded digest of one closed Goal, road or review once; changes nothing, and a missing trace or an open question is a stopping point."
+    },
+    {
+     "asks": "What decisions are holding work?",
+     "route": "`alphalattice decision list --help`",
+     "note": "Read only; the answer names each decision and who may make it."
+    },
+    {
+     "asks": "Record this event for the session.",
+     "note": "Adds an activity event; does not change a numerical method.",
+     "family": "event"
+    },
+    {
+     "asks": "Bind or detach my session, or show its usage.",
+     "family": "session",
+     "note": "Changes the local session binding or reads usage; no research identity changes."
+    },
+    {
+     "asks": "Which operations does this workstation have?",
+     "note": "Read-only capability list.",
+     "family": "operation"
+    },
+    {
+     "asks": "Which field can I fill in this request?",
+     "note": "Local schema and declaration template; no Host or calculation required.",
+     "family": "schema"
+    },
+    {
+     "asks": "Take the next step this answer offers.",
+     "note": "Sends the offered request with its bound references; the owner rechecks admission and authority.",
+     "family": "request"
+    }
+   ]
+  },
+  {
+   "text": [
+    "",
+    "## Data, resources and consent",
+    ""
+   ]
+  },
+  {
+   "columns": [
+    "The person asks",
+    "Route",
+    "Cost, change and authority"
+   ],
+   "rows": [
+    {
+     "asks": "Prepare the workspace data.",
+     "family": "preparation",
+     "note": "Plans, previews or confirms preparation; confirmation is delegated within an open first use, otherwise a person's decision."
+    },
+    {
+     "asks": "Bring the recorded data up to date.",
+     "note": "Plans and runs an update; an approved membership change resumes as itself. New data leaves sealed inputs unchanged; capturing a new input version needs the person's confirmation.",
+     "family": "data-update"
+    },
+    {
+     "asks": "Capture or inspect a research input.",
+     "note": "Plans and reads a version of the prepared inputs; confirmation is a person decision, and existing studies keep their own versions.",
+     "family": "input"
+    },
+    {
+     "asks": "Prepare model-training inputs.",
+     "note": "Plans and materializes training inputs; changes their binding, not a completed study.",
+     "family": "training"
+    },
+    {
+     "asks": "Resolve or delegate this data issue.",
+     "note": "Previews and confirms the offered decision; delegation and revocation are a person's decisions.",
+     "family": "issue"
+    },
+    {
+     "asks": "Allow network use, or keep it closed.",
+     "note": "The precise network entry below holds the authority for both settings.",
+     "family": "network"
+    },
+    {
+     "asks": "Acquire more official filings for this review.",
+     "note": "Changes filing and byte limits; default first-use acquisition is delegated, higher limits need the person's consent.",
+     "family": "evidence-consent"
+    },
+    {
+     "asks": "Use four cores, or change execution capacity.",
+     "note": "Sets cores and running or queued Task capacity; an execution setting, not a new method or result.",
+     "family": "cpu-budget"
+    },
+    {
+     "asks": "Show disk use, limit it or clean it up.",
+     "route": "`alphalattice task show <task> --section storage`; `alphalattice storage show --help`; `alphalattice storage cap --help`; `alphalattice storage set --help`; `alphalattice storage reclaim --help`; `alphalattice storage plan --help`; `alphalattice storage confirm --help`; `alphalattice storage pin --help`; `alphalattice storage rebuild --help`",
+     "note": "Task status shows the data root's allocated bytes by category, the workspace's reclaimable bytes, the size of the workspace's whole `output/` folder (every session's together) and the Host's startup scratch cleanup. Cleanup and pinning are the person's decisions. Rebuild only an offered supported index."
+    },
+    {
+     "asks": "Back up this workspace, or restore it elsewhere.",
+     "note": "Keeps or restores a generation; restore writes a new destination rather than replacing the source workspace.",
+     "family": "backup"
+    },
+    {
+     "asks": "Convene the committee on every daily update, or stop.",
+     "route": "`alphalattice committee daily --help`",
+     "note": "Relay the person's setting for later dates. With it off, a later date without a floor gives the PM's view. A person can ask to convene for a date. First use follows its own committee offer and completes after that floor closes."
+    },
+    {
+     "asks": "Set the capital for a book's liquidity estimate.",
+     "route": "`alphalattice automation set --package <package> --capital-usd 1000000`; `alphalattice automation show`",
+     "note": "Use the person's declared USD amount for that package. Use `--capital-usd 0` to clear it. The next committee floor reads the saved capital for its liquidity estimate."
+    },
+    {
+     "asks": "Read a review's Analyst bundles by subagents or in this session.",
+     "note": "Use the review's offered command with its exact question (`--asked`) and issued `--question-id`. Subagent consent stands for later reviews within the bundle count and estimated reading time shown. If a new question names a limit the offer exceeds, ask it before dispatching.",
+     "family": "analyst-reads"
+    },
+    {
+     "asks": "Turn native session usage reading off.",
+     "note": "A person's Settings decision; affects usage reading, not research.",
+     "family": "usage-reading"
+    }
+   ]
+  },
+  {
+   "text": [
+    "",
+    "## Studies and extensions",
+    ""
+   ]
+  },
+  {
+   "columns": [
+    "The person asks",
+    "Route",
+    "Cost, change and authority"
+   ],
+   "rows": [
+    {
+     "asks": "Do last month's biggest gainers keep rising? Does this pattern predict returns?",
+     "route": "`alphalattice study controls` → `alphalattice study plan` → `alphalattice study run`",
+     "note": "Pick the factor by what `factor_names` says of it: last month's return is `rev_21` with its sign turned, so a negative direction says that the gainers kept rising. State the study horizon of 1, 5 or 21 sessions. For a roughly monthly holding period, set `factor.prediction_horizon_sessions` to `21`. Use the admitted input and report each evidence class with its reason codes. Workspace stores and the data root belong to the Host."
+    },
+    {
+     "asks": "Test a factor, Alpha model, Risk model or book, or change its declaration.",
+     "note": "Controls give the supported choices; plan before running. A changed method or input requires new evidence; reads and exports do not retrain.",
+     "family": "study"
+    },
+    {
+     "asks": "Compare these Alpha candidates.",
+     "note": "Reads the recorded comparison; names no automatic winner.",
+     "family": "candidate"
+    },
+    {
+     "asks": "Keep these Factor findings for Alpha.",
+     "note": "Records explicit curation and its reasons; a handoff creates the corresponding foundation.",
+     "family": "curation"
+    },
+    {
+     "asks": "Preview what the curated study hands to the next study.",
+     "note": "Read-only handoff preview; no new calculation.",
+     "family": "handoff"
+    },
+    {
+     "asks": "Inspect, draft, seal or export a research foundation.",
+     "note": "A seal records its declared source and scope; it does not replace an installed strategy.",
+     "family": "foundation"
+    },
+    {
+     "asks": "Create a formula factor, review it or change whether it is active.",
+     "note": "A formula and preprocessing recipe need a build and trial; activation and deactivation are the person's decisions.",
+     "family": "feature"
+    },
+    {
+     "asks": "Run or inspect that factor trial.",
+     "note": "Runs or resumes the declared comparison; completion is not activation.",
+     "family": "trial"
+    },
+    {
+     "asks": "Implement and try a new Alpha model.",
+     "family": "model",
+     "note": "Scaffold, contract check and workspace-copy sandbox precede a person's activation; an author's model is not thereby qualified."
+    },
+    {
+     "asks": "Link, inspect or export the book's Risk study.",
+     "note": "Links existing evidence on the matching input; a report-only link does not change equal-weight construction.",
+     "family": "risk-link"
+    },
+    {
+     "asks": "Score this installed package.",
+     "note": "Plans and runs its bound snapshot; a changed input or method needs its own score.",
+     "family": "score"
+    },
+    {
+     "asks": "Calibrate that score.",
+     "note": "Uses the score's package and snapshot; changed calibration needs its own evidence.",
+     "family": "calibration"
+    },
+    {
+     "asks": "Inspect or run this declared Portfolio update.",
+     "note": "Plans and executes the research update its owner supports; does not create an order.",
+     "family": "portfolio-update"
+    }
+   ]
+  },
+  {
+   "text": [
+    "",
+    "## Books, positions and review",
+    ""
+   ]
+  },
+  {
+   "columns": [
+    "The person asks",
+    "Route",
+    "Cost, change and authority"
+   ],
+   "rows": [
+    {
+     "asks": "Draft a Portfolio book or export its report.",
+     "note": "Drafts from Alpha and the declared Risk evidence; export reads a completed book.",
+     "family": "book"
+    },
+    {
+     "asks": "Show the kept Portfolio result.",
+     "route": "`alphalattice portfolio show --help`",
+     "note": "Read only; claims stay those of the result."
+    },
+    {
+     "asks": "Build, install, activate or stop a research strategy.",
+     "route": "`alphalattice strategy activate --help`; `alphalattice strategy build --help`; `alphalattice strategy controls --help`; `alphalattice strategy deactivate --help`; `alphalattice strategy deploy --help`; `alphalattice strategy install --help`; `alphalattice strategy plan --help`; `alphalattice strategy run --help`; `alphalattice strategy show --help`",
+     "note": "Build runs the required studies; `controls` also offers each promoted study's own model as a strategy of its own. Installation is not activation. Activation is delegated during the first use, otherwise the person's decision. While one strategy runs, another starts only by `deploy`, which asks them to put it in that one's place; `activate` is refused then and prints the command. Deactivation always needs their decision."
+    },
+    {
+     "asks": "Is my running strategy still doing what its history promised?",
+     "route": "`alphalattice strategy watch`",
+     "note": "Read only. Give each strategy's `state` and, when it is below its history, `below_since`; put each figure beside its measure, `usual` or the deepest fall. A day outside `usual` is no alarm, and nothing here is a reason to stop a strategy without asking the person."
+    },
+    {
+     "asks": "Does buying the past year's winners beat holding every name; try several versions of a rule; write a strategy of my own and see whether it beats its list.",
+     "route": "`alphalattice strategy new --help` → `alphalattice strategy check --help` → `alphalattice strategy judge --help`; `alphalattice strategy days --help` for its past days as files",
+     "note": "One file answers each day with a share for each name. A check runs it on made-up days; a judgement writes its idea, its label and the chance its writer gives it down before the first day, and answers with one scorecard. Write the next version from a file you have with `strategy new --like`, which also keeps the try it was changed from; `--changed-from` names another. `--change` says the one thing changed, what it is now and what it was before: a change in another version's words is refused; `--considered '[{\"idea\": \"<idea>\", \"why\": \"<why not>\"}]'`, or `[]`, says what was weighed and not run. The answer's `not_given` names what was left unsaid. Give the scorecard's word as it stands: most files, good ideas included, cannot be told from luck. `cannot be told on this list` is no pass, however large the lead: today's companies are read over years before they joined. A file that does not learn can be judged in a workspace of the Nasdaq-100 (`first-use prepare` without `--list large`), and is called good only by `better` there. Every file tried raises the bar, so never edit and judge again to look for a better word."
+    },
+    {
+     "asks": "Write a model of my own and see what its scores are worth.",
+     "route": "`alphalattice model new --help` → `alphalattice model check --help` → `alphalattice model judge --help`",
+     "note": "One file in the workspace's models/ gives each name a number for each day, and says how many sessions ahead it looks. A check runs it on made-up days; a judgement, entered like a strategy's, answers how its scores ranked what each name then earned. It is read on today's companies on every list, so none is called better. It counts among the files tried with the strategies, so the same rule holds: never edit and judge again to look for a better word."
+    },
+    {
+     "asks": "Run or review the installed strategy's historical book or date's positions.",
+     "note": "Whole-support replay is historical research; activation binds its state without fitting. Review with an update uses that publication's positions.",
+     "family": "strategy-book"
+    },
+    {
+     "asks": "Publish the running strategy's next research positions.",
+     "note": "Plans and runs from the activated state; reads show dates and the research claim, never an order or advice.",
+     "family": "research-update"
+    },
+    {
+     "asks": "Run the daily research update automatically.",
+     "note": "A person's setting for named packages; it operates while the Host is running, and the data rule settles its days' data issues within its bound. A yes to the first use's daily question turns it on at that first use's end, so read `automation show` before asking again. It updates; the review of a day is still yours, when asked.",
+     "family": "automation"
+    },
+    {
+     "asks": "Prepare, read or submit Evidence for this book.",
+     "route": "`alphalattice evidence continue --help`; `alphalattice evidence documents --help`; `alphalattice evidence export --help`; `alphalattice evidence install --help`; `alphalattice evidence ledger --help`; `alphalattice evidence packet --help`; `alphalattice evidence preview --help`; `alphalattice evidence refresh --help`; `alphalattice evidence run --help`; `alphalattice evidence select --help`; `alphalattice evidence show --help`; `alphalattice evidence submit --help`",
+     "note": "Selection, extraction, packets and the ledger retain coverage and source limits; downloads require admitted network and consent."
+    },
+    {
+     "asks": "Which companies of a list say something in their filings, or say it for the first time?",
+     "route": "`alphalattice evidence search --help`; `alphalattice evidence quote --help`",
+     "note": "Turn the question into the phrases a filing would print. The search reads the SEC's own index and opens nothing; open at most 25 filings, read each one's sentence in its context, then name the sentence each company stands on, or the part of it that says so: the filing must hold it letter for letter. In a checkout, `docs/public-source/cli.md` has three questions with their files. Say with the list what `left_out` and `found_and_not_opened` name. Needs the network and the person's consent to SEC filings."
+    },
+    {
+     "asks": "Give a specialist its material and submit its judgment.",
+     "note": "Prepares the role's bounded projection or submits its answer; no specialist gains product authority.",
+     "family": "bundle"
+    },
+    {
+     "asks": "Request, complete or inspect the book's review.",
+     "route": "`alphalattice road run --help`; `alphalattice review continue --help`; `alphalattice review dossier --help`; `alphalattice review finding --help`; `alphalattice review request --help`; `alphalattice review submit --help`",
+     "note": "Uses the bound book or publication, Analyst findings and CRO judgment; a reviewed historical book is not prospective validation."
+    },
+    {
+     "asks": "Discuss these positions and explain the disagreement.",
+     "route": "`alphalattice committee open --help`; `alphalattice committee show --help`; `alphalattice committee submit --help`; `alphalattice committee wait --help`",
+     "note": "To explain an existing discussion, the agent reads its floor and report and quotes the CRO's dissent verbatim without a new consent question. Opening and contributing follow the member's authority; no kept number changes."
+    },
+    {
+     "asks": "Freeze a published development result as a candidate, or read its finalization state.",
+     "note": "Records the published development candidate or reads its finalization; it grants neither qualification nor trading permission.",
+     "family": "release"
+    }
+   ]
+  },
+  {
+   "text": [
+    "",
+    "## Read, deliver and maintain",
+    ""
+   ]
+  },
+  {
+   "columns": [
+    "The person asks",
+    "Route",
+    "Cost, change and authority"
+   ],
+   "rows": [
+    {
+     "asks": "What has been done here, and what came of it?",
+     "route": "`alphalattice record list`",
+     "note": "Lists every research, backtest, factor screen and day, the last moved first: its ID, title, question, conclusion, lesson and how it stands. Filter with `--kind`, `--state` or `--words`. Speak of a work to the person by its title and its day, and keep the ID for the command."
+    },
+    {
+     "asks": "Go on with that earlier work, or show me what it came to.",
+     "route": "`alphalattice record show <id>`",
+     "note": "Find it with `record list --words \"<its title>\"`; the ID's last eight characters, which a person sees on its page and report, open it too. Opens that entry whole: who asked it and did it, what it rests on, what was not done, what was considered and not run, what it taught and what comes next, with the later work that took a step up. To take up an open one, give its name in `steps` to `goal open --from-step`. For one that stopped, `stopped.request` goes on. `--export` writes its report as one page; give the person that file."
+    },
+    {
+     "asks": "Find that earlier result or session.",
+     "note": "Read only; a listed short reference must resolve uniquely.",
+     "family": "history"
+    },
+    {
+     "asks": "What did earlier research find, and what should I avoid repeating?",
+     "route": "`alphalattice experience recall --query \"<sentence>\"`",
+     "note": "Start from the question or method. For dated work, give `--known-at` an ISO-8601 time with its offset, for example `2026-12-18T00:00:00+00:00`. Inspect matching conclusions and lessons, including failed trials."
+    },
+    {
+     "asks": "What decisions and lessons should I know for this Goal?",
+     "route": "`alphalattice experience brief --goal <goal-id>`",
+     "note": "Reads the Goal's decisions and lessons, then its recorded experiences before those of other Goals of the same kind. The budget limits the items and the answer counts omissions."
+    },
+    {
+     "asks": "What has this research tried, what passed and what did it teach?",
+     "route": "`alphalattice experience research --goal <goal-id>`",
+     "note": "Reads the Goal's question, its newest lesson, the written ideas nothing was tried for yet, and each strategy file, model file and study tried, in order: its span, what it came to, the mark it had to pass and whether it passes today; a file also has its deepest fall and the try it was changed from. Without `--goal` it reads the tries made for none; `--known-at` reads an earlier moment."
+    },
+    {
+     "asks": "What trials ran and how did they turn out?",
+     "route": "`alphalattice experience list`",
+     "note": "Reads trials, their conclusions and lessons, and the latest recorded experiences. Filter by Goal, method, hypothesis or source workspace when known."
+    },
+    {
+     "asks": "How has a stock, an industry, the market, a strategy or my book done, how much does it swing, or what is my money in it worth now?",
+     "route": "`alphalattice analyze look <names>`",
+     "note": "One to five names: a symbol, `SPY`, `book` (the strategy at work), `strategy:<name>` or `sector:<name>`. Add `--since <day>` and `--amount <dollars>`. With no day it counts the last 252 sessions, and `return_this_year` the year so far. It answers in seconds, needs no goal and changes nothing. Give the person `sentence`, the days it covers and what `deceives` says; `lacks` names what the days cannot tell. For an unknown name, ask again with one of `nearest`. It is no advice and no forecast."
+    },
+    {
+     "asks": "Which of these did better, is my strategy really better than the S&P 500, or which swings more?",
+     "route": "`alphalattice analyze compare <names>`",
+     "note": "Two to five names, as `look` takes them; each is set beside the first. With no day named, what each returned is of the last 252 sessions and the lead is of all the days they share; `--since <day>` counts both from that day. Give the person `sentence`: the lead, its give or take, and whether the two are told apart. `not told apart` is an answer, and never becomes \"slightly better\". Asked which swings more, tell `volatility_annualized`. Repeat what `deceives` says. Asked which of two yearly figures is better with nothing behind them, ask how long both ran. It is no advice."
+    },
+    {
+     "asks": "What does a stock or my strategy move with, how much does it fall when the market falls hard, or has that changed?",
+     "route": "`alphalattice analyze relate <names>`",
+     "note": "The thing asked about, then up to three more to set beside it. The market and a company's own industry are set beside it without being named, over the last 252 sessions or since `--since <day>`. \"Which moves most like it\" is `correlation`, \"which moves most\" is `slope_alone`, and `adds` is what each one explains beyond those before it. Repeat what `deceives` says: moving together is no cause."
+    },
+    {
+     "asks": "Where might a stock, an industry or the market trade tomorrow, next week or next month, how much could it swing, or were the ranges given before right?",
+     "route": "`alphalattice analyze foretell <names> --ahead day`",
+     "note": "One to five names: a symbol, `SPY` or `sector:<name>`; `--ahead` is `day`, `week` or `month`. Give the person `sentence` with how often such ranges held, never a middle price or a direction: `deceives` says why. `said_before` holds the earlier ranges and what came. It needs no goal and no yes, and writes down only the range it gave. For the book use `alphalattice portfolio risk <task-id>`. It is no advice."
+    },
+    {
+     "asks": "How did a price move day by day, which companies fit, or what else do the market's prices, lists and filings say?",
+     "route": "`alphalattice data ask \"SELECT day, since, close, total_return FROM price WHERE symbol = 'AAPL' ORDER BY day DESC LIMIT 21\"`",
+     "note": "One SELECT answers it from the prices, companies, index lists and filings here. Read `alphalattice data show` once first: it lists each view, a line for every column, its span and questions already put to it. `total_return` holds dividends, `close` does not. The return starts at the previous observed bar's day in `since`. Say the days the answer covers and repeat its `notes`. A refusal says what to change. Prices alone are no advice and no test of a strategy."
+    },
+    {
+     "asks": "Which data does my own script need: every close of a list, or a table of more than 1,000 rows?",
+     "route": "`alphalattice data take --list SP500 --fields close --first-day 2016-12-27`",
+     "note": "Writes the whole table to one CSV file and prints the line of Python that opens it; never page through `data ask` or cut its JSON apart for one. `--names \"NVDA, KO\"` takes companies in place of a list, and one SELECT over the market's views does for any other table. Repeat its `notes`: which companies have no price here, and that a list is today's. The last year stands in it, so a strategy chosen on such a table has seen the year that judges it: say so."
+    },
+    {
+     "asks": "How often did each method appear in earlier work?",
+     "route": "`alphalattice data ask \"SELECT method, count(*) FROM experience GROUP BY method\"`",
+     "note": "The same command reads the history's views, with at most 1,000 rows. Match the query to the person's question and cite the measured scope."
+    },
+    {
+     "asks": "Stay away from the very volatile ones.",
+     "route": "`alphalattice direction keep --said \"<sentence>\"`",
+     "note": "Keeps the person's own words on how research should go; every later research is handed them first. `alphalattice direction take-back` ends one, `alphalattice direction list` names all. [What is a direction](goals.md), under \"The person's directions\"."
+    },
+    {
+     "asks": "Keep a verified lesson from a sealed answer.",
+     "route": "`alphalattice experience record --help`",
+     "note": "Records the review's verdict and note against an ended Task or trial, or a Goal. Its answer names earlier lessons about the same; `alphalattice experience weigh` records what this work found of one. A user-layer lesson stays with the maintenance skill."
+    },
+    {
+     "asks": "Inspect, compare or export these results.",
+     "note": "The agent explains the requested result from its kept data, methods, dates, coverage and claim without asking for permission to read; exports do not rerun the calculation.",
+     "family": "result"
+    },
+    {
+     "asks": "Read a part of my saved answer offline.",
+     "note": "Reads the saved full answer without a Host or fresh verification; use the owner's read for current state.",
+     "family": "answer"
+    },
+    {
+     "asks": "Convert this declaration between JSON and YAML.",
+     "route": "For JSON to YAML, use `alphalattice declaration convert --file \"<workspace>/output/<session>/supplied.json\" --save-declaration \"<workspace>/output/<session>/declaration.yaml\"`.",
+     "note": "Format only; admits no plan or Task. `--save-declaration` writes the declaration; `--output` saves the full answer."
+    },
+    {
+     "asks": "Inspect or acknowledge the workspace upgrade.",
+     "note": "Reads the required transition and records its acknowledgement; back up the person's layer before upgrading the installation.",
+     "family": "upgrade"
+    }
+   ]
+  },
+  {
+   "text": [
+    "",
+    "## Change a declaration, not its kept result",
+    "",
+    "For a study copy, obtain its declaration from controls or a draft, edit only admitted fields, and plan it before running. A new input or numerical method requires new evidence; never rewrite a completed result. Generated hashes, resolved listing axes and frozen recipe outputs are not caller choices. Select handles only from the controls or existing parents.",
+    "",
+    "The fields below are grouped by the declaration that accepts them. Bounds, defaults and installed choices come from that declaration's schema and controls, not from an imagined option. Study ranges and a research cutoff change the evaluated research; they do not change each historical trading clock. Candidate and numerical-call budgets bound admission; seed and scientific parameters define the experiment. The authored thread limit is recorded in the envelope, whereas `cpu-budget` is the operator's execution setting. For an input-bound study, schema_id is fixed and output and baseline locations are owner-managed record fields, not free choices.",
+    ""
+   ]
+  },
+  {
+   "columns": [
+    "The person asks",
+    "Declaration fields",
+    "Route and cost"
+   ],
+   "rows": [
+    {
+     "asks": "Change the study kind, source snapshot, registered universe, window, declared budget or reproducibility policy.",
+     "fields": "`experiment.kind`, `experiment.data_snapshot_handle`, `experiment.universe_handle`, `experiment.sessions`, `experiment.budget`, `experiment.determinism`",
+     "route": "`alphalattice study controls --help`. Plan the supported study copy; changed scientific choices need their corresponding new evidence."
+    },
+    {
+     "asks": "Run a study on a stated date range and research cutoff.",
+     "fields": "`experiment.sessions.start`, `experiment.sessions.end`, `experiment.sessions.as_of`",
+     "route": "`alphalattice study controls --help`. Plan the supported study copy; changed scientific choices need their corresponding new evidence."
+    },
+    {
+     "asks": "State the date and market phase through which research inputs may be read.",
+     "fields": "`experiment.sessions.as_of.session`, `experiment.sessions.as_of.phase`",
+     "route": "`alphalattice study controls --help`. Plan the supported study copy; changed scientific choices need their corresponding new evidence."
+    },
+    {
+     "asks": "Bound the number of study candidates and planned numerical calls.",
+     "fields": "`experiment.budget.maximum_candidates`, `experiment.budget.maximum_numerical_calls`",
+     "route": "`alphalattice study controls --help`. Plan the supported study copy; changed scientific choices need their corresponding new evidence."
+    },
+    {
+     "asks": "State the reproducibility seed and requested thread bound.",
+     "fields": "`experiment.determinism.seed`, `experiment.determinism.thread_limit`",
+     "route": "`alphalattice study controls --help`. Plan the supported study copy; changed scientific choices need their corresponding new evidence."
+    },
+    {
+     "asks": "Choose the Factors under the installed screening and redundancy policies.",
+     "fields": "`factor.factor_ids`; screening and redundancy each have one installed policy value.",
+     "route": "`alphalattice study controls --help`. Plan the supported study copy; changed scientific choices need their corresponding new evidence."
+    },
+    {
+     "asks": "Create an Alpha study with chosen Features, target method, model and admitted model parameters.",
+     "fields": "`alpha.target_recipe_id`, `alpha.ordered_feature_ids`, `alpha.model_capability_handle`, `alpha.model_parameters`, `alpha.factor_evidence_handle`, `alpha.foundation_admission_hash`, `alpha.execution_outcome_recipe_id`, `alpha.causal_outcome_snapshot_handle`",
+     "route": "`alphalattice study controls --help`. Plan the supported study copy; changed scientific choices need their corresponding new evidence."
+    },
+    {
+     "asks": "Change ridge strength, lasso strength, or the Elastic Net mixture within the installed model domain.",
+     "fields": "`alpha.model_parameters.family`, `alpha.model_parameters.alpha`, `alpha.model_parameters.alpha_max_multiplier`, `alpha.model_parameters.l1_ratio`",
+     "route": "`alphalattice study controls --help`. Plan the supported study copy; changed scientific choices need their corresponding new evidence."
+    },
+    {
+     "asks": "Change the installed Dynamic Panel LightGBM recipe within its admitted bounds.",
+     "fields": "`alpha.model_parameters.seed`, `alpha.model_parameters.num_leaves`, `alpha.model_parameters.learning_rate`, `alpha.model_parameters.max_depth`, `alpha.model_parameters.min_child_samples`, `alpha.model_parameters.lambda_l1`, `alpha.model_parameters.lambda_l2`, `alpha.model_parameters.min_gain_to_split`, `alpha.model_parameters.feature_fraction`, `alpha.model_parameters.bagging_fraction`, `alpha.model_parameters.bagging_freq`, `alpha.model_parameters.training_policy`, `alpha.model_parameters.fixed_iterations`",
+     "route": "`alphalattice study controls --help`. Plan the supported study copy; changed scientific choices need their corresponding new evidence."
+    },
+    {
+     "asks": "Choose panel Feature views, exact model recipes or family grids, score filters, persistence diagnostics, Risk methods, and portfolio comparison grids.",
+     "fields": "`alpha.execution_stage`, `alpha.upstream_alpha_handle`, `alpha.upstream_score_filter_handle`, `alpha.recipe_scope`, `alpha.search_intent`, `alpha.development_overlay_method_id`, `alpha.feature_view_ids`, `alpha.model_family_ids`, `alpha.model_recipes`, `alpha.score_filter_candidates`, `alpha.score_filter_selection_method_id`, `alpha.persistence_lags`, `alpha.fixed_score_method_id`, `alpha.risk_method_ids`, `alpha.portfolio_policy_ids`, `alpha.sector_capacities`, `alpha.cost_stress_bps`, `alpha.top_k`, `alpha.name_cap`, `alpha.risk_aversion_grid`, `alpha.turnover_regularization_grid`, `alpha.alpha_utility_method_id`",
+     "route": "`alphalattice study controls --help`. Plan the supported study copy; changed scientific choices need their corresponding new evidence."
+    },
+    {
+     "asks": "Compare named exact model configurations on selected Feature views.",
+     "fields": "`alpha.model_recipes[].recipe_id`, `alpha.model_recipes[].family`, `alpha.model_recipes[].parameters`, `alpha.model_recipes[].view_ids`",
+     "route": "`alphalattice study controls --help`. Plan the supported study copy; changed scientific choices need their corresponding new evidence."
+    },
+    {
+     "asks": "Compare admitted score aggregation spans and input modes.",
+     "fields": "`alpha.score_filter_candidates[].method_id`, `alpha.score_filter_candidates[].span_sessions`, `alpha.score_filter_candidates[].input_mode`",
+     "route": "`alphalattice study controls --help`. Plan the supported study copy; changed scientific choices need their corresponding new evidence."
+    },
+    {
+     "asks": "Replay an installed component under a declared model refit rule.",
+     "fields": "`alpha.component_recipe_id`, `alpha.lifecycle`",
+     "route": "`alphalattice study controls --help`. Plan the supported study copy; changed scientific choices need their corresponding new evidence."
+    },
+    {
+     "asks": "Change monthly, quarterly or yearly refits, the anchor month, training window, purge, admitted seeds, vintage weights or score aggregation.",
+     "fields": "`alpha.lifecycle.month_interval`, `alpha.lifecycle.anchor_month`, `alpha.lifecycle.training_window_sessions`, `alpha.lifecycle.purge_sessions`, `alpha.lifecycle.seeds`, `alpha.lifecycle.vintage_weights`, `alpha.lifecycle.score_aggregation`",
+     "route": "`alphalattice study controls --help`. Plan the supported study copy; changed scientific choices need their corresponding new evidence."
+    },
+    {
+     "asks": "Select an installed covariance estimator and admitted recipe parameters.",
+     "fields": "`risk.estimator`",
+     "route": "`alphalattice study controls --help`. Plan the supported study copy; changed scientific choices need their corresponding new evidence."
+    },
+    {
+     "asks": "Choose the covariance capability and its declared parameter values.",
+     "fields": "`risk.estimator.capability`, `risk.estimator.parameters`",
+     "route": "`alphalattice study controls --help`. Plan the supported study copy; changed scientific choices need their corresponding new evidence."
+    },
+    {
+     "asks": "Choose the admitted EWMA decay for the control covariance estimator.",
+     "fields": "`risk.estimator.parameters.ewma_decay`",
+     "route": "`alphalattice study controls --help`. Plan the supported study copy; changed scientific choices need their corresponding new evidence."
+    },
+    {
+     "asks": "Choose the admitted EWMA decay and fast/slow correlation blend.",
+     "fields": "`risk.estimator.parameters.ewma_decay`, `risk.estimator.parameters.blend_weight`",
+     "route": "`alphalattice study controls --help`. Plan the supported study copy; changed scientific choices need their corresponding new evidence."
+    },
+    {
+     "asks": "Choose the admitted EWMA decay and diagonal correlation shrinkage.",
+     "fields": "`risk.estimator.parameters.ewma_decay`, `risk.estimator.parameters.correlation_shrinkage`",
+     "route": "`alphalattice study controls --help`. Plan the supported study copy; changed scientific choices need their corresponding new evidence."
+    },
+    {
+     "asks": "Build a book from an exact Alpha candidate and optional Risk study, using tranche rules or a catalog policy.",
+     "fields": "`portfolio.alpha_task_id`, `portfolio.candidate_id`, `portfolio.top_k`, `portfolio.tranches`, `portfolio.exit_rank`, `portfolio.weight_rule`, `portfolio.cost_bps_per_side`, `portfolio.risk_task_id`, `portfolio.unavailable_return_policy`, `portfolio.policy`",
+     "route": "`alphalattice study controls --help`. Plan the supported study copy; changed scientific choices need their corresponding new evidence."
+    },
+    {
+     "asks": "Choose top-k equal weighting and a maximum per-name weight.",
+     "fields": "`portfolio.policy.family`, `portfolio.policy.top_k`, `portfolio.policy.maximum_weight`",
+     "route": "`alphalattice study controls --help`. Plan the supported study copy; changed scientific choices need their corresponding new evidence."
+    },
+    {
+     "asks": "Choose top-k minimum-variance weighting and a maximum per-name weight.",
+     "fields": "`portfolio.policy.family`, `portfolio.policy.top_k`, `portfolio.policy.maximum_weight`",
+     "route": "`alphalattice study controls --help`. Plan the supported study copy; changed scientific choices need their corresponding new evidence."
+    },
+    {
+     "asks": "Choose score/Risk/cost weights with declared Risk aversion and turnover regularization.",
+     "fields": "`portfolio.policy.family`, `portfolio.policy.top_k`, `portfolio.policy.maximum_weight`, `portfolio.policy.risk_aversion`, `portfolio.policy.turnover_regularization`",
+     "route": "`alphalattice study controls --help`. Plan the supported study copy; changed scientific choices need their corresponding new evidence."
+    },
+    {
+     "asks": "Add a sector-deviation penalty to the score/Risk/cost objective.",
+     "fields": "`portfolio.policy.family`, `portfolio.policy.top_k`, `portfolio.policy.maximum_weight`, `portfolio.policy.risk_aversion`, `portfolio.policy.turnover_regularization`, `portfolio.policy.sector_deviation_penalty`",
+     "route": "`alphalattice study controls --help`. Plan the supported study copy; changed scientific choices need their corresponding new evidence."
+    },
+    {
+     "asks": "Prepare a non-default strategy from installed component recipes.",
+     "fields": "`input_binding_hash`, `alpha_task_ids`, `risk_task_id`, `unavailable_return_policy`",
+     "route": "Use `alphalattice strategy controls` to select the promoted lifecycle Task for each required component and a covering Risk Task. Follow the offered plan."
+    },
+    {
+     "asks": "Prepare a strategy from one promoted Alpha development study.",
+     "fields": "The matching `study_strategies` entry and its `next_request`",
+     "route": "Start with `alphalattice strategy controls`. Follow that study's training-input and Alpha lifecycle requests. Plan with the resulting lifecycle Task as the single `alpha_task_ids` entry and a covering Risk Task. Follow the offered prepare and install requests."
+    },
+    {
+     "asks": "Research and install a steadier, lower-turnover book.",
+     "fields": "`portfolio.policy.family`, `portfolio.policy.risk_aversion`, `portfolio.policy.turnover_regularization`, and the admitted name limits",
+     "route": "Start from the Alpha study's offered Portfolio draft. Use minimum-variance weighting or a score/Risk/cost policy with turnover regularization. Run the study, compare turnover and costs, then follow `install_selected_book` on the chosen promoted result. To select a draft directly, use its `plan_selected_book` request with the chosen `portfolio_book` declaration. The draft handoff also admits `mu.iv1` and `mu.iv2` with a linked Risk study and mature rank-return evidence. Prepare the Alpha lifecycle study if needed, then plan, prepare and install. Run the installed package's book to evaluate its selected sizing on its lifecycle inputs."
+    },
+    {
+     "asks": "Change the installed book's trade-cost assumption, benchmark view, report unit or descriptive study window.",
+     "fields": "`cost_bps_per_side`, `secondary_benchmark_view`, `report_unit`, `study_start`, `study_end`",
+     "route": "`alphalattice strategy-book controls --package <package> --save-declaration \"<workspace>/output/<session>/book.yaml\"`; edit the admitted YAML fields, then `alphalattice strategy-book preview --file \"<workspace>/output/<session>/book.yaml\"` and its offered run (`alphalattice strategy-book run --file \"<workspace>/output/<session>/book.yaml\"`). For a three-year replay, set `study_start` and `study_end` inside that saved YAML; preview and run receive them through `--file`. Cost changes the economics. The benchmark view, report unit and study window change the report within kept support."
+    },
+    {
+     "asks": "Create, update, retire or rename source-bound local research Feature definitions.",
+     "fields": "`input_binding_hash`, `base_revision_hash`, `parent_plan_hash`, `edits`, `reason`",
+     "route": "`alphalattice feature controls --help`. Its classifier distinguishes metadata from numerical changes; numerical edits need build and research evidence. Only an eligible daily-catalog extension can be activated, when requested, by the person."
+    },
+    {
+     "asks": "State one local Feature operation, its specification and preprocessing recipe.",
+     "fields": "`edits[].operation`, `edits[].factor_id`, `edits[].specification`, `edits[].preprocessing_recipe`",
+     "route": "`alphalattice feature controls --help`. Its classifier distinguishes metadata from numerical changes; numerical edits need build and research evidence. Only an eligible daily-catalog extension can be activated, when requested, by the person."
+    },
+    {
+     "asks": "Author a formula expression with its window, lag, source fields, minimum observations, classification and tolerance contract.",
+     "fields": "`edits[].specification.factor_id`, `edits[].specification.family`, `edits[].specification.formula_ref`, `edits[].specification.formula`, `edits[].specification.window_sessions`, `edits[].specification.lag_sessions`, `edits[].specification.return_convention`, `edits[].specification.required_fields`, `edits[].specification.literature_sources`, `edits[].specification.minimum_observations`, `edits[].specification.absolute_tolerance`, `edits[].specification.relative_tolerance`, `edits[].specification.track`, `edits[].specification.core_anchor`",
+     "route": "`alphalattice feature controls --help`. Its classifier distinguishes metadata from numerical changes; numerical edits need build and research evidence. Only an eligible daily-catalog extension can be activated, when requested, by the person."
+    },
+    {
+     "asks": "Add an Alpha model through its declared parameters, reference recipe, search axes, fit protocol and locked libraries.",
+     "fields": "`model_id`, `family`, `fit_protocol`, `parameters`, `recipe`, `search`, `libraries`",
+     "route": "`alphalattice model scaffold --help`. Implement the adapter, check its contract and sandbox it; a person decides activation. A declaration alone implements no estimator."
+    },
+    {
+     "asks": "Declare the ordered parameter axes a model may search.",
+     "fields": "`search.axes`",
+     "route": "`alphalattice model scaffold --help`. Implement the adapter, check its contract and sandbox it; a person decides activation. A declaration alone implements no estimator."
+    },
+    {
+     "asks": "Declare a parameter type, range or choices, spacing, default and condition on an earlier axis.",
+     "fields": "`search.axes[].name`, `search.axes[].kind`, `search.axes[].low`, `search.axes[].high`, `search.axes[].log`, `search.axes[].choices`, `search.axes[].step`, `search.axes[].default`, `search.axes[].when`",
+     "route": "`alphalattice model scaffold --help`. Implement the adapter, check its contract and sandbox it; a person decides activation. A declaration alone implements no estimator."
+    },
+    {
+     "asks": "Activate an axis only for stated choices of an earlier categorical axis.",
+     "fields": "`search.axes[].when.axis`, `search.axes[].when.in`",
+     "route": "`alphalattice model scaffold --help`. Implement the adapter, check its contract and sandbox it; a person decides activation. A declaration alone implements no estimator."
+    }
+   ]
+  },
+  {
+   "text": [
+    "",
+    "Direct model-parameter studies support fixed-iteration training; early stopping without a tuning partition is refused at plan. Changing model refit interval, anchor month, training window, purge, seeds, vintage weights or score aggregation is supported by the lifecycle declaration; this is not a change to trading cadence. Risk controls offer estimator choices and their admitted decay, blend or shrinkage parameters; the installed lookbacks remain fixed. A registered universe profile or deterministic sample is not an arbitrary supplied ticker list, and a sample is not admitted to every study kind. A requested three-year replay must first fit the book's kept support; a report slice cannot manufacture missing history.",
+    "",
+    "## Common requests that need a precise entry",
+    ""
+   ]
+  },
+  {
+   "columns": [
+    "The person asks",
+    "Route and change",
+    "Cost and person-only status"
+   ],
+   "rows": [
+    {
+     "asks": "Use four cores.",
+     "route": "`alphalattice cpu-budget set --cores 4`; read its confirmation.",
+     "note": "Execution capacity only; the agent may set and disclose it. Already admitted work keeps its plan."
+    },
+    {
+     "asks": "Try another installed Alpha model.",
+     "route": "Use `alphalattice study draft <task> --save-declaration \"<workspace>/output/<session>/next.yaml\"` for a completed Alpha origin, or `alphalattice study controls --input <input-id> --kind <alpha-kind> --save-declaration \"<workspace>/output/<session>/next.yaml\"` with the input and kind from readback. Choose the offered `alpha.model_capability_handle` and parameters or `alpha.model_recipes` in that declaration, then `alphalattice study plan --file \"<workspace>/output/<session>/next.yaml\"` and its offered run.",
+     "note": "The agent plans the requested model comparison with new evidence, preserving the original study; model activation is a separate person's decision. A new estimator follows the scaffold route above."
+    },
+    {
+     "asks": "Activate this strategy, with none running or as a newer book of the one that runs.",
+     "route": "Resolve the package and completed book Task from readback, then read `alphalattice strategy-book controls --package <package>`. Briefly introduce the selected book as the [guide](../../../../AGENTS.md) describes, then ask once, in one line, whether to activate it. After the person agrees, send its offered activation with their actual words and your exact question through `person_confirmation`; the direct form is `alphalattice strategy activate <task> --person-said \"YES_AS_SAID\" --asked \"QUESTION_AS_ASKED\"`.",
+     "note": "Outside first-use delegation, wait for that answer before sending; the positional id is the completed book Task, and placeholders are never consent. Discover ids and read the book without extra questions. Activation admits the first update in the same act; read its update answer and follow the offered continuation."
+    },
+    {
+     "asks": "Use this strategy, or this judged file, instead; go back to the old one.",
+     "route": "Run `alphalattice strategy deploy <package>`, or with the file's name. It starts nothing: it returns one question with what starts, what stops, the session and the schedule. With `on_the_page`, send the person to it in the open Workbench and wait for their click; otherwise ask it as written, and on yes send the same command with `--person-said \"YES_AS_SAID\" --question-id <id>`.",
+     "note": "Always the person's decision. If two run, it asks which one goes: add `--in-place-of <package>` with their choice. If anything it states has changed, the answer carries a new question: ask that one. The schedule moves with the strategy, and what the old one decided still settles under its own name. A file's yes also opens the year its judgement was kept from: when its Task ends, tell them `kept_shut.in_words`, and leave stopping it to them."
+    },
+    {
+     "asks": "Stop this strategy.",
+     "route": "Name what runs from the current intent, then on yes send `alphalattice strategy deactivate --person-said \"YES_AS_SAID\" --asked \"QUESTION_AS_ASKED\"`; it stops whatever runs, or the package you name.",
+     "note": "Always the person's decision: one question naming the strategy, then its actual yes and the exact question. With nothing running there is no daily update; history remains readable."
+    },
+    {
+     "asks": "Update these strategies automatically.",
+     "route": "Resolve the selected packages from the current intent and readback, then read `alphalattice automation show`. On yes, send `alphalattice automation set --enabled true --packages '[\"<package>\"]' --person-said \"YES_AS_SAID\" --asked \"QUESTION_AS_ASKED\"`, or the offered request for those packages.",
+     "note": "Name the selected strategies, the running-Host requirement and that the data rule settles a day's data issues within its bound (10 cases, 2% of names) in one consent question; the person decides. Discover their package ids rather than asking for them separately, and never enable unrelated packages."
+    },
+    {
+     "asks": "Fetch ten filings per issuer.",
+     "route": "Read `alphalattice evidence-consent show`; on yes send `alphalattice evidence-consent set --per-issuer 10 --person-said \"YES_AS_SAID\" --asked \"QUESTION_AS_ASKED\"`. Omitted `--documents` and `--bytes` retain the current total bounds.",
+     "note": "Disclose ten per issuer and those total bounds in one consent question, then relay the actual yes; wider acquisition is not delegated. Changing consent needs no Evidence preview or runtime installation. Continue acquisition only through the review's offered request; do not invent preflight flags."
+    },
+    {
+     "asks": "Keep this work offline, or change the network setting.",
+     "route": "Read `alphalattice network show`: `network_allowed`, `decided_by` and `set_by`. Preserve an already closed workspace control; when a change is required, use `alphalattice network set --enabled false` to close it or `alphalattice network set --enabled true` to open it.",
+     "note": "Either setting needs current first-use delegation or the person's decision, sent with `--person-said \"YES_AS_SAID\" --asked \"QUESTION_AS_ASKED\"`. The person's own setting always wins: no delegation writes over it or reopens it after their stop, and their stop also stops SEC acquisition until they grant it again. A setting under the delegation never answers the first use's daily question: relay the person's answer with `ask_now`'s commands. On each step whose answer carries `network_use`, read its `words` aloud in one line. Honor the offline restriction using kept inputs and local sources; unavailable fresh data stays unavailable. A research-run hold takes precedence over the process offline switch, and both take precedence over workspace permission; those held states expose no set request."
+    },
+    {
+     "asks": "Clean this workspace's disk use.",
+     "route": "Run `alphalattice storage reclaim --output \"<workspace>/output/<session>/cleanup.json\"` without a terminal and show the person its targets, relinks and reclaimable bytes. Ask its `ask_now` question once. On approval, run `alphalattice storage reclaim --confirm <plan-hash> --asked \"QUESTION_AS_ASKED\" --person-said \"YES_AS_SAID\"` with the full saved `plan_hash`, the question as asked, and the person's own words.",
+     "note": "Approval applies to the named plan. If the Host reports it stale, show the new plan and ask again."
+    },
+    {
+     "asks": "Export this report.",
+     "route": "Resolve the report from the current context and follow the exact offered delivery or closed committee floor's `report` request, as [delivery](research-delivery.md) describes.",
+     "note": "A local export is the agent's action; it reads kept results without new calculations or a consent question. External sharing is a separate decision."
+    },
+    {
+     "asks": "Convert my JSON declaration to YAML.",
+     "route": "`alphalattice declaration convert --help` accepts the declaration document or YAML.",
+     "note": "Format only; no study, plan or Task is admitted."
+    },
+    {
+     "asks": "Remember my language and reporting preference, or upgrade the installation.",
+     "route": "Follow the [maintenance Skill](../../alphalattice-maintenance/SKILL.md), which holds preference RECORD and the upgrade's backup, install, comparison and CLEAN.",
+     "note": "The agent performs the requested maintenance; do not ask for permission to read or preserve the layer. A new outside-lock dependency has its separate consent. No research result changes."
+    },
+    {
+     "asks": "What should I buy at the next open?",
+     "route": "Read the active strategy's offered publication with `alphalattice research-update show --task <task>`; the [lead's reporting rules](research-lead.md) hold its dates, position basis, coverage and claim.",
+     "note": "Give research positions, never advice or an order; the agent reads without a consent question. A separately needed activation outside first-use delegation still needs the person's decision."
+    },
+    {
+     "asks": "Prepare during the session and finish for my named date when it is ready.",
+     "route": "Under the first use, prepare available prerequisites and report `information_available_at` and its timezone; the activation answer's `update.plan.held_until` names the held update.",
+     "note": "The Host holds and runs that dated update once when ready, then the agent continues its review and delivery; never substitute an earlier date. This is distinct from daily automation."
+    }
+   ]
+  },
+  {
+   "text": [
+    "",
+    "## Requests the installed routes do not support",
+    ""
+   ]
+  },
+  {
+   "columns": [
+    "The person asks",
+    "Explain the limit and route the request"
+   ],
+   "rows": [
+    {
+     "asks": "Give me a signal thirty minutes before the close.",
+     "limit": "The installed decision is at the official close; there is no admitted intraday information-cutoff field. Record a feature request, not a source-edit instruction or a promised new strategy copy."
+    },
+    {
+     "asks": "Enter at the next session's close rather than its open.",
+     "limit": "The installed entry is the next open; no caller-supplied close-entry schedule is admitted. Record a feature request."
+    },
+    {
+     "asks": "Use this arbitrary ticker list.",
+     "limit": "The declaration selects registered universe profiles or supported deterministic samples; input capture does not author membership from a ticker list. The requested list route is unavailable, so no input confirmation or substitute study completes it. Record the missing route."
+    },
+    {
+     "asks": "Lengthen the Risk estimator's lookback.",
+     "limit": "This is unavailable: the installed initialization and residual lookbacks are fixed at 63 and 252 sessions. Draft a redacted feature request for the person to send and record it as unresolved work; do not plan a longer study range, another estimator or other numerical work in its place."
+    },
+    {
+     "asks": "Rebalance once a week.",
+     "limit": "Installed authored books use every formation; an internal clock type is not an admitted weekly declaration field. Refitting models less often does not change this."
+    }
+   ]
+  },
+  {
+   "text": [
+    "",
+    "For any missing route, state what exists and what is absent. The requested capability remains unavailable even though the agent may read and record its limit. Draft the redacted feature request for the person to send and record it as unresolved work in the applicable Goal. If no applicable Goal exists, include that request and its unresolved status in the response, without another permission question.",
+    "",
+    "Estimate no cost the product cannot plan. Do not substitute a different numerical question or ask for permission to run it. A missing timing or input route never grants permission to edit product code or a sealed strategy; model implementation is admitted only through the explicit scaffold, check and sandbox path.",
+    ""
+   ]
+  }
+ ]
+}

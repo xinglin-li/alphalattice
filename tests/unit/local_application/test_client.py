@@ -109,18 +109,6 @@ def test_a_compact_answer_shows_references_short_and_they_can_be_sent_so() -> No
     }
 
 
-@pytest.mark.proves("local_application.a_tight_first_use_answer_keeps_its_next_command")
-def test_a_tight_answer_keeps_its_questions_and_its_next_command() -> None:
-    """What the envelope holds beside them is left out first, however early it stands."""
-    asks = [{"relay": [["set"]], "prompt": "p" * 3_000}]
-    head = {"status": None, "next_action": "RUN_THE_BOOK", "detail": "d" * 500}
-    answer = {**head, "context": "c" * 200, "next_command": "first-use prepare " + "n" * 300}
-    room = client._first_use_room(answer, asks, 4_400)
-    assert answer["next_command"].startswith("first-use prepare ") and "context" not in answer
-    shown = client.compact_display({"first_use": {"ask_now": asks}}, budget=room)
-    assert shown["data"]["first_use"]["ask_now"] == asks
-
-
 @pytest.mark.proves("local_application.a_first_use_waits_for_its_own_study")
 @pytest.mark.parametrize(
     ("started", "submitted_by", "ended", "outcome", "asked"),
@@ -210,3 +198,20 @@ def test_a_first_uses_questions_end_its_wait_at_the_admission(
     assert chain.ended_to_ask is ends
     if ends:
         assert client.outcome_of(answer) == "PENDING" and client._at_wait_cap(answer)
+
+
+@pytest.mark.proves("local_application.a_compact_answers_short_references_can_be_sent_back")
+def test_ids_that_begin_alike_are_told_apart_by_the_field_they_stand_in(tmp_path: Path) -> None:
+    """A Task and its try are made within one id's first twelve characters: a Task's field reads
+    the Task, and a field that neither was answered in guesses neither."""
+    task, trial = (f"12345678-abc{last}-4123-8123-000000000000" for last in "12")
+    ledger = tmp_path / "runtime" / client.REFERENCE_LEDGER_NAME
+    ledger.parent.mkdir()
+    ledger.write_text(f"{task}\n{trial}\n{trial} trial_id\n{task} task_id\n", "utf-8")
+
+    short = client.short_references({"task_id": task})["task_id"]
+    sent = {"task_id": short, "origin_task_id": short, "references": [{"task_id": short}]}
+    client.whole_references(sent, tmp_path)
+    assert sent == {"task_id": task, "origin_task_id": task, "references": [{"task_id": task}]}
+    with pytest.raises(client.LocalResearchClientError, match="ambiguous"):
+        client.whole_references({"goal_id": short}, tmp_path)

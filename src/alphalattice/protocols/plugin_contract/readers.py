@@ -1,0 +1,349 @@
+"""What the Host's readers hand a tool, one form for each reader a declaration can name."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
+from datetime import date
+from functools import reduce
+from typing import Any, Final, Literal
+
+import numpy as np
+from numpy.typing import NDArray
+
+LEAST: Final = 60
+"""The fewest sessions two things are set side by side over."""
+CLOSED: Final = 5
+"""The most days the market is closed for: a first open this near a day follows its close."""
+
+
+class NotHeld(ValueError):
+    """What a reader was asked for is not held here; its words are the code that says why."""
+
+    def __init__(self, code: str, **said: Any) -> None:
+        """Refuse by a code, with what the refusal says beside it."""
+        super().__init__(code)
+        self.said = said
+        """What the refusal says beside its code: the name asked, the nearest that stand."""
+
+
+@dataclass(frozen=True, slots=True)
+class KeptDirection:
+    """One of `kept_directions()`, the newest first: what the person said of how research should
+    go, those they took back included."""
+
+    id: str
+    said: str
+    """The person's own words."""
+    said_at: str
+    goal_id: str | None
+    """The goal it was said in; None outside one."""
+    taken_back_at: str | None
+    """When the person took it back; None while it stands."""
+
+
+@dataclass(frozen=True, slots=True)
+class BookDay:
+    """`book_day(task)`: a dated update's book beside the risk model of its day."""
+
+    formation: date
+    """The session the model stands at."""
+    entry: date
+    """The session the positions are for."""
+    listings: tuple[str, ...]
+    """The model's own order, which `weights` follows."""
+    weights: NDArray[np.float64]
+    """The book's weights, zero for a name the model does not cover."""
+    names: Mapping[str, str]
+    """Each listing's name as the update's own positions print it."""
+    sectors: Mapping[str, str]
+    """Each listing's Sector on that day."""
+    uncovered: Mapping[str, float]
+    """The weight of each held listing the model does not cover: it has no Sector there, or no
+    return for a session up to this day."""
+    covered: float
+    """The part of the book's weight the model covers."""
+    model: Any
+    """The day's risk model, which the risk desk's front weighs a book under."""
+    variances: NDArray[np.float64]
+    """What the model says of each listing alone: the variance of its return in one session."""
+    study_task: str | None
+    """The saved study the update goes on from, which `study_record` reads."""
+
+
+@dataclass(frozen=True, slots=True)
+class PriceHistory:
+    """`price_history(listings, through)`: what a dollar came to, from the first price held."""
+
+    sessions: tuple[date, ...]
+    worth: NDArray[np.float64]
+    """One row a session and one column a listing: a dollar's worth at the session's open, its
+    dividends put back in; NaN where the listing has no price."""
+    index: NDArray[np.float64]
+    """The same of the fund that holds the S&P 500, SPY."""
+
+
+@dataclass(frozen=True, slots=True)
+class DayRanks:
+    """`day_ranks(day)`: where each name of the list stood on each factor at a day's close."""
+
+    listings: tuple[str, ...]
+    factors: tuple[str, ...]
+    ranks: NDArray[np.float64]
+    """One row a listing and one column a factor, from 0 to 1 inside the name's Sector."""
+
+
+@dataclass(frozen=True, slots=True)
+class StudyRecord:
+    """`study_record(task)`: what a study's model expected of its book, and what came."""
+
+    sessions: tuple[date, ...]
+    expected: NDArray[np.float64]
+    """The volatility the model gave the book for each session's holding."""
+    came: NDArray[np.float64]
+    """The book's return over that holding, after costs."""
+
+
+@dataclass(frozen=True, slots=True)
+class Course:
+    """`courses(names)`: one thing asked for by name, and what a dollar in it came to, a row a
+    session: at each close, or, with the book or a strategy among the names, at each open, since
+    that is when it trades. Every one of an ask is on the same clock."""
+
+    name: str
+    """As the front knows it: `NVDA`, `SPY`, `book`, `strategy:<name>` or `sector:<name>`."""
+    kind: Literal["SHARE", "INDEX", "BOOK", "STRATEGY", "SECTOR"]
+    title: str
+    """Its name in the language asked."""
+    clock: Literal["CLOSE", "OPEN"]
+    sessions: NDArray[np.datetime64]
+    """From its first price to its last, every session of the market between them."""
+    worth: NDArray[np.float64]
+    """A dollar's worth with its dividends put back in, a column for each company of a Sector and
+    one for anything else; NaN where one has no price."""
+    index: NDArray[np.float64]
+    """The same of SPY over the same sessions; NaN on one it has no price for."""
+    price: NDArray[np.float64] | None = None
+    """A share's price in today's shares then, its dividends left out."""
+    traded: NDArray[np.float64] | None = None
+    """The money traded in it, in dollars."""
+    sector: str | None = None
+    """A share's industry."""
+    lived: date | None = None
+    """The first day a strategy was held for real; its days before are a replay."""
+    cost: str | None = None
+    """What a strategy's days bear, in basis points a side. Two books of one strategy may differ."""
+    members: tuple[str, ...] = ()
+    """A Sector's companies by symbol, a column of `worth` each."""
+    listing: str | None = None
+    """The listing a share's or the index's prices are of. It stays where the symbol changes."""
+    market: date | None = None
+    """The market's last session here. A share that stopped trading ends before it."""
+
+    def known(self) -> NDArray[np.bool_]:
+        """The sessions it has a price on, of a Sector one of its companies."""
+        return np.asarray(np.isfinite(self.worth).any(axis=1))
+
+    def path(self, first: int, last: int) -> NDArray[np.float64]:
+        """What a dollar put in at one row came to by each row to another; NaN on a session with no
+        price, and on all of them where nothing has one at both ends. In a Sector it is put in its
+        companies in equal parts, those with a price at both ends, and left: one with no price on a
+        session between stands at its last."""
+        span = self.worth[first : last + 1]
+        span = span[:, np.isfinite(span[[0, -1]]).all(axis=0)]
+        priced = np.isfinite(span)
+        rows = np.arange(len(span))[:, None]
+        held = np.maximum.accumulate(np.where(priced, rows, 0), axis=0)
+        came = np.full(len(span), np.nan)
+        seen = priced.any(axis=1)
+        stood = np.take_along_axis(span, held, axis=0) / span[:1]
+        came[seen] = stood[seen].mean(axis=1)
+        return came
+
+    def daily(self) -> NDArray[np.float64]:
+        """Each session's return, a Sector's its companies' plain mean; NaN where nothing has a
+        price on it and on the session before."""
+        came = self.worth[1:] / self.worth[:-1] - 1.0
+        known = np.isfinite(came)
+        total = np.where(known, came, 0.0).sum(axis=1)
+        whole = known.any(axis=1)
+        found = np.full(len(came), np.nan)
+        return np.divide(total, known.sum(axis=1), out=found, where=whole)
+
+    def without(self, symbol: str) -> Course | None:
+        """A Sector with one of its companies left out; None where no other is in it."""
+        kept = [at for at, one in enumerate(self.members) if one != symbol]
+        if not kept:
+            return None
+        members = tuple(self.members[at] for at in kept)
+        return replace(self, worth=self.worth[:, kept], members=members)
+
+    def on(self, sessions: NDArray[np.datetime64]) -> Course:
+        """The same over some of its sessions."""
+        _, rows, _ = np.intersect1d(self.sessions, sessions, return_indices=True)
+        return replace(
+            self,
+            sessions=self.sessions[rows],
+            worth=self.worth[rows],
+            index=self.index[rows],
+            price=None if self.price is None else self.price[rows],
+            traded=None if self.traded is None else self.traded[rows],
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class Forecast:
+    """One of `said_ranges(of)`: the range a return was said to end in, and how surely. It is
+    counted from the said day's close, so a split or a dividend before it settles moves nothing."""
+
+    of: str
+    """What it is of: a listing, or a Sector as the front knows it."""
+    name: str
+    """The name it went by that day: `NVDA`, `SPY` or `sector:<name>`."""
+    said: date
+    """The session at whose close it was said."""
+    settles: date
+    """The session at whose close it is marked."""
+    sessions: int
+    low: float
+    high: float
+    chance: float
+    """How often such a range is meant to hold."""
+    method: str
+    """The way it was worked out, by the name its tool gives it."""
+
+
+@dataclass(frozen=True, slots=True)
+class Together:
+    """Several courses over the sessions every one of them has a return for (`together`)."""
+
+    opens: bool
+    """Whether a return runs from open to open, or from close to close."""
+    starts: NDArray[np.datetime64]
+    """The session each return counts from, the last before its own."""
+    sessions: NDArray[np.datetime64]
+    returns: NDArray[np.float64]
+    """One row a session and one column a course, in the order asked."""
+    places: NDArray[np.int64]
+    """Where each session stands among all that any of them has."""
+
+    @property
+    def left_out(self) -> int:
+        """How many sessions between the first and the last one of them has no return for."""
+        return int(self.places[-1] - self.places[0]) + 1 - len(self.places)
+
+    def after(self, day: str | None) -> Together:
+        """Those since the close of a day, or since the first open after it; all with no day.
+
+        Raises:
+            NotHeld: No such day, none after it, or fewer than `LEAST`.
+        """
+        kept = self
+        if day is not None:
+            try:
+                asked = np.datetime64(date.fromisoformat(day))
+            except ValueError as error:
+                raise NotHeld("analysis.day_invalid", asked=day) from error
+            kept = self._rows((self.starts if self.opens else self.sessions) > asked)
+            if not len(kept.sessions):
+                raise NotHeld("analysis.no_close_since", asked=day)
+        if (has := len(kept.sessions)) < LEAST:
+            raise NotHeld("analysis.too_few_days", has=has, needs=LEAST)
+        return kept
+
+    def hides(self, found: Sequence[Course], since: str | None) -> list[tuple[str, dict[str, Any]]]:
+        """What these days and the things themselves hide from a reader: the key of a tool's word
+        for it, and what fills its places."""
+        hidden: list[tuple[str, dict[str, Any]]] = []
+        begun, ended = self.starts[0], self.sessions[-1]
+        if since is not None:
+            near = np.timedelta64(CLOSED if self.opens else 0, "D")
+            if begun - np.datetime64(date.fromisoformat(since)) > near:
+                hidden.append(("shorter", {"asked": since, "day": str(begun)}))
+        if any(one.sessions[-1] > ended for one in found):
+            hidden.append(("late", {"day": str(ended)}))
+        if self.left_out:
+            hidden.append(("left_out", {"days": self.left_out}))
+        if any(one.kind == "SECTOR" for one in found):
+            hidden.append(("todays_list", {}))
+        for one in found:
+            if one.kind in {"BOOK", "STRATEGY"}:
+                whose = {"title": one.title, "bps": one.cost}
+                lived = {} if one.lived is None else {"day": str(one.lived)}
+                hidden.append(("lived" if lived else "replayed", whose | lived))
+        return hidden
+
+    def last(self, count: int) -> Together:
+        """The last so many of them."""
+        return self._rows(slice(-count, None))
+
+    def _rows(self, rows: Any) -> Together:
+        return replace(
+            self,
+            starts=self.starts[rows],
+            sessions=self.sessions[rows],
+            returns=self.returns[rows],
+            places=self.places[rows],
+        )
+
+
+def together(found: Sequence[Course]) -> Together:
+    """The returns of several courses on the same sessions, each from the session before it. A
+    session one of them has no price for takes its own return and the next one with it, so no
+    return ever spans two sessions.
+
+    Raises:
+        NotHeld: There is no session all of them have a return for.
+    """
+    every = reduce(np.union1d, [one.sessions for one in found])
+    table = np.full((len(every), len(found)), np.nan)
+    for column, one in enumerate(found):
+        at = np.searchsorted(every, one.sessions)
+        priced = np.isfinite(one.worth)
+        whole = (np.diff(at) == 1) & (priced[1:] & priced[:-1]).any(axis=1)
+        table[at[1:][whole], column] = one.daily()[whole]
+    places = np.flatnonzero(np.isfinite(table).all(axis=1))
+    if not len(places):
+        raise NotHeld("analysis.no_day_in_common")
+    opens = found[0].clock == "OPEN"
+    return Together(opens, every[places - 1], every[places], table[places], places)
+
+
+@dataclass(frozen=True, slots=True)
+class BookNow:
+    """`book_now()`: what the strategy at work holds on its last day."""
+
+    day: date
+    """The session the positions are for."""
+    task: str
+    """The dated update that published them."""
+    weights: Mapping[str, float]
+    """Each holding's weight by its ticker, the largest first."""
+
+
+@dataclass(frozen=True, slots=True)
+class Filing:
+    """`last_filings(ticker)`: one filing the workspace holds."""
+
+    form: str
+    public: date
+    """The day it was public."""
+    period: date | None
+    """The end of the period it reports on."""
+    title: str
+
+
+__all__ = [
+    "LEAST",
+    "BookDay",
+    "BookNow",
+    "Course",
+    "DayRanks",
+    "Filing",
+    "Forecast",
+    "NotHeld",
+    "PriceHistory",
+    "StudyRecord",
+    "Together",
+    "together",
+]

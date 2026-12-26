@@ -15,6 +15,7 @@ from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 import pytest
 
+from alphalattice.control.data_platform.index_changes import renames_said
 from alphalattice.control.data_platform.readiness import (
     WorkspaceConsentAction,
     WorkspaceReadinessConsent,
@@ -47,6 +48,7 @@ from tests.researcher_methodology_surface.real_workspace import (
     HISTORY_START,
     SYMBOLS,
     _bootstrap,
+    _listed_as,
 )
 from tests.researcher_methodology_surface.session_workspace import (
     copy_workspace,
@@ -199,7 +201,8 @@ def test_verified_universe_proposal_requires_human_and_binds_book_head(qualified
     manifest = bind_existing_data_workspace(workspace)
     admit_market_fixture(workspace, manifest.workspace_id)
     provider = _provider()
-    bootstrap = _bootstrap((*SYMBOLS[1:], "NEW"))
+    # The company that joins is the one that leaves, under a new ticker.
+    bootstrap = _listed_as(_bootstrap((*SYMBOLS[1:], "NEW")), "NEW", SYMBOLS[0], "NASDAQ100")
     change_time = NOW + timedelta(days=7)
     with LocalPortfolioWebSession(
         workspace=workspace,
@@ -222,6 +225,8 @@ def test_verified_universe_proposal_requires_human_and_binds_book_head(qualified
         assert plan["status"] == "CONFIRMATION_REQUIRED"
         assert plan["change"]["additions"] == ["NEW"]
         assert plan["change"]["removals"] == [SYMBOLS[0]]
+        assert plan["change"]["renamed"] == [[SYMBOLS[0], "NEW"]]
+        assert plan["renamed"] == list(renames_said([(SYMBOLS[0], "NEW")]))
         assert provider.calls == []
         before = len(service.session.task_control_registry.tasks())
         agent = InstalledAgent(service.operations)

@@ -1179,19 +1179,21 @@
       ]
     },
     "workspace-strategies": {
-      "summary": "a strategy's file, written into the workspace's strategies folder, and the exact bytes each passing check kept",
+      "summary": "a strategy's or a model's file, written into the workspace's strategies or models folder, and the exact bytes each passing check kept",
       "class": "authority-setting",
       "tier": 4,
-      "home": "outside the data layer: strategies/<name>.py in the workspace folder, the person's own source, and strategies/.checked/<hash>.py, the bytes a check passed, which are the ones that run",
+      "home": "outside the data layer: strategies/<name>.py and models/<name>.py in the workspace folder, the person's own source, and .checked/<hash>.py in either folder, the bytes a check passed, which are the ones that run",
       "location": "workspace-file",
       "bytes": null,
       "writers": [
-        "task_control.strategy_authoring:new_strategy",
-        "task_control.strategy_file:keep"
+        "task_control.authored_file:keep",
+        "task_control.file_exam:write_new",
+        "task_control.model_authoring:new_model",
+        "task_control.strategy_authoring:new_strategy"
       ],
       "readers": [
-        "task_control.strategy_authoring",
-        "task_control.strategy_file"
+        "task_control.authored_file",
+        "task_control.file_exam"
       ]
     },
     "plugin-runs": {
@@ -2508,11 +2510,12 @@
       "summary": "the Host's Goals",
       "class": "event-log",
       "tier": 3,
-      "home": "log goal",
+      "home": "log goal and private, revision-bound direction answers held until its end is recorded",
       "location": "workspace-artifacts",
       "bytes": null,
       "covers": [
-        "artifacts:product-host/goals"
+        "artifacts:product-host/goals",
+        "table:goal_direction_pending"
       ],
       "authority_owners": [
         "product_host.publication.GoalStore"
@@ -2521,6 +2524,7 @@
         "product_host.publication.goals:GoalStore"
       ],
       "readers": [
+        "data_layer.directions",
         "product_host.composition.committee",
         "product_host.composition.first_use_road",
         "product_host.composition.goal_case_routes",
@@ -2897,6 +2901,19 @@
         "product_host.composition.filing_search_operations"
       ]
     },
+    "taken-tables": {
+      "summary": "whole tables of the market's data an agent took to a file for its own scripts",
+      "class": "derived",
+      "tier": 4,
+      "home": "output/taken/table-<made>.csv or .parquet, written hidden beside it and renamed whole",
+      "location": "workspace-file",
+      "bytes": null,
+      "retire": "the person's own copy: nothing in the product reads it back, and a stopped take's hidden file is removed by the next",
+      "writers": [
+        "data_layer.taken:Table"
+      ],
+      "readers": []
+    },
     "strategy-days": {
       "summary": "the days of a list as a strategy knows them, exported for the person's own research",
       "class": "derived",
@@ -2912,22 +2929,26 @@
       "readers": []
     },
     "strategy-answers": {
-      "summary": "what a strategy's file answered on each day of a judgement that has not ended, one line a day, so a stopped one goes on from there",
+      "summary": "what a strategy's file answered on each day of a judgement that has not ended, one line a day, and what each of its fits returned, so a stopped one goes on from there",
       "class": "cache-scratch",
       "tier": 4,
-      "home": "strategies/.judging/<try id>/answers.jsonl in the workspace folder",
+      "home": "strategies/.judging/<try id>/ in the workspace folder: answers.jsonl, a .fit file for each fit's bytes, and past-days.partial while fits are made",
       "location": "workspace-file",
       "bytes": null,
       "retire": "removed with its folder when the try ends, with a scorecard or as a file that did not run",
       "writers": [
-        "portfolio_strategy_lab.application.strategy_run:KeptAnswers"
+        "portfolio_strategy_lab.application.strategy_run:KeptAnswers",
+        "feature_engine.runtime.strategy_training:past_days",
+        "task_control.strategy_child:Exchange",
+        "task_control.strategy_learning:PastDays"
       ],
       "readers": [
-        "portfolio_strategy_lab.application.strategy_run"
+        "portfolio_strategy_lab.application.strategy_run",
+        "feature_engine.runtime.strategy_training"
       ]
     },
     "strategy-scorecards": {
-      "summary": "the scorecard each judged strategy file ended with: its measures beside its list's, and each day's return of both",
+      "summary": "the scorecard each judged strategy file ended with: its measures beside its list's, and each day's return of both; and for a file that learns, what the last fit of its judgement and of each day it runs returned",
       "class": "sealed-result",
       "tier": 4,
       "home": "Content-addressed documents named by their try's result on the log",
@@ -2937,13 +2958,13 @@
         "artifacts:artifacts/strategy-judge"
       ],
       "authority_owners": [
-        "product_host.composition.strategy_judge_task.StrategyJudgeCommand"
+        "product_host.composition.strategy_documents.publish"
       ],
       "writers": [
         "workspace_runtime.content_store:ContentAddressedStore"
       ],
       "readers": [
-        "product_host.composition.strategy_judge_task"
+        "product_host.composition.strategy_documents"
       ]
     },
     "strategy-activation": {
@@ -3566,6 +3587,7 @@
         "data_layer.backup:_snapshot",
         "data_layer.backup:backup_data_root",
         "data_layer.backup:generation_reads",
+        "market_data_ops.storage.world_backup:encode",
         "product_host.storage.backup:WorkspaceBackups",
         "product_host.storage.backup:_Objects",
         "product_host.storage.backup:_copy_file",
@@ -3747,6 +3769,7 @@
         "local_application.client:_Chain",
         "local_application.client:_write_bundle",
         "local_application.client:_write_new",
+        "local_application.client:publish_whole",
         "local_application.mcp_stdio:_Resources",
         "product_host.composition.host_answer_submission:_keep_answer",
         "product_host.composition.host_answer_submission:_placed_first"
@@ -3859,7 +3882,6 @@
       "bytes": null,
       "writers": [
         "local_application.native_setup:_create_or_match",
-        "local_application.native_setup:_install_declarations",
         "local_application.native_setup:strip_product_hooks",
         "local_application.native_setup:_merge_local_claude_settings",
         "local_application.retrieval_environment:_run_uv",
@@ -4007,6 +4029,18 @@
       "covers": ["table:knowledge_lexical_terms"],
       "readers": ["data_layer.knowledge:KnowledgeStore"],
       "placement_reason": "The view is refreshed from the log's chunk and term rows and rebuilt when its chunk stamp no longer matches. It owns no source body or admission."
+    },
+    "sentence-search": {
+      "summary": "full text of the product's own declared texts, searched by a sentence",
+      "class": "derived",
+      "tier": 4,
+      "home": "outside the data layer: an in-memory connection of the process that is asked, written to no file",
+      "location": "process-memory",
+      "bytes": null,
+      "writers": [],
+      "covers": ["table:passage_text"],
+      "readers": ["data_layer.passages:Passages"],
+      "placement_reason": "It is made again from the installed declarations at a process's first question and ends with the process, so no copy or backup holds it."
     },
     "knowledge-vector-index": {
       "summary": "read-only float32 vector matrix, row metadata and derived scope projection for the Host's retrieval index",

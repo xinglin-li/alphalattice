@@ -3,7 +3,17 @@ Last checked: 2026-12-25 against 0.3.0
 
 Latest released version: [0.3.0](#030). Earlier measurements describe their own versions.
 
+## 0.3.1 (unreleased)
+
+### Corrected
+
+- `answer:COMMITTEE_OPEN.pm_route` is a list and not an object: no release ever sent an object there: the Host has sent the PM's route as a list of its steps since the field was added. We read this in the project's history; no automatic check proves it.
+
 ## 0.3.0
+
+> **Known problems in 0.3.0.** `strategy judge` measures past years on today's companies, so please do not rely on the "better" it gives yet. A workspace backup does not include price history: restoring on another computer means downloading prices again. Both are fixed in 0.3.1.
+>
+> **0.3.0 已知问题：** `strategy judge` 用今天的成分股去算过去，它给出的“更好”请先不要当真。工作区备份不含行情，换电脑恢复时需要重新下载。两处都已在 0.3.1 修复。
 
 **AlphaLattice 0.3.0 gives your agent's research a finished interface. You ask the question. Your agent runs the research.**
 

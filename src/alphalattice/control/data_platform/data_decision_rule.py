@@ -16,6 +16,7 @@ from alphalattice.control.data_platform.contracts import (
     DataRemediationExecutionSubmission,
 )
 from alphalattice.foundation.feature_engine.inputs.gateway import (
+    WITHOUT_BARS_CODES,
     FeatureInputAgentCase,
     ListingQualityEvidence,
 )
@@ -151,13 +152,21 @@ class DataDecisionRule:
         population: int,
         records: Iterable[Mapping[str, Any]] = (),
         decided: Mapping[tuple[str, str | None], str] | None = None,
+        leaving: Collection[str] = (),
     ) -> dict[str, Any]:
         """An escalated set keeps its original bound after partial choices or exclusion.
 
         A case this rule already decided on the same anomaly holds and counts toward no bound;
-        the Task's audits keep their own.
+        the Task's audits keep their own. Nor does one of a company its index has dropped whose
+        source has no bar of it any more (`leaving`): it was bought out while its change waits,
+        which is no fault of the data, and is set aside however few companies the list has.
         """
-        held = {case.case_token for case in cases if decided and self.held(case, decided)}
+        gone = {
+            case.case_token
+            for case in cases
+            if case.failure_code in WITHOUT_BARS_CODES and set(leaving).issuperset(case.listing_ids)
+        }
+        held = gone | {case.case_token for case in cases if decided and self.held(case, decided)}
         prior = next(
             (
                 row
@@ -186,6 +195,7 @@ class DataDecisionRule:
         return {
             **counts,
             "case_tokens": frozenset(case.case_token for case in cases),
+            "gone": frozenset(gone),
             "capped": bool(prior)
             or self.capped(
                 counts["case_count"],
@@ -200,10 +210,12 @@ class DataDecisionRule:
         evidence: tuple[ListingQualityEvidence, ...],
         scope: Mapping[str, Any],
     ) -> str:
-        """Only a current case inside the original declared bound may be decided by rule."""
+        """Only a current case inside the original declared bound may be decided by rule, or one
+        of a company that left its index and trades no more."""
+        capped = scope["capped"] and case.case_token not in scope["gone"]
         return (
             ESCALATE
-            if scope["capped"] or case.case_token not in scope["case_tokens"]
+            if capped or case.case_token not in scope["case_tokens"]
             else self.choose(case, evidence)
         )
 

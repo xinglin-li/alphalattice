@@ -640,7 +640,7 @@ class PortfolioOperationsResults(_PortfolioOperationsCore):
     def _read_review_update(
         self,
         task_id: UUID,
-        publication_hash: str,
+        publication_hash: str | None,
         *,
         readback: dict[str, object] | None = None,
         floor: Callable[[str, str], Floor | None] | None = None,

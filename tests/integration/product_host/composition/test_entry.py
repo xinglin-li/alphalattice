@@ -360,7 +360,8 @@ def test_a_strategy_is_written_checked_and_told_what_to_change(
     assert not list(bare.iterdir())
     assert (written, passed, checked["data"]["status"]) == (0, 0, "PASSED"), checked
     assert (
-        "63 daily total returns" in new["data"]["factors"]["vol_63"]
+        new["data"]["factors"]["vol_63"].startswith("Volatility (3 months): ")
+        and "63 daily total returns" in new["data"]["factors"]["vol_63"]
         and "strategy check mine" in new["data"]["next"]
     )
     assert (failed, told["failure_code"]) == (2, "task_control.strategy_failed")

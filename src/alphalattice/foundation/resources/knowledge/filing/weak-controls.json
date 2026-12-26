@@ -1,0 +1,45 @@
+{
+ "title": {
+  "en": "A weakness in the accounts' controls",
+  "zh": "财务内控缺陷"
+ },
+ "names": {
+  "en": [
+   "material weakness",
+   "internal control",
+   "Item 9A"
+  ],
+  "zh": [
+   "重大缺陷",
+   "内部控制"
+  ]
+ },
+ "claim": {
+  "en": "Management must say each year whether its controls over the accounts work, must disclose any material weakness, and may not call them effective if there is one.",
+  "zh": "管理层须每年说明财务报告内控是否有效，披露任何重大缺陷；存在重大缺陷时，不得认定为有效。",
+  "by": [
+   "cfr_control"
+  ]
+ },
+ "ignored": {
+  "en": "The figures are used as if the check on them had passed.",
+  "zh": "在核查未通过的情况下，仍照常使用相关数字。"
+ },
+ "instead": {
+  "en": "Search the annual report's item on controls for the words material weakness, and note which account it concerns and whether it is mended.",
+  "zh": "在年报内控部分检索 material weakness 一词，记录涉及的科目及是否已整改。"
+ },
+ "fails": {
+  "en": "A newly listed company may leave this report out of its first annual report.",
+  "zh": "新上市公司的首份年报可以不含该报告。"
+ },
+ "against": {
+  "en": "A weakness says an error could have passed unseen, and not that one did.",
+  "zh": "存在缺陷说明错误可能未被发现，并不说明已经发生错误。"
+ },
+ "use": [
+  "evidence search",
+  "evidence quote"
+ ],
+ "checked": "2026-12-25"
+}

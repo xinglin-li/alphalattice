@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from alphalattice.interface.local_application.operations import OPERATIONS
+from alphalattice.interface.local_application.tool_table import WORK as TOOLS
 from alphalattice.kernel.door import CLI_OPERATION, Door, DoorRefusal, FamilyRoute
 
 if TYPE_CHECKING:
@@ -245,18 +246,24 @@ _ROUTES = (
             "EXPERIENCE_READ",
             "EXPERIENCE_RECALL",
             "EXPERIENCE_RECORD",
-            "EXPERIENCE_SQL",
+            "EXPERIENCE_ABOUT",
+            "EXPERIENCE_WEIGH",
+            "DIRECTION_KEEP",
+            "DIRECTION_TAKE_BACK",
         ),
         "experience_read",
         "route",
     ),
+    FamilyRoute(("DATA_ASK", "DATA_SHOW", "EXPERIENCE_SQL"), "data_question", "route"),
     FamilyRoute(("STRATEGY_DEPLOY",), "strategy_deploy", "route"),
     FamilyRoute(("RECORD_LIST", "RECORD_SHOW"), "record_operations", "route"),
     FamilyRoute(("PLUGIN_INVOKE", "PLUGIN_LIST"), "plugin_operations", "route"),
     FamilyRoute(("REFLECTION_READ",), "reflection_operations", "route"),
     FamilyRoute(("STRATEGY_DAYS",), "strategy_day_operations", "route"),
+    FamilyRoute(("DATA_TAKE",), "data_take", "route"),
     FamilyRoute(("EVIDENCE_QUOTE", "EVIDENCE_SEARCH"), "filing_search_operations", "route"),
     FamilyRoute(("STRATEGY_JUDGE",), "strategy_judge_task", "route"),
+    FamilyRoute(("STRATEGY_WATCH",), "strategy_watch", "route"),
     FamilyRoute(("EXPERIENCE_RESEARCH",), "strategy_judge_task", "read_research"),
     FamilyRoute(("ROAD_CANCEL", "ROAD_PROPOSE", "ROAD_RUN"), "roads", "route"),
     FamilyRoute(
@@ -298,6 +305,7 @@ _ROUTES = (
         "portfolio_research_operations",
         "route_host",
     ),
+    FamilyRoute(tuple(TOOLS), "tool_calls", "route"),
 )
 
 

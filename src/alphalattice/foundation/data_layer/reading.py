@@ -13,6 +13,8 @@ SQLite by its primary key, where DuckDB's SQLite scan would read every measure.
 
 from __future__ import annotations
 
+import faulthandler
+import itertools
 import json
 import math
 import pickle
@@ -20,7 +22,7 @@ import sqlite3
 import struct
 import sys
 from collections.abc import Iterator, Mapping, Sequence
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager, nullcontext, suppress
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from threading import Lock
@@ -36,6 +38,7 @@ from alphalattice.foundation.data_layer.root import (
     catalog_matches,
     configure_read_cache,
     duckdb_session,
+    market_statements,
     require_log_schema,
     sql_path,
     view_statements,
@@ -43,6 +46,7 @@ from alphalattice.foundation.data_layer.root import (
 )
 from alphalattice.kernel import storage
 from alphalattice.kernel.execution import ThreadWork, child_process, execution_port, interruptible
+from alphalattice.kernel.resources import cpu_width
 
 READING_DEFERRED = "reading views: deferred (DuckDB's sqlite extension absent)"
 READ_SECONDS = 60
@@ -115,7 +119,8 @@ def _configure_reading(
         # The read-only views and writer macros have their own in-memory namespaces.
         connection.execute("ATTACH ':memory:' AS read_views").complete()
         connection.execute("USE read_views").complete()
-    for statement in view_statements(table_ids):
+    market = market_statements() if lake and log else ()
+    for statement in itertools.chain(view_statements(table_ids), market):
         if (lake or "lake." not in statement) and (log or "log." not in statement):
             connection.execute(statement.replace("lake.", f"{alias}.")).complete()
 
@@ -179,6 +184,15 @@ class CatalogReader:
         """Close the held connection after its last stage consumes its result."""
         with self._lock:
             self._connection.close()
+
+
+STATEMENTS: Final = "statements"
+"""What the entry is given besides its root to answer an agent's statements (`asking`), before
+the folder it may write a taken table to."""
+SESSION_BYTES: Final = 1_000_000_000
+"""What a statement's DuckDB session may hold; the pages' holds the driver's own limit."""
+_OUTLASTS: Final = (25.0, 65.0)
+"""How long a statement, and the opening of its views, may outlast the Host that ends them."""
 
 
 class LogReader:
@@ -262,7 +276,7 @@ def _ask(child: child_process.PipedService, request: Any, answers: ThreadWork, r
     assert child.stdin is not None and child.stdout is not None
     try:
         _send(child.stdin, request)
-        ok, value = answers.submit(_receive, child.stdout).result(READ_SECONDS)
+        ok, value = answers.submit(received, child.stdout).result(READ_SECONDS)
     except TimeoutError as error:
         _end(child, kill=True)
         raise DataError(
@@ -291,9 +305,14 @@ def _end(child: child_process.PipedService, *, kill: bool) -> None:
     child.end(kill=kill, seconds=10)
 
 
-def _send(stream: IO[bytes], value: Any) -> None:
+def framed(value: Any) -> bytes:
+    """A message as both ends of the pipe write it: its length, then its bytes."""
     body = pickle.dumps(value)
-    stream.write(struct.pack("<Q", len(body)) + body)
+    return struct.pack("<Q", len(body)) + body
+
+
+def _send(stream: IO[bytes], value: Any) -> None:
+    stream.write(framed(value))
     stream.flush()
 
 
@@ -305,47 +324,104 @@ def _requests(stream: IO[bytes]) -> Iterator[Any]:
         header = stream.read(8)
 
 
-def _receive(stream: IO[bytes]) -> Any:
+class TooLong(ValueError):
+    """A message longer than its reader takes, of which nothing was read."""
+
+
+def received(stream: IO[bytes], *, at_most: int | None = None) -> Any:
+    """The next message of our own child; EOFError when it ended without one, and `TooLong` when
+    it is more than `at_most` bytes long."""
     header = stream.read(8)
     if len(header) < 8:
         raise EOFError("no answer")
-    return pickle.loads(stream.read(struct.unpack("<Q", header)[0]))  # our own child's answer
+    length = struct.unpack("<Q", header)[0]
+    if at_most is not None and length > at_most:
+        raise TooLong(f"{length} bytes")
+    return pickle.loads(stream.read(length))  # our own child's answer
 
 
-def serve(root: Path, requests: IO[bytes], answers: IO[bytes]) -> None:
-    """Answer each read `LogReader` sends, by name with its filters, from `reading_session` over
-    `root` until the requests end. This process holds no HostLog, so its DuckDB is the only SQLite
-    library that opens the log here. An agent's own statement (`sql`) is answered from a locked
-    session of its own (`sql_read`)."""
-    session = duckdb_session(root)
-    agent = None  # the agents' statements' own session (`sql_read`), opened at the first
-    pending = [] if session is None else [session]
+def serve(
+    root: Path,
+    requests: IO[bytes],
+    answers: IO[bytes],
+    *,
+    statements: bool = False,
+    taken: Path | None = None,
+) -> None:
+    """Answer each read sent, by name with its filters, from `reading_session` over `root` until
+    the requests end. This process holds no HostLog, so its DuckDB is the only SQLite library that
+    opens the log here. The pages' reads and an agent's `statements` each have a process of their
+    own; a statement's is locked (`sql_read`), smaller (`SESSION_BYTES`, a quarter of the cores),
+    may write whole tables to the folder `taken` alone, and ends itself when one outlasts the Host
+    that would have ended it."""
+    held: tuple[Any, bool] | None = None
     try:
         for name, filters in _requests(requests):
-            if name == "sql" and agent is None and (agent := duckdb_session(root)) is not None:
-                pending.append(agent)
-            # Attached at first use, as a first-use Task may create the catalog after the Host
-            # starts this child; the agents' session is locked before it answers anything.
-            for opened in pending:
-                _configure_reading(opened, root, log=True, shared=False)
-                if opened is agent:
-                    sql_read.lock(agent)
-            pending.clear()
+            late = _outlasting(name) if statements else nullcontext()
             try:
-                if name != "sql":
-                    _send(answers, (True, answer(session, name, filters)))
-                elif agent is None:
-                    raise DataError(READING_DEFERRED, code="data_layer.history_unavailable")
-                else:
-                    _send(answers, (True, sql_read.answer(agent, root=root, **filters)))
+                with late:
+                    held = _serving(root, held, statements=statements, taken=taken)
+                    said = (_asked if statements else _read)(held[0], root, name, filters)
+                _send(answers, (True, said))
             except DataError as error:  # a read's own refusal, by its code
                 _send(answers, (False, (error.failure.code, str(error))))
             except Exception as error:  # the Host refuses it by name
                 _send(answers, (False, f"{type(error).__name__}: {error}"))
     finally:
-        for held in (session, agent):
-            if held is not None:
-                held.close()
+        if held is not None:
+            held[0].close()
+
+
+@contextmanager
+def _outlasting(name: str) -> Iterator[None]:
+    """End this process if the read outlasts the Host that would have ended it: one that died
+    ends nothing, and a statement hears of its closed pipe only once it has answered."""
+    faulthandler.dump_traceback_later(_OUTLASTS[name == "ready"], exit=True)
+    try:
+        yield
+    finally:
+        faulthandler.cancel_dump_traceback_later()
+
+
+def _read(session: Any, _root: Path, name: str, filters: dict[str, Any]) -> Any:
+    return answer(session, name, filters)
+
+
+def _asked(session: Any, root: Path, name: str, filters: dict[str, Any]) -> Any:
+    """An agent's statement, one's whole table, what one may read, or that the views stand open."""
+    if name == "sql":
+        return sql_read.answer(session, root=root, **filters)
+    if name == "take":
+        return sql_read.take(session, **filters)
+    return None if name == "ready" else sql_read.described(session, **filters)
+
+
+def _serving(
+    root: Path, held: tuple[Any, bool] | None, *, statements: bool, taken: Path | None = None
+) -> tuple[Any, bool]:
+    """The session every read here is answered from, and whether it has the catalog: opened at
+    the first read, and again once the catalog stands, which a first use creates after the Host
+    started this process."""
+    lake = (root / "machine" / "catalog.sqlite").exists()
+    if held is not None and held[1] == lake:
+        return held
+    if held is not None:
+        held[0].close()
+    session = (
+        duckdb_session(root, threads=max(1, cpu_width() // 4), memory_bytes=SESSION_BYTES)
+        if statements
+        else duckdb_session(root)
+    )
+    if session is None:
+        raise DataError(READING_DEFERRED, code="data_layer.history_unavailable")
+    try:
+        _configure_reading(session, root, log=True, shared=False)
+        if statements:
+            sql_read.lock(session, root, taken)
+    except BaseException:
+        session.close()
+        raise
+    return session, lake
 
 
 def answer(session: Any, name: str, filters: Mapping[str, Any]) -> Any:
@@ -1056,10 +1132,12 @@ def brief(
     budget: int = BRIEF_BUDGET,
     cutoff_us: int | None = None,
     recorded: tuple[list[dict[str, Any]], int] | None = None,
+    lessons: tuple[list[dict[str, Any]], int, int] | None = None,
 ) -> dict[str, Any]:
     """What an agent reads before new work on `goal`, as known at `cutoff_us`, fitted to
     `budget` tokens in priority order: the goal's current decision of each kind, newest first;
-    then lessons, the goal's own before those of other goals that tried its methods; then similar
+    then the `lessons` it may show (`lessons.for_opening`), how many it leaves out untested and how
+    many as broken; then similar
     experiences, the other goals' trials of its newest trial's method (`experience_class` at
     width method), with their conclusions. Each item is taken whole while it fits and counted as
     omitted when it does not. Refused by name for a budget out of range or a goal the history
@@ -1089,15 +1167,6 @@ def brief(
         " ORDER BY e.seq DESC LIMIT $rows",
         asked | {"rows": _PART_ROWS},
     )
-    lessons = _rows(
-        con,
-        "SELECT note_id, goal_id, hypothesis_id, method, text, recorded_at FROM note_index"
-        " WHERE kind = 'lesson.recorded' AND seq <= $known AND text IS NOT NULL"
-        " AND (goal_id = $goal OR method IN (SELECT method FROM class_member"
-        " WHERE goal_id = $goal AND registered_seq <= $known))"
-        " ORDER BY goal_id IS NOT DISTINCT FROM $goal DESC, seq DESC LIMIT $rows",
-        asked | {"rows": _PART_ROWS},
-    )
     newest = _rows(
         con,
         "SELECT trial_id FROM class_member WHERE goal_id = $goal AND registered_seq <= $known"
@@ -1114,10 +1183,11 @@ def brief(
         similar = [_experience(member) for member in members]
         _conclude(con, similar, known)
     reviews, reviews_found = recorded if recorded is not None else ([], 0)
+    lessons_shown, untested, broken = lessons if lessons is not None else ([], 0, 0)
     used, parts = 0, []
     for name, items in (
         ("decisions", decisions),
-        ("lessons", lessons),
+        ("lessons", lessons_shown),
         ("experiences", [*reviews, *similar]),
     ):
         taken, omitted = [], 0
@@ -1130,6 +1200,8 @@ def brief(
                 omitted += 1
         if name == "experiences":
             omitted += reviews_found - len(reviews)
+        if name == "lessons":
+            omitted += untested
         parts.append({"part": name, "items": taken, "omitted": omitted})
     return {
         "goal": goal,
@@ -1140,7 +1212,8 @@ def brief(
         "parts": parts,
         "source_counts": {
             "decisions": len(decisions),
-            "lessons": len(lessons),
+            "lessons": len(lessons_shown) + untested,
+            "broken_lessons": broken,
             "similar_trials": len(similar),
             "recorded_experiences": reviews_found,
         },
@@ -1315,4 +1388,6 @@ if __name__ == "__main__":
     from alphalattice.kernel import storage
 
     storage.install_driver(reader_threads.DRIVER)
-    serve(Path(sys.argv[1]), sys.stdin.buffer, sys.stdout.buffer)  # noqa: TID251  # answer pipe
+    _, held_root, *asked = sys.argv
+    into = Path(asked[1]) if asked[1:] else None
+    serve(Path(held_root), sys.stdin.buffer, sys.stdout.buffer, statements=bool(asked), taken=into)  # noqa: TID251  # answer pipe

@@ -45,6 +45,7 @@ from alphalattice.control.product_host.composition.evidence_source_ways import (
     short_source_action,
     source_ways,
 )
+from alphalattice.control.product_host.composition.first_use_journey import FirstUseJourney
 from alphalattice.control.product_host.composition.first_use_road import first_use_again
 from alphalattice.control.product_host.composition.goals import GoalApplication
 from alphalattice.control.product_host.composition.local_web_session import LocalPortfolioWebSession
@@ -1574,6 +1575,7 @@ def test_a_step_nobody_approved_is_covered_only_as_the_open_first_uses_own(live,
         *("MODEL_TRAINING_INPUT_PREPARE", "EXPERIMENT_PLAN", "EXPERIMENT_RUN"),
         *("RESEARCH_STRATEGY_PLAN", "RESEARCH_STRATEGY_PREPARE", "RESEARCH_STRATEGY_INSTALL"),
         *("RUN", "STRATEGY_ACTIVATE", "STRATEGY_ACTIVATE_RUN", "ROAD_RUN", "AGENT_ANSWER_SUBMIT"),
+        "STRATEGY_DEPLOY",
     }
     now = [app.clock()]
     monkeypatch.setattr(app, "clock", lambda: now[0])
@@ -1730,7 +1732,7 @@ def test_a_first_use_delegates_only_its_steps_for_its_hours_and_is_never_revised
     delegated = app.delegation(goal, "NETWORK_ACCESS_SET", caller)
     assert delegated == f"first-use-goal:{goal.goal_id}"
     assert app.delegation(goal, "MODEL_ACTIVATE", caller) is None
-    for step in ("DATA_CHANGE_CONFIRM", "STRATEGY_ACTIVATE"):
+    for step in ("DATA_CHANGE_CONFIRM", "STRATEGY_DEPLOY"):
         assert app.delegation(goal, step, caller) == delegated
     assert app.delegation(goal, "STRATEGY_DEACTIVATE", caller) is None
     assert app.delegation(goal, "NETWORK_ACCESS_SET", "HUMAN") is None
@@ -1899,12 +1901,17 @@ def test_a_delegated_activation_runs_forward_without_the_history_review(
 
     def activate(_task):
         observed.append(REQUEST_PROVENANCE.get())
-        return {"status": "ACTIVATED"}
+        return {"status": "ACTIVATED", "strategy_package_id": "book"}
 
     monkeypatch.setattr(
         operations,
         "activations",
-        SimpleNamespace(check_admission=admit, activate=activate, continues=lambda _book: None),
+        SimpleNamespace(
+            check_admission=admit,
+            activate=activate,
+            continues=lambda _book: None,
+            manifest=lambda: SimpleNamespace(decision_updates=()),
+        ),
     )
     monkeypatch.setattr(
         "alphalattice.control.product_host.composition.strategy_activation_task.first_update",
@@ -2771,7 +2778,9 @@ def test_a_first_use_decides_its_own_preparations_data_issue_and_its_preparation
         )
         assert code == 0 and _code(budget) is None, budget
         declaration = tmp_path / "first-use.json"
-        declaration.write_text(json.dumps(FIRST_USE), encoding="utf-8")
+        declaration.write_text(
+            json.dumps({**FIRST_USE, "first_use_list": "large"}), encoding="utf-8"
+        )
         code, opened = _cli(live, "goal", "open", "--file", str(declaration))
         assert code == 0, opened
         delegation = f"first-use-goal:{opened['goal_id']}"
@@ -3254,6 +3263,70 @@ def _ask(
     return opened
 
 
+@pytest.mark.proves("product_host.a_first_use_keeps_the_list_it_started_on")
+def test_a_first_use_starts_on_the_nasdaq_100_and_another_date_names_its_own_list(
+    tmp_path: Path,
+) -> None:
+    """Named by nobody, a new one's list is the Nasdaq-100. Asked for another date, one begun on
+    the large list is refused with its own command."""
+    now = [datetime(2026, 9, 30, 21, tzinfo=UTC)]
+    goals = _project_goals(tmp_path, "new", now)
+    _ask(goals, "first", "lead")
+    assert goals.first_use().declaration.first_use_list == "nasdaq-100"
+
+    large = _project_goals(tmp_path / "other", "large", now)
+    _ask(large, "first", "lead", first_use_list="large")
+    refused = _ask(large, "second", "lead", first_use_list="nasdaq-100")
+    assert refused["failure_code"] == "goal.first_use_already_opened"
+    assert refused["next_command"].count("--list large") == 1
+
+
+@pytest.mark.proves("product_host.a_first_use_keeps_the_list_it_started_on")
+@pytest.mark.parametrize("began", ["nasdaq-100", "large", None], ids=["small", "large", "older"])
+def test_a_first_use_goes_on_with_its_own_list_whatever_list_is_named(
+    tmp_path: Path, began: str | None
+) -> None:
+    """Its sentence sent again with the other list named goes on with the list it began on and
+    says so, in its own session and in another's, and in a new session once its permission has
+    ended. One older than the choice wrote no list down: its list is the large one."""
+    now = [datetime(2026, 9, 30, 21, tzinfo=UTC)]
+    goals = _project_goals(tmp_path, "one", now)
+    with pytest.MonkeyPatch.context() as before:
+        if began is None:
+            before.setattr(FirstUseJourney, "declared", lambda _, declaration: declaration)
+        opened = _ask(
+            goals, "first", "lead", **({} if began is None else {"first_use_list": began})
+        )
+    own, other = began or "large", "large" if began == "nasdaq-100" else "nasdaq-100"
+    for session in ("lead", "second"):
+        for named in ({}, {"first_use_list": own}, {"first_use_list": other}):
+            taken = _ask(goals, "first", session, **named)
+            assert (taken["status"], taken["goal_id"]) == ("REUSED_EXACT", opened["goal_id"])
+            assert ("list_kept" in taken) == (named == {"first_use_list": other}), named
+    assert taken["list_kept"].index(own) < taken["list_kept"].index(other)
+
+    now[0] += timedelta(hours=FIRST_USE_HOURS)
+    resumed = _ask(goals, "first", "third", first_use_list=other)
+    assert resumed["goal_id"] != opened["goal_id"] and "list_kept" in resumed
+    assert goals.first_use().declaration.first_use_list == began
+
+
+@pytest.mark.proves("product_host.a_first_use_keeps_the_list_it_started_on")
+@pytest.mark.parametrize(
+    ("starts_on", "starts"),
+    [("nasdaq-100", "STRATEGY_DEPLOY"), ("large", "STRATEGY_ACTIVATE")],
+)
+def test_a_first_use_delegates_the_one_start_of_its_list(
+    tmp_path: Path, starts_on: str, starts: str
+) -> None:
+    """The small list's sentence is the yes to its example; the large list's, to its book."""
+    goals = _project_goals(tmp_path, starts_on, [datetime(2026, 9, 30, 21, tzinfo=UTC)])
+    _ask(goals, "first", "lead", first_use_list=starts_on)
+    goal, ways = goals.first_use(), ("STRATEGY_DEPLOY", "STRATEGY_ACTIVATE")
+    given = [way for way in ways if goals.delegation(goal, way, "EXTERNAL_AUTOMATION")]
+    assert given == [starts]
+
+
 TASK = {
     **dict.fromkeys(
         ("current_stage", "queued_next_task_id", "latest_failure_code", "submitted_by")
@@ -3315,7 +3388,9 @@ def test_a_first_use_stopped_by_a_fault_prints_its_own_line(
         whole = json.loads(capsys.readouterr().out)["next_command"]
         assert shlex.split(whole)[-len(line) :] == line
     answer = json.loads(printed)
-    assert answer["failure_code"] == code and (not read or "read" in answer["next_commands"])
+    ways = {*(answer.get("next_commands") or {}), *answer.get("omitted_sections", ())}
+    assert answer["failure_code"] == code
+    assert not read or {"read", "next_requests.read"} & ways
     offered = answer.get("next_command")
     if sentence != BRIEF:
         assert offered is None

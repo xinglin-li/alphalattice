@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from typing import Annotated, Final
 
 from pydantic import Field, field_validator
@@ -80,15 +79,7 @@ class FactorSpec(DomainModel):
         return value
 
 
-def finite_factor_value(value: float) -> float:
-    """Require a finite factor value and canonicalize signed zero."""
-    if not math.isfinite(value):
-        raise ValueError("factor value must be finite")
-    return 0.0 if value == 0.0 else value
-
-
 __all__ = [
     "NUMERICAL_SPEC_FIELDS",
     "FactorSpec",
-    "finite_factor_value",
 ]

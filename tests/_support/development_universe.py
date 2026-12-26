@@ -193,13 +193,15 @@ def bootstrap(
             CurrentUniverseCandidate(
                 symbol=symbol,
                 provider_symbol=item.provider_symbol or symbol,
-                source_memberships=(CandidateMembershipEvidence(index, symbol),),
+                source_memberships=tuple(
+                    CandidateMembershipEvidence(one, symbol) for one in index.split()
+                ),
             )
         )
     provisional = CurrentUniverseCandidateManifest(
         created_at=observed_at,
         as_of_timestamp=observed_at,
-        construction_rule=STANDARD.construction_rule,
+        construction_rule=(standard or STANDARD).construction_rule,
         data_validity_class=STANDARD.data_validity_class,
         sources=(),
         candidates=tuple(sorted(candidates, key=lambda item: item.symbol)),
@@ -273,7 +275,8 @@ class DevelopmentProvider:
         self.moved_at = {len(sessions) // 2 + 5 * n for n in range(moved_sessions)}
         self.sessions = tuple(sessions)
         self.by_symbol = {item.provider_symbol or item.symbol: item for item in listings}
-        self.by_symbol[RENAMED] = self.by_symbol["DVA"]
+        if "DVA" in self.by_symbol:
+            self.by_symbol[RENAMED] = self.by_symbol["DVA"]
         self.calls: list[tuple[str, str, date, date]] = []
         self.unavailable = False
         self.unavailable_code = "data.fixture_unavailable"

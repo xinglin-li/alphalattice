@@ -7,26 +7,25 @@ commands' whole road is one test of its own.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+import pickle
+from collections.abc import Iterator, Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Self
 
 import numpy as np
 import pytest
 
+from alphalattice.control.task_control.authored_file import kept
+from alphalattice.control.task_control.file_exam import sample_days, sample_past
 from alphalattice.control.task_control.strategy_authoring import (
-    CHECKED,
     STARTS,
     check_strategy,
     new_strategy,
-    sample_days,
 )
-from alphalattice.control.task_control.strategy_day import Day, DayTable
-from alphalattice.control.task_control.strategy_file import (
-    checked_shares,
-    kept,
-    read_strategy,
-)
+from alphalattice.control.task_control.strategy_day import Day, DayTable, FitDay
+from alphalattice.control.task_control.strategy_file import STRATEGY, checked_shares, read_strategy
+from alphalattice.control.task_control.strategy_learning import PastBlock, WrittenPast
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
 from alphalattice.foundation.feature_engine.runtime.strategy_days import LIST
 from alphalattice.investment.portfolio_strategy_lab.policies.buffered_equal_weight import (
@@ -39,9 +38,12 @@ FACTORS = {each.factor_id: each.formula for each in FeatureCatalog.load().factor
 
 
 class Here:
-    """A strategy's child that runs its file in this process, for a file this test wrote."""
+    """A file's child that runs it in this process, for a file this test wrote."""
 
+    asks = "positions"
     start_seconds, days_seconds, peak_bytes, memory_held = 1.0, 0.012, 70_000_000, True
+    fit_seconds = 0.5
+    model: bytes | None = None
 
     def __init__(self, source: bytes, scratch: Path) -> None:
         del scratch
@@ -54,10 +56,18 @@ class Here:
     def __exit__(self, *_: object) -> None:
         self._file.clear()
 
-    def shares(self, day: DayTable, held: Mapping[str, float]) -> list[tuple[object, object]]:
+    def shares(
+        self, day: DayTable, held: Mapping[str, float] | None
+    ) -> list[tuple[object, object]]:
         line, _, block = day.message(1, held).partition(b"\n")
-        answer = self._file["positions"](Day(json.loads(line), bytearray(block)))
+        model = None if self.model is None else (lambda: pickle.loads(self.model or b""))
+        answer = self._file[self.asks](Day(json.loads(line), bytearray(block), model))
         return [(str(name), float(share)) for name, share in answer.items()]
+
+    def fit(self, day: DayTable, past: WrittenPast) -> bytes:
+        told = dict(past.header) | {"path": str(past.path)}
+        line, _, block = day.message(1, None, past=told).partition(b"\n")
+        return pickle.dumps(self._file["fit"](FitDay(json.loads(line), bytearray(block))), 5)
 
 
 def _check(workspace: Path, name: str) -> dict[str, Any]:
@@ -66,7 +76,8 @@ def _check(workspace: Path, name: str) -> dict[str, Any]:
 
 @pytest.mark.proves("task_control.a_new_strategy_passes_its_check_as_it_stands")
 @pytest.mark.parametrize(
-    ("start", "held", "cash"), [("hold-the-list", 100, 0.0), ("momentum", 35, 0.5)]
+    ("start", "held", "cash"),
+    [("hold-the-list", 100, 0.0), ("momentum", 35, 0.5), ("slow-ridge", 30, 0.0)],
 )
 def test_each_file_to_start_from_passes_its_check(
     tmp_path: Path, start: str, held: int, cash: float
@@ -77,14 +88,20 @@ def test_each_file_to_start_from_passes_its_check(
     answer = _check(tmp_path, "mine")
 
     assert answer["status"] == "PASSED", answer
-    assert answer["sample"] == {"days": 12, "names_held": held, "cash": cash, "days_cut": 0}
+    assert answer["sample"] == {
+        "days": max(12, answer["parts"] + 1),
+        "names_held": held,
+        "cash": cash,
+        "days_cut": 0,
+    }
+    assert ("fit" in answer) == (start == "slow-ridge")
     # An agent that follows each answer to the letter goes on from the file to its scorecard.
     assert written["next_action"] == "WRITE_POSITIONS_THEN_STRATEGY_CHECK"
     assert answer["next_action"] == "JUDGE_IT_ON_ITS_PAST"
     assert "`strategy check mine`" in written["next"]
     assert "`strategy judge mine`" in answer["next"]
     source = (tmp_path / written["file"]).read_bytes()
-    assert kept(tmp_path / CHECKED, answer["hash"]).source == source
+    assert kept(tmp_path / STRATEGY.checked, answer["hash"], STRATEGY).source == source
     with pytest.raises(ValueError, match=r"strategy_new\.exists:mine"):
         new_strategy(tmp_path, "mine", FACTORS, start=start)
 
@@ -138,7 +155,9 @@ def test_each_part_is_asked_with_what_that_part_holds(
 
     assert check_strategy(tmp_path, "mine", FACTORS, child=Watched)["status"] == "PASSED"
 
-    said = [[day.names[50 + day.day.day]] for day in sample_days(FACTORS, days)]
+    reads = read_strategy(path.read_bytes()).reads  # it is shown the names that have traded so long
+    shown = (day.traded_for(reads) for day in sample_days(FACTORS, days))
+    said = [[day.names[50 + day.day.day]] for day in shown]
     assert given[:days] == [[]] * parts + said[: days - parts]
 
 
@@ -211,7 +230,7 @@ def test_a_file_that_keeps_something_between_days_is_refused(
     )
     assert any(f"asked for {one.day.isoformat()}" in failed["what"] for one in named)
     assert "keep nothing" in failed["change"]
-    assert not (tmp_path / CHECKED).exists()
+    assert not (tmp_path / STRATEGY.checked).exists()
 
 
 @pytest.mark.proves("task_control.a_new_strategy_passes_its_check_as_it_stands")
@@ -227,3 +246,74 @@ def test_the_made_up_days_hold_what_trips_a_file() -> None:
     volatility = days[0].factor_ids.index("vol_63")
     assert np.nanmin(np.stack([day.factors[:, volatility] for day in days])) > 0
     assert {read_strategy(text.encode()).universe for text in STARTS.values()} == {LIST}
+
+
+RIDGE = read_strategy(STARTS["slow-ridge"].encode())
+
+
+@pytest.mark.proves("task_control.a_strategy_that_remembers_is_found")
+def test_a_file_whose_fit_draws_by_chance_is_refused(tmp_path: Path) -> None:
+    """Made again on the same past days, its fit returns something else: a live day would not
+    have learned what its past run did."""
+    returned = "return pd.Series(slope"
+    source = STARTS["slow-ridge"].replace(
+        returned, f"{returned} + np.random.default_rng().random()"
+    )
+    path = tmp_path / "strategies" / "mine.py"
+    path.parent.mkdir()
+    path.write_text(source, encoding="utf-8")
+
+    failed = _check(tmp_path, "mine")["failed"]
+
+    assert (
+        failed["code"] == "strategy_check.remembers" and "its fit is made again" in failed["what"]
+    )
+
+
+def _learned(past_ranks: np.ndarray, followed: np.ndarray, folder: Path) -> Any:
+    """What the ridge returns for these past days, each of a hundred names."""
+    day = sample_days(FACTORS)[0]
+    assert RIDGE.learns is not None
+    names = np.arange(len(day.names), dtype=np.int32)
+
+    def blocks() -> Iterator[PastBlock]:
+        for ranks, returns in zip(past_ranks, followed, strict=True):
+            yield PastBlock(names, ranks, returns)
+
+    past = replace(
+        sample_past(RIDGE.learns, day),
+        sessions=sample_past(RIDGE.learns, day).sessions[: len(followed)],
+        rows=followed.size,
+        blocks=blocks,
+    )
+    with past.written(folder) as written, Here(RIDGE.source, folder) as child:
+        return pickle.loads(child.fit(day, written)).to_numpy()
+
+
+def _found(scores: np.ndarray, returns: np.ndarray) -> tuple[float, float]:
+    """The mean of each day's rank correlation of the two, and its t."""
+    places = [np.argsort(np.argsort(lane, axis=1), axis=1) for lane in (scores, returns)]
+    each = np.array([np.corrcoef(*day)[0, 1] for day in zip(*places, strict=True)])
+    return float(each.mean()), float(each.mean() / (each.std() / np.sqrt(len(each))))
+
+
+@pytest.mark.proves("task_control.a_file_that_learns_finds_what_is_there_and_nothing_else")
+def test_the_ridge_finds_a_planted_factor_and_no_shuffled_return(tmp_path: Path) -> None:
+    """Learned from 300 days in which one factor foretells a little of the return, as a real one
+    might, its score finds the return of the 300 days after them; learned from returns shuffled
+    within each day, it finds none of the shuffled ones."""
+    rng = np.random.default_rng(1223)
+    ranks = rng.random((600, 100, len(FACTORS)))
+    planted = list(FACTORS).index("rev_5")
+    returns = 0.01 * (ranks[:, :, planted] - 0.5) + rng.normal(0, 0.06, ranks.shape[:2])
+    shuffled = rng.permuted(returns, axis=1)
+    before, after = slice(300), slice(300, None)
+
+    learned = _learned(ranks[before], returns[before], tmp_path)
+    of_nothing = _learned(ranks[before], shuffled[before], tmp_path)
+
+    found, t = _found(ranks[after] @ learned, returns[after])
+    assert found > 0.02 and t > 4, (found, t)
+    assert int(np.argmax(np.abs(learned))) == planted
+    found, t = _found(ranks[after] @ of_nothing, shuffled[after])
+    assert abs(t) < 3, (found, t)

@@ -1775,6 +1775,49 @@
   ],
   "large": [
     {
+      "pattern": "tests/integration/product_host/data_preparation/test_application.py::*",
+      "owner": "tests",
+      "reason": "One recorded first use from the person's sentence to its reviewed positions and three days after it, each case reading the same journey: 227 s for the whole file on a loaded Windows machine.",
+      "size_contract": "nightly_only",
+      "admitted": "2026-12-25: a whole journey over a real Host, over the 30 s Medium admission by its own body, so it runs in the nightly at its measured size."
+    },
+    {
+      "pattern": "tests/integration/product_host/storage/test_backup.py::test_a_restored_workspaces_update_fetches_only_the_days_since*",
+      "owner": "tests",
+      "description": "Proves in the nightly that a restored workspace is prepared from its own prices and then updates as the first one does.",
+      "reason": "A whole preparation and two data updates over a real Host took 127.4 s in the call on a busy Windows machine. What the restore gives back is proved at every stage in the same file.",
+      "size_contract": "nightly_only",
+      "admitted": "2026-12-26: over the 30 s Medium admission by its own body, so it runs at night at its measured size.",
+      "timeout_seconds": 300
+    },
+    {
+      "pattern": "tests/integration/product_host/storage/test_backup.py::test_an_older_generation_says_its_prices_are_fetched_again*",
+      "owner": "tests",
+      "description": "Proves in the nightly that a workspace restored from a backup without prices fetches them by its preparation.",
+      "reason": "A whole preparation over a real Host took 45.2 s in the call on a busy Windows machine. What the restore gives back is proved at every stage in the same file.",
+      "size_contract": "nightly_only",
+      "admitted": "2026-12-26: over the 30 s Medium admission by its own body, so it runs at night at its measured size.",
+      "timeout_seconds": 300
+    },
+    {
+      "pattern": "tests/integration/product_host/composition/test_strategy_file_daily.py::test_a_file_holds_what_it_asks_for_over_two_dailies*",
+      "owner": "tests",
+      "description": "Proves in the nightly that a strategy file runs two whole Dailies, the second by a Host that started since.",
+      "reason": "Two whole Dailies, the second with a real data update, each asking the file in its own process, took 49.5 s in the call on a busy Windows machine. A stopped day, a wrong answer and lost bytes are each proved over one Daily at every stage in the same file.",
+      "size_contract": "nightly_only",
+      "admitted": "2026-12-23: over the 30 s Medium admission by its own body, so it runs at night at its measured size.",
+      "timeout_seconds": 300
+    },
+    {
+      "pattern": "tests/integration/product_host/composition/test_strategy_file_daily.py::test_a_file_learns_again_between_two_dailies*",
+      "owner": "tests",
+      "description": "Proves in the nightly that a file that learns makes the fit due between two whole Dailies.",
+      "reason": "Two whole Dailies, the second with a real data update and a fit made in the file's own guarded process beside the judge's, took 97.3 s in the call on a busy Windows machine. A Daily whose fit fails is proved over one day at every stage in the same file.",
+      "size_contract": "nightly_only",
+      "admitted": "2026-12-24: over the 30 s Medium admission by its own body, so it runs at night at its measured size.",
+      "timeout_seconds": 300
+    },
+    {
       "pattern": "tests/integration/portfolio_strategy_lab/test_updated_recommendation_review.py::test_update_review_recovery_revalidates_its_exact_source*",
       "owner": "tests.alternative_evidence_desk",
       "reason": "Reads the prepared readiness workspace, 120 listings over the sufficient set's standard, larger than the optimal development set, so the nightly runs it and no merge stage does.",
@@ -2291,6 +2334,31 @@
   ],
   "budget_admissions": [
     {
+      "budget": "large:tests/integration/product_host/data_preparation/test_application.py::*",
+      "value": 900,
+      "admitted": "2026-12-25: the test manager grants one journey of a first use and the days after it, 227 s for its seven cases on a loaded Windows machine; as a Large test it is killed only as hung, at 900 s."
+    },
+    {
+      "budget": "large:tests/integration/product_host/storage/test_backup.py::test_a_restored_workspaces_update_fetches_only_the_days_since*",
+      "value": 300,
+      "admitted": "2026-12-26: a whole preparation and two data updates over a real Host, 127.4 s under the commit stage's workers; killed only as hung."
+    },
+    {
+      "budget": "large:tests/integration/product_host/storage/test_backup.py::test_an_older_generation_says_its_prices_are_fetched_again*",
+      "value": 300,
+      "admitted": "2026-12-26: a whole preparation over a real Host, 45.2 s under the commit stage's workers; killed only as hung."
+    },
+    {
+      "budget": "large:tests/integration/product_host/composition/test_strategy_file_daily.py::test_a_file_holds_what_it_asks_for_over_two_dailies*",
+      "value": 300,
+      "admitted": "2026-12-23: the hang guard the nightly's other two-day journeys carry, on two Dailies measured at 49.5 s."
+    },
+    {
+      "budget": "large:tests/integration/product_host/composition/test_strategy_file_daily.py::test_a_file_learns_again_between_two_dailies*",
+      "value": 300,
+      "admitted": "2026-12-24: the hang guard the nightly's other two-day journeys carry, on two Dailies and two fits measured at 97.3 s."
+    },
+    {
       "budget": "large:tests/integration/portfolio_strategy_lab/test_updated_recommendation_review.py::test_update_review_recovery_revalidates_its_exact_source*",
       "value": 900,
       "admitted": "2026-12-19: the existing Large hang guard on a test the data-set census moved to the nightly, since it builds more than the optimal development set."
@@ -2695,6 +2763,7 @@
         "tests/structural/conftest.py",
         "tests/structural/pytest_support.py",
         "tests/structural/source_shape_samples.py",
+        "tests/_support/hang_guard.py",
         "tests/_support/project_discovery.py",
         "tests/__init__.py",
         "tests/pytest_environment.py",

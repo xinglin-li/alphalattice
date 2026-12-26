@@ -204,6 +204,9 @@
         "zh-CN": "无法读取策略启用的结果记录。请打开该策略的账本控制面板，查看它是否正在向前运行。"
       }
     },
+    "workbench.app.cursor": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Cursor", "zh-CN": "Cursor"}},
+    "workbench.app.deepseek_harness": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "DeepSeek Harness", "zh-CN": "DeepSeek Harness"}},
+    "workbench.app.vs_code": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "VS Code", "zh-CN": "VS Code"}},
     "workbench.strategy.closing": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Replaced; its last days settle", "zh-CN": "已被取代；最后几天的结果仍在结算"}},
     "workbench.strategy.deploy_by_agent": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["strategy"], "words": {"en": "Another strategy is running. Tell your agent: deploy {strategy}", "zh-CN": "另一个策略正在运行。请对智能体说：部署 {strategy}"}},
     "workbench.strategy.activation": {
@@ -242,9 +245,19 @@
       "arguments": [],
       "words": { "en": "Positive in direction · not confirmed under Holm", "zh-CN": "方向为正 · 未经 Holm 确认" }
     },
+    "first_use.daily_ask_one_agent": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "May AlphaLattice keep this workspace up to date until you say stop? Each day it downloads new market data and SEC filings, within 3 filings per company, 600 documents and 3 GB overall, and takes the changes an index makes to its own companies, naming them in that day's report and asking you only about an unusual one. Your agent reads the filings itself, one after another, on your own agent plan's usage. You can change any part by saying so, now or later. If you say no, this first use still finishes, asks before it reads the filings, and no daily updates follow.",
+        "zh-CN": "可以让 AlphaLattice 一直更新此工作区，直到你说停止吗？它每天下载新的市场数据和 SEC 文件，额度为每家公司 3 份，总计 600 份文件和 3 GB；指数自身调整成分股时，它会自动采用并在当日报告中列明，仅在调整异常时询问你。你的智能体会自己逐份阅读这些文件，消耗的是你自己智能体套餐的用量。任何一部分，你现在或以后说一声就能改。如果你说不，这次首次使用仍会完成，阅读文件前会先问你，之后不再每日更新。"
+      }
+    },
     "first_use.watch_in_workbench": {"owner":"alphalattice.interface.local_application","kind":"MESSAGE","arguments":["command"],"words":{"en":"Run `{command}` to get a fresh Workbench link.","zh-CN":"运行 `{command}` 获取新的工作台链接。"}},
-    "first_use.ask_now_delegated": {"owner":"alphalattice.interface.local_application","kind":"MESSAGE","arguments":[],"words":{"en":"Unless this workspace's Evidence is set up already, the review of the date's positions acquires recent SEC filings within the default budget under the first use's delegation, and downloads the retrieval model at the size its setup states; the agent also installs the locked retrieval packages under this consent without another question. Once the book is activated, the Host starts the review and prepares the book's Evidence while the dated update runs. Tell the person this in one line. Then ask ask_now's one question with the question tool, from its prompt or prompt_zh for the person's language, and use its relay for the person's exact answer, including no. When they say yes and change a part, relay the yes first and then that part: yes_but holds the relay for reading the filings yourself, and `evidence-consent set --per-issuer` the number of filings. A daily committee is not asked here; the person can ask for one at any time.","zh-CN":"除非此工作区的证据已经设置好，否则对该日期持仓的复核会在首次使用的委托下按默认额度获取近期的 SEC 文件，并按设置所述的大小下载检索模型；智能体还会在此次同意范围内安装已锁定的检索依赖包，无需再次询问。组合激活后，Host 会启动复核，并在该日期的更新运行期间准备组合证据。请现在用一句话告知用户。然后按用户的语言，用提问工具提出 ask_now 里唯一的问题（取 prompt 或 prompt_zh），并用它的 relay 逐字转达用户的答复，包括否定答复。用户说是但要改其中一部分时，先转达“是”，再转达那一部分：由你自己阅读文件的 relay 在 yes_but 里，文件份数用 `evidence-consent set --per-issuer`。这里不问每日委员会；用户随时可以提出。"}},
-    "first_use.on_home": {"owner":"alphalattice.interface.local_application","kind":"MESSAGE","arguments":[],"words":{"en":"Unless this workspace's Evidence is set up already, the review of the date's positions acquires recent SEC filings within the default budget under the first use's delegation, and downloads the retrieval model at the size its setup states; the agent also installs the locked retrieval packages under this consent without another question. Once the book is activated, the Host starts the review and prepares the book's Evidence while the dated update runs. Tell the person this in one line. The Workbench is open and shows this first use's one question on Overview, under Yours to decide. Say one sentence that points the person there. Do not ask it here and do not wait for the answer: go on with the next step. Only if the person answers here, use its relay in if_answered_here for their exact answer, including no. A daily committee is not asked here; the person can ask for one at any time.","zh-CN":"除非此工作区的证据已经设置好，否则对该日期持仓的复核会在首次使用的委托下按默认额度获取近期的 SEC 文件，并按设置所述的大小下载检索模型；智能体还会在此次同意范围内安装已锁定的检索依赖包，无需再次询问。组合激活后，Host 会启动复核，并在该日期的更新运行期间准备组合证据。请现在用一句话告知用户。工作台已打开，总览页的“等你决定”里已显示首次使用的唯一问题。用一句话请本人到那里回答。不要在这里再问，也不要等待回答，直接继续下一步。只有本人在这里回答时，才用 if_answered_here 中的 relay 逐字转达，包括否定答复。这里不问每日委员会；本人随时可以提出。"}},
+    "first_use.ask_now_delegated": {"owner":"alphalattice.interface.local_application","kind":"MESSAGE","arguments":[],"words":{"en":"Unless this workspace's Evidence is set up already, the review of the date's positions acquires recent SEC filings within the default budget under the first use's delegation, and downloads the retrieval model at the size its setup states; the agent also installs the locked retrieval packages under this consent without another question. Once the strategy starts, the Host starts the review and prepares the Evidence on its positions while the dated update runs. Tell the person this in one line. Then ask ask_now's one question with the question tool, from its prompt or prompt_zh for the person's language, and use its relay for the person's exact answer, including no. When they say yes and change a part, relay the yes first and then that part: yes_but holds the relay for reading the filings yourself, and `evidence-consent set --per-issuer` the number of filings. A daily committee is not asked here; the person can ask for one at any time.","zh-CN":"除非此工作区的证据已经设置好，否则对该日期持仓的复核会在首次使用的委托下按默认额度获取近期的 SEC 文件，并按设置所述的大小下载检索模型；智能体还会在此次同意范围内安装已锁定的检索依赖包，无需再次询问。策略启动后，Host 会启动复核，并在该日期的更新运行期间准备其持仓的证据。请现在用一句话告知用户。然后按用户的语言，用提问工具提出 ask_now 里唯一的问题（取 prompt 或 prompt_zh），并用它的 relay 逐字转达用户的答复，包括否定答复。用户说是但要改其中一部分时，先转达“是”，再转达那一部分：由你自己阅读文件的 relay 在 yes_but 里，文件份数用 `evidence-consent set --per-issuer`。这里不问每日委员会；用户随时可以提出。"}},
+    "first_use.on_home": {"owner":"alphalattice.interface.local_application","kind":"MESSAGE","arguments":[],"words":{"en":"Unless this workspace's Evidence is set up already, the review of the date's positions acquires recent SEC filings within the default budget under the first use's delegation, and downloads the retrieval model at the size its setup states; the agent also installs the locked retrieval packages under this consent without another question. Once the strategy starts, the Host starts the review and prepares the Evidence on its positions while the dated update runs. Tell the person this in one line. The Workbench is open and shows this first use's one question on Overview, under Yours to decide. Say one sentence that points the person there. Do not ask it here and do not wait for the answer: go on with the next step. Only if the person answers here, use its relay in if_answered_here for their exact answer, including no. A daily committee is not asked here; the person can ask for one at any time.","zh-CN":"除非此工作区的证据已经设置好，否则对该日期持仓的复核会在首次使用的委托下按默认额度获取近期的 SEC 文件，并按设置所述的大小下载检索模型；智能体还会在此次同意范围内安装已锁定的检索依赖包，无需再次询问。策略启动后，Host 会启动复核，并在该日期的更新运行期间准备其持仓的证据。请现在用一句话告知用户。工作台已打开，总览页的“等你决定”里已显示首次使用的唯一问题。用一句话请本人到那里回答。不要在这里再问，也不要等待回答，直接继续下一步。只有本人在这里回答时，才用 if_answered_here 中的 relay 逐字转达，包括否定答复。这里不问每日委员会；本人随时可以提出。"}},
+    "first_use.keeps_its_list": {"owner":"alphalattice.interface.local_application","kind":"MESSAGE","arguments":["own","asked"],"words":{"en":"This first use began on the list {own} and goes on with it; for {asked}, start another first use in a folder of its own.","zh-CN":"本次首次使用始于清单 {own}，将沿用该清单；如需使用 {asked}，请在另一文件夹中发起新的首次使用。"}},
     "first_use.daily_update_on": {"owner":"alphalattice.interface.local_application","kind":"MESSAGE","arguments":["when"],"words":{"en":"The daily update is on, as the person asked. It runs next at {when}, while AlphaLattice is running, and stops when they say so.","zh-CN":"\u5df2\u6309\u7528\u6237\u7684\u8981\u6c42\u5f00\u542f\u6bcf\u65e5\u66f4\u65b0\u3002\u4e0b\u6b21\u8fd0\u884c\uff1a{when}\uff08\u9700 AlphaLattice \u5904\u4e8e\u8fd0\u884c\u72b6\u6001\uff09\uff0c\u7528\u6237\u8bf4\u505c\u5373\u505c\u3002"}},
     "first_use.yes_waits_for_the_network": {"owner":"alphalattice.interface.local_application","kind":"MESSAGE","arguments":["reason"],"words":{"en":"The network is held offline, so a yes to the daily question is kept but takes effect only once that ends. {reason}","zh-CN":"网络目前被保持离线，因此对每日更新问题的“是”会被保留，但要等离线结束后才生效。{reason}"}},
     "factor_research.unknown_factor_choice": {"owner":"alphalattice.control.product_host","kind":"MESSAGE","arguments":[],"words":{"en":"A declared factor is missing from this input's inventory. Read the study controls and choose from the factors they list.","zh-CN":"此输入的清单中没有声明的一项因子。请查看研究控件，从列出的因子中选择。"}},
@@ -305,6 +318,7 @@
     "data.update.through": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["date"], "words": {"en": "Data through {date}", "zh-CN": "数据到 {date}"}},
     "data.health.check_id": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Check ID", "zh-CN": "检查编号"}},
     "data.health.failure_count": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Failure count", "zh-CN": "失败数"}},
+    "data.too_few_companies": {"owner": "alphalattice.foundation.market_data_ops", "kind": "MESSAGE", "arguments": [], "words": {"en": "Fewer than eighty companies of the Nasdaq-100 answered with prices that can be read, and nothing is built on so few. What was fetched is kept and the goal stays open. Run the same command again: only the companies that did not answer are asked for, and `issue list` names them.", "zh-CN": "纳斯达克 100 中取得有效价格的公司不足 80 家，数量过少，未继续构建。已取得的数据均已保留，目标仍在进行中。请重新运行同一命令：仅重新请求未返回数据的公司，`issue list` 会列出这些公司。"}},
     "storage.missing_title": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Workspaces whose folder is missing", "zh-CN": "找不到文件夹的工作区"}},
     "storage.missing_kept": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Each is kept whole until you delete it here. Reconnect its drive, open its folder again or restore a backup to go on with it.", "zh-CN": "在你于此删除之前，每一个都完整保留。接回硬盘、重新打开文件夹或恢复备份，即可继续使用。"}},
     "storage.missing_since": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Missing since", "zh-CN": "失联自"}},
@@ -338,6 +352,15 @@
     "local_client.output_path_unusable": {
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "The output cannot replace this file; only a saved refusal or an incomplete Goal close can be replaced, provided it holds no admitted Task. Choose an unused writable path.", "zh-CN": "无法替换此输出文件；只有未受理任务的拒绝答复或未完成的目标提交答复可以替换。请选择一个未使用且可写的路径。"}
+    },
+    "local_client.page_write_refused": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The report's page could not be written to the workspace's output folder, so no page is named. The work itself is recorded: free the folder, then export the report again.",
+        "zh-CN": "报告页面未能写入工作区的 output 文件夹，因此未给出页面文件。工作本身已记录：请先确保该文件夹可写，再重新导出报告。"
+      }
     },
     "local_client.plugin_unavailable": {
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
@@ -407,6 +430,11 @@
     "goal.first_use_review_pending": {
       "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "Complete first use after its review road publishes the review. If this answer offers a road, continue it first.", "zh-CN": "请在初次使用的审查路线发布审查结果后完成目标。如果答复提供了路线，请先继续该路线。"}
+    },
+    "local_client.review_answers_missing": {
+      "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "No answer.json was found in the folder or in the folders inside it; this command sends the answers the specialists wrote into their bundles. If the review's preparation wrote no Analyst bundle because no holding filed anything new (NOTHING_NEW), the date's review goes on by the readings that stand: run it again and answer the CRO's bundle it names. Named with `--package`, this answer offers that strategy's last published CRO review as `last_review`; name it with its own date, never as today's.",
+                "zh-CN": "文件夹及其子文件夹中都没有 answer.json；这个命令发送的是专家写进各自资料包的回答。如果审查的准备步骤因为没有任何持仓有新的申报文件（NOTHING_NEW）而没有写出分析师资料包，该日期的审查会依据仍然有效的阅读结果继续：重新运行审查，并回答它给出的 CRO 资料包。用 `--package` 指定策略时，此回答会以 `last_review` 给出该策略最近发布的 CRO 审查；引用时注明它自己的日期，绝不当作今天的审查。"}
     },
     "evidence_cro.review_needs_its_road.label": {
       "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
@@ -483,6 +511,10 @@
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "A strategy's file name is lowercase letters, digits, '-' and '_', starting with a letter.", "zh-CN": "策略文件名由小写字母、数字、'-' 和 '_' 组成，并以字母开头。"}
     },
+    "strategy_new.start_unknown": {
+      "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "`--like` names a strategy that reads as one in the workspace's strategies folder, by its file's name without .py, or a file that ships: `hold-the-list`, `strongest-twenty`, `momentum` or `slow-ridge`. `strategy check` with that name says what is wrong with a file that is there.", "zh-CN": "`--like` 应填工作区策略文件夹中的有效策略名（不带 .py），或自带的文件：`hold-the-list`、`strongest-twenty`、`momentum`、`slow-ridge`。文件已存在但无法读取时，用 `strategy check` 查看原因。"}
+    },
     "strategy_new.outside_workspace": {
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "The workspace's strategies folder is a link out of the workspace: make it a plain folder inside the workspace, then run `strategy new` again.", "zh-CN": "工作区的策略文件夹是指向工作区外的链接：请把它改为工作区内的普通文件夹，然后再次运行 `strategy new`。"}
@@ -494,6 +526,26 @@
     "strategy.workspace_absent": {
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "Serve this research workspace before retrying the strategy command.", "zh-CN": "请先启动这个研究工作区，再重试策略命令。"}
+    },
+    "model_new.exists": {
+      "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "A model of this name is already in the workspace's models folder: give another name, or edit its file and run `model check` with the name.", "zh-CN": "工作区的模型文件夹中已有同名模型：请换一个名称，或编辑它的文件后运行 `model check`，并提供模型名。"}
+    },
+    "model_new.name_taken": {
+      "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "An installed model has this name: give the file in the workspace's models folder another one.", "zh-CN": "已安装的模型用了这个名称：请给工作区模型文件夹中的文件换一个名称。"}
+    },
+    "model_new.name_invalid": {
+      "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "A model's file name is lowercase letters, digits, '-' and '_', starting with a letter.", "zh-CN": "模型文件名由小写字母、数字、'-' 和 '_' 组成，并以字母开头。"}
+    },
+    "model_new.outside_workspace": {
+      "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "The workspace's models folder is a link out of the workspace: make it a plain folder inside the workspace, then run `model new` again.", "zh-CN": "工作区的模型文件夹是指向工作区外的链接：请把它改为工作区内的普通文件夹，然后再次运行 `model new`。"}
+    },
+    "model.workspace_absent": {
+      "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "Serve this research workspace before retrying the model command.", "zh-CN": "请先启动这个研究工作区，再重试模型命令。"}
     },
     "plugin_new.exists": {
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
@@ -585,15 +637,6 @@
       "words": {
         "en": "A child worker was still running when the Task's stop deadline expired. Read the Task's recovery view and check that the worker has ended before resuming.",
         "zh-CN": "任务的停止期限已到，但仍有子进程在运行。请查看任务恢复视图，确认子进程已退出后再恢复任务。"
-      }
-    },
-    "local_client.first_use_progress_full": {
-      "owner": "alphalattice.interface.local_application",
-      "kind": "MESSAGE",
-      "arguments": [],
-      "words": {
-        "en": "First use ran out of room to show another whole step. Inspect the Tasks it already started before continuing.",
-        "zh-CN": "首次使用的输出空间已用完，无法完整显示下一步。请先查看已启动的任务，再继续。"
       }
     },
     "local_client.road_wait_expired": {
@@ -719,6 +762,37 @@
     "report.process.reading": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Filing analysis", "zh-CN": "公告分析"}},
     "report.process.readers": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "Filing analysis ({n} analysts)", "zh-CN": "公告分析（{n} 位分析员）"}},
     "report.process.analyst": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "Analyst {n}", "zh-CN": "分析员 {n}"}},
+    "report.process.parts": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "n"
+      ],
+      "words": {
+        "en": "Filing analysis ({n} parts)",
+        "zh-CN": "公告分析（{n} 份材料）"
+      }
+    },
+    "report.process.part": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "n"
+      ],
+      "words": {
+        "en": "Part {n}",
+        "zh-CN": "材料 {n}"
+      }
+    },
+    "report.process.one_agent": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The filing analysis, the risk summary and the review committee were done in one session, one after another, without helpers.",
+        "zh-CN": "公告分析、风险汇总与评审会均在同一会话中依次完成，未使用助手。"
+      }
+    },
     "report.process.risks": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Risk summary", "zh-CN": "风险汇总"}},
     "report.process.meeting": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Review committee", "zh-CN": "评审会"}},
     "report.process.update": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Daily update", "zh-CN": "每日更新"}},
@@ -801,10 +875,12 @@
     "report.entry.files.needed": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["came", "needed"], "words": {"en": "{came}, needed {needed}", "zh-CN": "{came}，需要 {needed}"}},
     "report.entry.files.one": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["ended", "came"], "words": {"en": "{ended}: {came}", "zh-CN": "{ended}：{came}"}},
     "report.entry.files.passed": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["passed", "n"], "words": {"en": "{passed} of {n} versions passed", "zh-CN": "{n} 个版本中 {passed} 个通过"}},
+    "report.entry.files.untold": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["passed", "untold"], "words": {"en": "{passed}, {untold} undetermined", "zh-CN": "{passed}，{untold} 个无法判断"}},
     "report.entry.found": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Findings", "zh-CN": "发现"}},
     "report.entry.not_done": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Limits", "zh-CN": "局限"}},
     "report.entry.taught": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Lessons", "zh-CN": "经验"}},
     "report.entry.next": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Next", "zh-CN": "下一步"}},
+    "report.entry.nothing_new": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["why"], "words": {"en": "Nothing new: {why}", "zh-CN": "没有新的经验：{why}"}},
     "report.entry.unsaid": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "No record.", "zh-CN": "无记录。"}},
     "report.entry.unfinished": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "In progress.", "zh-CN": "进行中。"}},
     "report.entry.left": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Not closed; no conclusion yet.", "zh-CN": "尚未结束，暂无结论。"}},
@@ -845,6 +921,7 @@
     "report.entry.word.passed": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "passed", "zh-CN": "通过"}},
     "report.entry.word.failed": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "failed", "zh-CN": "未通过"}},
     "report.entry.word.short": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "insufficient sample", "zh-CN": "样本不足"}},
+    "report.entry.word.untold": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "undetermined", "zh-CN": "无法判断"}},
     "report.entry.word.none": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "no result", "zh-CN": "无结果"}},
     "report.entry.basis.try": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Strategy file", "zh-CN": "策略文件"}},
     "report.entry.basis.study": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Study", "zh-CN": "实验"}},
@@ -856,11 +933,15 @@
     "report.entry.left.behind": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["points"], "words": {"en": "Trailed the equal-weight benchmark by {points} points a year; not significant.", "zh-CN": "年化跑输等权基准 {points} 个百分点，差异不显著。"}},
     "report.entry.left.luck": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["t", "mark"], "words": {"en": "t {t}, below the threshold of {mark}; the excess is not significant.", "zh-CN": "t 值 {t}，低于临界值 {mark}，超额不显著。"}},
     "report.entry.left.short": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["days"], "words": {"en": "Only {days} trading days; insufficient sample.", "zh-CN": "仅 {days} 个交易日，样本不足。"}},
+    "report.entry.left.untold": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["t", "best"], "words": {"en": "t {t}, against {best} for the best test; undetermined on this list.", "zh-CN": "t 值 {t}，最优检验为 {best}；在这份名单上无法判断。"}},
     "report.entry.left.failed": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["what"], "words": {"en": "Run failed: {what}", "zh-CN": "运行失败：{what}"}},
     "report.entry.left.stopped": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Run failed.", "zh-CN": "运行失败。"}},
     "report.entry.left.elsewhere": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Its assessment could not be read in this workspace; no comparison.", "zh-CN": "评估结果在此工作区中无法读取，无法比较。"}},
     "report.entry.lead": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["points"], "words": {"en": "{points} points a year versus the equal-weight benchmark", "zh-CN": "相对等权基准年化 {points} 个百分点"}},
     "report.entry.figure.held": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Holdings", "zh-CN": "持仓数"}},
+    "report.entry.left.ranked_wrong": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["ic"], "words": {"en": "Ranked in reverse, mean IC {ic}.", "zh-CN": "排序方向相反，平均 IC {ic}。"}},
+    "report.entry.left.ranked_nothing": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["ic"], "words": {"en": "No significant ranking power, mean IC {ic}.", "zh-CN": "排序能力不显著，平均 IC {ic}。"}},
+    "report.entry.ranking": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["ic"], "words": {"en": "mean IC {ic}", "zh-CN": "平均 IC {ic}"}},
     "report.entry.figure.opened": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "New holdings", "zh-CN": "新增"}},
     "report.entry.figure.exited": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Exited", "zh-CN": "退出"}},
     "report.entry.figure.top": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Top 10 weight", "zh-CN": "前十大权重"}},
@@ -910,6 +991,9 @@
     "experience.label.review": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Review note", "zh-CN": "复盘笔记"}},
     "experience.label.hypothesis": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Hypothesis", "zh-CN": "假设"}},
     "data_layer.history_unavailable": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The Host's history is unavailable, so this Portfolio result cannot be published. Restore the Host history and try again.", "zh-CN": "Host 的历史记录不可用，因此无法发布此 Portfolio 结果。请恢复 Host 的历史记录后重试。"}},
+    "evidence_review.reads_the_newest_day": {"owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": ["newest", "replaced"], "words": {"en": "This review reads the book that enters on {newest}, the newest of its update. It replaced the update's book of {replaced}, which gets no review of its own.", "zh-CN": "这次评审读取 {newest} 入场的持仓，它是这次更新中最新的一份，已取代 {replaced} 入场的持仓；后者不再单独评审。"}},
+    "evidence_review.day_was_replaced": {"owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": ["asked", "newest"], "words": {"en": "No review will take this book, so read nothing for it: it enters on {asked}, and the same update replaced it with the book that enters on {newest}. The update's review reads {newest}; where the person asked for {asked}, tell them so.", "zh-CN": "这份持仓不会再有评审，不必为它阅读任何材料：它在 {asked} 入场，同一次更新已用 {newest} 入场的持仓取代了它。这次更新的评审读取 {newest} 的持仓；如果对方问的是 {asked}，请如实说明。"}},
+    "evidence_review.prepared_for_a_replaced_day": {"owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": ["asked", "newest"], "words": {"en": "This preparation was made for the book that enters on {asked}. The review reads the one that enters on {newest}, which replaced it in the same update, so nothing was read. Start the review without the preparation; where the person asked for {asked}, tell them which day it reads.", "zh-CN": "这份准备是为 {asked} 入场的持仓做的。评审读取的是 {newest} 入场的持仓，它在同一次更新中取代了前者，因此没有读取任何内容。请不带这份准备重新开始评审；如果对方问的是 {asked}，请说明评审读取的是哪一天。"}},
     "alternative_evidence.briefed_reading_unfiled": {
       "owner": "alphalattice.control.product_host",
       "kind": "MESSAGE",
@@ -923,6 +1007,7 @@
     "experience.trial_unknown": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "That trial is not in the Host's history.", "zh-CN": "Host 的历史中没有该试验。"}},
     "experience.class_width_unknown": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A class's width is recipe, method_version or method.", "zh-CN": "类别的宽度只能是 recipe、method_version 或 method。"}},
     "data_layer.file_entry_invalid": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The strategy file's entry is not in its form, so nothing was written and the file was not judged. The answer names the field at fault.", "zh-CN": "策略文件的登记内容不合格式，因此没有写入，文件也没有评判。回答中会指出有问题的字段。"}},
+    "data_layer.file_change_repeated": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Another version of this research already says this change, so nothing was written and the file was not judged. Say the one thing this file changes, with its new and its old value.", "zh-CN": "同一研究的另一个版本已经写了同样的改动，因此没有写入，文件也没有评判。请写明这个文件所改的一处及其新旧取值。"}},
     "data_layer.file_ledger_closed": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The Host's research history is not open, so this strategy file could not be entered and was not judged.", "zh-CN": "Host 的研究历史没有打开，因此无法登记这个策略文件，也没有评判它。"}},
     "data_layer.file_try_not_open": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "This run has no open entry for these bytes in this workspace, so no day was judged. Judge the file again: the same command enters it or goes on with its try.", "zh-CN": "这次运行在本工作区没有与该文件内容对应的未结登记，因此没有评判任何一天。请重新评判该文件：同一条命令会登记它，或继续原来的尝试。"}},
     "experience.known_at_invalid": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Use an ISO-8601 time with its offset for experience_known_at, for example 2026-12-18T00:00:00+00:00.", "zh-CN": "experience_known_at 请填写带时区偏移的 ISO-8601 时间，例如 2026-12-18T00:00:00+00:00。"}},
@@ -931,16 +1016,41 @@
     "experience.recovery_incomplete": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The Host could not recover all saved reviews when it opened history. This answer includes the experiences that were rendered.", "zh-CN": "Host 打开历史时未能恢复所有已保存的复盘。此回答包含已经生成的经验。"}},
     "experience.history_unavailable": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The Host's research history is unavailable, so its trial experience could not be read.", "zh-CN": "Host 的研究历史不可用，因此无法读取试验经验。"}},
     "experience.recall_model_unreadable": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A retrieval model pack is in the model store but cannot be read, so experiences cannot be recalled. Install the retrieval-store packs again with the pack command this answer gives.", "zh-CN": "检索模型包已在模型库中但无法读取，因此无法召回经验。请用本回答给出的模型包命令重新安装 retrieval-store 模型包。"}},
+    "portfolio_update.file_run_ended_earlier": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The file's run ended before the last completed session, so the sessions between were never asked. Nothing was started.", "zh-CN": "这个文件的运行在最近一个完整交易日之前就结束了，中间的交易日从未问过它。什么都没有开始。"}},
+    "portfolio_update.file_learned_unnamed": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The file learns, and what its judged run had learned was not given with it. Nothing was started.", "zh-CN": "这个文件会学习，但没有一并给出它在评判中学到的内容。什么都没有开始。"}},
     "strategy_file.invalid": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The file is no strategy as it stands.", "zh-CN": "这个文件还不是一个策略。"}},
     "strategy_file.not_checked": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The file has changed since its last passed check, or was never checked.", "zh-CN": "文件在上次检查通过后改过，或从未检查。"}},
     "strategy_check.file_absent": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "There is no such file in the workspace's strategies folder.", "zh-CN": "工作区的 strategies 文件夹里没有这个文件。"}},
+    "model_check.file_absent": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "There is no such file in the workspace's models folder.", "zh-CN": "工作区的 models 文件夹里没有这个文件。"}},
     "task_control.strategy_memory_unheld": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "This Linux cannot hold a strategy's process to its memory, so none of the file was run and its try stays open.", "zh-CN": "这台 Linux 无法限制策略进程的内存，所以没有运行文件，这次评判仍可继续。"}},
     "task_control.strategy_no_room": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "This computer has no memory free for a strategy's process now; nothing was started.", "zh-CN": "目前没有足够的内存来运行策略，什么都没有开始。"}},
-    "strategy_judge.entry_needed": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A file is entered before its first day: give its idea, a label and the chance it beats holding its list.", "zh-CN": "文件要先登记再运行：请给出想法、标签，以及它胜过持有名单的概率。"}},
+    "strategy_judge.entry_needed": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A file is entered before its first day: give its idea, a label and the chance you give it.", "zh-CN": "文件要先登记再运行：请写明想法、标签，以及你估计它成功的概率。"}},
+    "strategy_watch.label.read": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Compare a strategy at work with its history", "zh-CN": "策略跟踪"}},
+    "strategy_watch.not_at_work": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "No strategy of this name is at work.", "zh-CN": "这个名字的策略没有在运行。"}},
+    "strategy_watch.history_missing": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The history this strategy was put to work on is no longer in the workspace.", "zh-CN": "工作区里已经没有这个策略上线前的历史。"}},
+    "strategy_watch.history_too_short": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The history before this strategy went to work is shorter than a year, too short to say what is usual for it.", "zh-CN": "这个策略上线前的历史不到一年，太短，说不出它平常是什么样。"}},
+    "strategy_watch.history_has_no_excess": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Before it went to work this strategy earned exactly what it is measured against, so there is nothing to compare.", "zh-CN": "这个策略上线前和它的比较对象赚得一模一样，没有可比的差别。"}},
+    "strategy_watch.benchmark_missing": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The workspace holds no prices of the S&P 500 for the days this strategy was judged on.", "zh-CN": "工作区没有这个策略历史期间的标普 500 价格。"}},
+    "strategy_watch.cost_not_recorded": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "This strategy was judged at a trading cost its daily record does not keep.", "zh-CN": "这个策略按一种每日记录里没有的交易成本做的回测。"}},
+    "strategy_watch.history_unreadable": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "What this strategy did before it went to work could not be read.", "zh-CN": "这个策略上线前的记录读不出来。"}},
+    "strategy_judge.change_not_given": {"owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [], "words": {"en": "This version does not say what was changed: with your next one, `--change` says in one sentence the one thing changed, what it is now and what it was before.", "zh-CN": "这个版本没有写明改了什么：下一个版本请用 `--change` 一句话写明所改的一处，以及现在和原来的取值。"}},
+    "strategy_judge.considered_not_given": {"owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": ["form"], "words": {"en": "This version does not say what was weighed and left out: with your next one, `--considered '{form}'` says it, and `[]` that nothing was.", "zh-CN": "这个版本没有写明考虑过但未采用的想法：下一个版本请用 `--considered '{form}'` 写明，没有则写 `[]`。"}},
+    "strategy_judge.next_version": {"owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": ["count", "asked"], "words": {"en": "{asked} Versions of this question so far: {count}. Where more were asked for, write the next one with `strategy new`, its `--like` this file's name, change one thing in it, then check and judge it now, in this same turn and in this workspace. Another list is another question, and the person's to ask. Once all are judged, `next_commands.close` writes the question's end to a file: fill in the conclusion and the lesson, and `next_commands.send` sends it. The person reads the question, each idea, name and change, the conclusion and the lesson on a page: write them all in the language of the person's own sentence.", "zh-CN": "{asked}本问题目前有 {count} 个版本。如果要求更多版本，请在本轮内、在此工作区继续：用 `strategy new` 写下一个，`--like` 填本文件的名称，只改一处，随即检查并评判。换清单是另一个问题，由用户决定。全部评判后，`next_commands.close` 生成结题文件，填写结论和经验，再用 `next_commands.send` 提交。用户会在页面上读到问题、想法、名称、改动、结论和经验，请全部用用户原话的语言书写。"}},
+    "strategy_judge.question_asked": {"owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": ["asked"], "words": {"en": "The question: “{asked}”", "zh-CN": "问题：“{asked}”"}},
     "strategy_judge.list_not_held": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The file names a list this workspace does not hold.", "zh-CN": "文件所写的名单，本工作区没有。"}},
     "strategy_judge.no_past_scores": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The file asks for a model's scores, which no past day holds.", "zh-CN": "文件要用模型分数，而过去的日子没有。"}},
     "strategy_judge.history_too_short": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The workspace holds too little history to judge a file.", "zh-CN": "工作区的历史太短，无法评判文件。"}},
     "strategy_judge.list_cannot_be_held": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The list itself cannot be held over this span, so nothing can be judged beside it.", "zh-CN": "这段时间里名单本身无法持有，因此没有比较的基准。"}},
+    "strategy_judge.reference_not_in_yet": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The earlier SPY reference prices have not arrived yet. The judgement can continue once they are available.", "zh-CN": "早年的 SPY 参考行情尚未取得，取得后可继续评判。"}},
+    "strategy_judge.years_not_in_yet": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The prices of the earlier years are still being read, so nothing can be judged on them yet.", "zh-CN": "早年行情仍在读取，暂时无法评判。"}},
+    "strategy_judge.too_few_prices": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Too many of the list's companies have no price in one of its years, so it is not judged.", "zh-CN": "某一年内缺少行情的成分股过多，不予评判。"}},
+    "strategy_judge.learns_without_sectors": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A file that learns reads ranks inside sectors, and the sectors of this list's earlier days are not known.", "zh-CN": "会学习的策略需要行业内排名，而该名单早年的行业归属未知。"}},
+    "years_behind.gave_way": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Other work is running; the earlier years are read on after it.", "zh-CN": "正在执行其他任务，完成后继续读取早年行情。"}},
+    "years_behind.not_permitted": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The earlier years need the network, and it is not allowed now; they are read on once it is.", "zh-CN": "读取早年行情需要联网，当前未获许可；许可后继续。"}},
+    "years_behind.split_not_settled": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A company's share split is still being settled; the earlier years are read on after it.", "zh-CN": "一家公司的拆股尚待核定，之后继续读取早年行情。"}},
+    "years_behind.stopped": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The reading of the earlier years stopped; what was read is kept.", "zh-CN": "早年行情的读取已中断，已读部分保留。"}},
+    "years_behind.coming_in": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The prices of the earlier years are being read; it is judged once they are in.", "zh-CN": "正在读取早年行情，读完后评判。"}},
+    "years_behind.being_judged": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "It is being judged on the earlier years.", "zh-CN": "正在用早年行情评判。"}},
     "strategy_judge.stopped": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The judgement stopped; its try is open and the same command goes on.", "zh-CN": "评判中断，登记仍然有效；再次运行同一命令会接着做。"}},
     "strategy_judge.scorecard_unreadable": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The saved result of this test could not be read.", "zh-CN": "该检验保存的结果读取失败。"}},
     "strategy_judge.scorecard_elsewhere": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The result of this test is not in this workspace.", "zh-CN": "该检验的结果不在此工作区。"}},
@@ -979,13 +1089,47 @@
     "strategy_days.export_failed": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The export stopped; nothing was left under its name.", "zh-CN": "导出中断，没有留下任何以它命名的文件夹。"}},
     "feature.past_row_unavailable": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A factor value of that day can no longer be given back as it stood.", "zh-CN": "当天的一个因子值已经无法按当时的样子还原。"}},
     "strategy_days.label.export": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Export strategy days", "zh-CN": "导出策略日"}},
+    "data_take.asked_two_ways": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The table is asked in one way.", "zh-CN": "一张表只能用一种方式来取。"}},
+    "data_take.history_view": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Only the market's data is taken to a file.", "zh-CN": "只有行情数据可以取成文件。"}},
+    "data_take.name_unknown": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A company asked for is not here.", "zh-CN": "所要的公司里有一家这里没有。"}},
+    "data_take.list_unknown": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The index list asked for is not here.", "zh-CN": "所要的指数名单这里没有。"}},
+    "data_take.field_unknown": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A field asked for is not here.", "zh-CN": "所要的字段里有一个这里没有。"}},
+    "data_take.field_is_a_factor": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A field asked for is a factor.", "zh-CN": "所要的字段里有一个是因子。"}},
+    "data_take.day_invalid": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The span of days cannot be read.", "zh-CN": "起止日期无法使用。"}},
+    "data_take.empty": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "There is nothing to take.", "zh-CN": "没有可取的内容。"}},
+    "data_take.too_many_rows": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The table is too long for one file.", "zh-CN": "这张表太长，一个文件放不下。"}},
+    "data_take.folder_is_a_link": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The folder for taken tables leads elsewhere.", "zh-CN": "存放表格的文件夹指向了别处。"}},
+    "data_take.not_written": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The file was not written.", "zh-CN": "文件没有写成。"}},
+    "data_take.label.take": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Take market data to a file", "zh-CN": "把行情数据取成文件"}},
+    "data_ask.label.ask": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Query market data", "zh-CN": "查询市场数据"}},
+    "data_ask.label.show": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "List available data", "zh-CN": "查看可用数据"}},
     "experience.label.sql": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Experience SQL", "zh-CN": "经验 SQL"}},
-    "experience.sql_invalid": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "One SELECT of 1 to 8,192 characters is read; any other statement, or more than one, is refused.", "zh-CN": "只读取一条 SELECT，长 1 到 8,192 个字符；其他语句或多条语句一律拒绝。"}},
+    "experience.sql_invalid": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "One SELECT of 1 to 8,192 characters is read.", "zh-CN": "只接受一条 SELECT，长 1 到 8,192 个字符。"}},
     "experience.sql_names_a_path": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The answer held a path of this machine, which is never given.", "zh-CN": "结果中含有本机的路径，路径从不给出。"}},
-    "experience.sql_off_the_surface": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The statement read past the history's views: it may name the views and their macros, its own CTEs and range, generate_series or unnest, and no engine setting or catalog function.", "zh-CN": "该语句越出了历史视图：只能引用这些视图及其宏、自身的 CTE 以及 range、generate_series 或 unnest，不能调用读取引擎设置或目录的函数。"}},
-    "experience.sql_refused": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "DuckDB refused or failed the statement; its kind is in statement_error, its words withheld.", "zh-CN": "DuckDB 拒绝或未能执行该语句；statement_error 中给出其错误类别，原话不予给出。"}},
+    "experience.sql_off_the_surface": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The statement reads something `data show` does not list.", "zh-CN": "语句读取了 `data show` 未列出的内容。"}},
+    "experience.sql_refused": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The statement was not answered.", "zh-CN": "语句未能执行。"}},
+    "experience.sql_too_long": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The question ran out of time.", "zh-CN": "查询超时。"}},
+    "experience.sql_too_large": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The question ran out of memory.", "zh-CN": "查询超出内存上限。"}},
+    "experience.sql_busy": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The question was not answered.", "zh-CN": "查询未得到回答。"}},
+    "experience.sql_unreadable": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The statement cannot be read as SQL.", "zh-CN": "语句不符合 SQL 语法。"}},
     "experience.recall_query_invalid": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A recall query is 1 to 512 characters and its limit 1 to 20.", "zh-CN": "召回的查询为 1 到 512 个字符，数量上限为 1 到 20。"}},
-    "experience.note_incomplete": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A note says its hypothesis, method and conclusion, each a sentence, and each lesson is a sentence.", "zh-CN": "笔记要写明它的假设、做法和结论，每项一句话，每条教训也是一句话。"}},
+    "experience.finding_by_its_author": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "That work taught the lesson; a later work of another goal says whether it holds.", "zh-CN": "这条经验由该项工作得出，应由其他目标的后续工作验证。"}},
+    "experience.finding_needs_lesson": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Same and apart are said of two lessons; name the later one as lesson:<id>.", "zh-CN": "“相同”和“分开”针对两条经验，请以 lesson:<id> 指明后一条。"}},
+    "experience.finding_not_later": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "That work's goal began before the lesson was known, so it cannot bear it out or break it.", "zh-CN": "该项工作的目标早于这条经验，不能用于验证或推翻它。"}},
+    "experience.finding_unknown": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "What is found of a lesson is same, apart, holds or fails.", "zh-CN": "对经验的发现只能是 same、apart、holds 或 fails。"}},
+    "experience.finding_work_unknown": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The work named is not in this workspace's history, or belongs to no goal.", "zh-CN": "本工作区的历史中没有这项工作，或它不属于任何目标。"}},
+    "experience.direction_ambiguous": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Several directions have an ID with that end. Name one by its whole ID.", "zh-CN": "有多条研究方针的 ID 以这几位结尾，请使用完整 ID 指定其中一条。"}},
+    "experience.direction_unknown": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "This workspace keeps no direction by that ID; `alphalattice direction list` names each.", "zh-CN": "当前工作区没有这个 ID 的研究方针，可用 `alphalattice direction list` 查看全部。"}},
+    "direction.kept": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Kept in the person's own words; every later research is handed it as it opens. Tell the person so in one line, and ask nothing.", "zh-CN": "已按用户原话保存，今后每项研究开始时都会先读到。请用一句话告知用户，无需提问。"}},
+    "direction.taken_back": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Taken back: no later research is handed it, and it stays in the record. Tell the person so in one line.", "zh-CN": "已撤回，今后的研究不再读到，记录中仍会保留。请用一句话告知用户。"}},
+    "direction.label.keep": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Research direction kept", "zh-CN": "保存研究方针"}},
+    "direction.label.take_back": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Research direction taken back", "zh-CN": "撤回研究方针"}},
+    "experience.lesson_unknown": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "That lesson is not in the Host's history, or its words are no longer kept.", "zh-CN": "Host 的历史中没有这条经验，或其内容已不再保留。"}},
+    "experience.label.weigh": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Finding on a lesson", "zh-CN": "经验验证记录"}},
+    "experience.lesson.which_fits": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Earlier lessons about the same stand beside yours. Where one says the same, or yours shows that it holds or fails, record that word with `alphalattice experience weigh`; say nothing where yours is new.", "zh-CN": "同一主题已有较早的经验。若内容相同，或你的经验表明它成立或不成立，请用 `alphalattice experience weigh` 记录；若是新的经验，则无需记录。"}},
+    "experience.about_invalid": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "What a lesson is about is a list, each of it a kind (one word in small letters, as instrument or factor) and a name of at most 120 characters.", "zh-CN": "经验所涉对象须为列表，每项包含类别（一个小写英文词，如 instrument 或 factor）和不超过 120 个字符的名称。"}},
+    "experience.label.about": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Subjects of a lesson", "zh-CN": "经验所涉对象"}},
+    "experience.note_incomplete": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A note says its hypothesis, method and conclusion, each a sentence, and each lesson is a sentence, with any facts it cites and what it is about.", "zh-CN": "笔记须写明假设、方法和结论，各一句话；每条经验也是一句话，可附引用的事实和所涉对象。"}},
     "experience.layer_unknown": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A note reviews a trial, a Task or a goal.", "zh-CN": "笔记复盘的是一个试验、一个任务或一个目标。"}},
     "experience.verdict_unknown": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A verdict is success, failure or inconclusive.", "zh-CN": "结论只能是 success、failure 或 inconclusive。"}},
     "experience.unit_unknown": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "That trial or Task is not in the Host's history.", "zh-CN": "Host 的历史中没有该试验或任务。"}},
@@ -1140,14 +1284,18 @@
     "workbench.page.data_gap_out": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "{n} companies excluded", "zh-CN": "{n} 家公司未纳入"}},
     "workbench.page.data_gap_out_one": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "{n} company excluded", "zh-CN": "{n} 家公司未纳入"}},
     "workbench.page.data_gap_out_young": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n", "years"], "words": {"en": ", {n} with under {years} years of prices", "zh-CN": "，其中 {n} 家价格历史不足 {years} 年"}},
+    "workbench.page.data_gap_out_new": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": ", {n} too new to rank", "zh-CN": "，其中 {n} 家上市时间较短，暂不参与排名"}},
     "workbench.page.data_gap_out_then": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Not used in research or holdings", "zh-CN": "不参与研究与建仓"}},
     "workbench.page.data_gap_left": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Past index members are not in the history", "zh-CN": "历史不含已退出指数的公司"}},
     "workbench.page.data_gap_left_then": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Backtest returns are overstated", "zh-CN": "回测收益偏高"}},
     "workbench.page.data_out": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "{n} companies excluded", "zh-CN": "{n} 家公司未纳入"}},
     "workbench.page.data_why_young": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["years"], "words": {"en": "Under {years} years of prices", "zh-CN": "价格历史不足 {years} 年"}},
+    "workbench.page.data_why_new": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Too new to rank", "zh-CN": "上市时间较短，暂不参与排名"}},
     "workbench.page.data_why_prices": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Prices failed verification", "zh-CN": "价格未通过核对"}},
     "workbench.page.data_why_history": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Incomplete price history", "zh-CN": "价格记录不完整"}},
     "workbench.page.data_why_sector": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Sector unknown", "zh-CN": "行业未知"}},
+    "workbench.page.data_sessions_held": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Trading days", "zh-CN": "交易日数"}},
+    "workbench.page.data_ranked_from": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Can be ranked from", "zh-CN": "可排名日期"}},
     "workbench.page.data_years_held": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Years", "zh-CN": "年数"}},
     "workbench.page.workspace_not_read": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Workspace unavailable", "zh-CN": "工作区读取失败"}},
     "workbench.page.read_failed_why": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Saved data and results are unaffected. Try again.", "zh-CN": "已保存的数据与结果不受影响，请重试。"}},
@@ -1283,8 +1431,14 @@
     "workbench.page.record_find": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Search names, questions, findings or ID", "zh-CN": "搜索名称、问题、结论或 ID"}},
     "workbench.page.record_halted": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["step"], "words": {"en": "Stopped at “{step}”.", "zh-CN": "中断于“{step}”。"}},
     "workbench.page.record_about": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "About this work", "zh-CN": "工作信息"}},
+    "workbench.page.record_file_ranking": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["ic", "span"], "words": {"en": "Mean IC {ic}, {span}", "zh-CN": "平均 IC {ic}，{span}"}},
+    "workbench.page.record_ranking": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["ic"], "words": {"en": "mean IC {ic}", "zh-CN": "平均 IC {ic}"}},
+    "workbench.page.record_best_ranking": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["ic"], "words": {"en": "best mean IC {ic}", "zh-CN": "最优平均 IC {ic}"}},
     "workbench.page.record_id": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "ID", "zh-CN": "ID"}},
     "workbench.page.record_kind": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Kind", "zh-CN": "类别"}},
+    "workbench.page.record_directions": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Research directions", "zh-CN": "研究方针"}},
+    "workbench.page.record_followed": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Followed", "zh-CN": "已遵循"}},
+    "workbench.page.record_not_followed": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Not followed", "zh-CN": "未遵循"}},
     "workbench.page.record_none": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "No research yet", "zh-CN": "暂无研究记录"}},
     "workbench.page.record_not_read": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Research log unavailable", "zh-CN": "研究记录读取失败"}},
     "workbench.page.record_opened": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Started", "zh-CN": "开始"}},
@@ -1500,6 +1654,9 @@
     "workbench.page.storage_clean_stopped": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Last cleanup incomplete", "zh-CN": "上次清理未完成"}},
     "workbench.page.storage_clean_go_on": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Resume cleanup", "zh-CN": "继续清理"}},
     "workbench.page.settings_version_notes": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Release notes", "zh-CN": "更新内容"}},
+    "workbench.page.index_confirm_and_later": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Confirm this and the later ones", "zh-CN": "批准本次及今后的指数调整"}},
+    "workbench.page.index_renamed": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["new", "old"], "words": {"en": "{old} is now {new}, the same company. Once you confirm, a position held as {old} exits; {new} enters only if a strategy picks it.", "zh-CN": "{old} 已更换代码为 {new}，属同一家公司。批准后，以 {old} 持有的仓位将退出；仅当策略选中 {new} 时才会新增。"}},
+    "workbench.page.index_new_ticker": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "New ticker", "zh-CN": "更换代码"}},
     "workbench.page.settings_version_confirm": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Review and confirm", "zh-CN": "查看后请确认"}},
     "workbench.page.settings_version_kept": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Results, reviews and tasks verified against this version", "zh-CN": "结果、复核与任务均已按此版本核对"}},
     "workbench.page.ask_backup": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Back up this workspace now?", "zh-CN": "立即备份此工作区？"}},
@@ -1545,7 +1702,7 @@
     "workbench.page.strategies_choose": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Switch strategy", "zh-CN": "切换策略"}},
     "workbench.page.strategies_holdings": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Open holdings", "zh-CN": "查看持仓"}},
     "workbench.page.strategies_recent": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Recent rebalances", "zh-CN": "最近调仓"}},
-    "workbench.page.strategies_holds": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Latest holdings", "zh-CN": "当前持仓"}},
+    "workbench.page.strategies_holds": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Latest holdings", "zh-CN": "最新持仓"}},
     "workbench.page.strategies_holds_all": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "All {n}", "zh-CN": "查看全部 {n} 只"}},
     "workbench.page.strategies_days": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "{n} days", "zh-CN": "近 {n} 天"}},
     "workbench.page.strategies_rule": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Rules", "zh-CN": "策略规则"}},
@@ -1558,6 +1715,7 @@
     "workbench.page.model_holds": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Effective", "zh-CN": "有效"}},
     "workbench.page.model_fading": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Decaying", "zh-CN": "衰减"}},
     "workbench.page.model_unproven": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Not significant", "zh-CN": "不显著"}},
+    "workbench.page.model_untold": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Undetermined", "zh-CN": "无法判断"}},
     "workbench.page.model_no_record": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "No record", "zh-CN": "无记录"}},
     "workbench.page.model_order": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Order", "zh-CN": "排序"}},
     "workbench.page.model_order_use": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Active first", "zh-CN": "在用优先"}},
@@ -1663,6 +1821,9 @@
     "workbench.page.model_records_not_read": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Records of this model unavailable", "zh-CN": "该模型的记录读取失败"}},
     "workbench.page.model_kinds": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Methods and plugins", "zh-CN": "方法与插件"}},
     "workbench.page.model_kinds_methods": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Available training methods", "zh-CN": "可用训练方法"}},
+    "workbench.page.model_own_file": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Own file", "zh-CN": "自编文件"}},
+    "workbench.page.model_judged": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Assessed on", "zh-CN": "评估时间"}},
+    "workbench.page.model_its_try": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Open backtest", "zh-CN": "查看回测"}},
     "workbench.page.model_kinds_plugins": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Plugins", "zh-CN": "插件"}},
     "workbench.page.model_kind": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Method", "zh-CN": "方法"}},
     "workbench.page.model_plugin": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Plugin", "zh-CN": "插件"}},
@@ -1672,8 +1833,41 @@
     "workbench.page.model_off": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Off", "zh-CN": "未启用"}},
     "workbench.page.model_refused": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Unavailable", "zh-CN": "不可用"}},
     "workbench.page.model_no_plugin": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "No plugins. Your agent can install one.", "zh-CN": "暂无插件，可由智能体安装。"}},
+    "workbench.page.watch_at_work": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Strategies in use", "zh-CN": "在用策略"}},
+    "workbench.page.watch_name": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Name", "zh-CN": "名称"}},
+    "workbench.page.watch_days": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Days in use", "zh-CN": "上线天数"}},
+    "workbench.page.watch_month": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Excess, last month", "zh-CN": "近一月超额"}},
+    "workbench.page.watch_range_word": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Usual range", "zh-CN": "常见范围"}},
+    "workbench.page.watch_range": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["high", "low"], "words": {"en": "{low} to {high}", "zh-CN": "{low} 至 {high}"}},
+    "workbench.page.watch_range_what": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Usual range: of the whole excess since it went into use, where eight in ten stand. Status: whether each day's excess has lately kept below the average of its history.", "zh-CN": "常见范围：上线以来总超额的常见范围，十次中有八次落在其中。状态：近来每日超额是否持续低于历史平均。"}},
+    "workbench.page.watch_fall": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Drawdown now", "zh-CN": "当前回撤"}},
+    "workbench.page.watch_deepest": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Deepest in history", "zh-CN": "历史最深"}},
+    "workbench.page.watch_deepest_is": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["value"], "words": {"en": "Deepest in history {value}", "zh-CN": "历史最深 {value}"}},
+    "workbench.page.watch_state": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Status", "zh-CN": "状态"}},
+    "workbench.page.watch_usual": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "In line with its history", "zh-CN": "与历史表现一致"}},
+    "workbench.page.watch_usual_days": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "{n} days in use, in line with its history", "zh-CN": "上线 {n} 天，与历史表现一致"}},
+    "workbench.page.watch_below": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["day"], "words": {"en": "Below its history since {day}", "zh-CN": "自 {day} 起低于历史表现"}},
+    "workbench.page.watch_from": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["day"], "words": {"en": "Since {day}", "zh-CN": "{day} 起"}},
+    "workbench.page.watch_few": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["needed"], "words": {"en": "Under {needed} days", "zh-CN": "不足 {needed} 天"}},
+    "workbench.page.watch_few_days": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n", "needed"], "words": {"en": "{n} days in use; compared with its history from day {needed}", "zh-CN": "上线 {n} 天，满 {needed} 天后与历史表现对照"}},
+    "workbench.page.watch_few_days_one": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n", "needed"], "words": {"en": "{n} day in use; compared with its history from day {needed}", "zh-CN": "上线 {n} 天，满 {needed} 天后与历史表现对照"}},
+    "workbench.page.watch_no_days": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["needed"], "words": {"en": "No day counted yet; compared with its history from day {needed}", "zh-CN": "尚无计入的交易日，满 {needed} 天后与历史表现对照"}},
+    "workbench.page.watch_since": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Performance in use", "zh-CN": "上线后表现"}},
+    "workbench.page.watch_fall_since": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Drawdown", "zh-CN": "回撤"}},
+    "workbench.page.watch_fall_note": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "From its highest day in use", "zh-CN": "自上线后最高点"}},
+    "workbench.page.watch_excess": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Excess", "zh-CN": "超额"}},
+    "workbench.page.watch_against_sp500_with_dividends": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "vs. S&P 500 with dividends", "zh-CN": "相对标普 500（含股息）"}},
+    "workbench.page.watch_against_its_list_held": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "vs. its own list, equal weight", "zh-CN": "相对自身股票池等权持有"}},
+    "workbench.page.watch_uncounted": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["days"], "words": {"en": "Not counted: {days}", "zh-CN": "未计入：{days}"}},
+    "workbench.page.watch_uncounted_backfilled": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "{n} filled in afterwards", "zh-CN": "事后补录 {n} 天"}},
+    "workbench.page.watch_uncounted_no_review": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "{n} without a review", "zh-CN": "未复核 {n} 天"}},
+    "workbench.page.watch_uncounted_outcome_not_yet_settled": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "{n} not settled", "zh-CN": "未结算 {n} 天"}},
+    "workbench.page.watch_uncounted_no_benchmark": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "{n} without a benchmark price", "zh-CN": "缺基准价格 {n} 天"}},
+    "workbench.page.watch_not_read": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Results in use unavailable", "zh-CN": "上线后表现读取失败"}},
+    "workbench.page.watch_unknown": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "This strategy's results in use cannot be read", "zh-CN": "无法读取该策略的上线后表现"}},
     "workbench.page.strategies_every": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "All strategies", "zh-CN": "全部策略"}},
     "workbench.page.strategies_judged": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Assessment", "zh-CN": "评估"}},
+    "workbench.page.strategies_against": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Benchmark", "zh-CN": "基准"}},
     "workbench.page.strategies_returns": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Return", "zh-CN": "收益"}},
     "workbench.page.strategies_by": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Returns by", "zh-CN": "收益周期"}},
     "workbench.page.strategies_by_year": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "By year", "zh-CN": "按年"}},
@@ -1974,6 +2168,8 @@
     "workbench.page.judged_passed": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Passed", "zh-CN": "通过"}},
     "workbench.page.judged_failed": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Failed", "zh-CN": "未通过"}},
     "workbench.page.judged_short": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Insufficient sample", "zh-CN": "样本不足"}},
+    "workbench.page.judged_untold": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Undetermined", "zh-CN": "无法判断"}},
+    "workbench.page.judged_too_few": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Too few years to judge", "zh-CN": "历史年限不足，无法评判"}},
     "workbench.page.judged_stopped": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Run failed", "zh-CN": "运行失败"}},
     "workbench.page.judged_waiting": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Pending test", "zh-CN": "待验证"}},
     "workbench.page.judged_none": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Not assessed", "zh-CN": "未评估"}},
@@ -2014,6 +2210,7 @@
     "workbench.page.factor_ahead": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "next {n} trading days", "zh-CN": "预测其后 {n} 个交易日"}},
     "workbench.page.factor_picture": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Which factors hold", "zh-CN": "因子有效性"}},
     "workbench.page.factor_passed": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "{n} passed", "zh-CN": "{n} 个通过"}},
+    "workbench.page.judged_untold_n": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "{n} undetermined", "zh-CN": "{n} 个无法判断"}},
     "workbench.page.factor_stands": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["mark", "most"], "words": {"en": "Threshold {mark}, highest {most}. The more factors tested together, the higher the threshold.", "zh-CN": "临界值 {mark}，最高 {most}。同时检验的因子越多，临界值越高。"}},
     "workbench.page.factor_spread_over": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["each"], "words": {"en": "Long-short spread, {each}", "zh-CN": "多空收益差，{each}"}},
     "workbench.page.factor_factor": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Factor", "zh-CN": "因子"}},
@@ -2095,7 +2292,6 @@
     "workbench.page.factor_origin_common": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A common measure, from no one paper", "zh-CN": "通用指标，没有单一出处"}},
     "workbench.page.factor_origin_own": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The product's own formula, from no paper", "zh-CN": "产品自有公式，没有对应论文"}},
     "workbench.page.factor_known": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Known limits", "zh-CN": "已知局限"}},
-    "workbench.page.factor_known_after": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Returns of published factors fell 58% on average after publication.", "zh-CN": "公开发表的因子，发表后收益平均下降 58%。"}},
     "workbench.page.factor_q": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "q value", "zh-CN": "q 值"}},
     "workbench.page.factor_course_up": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n", "all"], "words": {"en": "{n} of {all} periods positive", "zh-CN": "{all} 段中 {n} 段为正"}},
     "workbench.page.factor_all": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "All {n} factors", "zh-CN": "全部 {n} 个因子"}},
@@ -2120,17 +2316,6 @@
     "workbench.page.factor_family_reversal": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Reversal", "zh-CN": "反转"}},
     "workbench.page.factor_family_volume": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Price-volume", "zh-CN": "量价"}},
     "workbench.page.factor_family_seasonality": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Seasonality", "zh-CN": "季节性"}},
-    "workbench.page.factor_known_liquidity": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Strongest in small caps, where trading costs are highest.", "zh-CN": "在小市值公司中最强，而其交易成本也最高。"}},
-    "workbench.page.factor_known_systematic": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "High-beta stocks have not been compensated for their risk.", "zh-CN": "高贝塔股票的收益不足以补偿其风险。"}},
-    "workbench.page.factor_known_technical": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Early results are not significant once all tested rules are counted.", "zh-CN": "计入全部已检验的规则后，早期表现不再显著。"}},
-    "workbench.page.factor_known_moments": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Past skewness is a weak predictor of future skewness.", "zh-CN": "历史偏度对未来偏度的预测力弱。"}},
-    "workbench.page.factor_known_trend": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Overlaps with momentum: nearness to the high explains much of it.", "zh-CN": "与动量重叠：动量收益的较大部分来自接近高点的股票。"}},
-    "workbench.page.factor_known_volatility": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Weakens under other weightings or without small caps.", "zh-CN": "改变加权方式或剔除小市值公司后，效果减弱。"}},
-    "workbench.page.factor_known_lottery": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Overlaps with idiosyncratic volatility and explains part of it.", "zh-CN": "与特质波动率重叠，可解释其一部分。"}},
-    "workbench.page.factor_known_momentum": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Can lose heavily when the market rebounds from a crash.", "zh-CN": "市场大跌后反弹时，可能出现大幅亏损。"}},
-    "workbench.page.factor_known_reversal": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "High turnover; costs absorb most of the return.", "zh-CN": "换手率高，成本抵消大部分收益。"}},
-    "workbench.page.factor_known_volume": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Volume jumps around earnings and index changes, unrelated to fundamentals.", "zh-CN": "财报与指数调整前后成交量突变，与基本面无关。"}},
-    "workbench.page.factor_known_seasonality": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The paper averages many years; a single year is noisy.", "zh-CN": "原文使用多年同月均值；此处仅用一年，噪声较大。"}},
     "workbench.page.factor_name_amihud_21": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Illiquidity (1 month)", "zh-CN": "非流动性（一个月）"}},
     "workbench.page.factor_name_amihud_252": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Illiquidity (1 year)", "zh-CN": "非流动性（一年）"}},
     "workbench.page.factor_name_beta_252": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Market beta (1 year)", "zh-CN": "市场贝塔（一年）"}},
@@ -2264,10 +2449,24 @@
     "workbench.page.tries_verdict": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Verdict", "zh-CN": "结论"}},
     "workbench.page.tries_then": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "At evaluation", "zh-CN": "评估时"}},
     "workbench.page.tries_now": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Current", "zh-CN": "当前"}},
+    "workbench.page.tries_robust": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Robustness", "zh-CN": "稳健性"}},
+    "workbench.page.tries_dearer": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Cost sensitivity", "zh-CN": "成本敏感性"}},
+    "workbench.page.tries_dearer_tip": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Annual excess if trading cost two and three times as much, ± standard error", "zh-CN": "交易成本为两倍、三倍时的年化超额，± 为标准误"}},
+    "workbench.page.tries_dearer_at": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n", "value", "error"], "words": {"en": "{n}× cost {value} ± {error}", "zh-CN": "{n} 倍成本 {value} ± {error}"}},
+    "workbench.page.tries_since": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Out of sample", "zh-CN": "样本外"}},
+    "workbench.page.tries_since_tip": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["day"], "words": {"en": "Sessions after {day}, since when its file has not changed; it cannot have been fitted to them", "zh-CN": "文件自 {day} 起未改动，此后的交易日，策略或模型不可能针对这些日子调整"}},
+    "workbench.page.tries_since_day": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "{n} session", "zh-CN": "{n} 个交易日"}},
+    "workbench.page.tries_since_days": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "{n} sessions", "zh-CN": "{n} 个交易日"}},
+    "workbench.page.tries_since_waits": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "Assessed from {n} sessions", "zh-CN": "满 {n} 个交易日后评估"}},
+    "workbench.page.tries_since_tested": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "{n} of them tested", "zh-CN": "其中 {n} 日已检验"}},
+    "workbench.page.tries_since_excess": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n", "value", "error"], "words": {"en": "Excess {value} ± {error} over {n} tested, not annualized", "zh-CN": "已检验 {n} 日累计超额 {value} ± {error}，未年化"}},
+    "workbench.page.tries_since_ic": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n", "value", "error"], "words": {"en": "IC {value} ± {error} over {n} tested", "zh-CN": "已检验 {n} 日 IC {value} ± {error}"}},
     "workbench.page.tries_a_side": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "{n} basis points a side", "zh-CN": "单边 {n} 个基点"}},
     "workbench.page.tries_why_not": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Why it did not run", "zh-CN": "未运行原因"}},
     "workbench.page.tries_go_on": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Next step", "zh-CN": "后续步骤"}},
     "workbench.page.tries_ask_again": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["name", "id"], "words": {"en": "Correct the file of “{name}” (ID {id}) and test it again.", "zh-CN": "修正“{name}”（ID {id}）的文件并重新检验。"}},
+    "workbench.page.tries_use": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Put it to work", "zh-CN": "投入使用"}},
+    "workbench.page.tries_use_ask": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["name", "id"], "words": {"en": "Put “{name}” (ID {id}) to work.", "zh-CN": "将“{name}”（ID {id}）投入使用。"}},
     "workbench.page.tries_failed_line": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A line of its file failed; the test did not finish.", "zh-CN": "文件中有一行出错，检验未完成。"}},
     "workbench.page.tries_failed_answer": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The weights from its file break the rules; the test did not finish.", "zh-CN": "文件给出的权重不符合规则，检验未完成。"}},
     "workbench.page.tries_failed_room": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Its file exceeded the memory limit; the test was stopped.", "zh-CN": "文件占用内存超过上限，检验已中止。"}},
@@ -2358,6 +2557,7 @@
     "workbench.page.work_evidence_install": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Installing filing search", "zh-CN": "安装公告检索"}},
     "workbench.page.work_strategy_activation": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Activating a strategy", "zh-CN": "启用策略"}},
     "workbench.page.work_study_verification_sweep": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Verifying saved studies", "zh-CN": "核对已保存研究"}},
+    "workbench.page.work_years_behind": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Reading the earlier years' prices", "zh-CN": "读取早年行情"}},
     "workbench.page.work_strategy_judge": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Assessing a strategy", "zh-CN": "评估策略"}},
     "workbench.page.work_portfolio_public_protected_finalization": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Final test", "zh-CN": "最终检验"}},
     "workbench.page.step_verify_request": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "checking the request", "zh-CN": "核对请求"}},
@@ -2466,6 +2666,8 @@
       "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "More than one strategy runs forward or holds research updates here, so the one meant would be a guess: name it with --package and the strategy package ID (`next_requests` offers each strategy's request, and `strategy_package_ids` names them), or read one update with --task.", "zh-CN": "这里有不止一个策略在前瞻运行或保有研究更新，因此所指的是哪一个只能靠猜测：请用 用 --package 指定策略包 ID 指明（`next_requests` 提供每个策略的请求，`strategy_package_ids` 列出它们），或用 --task 读取某一次更新。"}
     },
+    "research_update.index_change_first": {"owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [], "words": {"en": "The index changed its list and the person has nothing to answer: their yes to the daily update covers it, or no company joined or left. Run the offered data update yourself: it takes the change; then plan this date again.", "zh-CN": "指数已调整成分股，用户对每日更新的授权已涵盖此项调整，无需询问。请自行运行所提供的数据更新以采用新名单，随后重新规划该日期。"}},
+    "research_update.later_index_changes_not_offered": {"owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [], "words": {"en": "The index's later changes can be approved only with a change of the index itself, on a list the daily update runs on. This confirmation is not one. Nothing was approved. Confirm it alone.", "zh-CN": "只有在确认指数自身的成分股调整、且每日更新使用该名单时，才能一并批准今后的调整。本次确认不属于这种情况，未作任何批准。请仅确认本次变更。"}},
     "research_update.workspace_transition_required": {
       "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "The workspace's inputs have an unfinished transition or data decision. The current positions are kept. Send the offered input owner's request yourself, as the agent, without asking the person unless that request names the person; then plan this date again.", "zh-CN": "工作区输入仍有未完成的变更或数据决策。当前仓位保留。由你作为智能体直接发送所提供的输入所有者请求，无需询问用户，除非该请求注明由用户处理；之后重新规划该日期。"}
@@ -2548,13 +2750,22 @@
       "arguments": [],
       "words": {"en": "Read or checked (ending weight)", "zh-CN": "已阅读或核查（期末权重）"}
     },
+    "committee.agenda_key.detail": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": ["subject", "points"],
+      "words": {
+        "en": "Use agenda point aliases (T<number>) or holding aliases (H<number>) as keys in committee_message.positions; {subject} is neither. Cite fact aliases (S<number>) in the text. The agenda holds {points}. Send the offered correction.",
+        "zh-CN": "`committee_message.positions` 的键应使用议题别名 T<number> 或持仓别名 H<number>，{subject} 两者都不是。事实别名 S<number> 请在正文中引用。议程包含 {points}。请发送提供的更正。"
+      }
+    },
     "committee.agenda.detail": {
       "owner": "alphalattice.control.product_host.composition",
       "kind": "MESSAGE",
       "arguments": ["subject", "points"],
       "words": {
-        "en": "This message names {subject}, which the agenda does not hold; it holds {points}. Use agenda point aliases (T<number>) or holding aliases (H<number>) as keys in committee_message.positions. Cite fact aliases (S<number>) in the text. The PM may raise one below-line point through a REPLY's positions; other messages name only agenda or raised points, which `agenda_points` lists. Send the offered correction, or revise the named text field.",
-        "zh-CN": "此消息指明了议程中没有的 {subject}；议程包含 {points}。`committee_message.positions` 的键应使用议题别名 T<number> 或持仓别名 H<number>。事实别名 S<number> 在正文中引用。PM 可在一条 REPLY 的立场中提请讨论一个议程线以下的议题。其他消息只能指明 `agenda_points` 所列的议题或已提请的议题。请发送提供的更正，或修改所指明的文本字段。"
+        "en": "This message names {subject}, which the agenda does not hold; it holds {points}. The PM may raise one below-line point through a REPLY's positions; other messages name only agenda or raised points, which `agenda_points` lists. Send the offered correction, or revise the named text field.",
+        "zh-CN": "此消息指明了议程中没有的 {subject}；议程包含 {points}。PM 可在一条 REPLY 的立场中提请讨论一个议程线以下的议题。其他消息只能指明 `agenda_points` 所列的议题或已提请的议题。请发送提供的更正，或修改所指明的文本字段。"
       }
     },
     "committee.facts.detail": {
@@ -2656,8 +2867,8 @@
       "kind": "MESSAGE",
       "arguments": ["subject", "note"],
       "words": {
-        "en": "To record experience, start alphalattice_maintainer in RECORD mode with Goal {subject}, the person's corrections in their own words, and the Tasks' readbacks. Use the experience command in next_templates. Give it the verified verdict (success, failure or inconclusive) and the path to the note you filled from this form: {note}. Tell the person in one line what was added, merged or deleted.",
-        "zh-CN": "要记录经验，请以 `RECORD` 模式启动 `alphalattice_maintainer`，提供目标 {subject}、用户的纠正原话和任务回读。使用 next_templates 中的 experience 命令，填入核实后的结果（success、failure 或 inconclusive）和按此格式填写的笔记的路径：{note}。用一句话告知用户新增、合并或删除了什么。"
+        "en": "To record experience, start alphalattice_maintainer in RECORD mode with Goal {subject}, the person's corrections in their own words, and the Tasks' readbacks. Use the experience command in next_templates. Give it the verified verdict (success, failure or inconclusive) and the path to the note you filled from this form: {note}. The person reads the note and what the maintainer writes, so both are in the language of the person's question. Tell the person in one line what was added, merged or deleted.",
+        "zh-CN": "要记录经验，请以 `RECORD` 模式启动 `alphalattice_maintainer`，提供目标 {subject}、用户的纠正原话和任务回读。使用 next_templates 中的 experience 命令，填入核实后的结果（success、failure 或 inconclusive）和按此格式填写的笔记的路径：{note}。笔记和维护者所写的内容都供用户阅读，请使用用户提问的语言。用一句话告知用户新增、合并或删除了什么。"
       }
     },
     "goal.schema.refusal_action": {
@@ -3272,6 +3483,51 @@
         "zh-CN": "按路径读取 `read` 中的文件，并向本人用一句话说明 `disclosure`。启动每位专家前，检查工具的角色列表并遵循 `disclosure`。"
       }
     },
+    "native_setup.folder_goes_with_its_task": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["folder"],
+      "words": {
+        "en": "This folder was made for one task: when the task is deleted, its research, reports and strategy files go too. To keep them, open {folder} and ask there.",
+        "zh-CN": "此文件夹是为单个任务创建的：删除该任务时，其中的研究记录、报告和策略文件会一并删除。如需保留，请打开 {folder} 并在那里提问。"
+      }
+    },
+    "native_setup.one_agent": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "AlphaLattice is set up. This app starts no helpers of ours, so I do each specialist's part myself, one after another.",
+        "zh-CN": "AlphaLattice 已设置完成。此应用无法启动我们的专家助手，因此各位专家的工作由我依次完成。"
+      }
+    },
+    "native_setup.read_on_next": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Read the files in `read` by path now and tell the person `disclosure` in one line. No new session is needed: go on with their request.",
+        "zh-CN": "现在按路径读取 `read` 中的文件，并用一句话把 `disclosure` 告诉本人。无需打开新会话，请继续处理本人的请求。"
+      }
+    },
+    "native_setup.app_file_next": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Save the file in agent_apps under its host_id, run configure with that host, then open the folder in the app and ask for a first use. The fields in `left_out` are what the app does not say it does.",
+        "zh-CN": "将文件以其 host_id 为名保存到 agent_apps 目录，用该应用运行 configure，再在应用中打开此文件夹并开始首次使用。`left_out` 列出的字段表示文件未声明该应用具备的能力。"
+      }
+    },
+    "native_setup.read_on": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "AlphaLattice is set up, and this session can go on with your request.",
+        "zh-CN": "AlphaLattice 已设置完成，可以在当前会话中继续处理你的请求。"
+      }
+    },
     "native_bridge.codex_project_untrusted": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
@@ -3341,8 +3597,8 @@
         "GOAL_OPEN"
       ],
       "words": {
-        "en": "May AlphaLattice keep this workspace up to date until you say stop? Each day it downloads new market data and SEC filings, within 3 filings per company, 600 documents and 3 GB overall. Your agent reads the filings with up to three helpers, usually in under 10 minutes, on your own agent plan's usage. You can change any part by saying so, now or later. If you say no, this first use still finishes, asks before any helper reads, and no daily updates follow.",
-        "zh-CN": "可以让 AlphaLattice 一直更新此工作区，直到你说停止吗？它每天下载新的市场数据和 SEC 文件，额度为每家公司 3 份，总计 600 份文件和 3 GB。你的智能体会用最多三个助手阅读这些文件，通常不到 10 分钟，消耗的是你自己智能体套餐的用量。任何一部分，你现在或以后说一声就能改。如果你说不，这次首次使用仍会完成，让助手阅读前会先问你，之后不再每日更新。"
+        "en": "May AlphaLattice keep this workspace up to date until you say stop? Each day it downloads new market data and SEC filings, within 3 filings per company, 600 documents and 3 GB overall, and takes the changes an index makes to its own companies, naming them in that day's report and asking you only about an unusual one. Your agent reads the filings with up to three helpers, usually in under 10 minutes, on your own agent plan's usage. You can change any part by saying so, now or later. If you say no, this first use still finishes, asks before any helper reads, and no daily updates follow.",
+        "zh-CN": "可以让 AlphaLattice 一直更新此工作区，直到你说停止吗？它每天下载新的市场数据和 SEC 文件，额度为每家公司 3 份，总计 600 份文件和 3 GB；指数自身调整成分股时，它会自动采用并在当日报告中列明，仅在调整异常时询问你。你的智能体会用最多三个助手阅读这些文件，通常不到 10 分钟，消耗的是你自己智能体套餐的用量。任何一部分，你现在或以后说一声就能改。如果你说不，这次首次使用仍会完成，让助手阅读前会先问你，之后不再每日更新。"
       }
     },
     "network.workspace_access": {
@@ -3385,6 +3641,15 @@
       "words": {
         "en": "May AlphaLattice turn on this workspace's network to fetch the market data and filings this work needs, until you turn it off? Yes turns it on; no keeps it off, and the work that needs it waits.",
         "zh-CN": "AlphaLattice 可以开启此工作区的网络，以获取这项工作所需的市场数据和文件，直到你将其关闭吗？回答是则开启；回答否则保持关闭，需要网络的工作会等待。"
+      }
+    },
+    "read.head": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Read a part omitted_sections names by its path: `answer show --file <output_file> --section <path>`, or this command again with `--section` where no file is named.",
+        "zh-CN": "omitted_sections 按路径列出未显示的各部分：用 `answer show --file <output_file> --section <路径>` 读取；没有列出文件时，再次运行本命令并加上 `--section`。"
       }
     },
     "read.summary": {
@@ -3710,6 +3975,15 @@
         "zh-CN": "五分钟试用中，每个席位只提交一次立场，由投资经理给出最终结论。请查看委员会答复中的下一步。"
       }
     },
+    "committee.lines_alias.detail": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": ["subject"],
+      "words": {
+        "en": "The reason under {subject} holds the alias in brackets, which the person cannot read. Say it in words in `lines`, in a phrase of at most eight words or 14 Chinese characters, and send the same message again.",
+        "zh-CN": "{subject} 的理由中写了括号里的别名，本人看不懂。请在 `lines` 中改用文字说明，不超过 14 个汉字或 8 个英文词，然后重新发送同一条消息。"
+      }
+    },
     "committee.lines.detail": {
       "owner": "alphalattice.control.product_host.composition",
       "kind": "MESSAGE",
@@ -3814,8 +4088,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "Fill goal_submission.outcome with ACHIEVED, PARTLY_ACHIEVED or NOT_ACHIEVED. Write a nonempty summary. Set each criterion's answer to MET, NOT_MET or NOT_ASSESSED. For NOT_ASSESSED, give the reason in note. The references are already selected. Send the filled request once.",
-        "zh-CN": "将 goal_submission.outcome 填为 ACHIEVED、PARTLY_ACHIEVED 或 NOT_ACHIEVED，并填写非空的 summary。每项标准的 answer 可填 MET、NOT_MET 或 NOT_ASSESSED。填写 NOT_ASSESSED 时，在 note 中说明原因。引用已选好，填完后提交一次。"
+        "en": "Fill goal_submission.outcome with ACHIEVED, PARTLY_ACHIEVED or NOT_ACHIEVED. Write a nonempty summary. Set each criterion's answer to MET, NOT_MET or NOT_ASSESSED. For NOT_ASSESSED, give the reason in note. The references are already selected. Where it has `taught`, write what the research taught as its `lesson`. Send the filled request once.",
+        "zh-CN": "将 goal_submission.outcome 填为 ACHIEVED、PARTLY_ACHIEVED 或 NOT_ACHIEVED，并填写非空的 summary。每项标准的 answer 可填 MET、NOT_MET 或 NOT_ASSESSED。填写 NOT_ASSESSED 时，在 note 中说明原因。引用已选好。如有 `taught`，在 `lesson` 中写明这项研究得到的经验。填完后提交一次。"
       }
     },
     "host.closing": {
@@ -4213,15 +4487,25 @@
         "zh-CN": "这条命令发出工作后，宿主停止了响应。请重新连接并查看那项工作，然后再决定是否重新发送。"
       }
     },
+    "host.start.agent_sandbox": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This command ran inside your app's sandbox. A Host started there would end with the command and could not write all it keeps. Have your app run terminal_command outside the sandbox, with the person's approval. If your app cannot, give the person these steps for their terminal and wait for their word. Set any variables in terminal_environment, then run terminal_command. Once the Host is ready, retry the operation that needed it. If their own terminal is refused the same way, AlphaLattice is installed inside the folder the sandbox marked: install it outside that folder.",
+        "zh-CN": "此命令在应用的沙箱中运行。在沙箱中启动的宿主会随命令一同结束，也无法写入需要保存的全部内容。请让应用在沙箱之外运行 terminal_command，并由本人批准。若应用不支持，请将这些步骤交给本人在自己的终端执行，并等待本人确认。若答复包含 terminal_environment，请先设置其中的环境变量，再运行 terminal_command。宿主就绪后，重试需要它的操作。若本人的终端也同样被拒绝，说明 AlphaLattice 安装在已被沙箱标记的文件夹内：请将其安装到该文件夹之外。"
+      },
+      "description": "Gives an app without Codex's server the start to run outside its sandbox, and the one cause that can refuse a person's own terminal too."
+    },
     "host.start.codex_mcp": {
       "owner": "alphalattice.control.product_host.composition",
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "On Windows Codex no command a turn runs starts the Host: it would hold the turn's sandbox token, which is denied the data root's writes. Call the alphalattice MCP tool serve_workspace with mcp_tool's arguments; it starts the Host with the person's own token and answers with its launch line. Then retry the operation that needed the Host. If Codex lists no serve_workspace tool, end your turn with one line and stop: Codex starts the alphalattice server only with a session in a trusted folder; trust this folder, open a new session in it and send the request there; if you have done both, the server could not start: check the network, then open another.",
-        "zh-CN": "在 Windows Codex 中，回合运行的命令都不会启动 Host：它会带着该回合的沙箱令牌，而该令牌无权写入数据根目录。请用 mcp_tool 中的参数调用 alphalattice MCP 工具 serve_workspace；它以本人自己的令牌启动 Host，并返回启动行。然后重试需要 Host 的操作。若 Codex 未列出 serve_workspace 工具，请用一句话告诉本人，然后停止：Codex 只在受信任的文件夹中、随会话开始时启动 alphalattice 服务器；请信任这个文件夹，在其中新开一个会话，并在那里发送原来的请求；如果这两步都已做过，说明服务器未能启动：请检查网络，再新开一个会话。"
+        "en": "On Windows Codex no command a turn runs starts the Host: it would hold the turn's sandbox token, which is denied the data root's writes. Call the alphalattice MCP tool serve_workspace with mcp_tool's arguments; it starts the Host with the person's own token and answers with its launch line. Then retry the operation that needed the Host. If Codex lists no serve_workspace tool, end your turn with one line and stop: open a new session in this folder and send the request there; without the plugin, trust the folder first. If you have done both, the server could not start: check the network, then open another.",
+        "zh-CN": "在 Windows Codex 中，回合运行的命令都不会启动 Host：它会带着该回合的沙箱令牌，而该令牌无权写入数据根目录。请用 mcp_tool 中的参数调用 alphalattice MCP 工具 serve_workspace；它以本人自己的令牌启动 Host，并返回启动行。然后重试需要 Host 的操作。若 Codex 未列出 serve_workspace 工具，请用一句话告诉本人，然后停止：请在这个文件夹中新开一个会话，并在那里发送原来的请求；未安装插件时，请先信任这个文件夹。如果这两步都已做过，说明服务器未能启动：请检查网络，再新开一个会话。"
       },
-      "description": "Names the MCP start that replaces a Windows Codex turn's own serve, the one line that gives the person the cause and the remedy when that tool is absent."
+      "description": "Names the MCP start that replaces a Windows Codex turn's own serve, the one line that gives the person the remedy when that tool is absent."
     },
     "host.start.breakaway_denied.panel": {
       "owner": "alphalattice.control.product_host.composition",
@@ -4233,8 +4517,8 @@
       },
       "description": "Explains the ordered agent-panel and person-terminal recovery routes without claiming the Host can inspect agent tools."
     },
-    "host.open_the_report": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The goal is closed, and its report opens in the Workbench by itself. Open this launch link in your coding app's built-in browser, as at the start, and end your last message with the same link and one sentence in the person's language: the report is open there. Name no file and no other page. A host with no built-in browser gives the person the link alone.", "zh-CN": "目标已完成，它的报告会在工作台中自动打开。像开始时一样，在编码应用自带的浏览器中打开这个启动链接，并用同一个链接和一句话结束最后一条消息，用对方的语言说明报告已在那里打开。不要给出文件或其他页面。没有自带浏览器的宿主只把这个链接交给对方。"}},
-    "host.open_the_workbench": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Next action OPEN_THE_WORKBENCH: open the Workbench's launch link once, visibly, in your coding app's built-in browser, never a separate system browser: in Claude Code's desktop app, load its browser pane's tools and open it with `preview_start` (url), which shows the person a card in the chat, never `navigate` or a background tab; in Codex, its built-in browser. Then tell the person in one line that the Workbench is open there. A launch link opens once: for the person to open the Workbench elsewhere, run `workbench link` for a fresh one and give them that. Only a host with no built-in browser (a terminal CLI) gives the person the launch link alone, unopened, never the Host's bare address or a page's link.", "zh-CN": "下一步 OPEN_THE_WORKBENCH：在编码应用自带的浏览器中可见地打开工作台的启动链接一次，绝不使用单独的系统浏览器：在 Claude Code 桌面应用中，先加载其浏览器面板的工具，再用 `preview_start` 打开该链接，它会在对话中向对方显示一张卡片，绝不使用 `navigate` 或后台标签页；在 Codex 中，用其自带的浏览器。然后用一行话告诉对方工作台已在那里打开。启动链接只能打开一次：若对方要在别处打开工作台，运行 `workbench link` 取得新的链接再交给对方。只有没有自带浏览器的宿主（终端 CLI）才把未打开过的启动链接单独交给对方，绝不给宿主的裸地址或某个页面的链接。"}},
+    "host.open_the_report": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The goal is closed, and its report opens in the Workbench by itself. Open this launch link in your coding app's built-in browser, as at the start, and end your last message with the same link and one sentence in the person's language: the report is open there. Name no file and no other page. Where you have no tool to open it there, give the person the link alone.", "zh-CN": "目标已完成，它的报告会在工作台中自动打开。像开始时一样，在编码应用自带的浏览器中打开这个启动链接，并用同一个链接和一句话结束最后一条消息，用对方的语言说明报告已在那里打开。不要给出文件或其他页面。若你没有工具可以在那里打开它，只把这个链接交给对方。"}},
+    "host.open_the_workbench": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Next action OPEN_THE_WORKBENCH: open the Workbench's launch link once, visibly, in your coding app's built-in browser, never a separate system browser: in Claude Code's desktop app, load its browser pane's tools and open it with `preview_start` (url), which shows the person a card in the chat, never `navigate` or a background tab; in Codex, its built-in browser. Then tell the person in one line that the Workbench is open there. A launch link opens once: for the person to open the Workbench elsewhere, run `workbench link` for a fresh one and give them that. Only where you have no tool to open it there (a terminal CLI, or an app whose browser only the person opens, by the link) give the person the launch link alone, unopened, never the Host's bare address or a page's link.", "zh-CN": "下一步 OPEN_THE_WORKBENCH：在编码应用自带的浏览器中可见地打开工作台的启动链接一次，绝不使用单独的系统浏览器：在 Claude Code 桌面应用中，先加载其浏览器面板的工具，再用 `preview_start` 打开该链接，它会在对话中向对方显示一张卡片，绝不使用 `navigate` 或后台标签页；在 Codex 中，用其自带的浏览器。然后用一行话告诉对方工作台已在那里打开。启动链接只能打开一次：若对方要在别处打开工作台，运行 `workbench link` 取得新的链接再交给对方。只有在你没有工具可以在那里打开它时（终端 CLI，或只能由对方点击链接打开的应用内浏览器），才把未打开过的启动链接单独交给对方，绝不给宿主的裸地址或某个页面的链接。"}},
     "host.serving": {
       "owner": "alphalattice.control.product_host.composition",
       "kind": "MESSAGE",
@@ -4282,6 +4566,33 @@
       "words": {
         "en": "This backup uses the earlier format. Restore it with the original release.",
         "zh-CN": "此备份使用旧版格式。请用创建此备份的版本恢复。"
+      }
+    },
+    "research_experiment.input_not_in_backup.detail": {
+      "owner": "alphalattice.control.product_host.research_authoring",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This study's input is not here: this workspace was restored from a backup, and a backup holds no study input. The study's results stand and read as before. A new study binds a new input, once the workspace has been prepared.",
+        "zh-CN": "这项研究的输入数据不在此处：此工作区由备份恢复而来，而备份不包含研究的输入数据。这项研究的结果仍然有效，可照常查看。准备好工作区后，新的研究会绑定新的输入数据。"
+      }
+    },
+    "market_data_ops.backup_prices_newer.detail": {
+      "owner": "alphalattice.control.product_host.storage",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This backup keeps its prices in a form this version does not know, so nothing was written. Restore it with the newer AlphaLattice that made it.",
+        "zh-CN": "此备份中的价格采用当前版本不认识的新格式，因此未写入任何内容。请用创建此备份的较新版本恢复。"
+      }
+    },
+    "data_layer.carried_version_conflict.detail": {
+      "owner": "alphalattice.control.product_host.storage",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This computer already holds one of the backup's price records with other content, so nothing was written and what it holds stays as it is. Keep the backup and report the code.",
+        "zh-CN": "本机已有一条相同编号但内容不同的价格记录，因此未写入任何内容，本机原有记录保持不变。请保留备份，并反馈此代码。"
       }
     },
     "research_workspace.copy_of_an_open_workspace.detail": {
@@ -4390,8 +4701,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "A folder with no recorded research workspace is where a first use begins, and nothing is missing. A request for holdings or positions there is that first use, never a search for an older workspace or another folder: run `first-use prepare` with the person's exact sentence and the date they named. A session that can only read finishes the review too, since each bundle says how its reader hands in its answer. After that first command, which the person approves, send your own `strategy-book controls`, `strategy-book review` and `review continue`, and that first command again, as the `step` of a `wait_task` call. An answer gives such a call under `next_requests`: send it as given, and again while the step still runs. Ask for no change of permission, and where a step cannot go on, stop and name it.",
-        "zh-CN": "没有记录研究工作区的文件夹，就是首次使用开始的地方，并没有缺少什么。在那里要持仓，就是这次首次使用，绝不是去找旧的工作区或别的文件夹：用本人的原话和所说的日期运行 `first-use prepare`。只能读的会话也能完成复核，因为每份材料都会说明怎样交回答复。第一条命令由本人批准；此后你自己的 `strategy-book controls`、`strategy-book review`、`review continue`，以及再次运行第一条命令，都作为 `wait_task` 调用的 `step` 发出。回答会在 `next_requests` 里给出这样的调用：照原样发出，步骤仍在运行时就再发一次。不要请本人更改权限；哪一步无法继续，就停在那里并说明是哪一步。"
+        "en": "A folder with no recorded research workspace is where a first use begins, and nothing is missing. A request for holdings or positions there is that first use, never a search for an older workspace or another folder: run `first-use prepare` with the person's exact sentence and the date they named. A Codex session that can only read finishes the review too, through the server: each bundle says how its reader hands in its answer. After that first command, which the person approves, send your own `strategy-book controls`, `strategy-book review` and `review continue`, and that first command again, as the `step` of a `wait_task` call. An answer gives such a call under `next_requests`: send it as given, and again while the step still runs. Ask for no change of permission, and where a step cannot go on, stop and name it.",
+        "zh-CN": "没有记录研究工作区的文件夹，就是首次使用开始的地方，并没有缺少什么。在那里要持仓，就是这次首次使用，绝不是去找旧的工作区或别的文件夹：用本人的原话和所说的日期运行 `first-use prepare`。只能读的 Codex 会话也能通过服务完成复核：每份材料都会说明怎样交回答复。第一条命令由本人批准；此后你自己的 `strategy-book controls`、`strategy-book review`、`review continue`，以及再次运行第一条命令，都作为 `wait_task` 调用的 `step` 发出。回答会在 `next_requests` 里给出这样的调用：照原样发出，步骤仍在运行时就再发一次。不要请本人更改权限；哪一步无法继续，就停在那里并说明是哪一步。"
       },
       "description": "What a folder with no recorded research workspace means, for a Codex session: the server's answer and Codex's research Skill."
     },
@@ -4477,6 +4788,115 @@
         "zh-CN": "提交时须说明考虑过但未执行的方案：在 `considered` 中最多列出五条，每条写明未执行的原因；没有则提交空列表。"
       }
     },
+    "goal.taught_unanswered": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The submission says in `taught` what this research taught: one to three `lessons`, each a sentence with the IDs of the tries it rests on, or `nothing_new` with why.",
+        "zh-CN": "提交时须在 `taught` 中写明本次研究的经验：在 `lessons` 中列出一至三条，每条一句话，并附所依据的尝试 ID；没有新的经验时，在 `nothing_new` 中说明原因。"
+      }
+    },
+    "goal.taught_without_words": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Part of what the goal taught has no words: `part` names it. Write the summary, each lesson and the name of what each is about.",
+        "zh-CN": "经验记录中有内容为空，具体见 `part`。请填写总结、每条经验及其涉及对象的名称。"
+      }
+    },
+    "goal.taught_try_unknown": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "A lesson names a try this workspace has not entered. Name the tries it rests on by their whole IDs.",
+        "zh-CN": "经验所列的尝试在当前工作区没有记录。请填写所依据尝试的完整 ID。"
+      }
+    },
+    "goal.taught_try_required": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "A lesson names the tries it rests on, by their whole IDs: this goal has some.",
+        "zh-CN": "本目标已有尝试记录，每条经验须列出所依据尝试的完整 ID。"
+      }
+    },
+    "goal.question_missing": {"owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [], "words": {"en": "The person's own question is not kept with this research yet. Hand it over with your next `strategy judge`, `study plan` or `study run`: `--sentence \"<their own words>\"`.", "zh-CN": "这项研究还没有记录用户的原问题。请在下一次 `strategy judge`、`study plan` 或 `study run` 时附上：`--sentence \"<用户原话>\"`。"}},
+    "goal.question_not_kept": {"owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [], "words": {"en": "The person's sentence was not kept. A sentence that holds a key or a password never is; without one, open a goal with `alphalattice goal open --sentence`.", "zh-CN": "用户的原话未能记录。含有密钥或密码的内容不会被记录；如果不含，请用 `alphalattice goal open --sentence` 开题。"}},
+    "goal.schema.language": {"owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [], "words": {"en": "The person reads a goal on a page: write its title, objective, criteria and deliverables in the language of the person's own sentence, and give that sentence as they typed it with `goal open --sentence`.", "zh-CN": "用户会在页面上读到课题：标题、目标、标准和交付物都用用户原话的语言书写，并用 `goal open --sentence` 附上用户原话。"}},
+    "goal.directions_first": {"owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [], "words": {"en": "The person said earlier how research should go. Their directions stand in `directions`; read them first. Nothing ran: send the same request again and it runs.", "zh-CN": "用户此前说过研究应遵循的方针，见 `directions`，请先阅读。本次请求尚未执行，再次发送同一请求即可执行。"}},
+    "goal.directions.said": {"owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [], "words": {"en": "The person's directions for research, the newest first. Follow each, or say at the end why not. None is a permission, nor a reason for a try to pass.", "zh-CN": "以下是用户的研究方针，最新的在前。请逐条遵循，未遵循的在结题时说明原因。方针不代表授权，也不能作为尝试通过的依据。"}},
+    "goal.directions.more": {"owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": ["count"], "words": {"en": "{count} more stand: `alphalattice direction list` names them.", "zh-CN": "另有 {count} 条有效方针，可用 `alphalattice direction list` 查看。"}},
+    "goal.direction_answered_twice": {"owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [], "words": {"en": "The submission answers for one direction twice. Say once whether this research followed it.", "zh-CN": "提交中对同一条研究方针回答了两次。请只说明一次是否遵循。"}},
+    "goal.direction_reason_credential": {"owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [], "words": {"en": "The reason given for a direction holds what looks like a key or a password, which is never recorded. Say why in other words.", "zh-CN": "所写的原因含有疑似密钥或密码的内容，不会被记录。请换一种写法说明原因。"}},
+    "goal.direction_unanswered": {"owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [], "words": {"en": "The submission says in `directions` whether this research followed each direction it was handed: the `direction` by its ID, `followed`, and `why` where it did not.", "zh-CN": "提交时须在 `directions` 中逐条说明是否遵循了开题时收到的研究方针：`direction` 填 ID，`followed` 填是否遵循，未遵循时在 `why` 中说明原因。"}},
+    "goal.direction_unknown": {"owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [], "words": {"en": "The submission names a direction this research was not handed. Name each by the ID it was handed with.", "zh-CN": "提交中有一条研究方针并未交给这项研究。请使用交接时给出的 ID。"}},
+    "goal.earlier.said": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The earlier works nearest this question, those that failed first. They are earlier conclusions, never a reason for a try to pass; `alphalattice record show <id>` opens one whole.",
+        "zh-CN": "以下是与本问题最接近的已有研究，未通过的排在前面。它们是以往的结论，不能作为某次尝试通过的依据；可用 `alphalattice record show <id>` 查看完整记录。"
+      }
+    },
+    "goal.earlier.none": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "No reviewed earlier work is near this question.",
+        "zh-CN": "没有与本问题接近且经过复盘的已有研究。"
+      }
+    },
+    "goal.earlier.unreviewed": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": ["count"],
+      "words": {
+        "en": "Ended here with no review, so not searched: {count}.",
+        "zh-CN": "本工作区另有 {count} 项已结束的研究没有复盘，未纳入检索。"
+      }
+    },
+    "goal.earlier.no_models": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Searched by words alone: the models that search by meaning are not installed.",
+        "zh-CN": "仅按文字检索：按语义检索的模型尚未安装。"
+      }
+    },
+    "goal.earlier.models_unreadable": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Searched by words alone: the models that search by meaning cannot be read.",
+        "zh-CN": "仅按文字检索：按语义检索的模型无法读取。"
+      }
+    },
+    "goal.earlier.models_late": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Searched by words alone: the search by meaning was not ready in time.",
+        "zh-CN": "仅按文字检索：按语义检索未能及时就绪。"
+      }
+    },
+    "goal.earlier.search_failed": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The search for earlier works did not answer; `alphalattice experience recall --query \"<question>\"` runs it again.",
+        "zh-CN": "已有研究的检索没有给出结果；可用 `alphalattice experience recall --query \"<问题>\"` 重新检索。"
+      }
+    },
     "goal.outcome_contradicts_criteria": {
       "owner": "alphalattice.control.product_host.composition",
       "kind": "MESSAGE",
@@ -4493,6 +4913,15 @@
       "words": {
         "en": "The record is complete; read its outcome, limitations and report here.",
         "zh-CN": "记录已完整；请在这里查看结果、限制和报告。"
+      }
+    },
+    "goal.closure.nothing_weighed": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The record is complete, and no idea weighed and left out was written down in it; read its outcome, limitations and report here.",
+        "zh-CN": "记录已完整，其中没有写明考虑过但未采用的想法；请在这里查看结果、限制和报告。"
       }
     },
     "goal.closure.report_unavailable": {
@@ -5378,6 +5807,15 @@
         "zh-CN": "原生用量超过读取上限，因此未发布部分计数。研究可以继续。若要关闭可选用量读取，请由已绑定的会话运行 `alphalattice session unbind`，再运行 `alphalattice session bind`，用 --workspace 指定目录，并添加 --usage off。请保留原始原生记录文件。"
       }
     },
+    "native_bridge.app_file_refused": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This file does not declare an agent app. `fields` names each field at fault, what is wrong with it and, where one is near, the name or value that works. Nothing was installed.",
+        "zh-CN": "该文件未能声明一个 AI 应用。`fields` 列出每个有误的字段、错误原因，以及最接近的正确名称或取值（如有）。未安装任何内容。"
+      }
+    },
     "native_bridge.local_environment_missing": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
@@ -5948,9 +6386,12 @@
     "report.today.reason.unranked": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["score"], "words": {"en": "No {score} score", "zh-CN": "无{score}得分"}},
     "report.strategy.ours": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Strategy", "zh-CN": "策略"}},
     "report.strategy.index": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "S&P 500", "zh-CN": "标普 500"}},
+    "report.strategy.list": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Equal-weight benchmark", "zh-CN": "等权基准"}},
     "report.strategy.in_use": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "in use", "zh-CN": "在用"}},
     "report.strategy.trial": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "trial", "zh-CN": "试用"}},
     "report.strategy.saved": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "saved", "zh-CN": "已保存"}},
+    "report.strategy.stopping": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "stopping", "zh-CN": "正在停止"}},
+    "report.strategy.stopped": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "stopped", "zh-CN": "已停止"}},
     "report.strategy.annual": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Annual return", "zh-CN": "年化收益"}},
     "report.strategy.excess": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Annual excess", "zh-CN": "年化超额"}},
     "report.strategy.sharpe": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Sharpe", "zh-CN": "夏普"}},
@@ -5966,6 +6407,8 @@
     "report.strategy.backtest": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Backtest", "zh-CN": "回测"}},
     "report.strategy.costs": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "after costs", "zh-CN": "扣除成本"}},
     "report.strategy.survivorship": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "survivorship bias", "zh-CN": "含幸存者偏差"}},
+    "report.strategy.untold": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Whether it is better cannot be told on this list: it holds today's companies in years before they joined it, and those that left are missing.", "zh-CN": "在这份名单上无法判断它是否更好：名单用的是今天的成分股，算进了它们入选之前的年份，也缺了已经离开的公司。"}},
+    "report.strategy.untold_way": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A strategy file that does not learn from the past can be judged in a workspace of the Nasdaq-100, whose members are known for each day.", "zh-CN": "不从历史中学习的策略文件，可以在纳斯达克 100 的工作区中评判，那里每一天的成分股都是已知的。"}},
     "report.strategy.years": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "{n}Y", "zh-CN": "{n} 年"}},
     "report.strategy.all": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "All", "zh-CN": "全部"}},
     "report.strategy.score.g2_r0_trend": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "momentum", "zh-CN": "动量"}},
@@ -5976,6 +6419,7 @@
     "report.strategy.model": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["score"], "words": {"en": "{score} model", "zh-CN": "{score}模型"}},
     "report.strategy.annual.meaning": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Compound annual return, after costs", "zh-CN": "年化复合收益，已扣除成本"}},
     "report.strategy.excess.meaning": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Annual return less the S&P 500 over the same period", "zh-CN": "年化收益减同期标普 500"}},
+    "report.strategy.excess.meaning.list": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Annual return less the equal-weight benchmark over the same period", "zh-CN": "年化收益减同期等权基准"}},
     "report.strategy.sharpe.meaning": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Mean annual return over volatility", "zh-CN": "年化收益均值与波动率之比"}},
     "report.strategy.drawdown.meaning": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Largest decline from a peak", "zh-CN": "自高点起的最大跌幅"}},
     "report.strategy.volatility.meaning": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Standard deviation of daily returns, annualized", "zh-CN": "日收益的标准差，年化"}},
@@ -5987,15 +6431,22 @@
     "report.strategy.built.picks": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Selection", "zh-CN": "选股"}},
     "report.strategy.built.leaves": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Exit", "zh-CN": "退出"}},
     "report.strategy.built.costs": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Annual cost", "zh-CN": "年成本"}},
+    "report.strategy.read.priced": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Members' days with a price", "zh-CN": "成分股有价天数占比"}},
+    "report.strategy.read.without": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Prices missing for", "zh-CN": "缺少行情的公司"}},
+    "report.strategy.read.shut": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Held back from the test", "zh-CN": "未用于评判"}},
+    "report.strategy.read.waits": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Assessment", "zh-CN": "评判"}},
+    "report.strategy.shut": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["day"], "words": {"en": "All prices after {day}", "zh-CN": "{day} 之后的行情"}},
     "report.strategy.picked": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "the top {n}", "zh-CN": "得分前 {n} 名"}},
     "report.strategy.left": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "out of the top {n}", "zh-CN": "跌出前 {n} 名"}},
     "report.strategy.total": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Cumulative return", "zh-CN": "累计收益"}},
     "report.strategy.beyond": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Cumulative excess", "zh-CN": "累计超额"}},
     "report.strategy.total.meaning": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Cumulative return over the period, after costs", "zh-CN": "区间累计收益，已扣除成本"}},
     "report.strategy.beyond.meaning": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Return above the S&P 500 over the same period", "zh-CN": "同期超出标普 500 的部分"}},
+    "report.strategy.beyond.meaning.list": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Return above the equal-weight benchmark over the same period", "zh-CN": "同期超出等权基准的部分"}},
     "report.strategy.said.picks": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n", "by"], "words": {"en": "Selects the top {n} by {by}", "zh-CN": "按{by}选取得分最高的 {n} 只"}},
     "report.strategy.said.each": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n", "by"], "words": {"en": "Selects the top {n} by each of {by}", "zh-CN": "按{by}各选取得分最高的 {n} 只"}},
     "report.strategy.said.holds": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "Held {n} stocks at the backtest's end", "zh-CN": "回测期末持有 {n} 只"}},
+    "report.strategy.said.file": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Its rules are one short file in your workspace: open it, ask your agent about it, or change it.", "zh-CN": "规则写在你工作区的一个策略文件里，可以打开查看、向智能体提问或修改。"}},
     "report.strategy.said.weighs": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["weights"], "words": {"en": "held at {weights}", "zh-CN": "{weights}持有"}},
     "report.strategy.said.daily": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "rebalanced daily", "zh-CN": "每日调仓"}},
     "report.strategy.said.parts": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "1/{n} rebalanced daily", "zh-CN": "每日调整 1/{n}"}},
@@ -6007,6 +6458,7 @@
     "report.strategy.said.whole": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["said"], "words": {"en": "{said}.", "zh-CN": "{said}。"}},
     "report.strategy.score": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "score", "zh-CN": "得分"}},
     "report.strategy.beside": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["value"], "words": {"en": "S&P {value}", "zh-CN": "标普 {value}"}},
+    "report.strategy.beside.list": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["value"], "words": {"en": "Benchmark {value}", "zh-CN": "基准 {value}"}},
     "report.strategy.ahead": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n", "all"], "words": {"en": "{n}/{all} mo. won", "zh-CN": "{n}/{all} 个月跑赢"}},
     "report.strategy.cost": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["cost"], "words": {"en": "Annual cost {cost}", "zh-CN": "年成本 {cost}"}},
     "report.strategy.monthly": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["worst", "when"], "words": {"en": "monthly average · worst {worst} in {when}", "zh-CN": "月均 · 最差 {when} {worst}"}},
@@ -6227,6 +6679,8 @@
         "zh-CN": "已知超大小：观察到 {observed}+ 字节，观察日期为 {date}，当时上限为 {cap} 字节；此请求的上限为 {limit} 字节，因此不再传输，也未查阅；可在 SEC 网站按申报编号查看"
       }
     },
+    "evidence.replaced_day": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Refused: positions replaced", "zh-CN": "已拒绝：持仓已被取代"}},
+    "evidence.replaced_day.explained": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "This preparation was made for positions that the same update has since replaced, so nothing was read. Start the review again for the positions that stand.", "zh-CN": "这份准备所对应的持仓已被同一次更新取代，因此没有读取任何内容。请针对现有持仓重新开始复核。"}},
     "evidence.baseline_missing.explained": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
@@ -6317,6 +6771,13 @@
         "zh-CN": "截至 {date} 的查阅（已过期）"
       }
     },
+    "report.index_joined": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["companies"], "words": {"en": "{companies} joined", "zh-CN": "新增 {companies}"}},
+    "report.index_left": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["companies"], "words": {"en": "{companies} left", "zh-CN": "剔除 {companies}"}},
+    "report.index_moved": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["moved"], "words": {"en": "The index changed its companies: {moved}.", "zh-CN": "指数调整成分股：{moved}。"}},
+    "report.index_waits": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "This day still used the previous list; the next trading day takes the change if it still stands.", "zh-CN": "当日仍沿用原名单；若下一交易日名单未再变动，即予采用。"}},
+    "report.index_taken": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["first", "second", "yes"], "words": {"en": "The lists read on {first} and {second} agree, so the daily update took the change under your approval of {yes}.", "zh-CN": "{first}与 {second}两个交易日读取的名单一致，已按你 {yes}的授权由每日更新采用。"}},
+    "report.index_applies": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "It applies from the next trading day on.", "zh-CN": "自下一交易日起生效。"}},
+    "report.index_sold": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["companies"], "words": {"en": "Exited for leaving the index: {companies}.", "zh-CN": "因被指数剔除而退出：{companies}。"}},
     "report.schedule_goes_on_again": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
@@ -6423,6 +6884,15 @@
       "words": {
         "en": "Review expired",
         "zh-CN": "复核已过期"
+      }
+    },
+    "report.read_to": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["at"],
+      "words": {
+        "en": "Filings read up to {at}, New York time",
+        "zh-CN": "公告查阅截至纽约时间 {at}"
       }
     },
     "report.day": {
@@ -6959,6 +7429,7 @@
       }
     },
     "report.point.liquidity_above_participation": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "At the reviewed volume share, over a day to exit", "zh-CN": "按复核所用成交占比，变现需一日以上"}},
+    "research_authoring.list_too_small": {"owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [], "words": {"en": "This workspace's list is the Nasdaq-100: some of its sectors hold fewer than five companies, too few for a study or a trained strategy. A strategy file answers the same question, so go on now without asking: run `next_commands.new`; in that file rank `rise` by last month's rise, `-day.factors[\"rev_21\"]`, or by a factor from `day.returns`, with `parts = 21`; then `next_commands.check` and `strategy judge`. Only a study itself needs a new first use, with `--list large` and `--new-research`.", "zh-CN": "此工作区的清单为纳斯达克 100，部分行业不足 5 家公司，无法做研究或训练型策略。策略文件可以回答同一个问题，请直接继续，无需征求同意：运行 `next_commands.new`；在该文件中，让 `rise` 按上月涨幅 `-day.factors[\"rev_21\"]` 或由 `day.returns` 算出的因子排序，并设 `parts = 21`；再运行 `next_commands.check` 和 `strategy judge`。只有必须做研究本身时，才用 `--list large` 和 `--new-research` 重新开始首次使用。"}},
     "report.point.top_risk_contributors": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
@@ -7068,6 +7539,7 @@
       }
     },
     "strategy_deploy.label.deploy": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Put a strategy to work", "zh-CN": "让策略开始运行"}},
+    "workspace_maintenance.manifest_update_consent_required": {"owner": "alphalattice.control.data_platform", "kind": "MESSAGE", "arguments": [], "words": {"en": "The index changed its companies: the cause names who joined, who left, the day it was seen and why it is asked. No position changed. Ask the person once, with both answers where the plan offers both: use the new list; or use it and let daily updates take later changes themselves, asking only about an unusual one. A new ticker alone counts as one left and one joined, so a holding of it exits: say so. Then plan a data update, confirm it with their words and run it; daily updates wait until then.", "zh-CN": "指数成分股已变更：原因中列明新增公司、退出公司、发现日期及需要确认的理由。持仓未发生变化。请在同一个问题中询问用户；规划给出两种答复时，一并列出：仅采用本次新名单；或采用本次新名单，且今后的调整由每日更新自动采用，仅在调整异常时询问。仅更换代码的公司计为一家退出、一家新增，该公司的持仓将退出，须向用户说明。随后规划数据更新，附用户原话确认并运行；在此之前每日更新暂停。"}},
     "strategy_deploy.starts": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
@@ -7269,6 +7741,142 @@
         "zh-CN": "{subject} 已让位给另一个策略，但仍有结果要以它自己的名义结算；从它较新的组合启动会以新记录取代原记录。请运行它的更新，直到没有待结算的结果，然后再次提出。"
       }
     },
+    "strategy_deploy.begins_again_from_its_judgement": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "name",
+        "universe",
+        "decides_on"
+      ],
+      "words": {
+        "en": "{name} would run again on the list {universe}. Its earlier record does not go on: it begins a new one from what its judged run holds now; its first decision in time is after the close of {decides_on}. The earlier record stays readable.",
+        "zh-CN": "{name} 将在名单 {universe} 上再次运行。它之前的记录不再接续：它从评判时那次回放如今的持仓开始一份新记录；它的第一次及时决定在 {decides_on} 收盘后作出。之前的记录仍可查看。"
+      }
+    },
+    "strategy_deploy.opens_the_year": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "after",
+        "through"
+      ],
+      "words": {
+        "en": "A yes also opens, once, the prices after {after} through {through}, which it was not judged on: it is run over them before its first day, and you are shown what it and its list earned. That result does not take your yes back; you can stop it.",
+        "zh-CN": "同意后还会一次性打开 {after} 之后至 {through} 的价格，评判时没有用到它们：它会在第一天之前先在这段价格上运行，并向你显示它和名单各自的收益。这个结果不会撤回你的同意；你可以停止它。"
+      }
+    },
+    "strategy_deploy.what_the_year_showed": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "first",
+        "last",
+        "earned",
+        "listed"
+      ],
+      "words": {
+        "en": "On the prices kept from its judgement, {first} to {last}, it earned {earned} after costs and its list {listed}. It runs as you said; you can stop it or bring the old one back.",
+        "zh-CN": "在评判时未使用的 {first} 至 {last} 这段价格上，扣除成本后它收益 {earned}，名单本身为 {listed}。它已按你的同意开始运行；你可以停止它，或换回原来的策略。"
+      }
+    },
+    "strategy_deploy.the_year_is_open": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "after",
+        "through",
+        "opened"
+      ],
+      "words": {
+        "en": "The prices after {after}, which it was not judged on, have been open since {opened}; it is run over them again, through {through}, before its first day.",
+        "zh-CN": "{after} 之后的价格在评判时没有用到，已于 {opened} 打开；它会在第一天之前再次在其上运行，直至 {through}。"
+      }
+    },
+    "strategy_deploy.past_of_a_file_better": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "first",
+        "last",
+        "earned",
+        "listed",
+        "lead"
+      ],
+      "words": {
+        "en": "Judged from {first} to {last}, it earned {earned} a year after costs and holding its list {listed}; its lead of {lead} points a year is more than luck gives, on this one list only.",
+        "zh-CN": "评判区间 {first} 至 {last}，扣除成本后它每年收益 {earned}，持有名单本身为 {listed}；每年领先 {lead} 个百分点，超出运气所能带来的，但仅限这一个名单。"
+      }
+    },
+    "strategy_deploy.past_of_a_file_untold": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "first",
+        "last",
+        "earned",
+        "listed",
+        "lead"
+      ],
+      "words": {
+        "en": "Judged from {first} to {last}, it earned {earned} a year after costs and holding its list {listed}, a lead of {lead} points a year. Whether it is better cannot be told on this list: it holds today's companies in years before they joined it, and those that left are missing.",
+        "zh-CN": "评判区间 {first} 至 {last}，扣除成本后它每年收益 {earned}，持有名单本身为 {listed}；每年领先 {lead} 个百分点。在这份名单上无法判断它是否更好：名单用的是今天的成分股，算进了它们入选之前的年份，也缺了已经离开的公司。"
+      }
+    },
+    "strategy_deploy.past_of_a_file_luck": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "first",
+        "last",
+        "earned",
+        "listed",
+        "lead"
+      ],
+      "words": {
+        "en": "Judged from {first} to {last}, it earned {earned} a year after costs and holding its list {listed}; its lead of {lead} points a year cannot be told from luck.",
+        "zh-CN": "评判区间 {first} 至 {last}，扣除成本后它每年收益 {earned}，持有名单本身为 {listed}；每年领先 {lead} 个百分点，与运气无法区分。"
+      }
+    },
+    "strategy_deploy.past_of_a_file_worse": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "first",
+        "last",
+        "earned",
+        "listed",
+        "lead"
+      ],
+      "words": {
+        "en": "Judged from {first} to {last}, it earned {earned} a year after costs and holding its list {listed}; its lead of {lead} points a year is below zero by more than luck gives.",
+        "zh-CN": "评判区间 {first} 至 {last}，扣除成本后它每年收益 {earned}，持有名单本身为 {listed}；每年领先 {lead} 个百分点，低于零的幅度超出运气所能带来的。"
+      }
+    },
+    "strategy_deploy.past_of_a_file_not_judged": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "It is not judged yet: how it would have done in earlier years is not known.",
+        "zh-CN": "它尚未评判：在过去这些年里会做得怎样，现在还不知道。"
+      }
+    },
+    "strategy_deploy.past_of_a_file_too_short": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "first",
+        "last",
+        "earned",
+        "listed",
+        "lead"
+      ],
+      "words": {
+        "en": "Judged from {first} to {last}, it earned {earned} a year after costs and holding its list {listed}; its lead of {lead} points a year comes from a span too short to tell from luck.",
+        "zh-CN": "评判区间 {first} 至 {last}，扣除成本后它每年收益 {earned}，持有名单本身为 {listed}；每年领先 {lead} 个百分点，但区间太短，无法与运气区分。"
+      }
+    },
     "strategy_activation.another_runs": {
       "owner": "alphalattice.control.product_host.composition",
       "kind": "MESSAGE",
@@ -7316,6 +7924,37 @@
         "zh-CN": "本人回答之后，问题中陈述的某项内容发生了变化，因此没有启动或停止任何策略。请按现在的内容重新向其提问。"
       }
     },
+    "strategy_deploy.not_judged": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [
+        "subject"
+      ],
+      "words": {
+        "en": "Run `alphalattice strategy judge {subject}` first, with its idea, its label and the chance it beats its list: without a scorecard there is nothing to tell the person about it.",
+        "zh-CN": "请先运行 `alphalattice strategy judge {subject}`，并写明它的想法、标签和胜过名单的把握：没有评分卡，就没有可以告诉本人的结果。"
+      }
+    },
+    "strategy_deploy.file_did_not_run": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [
+        "subject"
+      ],
+      "words": {
+        "en": "{subject} did not run through its judgement: the file itself failed on a day. Its scorecard says which and what to change; check it and judge it again first.",
+        "zh-CN": "{subject} 没有跑完评判：文件本身在某一天出错。它的评分卡说明是哪一天、需要改什么；请先检查并重新评判。"
+      }
+    },
+    "strategy_deploy.prices_behind": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The workspace's prices end before the last settled session, and a file starts from the book it holds there. Update the data, then ask again; nothing was started.",
+        "zh-CN": "工作区的价格数据早于最近一个已结算的交易日，而文件要从它在那一天的持仓开始。请先更新数据，然后再提问；没有启动任何策略。"
+      }
+    },
     "report.score.own": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
@@ -7342,6 +7981,154 @@
         "en": "trend",
         "zh-CN": "趋势"
       }
-    }
+    },
+    "analysis.kind_not_taken": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "This tool is not asked about the kind of thing in `asked`; `takes` lists the kinds it is asked about.", "zh-CN": "此工具不支持 `asked` 中的对象类型；`takes` 中列出支持的类型。"}},
+    "analysis.name_unknown": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Nothing here has the name in `asked`. A name is a ticker, `SPY`, `book`, `strategy:<name>` or `sector:<name>`; `nearest` holds the closest ones that stand.", "zh-CN": "没有 `asked` 所写的名称。可用的写法有：股票代码、`SPY`、`book`、`strategy:<name>`、`sector:<name>`；`nearest` 中列出最接近的名称。"}},
+    "analysis.share_not_held": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The company in `asked` is listed, but it is not on this workspace's list, so there is no price of it here. Ask about a company on the list.", "zh-CN": "`asked` 中的公司已上市，但不在当前工作区的名单中，因此没有它的行情。请查询名单内的公司。"}},
+    "analysis.prices_not_held": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "This workspace holds no prices yet. Prepare its data first.", "zh-CN": "当前工作区还没有行情数据。请先准备数据。"}},
+    "analysis.nothing_at_work": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "No strategy is at work, so there is no book to look at. Name a saved one as `strategy:<name>`, or put one to work.", "zh-CN": "当前没有运行中的策略，因此没有持仓可看。可以用 `strategy:<name>` 查看已保存的策略，或先启动一个策略。"}},
+    "analysis.strategy_without_a_day": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The strategy in `asked` has no finished day beside the S&P 500 yet, so there is nothing to tell of it.", "zh-CN": "`asked` 中的策略还没有可与标普 500 对比的完整交易日，暂无数据。"}},
+    "analysis.no_day_in_common": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The names asked about have no days in common. Ask about each by itself.", "zh-CN": "所查询的对象没有共同的交易日。请分别查询。"}},
+    "analysis.day_invalid": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "What `asked` holds is not a day. Write it as YYYY-MM-DD.", "zh-CN": "`asked` 中的日期无效。请按 YYYY-MM-DD 填写。"}},
+    "analysis.no_close_since": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "There is no close after the day in `asked` here yet. Count from an earlier day.", "zh-CN": "`asked` 中的日期之后还没有收盘数据。请选择更早的日期。"}},
+    "analysis.another_name_needed": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "What `asked` holds has nothing to be set beside. Name one more thing after it.", "zh-CN": "`asked` 没有可对照的对象。请在它之后再填写一个名称。"}},
+    "analysis.too_many_beside": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The market and a company's own Sector are set beside the first name already, and up to three more may be named. Leave out the one in `asked`.", "zh-CN": "大盘和公司所属行业会自动列入对照，此外最多再指定三个对象。请去掉 `asked` 中的名称。"}},
+    "analysis.too_few_days": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "What was named shares `has` sessions here, and it takes `needs` to say anything of them together. Count from an earlier day, or name something with a longer past.", "zh-CN": "所查询的对象只有 `has` 个共同交易日，至少需要 `needs` 个才能给出结果。请选择更早的起始日期，或换用历史更长的对象。"}},
+    "analysis.no_moves_of_its_own": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "What `asked` names stood still over these days, or moved exactly as one named before it, so nothing can be told of it. Leave it out.", "zh-CN": "`asked` 在此期间没有波动，或与前面某个对象的走势完全相同，无法单独分析。请去掉该名称。"}},
+    "book_risk.study_too_short": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The study these positions go on from is reported over fewer than 20 days, too few to say how good its risk model is. The other figures stand. Read the risk of an update whose study is longer.", "zh-CN": "这些持仓所依据的研究只覆盖不足 20 个交易日，不足以检验风险模型。其他数据不受影响。请查看研究区间更长的更新。"}},
+    "risk_research.positions_not_published": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "This update has published no positions, so there is no book to weigh. Its own readback says where it stands.", "zh-CN": "这次更新还没有发布持仓，所以没有组合可以计算风险。它自己的结果里写着现在到了哪一步。"}},
+    "risk_research.installed_risk_surface_absent": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The strategy these positions come from is not installed here with its returns, so no risk model can be made for the book. Read the risk of an update made by a strategy installed in this workspace.", "zh-CN": "这些持仓来自的策略，在这里没有连同收益数据一起安装，所以无法为这个组合建立风险模型。请查看由本工作区已安装策略生成的更新的风险。"}},
+    "risk_research.return_surface_short_of_the_date": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The strategy's returns do not reach far enough back from the book's day to make its risk model. Read the risk of a later update.", "zh-CN": "从组合那天往回看，这个策略的收益数据不够长，无法建立风险模型。请查看更晚的一次更新的风险。"}},
+    "risk_research.positions_outside_the_risk_axis": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "None of the companies this book holds are in the strategy's risk model, so nothing in it can be weighed.", "zh-CN": "这个组合持有的公司都不在策略的风险模型里，所以无法计算它的风险。"}},
+    "services.unanswered": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "This function could not read what it needs, and nothing was changed. Ask again; if it is refused again, report the command and this code.", "zh-CN": "这项功能没能读到它需要的内容，没有改动任何东西。请再试一次；如果还是被拒绝，请把这条命令和这个代码报告给我们。"}},
+    "workbench.tools.book_risk": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "Risk analysis", "zh-CN": "风险分析"}},
+    "workbench.tools.book_risk_swing": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "Expected volatility, a year", "zh-CN": "预计年化波动率"}},
+    "workbench.tools.book_risk_swing_tip": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "Volatility of the latest holdings' return, a year, by the day's risk model. The index's is realized over the past year.", "zh-CN": "按当日风险模型估计的当前持仓年化波动率；标普 500 为近一年实际值。"}},
+    "workbench.tools.book_risk_swing_note": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["value"], "words": {"en": "S&P 500: {value}", "zh-CN": "标普 500：{value}"}},
+    "workbench.tools.book_risk_beta": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "Beta to the S&P 500", "zh-CN": "贝塔，对标普 500"}},
+    "workbench.tools.book_risk_beta_tip": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "Average move of the latest holdings for a move of one in the index, over the last 252 trading days.", "zh-CN": "近 252 个交易日，指数变动 1 时当前持仓的平均变动。"}},
+    "workbench.tools.book_risk_beta_note": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "the last 252 trading days", "zh-CN": "近 252 个交易日"}},
+    "workbench.tools.book_risk_loss": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "One-day 95% VaR", "zh-CN": "单日 95% VaR"}},
+    "workbench.tools.book_risk_loss_note": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "exceeded one day in twenty", "zh-CN": "平均每 20 日超出 1 日"}},
+    "workbench.tools.book_risk_alike": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "Effective holdings", "zh-CN": "有效持仓数"}},
+    "workbench.tools.book_risk_alike_tip": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "The square of the diversification ratio: how many uncorrelated holdings would diversify as far.", "zh-CN": "分散化比率的平方：达到同等分散效果所需的互不相关股票数。"}},
+    "workbench.tools.book_risk_alike_value": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "{n}", "zh-CN": "{n} 只"}},
+    "workbench.tools.book_risk_alike_note": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "of {n} holdings", "zh-CN": "共 {n} 只持仓"}},
+    "workbench.tools.book_risk_as_of": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["date"], "words": {"en": "at the close of {date}", "zh-CN": "截至 {date} 收盘"}},
+    "workbench.tools.book_risk_uncovered": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["names", "weight"], "words": {"en": "The risk model does not cover {names}, weight {weight}; the beta and the stress tests alone count it.", "zh-CN": "风险模型未覆盖 {names}，权重合计 {weight}，仅计入贝塔与压力测试。"}},
+    "workbench.tools.book_risk_share": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "Share of risk", "zh-CN": "风险占比"}},
+    "workbench.tools.book_risk_weight": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "Weight", "zh-CN": "权重"}},
+    "workbench.tools.book_risk_sectors": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "Risk attribution by Sector", "zh-CN": "行业风险归因"}},
+    "workbench.tools.book_risk_sectors_note": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["sector", "weight"], "words": {"en": "from {sector}, weight {weight}", "zh-CN": "来自{sector}，权重 {weight}"}},
+    "workbench.tools.book_risk_companies": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "Risk attribution by company", "zh-CN": "个股风险归因"}},
+    "workbench.tools.book_risk_companies_note": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["weight"], "words": {"en": "from the ten largest contributors, weight {weight}", "zh-CN": "来自风险占比前十的公司，权重合计 {weight}"}},
+    "workbench.tools.book_risk_groups": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "Groups by correlation", "zh-CN": "相关性分组"}},
+    "workbench.tools.book_risk_groups_note": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["n", "weight"], "words": {"en": "from the largest group: {n} companies, weight {weight}", "zh-CN": "来自最大的一组，共 {n} 家公司，权重合计 {weight}"}},
+    "workbench.tools.book_risk_groups_alike": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "Correlation", "zh-CN": "相关系数"}},
+    "workbench.tools.book_risk_groups_rest": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "The other {n}", "zh-CN": "其余 {n} 家"}},
+    "workbench.tools.book_risk_groups_said": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "Grouped by the correlation of daily returns over the past year.", "zh-CN": "按近一年日收益的相关系数分组。"}},
+    "workbench.tools.book_risk_falls": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "Historical stress tests", "zh-CN": "历史情景压力测试"}},
+    "workbench.tools.book_risk_falls_note": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["span"], "words": {"en": "on the latest holdings under {span}", "zh-CN": "{span}情景下的当前持仓收益"}},
+    "workbench.tools.book_risk_falls_span": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["from", "to"], "words": {"en": "{from} to {to}", "zh-CN": "{from} 至 {to}"}},
+    "workbench.tools.book_risk_falls_book": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "Latest holdings", "zh-CN": "当前持仓"}},
+    "workbench.tools.book_risk_falls_index": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "S&P 500", "zh-CN": "标普 500"}},
+    "workbench.tools.book_risk_record": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "Risk model backtest", "zh-CN": "风险模型检验"}},
+    "workbench.tools.book_risk_record_note": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["due", "n"], "words": {"en": "with a loss beyond the model's one-day limit; {due} expected in {n}", "zh-CN": "单日亏损超出模型下限，{n} 日中预期 {due} 日"}},
+    "workbench.tools.book_risk_none": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "No strategy is running; there are no holdings to analyze.", "zh-CN": "暂无运行中的策略，无持仓可分析。"}},
+    "workbench.tools.book_risk_none_ask": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "Prepare a strategy and start it.", "zh-CN": "准备一个策略并启动运行。"}},
+    "workbench.tools.book_risk_not_read": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "Risk unavailable", "zh-CN": "风险读取失败"}},
+    "workbench.tools.book_risk_closest": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "Most correlated", "zh-CN": "相关性最高"}},
+    "workbench.tools.book_risk_even": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "risk = weight", "zh-CN": "风险 = 权重"}},
+    "workbench.tools.book_risk_groups_names": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "Companies", "zh-CN": "公司"}},
+    "workbench.tools.book_risk_falls_priced": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["names"], "words": {"en": "No price then: {names}", "zh-CN": "当时无行情：{names}"}},
+    "workbench.tools.book_risk_falls_said": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "A company with no price then is given the average move of the others. The holdings were chosen on later data, so losses in earlier scenarios may be understated.", "zh-CN": "当时无行情的公司按其余公司的平均涨跌计算。持仓依据后来的数据选出，较早情景的损失可能被低估。"}},
+    "workbench.tools.book_risk_record_value": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "{n} days", "zh-CN": "{n} 日"}},
+    "workbench.tools.book_risk_record_came": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "Return", "zh-CN": "当日收益"}},
+    "workbench.tools.book_risk_record_line": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "The model's one-day limit", "zh-CN": "模型单日下限"}},
+    "workbench.tools.book_risk_record_said": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "From the strategy's backtest, each day under that day's model; not the latest holdings.", "zh-CN": "基于策略回测，逐日使用当日模型，非当前持仓。"}},
+    "workbench.tools.book_risk_groups_count": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["n", "sectors"], "words": {"en": "and {n} more · {sectors}", "zh-CN": "另 {n} 家 · {sectors}"}},
+    "workbench.tools.book_risk_falls_2018": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "Late 2018", "zh-CN": "2018 年四季度"}},
+    "workbench.tools.book_risk_falls_2020": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "Covid 2020", "zh-CN": "2020 年疫情"}},
+    "workbench.tools.book_risk_falls_2022": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "Rate rises 2022", "zh-CN": "2022 年加息"}},
+    "workbench.tools.book_risk_falls_2025": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "Tariffs 2025", "zh-CN": "2025 年关税"}},
+    "workbench.tools.book_risk_falls_worst": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "Worst month of the past year", "zh-CN": "近一年最差月份"}},
+    "workbench.tools.book_risk_record_span": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["beyond", "came", "due", "expected", "n"], "words": {"en": "Last {n} days: expected volatility {expected}, realized {came}; {beyond} days beyond the limit, {due} expected", "zh-CN": "近 {n} 日：预期年化波动率 {expected}，实际 {came}；超出下限 {beyond} 日，预期 {due} 日"}},
+    "workbench.tools.book_risk_falls_more": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["n", "names", "weight"], "words": {"en": "{names} and {n} more, weight {weight}", "zh-CN": "{names}，另 {n} 家，权重合计 {weight}"}},
+    "workbench.tools.directions": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "Research directions", "zh-CN": "研究方针"}},
+    "workbench.tools.compare": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "Compare", "zh-CN": "对比"}},
+    "workbench.tools.compare_over": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["came", "days", "first", "last", "led"], "words": {"en": "{first} to {last}, {days} sessions: {came}. {led}.", "zh-CN": "{first} 至 {last}，共 {days} 个交易日：{came}。{led}。"}},
+    "workbench.tools.compare_then": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["a", "b"], "words": {"en": "{a}; {b}", "zh-CN": "{a}；{b}"}},
+    "workbench.tools.compare_index": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "the S&P 500", "zh-CN": "标普 500 指数"}},
+    "workbench.tools.compare_ahead_a_year": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["beside", "error", "lead", "title", "word"], "words": {"en": "{title} was ahead of {beside} by {lead} points a year, give or take {error} points: {word}", "zh-CN": "{title}年化领先{beside} {lead} 个百分点（标准误 {error} 个百分点），{word}"}},
+    "workbench.tools.compare_behind_a_year": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["beside", "error", "lead", "title", "word"], "words": {"en": "{title} was behind {beside} by {lead} points a year, give or take {error} points: {word}", "zh-CN": "{title}年化落后{beside} {lead} 个百分点（标准误 {error} 个百分点），{word}"}},
+    "workbench.tools.compare_ahead_over_the_days": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["beside", "error", "lead", "title", "word"], "words": {"en": "{title} was ahead of {beside} by {lead} points over these days, give or take {error} points: {word}", "zh-CN": "{title}区间内领先{beside} {lead} 个百分点（标准误 {error} 个百分点），{word}"}},
+    "workbench.tools.compare_behind_over_the_days": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["beside", "error", "lead", "title", "word"], "words": {"en": "{title} was behind {beside} by {lead} points over these days, give or take {error} points: {word}", "zh-CN": "{title}区间内落后{beside} {lead} 个百分点（标准误 {error} 个百分点），{word}"}},
+    "workbench.tools.compare_better": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "better, by more than luck does", "zh-CN": "差异显著，表现更好"}},
+    "workbench.tools.compare_worse": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "worse, by more than luck does", "zh-CN": "差异显著，表现更差"}},
+    "workbench.tools.compare_too_short": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "too few sessions to tell", "zh-CN": "区间过短，无法判断"}},
+    "workbench.tools.compare_later": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["years"], "words": {"en": "not told apart from luck; at this lead it would take {years} years more to tell", "zh-CN": "差异不显著，按当前差距约需再积累 {years} 年数据"}},
+    "workbench.tools.compare_later_one": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "not told apart from luck; at this lead it would take a year more to tell", "zh-CN": "差异不显著，按当前差距约需再积累一年数据"}},
+    "workbench.tools.compare_never": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "not told apart from luck; at this lead it would take over 50 years more to tell", "zh-CN": "差异不显著，按当前差距需再积累 50 年以上数据"}},
+    "workbench.tools.compare_same": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "the same day by day", "zh-CN": "逐日收益完全相同"}},
+    "workbench.tools.compare_compounded": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["beside", "title"], "words": {"en": "{title}'s lead over {beside} is of the average day; over the whole span the money went the other way, since larger swings cost a holder more.", "zh-CN": "{title}相对{beside}的超额按日均收益计算；区间累计收益的高低与之相反，因为波动越大，复利损耗越大。"}},
+    "workbench.tools.compare_shorter": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["asked", "day"], "words": {"en": "Asked from {asked}, counted from {day}: not all of them have earlier prices.", "zh-CN": "要求自 {asked} 起算，实际自 {day} 起算：并非每一项都有更早的行情。"}},
+    "workbench.tools.compare_late": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["day"], "words": {"en": "The figures end on {day}, the last day all of them have.", "zh-CN": "数据截至 {day}，即各项都有行情的最后一日。"}},
+    "workbench.tools.compare_left_out": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["days"], "words": {"en": "Sessions left out because one of them has no price: {days}.", "zh-CN": "因部分项目缺少行情，已剔除 {days} 个交易日。"}},
+    "workbench.tools.compare_todays_list": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "A Sector here is made of the companies on today's list; those that have left it are missing, so its past looks better than it was.", "zh-CN": "行业由当前名单中的公司组成，不含已退出名单的公司，因此历史表现偏高。"}},
+    "workbench.tools.compare_replayed": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["bps", "title"], "words": {"en": "All of {title}'s days are a backtest, after costs of {bps} basis points a side; none was held for real.", "zh-CN": "{title}的全部数据来自回测（已扣单边 {bps} 个基点的成本），并非实际持有。"}},
+    "workbench.tools.compare_over_all": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["days", "first", "said"], "words": {"en": "Over all {days} sessions they share, from {first}: {said}", "zh-CN": "按各项共有的全部 {days} 个交易日（自 {first} 起）：{said}"}},
+    "workbench.tools.compare_came": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["came", "title"], "words": {"en": "{title} returned {came}", "zh-CN": "{title}收益率 {came}"}},
+    "workbench.tools.compare_lived": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["bps", "day", "title"], "words": {"en": "{title}'s days before {day} are a backtest; all of its days bear costs of {bps} basis points a side.", "zh-CN": "{title}在 {day} 之前的数据来自回测；全部数据已扣单边 {bps} 个基点的成本。"}},
+    "workbench.tools.foretell": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "Foretell", "zh-CN": "预测"}},
+    "workbench.tools.foretell_one": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["day", "high", "low", "settles", "title"], "words": {"en": "{title}, by the close of {settles}: an 80% chance that its return from the close of {day} ends between {low} and {high}", "zh-CN": "{title}截至 {settles} 收盘的 80% 概率区间：较 {day} 收盘变动 {low} 至 {high}"}},
+    "workbench.tools.foretell_one_priced": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["day", "high", "high_price", "low", "low_price", "settles", "title"], "words": {"en": "{title}, by the close of {settles}: an 80% chance that it ends between {low_price} and {high_price} dollars, {low} to {high} from the close of {day}", "zh-CN": "{title}截至 {settles} 收盘的 80% 概率区间：{low_price} 至 {high_price} 美元，较 {day} 收盘变动 {low} 至 {high}"}},
+    "workbench.tools.foretell_one_untold": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["title"], "words": {"en": "{title} has too few days for a range", "zh-CN": "{title}交易日不足，无法给出区间"}},
+    "workbench.tools.foretell_held": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["count", "held", "said"], "words": {"en": "{said}. Looking back, such ranges held {held} times of {count}", "zh-CN": "{said}。回看此前 {count} 段互不重叠的同长区间，实际落入 {held} 次"}},
+    "workbench.tools.foretell_then": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["a", "b"], "words": {"en": "{a}. {b}", "zh-CN": "{a}。{b}"}},
+    "workbench.tools.foretell_end": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["said"], "words": {"en": "{said}.", "zh-CN": "{said}。"}},
+    "workbench.tools.foretell_direction": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "Whether it rises or falls is not foretold. From a share's own past the side came out right on 51% of days, 50% of weeks and 50% of months, measured over ten years on the 470 companies of today's list; those that have left it are missing.", "zh-CN": "涨跌方向不作预测。仅凭个股自身历史判断方向，日、周、月的正确率分别为 51%、50%、50%（当前名单 470 家公司、十年数据，不含已退出名单的公司）。"}},
+    "workbench.tools.foretell_news": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["settles"], "words": {"en": "The range knows only its past prices. A report or another piece of news due before {settles} can carry it further.", "zh-CN": "区间只依据历史价格。{settles} 之前如有财报或其他重要消息，波动可能更大。"}},
+    "workbench.tools.foretell_also": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["a", "b"], "words": {"en": "{a}, {b}", "zh-CN": "{a}、{b}"}},
+    "workbench.tools.foretell_begun": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["day", "title"], "words": {"en": "{title}: the market has opened since the close of {day}, the last one here, so part of what this range spans may be known already, and it is not kept. Ask again once the prices hold the next close; `alphalattice data-update plan` says how to bring them.", "zh-CN": "{title}：本地行情只到 {day} 收盘，此后市场已经开盘，区间内的部分走势可能已为人所知，因此本次区间不计入记录。待下一个收盘价入库后再问即可；更新行情请先运行 `alphalattice data-update plan`，再按它给出的步骤执行。"}},
+    "workbench.tools.foretell_method": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "From its last 500 daily returns, or as many as there are from 315 on: a volatility in which each earlier day fades by 0.94, and the lows and highs its own last 252 days reached against it.", "zh-CN": "依据最近 500 个日收益率（不足时至少 315 个）：波动率按每日 0.94 的衰减加权，区间两端取自最近 252 个交易日相对该波动率的实际分布。"}},
+    "workbench.tools.foretell_todays_list": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "A Sector here is made of the companies on today's list; those that have left it are missing.", "zh-CN": "行业由当前名单中的公司组成，不含已退出名单的公司。"}},
+    "workbench.tools.look": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "Look", "zh-CN": "概览"}},
+    "workbench.tools.look_since": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["day", "said"], "words": {"en": "From {day}: {said}.", "zh-CN": "自 {day} 起：{said}。"}},
+    "workbench.tools.look_lately": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["days", "last", "said"], "words": {"en": "Over the last {days} sessions, to {last}: {said}.", "zh-CN": "近 {days} 个交易日（截至 {last}）：{said}。"}},
+    "workbench.tools.look_no_price_by": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["day", "said"], "words": {"en": "There is no price here by {day}, so no return since then. {said}.", "zh-CN": "{day} 及之前没有行情，无法计算此后的收益率。{said}。"}},
+    "workbench.tools.look_then": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["a", "b"], "words": {"en": "{a}; {b}", "zh-CN": "{a}；{b}"}},
+    "workbench.tools.look_one_came_swing_fall": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["came", "fall", "swing", "title"], "words": {"en": "{title} returned {came}, with a volatility of {swing} and a maximum drawdown of {fall} over the last 252 sessions", "zh-CN": "{title}收益率 {came}，近 252 个交易日年化波动率 {swing}、最大回撤 {fall}"}},
+    "workbench.tools.look_one_came_swing_fall_in_them": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["came", "fall", "swing", "title"], "words": {"en": "{title} returned {came}, with a volatility of {swing} and a maximum drawdown of {fall}", "zh-CN": "{title}收益率 {came}，年化波动率 {swing}、最大回撤 {fall}"}},
+    "workbench.tools.look_one_came": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["came", "title"], "words": {"en": "{title} returned {came}", "zh-CN": "{title}收益率 {came}"}},
+    "workbench.tools.look_one_swing_fall": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["fall", "swing", "title"], "words": {"en": "{title} had a volatility of {swing} and a maximum drawdown of {fall} over the last 252 sessions", "zh-CN": "{title}近 252 个交易日年化波动率 {swing}、最大回撤 {fall}"}},
+    "workbench.tools.look_one_untold": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["title"], "words": {"en": "{title} has too few days for a return or a volatility", "zh-CN": "{title}交易日不足，无法计算收益率和波动率"}},
+    "workbench.tools.look_index": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "the S&P 500", "zh-CN": "标普 500 指数"}},
+    "workbench.tools.look_few_days": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["days"], "words": {"en": "The return rests on {days} sessions; over so few, luck decides most of it.", "zh-CN": "收益率只覆盖 {days} 个交易日，区间这么短，结果主要取决于偶然。"}},
+    "workbench.tools.look_shorter": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["asked", "day"], "words": {"en": "Asked from {asked}, counted from {day}: not all of them have earlier prices.", "zh-CN": "要求自 {asked} 起算，实际自 {day} 起算：并非每一项都有更早的行情。"}},
+    "workbench.tools.look_late": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["day"], "words": {"en": "The figures end on {day}, the last day all of them have.", "zh-CN": "数据截至 {day}，即各项都有行情的最后一日。"}},
+    "workbench.tools.look_todays_list": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "A Sector here is made of the companies on today's list; those that have left it are missing, so its past looks better than it was.", "zh-CN": "行业由当前名单中的公司组成，不含已退出名单的公司，因此历史表现偏高。"}},
+    "workbench.tools.look_replayed": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["bps", "title"], "words": {"en": "All of {title}'s days are a backtest, after costs of {bps} basis points a side; none was held for real.", "zh-CN": "{title}的全部数据来自回测（已扣单边 {bps} 个基点的成本），并非实际持有。"}},
+    "workbench.tools.look_lived": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["bps", "day", "title"], "words": {"en": "{title}'s days before {day} are a backtest; all of its days bear costs of {bps} basis points a side.", "zh-CN": "{title}在 {day} 之前的数据来自回测；全部数据已扣单边 {bps} 个基点的成本。"}},
+    "workbench.tools.look_no_limit": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["months"], "words": {"en": "The worst month is the worst of {months} so far, not the worst there can be.", "zh-CN": "最差月份是已有 {months} 个月中的最差值，不代表损失上限。"}},
+    "workbench.tools.relate": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "Relate", "zh-CN": "关联"}},
+    "workbench.tools.relate_over": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["days", "last", "said", "title", "whole"], "words": {"en": "{title}, {days} sessions to {last}: {said}; together {whole} of its daily moves.", "zh-CN": "{title}，截至 {last} 的 {days} 个交易日：{said}；合计解释其日波动的 {whole}。"}},
+    "workbench.tools.relate_index": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "the S&P 500", "zh-CN": "标普 500 指数"}},
+    "workbench.tools.relate_over_one": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["days", "last", "said", "title"], "words": {"en": "{title}, {days} sessions to {last}: {said} of its daily moves.", "zh-CN": "{title}，截至 {last} 的 {days} 个交易日：{said}的日波动。"}},
+    "workbench.tools.relate_then": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["a", "b"], "words": {"en": "{a}, {b}", "zh-CN": "{a}，{b}"}},
+    "workbench.tools.relate_and_then": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["a", "b"], "words": {"en": "{a} {b}", "zh-CN": "{a}{b}"}},
+    "workbench.tools.relate_explains": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["share", "title"], "words": {"en": "{title} explains {share}", "zh-CN": "{title}解释 {share}"}},
+    "workbench.tools.relate_adds": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["share", "title"], "words": {"en": "{title} adds {share}", "zh-CN": "{title}再增加 {share}"}},
+    "workbench.tools.relate_sector_adds": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["share", "title"], "words": {"en": "its Sector without itself ({title}) adds {share}", "zh-CN": "所属行业（{title}，不含自身）再增加 {share}"}},
+    "workbench.tools.relate_slope": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["error", "title", "value"], "words": {"en": "Taken alone, for each 1% of {title} it moved {value}%, give or take {error}%.", "zh-CN": "单独来看，{title}每变动 1%，其平均变动 {value}%（标准误 {error}%）。"}},
+    "workbench.tools.relate_worst": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["came", "days", "market", "title"], "words": {"en": "On the {days} worst days of {title} it averaged {came}, against {market}.", "zh-CN": "{title}跌幅最大的 {days} 个交易日，其平均收益率 {came}，{title}为 {market}。"}},
+    "workbench.tools.relate_change": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["before", "days", "error", "lately", "value"], "words": {"en": "Over the last {days} sessions that slope was {lately}, from {before} in the year before: a change of {value}, give or take {error}.", "zh-CN": "该斜率近 {days} 个交易日为 {lately}，此前一年为 {before}，变化 {value}（标准误 {error}）。"}},
+    "workbench.tools.relate_no_cause": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "They moved together; that does not say which moved the other.", "zh-CN": "以上仅为同步波动，不代表因果关系。"}},
+    "workbench.tools.relate_within_luck": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "The change over the last 63 sessions is not told apart from luck.", "zh-CN": "近 63 个交易日的变化不显著。"}},
+    "workbench.tools.relate_shorter": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["asked", "day"], "words": {"en": "Asked from {asked}, counted from {day}: not all of them have earlier prices.", "zh-CN": "要求自 {asked} 起算，实际自 {day} 起算：并非每一项都有更早的行情。"}},
+    "workbench.tools.relate_late": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["day"], "words": {"en": "The figures end on {day}, the last day all of them have.", "zh-CN": "数据截至 {day}，即各项都有行情的最后一日。"}},
+    "workbench.tools.relate_left_out": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["days"], "words": {"en": "Sessions left out because one of them has no price: {days}.", "zh-CN": "因部分项目缺少行情，已剔除 {days} 个交易日。"}},
+    "workbench.tools.relate_todays_list": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "A Sector here is made of the companies on today's list; those that have left it are missing, so its past looks better than it was.", "zh-CN": "行业由当前名单中的公司组成，不含已退出名单的公司，因此历史表现偏高。"}},
+    "workbench.tools.relate_replayed": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["bps", "title"], "words": {"en": "All of {title}'s days are a backtest, after costs of {bps} basis points a side; none was held for real.", "zh-CN": "{title}的全部数据来自回测（已扣单边 {bps} 个基点的成本），并非实际持有。"}},
+    "workbench.tools.relate_lived": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["bps", "day", "title"], "words": {"en": "{title}'s days before {day} are a backtest; all of its days bear costs of {bps} basis points a side.", "zh-CN": "{title}在 {day} 之前的数据来自回测；全部数据已扣单边 {bps} 个基点的成本。"}}
   }
 }

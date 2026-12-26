@@ -28,6 +28,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
 from alphalattice.control.product_host.plugins.registry import BUILTIN_NATIVE_HOSTS
 from alphalattice.control.product_host.publication.goals import GoalStore, first_use_review_road
 from alphalattice.interface.local_application.cli_contract import (
+    REQUEST_PROVENANCE,
     client_refusal,
     entry,
     join,
@@ -36,11 +37,11 @@ from alphalattice.interface.local_application.cli_contract import (
     worded,
 )
 from alphalattice.interface.local_application.goals import (
-    FIRST_USE_LAUNCH,
     NEW_RESEARCH_SCOPE,
     Goal,
     GoalDeclaration,
     first_use_command,
+    first_use_launch,
     is_first_use,
     target_sessions,
 )
@@ -272,8 +273,13 @@ def _unfinished(workspace: Path, goal: Goal, asked: GoalDeclaration | None) -> d
         "first_use_date": named,
         "next_command": steps[0],
         "next_commands": steps,
-        "next_command_launch": FIRST_USE_LAUNCH,
+        "next_command_launch": _launch(),
     }
+
+
+def _launch() -> str:
+    provenance = REQUEST_PROVENANCE.get()
+    return first_use_launch(None if provenance is None else provenance.vendor)
 
 
 def first_use_again(workspace: Path, goal: Goal) -> str:
@@ -281,7 +287,13 @@ def first_use_again(workspace: Path, goal: Goal) -> str:
     own, separate = goal.declaration, goal.declaration.scope == NEW_RESEARCH_SCOPE
     if own.target_date is None:
         return join([*entry(workspace), "goal", "show", str(goal.goal_id)], shell())
-    return first_use_command(workspace, own.objective, str(own.target_date), new_research=separate)
+    return first_use_command(
+        workspace,
+        own.objective,
+        str(own.target_date),
+        new_research=separate,
+        starts_on=own.first_use_list,
+    )
 
 
 def _road(selected: Path, workspace: Path, package: str, date: str | None) -> dict[str, Any]:
@@ -321,7 +333,9 @@ def undated(workspace: Path, declaration: GoalDeclaration, now: datetime) -> dic
         "failure_code": code,
         "target_date": dated["target_date"],
         "nearest_date": dated["nearest_date"],
-        "next_command": first_use_command(workspace, declaration.objective, nearest),
-        "next_command_launch": FIRST_USE_LAUNCH,
+        "next_command": first_use_command(
+            workspace, declaration.objective, nearest, starts_on=declaration.first_use_list
+        ),
+        "next_command_launch": _launch(),
         **refusal_words(str(code) + ":" + nearest),
     }

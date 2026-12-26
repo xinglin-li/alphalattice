@@ -94,34 +94,9 @@ def plugin(
     workspace: Path, command: tuple[str, str], name: str, **chosen: str
 ) -> dict[str, object]:
     """Write or check a workspace's own code, with no Host and no confirmation: a plugin
-    (`plugin new`, `plugin verify`) or a strategy (`strategy new`, `strategy check`)."""
-    if command[0] == "strategy":
-        from alphalattice.control.task_control.strategy_authoring import (  # lazy: its call
-            check_strategy,
-            new_strategy,
-        )
-        from alphalattice.foundation.feature_engine.catalog.contracts import (  # lazy: as above
-            FeatureCatalog,
-        )
-
-        from .research_workspace import named_workspace_id  # lazy: as above
-
-        _bound_module(new_strategy.__module__)
-        if named_workspace_id(workspace) is None:
-            return {
-                "status": "FAILED",
-                "strategy": name,
-                "failed": {
-                    "code": "strategy_new.workspace_absent",
-                    "what": "This folder has no research workspace manifest",
-                    "change": "If it contains files, move them to a safe location first.",
-                },
-                "next_action": "SERVE_A_RESEARCH_WORKSPACE",
-            }
-        factors = {each.factor_id: each.formula for each in FeatureCatalog.load().factors}
-        if command[1] == "new":
-            return dict(new_strategy(workspace, name, factors, **chosen))
-        return dict(check_strategy(workspace, name, factors))
+    (`plugin new`, `plugin verify`), a strategy or a model (`strategy new`, `model check`)."""
+    if command[0] in {"strategy", "model"}:
+        return _own_file(workspace, command, name, **chosen)
     from alphalattice.control.product_host.plugins.authoring import (  # lazy: a plugin call only
         new_plugin,
         verify_plugin,
@@ -132,6 +107,54 @@ def plugin(
         workspace, name
     )
     return answer
+
+
+def _own_file(
+    workspace: Path, command: tuple[str, str], name: str, **chosen: str
+) -> dict[str, object]:
+    """Write or check a strategy's file or a model's. A model's name stands for one model alone:
+    one the product has is refused."""
+    from alphalattice.capabilities.alpha_modeling.catalog import (  # lazy: its call
+        build_installed_alpha_model_catalog,
+    )
+    from alphalattice.control.task_control import (  # lazy: as above
+        model_authoring,
+        strategy_authoring,
+    )
+    from alphalattice.foundation.feature_engine.catalog.contracts import (  # lazy: as above
+        FeatureCatalog,
+    )
+    from alphalattice.interface.local_application.message_catalog import (  # lazy: as above
+        factor_named,
+    )
+
+    from .research_workspace import named_workspace_id  # lazy: as above
+
+    noun, verb = command
+    _bound_module(model_authoring.__name__, strategy_authoring.__name__)
+    if named_workspace_id(workspace) is None:
+        return {
+            "status": "FAILED",
+            noun: name,
+            "failed": {
+                "code": f"{noun}_new.workspace_absent",
+                "what": "This folder has no research workspace manifest",
+                "change": "If it contains files, move them to a safe location first.",
+            },
+            "next_action": "SERVE_A_RESEARCH_WORKSPACE",
+        }
+    factors = {
+        each.factor_id: f"{factor_named(each.factor_id)} Formula: {each.formula}"
+        for each in FeatureCatalog.load().factors
+    }
+    if noun == "model" and name in build_installed_alpha_model_catalog().adapter_ids:
+        raise ValueError(f"model_new.name_taken:{name}")
+    if verb == "new":
+        written = model_authoring.new_model if noun == "model" else strategy_authoring.new_strategy
+        return dict(written(workspace, name, factors, **chosen))
+    if noun == "model":
+        return dict(model_authoring.check_model_file(workspace, name, factors))
+    return dict(strategy_authoring.check_strategy(workspace, name, factors))
 
 
 def _install_storage_driver() -> None:
@@ -210,6 +233,7 @@ def main(argv: list[str] | None = None) -> int:
 
     from alphalattice.interface.local_application import thin_cli  # lazy: version needs no client
 
+    thin_cli.name_the_folders_session()
     with thin_cli.one_command():
         return _run(argv)
 

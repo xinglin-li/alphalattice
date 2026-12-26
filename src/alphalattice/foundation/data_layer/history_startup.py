@@ -10,6 +10,7 @@ from typing import Any
 import alphalattice.foundation.data_layer.return_series as return_series
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer import experiences
+from alphalattice.foundation.data_layer.asking import statement_reader
 from alphalattice.foundation.data_layer.history_alpha_arrays import (
     _import_alpha_parts,
 )
@@ -118,6 +119,7 @@ def open_history(
                     else:
                         session.close()
                 reading = None if owner is None else LogReader(where)
+                asking = None if owner is None else statement_reader(where, folder)
             except Exception as error:  # DuckDB raises its own errors too
                 close_history()  # the data root's lock goes with it, so the next start can open it
                 raise DataError(
@@ -139,7 +141,12 @@ def open_history(
             logger = logger_provider(facts)
             with _lock:
                 _open.update(
-                    reading=reading, exporter=exporter, tracer=tracer, facts=facts, logger=logger
+                    reading=reading,
+                    asking=asking,
+                    exporter=exporter,
+                    tracer=tracer,
+                    facts=facts,
+                    logger=logger,
                 )
                 if catalog_reader is not None:
                     _open["catalog_reader"] = catalog_reader

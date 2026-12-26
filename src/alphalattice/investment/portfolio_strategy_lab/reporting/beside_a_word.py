@@ -1,0 +1,103 @@
+"""What stands beside a verdict's word and never moves it: what is left of a lead when trading costs
+more, and how a file has done on the days since it was written, which nobody could have fitted it
+to.
+
+Both are worked out at each read from the days a scorecard kept, so no book is walked again. Each
+number stands with its error, so it is said only of as many sessions as a word is spoken over.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from datetime import date
+from typing import Any, Final, NamedTuple
+
+import numpy as np
+
+from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
+    TRADING_SESSIONS_PER_YEAR,
+)
+from alphalattice.capabilities.portfolio_backtesting.contracts import (
+    PortfolioCostPolicy,
+    PortfolioPerSideCostAssumption,
+)
+from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import (
+    SPOKEN_FROM,
+    lead,
+)
+
+DEARER: Final = (2, 3)
+"""How many times what a trade was charged the lead is worked out at besides."""
+
+
+class Since(NamedTuple):
+    """The days nobody could have fitted a file to."""
+
+    written: date
+    """The first day its bytes are known to have stood here as they are."""
+    sessions: int
+    """How many sessions have closed after that day."""
+
+
+def at_costs(scorecard: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """A strategy's lead had each trade cost twice and three times as much, its list's too; none
+    from a scorecard that kept no trading, or whose span is too short for an error."""
+    daily = scorecard["daily"]
+    if "traded_more" not in daily or len(daily["sessions"]) < SPOKEN_FROM:
+        return []
+    charged = scorecard["costs"]["basis_points_a_side"]
+    rate = PortfolioPerSideCostAssumption.from_bps_per_side(charged).platform_cost_bps
+    (whole,) = PortfolioCostPolicy().cost_fraction(one_way_turnover=np.ones(1), cost_bps=rate)
+    ours, listed, more = (np.asarray(daily[of]) for of in ("strategy", "list", "traded_more"))
+    return [
+        {"times": times, "basis_points_a_side": times * charged}
+        | {"lead": lead(ours - (times - 1) * whole * more, listed)._asdict()}
+        for times in DEARER
+    ]
+
+
+def judged_since(
+    since: Since, days: Sequence[str], *, needed: int = SPOKEN_FROM
+) -> tuple[dict[str, Any], slice]:
+    """How many sessions there were since a file was written, how many of them are among the `days`
+    it was judged on and how many a number is `needed` of; and where those days stand."""
+    first = since.written.isoformat()
+    judged = sum(day > first for day in days)
+    said = {"written": first, "sessions": since.sessions, "judged": judged, "needed": needed}
+    return said, slice(len(days) - judged, None)
+
+
+def lead_since(scorecard: Mapping[str, Any], since: Since) -> dict[str, Any]:
+    """The days since a strategy's file was written, and from enough of them on its lead over those
+    it was judged on, with its error: of those days whole, and no yearly one."""
+    daily = scorecard["daily"]
+    said, own = judged_since(since, daily["sessions"])
+    if said["judged"] < said["needed"]:
+        return said
+    found = lead(np.asarray(daily["strategy"][own]), np.asarray(daily["list"][own]))
+    assert found.error is not None  # a word's days are more than an error's
+    years = said["judged"] / TRADING_SESSIONS_PER_YEAR
+    return said | {"lead": {"over_the_span": found.yearly * years, "error": found.error * years}}
+
+
+def since_words(said: Mapping[str, Any], came: str | None) -> str:
+    """The sentence for the days since a file was written, with what it `came` to on them once
+    there are enough."""
+    passed = f"{said['sessions']:,} session{'' if said['sessions'] == 1 else 's'}"
+    known = (
+        f"The file has stood here as it is since {said['written']} at the latest; {passed} closed"
+        " after that day, which nobody could have fitted it to"
+    )
+    if came is None:
+        return f"{known}. How it did on them is said once it is judged on {said['needed']:,}."
+    return f"{known}: on the {said['judged']:,} it was judged on {came}."
+
+
+__all__ = [
+    "DEARER",
+    "Since",
+    "at_costs",
+    "judged_since",
+    "lead_since",
+    "since_words",
+]

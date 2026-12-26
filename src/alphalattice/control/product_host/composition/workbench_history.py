@@ -8,7 +8,8 @@ from typing import TYPE_CHECKING, Any, Final, cast
 from uuid import UUID
 
 from alphalattice.control.product_host.composition import committee
-from alphalattice.control.product_host.composition.day_facts import book_cost
+from alphalattice.control.product_host.composition.day_facts import book_cost, file_cost
+from alphalattice.control.product_host.composition.research_history import strategy_key
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.interface.local_application.person_report import day_counts, moved
 from alphalattice.interface.local_application.review_page import review_verdict, review_watch
@@ -121,7 +122,11 @@ class _Days:
             )
             # a book whose record cannot be read is not linked; what else the day says stands
             checkpoint = self.history.checkpoint(plan.checkpoint_hash)
-            said["book"] = str(checkpoint.book_task_id)
+            said["book"] = strategy_key(checkpoint)
+            if getattr(
+                checkpoint, "entry", None
+            ):  # a strategy file: no saved book stands behind it
+                said["file"] = True
             self.opened.append((said, value))
             held = zip(checkpoint.listing_labels, positions.weights, strict=True)
             if reviewed is not None:
@@ -201,6 +206,6 @@ class _Days:
                 continue
             book = str(said["book"])
             if book not in costs:
-                costs[book] = book_cost(self.operations, book)
+                costs[book] = file_cost() if "file" in said else book_cost(self.operations, book)
             net = getattr(outcome, f"net_return_{costs[book]}bps", None)
             said["net"] = None if net is None else round(net, _DIGITS)

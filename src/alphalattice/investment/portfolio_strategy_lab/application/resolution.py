@@ -1226,9 +1226,12 @@ class StrategyPortfolioResolver:
         """Read the installed strategy package declaration identity.
 
         Returns:
-            The retained catalog catalog_hash.
+            The retained catalog's own hash, or that of nothing installed.
         """
-        return self._installed().catalog_hash
+        if self.catalog is None:
+            nothing = InstalledFrozenStrategyCatalog((), default_strategy_id=None, files_alone=True)
+            return nothing.catalog_hash
+        return self.catalog.catalog_hash
 
     def resolve_authorities(
         self, *, workspace: Path, spec: PortfolioResearchSpec

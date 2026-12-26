@@ -79,10 +79,6 @@ alphalattice-mcp = "alphalattice.control.product_host.composition.mcp_entry:main
 "evidence.recorded" = "alphalattice.evidence.alternative_evidence.sources.recorded_plugin:read"
 "evidence.sec_edgar" = "alphalattice.evidence.alternative_evidence.sources.sec_plugin:read"
 
-[project.entry-points."alphalattice.agent_hosts"]
-"claude-code" = "alphalattice.control.product_host.plugins.claude_code:project"
-codex = "alphalattice.control.product_host.plugins.codex:project"
-
 # Each adapter kind's built-ins, one group per kind and the family list's one home: which module
 # serves an id. Setuptools writes a group sorted by name, so a catalog states its own order, the
 # order inside its hash, by id.

@@ -56,13 +56,16 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     absolute_data_root,
     bundle_workspace_location,
 )
-from alphalattice.interface.local_application import call_span, cli_invocation
+from alphalattice.interface.local_application import answer_heads, call_span, cli_invocation
 from alphalattice.interface.local_application.cli_contract import (
     ANSWER_LANGUAGE,
     BOUND_WORKSPACE,
     EXIT_CODES,
     LINE_AGAIN,
     READ_VIEW,
+    REFUSAL_SAID,
+    SAID_BY_ITS_WORDS,
+    SAID_FIELDS,
     SESSION_LAUNCHES,
     SURFACE_USE,
     WORKBENCH_OFFER,
@@ -98,6 +101,8 @@ from alphalattice.interface.local_application.cli_invocation import command_pref
 from alphalattice.interface.local_application.cli_profile import (
     LOCAL_COMMANDS,
     ROOT_COMMANDS,
+    ROOT_NEEDS,
+    SENTENCE_CHARACTERS,
     LocalCommand,
     composing,
     note_loaded,
@@ -263,7 +268,29 @@ class _Parser(argparse.ArgumentParser):
                 ),
             )
         )
+        if (said := REFUSAL_SAID.get()) is not None:  # the envelope gave its code alone
+            said[:] = [f"{code}:{','.join(_ours(self, message))}"]
         raise SystemExit(EXIT_CODES[refusal.outcome])
+
+
+def _ours(parser: argparse.ArgumentParser, message: str) -> list[str]:
+    """The flags and arguments a parser's error is about, by the names we declare; `unknown` for
+    any other word, which is the caller's own. No value it was given is read."""
+    if message.startswith("argument "):  # argparse names the declared argument, then its fault
+        return [message.removeprefix("argument ").partition(": ")[0].split("/")[-1]]
+    if message.startswith("the following arguments are required: "):
+        return message.partition(": ")[2].split(", ")
+    line = _PARSER_LINE.get()
+    root = parser if line is None else line[0]
+    declared = {
+        flag(name) for operation in command_table()["fields"] for name in _fields(operation)[1]
+    }
+    for known in (parser, root, *_commands_of(root)):
+        declared.update(known._option_string_actions)
+    named = [word.partition("=")[0].rstrip(",:") for word in message.split()]
+    if message.startswith("unrecognized arguments: "):
+        named = named[2:3]
+    return [name for name in named if name in declared] or ["unknown"]
 
 
 class _SchemaParser(_Parser):
@@ -376,6 +403,13 @@ def _repair(parser: argparse.ArgumentParser, message: str) -> dict[str, Any]:
     return {"help": help_line}
 
 
+def _sentence(said: str) -> str:
+    """A sentence `lookup` can search: something said, within a recall query's own length."""
+    if not 0 < len(said.strip()) <= SENTENCE_CHARACTERS:
+        raise argparse.ArgumentTypeError(f"say it in 1 to {SENTENCE_CHARACTERS} characters")
+    return said
+
+
 def _answers(child: argparse.ArgumentParser, *, declaration: bool = False) -> None:
     """How a command's answer is kept and followed, the same for every request."""
     child.add_argument(
@@ -483,6 +517,14 @@ def _first_use_options(child: argparse.ArgumentParser) -> None:
         required=True,
         help="The date the sentence names for the positions (YYYY-MM-DD), as you read it; "
         "they are entered on the first session on or after it, decided at the close before.",
+    )
+    child.add_argument(
+        "--list",
+        dest="first_use_list",
+        choices=("nasdaq-100", "large"),
+        help="Name it only where the person does: a new first use starts on the Nasdaq-100, with "
+        "a strategy file they can read. `large` is for who asks for the S&P 500, the large list "
+        "or the trained models. One taken up again keeps its own list.",
     )
     child.add_argument("--new-research", action="store_true", help=NEW_RESEARCH_HELP)
     child.add_argument(
@@ -674,8 +716,13 @@ def _client_command(child: argparse.ArgumentParser, row: LocalCommand) -> None:
             help="Write a declaration to edit, from the contract and an installed model's; "
             "scaffold nothing.",
         )
-    elif (noun, verb) == ("model", "check"):
-        child.add_argument("model_id", metavar="ID", help="The model, as its declaration names it.")
+    elif (noun, verb) in {("model", "new"), ("model", "check")}:
+        child.add_argument(
+            "model_id",
+            metavar="NAME",
+            help="The model: its file's name in the workspace's models/, without .py"
+            + (", or an installed model's id." if verb == "check" else "."),
+        )
     elif (noun, verb) in {("plugin", "new"), ("plugin", "verify")}:
         child.add_argument(
             "plugin_name",
@@ -692,11 +739,12 @@ def _client_command(child: argparse.ArgumentParser, row: LocalCommand) -> None:
             child.add_argument(
                 "--like",
                 dest="start",
-                choices=("hold-the-list", "momentum"),
-                default="hold-the-list",
-                help="The working file to start from: every name of the list held the same "
-                "(hold-the-list), or the 35 that rose most over a year, half in cash in rough "
-                "times (momentum).",
+                metavar="FILE",
+                help="The working file to start from: a strategy of this workspace by its name, "
+                "to change one thing in it, or one that ships: every name of the list held alike "
+                "(hold-the-list), the 20 that rose most over a year in equal parts, the example a "
+                "first use starts with (strongest-twenty), the 35, half in cash in rough times "
+                "(momentum), or a ridge over every factor that learns each quarter (slow-ridge).",
             )
     elif (noun, verb) == ("model", "sandbox"):
         child.add_argument("model_id", metavar="ID", help="The model, as its declaration names it.")
@@ -808,11 +856,17 @@ def _named(arguments: Sequence[str]) -> frozenset[str]:
     return frozenset(arguments) & {noun for noun, _verb in _commands()}
 
 
+def _shown(positional: str) -> str:
+    """How a command's usage writes what it is asked about: one instance, or several names."""
+    return f"<{positional}>..." if "array" in _types(positional) else "<id>"
+
+
 def _operation_fields(
     operations: tuple[str, ...], table: dict[str, Any]
 ) -> tuple[set[str], str | None, list[str], list[str], str]:
-    """Read an operation's field contract and render its usage in declared order."""
-    allowed = sorted(set().union(*(_fields(op)[1] for op in operations)))
+    """Read an operation's field contract and render its usage in declared order, without the
+    fields a command's words say."""
+    allowed = sorted(set().union(*(_fields(op)[1] for op in operations)) - SAID_FIELDS)
     required = set.intersection(*(set(_fields(op)[0]) for op in operations))
     positional = next(
         (table["positional"][op] for op in operations if op in table["positional"]), None
@@ -821,7 +875,7 @@ def _operation_fields(
     others = [name for name in allowed if name not in {positional, "status_section", *documents}]
     line = " ".join(
         [
-            *(["<id>"] if positional else []),
+            *([_shown(positional)] if positional else []),
             *(["--file <path>"] if set(documents) & required else []),
             *(flag(name) for name in sorted(required & set(others))),
             *(["[--file <path>]"] if documents and not set(documents) & required else []),
@@ -869,6 +923,10 @@ def command_parser(named: frozenset[str] | None = None) -> _Parser:
         help="With --from: a YAML or JSON file of the open choices the next request leaves.",
     )
     _answers(whole, declaration=True)
+    asked = nouns.add_parser("lookup", description=ROOT_COMMANDS["lookup"])
+    asked.add_argument(
+        "sentence", type=_sentence, help="What you want to do or to know, in your own words."
+    )
     by_noun: dict[str, argparse._SubParsersAction[Any]] = {}
     profile = registered_commands()
     for (noun, verb), row in profile.local.items():
@@ -879,7 +937,8 @@ def command_parser(named: frozenset[str] | None = None) -> _Parser:
         child = by_noun[noun].add_parser(verb, help=row.purpose, description=row.purpose)
         child.set_defaults(client_command=row.words, local_registration=row)
         _client_command(child, row)
-        _section(child, wanted=verb == "wait")  # a wait prints a compact answer too
+        head = answer_heads.HEADS.get((noun, verb))  # what a head leaves out is read by --section
+        _section(child, wanted=verb == "wait" or (head is not None and not head.kept_by))
     table = command_table()
     for (noun, verb), operations in sorted(profile.operations.items()):
         if noun not in by_noun:
@@ -898,10 +957,15 @@ def command_parser(named: frozenset[str] | None = None) -> _Parser:
             description=f"{purpose}{_person_words(operations, table) if person else ''}",
             add_help=operations not in SCHEMA_OPERATIONS,  # its help reads its schema too
         )
-        child.set_defaults(operations=operations)
+        child.set_defaults(operations=operations, **SAID_BY_ITS_WORDS.get((noun, verb), {}))
         if positional:
+            many = "array" in _types(positional)
             child.add_argument(
-                positional, nargs="?", metavar="ID", help=_field_help(positional, required)
+                positional,
+                nargs="*" if many else "?",
+                default=None,
+                metavar="NAME" if many else "ID",
+                help=_field_help(positional, required),
             )
         if documents:
             child.add_argument(
@@ -1077,6 +1141,54 @@ def _commands_of(parser: argparse.ArgumentParser) -> Iterator[argparse.ArgumentP
                     yield child
 
 
+def _own_needs(command: argparse.ArgumentParser, declared: str) -> list[str]:
+    """What a client's own command needs: as its parser requires it, and as it is `declared`."""
+
+    def written(action: argparse.Action) -> str:
+        if action.option_strings:
+            return action.option_strings[-1]
+        return f"<{str(action.metavar or action.dest).lower()}>"
+
+    either = [one for one in command._mutually_exclusive_groups if one.required]
+    return [written(one) for one in command._actions if one.required] + [
+        *(" or ".join(written(one) for one in group._group_actions) for group in either),
+        *([declared] if declared else []),
+    ]
+
+
+def _operation_needs(operations: tuple[str, ...]) -> list[str]:
+    """What every way to ask one of `operations` needs, then the inputs that tell the ways apart,
+    `a or b`, unless one way asks nothing more."""
+    table = command_table()
+
+    def written(operation: str, name: str) -> str:
+        if name == table["positional"].get(operation):
+            return _shown(name)
+        return "--file" if name in table["primary"] else flag(name)
+
+    ways = [
+        {written(one, name): None for name in (*sorted(_fields(one)[0] - SAID_FIELDS), *group)}
+        for one in operations
+        for group in table["alternatives"].get(one, [()])
+    ]
+    every = [name for name in ways[0] if all(name in way for way in ways)]
+    apart = dict.fromkeys(" ".join(name for name in way if name not in every) for way in ways)
+    return every if "" in apart else [*every, " or ".join(apart)]
+
+
+def needs() -> dict[str, list[str]]:
+    """What each command cannot run without, as its line writes it, by the command's words."""
+    profile = registered_commands()
+    nouns = {noun for noun, _verb in profile.local} | set(ROOT_COMMANDS)
+    declared = {" ".join(words): row.needs for words, row in profile.local.items()} | ROOT_NEEDS
+    own = {
+        (name := one.prog.removeprefix("alphalattice ")): _own_needs(one, declared.get(name, ""))
+        for one in _commands_of(command_parser(frozenset(nouns)))
+    }
+    asked = {" ".join(words): _operation_needs(one) for words, one in profile.operations.items()}
+    return own | asked
+
+
 def _epilog() -> str:
     """The top-level help after its options: the common path, then every object grouped in the
     research's order with what it is, as the registry declares them (Git's help)."""
@@ -1126,7 +1238,9 @@ def _field_help(name: str, required: set[str] | frozenset[str]) -> str | None:
         "required unless --from supplies it;" if name in required else "",
         table["descriptions"].get(name, ""),
         f"({table['limits'][name]})" if name in table["limits"] else "",
-        "A list: JSON, or @<file>." if "array" in kinds and "object" not in kinds else "",
+        "A list: JSON, or @<file>."
+        if "array" in kinds and "object" not in kinds and name not in table["positional"].values()
+        else "",
     ]
     return " ".join(part for part in parts if part) or None
 
@@ -1195,7 +1309,9 @@ def schema(operation: str) -> dict[str, Any]:
     shown = command_table()["positional"].get(operation)
     quoting = shell()
     invocation = (
-        join(["alphalattice", *command, *(["<id>"] if shown else [])], quoting) if command else None
+        join(["alphalattice", *command, *([_shown(shown)] if shown else [])], quoting)
+        if command
+        else None
     )
     answer = ANSWERS.get(operation)
     written = _WRITTEN_BY.get(operation)
@@ -1426,8 +1542,7 @@ def _saved(args: argparse.Namespace, body: dict[str, Any]) -> dict[str, Any]:
 
     try:
         replace = client.output_replacement(output)
-        raw = json.dumps(body, sort_keys=True).encode("utf-8")
-        client._save_output(output, body, raw, getattr(args, "format", "json"), replace=replace)
+        client._save_output(output, body, getattr(args, "format", "json"), replace=replace)
     except LocalResearchClientError as error:
         code = public_failure(error, "local_client.output_write_refused")
         refusal = client_refusal(code)
@@ -1625,16 +1740,17 @@ def _checked(
 def _plugin(
     args: argparse.Namespace, started: float, plugin: Callable[..., dict[str, Any]] | None
 ) -> int:
-    """`plugin new` and `plugin verify`, `strategy new` and `strategy check`, with no Host: the
-    workspace's own code. A check that fails is refused by its first fault's code, with what is
-    wrong and what to change."""
+    """`plugin new` and `plugin verify`, and `new` and `check` of a strategy or a model, with no
+    Host: the workspace's own code. A check that fails is refused by its first fault's code, with
+    what is wrong and what to change."""
     noun, verb = args.client_command
     operation = f"{noun}_{verb}".upper()
     if plugin is None:
         return _model_refused(args, operation, started, "local_client.plugin_unavailable")
     try:
         chosen = {"start": args.start} if (noun, verb) == ("strategy", "new") else {}
-        answer = plugin(Path(args.workspace), (noun, verb), args.plugin_name, **chosen)
+        name = args.model_id if noun == "model" else args.plugin_name
+        answer = plugin(Path(args.workspace), (noun, verb), name, **chosen)
     except (ValueError, OSError) as error:
         code = public_failure(error, "plugin_new.refused")
         if code.startswith("research_workspace.") and (manifest_words := refusal_words(code)):
@@ -1660,6 +1776,15 @@ def _plugin(
         )
     words = f"{failed['what']}; {failed['change']}"
     return _checked(args, operation, started, answer, failed["code"], words)
+
+
+def _checks_its_own_model(args: argparse.Namespace) -> bool:
+    """Whether `model check` names a file of the workspace's models/, not an installed model."""
+    return (
+        getattr(args, "client_command", None) == ("model", "check")
+        and args.workspace is not None
+        and (Path(args.workspace) / "models" / f"{args.model_id}.py").is_file()
+    )
 
 
 def _declaration_fields(path: Path) -> str:
@@ -1776,6 +1901,8 @@ def main(
     Host its requests reached with its exit code (`_command_line` runs the line)."""
     scope = call_span.CALL.set(None)
     workbench = WORKBENCH_OFFER.set({})
+    said: list[str] = []
+    refusal = REFUSAL_SAID.set(said)
     code = 1  # what Python exits with when the line raises
     try:
         with composing(__name__):
@@ -1794,8 +1921,15 @@ def main(
         code = stopped.code if isinstance(stopped.code, int) else code
         raise
     finally:
-        call_span.end(cli_invocation.environment(), code, reached=code != EXIT_CODES["NO_HOST"])
+        why = None
+        if said and code not in {EXIT_CODES["OK"], EXIT_CODES["PENDING"]}:
+            why = safe_failure_code(said[0]) or safe_failure_code(said[0].partition(":")[0])
+        reached = code != EXIT_CODES["NO_HOST"]
+        if why is not None and reached and call_span.unplaced():
+            _place_refused(sys.argv[1:] if argv is None else argv)
+        call_span.end(cli_invocation.environment(), code, reached=reached, why=why)
         call_span.CALL.reset(scope)
+        REFUSAL_SAID.reset(refusal)
         WORKBENCH_OFFER.reset(workbench)
 
 
@@ -1838,12 +1972,17 @@ def _command_line(
     line_token = LINE_AGAIN.set(lambda: None)
     try:
         parser = command_parser(_named(arguments))
-        if _schema_line(arguments):  # its options past its own are its capability's
-            args, extra = parser.parse_known_args(floor_numbers(arguments))
-            if extra and getattr(args, "operations", None) not in SCHEMA_OPERATIONS:
-                args = parser.parse_args(floor_numbers(arguments))  # refuses the unknown options
-        else:
-            args, extra = parser.parse_args(floor_numbers(arguments)), []
+        try:
+            if _schema_line(arguments):  # its options past its own are its capability's
+                args, extra = parser.parse_known_args(floor_numbers(arguments))
+                if extra and getattr(args, "operations", None) not in SCHEMA_OPERATIONS:
+                    args = parser.parse_args(floor_numbers(arguments))  # refuses unknown options
+            else:
+                args, extra = parser.parse_args(floor_numbers(arguments)), []
+        except SystemExit as stopped:
+            if stopped.code:  # its answer is printed; help and the version are no call
+                _begin_refused(parser, arguments)
+            raise
         args.schema_options = extra
         form = " ".join(filter(None, (args.noun, getattr(args, "verb", ""))))
         selected_command(form)
@@ -1890,6 +2029,8 @@ def _command_line(
                 return _refused(error, started, line=arguments)
         if selected in WORKSPACE_FREE:
             return _unbind(args, started)
+        if args.noun == "lookup":
+            return _lookup(args, named, started, bind_data_root)
         # Read anywhere on the line; left out, it is the session's binding's.
         try:
             directory = _routing_bundle(parser, args)
@@ -2212,13 +2353,7 @@ def _saved_answer(args: argparse.Namespace, started: float) -> int:
         full = {"snapshot": body["snapshot"], "answer": body["answer"]}
         saved: dict[str, Any] = {}
         if args.output is not None:
-            client._save_output(
-                args.output,
-                full,
-                json.dumps(full, default=client._json_value).encode("utf-8"),
-                args.format,
-                replace=replace,
-            )
+            client._save_output(args.output, full, args.format, replace=replace)
             saved = client.output_fields(args.output, replaced=replace)
         display = (
             {key: value for key, value in body.items() if key != "answer"}
@@ -2561,6 +2696,44 @@ def _unbind(args: argparse.Namespace, started: float) -> int:
     return 0
 
 
+_LONGEST_SECONDS: Final = 99_999.999
+"""The longest a line's elapsed time prints, some 28 hours: the room its measure keeps for it."""
+
+
+def _lookup(
+    args: argparse.Namespace,
+    named: Path | None,
+    started: float,
+    bind_data_root: Callable[..., Path | None] | None,
+) -> int:
+    """Answer a sentence from what the product declares (`lookup`). A workspace the line or its
+    session names adds its own lessons; none, or one that cannot be read, takes nothing away."""
+    from alphalattice.interface.local_application import lookup  # lazy: one command
+
+    note_loaded(lookup.__name__)
+
+    workspace = None
+    with suppress(LocalResearchClientError, WorkspaceDataRootRefusal):
+        chosen, _bound, _chosen = _workspace(named)
+        if bind_data_root is not None:
+            bind_data_root(chosen, False, copy="read")
+        workspace = chosen
+
+    def printed(body: dict[str, Any], seconds: float = _LONGEST_SECONDS) -> str:
+        return answer_json(
+            envelope(operation=None, outcome="OK", body=body, elapsed_seconds=seconds)
+        )
+
+    body = lookup.answer(
+        args.sentence,
+        needs,
+        workspace=workspace,
+        sent=lambda body: len(f"{printed(body)}\r\n".encode()),  # the longest end of a line
+    )
+    print(printed(body, time.perf_counter() - started))
+    return 0
+
+
 def _problem(args: argparse.Namespace, started: float) -> int:
     """Write a local report from existing observations; never send it."""
     from alphalattice.interface.local_application.native_bridge import NativeBridgeError
@@ -2685,6 +2858,41 @@ _LINE_LANGUAGE.add_argument("--lang", nargs="?", default="en")
 _LINE_LANGUAGE.add_argument("--view")
 
 
+_LINE_WORKSPACE = argparse.ArgumentParser(add_help=False, exit_on_error=False, allow_abbrev=False)
+_LINE_WORKSPACE.add_argument(WORKSPACE_OPTION, type=Path)
+
+
+def _begin_refused(parser: argparse.ArgumentParser, arguments: Sequence[str]) -> None:
+    """Begin the call of a line the parser refused. Its command is what the parser knew of it: a
+    word it does not know is `unknown`."""
+    words: list[str] = []
+    level, rest = parser, iter(arguments)
+    for word in rest:
+        if word.startswith("-"):
+            action = parser._option_string_actions.get(word)
+            if action is not None and action.nargs != 0:
+                next(rest, None)  # its value; `--name=value` holds its own
+            continue
+        nested = (one for one in level._actions if isinstance(one, argparse._SubParsersAction))
+        if (choices := next((one.choices for one in nested), None)) is None:
+            break
+        if word not in choices:
+            words.append("unknown")
+            break
+        words.append(word)
+        level = choices[word]
+    if words[:1] != ["serve"]:  # the Host itself is no call of its own
+        call_span.begin(cli_invocation.environment(), " ".join(words) or "unknown")
+
+
+def _place_refused(arguments: Sequence[str]) -> None:
+    """Give a call refused before its workspace was settled the one its line names or its session
+    is bound to, whose Host hears its end; with neither, it ends nowhere."""
+    with suppress(argparse.ArgumentError, LocalResearchClientError, OSError, ValueError):
+        named = _LINE_WORKSPACE.parse_known_args(list(arguments))[0].workspace
+        call_span.at(_workspace(cli_invocation.workspace(named))[0])
+
+
 def _line_context(arguments: Sequence[str]) -> Literal["en", "zh"]:
     """Set the read view and return the language before the main parser can refuse.
 
@@ -2807,6 +3015,7 @@ def _command(
         "request_timeout": args.request_timeout,
         "goal": args.goal,
         "output": args.output,
+        "section": getattr(args, "section", None),
         "command_line": args.command_line,
         "command_words": (args.noun, getattr(args, "verb", None)),  # its print's bound
         "answer_bundle": getattr(args, "answer_bundle", None),
@@ -2817,8 +3026,8 @@ def _command(
         return _sandbox(args, started, sandbox)
     if getattr(args, "client_command", None) in {
         *(("plugin", "new"), ("plugin", "verify")),
-        *(("strategy", "new"), ("strategy", "check")),
-    }:
+        *(("strategy", "new"), ("strategy", "check"), ("model", "new")),
+    } or _checks_its_own_model(args):
         return _plugin(args, started, plugin)
     if getattr(args, "client_command", None) == ("session", "bind"):
         return _bind(args, started)
@@ -2881,7 +3090,6 @@ def _command(
         max_wait=args.max_wait,
         list_next=getattr(args, "list_next", False),
         next_from=getattr(args, "next_from", 0),
-        section=getattr(args, "section", None),
         declaration=getattr(args, "declaration", None),
     )
 
@@ -2976,7 +3184,7 @@ def _line_document(parser: _Parser, args: argparse.Namespace) -> Callable[[], di
     given = {
         name: getattr(args, name)
         for name in sorted(allowed)
-        if getattr(args, name, None) is not None
+        if getattr(args, name, None) not in (None, [])  # a list of names left out is no list
     }
     if (
         operation == "STATUS"
@@ -2989,7 +3197,7 @@ def _line_document(parser: _Parser, args: argparse.Namespace) -> Callable[[], di
         if str(given["goal_id"]) != str(args.goal):  # never one goal kept over the other
             raise LocalResearchClientError("local_client.field_given_twice:goal_id")
     missing = sorted(
-        "<id>" if name == shown else "--file" if name in documents else flag(name)
+        _shown(name) if name == shown else "--file" if name in documents else flag(name)
         for name in required
         if name not in given and not (name in documents and args.primary_file is not None)
     )
@@ -3023,7 +3231,10 @@ def _line_document(parser: _Parser, args: argparse.Namespace) -> Callable[[], di
         stdin = [args.from_answer, args.choices, getattr(args, "primary_file", None)]
         if sum(value == "-" or value == Path("-") for value in [*stdin, *given.values()]) > 1:
             raise LocalResearchClientError("local_client.document_multiple_stdin_sources")
-        fields = {name: _value(name, text) for name, text in given.items()}
+        fields = {
+            name: text if isinstance(text, list) else _value(name, text)
+            for name, text in given.items()
+        }
         if documents and args.primary_file is not None:
             from alphalattice.interface.local_application import client  # lazy: read document file
 
@@ -3173,7 +3384,7 @@ def _ways(operations: tuple[str, ...] | list[str]) -> str:
     """How a two-operation command's branches are told apart: each one's selectors."""
     shown = command_table()["positional"]
     return " or ".join(
-        "<id>"
+        _shown(shown[op])
         if shown.get(op) in _fields(op)[0]
         else " ".join(flag(name) for name in sorted(_fields(op)[0]))
         for op in operations

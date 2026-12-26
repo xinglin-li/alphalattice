@@ -275,6 +275,25 @@ def record(connection: Any, rebases: Iterable[RawBarRebase], ingestion_id: str) 
     _record_rows(connection, ((item, ingestion_id) for item in rebases))
 
 
+def declare_rebases(connection: Any) -> None:
+    """Declare the receipts of prices brought to another basis.
+
+    Args:
+        connection: Writable connection to the workspace's market store.
+    """
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS raw_bar_rebase (
+            receipt_hash VARCHAR PRIMARY KEY, listing_id VARCHAR NOT NULL,
+            provider VARCHAR NOT NULL, ex_date DATE NOT NULL, first_session DATE NOT NULL,
+            last_session DATE NOT NULL, price_factor DOUBLE NOT NULL,
+            volume_factor DOUBLE NOT NULL, largest_difference DOUBLE NOT NULL,
+            observed_at TIMESTAMP NOT NULL, ingestion_id VARCHAR NOT NULL
+        )
+        """
+    )
+
+
 def _record_rows(connection: Any, rebases: Iterable[tuple[RawBarRebase, str]]) -> None:
     rows: dict[str, tuple[Any, ...]] = {}
     for rebase, ingestion_id in rebases:
@@ -287,17 +306,7 @@ def _record_rows(connection: Any, rebases: Iterable[tuple[RawBarRebase, str]]) -
             )
     if not rows:
         return
-    connection.execute(
-        """
-        CREATE TABLE IF NOT EXISTS raw_bar_rebase (
-            receipt_hash VARCHAR PRIMARY KEY, listing_id VARCHAR NOT NULL,
-            provider VARCHAR NOT NULL, ex_date DATE NOT NULL, first_session DATE NOT NULL,
-            last_session DATE NOT NULL, price_factor DOUBLE NOT NULL,
-            volume_factor DOUBLE NOT NULL, largest_difference DOUBLE NOT NULL,
-            observed_at TIMESTAMP NOT NULL, ingestion_id VARCHAR NOT NULL
-        )
-        """
-    )
+    declare_rebases(connection)
     if len(rows) <= _REBASE_VALUES_MAX_ROWS:
         values = ", ".join(["(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"] * len(rows))
         connection.execute(

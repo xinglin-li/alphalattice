@@ -1,0 +1,157 @@
+{
+  "host_id": "codex",
+  "title": "Codex",
+  "provider": "openai",
+  "producer_id": "codex-native",
+  "usage_channel": "CODEX_OTLP",
+  "shell": "powershell",
+  "follow": "on Codex with no active goal, register the wake with --notify codex-queue (activity wait --task, or an agent verb) and end your turn; the Host's queued line wakes you. Under an active goal (get_goal), keep this one call and read its output again at each yield: the goal's next turn starts before a queued line is taken. Save the output and use head or tail only on the saved file after completion",
+  "start_member": "spawn_agent(agent_type=\"{role}\", fork_turns=\"none\", message=<pack assignment>)",
+  "session_variable": "CODEX_THREAD_ID",
+  "home_variable": "CODEX_HOME",
+  "default_home": ".codex",
+  "session_directory": "sessions",
+  "configuration": ".codex/config.toml",
+  "local_settings": ".codex/config.toml",
+  "roles": ".codex/agents",
+  "role_suffix": ".toml",
+  "role_effort": "model_reasoning_effort",
+  "continuation": [
+    "codex",
+    "exec",
+    "--json",
+    "--skip-git-repo-check",
+    "-C",
+    "{project}",
+    "--",
+    "Report which shipped AlphaLattice specialist roles this session can start, then return without starting work."
+  ],
+  "telemetry": {
+    "services": [],
+    "prefix": "codex.",
+    "events": [
+      "codex.api_request",
+      "codex.sse_event",
+      "codex.user_prompt",
+      "codex.tool_decision",
+      "codex.tool_result",
+      "codex.agent_communication"
+    ],
+    "metrics": [],
+    "identity_services": [
+      "codex"
+    ],
+    "identity_attribute": "conversation.id"
+  },
+  "supports_wake": true,
+  "wake_transport": {
+    "executable": "codex",
+    "client_names": [
+      "codex",
+      "codex.exe",
+      "codex.cmd"
+    ],
+    "channel": "codex-queue",
+    "verb": "queue",
+    "destination_option": "--thread",
+    "message_option": "--message",
+    "process_kind": "codex_wake_queue",
+    "deadline_seconds": 60,
+    "missing_executable": "CODEX_COMMAND_MISSING",
+    "missing_thread_suffix": "no rollout found for thread id {thread}",
+    "missing_thread_code": "local_client.codex_thread_not_found",
+    "exit_failed": "CODEX_QUEUE_FAILED",
+    "timed_out": "CODEX_QUEUE_TIMED_OUT",
+    "start_failed": "CODEX_QUEUE_START_FAILED"
+  },
+  "rollout": {
+    "layout": "*/*/*/rollout-*",
+    "kind": "session_meta",
+    "kind_key": "type",
+    "body_key": "payload",
+    "identity_key": "id",
+    "spawn_path": [
+      "source",
+      "subagent",
+      "thread_spawn"
+    ],
+    "parent_key": "parent_thread_id",
+    "role_key": "agent_role",
+    "tools_kind": "additional_tools",
+    "message_kind": "message",
+    "spawn_tool": "spawn_agent",
+    "turn_kind": "turn_context",
+    "sandbox_path": [
+      "sandbox_policy",
+      "type"
+    ],
+    "read_only_sandbox": "read-only"
+  },
+  "queue_reach": {
+    "scratch_prefix": ".codex-thread-probe-",
+    "scratch_variables": [
+      "CODEX_SQLITE_HOME",
+      "TMPDIR",
+      "TEMP",
+      "TMP"
+    ],
+    "configure_option": "-c",
+    "database_key": "sqlite_home",
+    "verb": "migrate-rollouts",
+    "thread_option": "--thread",
+    "output_option": "--json",
+    "results_key": "outcomes",
+    "thread_key": "thread_id",
+    "status_key": "status",
+    "accepted": [
+      "eligible",
+      "already_paginated"
+    ]
+  },
+  "toml": {
+    "roles_key": "agents",
+    "servers_key": "mcp_servers",
+    "instruction_key": "developer_instructions",
+    "hooks_key": "hooks",
+    "hook_matcher_key": "matcher",
+    "retired_hook_events": [
+      "SubagentStart",
+      "SubagentStop"
+    ],
+    "retired_hook_matcher": "^alphalattice_.*$",
+    "system_config": "/etc/codex/config.toml",
+    "windows_system_config": "OpenAI/Codex/config.toml",
+    "windows_system_home": "C:/ProgramData",
+    "windows_system_variable": "PROGRAMDATA",
+    "root_markers_key": "project_root_markers",
+    "default_root_marker": ".git",
+    "projects_key": "projects",
+    "trust_key": "trust_level",
+    "trust_levels": [
+      "trusted",
+      "untrusted"
+    ],
+    "trust_command": [
+      "codex",
+      "exec",
+      "--trust",
+      "-C",
+      "{project}",
+      "Reply OK."
+    ],
+    "export_section": "otel",
+    "export_prompts_key": "log_user_prompt",
+    "export_protocol": "binary",
+    "export_transport": "otlp-http",
+    "export_signals": [
+      [
+        "exporter",
+        "logs"
+      ],
+      [
+        "trace_exporter",
+        "traces"
+      ]
+    ]
+  }
+}

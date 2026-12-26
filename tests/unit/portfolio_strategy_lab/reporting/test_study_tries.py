@@ -12,7 +12,11 @@ from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead impo
 from alphalattice.investment.portfolio_strategy_lab.reporting.study_tries import read_studies
 
 TEST_SOURCE = "src/alphalattice/investment/portfolio_strategy_lab/reporting/study_tries.py"
-BETTER, LUCK, SHORT = "better", "cannot be told from luck", "the span is too short to tell"
+UNTOLD, LUCK, SHORT = (
+    "cannot be told on this list",
+    "cannot be told from luck",
+    "the span is too short to tell",
+)
 
 
 def measured(
@@ -47,7 +51,7 @@ def study(measures: tuple[StudyMeasure, ...] = (), **more: Any) -> Study:
 @pytest.mark.parametrize(
     ("one", "word"),
     [
-        pytest.param(study(measured(4.0)), BETTER, id="ahead"),
+        pytest.param(study(measured(4.0)), UNTOLD, id="ahead"),
         pytest.param(study(measured(1.0)), LUCK, id="by-luck"),
         pytest.param(study(measured(-3.0)), "worse", id="the-wrong-way"),
         pytest.param(study(measured(4.0, counted=200)), SHORT, id="under-two-years"),
@@ -60,11 +64,12 @@ def study(measures: tuple[StudyMeasure, ...] = (), **more: Any) -> Study:
     ],
 )
 def test_a_study_has_the_word_its_measure_earned(one: Study, word: str | None) -> None:
-    """Its t and mark stand only beside a word that rests on them."""
+    """Its t and mark stand only beside a word that rests on them. A study ranks the past days of
+    today's list, so none is called better."""
     (line,) = read_studies([one])
 
     assert line.get("word") == word
-    assert ("t" in line.get("measure", {})) is (word in {BETTER, LUCK, "worse"})
+    assert ("t" in line.get("measure", {})) is (word in {UNTOLD, LUCK, "worse"})
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_study_is_a_try_with_its_own_mark")
@@ -99,5 +104,5 @@ def test_each_candidate_of_a_study_is_a_try() -> None:
     lines = read_studies([study(tuple(many))])
 
     assert [line["candidate"] for line in lines] == [f"c{n:02}" for n in range(20)]
-    assert (lines[0]["word"], lines[-1]["word"]) == (BETTER, LUCK)
+    assert (lines[0]["word"], lines[-1]["word"]) == (UNTOLD, LUCK)
     assert {line["word_today"] for line in lines} == {LUCK}

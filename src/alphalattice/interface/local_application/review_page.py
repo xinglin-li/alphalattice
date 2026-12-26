@@ -232,7 +232,7 @@ def review_says(shown: Mapping[str, Any], language: Language, *, decided: bool, 
         shown: The pages' value (`review_page`).
         language: The language of the words.
         decided: Whether its committee has decided, or none sat.
-        stale: Whether its evidence ran out before the entry it was made for.
+        stale: Whether it had lapsed when it was published, and its entry is still to come.
     """
     if decided and not stale:
         return verdict_words(shown["verdict"], language)["words"]
@@ -445,7 +445,6 @@ class _Page:
             "times": {
                 "published": self.review["publication"]["published_at"],
                 "as_of": recommendation["evidence_as_of"],
-                "expires": recommendation["evidence_expires_at"],
             },
             "large": f"{100 * _LARGE:g}%",
             "levels": self._parts(holdings, "level", LEVELS),

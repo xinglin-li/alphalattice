@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import NamedTuple
+from typing import Final, NamedTuple
 
 from alphalattice.interface.local_application.cli_contract import command_table
 from alphalattice.kernel.identity import identity_blake3, tagged_blake3
@@ -24,6 +24,12 @@ class LocalCommand(NamedTuple):
     fields: tuple[tuple[str, str], ...] = ()
     follows: bool = True
     """Whether an agent's step follows Tasks, so it takes their timer and wake options."""
+    changes: bool = True
+    """Whether it writes, starts or runs anything; a read or a wait does not."""
+    asks: bool = False
+    """Whether it goes on only at the person's yes."""
+    needs: str = ""
+    """What it asks for though its parser marks each way as optional: `a or b`."""
 
 
 LOCAL_COMMANDS = (
@@ -36,24 +42,30 @@ LOCAL_COMMANDS = (
         ("answer", "show"),
         "Read a saved full answer locally, without a Host or fresh verification.",
         offline=True,
+        changes=False,
     ),
     LocalCommand(
         ("schema", "show"),
         "A command's request schema (each branch of a two-operation command), "
         "its answer's and a YAML template.",
         offline=True,
+        changes=False,
     ),
     LocalCommand(
         ("workbench", "link"),
         "Get a fresh single-use link from the serving Host.",
+        changes=False,
     ),
     LocalCommand(
         ("activity", "wait"),
         "Wait, with no timer, for a Task or a goal's work to end or need you.",
+        changes=False,
+        needs="--task or --goal",
     ),
     LocalCommand(
         ("storage", "reclaim"),
         "Show the exact storage cleanup plan and ask before applying it.",
+        asks=True,
     ),
     LocalCommand(
         ("committee", "wait"),
@@ -66,6 +78,7 @@ LOCAL_COMMANDS = (
             ("--key", "committee_key"),
             ("--seen", "committee_seen"),
         ),
+        changes=False,
     ),
     LocalCommand(
         ("decision", "wait"),
@@ -74,6 +87,7 @@ LOCAL_COMMANDS = (
         agent="decision-wait",
         fields=(("--decision", "decision_id"),),
         follows=False,
+        changes=False,
     ),
     LocalCommand(
         ("tryout", "run"),
@@ -92,6 +106,7 @@ LOCAL_COMMANDS = (
         fields=(
             ("--sentence", "objective"),
             ("--date", "target_date"),
+            ("--list", "first_use_list"),
             ("--new-research", "new_research"),
             ("--dir", "bundle_root"),
             ("--package", "strategy_package_id"),
@@ -99,6 +114,7 @@ LOCAL_COMMANDS = (
             ("--as-of", "evidence_as_of"),
             ("--preparation", "preparation_binding_hash"),
         ),
+        asks=True,
     ),
     LocalCommand(
         ("strategy", "build"),
@@ -150,8 +166,15 @@ LOCAL_COMMANDS = (
         offline=True,
     ),
     LocalCommand(
+        ("model", "new"),
+        "Write a model's file that runs as it stands into the workspace's models folder; the "
+        "author then writes how it scores each name on a day.",
+        offline=True,
+    ),
+    LocalCommand(
         ("model", "check"),
-        "Run a model's contract: each check passes or names what it found.",
+        "Run a model's file on a few made-up days in its own guarded process, or an installed "
+        "model's contract: it passes, or what is wrong is named with what to change.",
         offline=True,
     ),
     LocalCommand(
@@ -202,14 +225,25 @@ LOCAL_COMMANDS = (
         "Print native agent exporter settings for the served Host; "
         "only on the person's yes, write Claude Code's project settings. "
         "Codex's user config is printed.",
+        asks=True,
     ),
 )
 
-ALIASES = {("committee", "verdict"): ("committee", "submit")}
+ALIASES = {
+    ("committee", "verdict"): ("committee", "submit"),
+    ("model", "judge"): ("strategy", "judge"),
+}
+SENTENCE_CHARACTERS: Final = 512
+"""The longest sentence `lookup` takes, as recall's own query."""
 ROOT_COMMANDS = {
     "serve": "Start the Local Web Host on this workspace.",
     "request": "Send one whole request document, or one next request of a saved answer.",
+    "lookup": "Say in a sentence what you want to do or know: the commands, the way out of a "
+    "refusal or the knowledge nearest to it. It needs no Host or workspace and changes nothing.",
 }
+
+ROOT_NEEDS: Final = {"request": "--file or --from --action"}
+"""What a root command asks for though its parser marks each way as optional."""
 
 
 class CliProfile(NamedTuple):

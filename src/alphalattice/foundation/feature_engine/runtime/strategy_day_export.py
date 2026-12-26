@@ -199,7 +199,7 @@ def _write(folder: Path, days: tuple[date, ...], read: Iterator[StrategyDay]) ->
             " factor values at the close. A missing value is empty. A factor made from returns is"
             " made from log returns.",
             "ranks": "The same rows, with each factor's place from 0 to 1 inside the name's sector"
-            " that day, by size alone.",
+            " that day, by size alone; empty where the sector has fewer than five names.",
             "returns": "Each name's simple return close to close, dividends included. A day knows"
             f" the {RETURNS} sessions up to its own; `from_day` is the first day that knew the row,"
             " and a later row of one session and name corrects the one before it.",

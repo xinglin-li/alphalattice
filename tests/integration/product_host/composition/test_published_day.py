@@ -2,13 +2,15 @@
 
 import json
 from contextlib import contextmanager
+from dataclasses import replace
+from datetime import timedelta
 from urllib.parse import urlencode
 from uuid import UUID
 
 import pytest
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
-from alphalattice.control.product_host.composition import committee
+from alphalattice.control.product_host.composition import committee, evidence_review_application
 from alphalattice.control.product_host.composition.evidence_review_delivery import (
     EvidenceReviewDelivery,
 )
@@ -17,6 +19,7 @@ from alphalattice.control.workspace_runtime.verified_readbacks import VerifiedRe
 from alphalattice.evidence.alternative_evidence.publication.contracts import (
     AlternativeEvidenceAnalysisPublication,
 )
+from alphalattice.evidence.alternative_evidence.runtime.coverage import coverage_units
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
     PortfolioResearchRequestDocument,
@@ -25,6 +28,7 @@ from alphalattice.investment.portfolio_strategy_lab.policies.installed_strategie
     REBOUND_RETURN_BOOK_RECIPE,
 )
 from alphalattice.kernel.identity import blake3_filename
+from alphalattice.oversight.chief_risk_officer.decision import book_evidence
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import BookSelector
 from tests._support.altered_files import altered
 from tests.alternative_evidence_desk.planted_corpus import _NOW, review_store
@@ -290,3 +294,74 @@ def test_a_page_reads_each_days_update_as_its_proof_reads_it(own_day):
     ):
         read = _unopened(own_day)._read_review_update
         assert read(task, name, proved=False) == read(task, name)
+
+
+@pytest.mark.proves("product_host.a_days_own_read_keeps_its_review")
+def test_a_days_own_read_keeps_its_review_once_its_evidence_has_run_out(
+    tmp_path_factory, monkeypatch
+):
+    """It answers with the same review once one part's Evidence has run out, and once all of it
+    has, three days on, until the person asks what was filed since."""
+    for owner in (evidence_review_application, book_evidence):  # a day read in parts of one issuer
+        monkeypatch.setattr(owner, "coverage_units", _one_issuer_a_part)
+    with _one_day(tmp_path_factory) as c:
+        _stands_until_asked(c, monkeypatch)
+
+
+def _one_issuer_a_part(entities, **packing):
+    return coverage_units(entities, **{**packing, "unit_limit": 1})
+
+
+def _stands_until_asked(own_day, monkeypatch):
+    service, address = own_day.service, "/api/evidence-cro?" + urlencode(own_day.selector)
+    published = service.get(address)
+    analyses, packets = service.review.evidence_publications, service.review.evidence_task_adapter
+    view = service.review.review_publications.read(own_day.review)
+    ran_out, *others = view.dossier.evidence_children
+    assert others, "the day is read in parts"
+    standing, window = analyses.standing, packets.preparation_window
+
+    def stands(value, *, now):  # a part's analysis and its packet run out at one time
+        gone = value.publication_hash == ran_out.analysis_publication_hash
+        return "EXPIRED" if gone else standing(value, now=now)
+
+    def until(task, unit_id=None):
+        read_at, ends = window(task, unit_id)
+        return read_at, _NOW - timedelta(minutes=1) if unit_id == ran_out.unit_id else ends
+
+    with monkeypatch.context() as part:
+        part.setattr(analyses, "standing", stands)
+        part.setattr(packets, "preparation_window", until)
+        partly = service.get(address)
+    assert (partly["state"], partly["review_publication_hash"]) == (
+        "REVIEW_PUBLISHED",
+        own_day.review,
+    )
+    monkeypatch.setattr(service.review, "clock", lambda: _NOW + timedelta(days=3))
+    stood = service.get(address)
+    assert (stood["state"], stood["review_publication_hash"]) == (
+        "REVIEW_PUBLISHED",
+        own_day.review,
+    )
+    for told in ("required_actions", "issue_cards", "coverage"):
+        assert stood[told] == published[told], told
+    book = {key: str(value) for key, value in own_day.selector.items()}
+    assert stood["next_requests"]["preview"] == {"operation": "EVIDENCE_PREVIEW", **book}
+    service.post("/api/evidence-refresh", own_day.selector)
+    service.drain()
+    newer = service.get(address)
+    assert newer["evidence_as_of"] > stood["evidence_as_of"] == published["evidence_as_of"]
+
+
+@pytest.mark.proves("product_host.a_days_own_read_keeps_its_review")
+def test_an_agent_is_told_of_a_review_made_on_evidence_that_had_run_out(day, monkeypatch):
+    """The standing of a day's review says that it lapsed only where it had when published."""
+    delivery, reviews = EvidenceReviewDelivery(day.service.review), day.service.review
+    selector, view = BookSelector(**day.selector), reviews.review_publications.read(day.review)
+    assert "lapsed" not in delivery.review_standing(selector)
+    late = view.recommendation.evidence_expires_at + timedelta(minutes=1)
+    made_late = replace(
+        view, publication=view.publication.model_copy(update={"published_at": late})
+    )
+    monkeypatch.setattr(reviews.review_publications, "read", lambda _name: made_late)
+    assert delivery.review_standing(selector)["lapsed"] == "Review expired"

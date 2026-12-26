@@ -1,0 +1,57 @@
+{
+ "title": {
+  "en": "The newest day is not final at the close",
+  "zh": "最新交易日收盘时尚未定稿"
+ },
+ "names": {
+  "en": [
+   "closing price",
+   "volume",
+   "last bar",
+   "today's price"
+  ],
+  "zh": [
+   "收盘价",
+   "成交量",
+   "最新交易日"
+  ]
+ },
+ "claim": {
+  "en": "A day's newest price row is not final when the market closes: its close can be missing or be an after-hours trade, and its volume can leave out the auctions.",
+  "zh": "收盘时，最新交易日的行情尚未定稿：收盘价可能缺失，或取自盘后成交；成交量可能未含集合竞价。",
+  "by": [
+   "measured"
+  ]
+ },
+ "ignored": {
+  "en": "A signal run at the close ranks some companies on today's price and others on another one, and reads volume about three tenths too low.",
+  "zh": "收盘即运行的信号，会让部分公司使用当日价格、部分公司使用其他价格参与排序，并把成交量低估约三成。",
+  "by": [
+   "measured"
+  ]
+ },
+ "instead": {
+  "en": "Use a day from two hours after its close, read it again the next day, and mark an estimated close or volume as estimated.",
+  "zh": "收盘两小时后再使用当日数据，次日重新读取一次；估算的收盘价和成交量须注明。"
+ },
+ "fails": {
+  "en": "Earlier days: their rows are settled, and change only by a correction, which is recorded as one.",
+  "zh": "更早的交易日已经定稿，仅会因更正而变动，且更正有记录。"
+ },
+ "against": {
+  "en": "Two hours is our own setting and no rule of a source. Mixed rows were seen for about half an hour after the close, and a missing close can last until the next day has opened.",
+  "zh": "两小时是我们的设定，并非数据源的规定。实际观察到，收盘后约半小时内新旧数据混杂；缺失的收盘价有时到次日开盘后才补齐。",
+  "by": [
+   "measured"
+  ]
+ },
+ "measured": {
+  "en": "Over 516 large US companies on 22 December 2026, a day's volume was 1.40 times that of regular hours at the median, and 1.30 to 1.55 on nine of the ten days before. The closing auction moved the close by at most 0.25%.",
+  "zh": "2026 年 12 月 22 日，516 只美国大型股全天成交量的中位数为常规时段的 1.40 倍，此前十个交易日中有九日介于 1.30 至 1.55 倍；收盘竞价对收盘价的影响不超过 0.25%。",
+  "when": "2026-12-22"
+ },
+ "use": [
+  "data ask"
+ ],
+ "checked": "2026-12-25"
+}

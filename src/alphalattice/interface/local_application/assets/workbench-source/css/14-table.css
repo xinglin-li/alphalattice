@@ -69,8 +69,13 @@ button.table-order:hover { color: var(--accent); }
 /* ---- a row ---- */
 .table-cell { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .table-cell > .state-mark { max-width: 100%; vertical-align: bottom; }
+/* A strategy at work: its state is the answer, and the reason one is not read, so its words go on under one another and none is cut. */
+[data-table="at_work"] .is-text > .table-cell, [data-table="at_work"] .is-text > .table-cell > .state-mark { white-space: normal; }
+[data-table="at_work"] .is-text > .table-cell > .state-mark { align-items: flex-start; }
+[data-table="at_work"] .is-text > .table-cell > .state-mark { color: var(--text); }
+[data-table="at_work"] .state-mark > .icon { margin-top: calc((var(--style-text-leading) - var(--icon-size)) / 2); }
 .table-cell > .state-mark > span { overflow: hidden; text-overflow: ellipsis; }
-.table-none, .table-cell > .state-mark:is(.is-seen, .is-none, .is-short) { color: var(--muted); }
+.table-none, .table-cell > .state-mark:is(.is-seen, .is-none, .is-short, .is-untold) { color: var(--muted); }
 .table-name { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .table-name > .table-cell, .table-open { flex: 0 1 auto; min-width: 0; }
 body[data-page] .table-open { display: block; height: auto; min-height: 0; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; text-align: left; text-decoration: none; }
@@ -102,7 +107,13 @@ html body[data-page] #main .is-marked ~ .table-foot { padding-left: calc(var(--s
 .is-waiting .ph { width: 60%; vertical-align: middle; }
 .table-cell > .ph { width: var(--space-6); vertical-align: middle; }
 .data-table tbody tr:is(.is-waiting, .is-still):hover td { background: none; }
-@container table (width < 800px) { .is-least-2 { display: none; } }
+@container table (width < 800px) {
+  .is-least-2 { display: none; }
+  .table-under.is-early { display: block; white-space: normal; }
+  [data-table="at_work"] .is-sheet col.is-name { width: var(--strip-fifth); } /* its state is the answer, and has the room its name and its days give */
+  [data-table="at_work"] .is-sheet col.is-number { width: var(--table-number-narrow); }
+  [data-table="at_work"] .table-name .table-cell { white-space: normal; }
+}
 @container table (width < 640px) {
   .is-least-1 { display: none; }
   .table-under.is-narrow { display: block; white-space: normal; }

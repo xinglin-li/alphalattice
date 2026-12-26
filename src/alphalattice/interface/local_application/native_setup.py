@@ -78,7 +78,6 @@ from alphalattice.interface.local_application.native_bridge import (
     BINDING_NAME,
     BINDING_RECORDS,
     HOSTS,
-    PROJECT_DECLARATION_NAME,
     PROJECT_DECLARATION_SCHEMA,
     RELEASE_FOLDER,
     SPAWN_HOPS,
@@ -109,7 +108,9 @@ from alphalattice.interface.local_application.native_usage import (
 )
 from alphalattice.interface.local_application.questions import person_question
 from alphalattice.interface.local_application.read_views import emit_owner
+from alphalattice.interface.local_application.task_folder import goes_with_its_task
 from alphalattice.kernel.clock import utc_now
+from alphalattice.kernel.config import AGENT_APPS, AGENT_HOSTS, PROJECT_DECLARATION_NAME
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.resources import bundled_openmp, logical_cpu_count, open_file_limit
 
@@ -121,6 +122,40 @@ PRODUCT_HOOK_MATCHER = "^alphalattice_.*$"
 RESOURCE_ROOT = resolve_playpen_root(Path(__file__))
 INSTALLED = not (RESOURCE_ROOT / "pyproject.toml").is_file()
 ROOT = Path.cwd() if INSTALLED else RESOURCE_ROOT
+
+
+class _AppFileRefused(NativeBridgeError):
+    """A file that declares no agent app, with each field at fault."""
+
+    code = "native_bridge.app_file_refused"
+
+    def __init__(self, problems: list[dict[str, str]]) -> None:
+        super().__init__(self.code)
+        self.problems = problems
+
+
+def check_app(file: Path) -> dict[str, Any]:
+    """Read the file that declares an agent app, before anything of it is installed.
+
+    Raises:
+        NativeBridgeError: a field is unknown, absent or wrong, or is another app's already.
+    """
+    from alphalattice.protocols.plugin_contract.agent_host import (  # lazy: setup alone reads it
+        HostProfile,
+        app_file_problems,
+    )
+
+    others = [app for name, app in AGENT_HOSTS.items() if name != file.stem]
+    body = file.read_bytes()
+    if problems := app_file_problems(file.stem, body, others):
+        raise _AppFileRefused(problems)
+    app = HostProfile.model_validate_json(body)
+    return {
+        "status": "APP_FILE_VALID",
+        "app": app.title,
+        "left_out": sorted(HostProfile.model_fields.keys() - app.model_fields_set),
+        "next": worded("native_setup.app_file_next"),
+    }
 
 
 class _ConfigurationDiffers(NativeBridgeError):
@@ -677,7 +712,7 @@ def host_readiness(
     packs = recipe_readiness(store_root, RETRIEVAL_STORE)
     queue = (
         {"present": True, "scope": "HOST_FEATURE"}
-        if host == "claude-code"
+        if not native_profile(host).supports_wake
         else {
             "scope": facts["scope"],
             **(facts.get("queue") or {"present": None, "reason": "HOST_CHECK_NOT_REPORTED"}),
@@ -777,10 +812,12 @@ def host_readiness(
             "" if workbench_ready else guidance["installed_leg"][1],
             who,
         )
-    if host == "claude-code":
+    if not native_profile(host).supports_wake:
         guidance["background_notices"] = (
             "Continue after background work ends",
-            "Use background Bash completion notices, without another CLI.",
+            "Use background Bash completion notices, without another CLI."
+            if host == HOST_CLAUDE_CODE
+            else "Read the Task again by its id: the work goes on without a wait.",
             "AGENT",
         )
     return [
@@ -899,9 +936,9 @@ def problem_report(
         "host": {
             "kind": host,
             "version": None
-            if host is None
+            if host is None or not native_profile(host).continuation
             else command_readiness(
-                [{"claude-code": "claude", "codex": "codex"}[host], "--version"], timeout=5
+                [*native_profile(host).continuation[:1], "--version"], timeout=5
             ).get("version"),
             "version_scope": "CLI_PROBE_NOT_DESKTOP",
         },
@@ -1063,10 +1100,11 @@ def files_unavailable(
 
 
 def _declarations(profile: HostProfile) -> Path:
-    if not INSTALLED or (ROOT / profile.configuration).is_file():
+    own_cards = profile.role_tools is not None  # no release holds them
+    if not INSTALLED or own_cards or (ROOT / profile.configuration).is_file():
         return ROOT
-    other = HOST_CLAUDE_CODE if profile.host_id == HOST_CODEX else HOST_CODEX
-    return ROOT if (ROOT / native_configuration(other)).is_file() else RESOURCE_ROOT
+    others = (ROOT / native_configuration(host) for host in HOSTS if host != profile.host_id)
+    return ROOT if any(path.is_file() for path in others) else RESOURCE_ROOT
 
 
 def _project_role_tools(
@@ -1106,7 +1144,6 @@ def _installed_command_renderer(
     ]["en"]
     block = f"<!-- {marker} -->\n{binding.format(**prefixes)}\n<!-- /{marker} -->\n\n"
     kept_block = re.compile(rf"(?s)<!-- {marker} -->.*?<!-- /{marker} -->\n\n")
-    default = "posix" if profile.host_id == HOST_CLAUDE_CODE else "powershell"
     key = profile.toml.instruction_key if profile.toml is not None else None
 
     def render(data: bytes, relative: str) -> bytes:
@@ -1127,14 +1164,14 @@ def _installed_command_renderer(
             value = document.get(key)
             if not isinstance(value, str):
                 return data
-            rendered = pattern.sub(lambda _: prefixes[default], value)
+            rendered = pattern.sub(lambda _: prefixes[profile.shell], value)
             return re.sub(
                 rf'(?s)({re.escape(key)}\s*=\s*)""".*?"""',
                 lambda match: match[1] + json.dumps(rendered, ensure_ascii=False),
                 text,
                 count=1,
             ).encode("utf-8")
-        lines, quoting = [], default
+        lines, quoting = [], profile.shell
         for line in text.splitlines(keepends=True):
             if line.startswith("```"):
                 quoting = {
@@ -1142,7 +1179,7 @@ def _installed_command_renderer(
                     "ps1": "powershell",
                     "bash": "posix",
                     "sh": "posix",
-                }.get(line.strip()[3:], default)
+                }.get(line.strip()[3:], profile.shell)
             lines.append(pattern.sub(prefixes[quoting].replace("\\", "\\\\"), line))
         return "".join(lines).encode("utf-8")
 
@@ -1152,27 +1189,59 @@ def _installed_command_renderer(
 def _guidance_document(
     relative: str,
     profile: HostProfile,
-    original: bytes,
+    original: bytes | None,
     data: bytes,
     earlier: tuple[bytes, ...],
     role: bool,
 ) -> tuple[Path, bytes, bytes | None]:
-    """Plan one guidance write after checking its project path and existing owner bytes."""
+    """Plan one guidance write after checking its project path and existing owner bytes. A file
+    setup makes has no `original`: whatever stands in its place is the person's."""
     path = ROOT / relative
     if path.is_symlink() or not path.resolve().is_relative_to(ROOT):
         raise NativeBridgeError("native_bridge.configuration_path_invalid")
-    previous = original if ROOT == RESOURCE_ROOT else path.read_bytes() if path.exists() else None
+    shipped = original is not None and ROOT == RESOURCE_ROOT
+    previous = original if shipped else path.read_bytes() if path.exists() else None
     if relative == profile.configuration and previous is not None:
         data = _merge_installed_declaration(data, previous, profile)
-    elif (
-        previous is not None
-        and previous != data
-        and ROOT != RESOURCE_ROOT
-        and previous not in earlier
-    ):
+    elif previous is not None and previous != data and not shipped and previous not in earlier:
         field = "roles" if role else "guidance"
         raise _ConfigurationDiffers(field, relative)
     return path, data, previous
+
+
+def _own_cards(profile: HostProfile) -> dict[str, bytes]:
+    """The members' cards of an app that declares a form of its own, by their place in a project.
+
+    No release holds them: they are made from the shipped cards as a folder is set up, so an app
+    stays the one file that declares it.
+    """
+    if profile.role_tools is None:
+        return {}
+    from alphalattice.protocols.plugin_contract.agent_host import CARD_FOLDER  # lazy: setup alone
+
+    return {
+        f"{profile.roles}/{path.name}": profile.member_card(path.read_text("utf-8")).encode("utf-8")
+        for path in sorted((RESOURCE_ROOT / CARD_FOLDER).iterdir())
+        if path.name.startswith("alphalattice_")
+    }
+
+
+def _guidance_still_admitted(path: Path, previous: bytes) -> None:
+    try:
+        if path.read_bytes() == previous:
+            return
+    except FileNotFoundError:
+        pass
+    raise _ConfigurationDiffers("guidance", path.relative_to(ROOT).as_posix())
+
+
+def _write_guidance(documents: dict[Path, tuple[bytes, bytes | None]]) -> None:
+    """Write what was planned, once every file of it was admitted."""
+    for path, (data, previous) in documents.items():
+        if data == previous:
+            continue
+        check = partial(_guidance_still_admitted, path, previous) if previous is not None else None
+        client.publish_whole(path, data, replace=check is not None, before_replace=check)
 
 
 def _install_declarations(host: str) -> None:
@@ -1182,9 +1251,14 @@ def _install_declarations(host: str) -> None:
     same launch as the README and leave workspace, data root and key to the command.
     """
     prefix = tool_command()
-    if not INSTALLED and (ROOT != RESOURCE_ROOT or prefix == command_prefix(portable=True)):
-        return
     profile = native_profile(host)
+    if not INSTALLED and (ROOT != RESOURCE_ROOT or prefix == command_prefix(portable=True)):
+        planned = (
+            _guidance_document(name, profile, None, card, (), True)
+            for name, card in _own_cards(profile).items()
+        )
+        _write_guidance({path: (data, before) for path, data, before in planned})
+        return
     ordinary = _installed_command_renderer(prefix, profile)
     manifest = json.loads(
         (RESOURCE_ROOT / "config/release/runtime-resources.json").read_text(encoding="utf-8")
@@ -1194,15 +1268,17 @@ def _install_declarations(host: str) -> None:
     role_directory = profile.roles
     inputs = ["AGENTS.md", profile.guide]
     for directory in manifest["directories"]:
-        if directory.startswith(host_directory + "/") or directory.startswith(".agents/"):
+        if directory.startswith((host_directory + "/", ".agents/", role_directory)):
             inputs.extend(
                 path.relative_to(RESOURCE_ROOT).as_posix()
                 for path in (RESOURCE_ROOT / directory).rglob("*")
                 if path.is_file()
             )
-    inputs.append(declaration)
+    if profile.keeps_settings:
+        inputs.append(declaration)
     originals = {name: (RESOURCE_ROOT / name).read_bytes() for name in sorted(set(inputs))}
-    rendered = {name: ordinary(data, name) for name, data in originals.items()}
+    made = _own_cards(profile)
+    rendered = {name: ordinary(data, name) for name, data in (originals | made).items()}
     role_inputs = {
         name: data for name, data in rendered.items() if name.startswith(role_directory + "/")
     }
@@ -1216,28 +1292,22 @@ def _install_declarations(host: str) -> None:
         current = versions[launch]
         prior = (role_inputs, *(versions[version] for version in previous_launches))
     documents: dict[Path, tuple[bytes, bytes | None]] = {}
-    for name, original in originals.items():
+    for name, text in rendered.items():
         path, data, before = _guidance_document(
             name,
             profile,
-            original,
-            current.get(name, rendered[name]),
+            originals.get(name),
+            current.get(name, text),
             tuple(version[name] for version in prior if name in version),
             name in role_inputs,
         )
         documents[path] = data, before
-    for path, (data, previous) in documents.items():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        if previous is None:
-            with path.open("xb") as stream:
-                stream.write(data)
-        elif previous != data:
-            path.write_bytes(data)
+    _write_guidance(documents)
 
 
 def _merge_installed_declaration(source: bytes, existing: bytes, profile: HostProfile) -> bytes:
     """Admit product roles, MCP and the file's own settings without replacing any the person set."""
-    if profile.host_id == HOST_CLAUDE_CODE:
+    if profile.toml is None:
         if not isinstance(json.loads(existing), dict):
             raise NativeBridgeError("native_bridge.configuration_path_invalid")
         return existing
@@ -1300,10 +1370,10 @@ def strip_product_hooks(project: Path, host: str) -> int:
     path = project / native_configuration(host)
     if path.is_symlink() or path.parent.is_symlink():
         raise NativeBridgeError("native_bridge.configuration_path_invalid")
-    if not path.is_file():
+    if not native_profile(host).keeps_settings or not path.is_file():
         return 0
     removed = 0
-    if host == "claude-code":
+    if host == HOST_CLAUDE_CODE:
         rules = claude_profile().markdown_setup
         document = json.loads(path.read_text(encoding="utf-8"))
         hooks = document.get(rules.hooks_key) if isinstance(document, dict) else None
@@ -1376,7 +1446,7 @@ def strip_product_hooks(project: Path, host: str) -> int:
 def _roles(host: str = "codex", root: Path | None = None) -> list[str]:
     profile = native_profile(host)
     declarations = _declarations(profile) if root is None else root
-    if host == HOST_CLAUDE_CODE:
+    if profile.toml is None:
         return sorted(
             path.stem
             for path in (declarations / profile.roles).glob("alphalattice_*" + profile.role_suffix)
@@ -1391,12 +1461,21 @@ def continue_here(project: Path, host: str) -> dict[str, Any]:
 
     The installing session reads the guide and Skill by path. The disclosure explains how
     to pass the role to the host's subagent tool and check availability there.
-    `open_session` gives Claude Code a fresh session in that project to load the role.
+    `open_session` gives Claude Code a fresh session in that project to load the role. An app
+    whose file names no command for one reads on in the session it has.
     """
     folder = project.resolve()
     profile = native_profile(host)
     quoting = shell()
     directory = folder.as_posix() if quoting == "posix" else str(folder)
+    if not profile.continuation:
+        return {
+            "read": [str(folder / "AGENTS.md"), str(folder / profile.skill)],
+            "specialists": str(folder / profile.roles),
+            "disclosure": str(
+                worded("native_setup.read_on" if profile.start_member else "native_setup.one_agent")
+            ),
+        }
     if profile.setup is not None:
         launch = join(list(profile.continuation), quoting)
         if quoting == "powershell":
@@ -2025,6 +2104,7 @@ def _missing_setup(host: str) -> list[dict[str, Any]]:
 def _configure(host: str, workspace: Path | None) -> dict[str, Any]:
     """Configure this project or offer the sandbox-safe workspace route."""
     result: dict[str, Any]
+    check_app(AGENT_APPS / f"{host}.json")
     try:
         declare_project(ROOT, host)
     except PermissionError as error:
@@ -2096,9 +2176,15 @@ def _configure(host: str, workspace: Path | None) -> dict[str, Any]:
                 else {}
             ),
             "trust_changed": False,
-            "next": worded("native_setup.specialist_next"),
+            "next": worded(
+                "native_setup.specialist_next"
+                if native_profile(host).continuation
+                else "native_setup.read_on_next"
+            ),
             "continue_here": continue_here(ROOT, host),
         }
+        if (folder := goes_with_its_task(workspace or ROOT)) is not None:
+            result["continue_here"]["disclosure"] += f" {folder['en']}"
     return result
 
 
@@ -2129,6 +2215,8 @@ def main() -> int:
     )
     configure.add_argument("--host", choices=HOSTS, default="codex")
     configure.add_argument("--workspace", type=Path, help="A workspace to serve for first use.")
+    check = commands.add_parser("check-app", help="Check the file that declares an agent app.")
+    check.add_argument("file", type=Path)
     commands.add_parser("install-tool", help="Install the locked checkout tool and its Workbench.")
     bind = commands.add_parser("bind", help="Bind this bridge to an explicit session/workspace.")
     bind.add_argument("--session-id", required=True)
@@ -2170,6 +2258,8 @@ def main() -> int:
         )
         if args.command == "configure":
             result = _configure(args.host, args.workspace)
+        elif args.command == "check-app":
+            result = check_app(args.file)
         elif args.command == "install-tool":
             result = _install_tool()
         elif args.command == "bind":
@@ -2211,6 +2301,8 @@ def main() -> int:
             result = {**setup_failure(error), "next_commands": doctor_command}
     except NativeBridgeError as error:
         result = {**setup_failure(error), "reason": str(error), "next_commands": doctor_command}
+        if isinstance(error, _AppFileRefused):
+            result |= {"fields": error.problems, "next_commands": {"again": args.command_line}}
         if isinstance(error, _ConfigurationDiffers):
             result.update(error.answer())
             if error.file is not None:

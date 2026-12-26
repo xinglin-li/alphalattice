@@ -7,23 +7,31 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from threading import Lock
 from types import SimpleNamespace
+from unittest.mock import Mock
 from uuid import UUID
 
 import numpy as np
 import pytest
 
-from alphalattice.control.product_host.composition import workbench_models
+from alphalattice.control.product_host.composition import strategy_documents, workbench_models
 from alphalattice.control.product_host.composition.research_experiments import (
     ResearchExperimentApplication,
 )
+from alphalattice.control.product_host.composition.strategy_documents import publish
 from alphalattice.control.product_host.composition.workbench_models import read_workbench_models
+from alphalattice.control.task_control.model_file import read_model
+from alphalattice.foundation.data_layer.history_file_results import JudgedTry
 from alphalattice.interface.local_application.web import LocalWebError
+from alphalattice.investment.portfolio_strategy_lab.application.model_trial import DayRead, facts
 from tests._support.identity_fixtures import fixture_digest
 
 TEST_SOURCE = "src/alphalattice/control/product_host/composition/workbench_models.py"
 TREND, REBOUND, FAILED = (UUID(int=n) for n in (1, 2, 3))
 DAYS = [date(2026, 11, 2) + timedelta(days=n) for n in range(30)]
 MONTHS = ("2026-07", "2026-10", "2027-01")
+MODEL = read_model(
+    b'name = "one"\nuniverse = "sp-500"\nahead = 5\n\n\ndef scores(day):\n    return {}\n'
+)
 NAMES = tuple(f"n{at:03}" for at in range(120))
 VIEWS = ("OWN::rev_5::current", "RANKED::rev_5::current", "ALPHA_DEVELOPMENT_CANDIDATE::FAST::clv")
 
@@ -131,7 +139,7 @@ def test_a_model_no_strategy_runs_has_what_its_study_measured(measured):
     read = read_workbench_models(_operations(), {"language": ["en"]})
     assert [(m["task_id"], m["ic"], m["standing"], m["serves"]) for m in read["models"]] == [
         (str(REBOUND), None, None, []),
-        (str(TREND), 0.03, "holds", []),
+        (str(TREND), 0.03, "untold", []),
     ]
     rebound, trend = read["models"]
     assert (trend["excess_t"], trend["record"], trend["features"]) == (2.1, None, 2)
@@ -156,6 +164,55 @@ def test_a_model_says_what_each_training_learned_from_and_what_the_newest_leans_
         {"factor": "clv", "share": pytest.approx(0.5)},
     ]
     assert (len(rebound["trainings"]), rebound["leans"]) == (1, [])
+
+
+@pytest.mark.proves("product_host.the_models_page_reads_a_model_where_it_is_used")
+def test_a_model_written_as_a_file_stands_once_by_its_newest_judged_version(
+    measured, monkeypatch, tmp_path
+):
+    """Three versions judged: the newest whose scorecard is here has the row, months and all. The
+    files tried are counted once a visit, never where no model is shown, and a scorecard is opened
+    once for every visit."""
+
+    def scorecard(ranking):
+        read = [DayRead(120, ranking + 0.01 * (at % 2), 0.02) for at in range(30)]
+        return publish(tmp_path, facts(MODEL, DAYS, read, prices_through=DAYS[-1]))
+
+    kept = {"lost": fixture_digest("lost"), "newer": scorecard(0.05), "older": scorecard(0.01)}
+    monkeypatch.setattr(workbench_models, "opened_log", lambda: ("the log", "w"))
+    tries = [JudgedTry(name, "goal", 10**15, digest) for name, digest in kept.items()]
+    monkeypatch.setattr(workbench_models, "judged", lambda *_: tries)
+    count = Mock(return_value=SimpleNamespace(files=3))
+    monkeypatch.setattr(workbench_models, "counted", count)
+    opened = Mock(wraps=strategy_documents.read)
+    monkeypatch.setattr(strategy_documents, "read", opened)
+    operations = _operations()
+    operations.workspace_session.workspace = tmp_path
+
+    models = read_workbench_models(operations, {"language": ["en"]})["models"]
+    assert read_workbench_models(operations, {"language": ["en"]})["models"] == models
+
+    here = [digest for (_, digest), _ in opened.call_args_list if digest != kept["lost"]]
+    assert (sorted(here), count.call_count) == (sorted((kept["newer"], kept["older"])), 2)
+    (own,) = [model for model in models if model["task_id"] is None]
+    assert (own["trial"], own["goal"], own["name"]) == ("newer", "goal", "one")
+    assert own["ic"] == pytest.approx(0.055) and own["standing"] == "unproven"
+    assert (own["first"], own["leans"], own["trainings"]) == (None, [], [])  # no study's
+    assert [month["days"] for month in own["record"]["months"]] == [29, 1]
+
+    del tries[1:]  # every version left was judged in another folder
+    left = read_workbench_models(operations, {"language": ["en"]})
+    assert (len(left["models"]), left["lost"], count.call_count) == (len(models) - 1, [], 2)
+
+    damaged = scorecard(0.03)
+    for path in tmp_path.rglob("*.json"):
+        path.write_text("{", encoding="utf-8")
+    tries.append(JudgedTry("damaged", "goal", 10**15, damaged))
+    page = read_workbench_models(operations, {"language": ["en"]})
+    assert (len(page["models"]), [one["trial"] for one in page["lost"]]) == (
+        len(models) - 1,
+        ["damaged"],
+    )
 
 
 @pytest.fixture
@@ -369,7 +426,8 @@ def test_a_models_reading_is_kept_over_a_restart_until_a_record_is_added_or_its_
 
 @pytest.mark.proves("product_host.the_models_page_is_worked_out_once")
 def test_a_study_is_asked_what_it_measured_until_it_has_said_so(measured, monkeypatch):
-    """What it recorded first stands, so then it is held; a model in use needs none of it."""
+    """What it recorded first stands, so then it is held; a model in use needs none of it. One
+    whose ranking holds was read on the past days of today's list, where nobody can tell."""
     host, told = _operations(), {str(TREND): {"ic_mean": 0.03, "ic_t": 3.0}}
     monkeypatch.setattr(workbench_models.history, "read_study_measures", lambda _: {**told})
     assert [m["ic"] for m in read_workbench_models(host, {})["models"]] == [None, 0.03]
@@ -377,4 +435,4 @@ def test_a_study_is_asked_what_it_measured_until_it_has_said_so(measured, monkey
     assert [m["ic"] for m in read_workbench_models(host, {})["models"]] == [0.0, 0.03]
     told.clear()
     held = read_workbench_models(host, {})["models"]
-    assert [(m["ic"], m["standing"]) for m in held] == [(0.0, "unproven"), (0.03, "holds")]
+    assert [(m["ic"], m["standing"]) for m in held] == [(0.0, "unproven"), (0.03, "untold")]

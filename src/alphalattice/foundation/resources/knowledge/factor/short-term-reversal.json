@@ -1,0 +1,60 @@
+{
+ "title": {
+  "en": "Short-term reversal",
+  "zh": "短期反转"
+ },
+ "names": {
+  "en": [
+   "rev_21",
+   "rev_5",
+   "rev_63",
+   "return_autocorr_21",
+   "last month's losers",
+   "close_to_close",
+   "market_vol_ratio_x_reversal"
+  ],
+  "zh": [
+   "短期反转",
+   "超跌反弹",
+   "跌得最多的股票反弹"
+  ]
+ },
+ "claim": {
+  "en": "A stock that did well in one month tended to do worse in the next, and the reverse: its monthly returns are negatively correlated with the month before.",
+  "zh": "个股月度收益与上月收益显著负相关：上月强势的股票，本月往往偏弱，反之亦然。",
+  "by": [
+   "jegadeesh90"
+  ]
+ },
+ "ignored": {
+  "en": "A signal built on the last days or weeks often trades this effect, and its return before costs proves little: one study put the profit below the likely cost of trading it.",
+  "zh": "基于最近几天或几周的信号，往往就是短期反转。有研究测算，其收益低于可能的交易成本，扣费前的结果不足为据。",
+  "by": [
+   "avramov"
+  ]
+ },
+ "instead": {
+  "en": "Show the turnover and the return after costs at two cost levels, then once more without the least liquid stocks.",
+  "zh": "列出换手率和两档成本下的扣费后收益，再剔除流动性最差的股票重算一次。"
+ },
+ "fails": {
+  "en": "The sign turns with the horizon: at longer lags the correlation is positive, most of all at 12 months. The largest reversals were in stocks with high turnover and low liquidity.",
+  "zh": "方向随期限改变：间隔更长时相关为正，以 12 个月最为明显。反转最强的是换手高、流动性低的股票。",
+  "by": [
+   "jegadeesh90",
+   "avramov"
+  ]
+ },
+ "against": {
+  "en": "The return may be pay for supplying liquidity and not an error of the market: it rises with expected volatility and is highest in turmoil.",
+  "zh": "这部分收益可能是提供流动性的报酬，而非定价错误：它随预期波动率上升，在市场动荡时最高。",
+  "by": [
+   "nagel"
+  ]
+ },
+ "use": [
+  "study run",
+  "strategy judge"
+ ],
+ "checked": "2026-12-25"
+}

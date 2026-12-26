@@ -34,18 +34,21 @@ const LiveRecord = (() => {
     return html`${did}${part ? html` \u00b7 ${LiveToday.say('ours')} <b class="num ${Board.toneOf(part)}">${part}</b>` : ''}`;
   }
   /* A file tried for no goal has the words of its scorecard alone, which are the agent's and in one language: what it came to is
-   * its excess, over the years it was measured on. */
+   * its excess, or how a model ranked what followed, over the years it was measured on. */
   function measured(x) {
     const one = Researches.one(Researches.LOOSE).value?.tries.find((row) => row.trial === x.id), lead = one && Researches.excessOf(one);
+    if (one?.measure) return say('file_ranking', {ic: fmt(one.measure.value, 3), span: Researches.years(one.from, one.to)});
     return lead ? say(lead.whole ? 'file_whole' : 'file_yearly', {excess: Researches.share(lead.part), span: (lead.whole ? Researches.months : Researches.years)(one.from, one.to)}) : '';
   }
   const joined = (all) => all.filter(Boolean).map((said, i) => i && !I18N.zh ? said[0].toLowerCase() + said.slice(1) : said).join(I18N.zh ? '\uff0c' : ', ');
   /* A finding out of the record's own figures: how many of its tries passed and what the best earned above its list, and of a day
    * what it changed and what to watch. */
+  const UNTOLD = new Set(['short', 'untold']); // a verdict nothing gave
   function tested(x) {
     if (x.source === 'file') return joined([t('workbench.page.judged_' + x.word), measured(x)]);
-    const how = x.word === 'short' ? joined([t('workbench.page.judged_tries', {n: count(x.tries)}), t('workbench.page.judged_short')]) : x.passed || x.tries === 1 ? triedOf(x) : say('none_passed', {n: count(x.tries)});
-    return joined([how, x.lead === null ? '' : say(x.tries > 1 ? 'best_lead' : 'lead', {excess: Researches.share(x.lead)})]);
+    const how = UNTOLD.has(x.word) ? joined([t('workbench.page.judged_tries', {n: count(x.tries)}), t('workbench.page.judged_' + x.word)]) : x.passed || x.tries === 1 ? triedOf(x) : say('none_passed', {n: count(x.tries)});
+    const best = x.tries > 1 ? 'best_' : '', came = x.lead !== null ? say(best + 'lead', {excess: Researches.share(x.lead)}) : x.ranking == null ? '' : say(best + 'ranking', {ic: fmt(x.ranking, 3)});
+    return joined([how, came]);
   }
   const dated = (x) => html`<span class="num">${x.day.slice(5)}</span> ${x.unreadable ? reviewed(x) : html`${moved(x)} \u00b7 ${x.waits ? t('workbench.page.today_review_unfinished') : x.watched ? say('day_risks', {n: count(x.watched)}) : x.verdict ? say('day_clear') : t('workbench.page.review_none')}`}`;
   /* What it came to in one line. One that is not finished says how it stands, and why; any other without figures of its own has the
@@ -142,15 +145,22 @@ const LiveRecord = (() => {
   }
   /* The rest of it: its other studies, a line a kind, how many where more than one, and the way to its page where there is one; the filings
    * its review quotes, each opened where it was filed. */
-  const FIRST = 5;
+  const FIRST = 5, some = (all) => all.length > FIRST + 1 ? [...all.slice(0, FIRST), html`<details class="reveal-details is-plain"><summary>${say('more', {n: count(all.length - FIRST)})}</summary>${all.slice(FIRST).map((one) => html`<div>${one}</div>`)}</details>`] : all;
   function basis(x) {
     const of = (kind) => x.rests_on.filter((one) => one.kind === kind && one !== testOf(x)), studies = new Map();
     for (const one of of('study')) studies.set(one.name, [...(studies.get(one.name) || []), one]);
     const study = ([name, all]) => { const [page, key] = STUDY_PAGES[all[0].method] || [], face = html`${name}${all.length > 1 ? html` <small class="num">\u00d7${count(all.length)}</small>` : ''}`; return all.length === 1 && page ? link(face, page, 'text-btn', {[key]: all[0].task_id, card: '', part: ''}) : face; };
-    const some = (all) => all.length > FIRST + 1 ? [...all.slice(0, FIRST), html`<details class="reveal-details is-plain"><summary>${say('more', {n: count(all.length - FIRST)})}</summary>${all.slice(FIRST).map((one) => html`<div>${one}</div>`)}</details>`] : all;
     const filing = (one) => html`${one.address ? html`<a href="${one.address}" target="_blank" rel="noopener noreferrer">${one.name}${icon('arrow')}</a>` : one.name || ''} <small class="num">${one.value}</small>`;
     return [['study', [...studies].map(study)], ['filing', some(of('filing').map(filing))], ['report', of('report').map((one) => one.name)]].filter(([, all]) => all.length).map(([kind, all]) => [word('basis.' + kind), html`${all.map((one) => html`<div>${one}</div>`)}`]);
   }
+  /* What the person said of how research should go, in their own words with the day, the newest first; the page writes none. Once
+   * nothing stands there is no such part. */
+  function directions() {
+    const {value} = Researches.directions(), all = (value?.directions || []).map((x) => html`${x.said} <span class="page-note num">\u00b7 ${LiveToday.dayOnly(dayOf(x.said_at))}</span>`);
+    return all.length ? Panel.section(say('directions'), lines(some(all)), {n: all.length}) : '';
+  }
+  /* What its conclusion says of each it was handed: that it followed it, or not and why. */
+  const answered = (all) => all.map((x) => html`${x.said} <span class="page-note">\u00b7 ${[say(x.followed ? 'followed' : 'not_followed'), x.why].filter(Boolean).join(I18N.zh ? '\uff1a' : ': ')}</span>`);
   /* A finished day by what it changed, and the way to its own report. */
   function byDay(x) {
     const day = Researches.days([x.update]).value?.days[x.update];
@@ -176,11 +186,11 @@ const LiveRecord = (() => {
    * nobody wrote in a report is named on one line at the end. */
   function report(x, picture) {
     if (x.source === 'file') return picture;
-    const done = x.state === 'finished', rests = basis(x), next = onwards(x), taught = x.first_use || x.session_work && !byIdea(x) ? [] : x.taught.map((one) => one.line), asked = askedOf(x);
+    const done = x.state === 'finished', rests = basis(x), next = onwards(x), taught = x.first_use || x.session_work && !x.lesson ? [] : x.taught.map((one) => one.line), asked = askedOf(x);
     const part = (key, body, n = null) => isBlank(body) ? '' : Panel.section(word(key), body, {n}), listed = (key, all) => part(key, all.length ? lines(all) : '', all.length);
     const opens = done ? html`${byIdea(x) ? part(askedAs(x), text(asked)) : ''}${part('conclusion', html`${asked && !byIdea(x) ? html`<p class="page-note">${asked}</p>` : ''}${x.update ? byDay(x) : text(x.conclusion)}`)}` : html`${x.kind === 'day' ? '' : part(askedAs(x), text(asked))}${stands(x)}`;
     const none = done && x.kind !== 'day' ? Object.entries({conclusion: x.conclusion, rests_on: rests.length || picture, taught: taught.length, next: next.n, not_done: x.not_done.length}).filter(([, held]) => !held).map(([key]) => word(key)) : [];
-    return html`${opens}${picture}${reasons(x)}${listed('found', x.found)}${listed('taught', taught)}${part('next', next.n ? next.body : '', next.n)}${listed('not_done', x.not_done)}${part('rests_on', rests.length ? kv(rests) : '')}
+    return html`${x.session_work ? part('asked', text(x.sentence)) : ''}${opens}${x.directions?.length ? Panel.section(say('directions'), lines(answered(x.directions)), {n: x.directions.length}) : ''}${picture}${reasons(x)}${listed('found', x.found)}${listed('taught', taught)}${part('next', next.n ? next.body : '', next.n)}${listed('not_done', x.not_done)}${part('rests_on', rests.length ? kv(rests) : '')}
       ${none.length ? html`<p class="page-note">${say('unsaid', {parts: none.join(I18N.zh ? '\u3001' : ', ')})}</p>` : ''}`;
   }
 
@@ -236,12 +246,12 @@ const LiveRecord = (() => {
     if (Board.opened()) return work(Board.opened());
     const head = objectHead(html`<span class="kind is-tile is-blue" aria-hidden="true">${icon('note')}</span>${t(dockWord('requests'))}`, '', '', '', [], {object: true, cls: 'is-thing is-place', views: ''}), day = dayIn(), {value: all, error} = Researches.record(day);
     if (error && !all) return html`${head}${unread(error)}`;
-    if (all && !all.total && !day.day) return html`${head}${emptyState(say('none'), '', 'page-empty', '', {ic: 'note', ask: Researches.say('none_ask')})}`;
+    if (all && !all.total && !day.day) return html`${head}<div class="page-column is-thing">${Panel.own(directions)}</div>${emptyState(say('none'), '', 'page-empty', '', {ic: 'note', ask: Researches.say('none_ask')})}`;
     clearTimeout(S.lapse);
     // Host timer: one list read, which has no wait, in the time after which what went quiet is under way no more.
     if (all?.entries.some(going)) S.lapse = setTimeout(() => { if (shows()) drawn(); }, Researches.QUIET);
     const held = all ? listed() : {};
-    return html`${head}<div class="page-column is-thing">${sums(held)}${table(all ? {...held, counts: all.counts} : {})}</div>`;
+    return html`${head}<div class="page-column is-thing">${Panel.own(directions)}${sums(held)}${table(all ? {...held, counts: all.counts} : {})}</div>`;
   }
   /* An answer came: the rows alone are drawn again while the field is typed in, so that a word being written is not cut off. */
   function drawn() {

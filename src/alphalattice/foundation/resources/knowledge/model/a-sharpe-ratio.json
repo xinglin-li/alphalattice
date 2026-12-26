@@ -1,0 +1,49 @@
+{
+ "title": {
+  "en": "A Sharpe ratio over a year",
+  "zh": "年化夏普比率"
+ },
+ "names": {
+  "en": [
+   "Sharpe",
+   "information ratio",
+   "annualised",
+   "serial correlation"
+  ],
+  "zh": [
+   "夏普比率",
+   "信息比率",
+   "年化"
+  ]
+ },
+ "claim": {
+  "en": "Multiplying a monthly Sharpe ratio by the root of 12 is right only when the months do not depend on each other.",
+  "zh": "月度夏普乘以 √12，仅在各月收益互不相关时成立。",
+  "by": [
+   "lo02"
+  ]
+ },
+ "ignored": {
+  "en": "Smoothed or slowly priced returns look steadier than they are: a hedge fund's yearly ratio was overstated by as much as 65%.",
+  "zh": "经平滑或定价滞后的收益看上去更稳定：某对冲基金的年化夏普被高估多达 65%。",
+  "by": [
+   "lo02"
+  ]
+ },
+ "instead": {
+  "en": "Give the ratio with its span and its error, and test the returns for dependence before taking the root.",
+  "zh": "夏普须附样本区间和误差；使用平方根年化之前，先检验收益的自相关。"
+ },
+ "fails": {
+  "en": "Daily returns of large, heavily traded stocks depend little on each other, and the rule comes close.",
+  "zh": "成交活跃的大型股，日收益自相关较弱，该规则近似成立。"
+ },
+ "against": {
+  "en": "No ratio of average to swing shows a rare large loss that has not come yet.",
+  "zh": "任何均值与波动之比，都无法反映尚未发生的罕见大额亏损。"
+ },
+ "use": [
+  "result show"
+ ],
+ "checked": "2026-12-25"
+}

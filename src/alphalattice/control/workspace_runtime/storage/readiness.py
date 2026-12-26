@@ -462,4 +462,21 @@ class WorkspaceReadinessRepository(WorkspaceRepository):
         return decoded
 
 
-__all__ = ["WorkspaceReadinessRecord", "WorkspaceReadinessRepository"]
+def restored_without_panel(connection: duckdb.DuckDBPyConnection) -> None:
+    """Say of a store a backup gave back that its Features are to be built again from the
+    prices it has: a backup keeps no Panel.
+
+    Args:
+        connection: Open workspace database connection, in the restore's transaction.
+    """
+    connection.execute(
+        "UPDATE workspace_readiness SET status = 'FEATURE_BUILDING', failure_code = NULL"
+        " WHERE status <> 'ONBOARDING_IN_PROGRESS' AND active_manifest_id IS NOT NULL"
+    )
+
+
+__all__ = [
+    "WorkspaceReadinessRecord",
+    "WorkspaceReadinessRepository",
+    "restored_without_panel",
+]

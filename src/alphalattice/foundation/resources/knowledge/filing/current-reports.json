@@ -1,0 +1,55 @@
+{
+ "title": {
+  "en": "What happened between the reports",
+  "zh": "定期报告之间的公告"
+ },
+ "names": {
+  "en": [
+   "8-K",
+   "item number",
+   "press release",
+   "earnings release",
+   "which 8-K to read first"
+  ],
+  "zh": [
+   "临时公告",
+   "8-K",
+   "业绩公告",
+   "先看哪些公告"
+  ]
+ },
+ "claim": {
+  "en": "Between its regular reports, a company tells single events on Form 8-K, each under the number of its item.",
+  "zh": "定期报告之间，公司以 8-K 表格公告单项事件，每项均有编号。",
+  "by": [
+   "cfr_8k"
+  ]
+ },
+ "ignored": {
+  "en": "All are given the same weight, and a notice that earlier accounts cannot be relied on counts as much as a change of a director.",
+  "zh": "所有公告同等对待，“先前报表不可依赖”与一次董事变更被视为同等重要。"
+ },
+ "instead": {
+  "en": "Sort them by item number and read first 4.02, earlier accounts not to be relied on, 1.03, bankruptcy, and 3.01, a delisting notice.",
+  "zh": "按项目编号排序，优先阅读 4.02（先前报表不可依赖）、1.03（破产）和 3.01（退市通知）。",
+  "by": [
+   "sec_8k"
+  ]
+ },
+ "fails": {
+  "en": "The same event is not told twice: a company may leave out what it has reported elsewhere.",
+  "zh": "同一事件不会重复披露：已在他处报告的，公司可以不再提交。",
+  "by": [
+   "cfr_8k"
+  ]
+ },
+ "against": {
+  "en": "Results usually stand in an attached press release and not in the form's own text, so a search of the form alone finds little.",
+  "zh": "业绩通常载于所附新闻稿，而非表格正文，仅检索正文往往所得有限。"
+ },
+ "use": [
+  "evidence search",
+  "evidence quote"
+ ],
+ "checked": "2026-12-25"
+}

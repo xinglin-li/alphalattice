@@ -1,0 +1,59 @@
+{
+ "title": {
+  "en": "Volatility from the day's high and low",
+  "zh": "用最高价和最低价估计波动率"
+ },
+ "names": {
+  "en": [
+   "parkinson_vol_21",
+   "garman_klass_vol_21",
+   "rogers_satchell_vol_21",
+   "yang_zhang_vol_21",
+   "high-low range",
+   "session_span",
+   "intraday_amplitude",
+   "high_extension",
+   "low_extension",
+   "previous_close_excursion_intraday_adjusted_square",
+   "previous_close_excursion_intraday_cross",
+   "previous_close_excursion_scaled_span_square"
+  ],
+  "zh": [
+   "极差波动率",
+   "日内振幅"
+  ]
+ },
+ "claim": {
+  "en": "The day's high and low measure volatility with less error than closes alone: about 2.5 to 5 times better by the first study of it.",
+  "zh": "以当日最高价和最低价估计波动率，误差小于仅用收盘价：最早的研究估计效率约为 2.5 至 5 倍。",
+  "by": [
+   "parkinson"
+  ]
+ },
+ "ignored": {
+  "en": "Twenty closes give a rough number, and stocks change their rank from one week to the next on noise.",
+  "zh": "仅用二十个收盘价估计较粗略，股票排名会因噪声逐周变动。"
+ },
+ "instead": {
+  "en": "Use the estimator that fits the data. One of the four allows for both a trend and a jump at the open.",
+  "zh": "选用与数据相符的估计方法；四种方法中，有一种同时考虑趋势和开盘跳空。",
+  "by": [
+   "yang"
+  ]
+ },
+ "fails": {
+  "en": "Those from high and low alone leave out the night. For a holding kept overnight they are too low.",
+  "zh": "仅用最高价和最低价的方法不含隔夜波动，对隔夜持仓会低估。"
+ },
+ "against": {
+  "en": "A share that trades seldom shows too small a range. The error is often serious, though it can be corrected.",
+  "zh": "成交稀疏的股票，观察到的振幅偏小；误差往往较大，但可以修正。",
+  "by": [
+   "rogers"
+  ]
+ },
+ "use": [
+  "study run"
+ ],
+ "checked": "2026-12-25"
+}

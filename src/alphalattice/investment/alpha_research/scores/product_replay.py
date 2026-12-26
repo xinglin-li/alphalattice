@@ -49,6 +49,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.sealing import seal_payload_digest
+from alphalattice.capabilities.validation.screening_statistics import average_ranks
 from alphalattice.control.workspace_runtime.verified_facts import (
     full_proof,
     verified_bytes,
@@ -207,20 +208,7 @@ def percentile_rank(values: FloatArray) -> FloatArray:
     count = values.size
     if count < MINIMUM_LIVE_NAMES:
         return np.zeros(count, dtype=np.float64)
-    order = np.argsort(values, kind="stable")
-    ranks = np.empty(count, dtype=np.float64)
-    ranks[order] = np.arange(1.0, count + 1.0, dtype=np.float64)
-    # Average the ranks inside each tie group, which is what
-    # ``scipy.stats.rankdata(method="average")`` does.
-    sorted_values = values[order]
-    start = 0
-    for index in range(1, count + 1):
-        if index == count or sorted_values[index] != sorted_values[start]:
-            if index - start > 1:
-                group = order[start:index]
-                ranks[group] = ranks[group].mean()
-            start = index
-    return np.asarray((ranks - 1.0) / (count - 1.0), dtype=np.float64)
+    return np.asarray((average_ranks(values) - 1.0) / (count - 1.0), dtype=np.float64)
 
 
 class PredictionAxisReceipt(BaseModel):  # type: ignore[misc]

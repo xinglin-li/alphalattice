@@ -44,9 +44,36 @@ An activated agent model can be qualified with its declared family. Its current 
 
 Risk can run in parallel on the same input. An allocation that reads Risk requires a compatible completed study in `portfolio.risk_task_id`; the equal-weight tranche rule refuses that field. A report-only Risk link can describe an equal-weight book without recalculating its weights or claiming covariance-based sizing. Compare books on compatible support and read metric units with values.
 
+## Say how research should go
+
+Tell your agent what you want of research from now on, as in "stay away from
+the very volatile ones" or "look at small companies more". It keeps the sentence
+in your own words and says so in one line. Every later research is handed the
+newest five before anything else, whichever agent does it, and says at its end
+which it followed, or why not. Say that one no longer holds and your agent takes
+it back.
+
+The Research log shows them at its head. A direction chooses what is studied: it
+gives no permission and changes no verdict. A wish for one piece of work is for
+that work alone and is not kept. Your directions stay on this computer: a backup
+has them, and no report, export or trace does.
+
+```powershell
+alphalattice direction keep --said "Look at small companies more."
+alphalattice direction list
+```
+
 ## Reuse lessons from research
 
-Before planning a new study, use `experience recall` with its question in the
+A new research starts with what earlier ones found. As your agent opens it, the
+answer hands over up to three earlier works nearest its question, those that
+failed first: what each asked, what it taught, what it came to and the next
+steps it left open. They are earlier conclusions, never a reason for a strategy
+to pass. A research also ends with what it taught: one to three lessons, each
+with the tries it rests on, or that there was nothing new and why. Work that
+ended without a review is not found this way, and the answer counts it.
+
+To search by another sentence, use `experience recall` in the
 served workspace. Recall returns the text of similar experiences and their linked
 trial classes. Until the retrieval model packs are installed it matches words alone,
 and its `vector_half` names the missing models and the command that installs them. Use what they show
@@ -61,15 +88,115 @@ a goal. Use `experience record` for the hypothesis, method, conclusion,
 lessons and verdict. A lesson can cite the facts it was learned from, by the
 `event_id` of an event or the `artifact_id` of an artifact in the workspace;
 the experience shows each lesson beside those facts, and marks a lesson that
-cites none as uncited. Find saved experiences in `experience list` alongside
+cites none as uncited. It can also say what it is `about`, each thing a `kind`
+and a `name`, such as an `instrument`, a `factor` or a `filing`. One about an
+entry of what is known takes the two halves of its name (`trap/best-of-many` is
+the kind `trap`), and `lookup` tells it beside that entry. The answer then
+names up to three earlier lessons about the same; `experience about` corrects
+what a lesson is about. A later goal records what it
+found of an earlier lesson with `experience weigh`: `holds`, `fails`, or `same`
+as one of its own. Until a later goal bears it out, a lesson is unverified; a
+brief relies on verified lessons, offers at most one unverified to test, and
+leaves out a broken one. Find saved experiences in `experience list` alongside
 trials and notes. The list shows the reviewed subject, verdict, lessons,
 facts and whether those facts still stand. A Goal's `experience brief`
 reads its experiences before those of other Goals of the same kind and
 counts any left out by the budget. Use the brief's `--known-at` for an
 earlier cutoff. `experience research` reads the strategy files and studies
 tried for a Goal, in order, with what each came to and the newest lesson saved;
-without `--goal` it reads those tried for none. The [command reference](commands.md) also covers read-only
-`experience sql`.
+without `--goal` it reads those tried for none. `data ask` reads
+the same history in one read-only SELECT.
+
+## Ask how something has done
+
+`analyze look` answers in seconds how a share, an industry, the S&P 500, a strategy or your
+book has done, how much it swings and what its bad days have cost:
+
+```
+alphalattice analyze look NVDA --since 2026-09-22 --amount 10000
+```
+
+It takes up to five names and sets them side by side over the days all of them have: a
+symbol, `SPY`, `book`, `strategy:<name>` or `sector:<name>`. With no day named it counts the
+last 252 sessions, about a year, and tells the year so far beside them. Each number says which
+days it rests on. The answer also says when it deceives and what those days cannot tell. It is no
+advice and no forecast.
+
+`analyze compare` sets things side by side and says how sure the difference is:
+
+```
+alphalattice analyze compare JPM BAC --since 2023-12-22
+```
+
+Each name's yearly lead over the first comes with its error and one word: better, worse, not
+told apart, or too short. Where two are not told apart, it says how many more years would tell.
+With no day named, the returns are of the last 252 sessions and the lead is of all the days they
+share, since a difference takes years to show.
+
+`analyze relate` says what one thing moves with:
+
+```
+alphalattice analyze relate XOM
+```
+
+It sets a company beside the market, then beside its industry without the company itself, then
+beside up to three more names of yours. It tells how much each explains, how far the company
+moves for each 1% of the market, whether that has changed over the last 63 sessions, and what
+the market's worst days did to it.
+
+## Ask how far something may move
+
+`analyze foretell` answers in seconds where a share, an industry or the S&P 500 will likely end
+the next day, week or month:
+
+```
+alphalattice analyze foretell AAPL --ahead week
+```
+
+It gives a range meant to hold 8 times in 10, the price at both ends, how large the swing is and
+how much money may trade. Beside it stands how often such ranges held over the last ten years, or
+as far back as prices are held here, each worked out from the days before it alone. It never says
+whether a price will rise or fall: from a share's own past, that came out right on 51% of days.
+
+Each range is written down once and marked when its day has come, so the next time you ask, the
+answer says what it told you before and whether that held. Once the market has opened again after
+the last close held here, a range is still given but not written down, and the answer says so. It
+knows past prices and no news, and it is no advice.
+
+## Ask the market in one sentence of SQL
+
+`data show` lists what stands here: each day's prices and returns, the companies,
+the index lists and the filings, with a line for every column, the days covered and
+questions already put to it. `data ask` answers one SELECT over them:
+
+```
+alphalattice data ask "SELECT symbol, name FROM company WHERE name ILIKE '%berkshire%'"
+```
+
+A price is in today's shares and stands under today's symbol. `total_return` holds
+dividends. The `close` excludes them. Each return starts at `since`, the previous observed bar's day.
+An index list is known from the day your copy first saw
+it, and the answer says so. A statement it cannot answer is told what to change.
+Questions are answered one at a time, each within 20 seconds, 1 GB and an answer of
+4 MB. One that needs more is stopped, no page waits for it, and the answer says how to
+make it smaller. A long answer shows its first rows, each with every column, and the
+count of all; `--section rows.26:` reads on from the 27th, and `--output` keeps them all. The last year's prices are open here, and a strategy test still judges
+a file without that year. See the [command reference](commands.md).
+
+`data ask` gives at most 1,000 rows inside its answer. `data take` writes the whole table to one
+CSV file, for a script or a spreadsheet:
+
+```
+alphalattice data take --list SP500 --fields close --first-day 2016-12-27
+alphalattice data take "SELECT day, avg(total_return) AS market FROM price GROUP BY day ORDER BY day"
+```
+
+`--names "NVDA, Coca-Cola"` takes companies in place of a list, and `--as parquet` writes Parquet.
+The answer names any requested company with no rows in the requested dates. It gives the
+file, what each column holds, the SELECT behind it and a line of Python that
+opens it with nothing installed. Days are in ISO form, numbers are in full and an empty field is
+no value. A file holds up to 5,000,000 rows in the workspace's `output/taken` folder; it is yours,
+and nothing deletes it. Factors are not here: `strategy days` writes them, up to a year ago.
 
 ## Find any earlier work
 
@@ -98,8 +225,9 @@ Some things are known only while the work happens, so they are kept as it
 happens: the sentence you typed, which program did the work and the model it
 reported, what was considered and not run, what was changed from an earlier
 strategy file, and which next step a later work took up. A day in the list says
-what its review came to, or that it was not reviewed. Your own sentence, and
-when you first opened a work in the Workbench, go into no report. What an earlier version did not keep reads as not known.
+what its review came to, or that it was not reviewed. Your own sentence, which
+the Workbench shows on this computer as the question, and when you first opened a work there, go
+into no report that is handed on. What an earlier version did not keep reads as not known.
 
 Work done before this version is in the list too. For the first moments after an
 upgrade a goal may stand as still being read, until its own record has been
@@ -109,20 +237,20 @@ opened.
 
 A date's positions are reviewed on their own publication. Use `strategy-book review --update` to start or join the open review, then follow the directory and next step in the answer. The Host carries the review through Analysts and the CRO to publication and answers at each checkpoint. For historical evidence, the whole-support book's review replays the complete supported interval. [Review guide](../../AGENTS.md#review-the-dates-positions)
 
-An open first-use goal delegates activation within 24 hours of opening, and activation admits the first update for the first use's date in the same act; the [guide](../../AGENTS.md#run-the-first-use-from-the-persons-sentence) explains the delegation and the person's decisions. The person stops it by telling their agent, or with **Stop** on the Workbench's **Performance** page. Activation binds the component models, required calibration and sealed last book state; it performs no fit and publishes no future result. A changed package needs a new whole book and activation.
+An open first-use goal delegates activation within 24 hours of opening, and activation admits the first update for the first use's date in the same act; the [guide](../../AGENTS.md#run-the-first-use-from-the-persons-sentence) explains the delegation and the person's decisions. The person stops it by telling their agent, or with **Stop** on the Workbench's **Performance** page. Activation of an installed strategy binds the component models, required calibration and sealed last book state; it performs no fit and publishes no future result, and a changed package needs a new whole book and activation. A judged file starts another way: the year kept from the judge is run first, then its first day.
 
 Before activation, inspect `strategy_dates.information_cutoff` and the conditional `first_actionable_session`. The cutoff combines required component information; an unknown cutoff stays `null`, with sources, detail and a known lower bound. The first forward decision can precede actionability. The first actionable session is the planned entry strictly after activation, or after the current clock in a conditional offer. Earlier forward sessions through the cutoff are causal replay inside the research window, never out-of-sample evidence.
 
-The activation offer's `review_holdings` are the book's last sealed holdings with their decision and entry sessions (`BOOK_LAST_HOLDINGS_NOT_NEXT_POSITIONS`); read its `review_standing` separately. The first forward update publishes the next positions. If the Daily review expires before entry, its readback gives the expiry and entry times and points to the book's Evidence preview for a fresh cutoff. Hold positions only from the first actionable session; read each publication's basis, dates and `claim`, with its Risk and CRO status. These are research positions, never orders or advice. Read the [guide's forward path](../../AGENTS.md#run-an-installed-strategy-forward) for updates and the returned horizon, about eleven months after the latest completed session at activation. A newer book is needed beyond it. Only a person enables daily research automation for named packages in **Settings**. The automation runs while Local Web serves the workspace. A separate daily-network yes remains the person's permission after the first-use delegation ends; each admitted network step names that permission in its answer and in activity when observation is available. See [Privacy](privacy.md#workspace-network-and-consent) for the exact question, default SEC budget and how to stop it.
+The activation offer's `review_holdings` are the book's last sealed holdings with their decision and entry sessions (`BOOK_LAST_HOLDINGS_NOT_NEXT_POSITIONS`); read its `review_standing` separately. The first forward update publishes the next positions. A published review stands for its day's positions until the next day's take their place, however many hours pass; its readback says to what hour its filings were read (`filings_read_to`), and the book's Evidence preview reads what was filed since when you ask for it. Hold positions only from the first actionable session; read each publication's basis, dates and `claim`, with its Risk and CRO status. These are research positions, never orders or advice. Read the [guide's forward path](../../AGENTS.md#run-an-installed-strategy-forward) for updates and the returned horizon, about eleven months after the latest completed session at activation. A newer book is needed beyond it. A first-use yes enables Daily for the running strategy when first use closes. Change or stop it in **Settings** or through your agent. A separate daily-network yes remains the person's permission after the first-use delegation ends; each admitted network step names that permission in its answer and in activity when observation is available. See [Privacy](privacy.md#workspace-network-and-consent) for the exact question, default SEC budget and how to stop it.
 
 For the daily road, name the date on which the positions will be entered. A plan's `positions_for` distinguishes that trade date from the preceding formation close; follow its offered run and read the published positions before preparing their review. The workspace data rule can decide an update's data cases and dividend-related history audits within the authority and bounds described in [Data and care](data-and-care.md#updates-and-data-issues).
 
-On later days, Evidence omits filing revisions already read and reuses earlier selections when their recorded inputs and bindings still match and verify. Analysts receive the new filings; earlier readings supplied as context are not new evidence to cite. Changed inputs require a fresh selection, and coverage gaps remain explicit.
+On later days, Analysts receive the new filings alone; what was read before is carried forward where its recorded inputs still match, and is no new evidence to cite. A day on which nobody filed anything new still has its review, which says what was carried forward, for which companies it found nothing new within what it reads, and up to what hour it read. Changed inputs require a fresh selection, and coverage gaps remain explicit.
 
 When the admitted SEC filings include an amendment for the same report period, typed disclosures read each section from the latest filing that carries it. A Part III amendment leaves the original's financial sections effective. The packet identifies the filing for each typed observation and records the amendment's declared scope alongside it. Both filings remain available in source history.
 
 ## Read review standing and claim limits
 
-Evidence preparation reports admitted source scope and gaps. Analysts provide cited issuer findings; the CRO separately challenges the exact book against them. Both give judgment without computing weights. Approved bundles preserve source restrictions. Read review standing, contrary evidence, citations and coverage together: a published review may be incomplete.
+Evidence preparation reports admitted source scope and gaps. Analysts provide cited issuer findings; the CRO separately challenges the exact book against them. Both give judgment on the given weights. A company objection has one reason, up to eight English words or fourteen Chinese characters. Approved bundles preserve source restrictions. Read review standing, contrary evidence, citations and coverage together: a published review may be incomplete.
 
 Result standing separates comparison, execution, contract, evidence and activation. A completed study is not activation. Its [temporal statement](temporal-statements.md) distinguishes evaluation, earlier input history, membership backfill, survivorship, Sector treatment and price basis. Pre-T0 history is not complete point-in-time membership or Sector history; fixed costs are not a capacity model. Development comparisons, qualification and publication establish no future returns or trading service.

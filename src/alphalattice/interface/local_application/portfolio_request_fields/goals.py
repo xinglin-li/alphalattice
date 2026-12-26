@@ -104,7 +104,7 @@ class RequestFields(RequestFieldModel):
     goal_submission: dict[str, Any] | None = None
     """The completion document claiming the goal is met, naming its evidence."""
     person_sentence: str | None = Field(default=None, min_length=1, max_length=700)
-    """The person's own sentence that asked for the goal, as they typed it; never your wording.
+    """The person's own sentence that asked for the work, as they typed it; never your wording.
     No report, bundle or shared page carries it."""
     from_step: str | None = Field(default=None, pattern=r"^[0-9a-f]{8}-[a-p]$")
     """The open next step this goal takes up, by the name `record show` gives it: the last eight

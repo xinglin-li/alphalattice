@@ -15,11 +15,13 @@ from griffe import Alias, find_breaking_changes, visit
 from pydantic import BaseModel, TypeAdapter
 
 from alphalattice.interface.local_application.answers import ANSWERS
+from alphalattice.interface.local_application.cli_contract import SAID_FIELDS
 from alphalattice.interface.local_application.cli_invocation import ForwardedCli
 from alphalattice.interface.local_application.operations import GRAMMAR, OPERATIONS, fields
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchRequestDocument,
 )
+from alphalattice.interface.local_application.tool_table import WORK
 from alphalattice.kernel import storage
 from alphalattice.kernel.door import CLI_OPERATION, OPERATIONS_PATH, SCHEMA_VERSION
 from alphalattice.protocols import plugin_contract
@@ -67,6 +69,8 @@ def _implementations(root: Path) -> dict[str, str]:
                     if operation in implementations:
                         raise ValueError(f"interface_registry.duplicate_operation: {operation}")
                     implementations[operation] = f"{module}:{handler}"
+    for operation, (service, _) in WORK.items():
+        implementations[operation] = f"alphalattice.tools.{service}.work:answer"
     if missing := {*OPERATIONS, CLI_OPERATION} ^ implementations.keys():
         missing_names = ", ".join(sorted(missing))
         raise ValueError(f"interface_registry.operation_routes_disagree: {missing_names}")
@@ -283,7 +287,7 @@ def _command_arguments(table: dict[str, Any], operation: str) -> list[str]:
     lines = []
     for label, selected in (
         ("Required", required),
-        ("Optional", set(shape["allowed"]) - required - choices),
+        ("Optional", set(shape["allowed"]) - required - choices - SAID_FIELDS),
     ):
         fields = dict.fromkeys(argument(field) for field in shape["allowed"] if field in selected)
         if fields:
@@ -416,25 +420,28 @@ def problems(root: Path, base_ref: str) -> list[str]:
     return out
 
 
+def write(root: Path) -> None:
+    """Write the inventory and the command reference as the command table now has them."""
+    for path, text in (
+        (SNAPSHOT, inventory_text(root)),
+        (COMMAND_REFERENCE, command_reference_text(root)),
+    ):
+        (root / path).write_text(text, encoding="utf-8", newline="\n")
+
+
 def main() -> int:
     """Regenerate or check the current checkout's inventory."""
     parser = argparse.ArgumentParser(description=__doc__)
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--write", action="store_true", help="Regenerate the inventory")
-    mode.add_argument(
-        "--write-commands", action="store_true", help="Regenerate the command reference"
+    parser.add_argument(
+        "--write", action="store_true", help="Regenerate the inventory and the command reference"
     )
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[3]
-    if args.write_commands:
+    if args.write:
         try:
-            text = command_reference_text(root)
+            write(root)
         except ValueError as error:
             parser.exit(1, f"{error}\n")
-        (root / COMMAND_REFERENCE).write_text(text, encoding="utf-8", newline="\n")
-        return 0
-    if args.write:
-        (root / SNAPSHOT).write_text(inventory_text(root), encoding="utf-8", newline="\n")
         return 0
     found = problems(root, "HEAD")
     for line in found:

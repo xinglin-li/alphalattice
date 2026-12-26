@@ -1,0 +1,39 @@
+# look
+
+## How it is used
+
+<!-- use: written from tool.json -->
+How has it done, and how does it move?
+它表现如何，波动多大？
+
+`alphalattice analyze look <names> [--since] [--amount]`
+
+It answers:
+
+- How much is Nvidia up this year?
+- If I had put $10,000 in Microsoft three months ago, what is it worth?
+- How many stocks do I hold, and how big is the largest?
+- 英伟达今年涨了多少？
+- 三个月前买一万美元微软，现在值多少？
+- 特斯拉一天跌超过 5% 常见吗？
+<!-- /use -->
+
+## What its answer means
+
+A return counts from the close of the day named, or of the last session before it; with no day named, it is over the last 252 sessions, or all there are of a younger share. `return_this_year` counts from the last close of the year before, whatever was asked. With the book or a strategy among the names, everything counts from open to open instead, beginning at the first open after that close, and the volatility and the deepest fall are those of the opens. `basis` says which. `return` puts every dividend back in on the day it was paid, `return_by_price` leaves them out, and `index_return` is SPY over the same days with its dividends.
+
+The volatility is the spread of daily returns over the last 252 sessions, as a yearly rate; its error allows for returns that have more large days than a normal curve. The deepest fall runs from the highest close to the lowest one after it. An opened company's page shows the same two figures.
+
+`last_day_stands` is the part of its days that returned less than its last one: 0.99 is a rise only one day in a hundred beats, 0.01 a fall only one in a hundred exceeds.
+
+`mean_of_worst_months` is the mean of the worst twentieth of its whole months, so it says what a bad month has cost, where `worst_month` says what the worst one did.
+
+A Sector is a dollar put in equal parts in its companies at the start of each span and left. A strategy's days are after its costs, and the answer says what they are: `strategy:<name>` reads its newest backtest, `book` the one at work, and the two may have been run at different costs.
+
+## When it deceives
+
+- **A few weeks of return.** With a yearly volatility of 30%, a quarter moves by 15% either way by luck alone.
+- **The past as a limit.** The worst month so far is the worst of those there are; ten years hold few bad ones.
+- **Volatility as danger.** It counts a rise as much as a fall, and it is taken over one year, which may have been calm.
+- **Today's list.** A Sector made of today's companies leaves out those that failed or were bought (survivorship bias: Brown, Goetzmann, Ibbotson and Ross, Review of Financial Studies, 1992).
+- **A backtest beside a price.** A strategy was chosen after its past was known; a share was not.

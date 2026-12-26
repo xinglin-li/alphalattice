@@ -52,6 +52,9 @@ from alphalattice.interface.local_application.dispatcher import CommandSubmissio
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchRequestDocument,
 )
+from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
+    PortfolioDecisionCheckpoint,
+)
 from alphalattice.kernel.identity import blake3_filename
 from tests._support.identity_fixtures import fixture_digest
 
@@ -512,16 +515,14 @@ def _planned_update(tmp_path, monkeypatch, *, target=date(2026, 9, 30)):
     manifest = ResearchWorkspaceManifest.research_only("fixture")
     fixture = fixture_digest("research update authority")
     template = _research_update_plan(fixture, target)  # its score binding and data plan
-    checkpoint = SimpleNamespace(
+    checkpoint = PortfolioDecisionCheckpoint.model_construct(
         content_hash=fixture,
-        history_hash=fixture,
         package=fixture,
-        model_authority_hashes=(),
+        model_authority_hash=fixture,
         initial_book=SimpleNamespace(schedule=SimpleNamespace(entry_session=target)),
         epoch_start=date(2026, 1, 2),
         epoch_end=date(2026, 12, 31),
-        recipe=SimpleNamespace(components=(template.bindings[0].component_id,)),
-        calibrates=lambda index: False,
+        recipe=SimpleNamespace(components=(SimpleNamespace(weight_rule="equal"),)),
     )
     authority = SimpleNamespace(
         model_set=SimpleNamespace(recipe_hash=fixture), supports=lambda day: True
@@ -543,10 +544,10 @@ def _planned_update(tmp_path, monkeypatch, *, target=date(2026, 9, 30)):
         application=SimpleNamespace(resolver=SimpleNamespace(strategy_catalog_hash=fixture)),
         store=SimpleNamespace(
             decision_history=lambda history_hash: (),
-            load_decision_checkpoint=lambda content_hash: checkpoint,
+            load_running_book=lambda content_hash: checkpoint,
         ),
         issued_score_hashes=lambda package_id, recipe_hash: (),
-        _checkpoint=lambda package_id, current=True: checkpoint,
+        running=lambda package_id, current=True: checkpoint,
     )
     data = SimpleNamespace(
         transition_owner=lambda: None,
@@ -806,7 +807,7 @@ def test_a_queued_update_whose_binding_moved_is_refused_at_its_start_for_good(
     if code == _MOVED:  # the real start check: the workspace's bound fields moved since the plan
         initialize_research_workspace(tmp_path)
         manifest = read_research_workspace_manifest(tmp_path)
-        owner.manifest, owner._checkpoint = manifest, lambda *_a, **_k: None
+        owner.manifest, owner.running = manifest, lambda *_a, **_k: None
         with pytest.raises(ValueError, match=_MOVED) as met:
             app.compatibility(task)
         assert (type(met.value) is TaskStartRefused) is for_good
@@ -936,8 +937,8 @@ def test_a_resumed_update_follows_every_bind_of_its_own_data_stage(
         may_start=lambda _id: True,
         duplicate_admission=lambda **_scope: SimpleNamespace(record=task, duplicate_active=True),
     )
-    planned_on.ordered_listing_ids = ("held",)
-    updates.store.load_decision_checkpoint = lambda _hash: planned_on
+    planned_on = planned_on.model_copy(update={"ordered_listing_ids": ("held",)})
+    updates.store.load_running_book = lambda _hash: planned_on
     binds: list[SimpleNamespace] = []
     working_binds = Mock(side_effect=lambda: tuple(binds))
     data._registry = lambda: SimpleNamespace(working_binds=working_binds)
@@ -955,18 +956,18 @@ def test_a_resumed_update_follows_every_bind_of_its_own_data_stage(
         data._receipt = lambda _hash: bound["receipt"]
         binds.append(SimpleNamespace(authority=by, manifest_revision=revision, **bound))
         if changed.get("returned"):  # it excluded the name it had added: the planned universe
-            updates._checkpoint = lambda _package, current=True: planned_on
+            updates.running = lambda _package, current=True: planned_on
             return str(planned_on.content_hash)
-        now = SimpleNamespace(**vars(planned_on))
-        now.content_hash, now.previous_checkpoint_hash = (
-            fixture_digest(revision),
-            plan.checkpoint_hash,
+        now = planned_on.model_copy(
+            update={
+                "content_hash": fixture_digest(revision),
+                "lineage_root_hash": plan.checkpoint_hash,
+                "previous_checkpoint_hash": plan.checkpoint_hash,
+                "source_hashes": (plan.checkpoint_hash, revision),
+                "ordered_listing_ids": ("held", "new"),
+            }
         )
-        now.source_hashes, now.ordered_listing_ids = (
-            (plan.checkpoint_hash, revision),
-            ("held", "new"),
-        )
-        updates._checkpoint = lambda _package, current=True: now if current else planned_on
+        updates.running = lambda _package, current=True: now if current else planned_on
         return str(now.content_hash)
 
     def resumed_on() -> object:

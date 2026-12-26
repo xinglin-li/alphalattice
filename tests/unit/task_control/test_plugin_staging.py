@@ -19,6 +19,7 @@ from alphalattice.control.task_control.plugin_child import (
     ANSWER_BYTES,
     child_answer,
     file_answer,
+    measured_peak,
     read_answer,
 )
 from alphalattice.control.task_control.plugin_guard import STARTED_NOTICE, Guard, Refused, install
@@ -348,7 +349,8 @@ def test_a_child_starts_only_once_its_hook_hears_an_event(
         assert guard.active
 
 
-RESULT = b'{"jsonrpc": "2.0", "id": 1, "result": {"wall_ms": 9, "lifetime_peak_bytes": 36}}\n'
+RAN = {"wall_ms": 9, "lifetime_peak_bytes": 36, "private_bytes": 30}
+RESULT = json.dumps({"jsonrpc": "2.0", "id": 1, "result": RAN}).encode() + b"\n"
 CAUGHT = (
     b'{"jsonrpc": "2.0", "id": 1, "error": {"code": -32000, "message": "m", "data": {"code": '
     b'"task_control.plugin_network_refused", "detail": "socket.connect", "refusals": [{"code": '
@@ -379,7 +381,7 @@ def test_the_host_accepts_only_a_clean_childs_one_bounded_answer(
 ) -> None:
     """A result counts only from a child that exited 0 with one bounded answer."""
     if code is None:
-        assert child_answer(returncode, frame) == {"wall_ms": 9, "lifetime_peak_bytes": 36}
+        assert child_answer(returncode, frame) == RAN
         return
     with pytest.raises(StagingRefused) as error:
         child_answer(returncode, frame)
@@ -387,6 +389,18 @@ def test_the_host_accepts_only_a_clean_childs_one_bounded_answer(
     assert "plugin print" not in str(error.value)
     if code != UNANSWERED:
         assert error.value.refusals[0]["event"] == "socket.connect"
+
+
+@pytest.mark.proves("task_control.a_guarded_childs_result_counts_only_from_its_clean_exit")
+def test_a_runs_peak_is_one_somebody_read_and_never_zero() -> None:
+    """A child can end before its tree's first reading, and Linux keeps no high-water mark."""
+    quick = {"lifetime_peak_bytes": None, "private_bytes": 30}
+    assert measured_peak(50, quick) == 50
+    assert measured_peak(None, quick | {"lifetime_peak_bytes": 36}) == 36
+    assert measured_peak(None, quick) == 30
+    with pytest.raises(StagingRefused) as refused:
+        measured_peak(None, quick | {"private_bytes": None})
+    assert refused.value.code == UNANSWERED
 
 
 @pytest.mark.proves("task_control.a_held_plugin_run_signals_started_only_from_its_childs_mark")

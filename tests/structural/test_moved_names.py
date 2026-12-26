@@ -49,6 +49,15 @@ CASES = {
         f"from {LOCAL}.cli import command_parser\n",
         f"it is now {LOCAL}.cli.command_parser",
     ),
+    # an alias written as a type statement still stands; the name removed beside it is gone
+    "type statement": (
+        "src/alphalattice/capabilities/quant/cross_section.py",
+        "Vector = list\nRow = tuple\n",
+        "type Vector = list\n",
+        "from alphalattice.capabilities.quant.cross_section import Row\n",
+        "from alphalattice.capabilities.quant.cross_section import Vector\n",
+        "cross_section.Row moved",
+    ),
     # a moved module's consumer, found by string
     "moved module": (
         "tests/environment.py",

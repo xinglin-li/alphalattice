@@ -1,0 +1,49 @@
+{
+ "title": {
+  "en": "Kept-back data is used up",
+  "zh": "留出数据会被用尽"
+ },
+ "names": {
+  "en": [
+   "hold-out",
+   "out-of-sample test",
+   "overfitting",
+   "cross-validation"
+  ],
+  "zh": [
+   "留出样本",
+   "样本外检验",
+   "过拟合"
+  ]
+ },
+ "claim": {
+  "en": "Keeping some data back does not protect a backtest by itself: a study calls the method unreliable for choosing investment strategies.",
+  "zh": "仅留出一段数据并不能保护回测：有研究认为，这种做法用于选择投资策略并不可靠。",
+  "by": [
+   "bailey"
+  ]
+ },
+ "ignored": {
+  "en": "The kept-back years are looked at after every change, and by the tenth change they have been fitted as well.",
+  "zh": "每次修改后都查看留出的年份，到第十次时，这段数据也已被拟合。"
+ },
+ "instead": {
+  "en": "Open the kept-back span once, for one strategy, after all choices are made, and count every earlier look as a test.",
+  "zh": "全部选择确定后，仅为一个策略开启一次留出区间；此前每次查看都计为一次检验。"
+ },
+ "fails": {
+  "en": "Days that come after the strategy was written down cannot have been fitted, however often they are read.",
+  "zh": "策略写定之后才出现的日期，无论查看多少次，都不可能被拟合。"
+ },
+ "against": {
+  "en": "The same study offers a way to put a number on the danger, by dividing the history many ways, and shows it on examples and not on every kind of strategy.",
+  "zh": "该研究也给出了衡量这一风险的方法，即以多种方式划分历史；其依据是若干示例，并非所有类型的策略。",
+  "by": [
+   "bailey"
+  ]
+ },
+ "use": [
+  "strategy judge"
+ ],
+ "checked": "2026-12-25"
+}

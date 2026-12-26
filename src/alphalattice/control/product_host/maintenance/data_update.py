@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Iterator, MutableMapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, MutableMapping
 from contextlib import nullcontext
 from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime
@@ -13,14 +13,22 @@ from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 import duckdb
 
+from alphalattice.capabilities.data.calendar import next_us_session
 from alphalattice.capabilities.domain_contracts.bounded_memo import FULL_PROOF, BoundedMemo
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash, schema_structure
 from alphalattice.capabilities.domain_contracts.project_layout import resolve_playpen_root
 from alphalattice.control.data_platform.contracts import DataRemediationExecutionReceipt
+from alphalattice.control.data_platform.index_changes import (
+    IndexOwes,
+    IndexRule,
+    IndexTaken,
+    renames_said,
+)
 from alphalattice.control.data_platform.maintenance.contracts import (
     ListingMarketDataChange,
     MaintenanceStatus,
     MaintenanceTrigger,
+    WorkspaceDataChange,
     WorkspaceDataUpdateBinding,
     WorkspaceDataUpdatePlan,
     WorkspaceDataUpdateReceipt,
@@ -40,6 +48,7 @@ from alphalattice.control.data_platform.readiness import (
     WorkspaceConsentAction,
     WorkspaceReadinessConsent,
     WorkspaceReadinessGate,
+    WorkspaceReadinessStatus,
     build_workspace_readiness,
     latest_settled_us_session,
     source_check_due,
@@ -182,6 +191,11 @@ _RECOVERABLE_BLOCKS = {
     # Its way on is the backup's cause resolved and the plan run again: the stopped Task resumes,
     # its first stage retaking the backup.
     "workspace_data_update.archive_failed",
+    # A strategy file's day was never asked: this computer had no room for its process or could
+    # not hold it, or the judged bytes were gone. The rerun asks for it once that is put right.
+    "task_control.strategy_no_room",
+    "task_control.strategy_memory_unheld",
+    "strategy_file.not_checked",
 }
 """The stops a rerun of the same plan resumes, once a person has cleared their cause."""
 
@@ -814,6 +828,17 @@ def _restated_dates(item: ListingMarketDataChange) -> set[date]:
     )
 
 
+def _moved(
+    names: Mapping[str, str], joined: Iterable[str], left: Iterable[str], read_on: Iterable[date]
+) -> dict[str, object]:
+    """Who joined and who left an index, by name, and the trading days that read it so."""
+    return {
+        "joined": {one: names.get(one, "") for one in joined},
+        "left": {one: names.get(one, "") for one in left},
+        "read_on": [day.isoformat() for day in read_on],
+    }
+
+
 def _task_contract(plan: WorkspaceDataUpdatePlan):  # type: ignore[no-untyped-def]
     envelope = TaskInputEnvelope.create(
         task_kind=DATA_UPDATE_TASK_KIND,
@@ -870,6 +895,7 @@ class WorkspaceDataUpdateApplication:
     recorded_data_confirmation: Callable[[DataRemediationExecutionReceipt], bool] | None = None
     data_rule: Callable[[UUID], Any] | None = None
     cycle_owner: Callable[[str], str | None] | None = None
+    index_rule: IndexRule | None = None
 
     @property
     def manifest(self) -> ResearchWorkspaceManifest:
@@ -1043,7 +1069,11 @@ class WorkspaceDataUpdateApplication:
     def _readiness(self, market: MarketDataRepository) -> WorkspaceReadinessGate:
 
         return build_workspace_readiness(
-            market, profile_path=PROFILE, provider=self.provider, source_loader=self.source_loader
+            market,
+            profile_path=PROFILE,
+            provider=self.provider,
+            source_loader=self.source_loader,
+            index_rule=self.index_rule,
         )
 
     def _approved_plans(self) -> tuple[WorkspaceDataUpdatePlan, ...]:
@@ -1054,6 +1084,72 @@ class WorkspaceDataUpdateApplication:
             and t.input.input_schema_id == "workspace-data-update-human-confirmed"
             and t.lifecycle is not TaskLifecycle.CANCELLED
         )
+
+    def index_notes(self, session: date, sold: Collection[str] = ()) -> list[dict[str, object]]:
+        """The index's own changes that concern the day chosen on `session`, the earliest first.
+
+        Args:
+            session: The trading day the positions are chosen on.
+            sold: What that day sells, by ticker.
+
+        Returns:
+            Each with its state, who joined, who left and the days that read it: APPLIED on the
+            trading day after the one that took it, or on the later one that sells what left;
+            TAKEN that evening, for the next trading day on; WAITS where that day read it and
+            left it for the next. None for a change the person approved themself.
+        """
+        registry, notes, named = self._registry(), [], set[str]()
+        for one in registry.index_taken(session, sold):
+            # What is sold for leaving left in the newest change that names it.
+            gone = [ticker for ticker in one.left if ticker in sold and ticker not in named]
+            named.update(one.joined, one.left)
+            under, own = one.under, one.session == session
+            if under is None or under.yes_at is None:
+                continue
+            if own or gone or next_us_session(one.session) == session:
+                notes.append(
+                    {
+                        "state": "TAKEN" if own else "APPLIED",
+                        **_moved(one.names, one.joined, one.left, under.read_on),
+                        "sold": gone,
+                        "rule": under.rule,
+                        "yes_at": under.yes_at.isoformat(),
+                    }
+                )
+        read = registry.index_reading(session)
+        if (
+            read is not None
+            and (read.joined or read.left)
+            and all(note["state"] != "TAKEN" for note in notes)
+        ):
+            moved = _moved(read.names, read.joined, read.left, read.read_on)
+            notes.insert(0, {"state": "WAITS", **moved, "sold": []})
+        return notes[::-1]
+
+    def _note_taken(self, plan: WorkspaceDataUpdatePlan, change: WorkspaceDataChange) -> None:
+        """Record the list this update made active, for the reports of the days it concerns."""
+        registry, under = self._registry(), change.taken_under
+        read = None if under is None else registry.index_reading(under.read_on[-1])
+        taken = IndexTaken(
+            session=plan.request.target_market_session,
+            transition_id=str(change.transition_id),
+            joined=change.additions,
+            left=change.removals,
+            names={} if read is None else read.names,
+            under=under,
+        )
+        registry.record_index_taken(self._cycle_id(plan), taken, observed_at=self.clock())
+
+    def index_owes(self) -> IndexOwes:
+        """What a data update now settles of the index's own change. A day whose reading it waits
+        for is planned on the list that update leaves."""
+        gate = self._readiness(MarketDataRepository(self.session.workspace))
+        if (change := gate.index_change()) is None:
+            return ""
+        if change.settled:
+            return "PUBLICATION" if change.yes is None else ""
+        due = WorkspaceReadinessStatus.SOURCE_CHECK_REQUIRED
+        return "READING" if gate.assess(observed_at=self.clock()).status is due else ""
 
     def _binding(self) -> WorkspaceDataUpdateBinding:
         binding = self.manifest.data_update
@@ -1347,11 +1443,11 @@ class WorkspaceDataUpdateApplication:
         self, planned: WorkspaceDataUpdatePlan, now: datetime, *, admitted: bool
     ) -> dict[str, object]:
         """A plan's answer: a change waits for its person's approval unless its Task was
-        admitted, which its run follows or resumes."""
+        admitted, which its run follows or resumes, or a yes they gave covers it already."""
 
         state, request, change = planned.before, planned.request, planned.change
         target = request.target_market_session
-        confirm = change is not None and not admitted
+        confirm = change is not None and change.taken_under is None and not admitted
         grants = planned.valuation_grants
         formation = self.changes.formation_scope(state) if change is not None else None
         network_work = self.network_work(planned)
@@ -1387,6 +1483,9 @@ class WorkspaceDataUpdateApplication:
             if request.candidate_data_recheck is not None
             else None,
             "change": None if change is None else change.model_dump(mode="json"),
+            **(
+                {"renamed": list(renames_said(change.renamed))} if change and change.renamed else {}
+            ),
             "audit_labels": []
             if change is None
             else [
@@ -1406,6 +1505,12 @@ class WorkspaceDataUpdateApplication:
             ],
         }
 
+    def asks_index_change(self, plan_hash: str) -> bool:
+        """Whether a plan asks the person about a change the index made to its own list: no audit
+        and nothing a rule takes."""
+        change = self.changes.load_plan(plan_hash).change
+        return change is not None and change.action == "UNIVERSE" and change.taken_under is None
+
     def confirm(self, plan_hash: str, *, caller: str) -> CommandAdmission:
         """Revalidate the exact change under the mutation gate and refuse invalid scope or caller.
 
@@ -1419,6 +1524,11 @@ class WorkspaceDataUpdateApplication:
         if change is None:
             raise ValueError("workspace_data_update.change_proposal_required")
         self._require_plan(plan)
+        return self._admit_change(plan)
+
+    def _admit_change(self, plan: WorkspaceDataUpdatePlan) -> CommandAdmission:
+        """Admit the change that is due now, once: the person's yes to it was given to this very
+        plan or covers it already."""
         registry = self.session.task_control_registry
         envelope, goal, workflow = _task_contract(plan)
 
@@ -2094,7 +2204,9 @@ class WorkspaceDataUpdateApplication:
                     supplemented[0], self.resume_stopped(*supplemented)
                 )
         if plan.change is not None and existing is None:
-            raise ValueError("workspace_data_update.human_confirmation_required")
+            if plan.change.taken_under is None:
+                raise ValueError("workspace_data_update.human_confirmation_required")
+            return self._admit_change(plan)
         if existing is not None:
             return CommandAdmission.reopened(existing, self.resume_stopped(existing, plan))
         if (
@@ -2547,19 +2659,31 @@ class WorkspaceDataUpdateApplication:
             if plan.change is not None and plan.change.action == "UNIVERSE":
                 gate = self._readiness(market)
                 state = gate.assess(observed_at=self.clock())
-                if state.status.value == "MANIFEST_UPDATE_PENDING":
-                    if (
-                        state.proposal is None
-                        or state.proposal.transition_id != plan.change.transition_id
-                    ):
-                        raise ValueError("workspace_data_update.transition_changed")
+                change, own = plan.change, plan.change.taken_under is not None
+                if own:  # handed over once, on the road a person's approval takes it
+                    state = (
+                        gate.take_index_change(str(change.transition_id), observed_at=self.clock())
+                        or state
+                    )
+                pending = state.status.value == "MANIFEST_UPDATE_PENDING"
+                if pending and (
+                    state.proposal is None or state.proposal.transition_id != change.transition_id
+                ):
+                    raise ValueError("workspace_data_update.transition_changed")
+                if pending or (own and state.status.value != "ONBOARDING_IN_PROGRESS"):
+                    # The list planned waits now, or this update took it before it was stopped. A
+                    # yes that ended since, or an index read otherwise, leaves neither.
                     row = market.readiness.load(plan.binding.market_profile_id)
-                    if (
-                        row is None
-                        or canonical_hash(row.pending_candidate_manifest_document)
-                        != plan.change.candidate_document_hash
+                    document = row and (
+                        row.pending_candidate_manifest_document
+                        if pending
+                        else row.active_candidate_manifest_document
+                    )
+                    if document is None or (
+                        canonical_hash(document) != change.candidate_document_hash
                     ):
                         raise ValueError("workspace_data_update.transition_changed")
+                if pending:
                     task = next(
                         t
                         for t in self.session.task_control_registry.tasks()
@@ -2571,6 +2695,7 @@ class WorkspaceDataUpdateApplication:
                             market_profile_id=plan.binding.market_profile_id,
                             action=WorkspaceConsentAction.REFRESH_MANIFEST,
                             approved_at=task.admitted_at,
+                            taken_under=change.taken_under,
                         )
                     )
                 elif state.status.value == "ONBOARDING_IN_PROGRESS":
@@ -2611,6 +2736,7 @@ class WorkspaceDataUpdateApplication:
                     or not accepted
                 ):
                     raise ValueError("workspace_data_update.transition_not_verified")
+                self._note_taken(plan, change)
                 if adoption is not None:
                     self._registry().record_working_manifest(
                         self._cycle_id(plan),

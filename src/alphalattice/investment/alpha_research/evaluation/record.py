@@ -23,7 +23,7 @@ from .metrics import RankReading
 
 _RECENT: Final = 6
 """How many of the last months say how a model does now."""
-_CHANCE: Final = 2.0
+CHANCE: Final = 2.0
 """The t under which a mean, or a change of it, cannot be told from chance."""
 
 
@@ -103,7 +103,7 @@ def model_record(
         else None,
         "trained": max((v for v in vintages if v <= last), default=None),
         "next": min((v for v in vintages if v > last), default=None),
-        "months": [_month(months[: at + 1], days, ics) for at in range(len(months))],
+        "months": by_month({day: (one.ic, one.excess) for day, one in days.items()}),
     }
 
 
@@ -140,25 +140,44 @@ def first_names(now: Mapping[str, float], earlier: Mapping[str, float]) -> list[
     return [{"name": name, "rank": place, "before": ranks[1].get(name)} for name, place in first]
 
 
-def _month(
-    months: Sequence[str], days: Mapping[str, _Day], ranked: Mapping[str, float]
-) -> dict[str, Any]:
-    """The last of `months` by itself, and the mean IC of the last few up to it, once as many
-    stand."""
-    read = [(one.ic, one.excess) for day, one in days.items() if day[:7] == months[-1]]
-    ic, excess = np.mean(read, axis=0).tolist()
-    recent = [
-        value
-        for day, value in ranked.items()
-        if len(months) >= _RECENT and months[-_RECENT] <= day[:7] <= months[-1]
-    ]
-    return {
-        "month": months[-1],
-        "ic": ic,
-        "excess": excess,
-        "days": len(read),
-        "trend": float(np.mean(recent)) if recent else None,
-    }
+def by_month(
+    days: Mapping[str, tuple[float, float]],
+) -> list[dict[str, Any]]:
+    """Each month of `days`, one after another, each with its rank IC and what the first names
+    earned above the rest: both means, and the mean IC of the last few months up to it, once as
+    many stand. A day whose names left no rest has a rank IC, no excess; a month of such days alone
+    has none."""
+    own = _grouped(days)
+    ranked = {day: ic for day, (ic, _) in days.items()}
+    months = list(own)
+
+    def upto(at: int) -> float | None:
+        if at + 1 < _RECENT:
+            return None
+        first, last = months[at + 1 - _RECENT], months[at]
+        ics = [ic for day, ic in ranked.items() if first <= day[:7] <= last]
+        return float(np.mean(ics)) if ics else None
+
+    found = []
+    for at, (month, read) in enumerate(own.items()):
+        apart = [day for day in read if np.isfinite(day[1])]
+        found.append(
+            {
+                "month": month,
+                "ic": float(np.mean(read, axis=0)[0]),
+                "excess": float(np.mean(apart, axis=0)[1]) if apart else None,
+                "days": len(read),
+                "trend": upto(at),
+            }
+        )
+    return found
+
+
+def _grouped(days: Mapping[str, tuple[float, float]]) -> dict[str, list[tuple[float, float]]]:
+    found: dict[str, list[tuple[float, float]]] = {}
+    for day, read in days.items():
+        found.setdefault(day[:7], []).append(read)
+    return found
 
 
 def _days(scored: ScoredSessions, horizon: int) -> dict[str, _Day]:
@@ -217,9 +236,9 @@ def model_standing(
 ) -> str:
     """Whether a model is `unproven`, its mean being no more than chance gives; `fading`, the last
     months having fallen by more than chance; or `holds`."""
-    if every[1] is None or every[1] < _CHANCE:
+    if every[1] is None or every[1] < CHANCE:
         return "unproven"
     if not (recent[0] and recent[1] and before[0] and before[1]):
         return "holds"
     spread = np.hypot(recent[0] / recent[1], before[0] / before[1])  # each mean's own error
-    return "fading" if (recent[0] - before[0]) / spread <= -_CHANCE else "holds"
+    return "fading" if (recent[0] - before[0]) / spread <= -CHANCE else "holds"

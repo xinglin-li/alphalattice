@@ -138,6 +138,32 @@ def test_a_chunk_gives_each_form_the_verdict_it_gets_alone() -> None:
     )[0].reasons == ("insufficient_research_history",)
 
 
+@pytest.mark.proves("market_data_ops.a_young_company_is_judged_from_its_first_session")
+def test_a_young_company_is_judged_from_its_first_session() -> None:
+    """With enough sessions of its own it passes, one short of them it does not, and what is
+    missing among its own days is still missing."""
+    young, gapped = SESSIONS[-1260:], [*SESSIONS[-1260:-600], *SESSIONS[-540:]]
+
+    def judged(days: list[date], enough: int) -> tuple[bool, tuple[str, ...]]:
+        [verdict] = quality_verdicts(
+            [("YOUNG", "YOUNG", "XNYS")],
+            _table([_rows("YOUNG", days)]),
+            {"XNYS": _schedule()},
+            history_start=HISTORY_START,
+            observed_at=OBSERVED_AT,
+            provider="yfinance",
+            enough=enough,
+        )
+        return verdict.eligible, verdict.reasons
+
+    assert judged(young, enough=1260) == (True, ())
+    assert judged(young, enough=1261) == (False, ("insufficient_research_history",))
+    assert judged(gapped, enough=1200) == (
+        False,
+        ("missing_ratio_exceeds_0.02:60/1260", "maximum_consecutive_gap_exceeds_20:60"),
+    )
+
+
 @pytest.mark.proves("market_data_ops.a_refused_audit_group_is_retried_by_halves")
 @pytest.mark.parametrize(
     ("refused", "located"),

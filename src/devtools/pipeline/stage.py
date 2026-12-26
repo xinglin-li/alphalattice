@@ -37,7 +37,13 @@ from devtools.pipeline.definition import PATH, Definition, DefinitionError, Row,
 from devtools.pipeline.facets import FACETS, PRESENCE_FACETS, WORD_FACETS, facet_changed
 from devtools.pipeline.receipt import Writer, _now, verify
 from devtools.testing.isolation import owned_roots
-from devtools.testing.requirements import edited_families, file_holders, layer, selection
+from devtools.testing.requirements import (
+    edited_families,
+    file_holders,
+    layer,
+    selection,
+    unasked,
+)
 from devtools.testing.sizes import classify, reach, reach_paths
 
 
@@ -292,12 +298,12 @@ def _module_name(path: str) -> str:
 
 
 def _helper_functions(
-    sources: Mapping[str, str],
+    sources: Mapping[str, str | ast.Module],
 ) -> dict[str, tuple[str, ast.AST, dict[str, str]]]:
     modules = {
         _module_name(relative): (
             relative,
-            ast.parse(source, filename=relative),
+            source if isinstance(source, ast.Module) else ast.parse(source, filename=relative),
         )
         for relative, source in sources.items()
     }
@@ -517,14 +523,23 @@ def _scan_patterns(call: ast.Call, qualified: str) -> tuple[ast.AST, str, bool] 
     return None
 
 
+GOLDEN_KEY = "tests.researcher_methodology_surface.real_workspace._scanned_source_files"
+"""The walk that keys the golden workspace by its source, which the rule leaves out: the key's
+change rebuilds that workspace and is no input of the test. Renamed, it is refused again."""
+
+
 def structural_holders(
     changed: set[str],
-    sources: Mapping[str, str],
+    sources: Mapping[str, str | ast.Module],
     module_paths: Mapping[str, PurePosixPath],
     *,
     tree_policy: dict[str, Any] | None = None,
+    placed: dict[str, Any] | None = None,
 ) -> tuple[str, ...]:
-    """Match structural scans to edits, or find staged whole-tree scans missing their inputs."""
+    """Match structural scans to edits, or find staged whole-tree scans missing their inputs. A
+    structural file that declares itself whole-tree holds every edit below src, whatever module
+    its scan lives in and whatever reach `placed`, the size policy, gives it; any other scan with
+    a reach there is left to it."""
 
     def test_path(path: str) -> bool:
         if tree_policy is not None:
@@ -619,7 +634,7 @@ def structural_holders(
                     pattern_path = root / ("**" if recursive else ".") / pattern
                     if any(path.full_match(pattern_path) for path in paths):
                         return True
-            elif qualified in functions:
+            elif qualified in functions and (tree_policy is None or qualified != GOLDEN_KEY):
                 helper = functions[qualified][1]
                 if isinstance(helper, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     params = [*helper.args.posonlyargs, *helper.args.args]
@@ -634,6 +649,17 @@ def structural_holders(
                         return True
         return False
 
+    touched = tree_policy is None and any(path.startswith("src/") for path in changed)
+    whole = {
+        path
+        for name, (path, node, _) in functions.items()
+        if touched
+        and test_path(path)
+        and name == f"{_module_name(path)}.TEST_SCOPE"
+        and isinstance(node, (ast.Assign, ast.AnnAssign))
+        and isinstance(node.value, ast.Constant)
+        and node.value.value == "whole-tree"
+    }
     found = []
     for name, (path, node, _) in functions.items():
         if (
@@ -647,12 +673,42 @@ def structural_holders(
         ):
             nodeid = f"{path}::{name.removeprefix(_module_name(path) + '.').replace('.', '::')}"
             row = reach(nodeid, tree_policy) if tree_policy is not None else None
-            if reaches(name, {}, frozenset(), (row or {}).get("inputs", ())):
+            own = placed is not None and reach(nodeid, placed) is not None
+            inputs = (row or {}).get("inputs", ())
+            if path in whole or (not own and reaches(name, {}, frozenset(), inputs)):
                 found.append(nodeid)
     return tuple(sorted(found))
 
 
-def undeclared_tree_readers(sources: Mapping[str, str], policy: dict[str, Any]) -> tuple[str, ...]:
+def with_helpers(
+    tests: Mapping[str, str], tracked: Iterable[str], read: Callable[[list[str]], Mapping[str, str]]
+) -> dict[str, ast.Module]:
+    """The tests, each parsed once, with every helper under tests/ they import, however far: a
+    test's reach is then the same whichever files a commit holds beside it. Two functions that
+    import one name from two helpers ask for both."""
+    files = frozenset(path for path in tracked if path.startswith("tests/"))
+    held: dict[str, ast.Module] = {}
+    added: Mapping[str, str] = tests
+    while added:
+        named: set[str] = set()
+        for path, source in added.items():
+            package = _module_name(path)
+            if not path.endswith("/__init__.py"):
+                package = package.rpartition(".")[0]
+            held[path] = ast.parse(source, filename=path)
+            imports = (_helper_imports([node], package) for node in ast.walk(held[path]))
+            for name in (target for found in imports for target in found.values()):
+                parts = name.split(".")
+                stems = ("/".join(parts[:length]) for length in range(len(parts), 0, -1))
+                places = (stem + end for stem in stems for end in (".py", "/__init__.py"))
+                named.add(next((place for place in places if place in files), path))
+        added = read(sorted(named - held.keys()))
+    return held
+
+
+def undeclared_tree_readers(
+    sources: Mapping[str, str | ast.Module], policy: dict[str, Any]
+) -> tuple[str, ...]:
     """Name tests whose declared reach omits a repository-wide walk."""
     return structural_holders(set(), sources, {}, tree_policy=policy)
 
@@ -1028,8 +1084,8 @@ def _size_selection(
         walkers = selection(
             [
                 node
-                for node in structural_holders(paths, sources, module_paths)
-                if reach(node, policy) is None
+                for node in structural_holders(paths, sources, module_paths, placed=policy)
+                if node.partition("::")[0] not in policy.get("post_merge_only", ())
             ]
         )
         derived = selection(
@@ -1044,6 +1100,15 @@ def _size_selection(
     except (OSError, ValueError, SyntaxError, UnicodeError, subprocess.SubprocessError) as error:
         raise DefinitionError("pipeline.size_selection_unmeasured", str(error)) from error
     derived, helpers, walkers = _commit_selection(required, (derived, helpers, walkers), policy)
+    files = {node.partition("::")[0] for node in (*edited, *derived, *helpers, *walkers)}
+    waiting = {node for path in files & sources.keys() for node in unasked(path, sources[path])}
+
+    def asked(group: tuple[str, ...]) -> tuple[str, ...]:
+        """What this run may require: never a row that waits for a command of its own."""
+        return tuple(node for node in group if node.partition("[")[0] not in waiting)
+
+    edited, derived = asked(edited), asked(derived)
+    helpers, walkers = asked(helpers), asked(walkers)
     record = {
         "base": workspace["base"],
         "head": workspace["head"],

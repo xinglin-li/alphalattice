@@ -27,6 +27,7 @@ from alphalattice.control.product_host.composition.strategy_score_inputs import 
 )
 from alphalattice.control.product_host.composition.workspace import WorkspaceRuntime
 from alphalattice.control.product_host.maintenance.data_update import bind_existing_data_workspace
+from alphalattice.control.task_control.strategy_learning import Learns
 from alphalattice.foundation.data_layer import history, history_runtime, log, project
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
 from alphalattice.foundation.feature_engine.contracts import (
@@ -41,8 +42,10 @@ from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     StrategyDay,
     closed_sessions,
     first_difference,
+    industries,
     moments,
 )
+from alphalattice.foundation.feature_engine.runtime.strategy_training import past_days
 from alphalattice.foundation.market_data_ops.runtime.remediation import DataOperationsRequest
 from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
@@ -97,6 +100,27 @@ class Lived(NamedTuple):
     before: int
     after: int
     seen: StrategyDay
+    learned: tuple[str, float]
+
+
+LEARNS = Learns("quarter", 60, 5)
+
+
+def learned(
+    workspace: Path, now: int, fit: date, lived: dict[date, int] | None = None
+) -> tuple[str, float]:
+    """What a fit on a day would be given, as one digest, and the last return it has of the name
+    the update corrects."""
+    scratch = workspace.parent
+    fits = past_days(
+        workspace, FeatureCatalog.load(), LEARNS, (fit,), scratch, now_us=now, lived=lived or {}
+    )
+    for _, past in fits:
+        with past.written(scratch) as table:
+            *_, last = past.blocks()
+            corrected = last.names == past.names.index(CORRECTED)
+            return table.digest, float(last.followed[corrected][0])
+    raise AssertionError("no fit was given its past days")
 
 
 def read(
@@ -128,9 +152,10 @@ def updated(qualified: Path, tmp_path_factory: pytest.TempPathFactory) -> Iterat
             before = log.wall_time_ns() // 1000
             _published(workspace, NOW - timedelta(hours=46))
             (seen,) = read(workspace, before, FORMED)
+            given = learned(workspace, before, FORMED)
             _correct(workspace)
             _published(workspace, DONE)
-            yield Lived(workspace, before, us(NOW + timedelta(hours=1)), seen)
+            yield Lived(workspace, before, us(NOW + timedelta(hours=1)), seen, given)
         finally:
             history.close_history()
 
@@ -244,6 +269,20 @@ def test_a_day_keeps_its_bytes_after_a_correction_and_a_later_day(updated: Lived
     column = seen.table.names.index(CORRECTED)
     assert today.table.returns[-1, column] > seen.table.returns[-1, column]
     assert later.table.sessions[-2:] == (FORMED, NEXT)
+    told_then = dict(zip(seen.listings, seen.table.sectors, strict=True))
+    assert industries(updated.workspace, FORMED, known_us=updated.before) == told_then
+
+
+@pytest.mark.proves("feature_engine.a_past_fit_is_given_what_its_day_knew")
+def test_a_fit_made_again_after_a_correction_is_given_what_it_had(updated: Lived) -> None:
+    """The last return a fit on the corrected day learns from ends at that day's open. Made again
+    after the update as it was known then, the fit is given the same bytes. As known today its
+    last return is one hundredth of the price higher."""
+    then = learned(updated.workspace, updated.after, FORMED, {FORMED: updated.before})
+    today = learned(updated.workspace, updated.after, FORMED, {FORMED: updated.after})
+
+    assert then == updated.learned and today[0] != then[0]
+    assert 1.0 + today[1] == pytest.approx(1.01 * (1.0 + then[1]))
 
 
 @pytest.mark.proves("feature_engine.the_live_and_the_past_day_are_one_projection")
@@ -294,6 +333,12 @@ def test_a_span_gives_each_day_the_bytes_it_has_alone(
     assert {len(day.table.sessions) for day in together} == {strategy_days.RETURNS}
     seen = together[-2].table.message(0, {}) == updated.seen.table.message(0, {})
     assert (days[-2], seen) == (FORMED, corrected)
+    stood = sum(day.revisions.lived for day in together)
+    counted = strategy_days.as_they_stood(
+        updated.workspace, days, now_us=updated.after, lived=lived
+    )
+    assert counted == {"as_they_stood": stood, "from_history": len(days) - stood}
+    assert 1 <= stood < len(days) or corrected
 
 
 @pytest.mark.proves("feature_engine.a_past_day_reads_as_it_was_known")
@@ -323,7 +368,7 @@ def test_one_read_of_many_moments_is_world_s_own_read_of_each(updated: Lived) ->
             zip(
                 (names[column] for column in one.columns),
                 one.sessions.tolist(),
-                one.closes.tolist(),
+                one.prices.tolist(),
                 strict=True,
             )
         )

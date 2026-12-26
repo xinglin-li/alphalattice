@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import time
-from collections import deque
+from collections import Counter, deque
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import Future
 from contextlib import ExitStack
@@ -77,6 +77,11 @@ from alphalattice.foundation.feature_engine.panels.artifacts import (
 from alphalattice.foundation.feature_engine.panels.availability import PanelAvailabilityRepository
 from alphalattice.foundation.feature_engine.panels.feature_closure_coordinator import (
     feature_row_identities,
+)
+from alphalattice.foundation.feature_engine.panels.late_members import (
+    EVERY_FACTOR,
+    grown_on,
+    spans_begun_anew,
 )
 from alphalattice.foundation.feature_engine.panels.materialization_identity import (
     align_feature_source_sessions,
@@ -1790,7 +1795,9 @@ class FeatureFoundationService:
             as_of_session=request.as_of_session,
             factor_ids=self.catalog.factor_ids,
             availability=admission_rows,
-            sector_distribution=sector.sector_distribution,
+            sector_distribution=self.manifest.measured_sectors(
+                sector.sector_distribution, cross_section.MIN_SECTOR_SAMPLE
+            ),
         )
         panel_elapsed = time.perf_counter() - panel_started
         risk = PanelTemporalRisk.current_yahoo(
@@ -2332,6 +2339,10 @@ class FeatureFoundationService:
         Admitted listings need no proof here: the build re-verifies every
         row before reusing it and the judgement after the build sees the
         recomputed ones.
+
+        On a list with small sectors a company whose only empty factors read
+        further back than its own first session is eligible: its onboarding
+        asked for the sessions it is ranked by, and no more.
         """
         catalog_hash = self.catalog.binding.catalog_hash
         rows = self.feature_state.feature_rows(
@@ -2350,7 +2361,7 @@ class FeatureFoundationService:
         )
 
         def judged(selected: pa.Table) -> MaterializedFeatureQualification:
-            return qualify_materialized_features(
+            found = qualify_materialized_features(
                 session=as_of_session,
                 catalog_hash=catalog_hash,
                 factor_ids=factor_ids,
@@ -2359,6 +2370,7 @@ class FeatureFoundationService:
                 ineligibility=runs,
                 factor_catalogs=self.layer.factor_parts() if self.layer.layered else None,
             )
+            return self._with_the_young(found) if self.manifest.has_small_sectors else found
 
         qualification = judged(rows)
         if not require_current_source or not qualification.exclusions:
@@ -2404,6 +2416,29 @@ class FeatureFoundationService:
 
         return judged(
             rows.filter(pc.invert(pc.is_in(rows["listing_id"], value_set=pa.array(unproven))))
+        )
+
+    def _with_the_young(
+        self, found: MaterializedFeatureQualification
+    ) -> MaterializedFeatureQualification:
+        """The same judgement, a company that is only too young for its empty factors eligible."""
+        if not found.exclusions:
+            return found
+        reach = {factor.factor_id: factor.minimum_observations for factor in self.catalog.factors}
+        reach |= dict.fromkeys(self.catalog.calendar_factor_ids, EVERY_FACTOR)
+        held = self.market_data.raw_bar_sessions_by_listing(
+            [listing_id for listing_id, _reasons in found.exclusions], through=found.session
+        )
+        others = tuple(
+            (listing_id, reasons)
+            for listing_id, reasons in found.exclusions
+            if any(len(held[listing_id]) >= reach[factor] for factor, _reason in reasons)
+        )
+        young = {name for name, _ in found.exclusions} - {name for name, _ in others}
+        return replace(
+            found,
+            eligible_listing_ids=tuple(sorted(young.union(found.eligible_listing_ids))),
+            exclusions=others,
         )
 
     def _exclusion_source_current(
@@ -2903,6 +2938,10 @@ class FeatureFoundationService:
         journal's admitted roster; some decisions may take effect after this
         Panel's as-of session. They can prepare base history without entering
         this Panel's historical calculation axis or changing its members.
+        A Panel's figures are measured against the sector, so on a list that
+        stands with a sector of fewer than five names those are no members,
+        and a company listed after the list's first prices is one from the
+        session it has every factor on.
         """
         schedule = self.market_data.membership_schedule(
             self.manifest.profile.market_profile_id,
@@ -2919,18 +2958,31 @@ class FeatureFoundationService:
                 f"{len(latest - current)} not in the manifest, {len(current - latest)} not in "
                 "the journal"
             )
-        in_history = set(schedule.union)
+        spans = [(epoch.first_session, epoch.last_session) for epoch in schedule.epochs]
+        measured = [tuple(epoch.listing_ids) for epoch in schedule.epochs]
+        if self.manifest.has_small_sectors:
+            # by the storage's own names, which hold a listing that has left as well
+            ever = sorted({listing_id for held in measured for listing_id in held})
+            sectors = self.feature_state.sector_classifications(ever)
+            observed = self.market_data.raw_bar_sessions_by_listing(ever, through=calendar[-1])
+            grown = grown_on(observed, calendar)
+            spans, measured = spans_begun_anew(calendar, spans, measured, grown)
+            measured = [
+                self._measured(tuple(one for one in held if grown[one] <= first), sectors)
+                for (first, _last), held in zip(spans, measured, strict=True)
+            ]
+        in_history = {listing_id for held in measured for listing_id in held}
         axis_listing_ids = tuple(value for value in axis_listing_ids if value in in_history)
         positions = {listing_id: index for index, listing_id in enumerate(axis_listing_ids)}
         epochs = []
-        for epoch in schedule.epochs:
+        for (first, last), held in zip(spans, measured, strict=True):
             try:
-                members = tuple(sorted(epoch.listing_ids, key=positions.__getitem__))
+                members = tuple(sorted(held, key=positions.__getitem__))
             except KeyError as exc:
                 raise ValueError(
                     f"journal member {exc.args[0]} is outside the calculation axis"
                 ) from exc
-            epochs.append(PanelMembershipEpoch(epoch.first_session, epoch.last_session, members))
+            epochs.append(PanelMembershipEpoch(first, last, members))
         return PanelMembership(
             listing_ids=axis_listing_ids,
             epochs=tuple(epochs),
@@ -2951,6 +3003,12 @@ class FeatureFoundationService:
                 listing_ids=axis_listing_ids,
             ),
         )
+
+    def _measured(self, members: tuple[str, ...], sectors: Mapping[str, str]) -> tuple[str, ...]:
+        """The members of a sector the list measures against (`measured_sectors`)."""
+        counts = Counter(sectors[member] for member in members)
+        kept = self.manifest.measured_sectors(counts, cross_section.MIN_SECTOR_SAMPLE)
+        return tuple(member for member in members if sectors[member] in kept)
 
     def _held_panel_columns(self) -> FeatureCatalog | None:
         """The catalog the active Panel was built under, when this one only adds columns to it.

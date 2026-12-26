@@ -1,62 +1,245 @@
-"""An agent's own read-only SQL over its history (doc 09, how an agent queries, step 3).
+"""An agent's own read-only SQL over the market and the history (doc 09, step 3).
 
-The reading process (`reading.serve`) answers it from a session of its own: the log's SQLite and
-the DuckLake catalog attached READ_ONLY with every view of views.sql, then every file and network
-read turned off (`enable_external_access`) and the configuration locked, so no statement reaches
-a file, the network or another database, and none turns either back on. One statement is read, and
-only when DuckDB's own parser classifies it SELECT. Its surface is the views and table macros of
-views.sql, the stable interface, never the log's or the catalog's tables (a Host-only column such
-as workspace.folder among them): every relation it names, read from DuckDB's own parse tree, is
-one of those views, one of its own CTEs or a row generator, and it calls no function that reads
-the engine's settings or catalog. Its answer is cut at `ROWS` rows and runs under the reader's
-deadline (`reading.READ_SECONDS`). DuckDB's own words on a refused statement are withheld, its
-error's kind alone given, and an answer holding a path of this machine is refused by name.
+A reading process of its own (`reading.serve`) answers it from a locked session: the log's SQLite
+and the DuckLake catalog attached READ_ONLY, then every file and network read turned off
+(`enable_external_access`) and the configuration locked, so no statement reaches a file, the
+network or another database, and none turns either back on. One statement is read, and only when
+DuckDB's own parser classifies it SELECT. Its surface is the register (`surface`,
+schema/surface.json): the views that stand there with a line for each of their columns, never the
+log's or the catalog's tables nor a view the register does not name. Every relation it names, read
+from DuckDB's own parse tree, is one of those views, one of its own CTEs or a row generator, and
+it calls no function that reads the engine's settings or catalog. Its answer is cut at `ROWS` rows
+and runs under the reader's deadline (`reading.READ_SECONDS`). A refusal says what to change in
+the register's words, the names nearest to one it does not know and the columns of the views it
+names; DuckDB's own words are withheld, and an answer holding a path of this machine is refused.
+
+`take` writes such a statement's whole table to a file instead, by DuckDB's own COPY: over the
+market's views alone, at most `TAKEN_ROWS` rows, in the one folder the session may write to.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
+import shutil
 import sys
 import tempfile
+from collections.abc import Iterable, Iterator
 from datetime import date, datetime, time, timedelta
+from difflib import get_close_matches
 from pathlib import Path
 from typing import Any, Final
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.foundation.data_layer import sql_slips
+from alphalattice.foundation.data_layer.root import schema_text, sql_path
 from alphalattice.kernel import storage
 
 ROWS: Final = 1000
 """The most rows a statement answers with; a longer answer is cut there and says so."""
 CHARACTERS: Final = 8192
 """The longest statement read."""
+TAKEN_ROWS: Final = 5_000_000
+"""The most rows one taken table holds; a longer one is refused whole."""
 _LOCKED: Final = ("SET enable_external_access = false", "SET lock_configuration = true")
 _GENERATORS: Final = frozenset({"range", "generate_series", "unnest"})
 """Table functions besides the views' macros a statement may read: they make rows, read none."""
 _ENGINE_READS: Final = ("current_setting", "getvariable", "duckdb_", "pragma_")
 """Scalar functions, by name or prefix, that read the engine's settings or catalog."""
-_SURFACE: Final = (
-    "SELECT (SELECT list(view_name) FROM duckdb_views() WHERE database_name = current_database()"
-    " AND NOT internal), (SELECT list(function_name) FROM duckdb_functions()"
-    " WHERE database_name = current_database() AND function_type = 'table_macro')"
+NO_MARKET: Final = "no prices stand here yet; prepare the market's data first, then ask again"
+"""What a question to the market is told before any was prepared."""
+_MISSING: Final = re.compile(
+    r'(?:Referenced column|column named|Referenced table) "([^"]+)"|Function with name "?(\w+)"?'
 )
-"""The surface's names in one row: the session's own views, and its table macros."""
+"""Where DuckDB's refusal names what it did not know: a column, a table's alias or a function. Only
+the name is taken, and only when the statement itself holds it."""
 
 
-def lock(session: Any) -> Any:
-    """Turn `session`'s file and network reads off and lock its configuration, once its log and
-    catalog are attached; returns it."""
+SURFACE: Final[dict[str, Any]] = json.loads(schema_text("surface.json"))
+"""The register of what a statement may read, by its two parts, `market` and `history`: each view
+with a line, its columns with a line each, the names it is also asked for by (`also`), the columns
+its span begins and ends by (`days`) and questions put to it with their statements (`asks`)."""
+VIEWS: Final[dict[str, dict[str, Any]]] = SURFACE["market"] | SURFACE["history"]
+"""Every registered view by its name, the market's first."""
+
+
+def lock(session: Any, root: Path, taken: Path | None = None) -> Any:
+    """Turn `session`'s file and network reads off and lock its configuration, once `root`'s log
+    and catalog are attached; returns it. The catalog's own rows lie in files under `root`'s data
+    folder, so that folder stays open to the engine, and `taken`, which `take` writes to; no
+    statement names a file in either, since a function that reads one is off the surface."""
+    folders = (root / "data", *(() if taken is None else (taken,)))
+    allowed = ", ".join(f"'{sql_path(folder)}/'" for folder in folders)
+    session.execute(f"SET allowed_directories = [{allowed}]").complete()
     for statement in _LOCKED:
         session.execute(statement).complete()
     return session
 
 
-def answer(con: Any, *, statement: str, root: Path, rows: int = ROWS) -> dict[str, Any]:
+def answer(
+    con: Any, *, statement: str, root: Path, rows: int = ROWS, waits: str | None = None
+) -> dict[str, Any]:
     """The columns and first `rows` rows of one SELECT on the locked session `con`, and whether
-    more were cut. Refused by name: `experience.sql_invalid` unless it is one statement of at most
-    `CHARACTERS` that DuckDB classifies SELECT; `experience.sql_off_the_surface` when it reads
-    past the views' surface (`_on_the_surface`); `experience.sql_refused` when DuckDB refuses or
-    fails it; `experience.sql_names_a_path` when its answer holds a path of this machine."""
+    more were cut. Refused by name as `_admitted` refuses it; `experience.sql_refused` when
+    DuckDB refuses or fails it; `experience.sql_names_a_path` when its answer holds a path of
+    this machine."""
+    import duckdb  # lazy: the reading process holds the data extra
+
+    named = _admitted(con, statement)
+    try:
+        result = con.execute(statement)
+        columns = [column[0] for column in result.description]
+        found = result.fetchmany(rows + 1)
+    except duckdb.Error as error:
+        raise _refused(error, "experience.sql_refused", statement, named) from None
+    table = [[_plain(value) for value in row] for row in found[:rows]]
+    if _names_a_path([columns, table], _needles(root)):
+        raise DataError(
+            "the answer holds a path of this machine, which is never given",
+            code="experience.sql_names_a_path",
+        )
+    return {
+        "columns": columns,
+        "rows": table,
+        "truncated": len(found) > rows,
+        "notes": _notes(con, named, waits),
+    }
+
+
+def take(
+    con: Any,
+    *,
+    statement: str,
+    file: Path,
+    parquet: bool,
+    waits: str | None = None,
+    requested: str | None = None,
+) -> dict[str, Any]:
+    """Write the whole table of one SELECT over the market's views to `file`, a new one in the
+    folder the session may write to, and say what it holds: its rows, each column with the
+    register's line, the first and last day of its first column of days, and the notes to
+    read it with. The optional registered symbol selection and the export share one snapshot.
+    No price row leaves this process.
+
+    Raises:
+        DataError: As `_admitted` and `answer` refuse a statement; `data_take.history_view` when it
+            names a view of the history, `data_take.empty` when the table holds no row,
+            `data_take.too_many_rows` past `TAKEN_ROWS`, and `data_take.not_written` when the disk
+            does not take the file. What was written of it is the caller's to remove.
+    """
+    import duckdb  # lazy: the reading process holds the data extra
+
+    named = _admitted(con, statement)
+    if kept := [view for view in named if view in SURFACE["history"]]:
+        raise DataError(
+            f"`{kept[0]}` is a view of the history, which is asked and not taken: send this"
+            " statement to `alphalattice data ask`",
+            code="data_take.history_view",
+        )
+    form, read = _FORMS[parquet]
+    path = sql_path(file)
+    try:
+        with storage.transaction(con):
+            con.execute(f"CREATE OR REPLACE TEMP VIEW taken AS {statement}").complete()
+            table = con.sql("FROM taken")
+            kinds = zip(table.columns, table.types, strict=True)
+            (rows,) = storage.first(
+                con.execute(f"COPY (FROM taken LIMIT {TAKEN_ROWS + 1}) TO '{path}' ({form})")
+            )
+            if rows > TAKEN_ROWS:
+                raise DataError(
+                    f"it has more than the {TAKEN_ROWS:,} rows one file may hold; name fewer"
+                    " days or fewer names",
+                    code="data_take.too_many_rows",
+                )
+            day = next((name for name, kind in kinds if kind == "DATE"), None)
+            first = last = None
+            shown: list[str] | None = None
+            if rows and (day is not None or requested is not None):
+                held = '"' + day.replace('"', '""') + '"' if day is not None else "NULL"
+                symbols = "list(DISTINCT symbol)" if requested is not None else "NULL"
+                first, last, shown = storage.first(
+                    con.execute(
+                        f"SELECT min({held})::VARCHAR, max({held})::VARCHAR, {symbols}"
+                        f" FROM {read.format(path=path)}"
+                    )
+                )
+            missing = []
+            if requested is not None:
+                (wanted,) = storage.first(
+                    con.execute(f"SELECT list(DISTINCT symbol) FROM ({requested})")
+                )
+                missing = sorted(set(wanted or ()) - set(shown or ()))
+            notice = (
+                f"No price stands here in these days for {len(missing)} of the companies asked, so"
+                f" the table lacks them: {', '.join(missing)}"
+                if missing
+                else ""
+            )
+            if not rows:
+                began, ended = storage.first(con.execute("SELECT min(day), max(day) FROM price"))
+                detail = (
+                    f"it would hold no row; the prices here run from {began} to {ended}, "
+                    "on trading days"
+                )
+                raise DataError(f"{detail}. {notice}" if notice else detail, code="data_take.empty")
+            notes = _notes(con, named, waits)
+            if notice:
+                notes.append(f"{notice}.")
+    except duckdb.IOException:
+        free = shutil.disk_usage(file.parent).free if file.parent.is_dir() else 0
+        raise DataError(
+            f"the disk did not take the file, with {free / 1e6:,.0f} MB free where it goes; make"
+            " room, or name fewer days or columns",
+            code="data_take.not_written",
+        ) from None
+    except duckdb.Error as error:
+        raise _refused(error, "experience.sql_refused", statement, named) from None
+    lines = _lines(con, statement, named)
+    return {
+        "rows": rows,
+        "columns": {name: lines.get(name.lower()) for name in table.columns},
+        "first_day": first,
+        "last_day": last,
+        "notes": notes,
+    }
+
+
+_FORMS: Final = {
+    False: (
+        "FORMAT csv, HEADER",
+        "read_csv('{path}', header = true, all_varchar = true, delim = ',', quote = '\"',"
+        " escape = '\"')",
+    ),
+    True: ("FORMAT parquet", "read_parquet('{path}')"),
+}
+"""How a taken table is written and its days read back, by whether it is Parquet. In CSV an
+empty field is no value, a day is ISO and a number the shortest text that reads back equal."""
+
+
+def _lines(con: Any, statement: str, named: Iterable[str]) -> dict[str, str]:
+    """The register's line of each column of the views `named`, in lower case, but for a name the
+    statement gives to something of its own: that is no longer the view's."""
+    own = set()
+    for node, _ in _scoped(_tree(con, statement), frozenset()):
+        alias = str(node.get("alias") or "").lower()
+        if alias and [alias] != [str(part).lower() for part in node.get("column_names", [])[-1:]]:
+            own.add(alias)
+    lines: dict[str, str] = {}
+    for view in named:
+        for column, line in VIEWS[view]["columns"].items():
+            if column not in own:
+                lines.setdefault(column, line)
+    return lines
+
+
+def _admitted(con: Any, statement: str) -> tuple[str, ...]:
+    """The registered views one SELECT names, once it may be run. Refused by name:
+    `experience.sql_invalid` unless it is one statement of at most `CHARACTERS` that DuckDB
+    classifies SELECT; `experience.sql_unreadable` where its parser stops, with the place and the
+    usual cause; `experience.sql_off_the_surface` when it reads past the views' surface
+    (`_on_the_surface`); `experience.sql_refused` when it asks for prices and none stand here."""
     import duckdb  # lazy: the reading process holds the data extra
 
     if not isinstance(statement, str) or not 0 < len(statement.strip()) <= CHARACTERS:
@@ -66,81 +249,209 @@ def answer(con: Any, *, statement: str, root: Path, rows: int = ROWS) -> dict[st
     try:
         parsed = con.extract_statements(statement)
     except duckdb.Error as error:
-        raise _refused(error, "experience.sql_invalid") from None
+        raise _unread(con, statement, error) from None
     if len(parsed) != 1 or parsed[0].type is not duckdb.StatementType.SELECT:
         kinds = ", ".join(each.type.name for each in parsed) or "none"
-        raise DataError(f"one SELECT is read; this is {kinds}", code="experience.sql_invalid")
-    _on_the_surface(con, statement)
-    try:
-        result = con.execute(statement)
-        columns = [column[0] for column in result.description]
-        found = result.fetchmany(rows + 1)
-    except duckdb.Error as error:
-        raise _refused(error, "experience.sql_refused") from None
-    table = [[_plain(value) for value in row] for row in found[:rows]]
-    if _names_a_path([columns, table], _needles(root)):
-        raise DataError(
-            "the answer holds a path of this machine, which is never given",
-            code="experience.sql_names_a_path",
+        change = (
+            "nothing is written here, and only a SELECT reads"
+            if len(parsed) == 1
+            else "send one at a time, each a SELECT"
         )
-    return {"columns": columns, "rows": table, "truncated": len(found) > rows}
+        raise DataError(f"this is {kinds}; {change}", code="experience.sql_invalid")
+    named = _on_the_surface(con, statement)
+    if not SURFACE["market"].keys().isdisjoint(named) and not _has_market(con):
+        raise DataError(NO_MARKET, code="experience.sql_refused")
+    return named
 
 
-def _on_the_surface(con: Any, statement: str) -> None:
-    """Refused as `experience.sql_off_the_surface` unless every relation the SELECT names is a
-    view of views.sql or its own CTE, every table function a views' macro or a row generator, and
-    no function reads the engine's settings or catalog; read from DuckDB's parse tree."""
-    named_views, named_macros = storage.first(con.execute(_SURFACE))
-    views, macros = set(named_views or ()), set(named_macros or ())
+def _tree(con: Any, statement: str) -> dict[str, Any]:
+    """A SELECT's parse tree as DuckDB gives it."""
     (tree,) = storage.first(con.execute("SELECT json_serialize_sql(?)", [statement]))
-    parsed = json.loads(tree)
+    parsed: dict[str, Any] = json.loads(tree)
+    return parsed
+
+
+def _unread(con: Any, statement: str, error: Exception) -> DataError:
+    """The refusal of a statement DuckDB's parser stopped in, from the position it gives."""
+    position = _tree(con, statement).get("position")
+    if position is None:
+        return _refused(error, "experience.sql_unreadable", statement, ())
+    keywords = con.sql("SELECT keyword_name FROM duckdb_keywords()").to_arrow_table()
+    columns = {column for view in VIEWS.values() for column in view["columns"]}
+    words = set(keywords.column(0).to_numpy(zero_copy_only=False))
+    said = sql_slips.unread(statement, int(position), columns, words)
+    return DataError(said, code="experience.sql_unreadable")
+
+
+def _notes(con: Any, named: Iterable[str], waits: str | None) -> list[str]:
+    """What an answer over `named` must say of itself: that a list is today's, and that a newer
+    name or list `waits` to be recorded."""
+    waiting = [waits] if waits and not SURFACE["market"].keys().isdisjoint(named) else []
+    if "member" not in named:
+        return waiting
+    (since,) = storage.first(con.execute("SELECT min(since) FROM member"))
+    return [
+        *waiting,
+        f"The lists are known from {since}. For an earlier day this answer holds the companies in"
+        " them then, not that day's: the ones that had left are missing.",
+    ]
+
+
+def _has_market(con: Any) -> bool:
+    """Whether the market's views stand: they need the catalog, which the first prices create."""
+    views_named = "SELECT count(*) FROM duckdb_views() WHERE view_name = 'price'"
+    return bool(storage.first(con.execute(views_named))[0])
+
+
+def described(con: Any, *, waits: str | None = None) -> dict[str, Any]:
+    """The register as it stands on this data: each market view with its line, its columns' lines,
+    its questions, how many rows it holds and the first and last day they are of; each view of the
+    history with its line and the names of its columns."""
+    market = SURFACE["market"]
+    spans = {name: (0, None, None) for name in market}
+    if _has_market(con):
+        with storage.transaction(con):
+            read = con.sql(
+                " UNION ALL ".join(
+                    f"SELECT '{name}', count(*), min({view['days'][0]})::VARCHAR,"
+                    f" max({view['days'][1]})::VARCHAR FROM {name}"
+                    for name, view in market.items()
+                )
+            ).to_arrow_table()
+        names, *held = (column.to_numpy(zero_copy_only=False) for column in read.columns)
+        spans = dict(zip(names, zip(*held, strict=True), strict=True))
+    return {
+        "market": {
+            name: {
+                "line": view["line"],
+                "columns": dict(view["columns"]),
+                "rows": int(spans[name][0]),
+                "first_day": spans[name][1],
+                "last_day": spans[name][2],
+                "asks": [{"question": asked, "statement": said} for asked, said in view["asks"]],
+            }
+            for name, view in market.items()
+        },
+        "history": {
+            name: {"line": view["line"], "columns": ", ".join(view["columns"])}
+            for name, view in SURFACE["history"].items()
+        },
+        "notes": [waits] if waits else [],
+    }
+
+
+def _on_the_surface(con: Any, statement: str) -> tuple[str, ...]:
+    """The registered views the SELECT names. Refused as `experience.sql_off_the_surface` unless
+    every relation it names is one of them or its own CTE, every table function a row generator,
+    and no function reads the engine's settings or catalog; read from DuckDB's parse tree."""
+    parsed = _tree(con, statement)
     if parsed.get("error"):
         raise DataError(
-            "its form is not one this surface reads", code="experience.sql_off_the_surface"
+            "its form is not one this surface reads; write one plain SELECT",
+            code="experience.sql_off_the_surface",
         )
-    ctes = {entry["key"] for found in _nodes(parsed, "cte_map") for entry in found.get("map", [])}
-    for node in _nodes(parsed, "type"):
-        kind, name = node["type"], ""
+    named: list[str] = []
+    for node, ctes in _scoped(parsed, frozenset()):
+        kind, name, off = node["type"], "", ""
         if kind == "BASE_TABLE":
             name = node.get("table_name", "")
-            named = node.get("catalog_name") or node.get("schema_name")
-            allowed = not named and name in views | ctes
+            if node.get("catalog_name") or node.get("schema_name") or name.lower() not in ctes:
+                if name.lower() in VIEWS and not node.get("catalog_name"):
+                    named.append(name.lower())
+                else:
+                    off = _nearest_view(name)
         elif kind == "TABLE_FUNCTION":
             name = (node.get("function") or {}).get("function_name", "")
-            allowed = name in macros | _GENERATORS
+            if name not in _GENERATORS:
+                off = _nearest_view(name)
         elif kind == "SHOW_REF":
-            name, allowed = "SHOW, DESCRIBE or SUMMARIZE", False
+            name = "SHOW, DESCRIBE or SUMMARIZE"
+            off = "`alphalattice data show` lists every view and column"
         elif node.get("class") == "FUNCTION":
             name = node.get("function_name", "")
-            allowed = not name.startswith(_ENGINE_READS)
-        else:
-            continue
-        if not allowed:
+            if name.startswith(_ENGINE_READS):
+                off = "no function reads the engine's settings or catalog"
+        if off:
             raise DataError(
-                f"{name} is off the surface: read the history's views, their macros, your own"
-                " CTEs and range, generate_series or unnest",
-                code="experience.sql_off_the_surface",
+                f"{name} is off the surface: {off}", code="experience.sql_off_the_surface"
             )
+    return tuple(dict.fromkeys(named))
 
 
-def _nodes(value: Any, key: str) -> Any:
-    """Every mapping in a parse tree holding `key` (a string for `type`), in document order."""
-    if isinstance(value, dict):
-        if key in value and (key != "type" or isinstance(value[key], str)):
-            yield value[key] if key == "cte_map" else value
-        for item in value.values():
-            yield from _nodes(item, key)
-    elif isinstance(value, list):
+def _nearest_view(name: str) -> str:
+    """What to read in place of a relation the register does not hold."""
+    asked = name.lower()
+    called = {other: view for view in VIEWS for other in (view, *VIEWS[view].get("also", ()))}
+    near = called.get(asked) or next(
+        (called[one] for one in get_close_matches(asked, called, n=1, cutoff=0.75)), None
+    )
+    if near is None:
+        market = ", ".join(SURFACE["market"])
+        return f"read {market}, or a view of the history; `alphalattice data show` lists them all"
+    return f"read `{near}`, whose columns are {', '.join(VIEWS[near]['columns'])}"
+
+
+def _scoped(value: Any, scope: frozenset[str]) -> Iterator[tuple[dict[str, Any], frozenset[str]]]:
+    """Every node of a parse tree with the CTEs a relation in it may name, in lower case, as
+    DuckDB resolves them: a query's own and those of the queries around it, an earlier one of the
+    same WITH inside a later, and a recursive one inside its second half."""
+    if isinstance(value, list):
         for item in value:
-            yield from _nodes(item, key)
+            yield from _scoped(item, scope)
+        return
+    if not isinstance(value, dict):
+        return
+    if isinstance(value.get("type"), str):
+        yield value, scope
+    for entry in (value.get("cte_map") or {}).get("map", []):
+        yield from _scoped(entry["value"], scope)
+        scope |= {entry["key"].lower()}
+    again = {value["cte_name"].lower()} if value.get("type") == "RECURSIVE_CTE_NODE" else set()
+    for key, item in value.items():
+        if key != "cte_map":
+            yield from _scoped(item, scope | again if key == "right" else scope)
 
 
-def _refused(error: Exception, code: str) -> DataError:
-    """DuckDB's refusal by its kind alone: its words may name anything the engine holds."""
+def _refused(error: Exception, code: str, statement: str, named: Iterable[str]) -> DataError:
+    """DuckDB's refusal in the register's words: its own may name anything the engine holds."""
     if type(error).__name__ == "PermissionException":
         return DataError("file and network reads are off for an agent's statement", code=code)
+    found = _MISSING.search(str(error))
+    name = next((one for one in found.groups() if one), "") if found else ""
+    if not name or name.lower() not in statement.lower():
+        name = ""
+    if name and found and found[2]:
+        return DataError(f"DuckDB has no function {name} for these arguments", code=code)
+    if type(error).__name__ == "OutOfMemoryException":
+        return DataError(
+            "it needed more than the 1 GB a question's own rows may take; ask of fewer symbols or"
+            " fewer days, or group the rows before joining them",
+            code="experience.sql_too_large",
+        )
+    read = "; ".join(f"`{view}` has {', '.join(VIEWS[view]['columns'])}" for view in named)
+    if date := sql_slips.bare_date(statement):
+        return DataError(f"a date stands in quotes: write '{date}'", code=code)
+    if f'"{name}"' in statement:
+        return DataError(
+            f"no column {name} stands in what it reads; a text stands in single quotes: '{name}'",
+            code=code,
+        )
+    if "GROUP BY clause" in str(error):
+        return DataError(
+            "a column beside an aggregate must stand in GROUP BY too, or in an aggregate of its"
+            " own such as last(close ORDER BY day)",
+            code=code,
+        )
+    if name:
+        columns = {column: view for view in named for column in VIEWS[view]["columns"]}
+        called = SURFACE["columns_also"].get(name.lower())
+        near = [called] if called in columns else get_close_matches(name.lower(), columns, n=1)
+        said = f", the nearest is {near[0]}" if near else ""
+        return DataError(f"no column {name} stands in what it reads{said}: {read}", code=code)
     return DataError(
-        f"DuckDB refused it ({type(error).__name__}); its words are withheld", code=code
+        f"DuckDB refused it ({type(error).__name__}); its words are withheld"
+        + (f". Its views: {read}" if read else ""),
+        code=code,
     )
 
 

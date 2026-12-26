@@ -35,6 +35,7 @@ from alphalattice.control.task_control.registry import (
 from alphalattice.interface.local_application.failure_codes import (
     located_failure,
 )
+from alphalattice.interface.local_application.goals import NASDAQ_100, update_offers
 from alphalattice.interface.local_application.person_report import MARKET, Language, first_screen
 from alphalattice.interface.local_application.portfolio_research import (
     OperationCaller,
@@ -46,16 +47,9 @@ from alphalattice.interface.local_application.today_page import day_without, tod
 if TYPE_CHECKING:
     from alphalattice.control.product_host.composition.committee import Floor
     from alphalattice.control.product_host.composition.work_notes import DayWord
-
-
-def _moments(snapshot: dict[str, Any]) -> list[datetime]:
-    """When a delivery's first screen changes its words: its entry opens, its evidence expires.
-    A day with no result yet changes them once more, when the first one is due."""
-    sections = snapshot["sections"]
-    moments = [sections["positions"]["value"]["schedule"]["entry_open_at"]]
-    if review := (sections["evidence_cro"].get("value") or {}).get("review"):
-        moments.append(review["recommendation"]["evidence_expires_at"])
-    return [datetime.fromisoformat(at) for at in moments]
+    from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
+        RunningBook,
+    )
 
 
 def _named(selector: dict[str, str]) -> tuple[str, str]:
@@ -85,6 +79,12 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
     """The workspace's context, the Session projection, controls and their offers."""
 
     __slots__ = ()
+
+    def seal_promise(self, package_id: str) -> None:
+        """Keep what the history of a strategy that just went to work promises, for its watch."""
+        from . import strategy_watch  # lazy: only a start seals one
+
+        strategy_watch.seal_promise(self, package_id)
 
     def workspace_context(
         self, *, caller: OperationCaller, opening: bool = False
@@ -206,7 +206,7 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
         else:
             self._refresh_prepared_inputs()
             context = {}
-        if not self.installed():
+        if not self.has_strategy():
             return {
                 **context,
                 "workspace_id": self.workspace_manifest.workspace_id,
@@ -289,6 +289,15 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
         return not any(c.weight_rule == "mu.iv0" for c in checkpoint.recipe.components) or any(
             v.strategy_package_id == package_id
             for v in self.workspace_manifest.calibration_inputs or ()
+        )
+
+    def _scheduled(self) -> tuple[str, ...]:
+        """The strategies a daily schedule may name: each installed one whose daily inputs are
+        bound, and each file that runs, which needs none installed."""
+        manifest = self.workspace_manifest
+        return (
+            *(name for name in self._packages if self._update_configured(name)),
+            *(() if manifest.data_update is None else manifest.running_files),
         )
 
     def controls(self, strategy_package_id: str | None) -> dict[str, object]:
@@ -403,7 +412,7 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             ValueError: A record that could have been the date's cannot be read.
         """
         from . import committee  # lazy: this read asks whether a committee closed
-        from .research_history import refuse_unread  # lazy: with the History it reads
+        from .research_history import refuse_unread, strategy_key  # lazy: with the History
 
         floors: dict[str, Floor | None] = {}
 
@@ -419,8 +428,8 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             listed = cast(list[dict[str, Any]], listing["entries"])
 
             def extends(update: Mapping[str, Any]) -> str:
-                """The saved book an update extends, as the checkpoint its plan sealed names it."""
-                return str(history.checkpoint(update["checkpoint_hash"]).book_task_id)
+                """The strategy an update is of, as the running book its plan sealed names it."""
+                return strategy_key(history.checkpoint(update["checkpoint_hash"]))
 
             computed = [
                 e for e in listed if e["kind"] == "CONTINUOUS_UPDATE" and e["final_delivery"]
@@ -519,6 +528,7 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
         from .company_name_display import page_companies, position_names  # lazy: on a day's read
         from .portfolio_result_context import position_rows  # lazy: positions read
         from .research_delivery import update_delivery  # lazy: numpy, for a delivery only
+        from .research_history import strategy_key  # lazy: with the History it reads
         from .workbench_review import workbench_review  # lazy: the review's own records
 
         selector, delivered = entry["book"], standing == "DELIVERED"
@@ -543,8 +553,14 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                 if not delivered:  # what an open committee's members say is not the day's answer
                     parts |= {"committee": None, "floor": None}
                 snapshot, reading = update_delivery(**parts)
-                facts = self._day_facts(parts["readback"], parts["put_off"])
-                moments = _moments(snapshot) + ([] if facts["result"] else [facts["due"]])
+                sealed = parts["readback"]["publication"]["checkpoint_hash"]
+                running = self._research_history().checkpoint(sealed)  # once, for all below
+                facts = self._day_facts(parts["readback"], parts["put_off"], running)
+                # Its words change when its entry opens and, with no result yet, when one is due.
+                sections = cast(dict[str, Any], snapshot["sections"])
+                opens = sections["positions"]["value"]["schedule"]["entry_open_at"]
+                moments = [datetime.fromisoformat(opens)]
+                moments += [] if facts["result"] else [facts["due"]]
                 ahead = [at for at in moments if at > now]
                 rows = [*position_names(parts["readback"]), *facts["put_off"]]
                 names = page_companies(rows, parts["review"], reading.companies, language)
@@ -564,6 +580,9 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                 shown["book_task_id"] = parts["readback"]["realized_performance"][
                     "source_book_task_id"
                 ]
+                if named := getattr(running, "name", None):  # a file says its own, and has no book
+                    key = strategy_key(running)
+                    shown |= {"strategy": named, "book_task_id": key, "file": True}
                 return {"until": min(ahead, default=None), "shown": shown}
 
             held = self.readbacks.read(("today", asked), compose)
@@ -591,22 +610,24 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             **({} if delivered else {"verdict": None}),
         }
 
-    def _day_facts(self, readback: dict[str, Any], put_off: list[dict[str, Any]]) -> dict[str, Any]:
+    def _day_facts(
+        self, readback: dict[str, Any], put_off: list[dict[str, Any]], running: RunningBook
+    ) -> dict[str, Any]:
         """What an update says alike in every language, read once a Host."""
         from .day_facts import day_facts  # lazy: the index's prices and the book's own sources
 
         key = ("facts", readback["realized_performance"]["publication_hash"])
         if (held := self.todays.get(key)) is None:
-            held = self.todays[key] = day_facts(self, readback, put_off)
+            held = self.todays[key] = day_facts(self, readback, put_off, running)
         return held
 
-    def _day_chosen(self, readback: dict[str, Any]) -> dict[str, Any]:
+    def _day_chosen(self, readback: dict[str, Any], running: RunningBook) -> dict[str, Any]:
         """Why an update's day chose as it did, from the facts its first screen kept, else made
         again: a readback without its position rows makes no other fact."""
         from .day_facts import day_chosen  # lazy: as above
 
         held = self.todays.get(("facts", readback["realized_performance"]["publication_hash"]))
-        chosen: dict[str, Any] = day_chosen(self, readback) if held is None else held["chosen"]
+        chosen: dict[str, Any] = day_chosen(readback, running) if held is None else held["chosen"]
         return chosen
 
     def _strategy_task(
@@ -722,13 +743,15 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
         return {}
 
     def _forward_intents(self) -> list[dict[str, object]]:
-        """Each installed research strategy's way forward, beside the inputs' flows.
+        """Each strategy's way forward, beside the inputs' flows.
 
         A strategy that runs forward offers its daily update's plan; one that does not names its
         activation, a person's, with the book it would activate or the book it holds. A default
-        installation's packages have no activation and are not listed.
+        installation's packages have no activation and are not listed. A file that runs offers its
+        update's plan too; on the list a first use starts on, with none, its example is offered.
         """
         from .strategy_activation import (  # lazy: workspace's forward intent
+            EXAMPLE_WORDS,
             INSTALLED_BOOK_WORDS,
             RUN_FORWARD_WORDS,
         )
@@ -736,6 +759,37 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
         road = (first := self.goals.first_use()) is not None and bool(
             self.goals.first_use_delegation(first)["active"]
         )
+        named = first.declaration.target_date if first is not None and road else None
+
+        def update(package: str) -> dict[str, object]:
+            """The plan of its update, on the open first use's own date where one stands."""
+            plan = {"operation": "RESEARCH_UPDATE_PLAN", "strategy_package_id": package}
+            return update_offers(plan, named, None)
+
+        files: list[dict[str, object]] = [
+            {
+                "flow": "RUN_FORWARD",
+                "strategy_package_id": name,
+                "status": "FILE_RUNS",
+                "next_requests": update(name),
+            }
+            for name in self.workspace_manifest.running_files
+        ]
+        if files and not self.installed():
+            return files
+        if not self.installed() and self.goals.first_use_list() == NASDAQ_100:
+            from ...task_control.strategy_authoring import EXAMPLE  # lazy: a start not made yet
+
+            return [
+                {
+                    "flow": "RUN_FORWARD",
+                    "status": "NO_STRATEGY_RUNS",
+                    "detail": EXAMPLE_WORDS[road],
+                    "next_requests": {
+                        "start": {"operation": "STRATEGY_DEPLOY", "strategy_name": EXAMPLE}
+                    },
+                }
+            ]
         if not self.installed():
             # No strategy installed: the way begins at the research strategy's controls, which
             # name each missing component's first step: the first intent, the
@@ -787,17 +841,12 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                     # Its finished book was never activated: a first use goes on from it.
                     **({"status": "BOOK_NOT_ACTIVATED"} if waits else {}),
                     "activation": offer,
-                    "next_requests": {
-                        "update": {
-                            "operation": "RESEARCH_UPDATE_PLAN",
-                            "strategy_package_id": package_id,
-                        }
-                    }
+                    "next_requests": update(package_id)
                     if offer["status"] == "ACTIVE"
                     else {"books": {"operation": "CONTROLS", "strategy_package_id": package_id}},
                 }
             )
-        return intents
+        return intents + files
 
     def _reopen_runner_block(self, record: TaskRecord, confirmed: str) -> dict[str, object]:
         """Reopen a Task the runner itself blocked, as its RECOVER confirms.

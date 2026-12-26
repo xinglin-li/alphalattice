@@ -1,0 +1,48 @@
+{
+ "title": {
+  "en": "A report that will be late",
+  "zh": "报告延期通知"
+ },
+ "names": {
+  "en": [
+   "NT 10-K",
+   "NT 10-Q",
+   "12b-25",
+   "late filing"
+  ],
+  "zh": [
+   "延期披露",
+   "迟交报告"
+  ]
+ },
+ "claim": {
+  "en": "A company that cannot file its annual or quarterly report in time must say so within one business day of the due date, with its reasons in reasonable detail.",
+  "zh": "公司无法按时提交年报或季报时，须在到期后一个工作日内说明，并合理详细地列出原因。",
+  "by": [
+   "cfr_late"
+  ]
+ },
+ "ignored": {
+  "en": "The notice is taken for routine, and the reason it gives, as unfinished work on the accounts, is missed.",
+  "zh": "该通知被当作例行公告，其中的原因被忽略，例如账目尚未核对完成。"
+ },
+ "instead": {
+  "en": "Read it before the report itself, note the reason it gives, and look for the same matter in the report when it comes.",
+  "zh": "先读通知，记录所列原因，待报告提交后查找相应内容。"
+ },
+ "fails": {
+  "en": "It says when a report is late, and never that the figures are wrong.",
+  "zh": "它只说明报告延迟，并不说明数字有误。"
+ },
+ "against": {
+  "en": "The rule allows a short extension, and a report filed within it counts as on time.",
+  "zh": "规则允许短期延长，在此期间提交视为按时。",
+  "by": [
+   "cfr_late"
+  ]
+ },
+ "use": [
+  "evidence search"
+ ],
+ "checked": "2026-12-25"
+}

@@ -26,6 +26,7 @@ from alphalattice.evidence.alternative_evidence.sources.admission import (
     DEFAULT_SOURCE_CONSENT,
     EvidenceSourceConsent,
 )
+from alphalattice.foundation.data_layer import history_runtime
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
 )
@@ -51,6 +52,7 @@ class PortfolioOperationsUpkeep(_PortfolioOperationsCore):
         if self._automation is not None:
             self._automation.command_completed()
         self.work_notes.owe()
+        self.go_on_behind()
         self._resume_feature_trials()
         self.sweep_if_due()
         self._take_backup()
@@ -87,6 +89,14 @@ class PortfolioOperationsUpkeep(_PortfolioOperationsCore):
     def stop_first_use_packs(self, timeout: float | None) -> bool:
         """Cancel the first use's pack fetch before the Host releases its workspace."""
         return self._first_use_packs is None or self._first_use_packs.close(timeout)
+
+    def bound_statements(self) -> None:
+        """End the process of an agent's statements once it stands idle."""
+        history_runtime.end_statements_when_idle(self.timers)
+
+    def stop_statements(self) -> None:
+        """End the statement in flight, whose request the Host's stop joins next."""
+        history_runtime.stop_statements()
 
     def _maintain_catalog(self) -> None:
         """Use the writer and backup holds after Tasks and automatic backup."""

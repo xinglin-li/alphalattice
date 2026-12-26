@@ -2,20 +2,66 @@
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 import exchange_calendars
 import numpy as np
 import pytest
 
 from alphalattice.foundation.market_data_ops.sources.membership import (
+    FORWARD_AS_OBSERVED,
+    INITIAL_COHORT_BACKFILL,
     MembershipEpoch,
+    MembershipEvent,
     MembershipSchedule,
+    UniverseBootstrapRecord,
     membership_effective_session,
     membership_events_for_transition,
+    membership_identity,
+    resolve_membership_schedule,
 )
 
 TEST_SOURCE = "src/alphalattice/foundation/market_data_ops/sources/membership.py"
+T0 = date(2026, 1, 5)
+"""The first session a cohort is observed on; those before it are backfilled with that cohort."""
+SESSIONS = tuple(
+    day
+    for day in (date(2025, 12, 29) + timedelta(days=offset) for offset in range(21))
+    if day.weekday() < 5 and day != date(2026, 1, 1)
+)
+COHORT = UniverseBootstrapRecord(
+    market_profile_id="p",
+    t0_session=T0,
+    history_start=SESSIONS[0],
+    cohort_listing_ids=("A", "B", "C"),
+    cohort_hash="",
+    source_observed_at=datetime(2026, 1, 5, 22, tzinfo=UTC),
+    admitted_at=datetime(2026, 1, 5, 22, tzinfo=UTC),
+    derivation="FIRST_QUALIFIED_PUBLICATION",
+    manifest_revision="1" * 64,
+    candidate_manifest_hash="2" * 64,
+    qualification_policy_hash="3" * 64,
+    feature_input_policy_hash="4" * 64,
+    panel_snapshot_hash="5" * 64,
+)
+
+
+def _change(before: str, after: str, effective: date, sequence: int = 1) -> MembershipEvent:
+    """The one event between two sets of one-letter listings, from a session on."""
+    at = datetime.combine(effective, datetime.min.time(), tzinfo=UTC)
+    [event] = membership_events_for_transition(
+        market_profile_id="p",
+        current_listing_ids=tuple(before),
+        next_listing_ids=tuple(after),
+        effective_session=effective,
+        observed_at=at,
+        decided_at=at,
+        authority="test",
+        reference_hash="e" * 64,
+        manifest_revision="6" * 64,
+        first_sequence=sequence,
+    )
+    return event
 
 
 @pytest.mark.proves("market_data_ops.a_membership_transition_is_its_exits_then_entries")
@@ -111,3 +157,68 @@ def test_filing_membership_starts_when_its_filing_is_public(
         day,
         None if accepted_at is None else datetime.fromisoformat(accepted_at),
     )[1] == date.fromisoformat(first_session)
+
+
+@pytest.mark.proves("market_data_ops.a_membership_journal_replays_to_dated_intervals")
+def test_journal_replay_keeps_earlier_intervals_and_their_identities() -> None:
+    """Journal replay keeps earlier intervals and their identities."""
+
+    entry = SESSIONS[SESSIONS.index(T0) + 1]
+    exit_session = SESSIONS[SESSIONS.index(T0) + 3]
+    re_entry = SESSIONS[SESSIONS.index(T0) + 5]
+    events = (
+        _change("ABC", "ABCD", entry),
+        _change("ABCD", "ACD", exit_session, 2),
+        _change("ACD", "ABCD", re_entry, 3),
+    )
+    schedule = resolve_membership_schedule(
+        sessions=SESSIONS, bootstrap=COHORT, events=events, fallback_listing_ids=()
+    )
+    before_t0 = [session for session in SESSIONS if session < T0]
+    for session in before_t0:
+        assert schedule.members(session) == ("A", "B", "C")
+        assert schedule.basis(session) == INITIAL_COHORT_BACKFILL
+    assert schedule.basis(T0) == FORWARD_AS_OBSERVED
+    assert schedule.members(T0) == ("A", "B", "C")
+    assert schedule.members(entry) == ("A", "B", "C", "D")
+    assert schedule.members(exit_session) == ("A", "C", "D")
+    assert schedule.members(re_entry) == ("A", "B", "C", "D")
+    assert [epoch.listing_ids for epoch in schedule.epochs] == [
+        ("A", "B", "C"),
+        ("A", "B", "C", "D"),
+        ("A", "C", "D"),
+        ("A", "B", "C", "D"),
+    ]
+    assert schedule.union == ("A", "B", "C", "D")
+    assert schedule.row_count() == sum(len(schedule.members(s)) for s in SESSIONS)
+
+    # A future event changes no earlier session's computational identity.
+    shorter = resolve_membership_schedule(
+        sessions=SESSIONS, bootstrap=COHORT, events=events[:1], fallback_listing_ids=()
+    )
+    for session in SESSIONS:
+        if session < exit_session:
+            assert schedule.epoch(session).membership_hash == shorter.epoch(session).membership_hash
+    assert schedule.epochs[0].membership_hash == membership_identity(("A", "B", "C"))
+
+    # Membership needs the bootstrap first; a workspace still building its
+    # cohort holds the manifest under construction on every session.
+    building = resolve_membership_schedule(
+        sessions=SESSIONS, bootstrap=None, events=(), fallback_listing_ids=("C", "A")
+    )
+    assert building.epochs[0].listing_ids == ("A", "C")
+    assert {item.basis for item in building.basis_ranges} == {INITIAL_COHORT_BACKFILL}
+    with pytest.raises(ValueError, match="before the bootstrap"):
+        resolve_membership_schedule(
+            sessions=SESSIONS,
+            bootstrap=COHORT,
+            events=(_change("ABC", "ABCD", SESSIONS[0]),),
+            fallback_listing_ids=(),
+        )
+    with pytest.raises(ValueError, match="already present"):
+        resolve_membership_schedule(
+            sessions=SESSIONS,
+            bootstrap=COHORT,
+            events=(_change("BC", "ABC", entry),),
+            fallback_listing_ids=(),
+        )

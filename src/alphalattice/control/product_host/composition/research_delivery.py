@@ -54,6 +54,7 @@ from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
     BookSelector,
     qualify_finding_handle,
 )
+from alphalattice.oversight.chief_risk_officer.decision.review_standing import review_lapsed
 from alphalattice.protocols.actor_execution.answers import AnswerProblem
 from alphalattice.protocols.research_authoring.contracts import AuthoringError
 
@@ -222,11 +223,10 @@ def export_research_delivery(
     if review_export is not None:
         # The review's stated expiry: a carried reading's is its window's, and a
         # book read as several units has no one publication to read it from (Z1).
-        expiry = review_export["review"]["recommendation"]["evidence_expires_at"]
-        assert review is not None
+        reviewed = review_export["review"]
         sections["evidence_cro"] = {
             "status": "EXPIRED"
-            if datetime.fromisoformat(expiry) < review.clock()
+            if _lapsed(reviewed, reviewed["recommendation"])
             else "HISTORICAL_REVIEW",
             "value": {
                 k: v
@@ -525,6 +525,15 @@ def _issuer_evidence(
     return measured, dict(omitted), carried
 
 
+def _lapsed(review: Mapping[str, Any], read: Mapping[str, Any]) -> bool:
+    """Whether what an exported review `read`, all of it or one earlier reading, had run out when
+    the review was published (`review_lapsed`)."""
+    return review_lapsed(
+        published_at=datetime.fromisoformat(review["publication"]["published_at"]),
+        evidence_expires_at=datetime.fromisoformat(read["evidence_expires_at"]),
+    )
+
+
 def _reading(
     readback: Mapping[str, Any],
     review: EvidenceReviewApplication | None,
@@ -538,7 +547,7 @@ def _reading(
 ) -> Reading:
     """What a date's page is read with, beside its language: the recorded company names, the
     shares before, the committee's questions and rulings, each cited filing's address, and
-    whether its entry or its evidence is past."""
+    whether its entry is past or its review had lapsed when it was published."""
     opened = datetime.fromisoformat(readback["schedule"]["entry_open_at"])
     late = position_basis("CONDITIONAL_ESTIMATE", opened, opened)  # its words once the entry opens
     reading = Reading(
@@ -557,18 +566,16 @@ def _reading(
     passage_share, findings_left_out, carried_findings = _issuer_evidence(
         analyses, children, review.artifacts
     )
-    now = review.clock()
     return replace(
         reading,
         passage_share=passage_share,
         findings_left_out=findings_left_out,
         carried_findings=carried_findings,
-        expired=datetime.fromisoformat(current["recommendation"]["evidence_expires_at"]) < now,
+        expired=_lapsed(current, current["recommendation"]),
         expired_children=frozenset(
             child["unit_id"]
             for child in children
-            if child.get("read_as_of")
-            and datetime.fromisoformat(child["evidence_expires_at"]) < now
+            if child.get("read_as_of") and _lapsed(current, child)
         ),
     )
 
@@ -617,6 +624,15 @@ def _shown(reading: Reading, parts: Mapping[str, Any], reader: Language | None =
     return replace(reading, companies=names, language=language)
 
 
+def _index(
+    readback: Mapping[str, Any],
+    read: Callable[[date, Collection[str]], list[dict[str, Any]]],
+) -> list[dict[str, Any]]:
+    """The index's own changes that concern that day, with what the day sold for them."""
+    exits = {str(row["name"]) for row in readback.get("exit_rows") or ()}
+    return read(date.fromisoformat(str(readback["schedule"]["formation_session"])), exits)
+
+
 def update_delivery(
     *,
     request: PortfolioResearchOperationRequest,
@@ -626,6 +642,7 @@ def update_delivery(
     data_decisions: dict[str, Any] | None = None,
     read_data_decisions: Callable[..., dict[str, Any] | None] | None = None,
     read_left_out: Callable[..., list[dict[str, Any]]] | None = None,
+    read_index: Callable[[date, Collection[str]], list[dict[str, Any]]] | None = None,
     goal_store: GoalStore | None = None,
     floor: Floor | None = None,
     companies: Mapping[str, str] | None = None,
@@ -716,6 +733,7 @@ def update_delivery(
     if review_export:
         evidence["value"] = review_export
     left_out = [] if read_left_out is None else read_left_out(names=companies, **_formed(readback))
+    index = [] if read_index is None else _index(readback, read_index)
     snapshot: dict[str, object] = {
         "kind": "ResearchDeliveryExport",
         "status": "RESEARCH_DELIVERY_EXPORTED",
@@ -754,6 +772,7 @@ def update_delivery(
         "commentary": committee or [],
         **({"committee_context": context} if context else {}),
         **({"left_out": left_out} if left_out else {}),
+        **({"index_changes": index} if index else {}),
         **({"data_decisions": data_decisions} if data_decisions else {}),
         **(
             {

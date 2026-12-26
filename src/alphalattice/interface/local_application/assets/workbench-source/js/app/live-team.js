@@ -167,7 +167,7 @@ const LiveTeam = (() => {
           const p = item.payload || {}, sub = p.subject || {};
           const attributed = item.schema_kind === 'ProductOperationObserved'
             && item.source_kind === 'PRODUCT_OPERATION' && item.authority === 'OPERATIONAL_ASSERTION'
-            && Boolean(s.id) && ['codex', 'claude-code'].includes(sub.agent_vendor) && sub.agent_session === s.id;
+            && Boolean(s.id) && Boolean(sub.agent_vendor) && sub.agent_session === s.id;
           product.push({item, group: g, refs: [...new Set(productReferences(item))], attributed});
         }
       }

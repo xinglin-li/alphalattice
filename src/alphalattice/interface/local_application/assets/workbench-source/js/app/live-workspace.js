@@ -272,7 +272,8 @@ const LiveWorkspace = (() => {
     const CAPTIONS={update:'Confirming admits one update Task through the data owner. It may reach the configured source for the target session; saved research, published input versions and every selection stay unchanged. Nothing is downloaded before this confirmation, and an unchanged workspace is reused exactly rather than rebuilt.',capture:'Confirming admits one publication Task: the prepared data is sealed as a separate immutable version. Existing versions, configured defaults and saved research stay unchanged; selecting the new version is a further explicit step.',issue:'Confirming records your decision for this case. The data owner re-evaluates the source evidence when the update continues; a decision is not proof of qualified data.',delegate:'This Human authorization permits an external executor to confirm only the displayed case, evidence, option and target for the named blocked preparation Task. No effect is applied by issuing it; the executor remains EXTERNAL_AUTOMATION and the owner revalidates at confirmation.',pin:'Retention only decides what cleanup may release; nothing is deleted or downloaded by this change.',backup:'Backing up copies the held state outside the workspace as one new generation, sealed by its hash; nothing in the workspace changes. The owner keeps its newest generations and removes older ones.'};
     const caption=kind==='revoke-delegation' ? 'Revoking stops future delegated confirmations and continuations; recorded decisions and admitted Tasks are not undone.' : preparing ? 'Confirming admits one Task through the preparation owner. It may access the declared sources; saved research, defaults and selections stay unchanged, and nothing else starts.' : CAPTIONS[kind] || 'Only the displayed operation is sent; nothing else is planned or run.';
     openDialog(t('Workspace · explicit confirmation'),t(title),html`${kv(summary.filter(([,v])=>v!=null).map(([k,v])=>[t(k),typeof v==='string'||typeof v==='number'?String(v):v]))}${detail(preview)}<p class="caption">${t(caption)}</p>`,
-      html`${action('Confirm','commit','','','button primary')}`);
+      // the owner's other yes, where it offers one: to this change of the index and to its later ones
+      html`${preview.next_requests?.confirm_and_later ? action('workbench.page.index_confirm_and_later','commit','later','','button') : ''}${action('Confirm','commit','','','button primary')}`);
   }
   /* The preparation preview in the owner's terms: scope, reuse versus new work, what may use
    * the network, the storage estimate it does not have yet, and what stays unchanged. */
@@ -323,6 +324,8 @@ const LiveWorkspace = (() => {
     if(p.candidate_recheck) rows.push(['Candidate recheck',countText(p.candidate_recheck.listing_ids?.length ?? '','{n} listing due for its Feature recheck','{n} listings due for their Feature recheck')]);
     if(p.candidate_data_recheck) rows.push(['Data recheck',countText(p.candidate_data_recheck.listing_ids?.length ?? '','{n} failed candidate due for a raw retry','{n} failed candidates due for a raw retry')]);
     if(change) rows.push(['Change requiring confirmation',change.action==='UNIVERSE' ? t('Membership transition: {a}, {r}; the entrants are hydrated and qualified before they enter.',{a:countText(change.additions?.length ?? 0,'{n} addition','{n} additions'),r:countText(change.removals?.length ?? 0,'{n} removal','{n} removals')}) : t('Full-history audit of {n}: {labels}',{n:countText(change.full_history_listing_ids?.length ?? 0,'{n} listing','{n} listings'),labels:(p.audit_labels || []).join(', ') || ''})]);
+    // the same company under another ticker, and what a yes does to a holding of it
+    for(const [old,now] of change?.renamed || []) rows.push(['workbench.page.index_new_ticker',t('workbench.page.index_renamed',{old,new:now})]);
     rows.push(['Unchanged',t('Published input versions, saved research and every selection. Foundation research is retained as it is.')]);
     return rows;
   }
@@ -454,9 +457,10 @@ const LiveWorkspace = (() => {
     }
     finally {S.busy=false;render();}
   }
-  async function commit() {
+  async function commit(also='') {
     const pending=S.pending;
     if(S.busy||!pending||pending.page!==here()||pending.revision!==S.revision)return;
+    if(also==='later') pending.steps[0]=requestStep(pending.preview.next_requests.confirm_and_later,'DATA_CHANGE_CONFIRM');
     S.pending=null;S.busy=true;S.error='';closeDialog();render();
     try {
       let body;

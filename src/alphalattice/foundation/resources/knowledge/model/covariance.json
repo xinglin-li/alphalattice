@@ -1,0 +1,50 @@
+{
+ "title": {
+  "en": "An estimate of how stocks move together",
+  "zh": "协方差估计"
+ },
+ "names": {
+  "en": [
+   "covariance",
+   "shrinkage",
+   "Ledoit-Wolf",
+   "risk model"
+  ],
+  "zh": [
+   "协方差",
+   "收缩估计",
+   "风险模型"
+  ]
+ },
+ "claim": {
+  "en": "With many stocks and few days, the plain sample covariance is a poor guide. Pulling it towards a simple matrix gives a more accurate one.",
+  "zh": "股票多、日期少时，样本协方差并不可靠；向简单矩阵收缩可以得到更准确的估计。",
+  "by": [
+   "ledoit04"
+  ]
+ },
+ "ignored": {
+  "en": "An optimiser finds the errors and leans on them: stocks look like perfect hedges of each other by chance.",
+  "zh": "优化会放大估计误差：部分股票仅因偶然而看似完全对冲。"
+ },
+ "instead": {
+  "en": "Use a shrunk or a factor estimate, and compare the risk it forecast with the risk that came.",
+  "zh": "采用收缩估计或因子模型，并对比预测风险与实际风险。"
+ },
+ "fails": {
+  "en": "Equal weights ask for no estimate.",
+  "zh": "等权组合无需估计协方差。"
+ },
+ "against": {
+  "en": "Where short sales are not allowed, one study found the plain estimate as good as shrinkage, factor models and daily data.",
+  "zh": "在不允许做空时，一项研究发现样本协方差的效果与收缩估计、因子模型和日频数据相当。",
+  "by": [
+   "jagannathan"
+  ]
+ },
+ "use": [
+  "portfolio risk",
+  "strategy-book controls"
+ ],
+ "checked": "2026-12-25"
+}

@@ -32,6 +32,24 @@ Counts refusals over the last days (30 by default), most frequent first.
 
 - Optional `--days`.
 
+### data ask
+
+Answers one read-only SELECT over the views `data show` lists, at most 1,000 rows; a statement it refuses is told what to change.
+
+- Required `<statement>`.
+
+### data show
+
+Lists what a question to the data may read: the prices, companies, index lists and filings here, each view with a line for every column, its span, how many rows it holds and questions already put to it; and the history's views.
+
+This command has no command-specific arguments.
+
+### data take
+
+Writes a whole table of prices, companies, lists or filings to one CSV file that any script or spreadsheet opens: one SELECT's, or that of the names, fields and days given.
+
+- Optional `<statement>`, `--first-day`, `--last-day`, `--fields`, `--as`, `--list`, `--names`.
+
 ### decision answer
 
 Records the person's answer to a question an agent asked or to a pending plugin activation.
@@ -395,6 +413,7 @@ Compares two completed Portfolio books on the same input and support; names no w
 Continues a saved study by drafting, planning and running its next version in one request.
 
 - Required `<task>`.
+- Optional `--sentence`.
 
 ### study controls
 
@@ -426,7 +445,7 @@ This command has no command-specific arguments.
 
 Plans a study from its declaration and keeps the plan for an hour; nothing runs.
 
-- Optional `--receipt`, `--factor-study`, `--binding`, `--origin`, `--recovery-task-hash`, `--recovery-task-id`, `--input`.
+- Optional `--receipt`, `--factor-study`, `--binding`, `--origin`, `--sentence`, `--recovery-task-hash`, `--recovery-task-id`, `--input`.
 - Required `--file`.
 
 ### study promote
@@ -440,7 +459,7 @@ Runs an explored study's declaration on its whole universe as a Task, or reuses 
 Runs a kept plan as a Task, optionally testing a stated hypothesis.
 
 - Required `--plan`.
-- Optional `--hypothesis`, `--recovery-task-hash`, `--recovery-task-id`.
+- Optional `--hypothesis`, `--sentence`, `--recovery-task-hash`, `--recovery-task-id`.
 
 ### study show
 
@@ -509,6 +528,36 @@ Shows a feature trial's steps and, once complete, its comparison; changes nothin
 
 - Required `<trial>`.
 
+## Small questions, answered in seconds
+
+### analyze compare
+
+Which did better, and is the difference real?
+
+- Required `<names>`.
+- Optional `--since`.
+
+### analyze foretell
+
+How far may it move next, and how sure is that?
+
+- Required `<names>`.
+- Optional `--ahead`.
+
+### analyze look
+
+How has it done, and how does it move?
+
+- Required `<names>`.
+- Optional `--amount`, `--since`.
+
+### analyze relate
+
+What does it move with, and has that changed?
+
+- Required `<names>`.
+- Optional `--since`.
+
 ## Portfolio
 
 ### book draft
@@ -523,6 +572,13 @@ Exports one delivery report binding a selected book with its comparison, Risk li
 
 - Optional `--commentary`, `--question`, `--left`, `--review`, `--right`, `--risk-report`.
 - Supply one set of arguments (`--task` and `--receipt` and `--session`) or (`--update` and `--update-publication` and `--basis`).
+
+### portfolio risk
+
+Shows how a dated book could lose, and how much: what carries its risk, what past falls would have cost, and whether the model was right.
+
+- Required `<task>`.
+- Optional `--beside`.
 
 ### portfolio show
 
@@ -627,10 +683,10 @@ Installs a prepared strategy as non-default research in this workspace; the runn
 
 ### strategy judge
 
-Runs a checked strategy file over the past beside holding its own list and shows its scorecard; the same bytes again show the result they had, and a stopped run goes on.
+Judges a checked strategy or model file, reads the latest scorecard on a bare repeat, accepts a declared span ending at least a month later, and resumes a stopped run.
 
 - Required `<strategy-file>`.
-- Optional `--changed-from`, `--chance`, `--change`, `--considered`, `--idea`, `--label`.
+- Optional `--changed-from`, `--sentence`, `--chance`, `--change`, `--considered`, `--idea`, `--label`.
 
 ### strategy plan
 
@@ -651,6 +707,12 @@ Prepares the planned strategy's Portfolio inputs from its Alpha and Risk studies
 Shows a strategy preparation Task, what it prepared and what is still missing.
 
 - Required `--task`.
+
+### strategy watch
+
+Compares settled results with each running strategy's historical range to show when a sustained shortfall began, with daily results for a named strategy.
+
+- Optional `--package`.
 
 ### strategy-book controls
 
@@ -901,7 +963,7 @@ Shows a calibration Task, or a strategy's latest, and the Portfolio input it pub
 Approves a proposed data change by plan hash, admitting its Task; `run` then applies it.
 
 - Required `--plan`.
-- Optional `--person-said`.
+- Optional `--later`, `--person-said`.
 
 ### data-update plan
 
@@ -921,6 +983,30 @@ Runs a planned data update as a Task, within the workspace's network access.
 Shows the workspace's data state and the latest data update Task, or the one named.
 
 - Optional `--task`.
+
+### direction keep
+
+Keeps the person's own words on how research should go from now on, which every later research is handed as it opens; it grants nothing and starts nothing.
+
+- Required `--said`.
+
+### direction list
+
+Lists what the person said of how research should go, in their own words: the directions that stand, the newest first, and those they took back.
+
+This command has no command-specific arguments.
+
+### direction take-back
+
+Takes back a direction of the person's, by their own words: no later research is handed it, and it stays in the record.
+
+- Required `--direction`, `--said`.
+
+### experience about
+
+Corrects what a recorded lesson is about, so that later work on the same finds it: the list given takes the place of the one it has.
+
+- Required `--about`, `--lesson`.
 
 ### experience brief
 
@@ -951,7 +1037,7 @@ Recalls the experiences best by relevance to a query, recency and importance in 
 
 ### experience record
 
-Records a review's note on an ended trial or Task, or on a goal, with its verdict; the Host renders the note into an experience.
+Records a review's note on an ended trial or Task, or on a goal, with its verdict; the Host renders the note into an experience, and each of its lessons stands by itself.
 
 - Required `--file`, `--reviews`, `--verdict`.
 
@@ -963,9 +1049,15 @@ Reads a goal's research whole, as known at a time: its question, what it taught,
 
 ### experience sql
 
-Answers one read-only SELECT over the history's views and their macros, at most 1,000 rows, with no table, file, network or path past them in reach; anything else is refused by name.
+Answers one read-only SELECT, as `data ask` does, over the history's views and the market's.
 
 - Required `--statement`.
+
+### experience weigh
+
+Records what a later work or lesson found of an earlier lesson: that it says the same or stands apart after all, or that what it says holds or fails there, and why.
+
+- Required `--by`, `--found`, `--lesson`, `--why`.
 
 ### history list
 
@@ -1092,7 +1184,7 @@ Shows one entry whole by its id, or the id's last eight characters: what it rest
 
 ### research-update plan
 
-Plans a research update bringing data, scores, calibration and the book to the latest completed session, or to the close before --date, the trade date whose positions it yields, for the one strategy that runs forward unless --package names one of several.
+Plans the stages a running strategy needs through the latest completed session or the close before the trade date given by --date, with --package to name one of several strategies.
 
 - Optional `--through`, `--date`, `--recovery-task-hash`, `--recovery-task-id`, `--package`.
 

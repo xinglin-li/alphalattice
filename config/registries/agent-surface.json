@@ -1,5 +1,26 @@
 {
   "corrections": {
+    "answer:COMMITTEE_OPEN.pm_route": {
+      "from": {
+        "required": false,
+        "schema": {
+          "additionalProperties": true,
+          "default": null,
+          "type": "object"
+        }
+      },
+      "to": {
+        "required": false,
+        "schema": {
+          "default": null,
+          "items": {},
+          "type": "array"
+        }
+      },
+      "reason": "no release ever sent an object there: the Host has sent the PM's route as a list of its steps since the field was added",
+      "release": "0.3.1",
+      "sent_since": "5bd2b714eb15649190181c2febac03939f3a43dd"
+    },
     "answer:COMMITTEE_READ.discussion_closes_at": {
       "from": {
         "required": true,
@@ -23502,6 +23523,14 @@
       }
     },
     "answer:RESEARCH_UPDATE_READBACK.schedule": {
+      "required": false,
+      "schema": {
+        "additionalProperties": true,
+        "default": null,
+        "type": "object"
+      }
+    },
+    "answer:RESEARCH_UPDATE_READBACK.stands_on_an_old_answer": {
       "required": false,
       "schema": {
         "additionalProperties": true,
@@ -62403,6 +62432,7 @@
     "refusal:market_data.market_profile_invalid": {},
     "refusal:market_data.market_reads_unknown": {},
     "refusal:market_data.workspace_identity_ambiguous": {},
+    "refusal:market_data_ops.backup_prices_newer": {},
     "refusal:market_data_ops.catalog_selection_unavailable": {},
     "refusal:market_data_ops.catalog_selection_unpublished": {},
     "refusal:market_data_ops.catalog_version_count_moved": {},
@@ -63953,6 +63983,7 @@
     "refusal:research_experiment.input_manifest_identity_mismatch": {},
     "refusal:research_experiment.input_manifest_invalid": {},
     "refusal:research_experiment.input_market_selection_unavailable": {},
+    "refusal:research_experiment.input_not_in_backup": {},
     "refusal:research_experiment.input_not_selected": {},
     "refusal:research_experiment.input_publication_conflict": {},
     "refusal:research_experiment.insufficient_listing_support": {},

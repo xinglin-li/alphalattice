@@ -1,0 +1,56 @@
+{
+ "title": {
+  "en": "Moving averages and trend",
+  "zh": "均线与趋势"
+ },
+ "names": {
+  "en": [
+   "ma_gap_50_200",
+   "price_to_ma_200",
+   "trend_r2_252",
+   "absolute_momentum_20",
+   "moving average",
+   "golden cross",
+   "price_vs_sma20_atr",
+   "price_vs_sma60_atr"
+  ],
+  "zh": [
+   "均线",
+   "趋势",
+   "金叉"
+  ]
+ },
+ "claim": {
+  "en": "Moving-average and breakout rules had predictive value on the Dow Jones index from 1897 to 1986.",
+  "zh": "在 1897 至 1986 年的道琼斯指数上，均线和突破规则具有预测能力。",
+  "by": [
+   "brock"
+  ]
+ },
+ "ignored": {
+  "en": "A rule for one index is applied to hundreds of stocks, where it mostly ranks them by past return.",
+  "zh": "把针对单一指数的规则用于数百只股票，实际效果多为按过去涨幅排序。",
+  "see": [
+   "factor/momentum"
+  ]
+ },
+ "instead": {
+  "en": "Fix the lengths before looking, compare with plain momentum, and take off costs.",
+  "zh": "事先确定均线长度，与普通动量对比，并扣除成本。"
+ },
+ "fails": {
+  "en": "The evidence is on an index over time. It says little of which stock beats another.",
+  "zh": "证据来自指数的时间序列，对个股之间的优劣说明有限。"
+ },
+ "against": {
+  "en": "On the same index up to 2011, nobody could have picked the best rules beforehand, and small costs took all they earned.",
+  "zh": "同一指数延长至 2011 年：事先无法选出表现最好的规则，且很低的成本即抵消全部收益。",
+  "by": [
+   "bajgrowicz"
+  ]
+ },
+ "use": [
+  "study run"
+ ],
+ "checked": "2026-12-25"
+}

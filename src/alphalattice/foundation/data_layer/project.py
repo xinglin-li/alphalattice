@@ -1577,7 +1577,8 @@ def _tag_removed(con: Con, e: Row, a: Attrs, text: str | None) -> None:
 def _forgotten(con: Con, e: Row, a: Attrs, text: str | None) -> None:
     """Forget an event's text only when replay does not need the text to rebuild it."""
     target = con.execute(
-        "SELECT type, type_version, text_digest FROM event WHERE seq = ?", (a["seq"],)
+        "SELECT type, type_version, text_digest, subject_kind, subject_id FROM event WHERE seq = ?",
+        (a["seq"],),
     ).fetchone()
     if (
         target is None
@@ -1590,6 +1591,12 @@ def _forgotten(con: Con, e: Row, a: Attrs, text: str | None) -> None:
             " admission summaries and a road's accepted answers",
         )
     con.execute("DELETE FROM event_text WHERE seq = ?", (a["seq"],))  # the event and digest stay
+    if target[0] == "review.completed":  # its lessons say its sentences again, each by itself
+        con.execute(
+            "DELETE FROM event_text WHERE seq IN (SELECT seq FROM event WHERE subject_kind = ?"
+            " AND subject_id = ? AND type = 'lesson.recorded' AND cause_seq = ?)",
+            (target[3], target[4], a["seq"]),
+        )
 
 
 @on("chain.checkpointed")

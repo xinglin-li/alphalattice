@@ -2069,8 +2069,15 @@ const CODE_WORDS = {
   EXPERIENCE_RECALL: "experience.label.recall",
   EXPERIENCE_RESEARCH: "experience.label.research",
   EXPERIENCE_SQL: "experience.label.sql",
+  DATA_SHOW: "data_ask.label.show",
+  DATA_ASK: "data_ask.label.ask",
+  DATA_TAKE: "data_take.label.take",
   EXPERIENCE_BRIEF: "experience.label.brief",
   EXPERIENCE_RECORD: "experience.label.review",
+  EXPERIENCE_WEIGH: "experience.label.weigh",
+  EXPERIENCE_ABOUT: "experience.label.about",
+  DIRECTION_KEEP: "direction.label.keep",
+  DIRECTION_TAKE_BACK: "direction.label.take_back",
   RESEARCH_INPUTS: "Research inputs",
   RESEARCH_INPUT_READBACK: "Read input publication",
   RESEARCH_STRATEGY_CONTROLS: "Strategy preparation controls",
@@ -2107,6 +2114,7 @@ const CODE_WORDS = {
   STRATEGY_SCORE_PLAN: "Scoring PLAN",
   STRATEGY_SCORE_READBACK: "Read scoring",
   STRATEGY_SCORE_RUN: "Run scoring",
+  STRATEGY_WATCH: "strategy_watch.label.read",
   TASKS: "Tasks",
   TASK_GUARDIAN: "Task supervision",
   TASK_INCIDENTS: "Task incidents",
@@ -2144,6 +2152,10 @@ const CODE_WORDS = {
   "OPEN": "state|Open",
   "REJECTED": "Rejected",
   "claude-code": "Claude Code",
+  "cursor": "workbench.app.cursor",
+  "deepseek-harness": "workbench.app.deepseek_harness",
+  "vs-code": "workbench.app.vs_code",
+  "agent": "Agent",
   "codex": "Codex",
   "model": "Model",
   "assignment": "Assignment",
@@ -2244,7 +2256,7 @@ const CODE_WORDS = {
   NO_FINDING_IN_SCOPE: 'No finding in scope', CONCERNS_NOT_ADJUDICATED: 'Concerns not adjudicated', NO_ADVERSE_ISSUE: 'No adverse issue', ISSUE_NOTED_WITHIN_LIMITS: 'Issue noted within limits', EVIDENCE_GAP: 'Evidence gap', HUMAN_REVIEW_REQUIRED: 'Human review required', ISSUE_STANDS: 'Issue stands',
   NO_MATERIAL_OBJECTION: 'No material objection', ACCEPT_WITH_LIMITS: 'Accept with limits', REQUEST_EVIDENCE_REFRESH: 'Request an evidence refresh', MATERIAL_OBJECTION: 'Material objection', RECONSIDER_CANDIDATE: 'Reconsider the candidate',
   COMPLETE: 'complete', PARTIAL: 'partial', UNIQUE_CURRENT: 'the one current analysis', DEVELOPMENT_RESULT: 'Development result', INSTALLED_RESULT: 'Installed result',
-  research_experiment: 'Research experiment', study_verification_sweep: 'Verify saved studies', strategy_judge: 'strategy_judge.label.judge', evidence_install: 'Install Evidence', INVERSE_VOLATILITY_FROM_THE_LINKED_RISK_STUDY: 'Inverse volatility from the linked Risk study', COVARIANCE_FROM_THE_LINKED_RISK_STUDY: 'Covariance from the linked Risk study', ALREADY_PROMOTION: 'Already on the whole universe', 'research_lane.sample_scheme_superseded': 'Sampled under an earlier scheme', 'alpha_research.lifecycle_program_scheme_superseded': 'Sealed under an earlier scheme', 'risk_research.program_scheme_superseded': 'Sealed under an earlier scheme', 'portfolio_research.program_scheme_superseded': 'Sealed under an earlier scheme', 'task_control.queue_full': 'The Task queue is full', REFUSED_QUEUE_FULL: 'The Task queue is full', 'study_verification_sweep.not_admitted': 'Not admitted', 'research_input.manifest_missing': 'Its manifest is missing', 'research_input.bundle_unreadable': 'Its files do not read', workspace_data_update: 'Data update', workspace_prepare: 'Workspace preparation', workspace_preparation: 'Workspace preparation', evidence_review: 'Evidence review', alternative_evidence: 'Alternative evidence',
+  research_experiment: 'Research experiment', study_verification_sweep: 'Verify saved studies', strategy_judge: 'strategy_judge.label.judge', years_behind: 'workbench.page.work_years_behind', evidence_install: 'Install Evidence', INVERSE_VOLATILITY_FROM_THE_LINKED_RISK_STUDY: 'Inverse volatility from the linked Risk study', COVARIANCE_FROM_THE_LINKED_RISK_STUDY: 'Covariance from the linked Risk study', ALREADY_PROMOTION: 'Already on the whole universe', 'research_lane.sample_scheme_superseded': 'Sampled under an earlier scheme', 'alpha_research.lifecycle_program_scheme_superseded': 'Sealed under an earlier scheme', 'risk_research.program_scheme_superseded': 'Sealed under an earlier scheme', 'portfolio_research.program_scheme_superseded': 'Sealed under an earlier scheme', 'task_control.queue_full': 'The Task queue is full', REFUSED_QUEUE_FULL: 'The Task queue is full', 'study_verification_sweep.not_admitted': 'Not admitted', 'research_input.manifest_missing': 'Its manifest is missing', 'research_input.bundle_unreadable': 'Its files do not read', workspace_data_update: 'Data update', workspace_prepare: 'Workspace preparation', workspace_preparation: 'Workspace preparation', evidence_review: 'Evidence review', alternative_evidence: 'Alternative evidence',
   'research_workspace.manifest_from_newer_build': 'Written by a newer build', // R13 (B13)
   'research_authoring.section_key_unknown': 'A key its section does not name', // Owner refusal.
   // a formula factor's packet -- what activation adds and does, a trial's outcome and steps, the Alpha study's change, the refusals
@@ -2365,6 +2377,7 @@ const CODE_LINES = {
     'REFUSED_PREPARATION_EXPIRED':'The packet\'s cutoff window has expired. Read the source preview again to prepare as of a new cutoff; the old packet stays readable.',
     'REFUSED_PREPARATION_SUPERSEDED':'The packet was prepared under a contract this workspace has since superseded; what it read stays readable. Read the source preview again and prepare under the current contract.',
     'REFUSED_PREPARATION_BINDING_CHANGED':'The workspace\'s evidence authority changed under the captured intent, so nothing was prepared. Read the source preview again for the current binding.',
+    'REFUSED_PREPARATION_OF_A_REPLACED_DAY':'evidence.replaced_day.explained',
     'REFUSED_ACQUISITION_WINDOW_CLOSED':'The acquisition window of this request has closed, so nothing was fetched. Read the source preview again for a new window.',
     'alternative_evidence.minimum_entity_coverage_not_met':'Too few of the unit\'s issuers hold an admitted document for the admitted floor, so the unit was refused whole and is reported as not reviewed by that name; the other units are unaffected.',
     'REQUIRED_BASELINE_MISSING':'evidence.baseline_missing.explained',
@@ -2407,7 +2420,7 @@ const explainCode = (message) => { const s = String(message || ''); const code =
 /* LABELS from labels.json owns installed titles and their Chinese form; ids stay in code cell tips/copy. */
 const labelOf = (id) => (typeof LABELS !== 'undefined' && id !== null && id !== undefined && Object.prototype.hasOwnProperty.call(LABELS, String(id)) ? LABELS[String(id)] : null);
 const labelWords = (label) => (typeof I18N !== 'undefined' && I18N.locale === 'zh-CN' ? label.title_zh : label.title);
-const declaredCodeWord = (code) => CODE_WORDS[code] || STATES[String(code ?? '').toLowerCase()]?.word || (typeof MESSAGE_KINDS === 'object' && MESSAGE_KINDS[code]?.[0]) || stageWord(code)?.word || catalogWord(code);
+const declaredCodeWord = (code) => CODE_WORDS[code] || (typeof TOOL_WORDS === 'object' && TOOL_WORDS[code]) || STATES[String(code ?? '').toLowerCase()]?.word || (typeof MESSAGE_KINDS === 'object' && MESSAGE_KINDS[code]?.[0]) || stageWord(code)?.word || catalogWord(code);
 const codeWords = (code) => {
   if (code === null || code === undefined || code === '') return '';
   if (labelOf(code)) return labelWords(labelOf(code));
@@ -2459,6 +2472,8 @@ const methodWords = (token) => labelOf(token) ? labelWords(labelOf(token)) : MET
 /* The words with the code on hover: a reader who needs the exact token still has it. */
 // A code the catalog knows is said in words; a sentence the owner already wrote stays words; only a bare token is shown as one.
 const coded = (code) => html`<span class="coded" data-tip="${code ?? ''}">${codeWords(code)}</span>`;
+/* A factor's evidence class: one that would pass on today's members cannot be told, as the factor page says it (factor_page.py's state_of). */
+const evidenceClass = (code, study) => code === 'POSITIVE_OOS_EVIDENCE' && study?.timing?.temporal_scope?.survivorship_bias !== false ? html`<span class="coded" data-tip="${t('report.strategy.untold')}">${t('workbench.page.judged_untold')}</span>` : coded(code);
 /* Prerequisites and offered routes, retaining each input's {id, binding} and the owner's selectors. */
 const PREREQ_RESULTS = {FACTOR_STUDY: 'Factor studies', ALPHA_STUDY: 'Alpha studies', RISK_STUDY: 'Risk studies', BOOK: 'Books'};
 const PREREQ_MISSING = {CURATED_FACTOR_STUDY: 'a curated Factor study', ALPHA_STUDY: 'a completed Alpha study', BOOK: 'a completed book'};

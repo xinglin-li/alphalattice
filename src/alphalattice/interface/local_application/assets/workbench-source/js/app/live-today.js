@@ -16,20 +16,22 @@ const LiveToday = (() => {
   }
   const dayOnly = (iso) => (iso ? dayWords(String(iso).slice(0, 10))[1].replace(/ 周\S+$/, '') : ''); // the day alone, without its weekday
   const unfinished = (review) => say(review === 'COMMITTEE_OPEN' ? 'committee_open' : 'review_unfinished');
-  /* One state for the date, the most useful one: a review whose evidence ran out before the entry opened has to be
-   * made again; else what the day came to. */
+  /* One state for the date, the most useful one: what the day came to. A review stands for its day however many hours pass;
+   * the Host says `expired` only of one made on evidence that had run out already, which has to be made again before the open. */
   function verdictOf(v) {
     const passed = (what) => v.late.find((one) => one.what === what);
     return !passed('open_passed') && passed('expired') ? {words: passed('expired').words, tone: 'warn'} : v.verdict;
   }
 
+  /* Whose day an address names: a saved book's, or a strategy file's, which has none and is asked for by its own ID. */
+  const whose = ({book, file}) => file ? {strategy: book, book: '', performance: ''} : {strategy: '', book: book || '', performance: 'forward'};
   /* ---- which day: what the page on screen names of one, and the days before and after it ---- */
   /* A review's pages the update reviewed and that review, a committee's the update it met on, the portfolio's group what
    * their address says. Every other page names none. */
   function dayNamed() {
-    const q = hashParams(), said = (key) => q.get(key) || '', none = {date: '', book: '', forward_update: ''};
+    const q = hashParams(), said = (key) => q.get(key) || '', none = {date: '', book: '', strategy: '', forward_update: ''};
     if (app.page === 'team-committee') return {...none, forward_update: said('committee')};
-    if (['overview', 'strategies'].includes(app.page) || DATA_PAGES.has(app.page)) return {date: said('date'), book: said('performance') === 'forward' ? said('book') : '', forward_update: said('forward_update')};
+    if (['overview', 'strategies', ...TOOL_PAGES.map((x) => x.id)].includes(app.page) || DATA_PAGES.has(app.page)) return {date: said('date'), book: said('performance') === 'forward' ? said('book') : '', strategy: app.page === 'strategies' ? '' : said('strategy'), forward_update: said('forward_update')};
     if (!LiveReview.pages.has(app.page)) return none;
     const report = DayReport.subject();
     let selector = null;
@@ -81,7 +83,7 @@ const LiveToday = (() => {
   /* The day's other states and dates, and what the report tells its reader of the review, for the facts panel. */
   function facts(v) {
     if (v?.status !== 'TODAY') return [];
-    return [{title: say('review'), body: html`${kv([[say('state'), v.verdict ? v.verdict.words : unfinished(v.review)], ...(v.reviewed ? [[say('reviewed_at'), aged(v.reviewed.at)]] : [])])}${[...v.late.map((one) => one.words), ...v.notices].map((one) => html`<p class="caption">${one}</p>`)}`}];
+    return [{title: say('review'), body: html`${kv([[say('state'), v.verdict ? v.verdict.words : unfinished(v.review)], ...(v.reviewed ? [[say('reviewed_at'), aged(v.reviewed.at)]] : [])])}${[...v.late.map((one) => one.words), ...(v.read_to ? [v.read_to] : []), ...v.notices].map((one) => html`<p class="caption">${one}</p>`)}`}];
   }
 
   /* ---- the day's companies in the shared table: every one held, and those it changed; one opens in the panel ---- */
@@ -198,5 +200,5 @@ const LiveToday = (() => {
     return words ? html`<p class="page-way">${words}</p>` : '';
   }
   const set = (name) => (value) => { S[name] = value; patchMain(); };
-  return {movedOf, kindWords, positions, changed, biggest, risks, bySector, heaviest, besideList, largest, sectorsMoved, SIDES, sectorWord, sectorKind, company, dates, follow, opened, near, missed, leftOut, instead, awaited, dayWords, dayOnly, days, go, reviewAt, reportAt, verdict, verdictOf, report, unfinished, dayNamed, land, facts, kind: set('kind'), level: set('level'), sector: (name) => { S.sector = S.sector === name ? '' : name; patchMain(); }, say, refused};
+  return {whose, names, movedOf, kindWords, positions, changed, biggest, risks, bySector, heaviest, besideList, largest, sectorsMoved, SIDES, sectorWord, sectorKind, company, dates, follow, opened, near, missed, leftOut, instead, awaited, dayWords, dayOnly, days, go, reviewAt, reportAt, verdict, verdictOf, report, unfinished, dayNamed, land, facts, kind: set('kind'), level: set('level'), sector: (name) => { S.sector = S.sector === name ? '' : name; patchMain(); }, say, refused};
 })();

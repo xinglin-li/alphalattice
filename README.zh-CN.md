@@ -10,9 +10,9 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/cover-zh-dark.webp">
-    <img width="100%" src="docs/assets/readme/cover-zh-light.webp" alt="左侧在 Codex 或 Claude Code 里提问：在美国大公司里，买过去一年涨得最多的，能不能跑赢等权持有全部？试八个版本，每次只改一处。右侧是工作台里的研究报告：8 个版本，0 个通过；最好的一个去掉了波动门控，每年领先 8.1 个百分点，t 值 1.66，临界值 2.54。">
+    <img width="100%" src="docs/assets/readme/cover-zh-light.webp" alt="左侧在 Codex 或 Claude Code 里提问：在美国大公司里，买入过去一年涨幅最大的股票，能跑赢等权持有吗？试八个版本，每次只改一个条件。右侧是工作台里的研究报告：八个版本均未通过；最好的一个年化超额 8.1%，t 值 1.66，低于临界值 2.54。">
   </picture>
-  <br><sub>Codex 完成的一项真实研究：八个版本，2017–2025 年行情，含幸存者偏差。问答取自这次运行，有删节。仅作示例，不构成投资建议。</sub>
+  <br><sub>取自 Codex 的一次真实运行，文字经过整理；中途提醒过它一次继续。八个版本，2017–2025 年行情，含幸存者偏差。仅作示例，不构成投资建议。</sub>
 </p>
 
 <p align="center">策略试得多了，总有一个碰巧好看。<br>AlphaLattice 负责验证是否有效，每一步都有据可查。支持 Claude Code 和 Codex。</p>
@@ -69,7 +69,7 @@
 
 在 Codex 终端或 ChatGPT 桌面应用里，也可以改为[安装插件](docs/public-source/install.md#codex)。
 
-安装完成后，**在同一文件夹里新开会话**。如果提示是否信任该文件夹，请选择信任。接着发送下面的请求。
+安装完成后，**在同一文件夹里新开会话**。使用插件时无需信任文件夹。使用项目配置时，请按 Codex 的提示操作。接着发送下面的请求。
 
 ```text
 给我 2026 年 12 月 22 日的持仓，要复核过的。
@@ -100,20 +100,20 @@ if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 
 
 ## For AI agents
 
-If the user asks you to install or use AlphaLattice, follow these steps in the folder they opened. Do not clone this repository, build it or run `uv sync`. Those are development steps and cannot start a first run. If you already cloned this repository into that folder, delete that clone first.
+If the user asks you to install or use AlphaLattice, follow these steps in the folder they opened. Do not clone this repository, build it or run `uv sync`. Those are development steps and cannot start a first run. If that folder holds a clone of this repository, leave it as it is and ask the user to open a new, empty folder.
 
 “Positions” means research holdings for a specific date in AlphaLattice. Never open an account or use a brokerage tool.
 
 1. **Download.** You need [uv](https://docs.astral.sh/uv/getting-started/installation/). Run the command below in PowerShell or Bash. Repeat until it ends with `READY`. On macOS and Linux, use `curl` in place of `curl.exe`.
 
 ```text
-curl.exe -fL --retry 5 --retry-all-errors -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.0/alphalattice-0.3.0-py3-none-any.whl -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.0/alphalattice-runtime-requirements.txt -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.0/alphalattice-runtime-overrides.txt -o alphalattice-codex.toml https://raw.githubusercontent.com/xinglin-li/alphalattice/v0.3.0/.codex/config.toml ; uvx --isolated --managed-python --python 3.14 --from alphalattice==0.3.0 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -c "print('READY')"
+curl.exe -fL --retry 5 --retry-all-errors -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.0/alphalattice-0.3.0-py3-none-any.whl -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.0/alphalattice-runtime-requirements.txt -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.0/alphalattice-runtime-overrides.txt ; uvx --isolated --managed-python --python 3.14 --from alphalattice==0.3.0 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -c "import os; print('READY' if os.path.isfile('alphalattice-0.3.0-py3-none-any.whl') else 'RUN IT AGAIN')"
 ```
 
-2. **Set up only after `READY`.** Run the following as one command. End it with the flag for your host, `--host codex` or `--host claude-code`.
+2. **Set up only after `READY`.** Run the command below with `--host codex` or `--host claude-code` for your app. Setup preserves existing settings.
 
 ```text
-mkdir .codex ; cp alphalattice-codex.toml .codex/config.toml ; uvx --offline --isolated --managed-python --python 3.14 --from alphalattice==0.3.0 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . configure --host codex
+uvx --offline --isolated --managed-python --python 3.14 --from alphalattice==0.3.0 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . configure --host codex
 ```
 
 3. **End your turn as soon as you see `LOCAL_DECLARATIONS_VALIDATED`**, regardless of any other steps offered. The guide, specialists and local server load only at session startup. Tell the user to open a new session in the same folder, trust the folder if prompted and paste their request there. Provide the request ready to paste, with their date and in their language. The report uses that language. For example, `Positions for December 22, 2026, reviewed.` or `给我 2026 年 12 月 22 日的持仓，要复核过的。`
@@ -130,7 +130,7 @@ mkdir .codex ; cp alphalattice-codex.toml .codex/config.toml ; uvx --offline --i
 给我 2026 年 12 月 22 日的持仓，要复核过的。
 ```
 
-示例策略通常从约 500 家美国大公司里选出一百多家。报告列出各股权重、比前一天增减了多少，以及哪些公司需要关注。
+第一份组合从纳斯达克 100 里选二十家，等权持有。选股规则写在一个很短的 Python 文件里，可以打开看，也可以改。想用更大的范围，就说要标普 500，由两个训练好的模型从约 500 家里选出一百多家。报告列出各股权重、比前一天增减了多少，以及哪些公司需要关注。
 
 ### 问它凭什么
 
@@ -164,7 +164,7 @@ mkdir .codex ; cp alphalattice-codex.toml .codex/config.toml ; uvx --offline --i
 在美国大公司里，买过去一年涨得最多的，能不能跑赢等权持有全部？试八个版本，每次只改一处。
 ```
 
-你的 AI 把每个版本写成一个 Python 文件。AlphaLattice 用历史行情逐日回测，和等权持有整个股票池比较，再判断超额收益能不能排除运气。试的版本越多，标准越严。目前只检验策略文件，还不能让它每天自动运行。
+你的 AI 把每个版本写成一个 Python 文件。AlphaLattice 用历史行情逐日回测，和等权持有整个股票池比较，再判断超额收益能不能排除运气。试的版本越多，标准越严。检验过的策略，你同意一次，它就随每日更新自动运行，实际表现会和它的历史范围放在一起对照。
 
 ### 加一个你自己的因子
 
@@ -205,7 +205,7 @@ AlphaLattice 自带 53 个因子。添加新因子时，AI 会写出公式，检
 ## 它怎么工作
 
 1. **准备数据。** 下载行情和公告，按批次保存在本机。
-2. **计算因子，训练模型。** 示例策略每季度用过去约五年的数据重训一次，只用当时已有的行情。
+2. **计算因子，训练模型。** 在标普 500 的范围里，示例策略每季度用过去约五年的数据重训一次，只用当时已有的行情。
 3. **构建组合。** 按评分选股，按规则分配仓位，计入交易成本并估算风险。
 4. **读公告。** 你的 AI 逐家查看新公告，找出可能影响持仓的事项。
 5. **开投委会。** 四个角色分别负责组合管理、选股、风险和复核，先各自独立写出意见，再相互质询。
@@ -214,7 +214,7 @@ AlphaLattice 自带 53 个因子。添加新因子时，AI 会写出公式，检
 ## 我们怎么研究，怎么检验
 
 - **试得越多，门槛越高。** 每试一个策略都记一次，挑出来的那个要赢过“碰巧最好”的水平才算通过。
-- **只用当天能知道的数据。** 每个价格、每份财报都记着几点公开，晚于决定时间的一律不用。
+- **只用当天能知道的数据。** 价格以决策日收盘为准，公告从 SEC 公布的日期算起，每次复核都写明读到了几点。
 - **跟“什么都不做”比。** 每个策略都和一直拿着同一份名单比，扣掉同样的成本。
 - **重叠的日子不重复算。** 误差按 21 天一段来估，不会因为天数多就显得很准。
 - **说不准就说不准。** 看不出区别的，不算通过。
@@ -243,7 +243,7 @@ AlphaLattice 自带 53 个因子。添加新因子时，AI 会写出公式，检
 
 ## 工作台
 
-在 Claude Code 和 Codex 的桌面应用里，工作台在内置浏览器中打开，就在对话旁边。在终端里，AI 会给你一个链接，用自己的浏览器打开。工作台支持中英文。
+在 Claude Code 和 Codex 的桌面应用里，工作台在内置浏览器中打开，就在对话旁边。在终端里，AI 会给你一个链接，用自己的浏览器打开。使用 [Orca](docs/public-source/agent-apps.md#what-we-saw-in-each-app) 时，在它的终端里运行 Claude Code，再用 Orca 的内置浏览器打开该链接。工作台支持中英文。
 
 <p align="center">
   <picture>
@@ -260,7 +260,7 @@ AlphaLattice 自带 53 个因子。添加新因子时，AI 会写出公式，检
 | **因子检验** | 检验过的因子、各自的 t 值，以及哪些过了临界值 |
 | **模型** | 每个模型用于哪些策略，评分与后来的涨跌是否一致 |
 | **策略** | 每个策略的收益、回撤、换手和成本 |
-| **持仓**和**调仓** | 各股权重，当天新增、增持、减持和退出了什么 |
+| **持仓**和**调仓** | 各股权重，当天新增、增持、减持和退出了什么；点击公司查看历次持仓及变动原因 |
 | **风险提示** | 投委会的结论和需要关注的公司，附公告原文 |
 | **研究记录** | 每项工作的结论、步骤和耗时。点开是它的报告，也能逐步查看过程 |
 | **数据** | 行情和公告更新到哪一天，是否完整 |
@@ -287,12 +287,12 @@ AlphaLattice 自带 53 个因子。添加新因子时，AI 会写出公式，检
 | 日常更新，含持仓复核 | 12.1 分钟，$0.46 | 16.9 分钟，$0.08 |
 | 一个问题，八个策略版本的检验 | 11.4 分钟，$0.32 | 14.9 分钟，$0.05 |
 
-后台服务的内存预算为 10 GB。各次测量的条件见[发行说明（英文）](docs/public-source/release-notes.md)。
+后台服务的内存预算为 10 GB。各次测量的条件见[发行说明（英文）](docs/public-source/release-notes.md)。<!-- CUT: 0.3.1 measurements -->
 
 ## 它不能告诉你什么
 
 - **示例策略只演示完整流程。** 它不代表推荐，也不能证明这套方法能赚钱。
-- **历史表现会偏高。** 研究从今天的公司名单出发，漏掉了早年倒闭或被剔除的公司。
+- **历史表现可能偏高。** 标普 500 名单上的研究从今天的公司出发，漏掉了早年倒闭或被剔除的公司，所以本来会通过的结果一律写“无法判断”。纳斯达克 100 上的策略文件，按每一天当时的成分股来检验。
 - **默认只纳入有约十年行情的股票。** Palantir、CrowdStrike 和 Arm 等较新的公司因此不在其中。
 - **复核只读公司向美国证监会（SEC）提交的文件，不读新闻。** 文件数量有上限。超过 20 MB 的文件会跳过，报告里会注明是哪家公司。
 - **研究持仓不构成投资建议或下单指令。** AlphaLattice 从不执行交易。
@@ -337,9 +337,6 @@ AlphaLattice 自带 53 个因子。添加新因子时，AI 会写出公式，检
 
 接下来要做的：
 
-- **你的策略每天运行。** 现在可以检验策略文件。以后经你同意，它会每天自动运行，并把结果和历史表现放在一起对照。
-- **小问题很快有答案。** 问一只股票、一个行业或你的组合，几秒内回答，不用先立一项研究。
-- **经验留得住。** 每项研究的收获会保存下来，经后来的工作验证，再交给下一个 AI。
 - **看得到谁在工作。** 有哪些 AI，用什么提示词和技能，做得怎么样。
 - **更大范围的搜索。** 一次检验多个策略，拆分收益来源，找出策略从哪天起失效。
 - **更多选择。** 自选股票池、运行时间、风险模型和数据源。

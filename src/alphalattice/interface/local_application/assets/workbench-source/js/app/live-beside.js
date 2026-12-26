@@ -16,7 +16,7 @@ const LiveBeside = (() => {
   function held() {
     const {value, error} = saved() ? LiveStrategies.all() : Researches.one(asked('goal') || Researches.LOOSE);
     if (!value) return {error};
-    if (saved()) return {title: t(dockWord('strategies')), all: value.strategies.map((x) => ({key: x.key, name: x.name, note: x.standing, state: Board.judged({kind: x.judged.kind, tries: x.judged.tries}), basis: x.basis, known: x.spans.length > 0, way: (face) => link(face, 'strategies', 'beside-head', {strategy: x.key, kind: '', chosen: ''})}))};
+    if (saved()) return {title: t(dockWord('strategies')), all: value.strategies.map((x) => ({key: x.key, name: x.name, note: x.standing, state: Board.judged({word: x.judged.word, kind: x.judged.kind, tries: x.judged.tries}), basis: x.basis, known: x.spans.length > 0, way: (face) => link(face, 'strategies', 'beside-head', {strategy: x.key, kind: '', chosen: ''})}))};
     return {title: LiveTries.titleOf(value), one: value, all: value.tries.map((x) => ({key: x.trial, name: Researches.nameOf(x), note: Researches.wordOf(x), state: Researches.stateOf(x), basis: Researches.biased(x), known: x.deepest_fall !== undefined, way: (face) => btnAttrs(face, 'card', x.trial, 'beside-head')}))};
   }
   const dot = (i) => html`<i class="table-dot" aria-hidden="true" style="--dot-ink:${LiveTries.INKS[i]}"></i>`;

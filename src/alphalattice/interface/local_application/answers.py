@@ -43,6 +43,7 @@ from .cli_contract import (
     request_problem,
     task_state,
 )
+from .tool_table import ANSWERS as TOOL_ANSWERS
 
 
 class ErrorInfo(BaseModel):  # type: ignore[misc]
@@ -603,9 +604,11 @@ class ExperienceBriefAnswer(_Answer):
     used: int
     """The tokens the items taken use, never more than the budget."""
     parts: list[dict[str, Any]]
-    """In priority order: decisions (the goal's current one of each kind), lessons (its own
-    first, then other goals' on its methods) and experiences (other goals' trials of its
-    method, with their conclusions); each with its items taken whole and how many were omitted."""
+    """In priority order: decisions (the goal's current one of each kind), lessons and experiences
+    (other goals' trials of its method, with their conclusions); each with its items taken whole
+    and how many were omitted. A lesson is the goal's own, one of a work that tried its methods or
+    one about the same: `verified` ones to rely on, then at most one `unverified`, to be tested. A
+    broken one is only counted, in `source_counts`."""
     source_counts: dict[str, int] = Field(default_factory=dict)
     """Counts by source before fitting the items to the budget."""
     source_summary: str | None = None
@@ -688,7 +691,9 @@ class ExperienceResearchAnswer(_Answer):
     and its deepest fall, or what stopped it. `t` is its lead in errors, `mark` what that had to
     pass when it was judged and `mark_today` what it would now. A span too short to tell has none
     of the three, and one of less than a year has its own lead, `over_the_span`, and no yearly. A
-    lead whose error is zero, as a file that holds its list has, has no `t`."""
+    lead whose error is zero, as a file that holds its list has, has no `t`. A model's file says so
+    in `kind`: like a study it has a `measure`, how its scores ranked the returns that followed, and
+    beside it `lately`, the same of its last six months."""
 
 
 class RecordRow(_Answer):
@@ -770,7 +775,11 @@ class RecordEntryAnswer(RecordRow):
     found: list[str]
     """Its findings."""
     taught: list[dict[str, Any]]
-    """Each lesson of its current review, and when that was written."""
+    """Each lesson of its current review, and when that was written; where its end said that there
+    was nothing new, that and why."""
+    directions: list[dict[str, Any]] = Field(default_factory=list)
+    """Each direction of the person's its conclusion answered for: its `id`, their words (`said`),
+    whether it was `followed`, and `why` not. No report carries it."""
     next: list[str]
     """What its submission says comes next."""
     steps: list[dict[str, str | None]]
@@ -824,7 +833,7 @@ class RecordEntryAnswer(RecordRow):
 
 
 class ExperienceSqlAnswer(_Answer):
-    """One read-only SELECT's answer over the history: its columns and rows, times in ISO form."""
+    """One read-only SELECT's answer: its columns and rows, times in ISO form."""
 
     model_config = ConfigDict(extra="forbid")
     columns: list[str]
@@ -833,6 +842,52 @@ class ExperienceSqlAnswer(_Answer):
     """Its first rows, at most 1,000, each cell in JSON's types."""
     truncated: bool
     """Whether the statement had more rows than were given."""
+    notes: list[str]
+    """What the answer must be read with, such as from when a list is known."""
+
+
+class TakenTableAnswer(_Answer):
+    """One whole table written to one file, and what it holds."""
+
+    model_config = ConfigDict(extra="forbid")
+    file: str
+    """The file: CSV in UTF-8 with a header, days in ISO form, numbers in full and an empty field
+    for no value; or Parquet, where it was asked for."""
+    bytes: int
+    """Its size."""
+    rows: int
+    """How many rows it holds, the whole table: none is cut."""
+    columns: dict[str, str | None]
+    """Its columns in order, as the header names them, each with what the register says it holds;
+    None for one the statement works out itself."""
+    first_day: str | None
+    """The earliest day in its first column of days; None where it has none."""
+    last_day: str | None
+    """The latest."""
+    statement: str
+    """The SELECT it is the answer of; `data ask` answers it too."""
+    notes: list[str]
+    """What the table must be read with: from when a list is known, and which of the companies
+    asked have no price here in these days."""
+    open_with: str
+    """A line of Python that opens it; a CSV with the standard library alone, a row at a time,
+    each cell text."""
+    attributed_goal_id: str | None = None
+    """The open goal this request counted toward."""
+
+
+class DataSurfaceAnswer(_Answer):
+    """What a SELECT may read here, each view and column with a line."""
+
+    model_config = ConfigDict(extra="forbid")
+    market: dict[str, dict[str, Any]]
+    """The prices, companies, index lists and filings by the view's name: its line, its columns'
+    lines, how many rows it holds, the first and last day they are of, and questions put to it,
+    each with its statement."""
+    history: dict[str, dict[str, Any]]
+    """The history's views by name, each with its line and its columns' names."""
+    notes: list[str]
+    """What the list must be read with, such as a name that waits to be recorded."""
 
 
 class FilingSearchAnswer(_Answer):
@@ -915,17 +970,83 @@ class StrategyDaysAnswer(_Answer):
     """The open goal this request counted toward."""
 
 
+class WatchedStrategy(_Answer):
+    """One strategy at work beside what its history promised."""
+
+    model_config = ConfigDict(extra="forbid")
+    strategy_package_id: str
+    """The strategy, by the id its days are kept under."""
+    runs: str
+    """What runs, by its exact content. A strategy that changed starts anew, with its own day and
+    its own history."""
+    began: str | None = None
+    """The day it went to work: the first session it decided."""
+    state: str
+    """`USUAL`, `BELOW_ITS_HISTORY`, `TOO_FEW_DAYS` or `NOT_READABLE`. The alarm alone decides
+    between the first two: a healthy strategy stands outside its usual range on some days too."""
+    below_since: str | None = None
+    """The day the change began, while the state is `BELOW_ITS_HISTORY`."""
+    reason: dict[str, Any] | None = None
+    """Why it is `NOT_READABLE`, and what to do."""
+    benchmark: str | None = None
+    """What it is measured against, as its history was: `SP500_WITH_DIVIDENDS` for an installed
+    strategy, `ITS_LIST_HELD` for a strategy file."""
+    history: dict[str, Any] | None = None
+    """The judged days before it went to work: the first, the last and how many."""
+    days: dict[str, Any] | None = None
+    """Its days since: how many are `counted`, how many are `needed` before the range and the
+    alarm say anything, the `last` one counted, and how many others there are by why each is not
+    counted."""
+    since_work: dict[str, Any] | None = None
+    """Its `excess` over the benchmark since it went to work, after costs, as a fraction, with the
+    `usual` range for as many days: eight in ten new strategies like it end a day so far along
+    between `low` and `high`."""
+    last_month: dict[str, Any] | None = None
+    """The same over its last counted days, 21 at most, and the day they begin."""
+    fall: dict[str, Any] | None = None
+    """How far its own value stands below its highest day since it went to work, beside the
+    deepest fall of its history."""
+    alarm: dict[str, Any] | None = None
+    """The running sum of what it fell short of its history, the bar it speaks above, which one
+    healthy strategy in ten reaches within a year, and the day it spoke, null while silent."""
+    course: list[dict[str, Any]] | None = None
+    """For the one strategy named: each counted day with its excess since it went to work, the
+    usual range so far along and its fall."""
+
+
+class StrategyWatchAnswer(_Answer):
+    """Whether each strategy at work does as its history promised."""
+
+    model_config = ConfigDict(extra="forbid")
+    status: str
+    """`WATCHED`."""
+    strategies: list[WatchedStrategy]
+    """Each strategy at work; none where nothing runs."""
+
+
 class StrategyJudgeAnswer(_Answer):
     """A judged file's scorecard, or the Task that judges it."""
 
     model_config = ConfigDict(extra="forbid")
     status: str
     """`JUDGED` with the scorecard, else how the Task was admitted."""
+    kind: str | None = None
+    """`model` for a model's file; a strategy's says none."""
+    name: str | None = None
+    """What a model's file calls itself."""
     trial: str
     """The try, by its id: a file changed from this one names it."""
     not_given: list[str] | None = None
     """What the request left unsaid that only its agent knows, by the option that says it. The file
     is judged all the same, and nobody can say it later."""
+    detail: str | None = None
+    """How to say it with the next version; of a judged one, what its open question asks next."""
+    next_action: str | None = None
+    """`JUDGE_THE_NEXT_VERSION_OR_CLOSE` while the question of a judged version is open."""
+    next_commands: dict[str, str] | None = None
+    """The commands that end that question: `close` writes its end to fill in, `send` sends it."""
+    question_missing: str | None = None
+    """That the person's own question is not kept with this work, and how to hand it over."""
     attributed_goal_id: str | None = None
     """The open goal whose research the try is one of."""
     task_id: str | None = None
@@ -935,8 +1056,9 @@ class StrategyJudgeAnswer(_Answer):
     next_requests: dict[str, Any] | None = None
     """The read that follows it."""
     word: str | None = None
-    """What the result means for the number of files tried when it was judged: `better`, `worse`,
-    `cannot be told from luck`, `the span is too short to tell` or `did not run`."""
+    """What the result means for the number of files tried when it was judged: `better`; `cannot be
+    told on this list`, where it leads as far on a list of today's members; `worse`; `cannot be told
+    from luck`; `the span is too short to tell`; or `did not run`."""
     in_words: list[str] | None = None
     """The scorecard in a few sentences, for the person who asked."""
     only: str | None = None
@@ -946,16 +1068,42 @@ class StrategyJudgeAnswer(_Answer):
     lead: dict[str, float] | None = None
     """Its yearly return less holding its list, after costs; that number's error; and the lead it
     needed to be called better, then and today. A span too short to tell has the first alone."""
+    ahead: int | None = None
+    """For a model, how many sessions its scores look forward, from the next open."""
+    ranking: dict[str, float] | None = None
+    """For a model, how its scores ranked what each name earned over those sessions, on average
+    over the days read: 0 is no order, 1 a perfect one and -1 its reverse. Then that number's
+    error, and the ranking it needed to be called better, then and today."""
+    at_costs: list[dict[str, Any]] | None = None
+    """What is left of the lead, with its error, with each trade two and three times as dear; absent
+    where the verdict kept no trading, or its span is too short to tell."""
+    since_written: dict[str, Any] | None = None
+    """The sessions since the file is first known to have stood here as it is, which nobody could
+    have fitted it to: how many there were, how many of them it was judged on and how many a figure
+    is `needed` of; from there on its lead over those, for a model its ranking, with the error."""
+    first_names: dict[str, Any] | None = None
+    """For a model, what the names it put first earned above the rest over those sessions, before
+    costs, and that number's error; none on a list with no more names than those."""
+    lately: dict[str, float] | None = None
+    """The ranking over a model's last six months of days."""
+    months: list[dict[str, Any]] | None = None
+    """A model's ranking in each month, with its days."""
+    names_read: dict[str, int] | None = None
+    """On how many names a model's days were read: the fewest, the middle and the most."""
+    days_left_out: dict[str, int] | None = None
+    """The days a model was not read on: `too_few_names` had a score and a return, or its scores
+    had `no_order`."""
     chance: dict[str, Any] | None = None
-    """The chance it was given before it ran to beat holding its list, and whether it came true:
-    its lead is above zero, whatever the word. Its score is the square of how far it stood from
-    what came, so 0 is best; `not_scored` says why it has none."""
+    """The chance it was given before it ran to beat holding its list, or for a model to rank
+    above zero, and whether it came true, whatever the word. Its score is the square of how far
+    it stood from what came, so 0 is best; `not_scored` says why it has none."""
     sessions_missing: int | None = None
     """How many more sessions a span too short to tell needs before its lead gets a word."""
     files_tried: dict[str, Any] | None = None
     """How many files this machine had tried when it was judged and has now, and since when."""
     kept_shut: dict[str, str] | None = None
-    """The last year, which it was not judged on, and whether its writer may have known it."""
+    """The last year, which it was not judged on: what of it anyone may read, whether its writer may
+    have known it, and the day it was opened, once the person has put the file to work."""
     opened_outside: str | None = None
     """Said when a day of the span was exported for research."""
     span: dict[str, Any] | None = None
@@ -969,7 +1117,11 @@ class StrategyJudgeAnswer(_Answer):
     held_list: dict[str, Any] | None = None
     """The same of holding its list in equal shares."""
     years: list[dict[str, Any]] | None = None
-    """Both returns in each calendar year."""
+    """Both returns in each calendar year, or a model's ranking in it."""
+    learned: dict[str, Any] | None = None
+    """For a file that learns: at what pace and from how much, how many fits it made, the last
+    one's day, and each that failed with its cause and the day and age of the fit that stayed in
+    use."""
     days_cut: int | None = None
     """On how many days the limit on one name cut what it asked for."""
     days_asked_again: int | None = None
@@ -978,12 +1130,20 @@ class StrategyJudgeAnswer(_Answer):
     """What a trade cost."""
     members_without_a_price: dict[str, int] | None = None
     """Each member that could not be bought on some of its days, and on how many."""
+    priced: dict[str, Any] | None = None
+    """On a list read on each day's own members, the share of their days with a price, by year too,
+    and each company `without` one on some of its days, with on how many."""
     not_measured: list[str] | None = None
     """What this scorecard does not say."""
     market: str | None = None
     """The market side it was filled on, by its hash."""
     read_from: dict[str, Any] | None = None
     """Which version of each input its days were read from."""
+    days_read: dict[str, int] | None = None
+    """How many of its days were read as they stood at the time, and how many from the history as
+    it was fetched later, corrections included."""
+    fits_read: dict[str, int] | None = None
+    """The same of the days a file that learns made its fits on."""
     file: str | None = None
     """The file's exact bytes, by their hash."""
     judge: int | None = None
@@ -1010,8 +1170,9 @@ class ExperienceRecallAnswer(_Answer):
     was known), importance (its verdict, failure first, and its trials), standing (CURRENT, or
     STALE after every current hit), stale (each fact a lesson cites that no longer stands: the
     fact, its mark, one of fact_unresolved, fact_collected, workspace_missing, workspace_deleted
-    or experience_replaced, and the lesson), the recorded review and its text, and classes mapping
-    each trial to its class as known then (null when unknown)."""
+    or experience_replaced, and the lesson), the recorded review and its text, the lessons it
+    taught as each stands now (verified or unverified; a broken one is left out) with what it is
+    about, and classes mapping each trial to its class as known then (null when unknown)."""
 
 
 class ExperienceRecordAnswer(_Answer):
@@ -1037,6 +1198,82 @@ class ExperienceRecordAnswer(_Answer):
     """For a trial: each headline measure's z and count in its approach's spread; else empty."""
     trials: list[str]
     """For a review task: the trials its note reviewed, which its experience names; else empty."""
+    lessons: list[dict[str, Any]]
+    """Each lesson of the note, by its `lesson_id`, and at most three `earlier` ones about the same
+    that this work may find something of, each with its state: verified, unverified or broken."""
+    detail: str | None = None
+    """What to say of the earlier lessons, where there are any."""
+
+
+class ExperienceAboutAnswer(_Answer):
+    """What a lesson is about from now on, and the earlier lessons about the same."""
+
+    model_config = ConfigDict(extra="forbid")
+    status: str
+    """RECORDED once the change is in the Host's history, or where there was none to make."""
+    lesson_id: str
+    """The lesson."""
+    lesson: str
+    """What it says."""
+    about: list[dict[str, str]]
+    """All it is about now, each a `kind` and a `name`."""
+    earlier: list[dict[str, Any]]
+    """At most three earlier lessons about the same, as a review's answer names them."""
+    detail: str | None = None
+    """What to say of the earlier lessons, where there are any."""
+
+
+class ExperienceWeighAnswer(_Answer):
+    """What was found of a lesson, and how the lesson stands by it."""
+
+    model_config = ConfigDict(extra="forbid")
+    status: str
+    """RECORDED once the finding is in the Host's history."""
+    finding_id: str
+    """The finding, by its event id."""
+    lesson_id: str
+    """The lesson it is about."""
+    state: str
+    """How the lesson stands now: `broken` when the latest finding is that it fails, else
+    `verified` when a later work bore it out, else `unverified`."""
+    under: str | None
+    """The earlier lesson it says the same as and is read under; null where it stands by itself."""
+    borne_out: int
+    """How many later goals found the same or that it holds."""
+
+
+class DirectionRow(_Answer):
+    """One thing the person said of how research should go."""
+
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    """The direction, by its id."""
+    said: str
+    """The person's own words."""
+    said_at: str
+    """When they said it."""
+    goal_id: str | None
+    """The goal it was said in; null outside one."""
+    taken_back_at: str | None
+    """When the person took it back; null while it stands."""
+
+
+class DirectionKeepAnswer(DirectionRow):
+    """The direction as it is kept."""
+
+    status: str
+    """`KEPT`, also where the same words stood before."""
+    detail: str
+    """What to tell the person."""
+
+
+class DirectionTakeBackAnswer(DirectionRow):
+    """The direction as it stays in the record."""
+
+    status: str
+    """`TAKEN_BACK`, also where it was taken back before."""
+    detail: str
+    """What to tell the person."""
 
 
 class GuardianEntry(_Answer):
@@ -1163,6 +1400,7 @@ def _declared_answers() -> dict[str, type[BaseModel]]:
 
     contract = table()
     rows: dict[str, dict[str, Any]] = json.loads(_DECLARED.read_text(encoding="utf-8"))
+    rows |= {operation: {"fields": list(fields)} for operation, fields in TOOL_ANSWERS.items()}
     common = rows.pop("$defs")
     for operation, row in rows.items():
         row["fields"] = [*row["fields"], *common.values()]
@@ -1238,12 +1476,20 @@ ANSWERS: Final[dict[str, type[BaseModel]]] = {
     "EXPERIENCE_CLASS": ExperienceClassAnswer,
     "EXPERIENCE_RECALL": ExperienceRecallAnswer,
     "EXPERIENCE_SQL": ExperienceSqlAnswer,
+    "DATA_SHOW": DataSurfaceAnswer,
+    "DATA_ASK": ExperienceSqlAnswer,
+    "DATA_TAKE": TakenTableAnswer,
     "EXPERIENCE_RECORD": ExperienceRecordAnswer,
+    "EXPERIENCE_ABOUT": ExperienceAboutAnswer,
+    "EXPERIENCE_WEIGH": ExperienceWeighAnswer,
+    "DIRECTION_KEEP": DirectionKeepAnswer,
+    "DIRECTION_TAKE_BACK": DirectionTakeBackAnswer,
     "EXPERIENCE_RESEARCH": ExperienceResearchAnswer,
     "STRATEGY_DAYS": StrategyDaysAnswer,
     "EVIDENCE_SEARCH": FilingSearchAnswer,
     "EVIDENCE_QUOTE": FilingSentencesAnswer,
     "STRATEGY_JUDGE": StrategyJudgeAnswer,
+    "STRATEGY_WATCH": StrategyWatchAnswer,
     "UPGRADE_OVERVIEW": UpgradeOverviewAnswer,
     **_declared_answers(),
 }

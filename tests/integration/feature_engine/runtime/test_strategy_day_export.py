@@ -17,7 +17,7 @@ import pandas as pd
 import pytest
 
 from alphalattice.capabilities.domain_contracts.host_stop import HostStopping
-from alphalattice.control.task_control.strategy_authoring import sample_days
+from alphalattice.control.task_control.file_exam import sample_days
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.feature_engine.runtime import strategy_day_export
 from alphalattice.foundation.feature_engine.runtime.strategy_day_export import (

@@ -1,0 +1,57 @@
+{
+ "title": {
+  "en": "A language model that knows what came next",
+  "zh": "语言模型已知结果"
+ },
+ "names": {
+  "en": [
+   "language model",
+   "look-ahead",
+   "training cutoff",
+   "sentiment"
+  ],
+  "zh": [
+   "语言模型",
+   "前视偏差",
+   "训练截止"
+  ]
+ },
+ "claim": {
+  "en": "A language model has read the years it was trained on. Asked about a date in them, it may answer from what happened afterwards.",
+  "zh": "语言模型读过训练期内的内容；就其中某一日期提问时，它可能依据事后结果作答。",
+  "by": [
+   "gao25"
+  ]
+ },
+ "ignored": {
+  "en": "The test flatters it: forecasts were more accurate exactly on the companies and dates whose outcome the model could already recall.",
+  "zh": "回测结果偏高：模型越能回忆起结果的公司和日期，预测就越准确。",
+  "by": [
+   "gao25"
+  ]
+ },
+ "instead": {
+  "en": "Judge it on dates after its training ended. For earlier dates, ask it for the outcome from the date alone, report apart the cases it recalls, and take company names out of the text.",
+  "zh": "只用训练截止之后的日期评估。更早的日期，先仅凭日期询问结果，把它能回忆的样本单独列示，并从文本中去掉公司名称。",
+  "by": [
+   "gao25",
+   "glasserman"
+  ]
+ },
+ "fails": {
+  "en": "Past the end of its training the recall falls to about nothing. A formula fitted without a language model is not touched by it.",
+  "zh": "训练截止之后，这种回忆几乎消失。未使用语言模型的公式不受影响。",
+  "by": [
+   "gao25"
+  ]
+ },
+ "against": {
+  "en": "In a test on news headlines, removing the companies' names made results better inside the training years: what the model knew of a company disturbed it more than knowing the outcome helped, most of all for large ones.",
+  "zh": "一项针对新闻标题的检验中，去掉公司名称后，训练期内的结果反而更好：模型对公司的既有印象造成的干扰，大于已知结果带来的帮助，大公司尤为明显。",
+  "by": [
+   "glasserman"
+  ]
+ },
+ "use": [],
+ "checked": "2026-12-25"
+}

@@ -55,6 +55,7 @@ from alphalattice.interface.local_application import (
     request_offers,
     thin_cli,
 )
+from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.kernel.config import DATA_ROOT_ENV, Change, override
 from tests.portfolio_strategy_lab.cli_support import _agent_project
 
@@ -1334,8 +1335,12 @@ def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg(
     assert all(fact in words for fact in ("`--offline` only if", "first reply", "session start"))
     # A session without the server gives the person the cause and the whole remedy in one line,
     # the same each time, and the rule to look for tools once covers only a tool already found.
-    retry = ("only with a session in a trusted folder", "open a new session in it", "the network")
-    assert all(fact in owner for fact in retry for owner in (words, " ".join(guide.split())))
+    remedy = "open a new session in this folder and send the request"
+    retry = (remedy, "plugin", "trust", "check the network")
+    refusal = catalog_words()["host.start.codex_mcp"]
+    owners = (words, " ".join(guide.split()), refusal["en"])
+    assert all(fact in owner for fact in retry for owner in owners)
+    assert all(fact in refusal["zh-CN"] for fact in ("新开一个会话", "插件", "信任", "检查网络"))
     assert "Do not rediscover" in words and "once `serve_workspace` is listed" in guide
     assert "absolute prefix" in guide and "no shell update" in guide
     assert all(value in guide for value in ("uv tool dir", "fresh shell", "continue_here"))

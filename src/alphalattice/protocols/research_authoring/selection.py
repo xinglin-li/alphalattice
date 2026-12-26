@@ -173,15 +173,20 @@ def rewrite_in_declaration_dialect(text: str) -> str:
     The default dumper leaves a string such as ``"1e-10"`` unquoted, which the
     declaration loader reads as a number, so an exported declaration could not be
     submitted again. The default loader reads its own dumper's output
-    exactly, and the declaration dumper writes those values back.
+    exactly, and the declaration dumper writes those values back. A dumper writes no
+    comments: a text that holds some was written for whoever fills it, so it is kept where the
+    declaration loader reads the same values.
 
     Args:
-        text: YAML written by ``yaml.safe_dump``.
+        text: YAML written by ``yaml.safe_dump``, or by hand with its comments.
 
     Returns:
         The same values, in the declaration dialect.
     """
-    return dump_declaration(yaml.safe_load(text))
+    values = yaml.safe_load(text)
+    if re.search(r"(?m)(?:^| )# ", text) and load_safe_yaml_document(text) == values:
+        return text
+    return dump_declaration(values)
 
 
 def load_safe_yaml_document(text: str) -> Any:

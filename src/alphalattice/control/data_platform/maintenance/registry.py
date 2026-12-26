@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import asdict
 from datetime import UTC, date, datetime, timedelta
 from itertools import chain
@@ -13,6 +13,11 @@ from uuid import UUID
 
 import duckdb
 
+from alphalattice.control.data_platform.index_changes import (
+    IndexChangeTaken,
+    IndexReading,
+    IndexTaken,
+)
 from alphalattice.control.data_platform.maintenance.contracts import (
     CANCELLED_AT_SAFE_CHECKPOINT,
     ActionAuditChainReceipt,
@@ -453,6 +458,136 @@ class DuckDbWorkspaceMaintenanceRegistry:
                 connection, cycle_id=cycle_id, kind=kind, details=details, observed_at=now
             )
         )
+
+    INDEX_READING_EVENT = "workspace_maintenance.index_reading"
+
+    def record_index_reading(
+        self, cycle_id: str, reading: IndexReading, *, observed_at: datetime
+    ) -> None:
+        """Record a change of the index this cycle read while no one was asked about it."""
+        details = {
+            "session": reading.session.isoformat(),
+            "joined": list(reading.joined),
+            "left": list(reading.left),
+            "read_on": [day.isoformat() for day in reading.read_on],
+            "settled": reading.settled,
+            "names": dict(reading.names),
+        }
+        now = observed_at.astimezone(UTC).replace(tzinfo=None)
+        kind = self.INDEX_READING_EVENT
+        self._write(
+            lambda connection: self._append_event(
+                connection, cycle_id=cycle_id, kind=kind, details=details, observed_at=now
+            )
+        )
+
+    def index_reading(self, session: date) -> IndexReading | None:
+        """The change of the index that trading day's updates read last, if one read any."""
+
+        def operation(connection: duckdb.DuckDBPyConnection) -> Any:
+            return storage.first(
+                connection.execute(
+                    "SELECT details_json FROM workspace_maintenance_event "
+                    "WHERE kind = ? AND json_extract_string(details_json, '$.session') = ? "
+                    "ORDER BY recorded_at DESC, cycle_id, sequence DESC LIMIT 1",
+                    [self.INDEX_READING_EVENT, session.isoformat()],
+                )
+            )
+
+        row = self._read(operation)
+        if row is None:
+            return None
+        details = json.loads(str(row[0]))
+        return IndexReading(
+            session=session,
+            joined=tuple(details["joined"]),
+            left=tuple(details["left"]),
+            read_on=tuple(date.fromisoformat(day) for day in details["read_on"]),
+            settled=bool(details["settled"]),
+            names=details["names"],
+        )
+
+    INDEX_TAKEN_EVENT = "workspace_maintenance.index_taken"
+
+    def record_index_taken(
+        self, cycle_id: str, taken: IndexTaken, *, observed_at: datetime
+    ) -> None:
+        """Record the change of the list this cycle's update made active, once its membership
+        transition proved it."""
+        under = taken.under
+        details = {
+            "session": taken.session.isoformat(),
+            "transition_id": taken.transition_id,
+            "joined": list(taken.joined),
+            "left": list(taken.left),
+            "names": dict(taken.names),
+            "under": None
+            if under is None
+            else {
+                "rule": under.rule,
+                "read_on": [day.isoformat() for day in under.read_on],
+                "yes_at": None if under.yes_at is None else under.yes_at.isoformat(),
+                "settings_hash": under.settings_hash,
+            },
+        }
+        now = observed_at.astimezone(UTC).replace(tzinfo=None)
+        self._write(
+            lambda connection: self._append_event(
+                connection,
+                cycle_id=cycle_id,
+                kind=self.INDEX_TAKEN_EVENT,
+                details=details,
+                observed_at=now,
+            )
+        )
+
+    def index_taken(self, session: date, sold: Collection[str] = ()) -> tuple[IndexTaken, ...]:
+        """The changes of the list that concern a trading day, the newest first and each once:
+        those taken in the week up to it, and earlier ones that moved a company it sold."""
+
+        def operation(connection: duckdb.DuckDBPyConnection) -> Any:
+            return storage.first(
+                connection.execute(
+                    """
+                SELECT to_json(list(details_json::JSON ORDER BY taken_on DESC, recorded_at DESC))
+                FROM (
+                    SELECT details_json, recorded_at,
+                           json_extract_string(details_json, '$.session')::DATE AS taken_on,
+                           json_extract_string(details_json, '$.transition_id') AS transition,
+                           json_extract(details_json, '$.joined')::VARCHAR[]
+                             || json_extract(details_json, '$.left')::VARCHAR[] AS moved
+                    FROM workspace_maintenance_event WHERE kind = $kind
+                    QUALIFY row_number() OVER (PARTITION BY transition ORDER BY recorded_at) = 1
+                )
+                WHERE taken_on <= $session
+                  AND (taken_on > $session - 7 OR list_has_any(moved, $sold::VARCHAR[]))
+                """,
+                    {"kind": self.INDEX_TAKEN_EVENT, "session": session, "sold": sorted(sold)},
+                )
+            )
+
+        found = []
+        (kept,) = self._read(operation) or (None,)
+        for details in json.loads(kept or "[]"):
+            under = details["under"]
+            found.append(
+                IndexTaken(
+                    session=date.fromisoformat(details["session"]),
+                    transition_id=details["transition_id"],
+                    joined=tuple(details["joined"]),
+                    left=tuple(details["left"]),
+                    names=details["names"],
+                    under=None
+                    if under is None
+                    else IndexChangeTaken(
+                        rule=under["rule"],
+                        read_on=tuple(date.fromisoformat(day) for day in under["read_on"]),
+                        yes_at=under["yes_at"] and datetime.fromisoformat(under["yes_at"]),
+                        settings_hash=under["settings_hash"],
+                    ),
+                )
+            )
+        return tuple(found)
 
     def working_manifest(self, cycle_id: str) -> str | None:
         """The membership this cycle last made active, or None when it moved none."""

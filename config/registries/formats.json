@@ -247,6 +247,18 @@
 "strategy-activation"
 ]
 },
+"task_kind:years_behind": {
+"owner": "task_kind:years_behind",
+"description": "The list and the first day the Task of the years behind reads prices from.",
+"readers": [
+"src/alphalattice/control/product_host/composition/local_web_session.py",
+"src/alphalattice/control/product_host/composition/years_behind_task.py"
+],
+"upgraders": [],
+"version": [
+"years-behind"
+]
+},
 "task_kind:strategy_judge": {
 "owner": "task_kind:strategy_judge",
 "description": "The entered try and the file a judging Task runs.",

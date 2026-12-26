@@ -6,6 +6,7 @@ from uuid import UUID
 
 import pytest
 
+from alphalattice.capabilities.knowledge.known import known_entries
 from alphalattice.control.product_host.composition import research_experiment_projection as owner
 from alphalattice.control.product_host.composition.research_experiments import (
     ResearchExperimentApplication,
@@ -89,10 +90,15 @@ def test_the_finished_studies_stand_newest_first_and_only_one_is_read(host):
     assert rows == [(12, None, 1), (9, "Which factors work", 2)]
     assert newest["running"] == 1
     sources = newest["sources"]
-    rev_5 = {"family": "reversal", "paper": "jegadeesh90", "against": "avramov"}
+    known = "factor/short-term-reversal"
+    rev_5 = {"family": "reversal", "paper": "jegadeesh90", "known": known}
     assert (sources["factors"], sources["papers_at"]) == ({"rev_5": rev_5}, "https://doi.org/")
     paper = {"by": "Jegadeesh 1990", "doi": "10.1111/j.1540-6261.1990.tb05110.x"}
     assert sources["papers"]["jegadeesh90"] == paper
+    limits = [getattr(known_entries()[known], part) for part in ("fails", "against")]
+    assert [(one["en"], one["zh"]) for one in sources["known"][known]] == [
+        (one.en, one.zh) for one in limits
+    ]
     assert (newest["test"]["read"], newest["test"]["horizon"]) == (12, 21)
     named = owner.read_workbench_factors(own, {"study": [str(UUID(int=9))]})
     assert (named["test"]["read"], named["test"]["horizon"], own.reads) == (9, 1, [12, 9])

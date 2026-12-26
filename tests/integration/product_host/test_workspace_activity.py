@@ -70,6 +70,7 @@ from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchRequestDocument,
 )
 from alphalattice.interface.local_application.questions import person_question
+from alphalattice.interface.local_application.request_offers import join, shell
 from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.host_requests import _json, _request
 from tests.portfolio_strategy_lab.local_web_support import _cli
@@ -1434,6 +1435,37 @@ def test_artifact_is_verified_through_the_owner_readback_not_the_index(
     assert page["observer"]["status"] == "DEGRADED"
     assert page["observer"]["last_failure_code"] == "activity.artifact_readback_failed"
     assert page["observer"]["last_failure_type"] == "ValueError"
+
+
+@pytest.mark.proves("product_host.a_sessions_first_try_waits_for_the_persons_directions")
+def test_a_sessions_first_try_waits_for_the_persons_directions(
+    live: LocalPortfolioWebSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A new Session that opens no goal of its own is handed what the person said in another, and
+    nothing runs until it sends the same request again; then its tries run unasked."""
+    dispatcher = live.dispatcher
+    assert dispatcher is not None
+    spec = tmp_path / "spec.yaml"
+    spec.write_text("{}", encoding="utf-8")
+    run = ("strategy-book", "run", "--file", str(spec))
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "said-in")
+    kept = _cli(live, "direction", "keep", "--said", "少碰波动大的")[1]["data"]
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "next")
+
+    code, held = _cli(live, *run)
+    assert code != 0 and held["failure_code"] == "goal.directions_first", held
+    assert set(held["data"]) >= {"directions", "earlier"}, "what an opening hands over"
+    assert held["next_command"].endswith(join(["x", *run], shell(), native=True)[1:]), held
+    (told,) = held["data"]["directions"]["standing"]
+    assert (told["id"], told["said"]) == (kept["id"][-8:], "少碰波动大的")
+    assert _json(live, "/api/tasks")["tasks"] == [], "nothing ran"
+
+    sent = _cli(live, *run)[1]["data"]
+    assert sent["disposition"] == "ADMITTED", sent
+    dispatcher.drain_for_tests()
+    spec.write_text("top_k: 30\n", encoding="utf-8")
+    assert _cli(live, *run)[1]["data"]["disposition"] == "ADMITTED"
+    dispatcher.drain_for_tests()
 
 
 def test_a_sessions_task_listing_reads_each_artifact_from_its_owner_a_page_at_a_time(

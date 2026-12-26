@@ -390,7 +390,8 @@ SKILL_COMMANDS: tuple[RoleCommand, ...] = (
         "or source refusal's exact offered recovery. The declared current universe and Sector stay "
         "retrospective, with observation times recorded; historical membership is not claimed. "
         "With `--dir`, the same call goes on to the review's preparation, so it is waited for "
-        "once.",
+        "once. It starts on the Nasdaq-100 with one strategy file; `--list large`, only where the "
+        "person asks for the S&P 500 or trained models, starts on about 500 companies.",
     ),
     RoleCommand(
         "preparation preview",
@@ -400,8 +401,8 @@ SKILL_COMMANDS: tuple[RoleCommand, ...] = (
     ),
     RoleCommand(
         "strategy build",
-        "Runs the strategy's required Alpha and Risk studies on their defaults, then prepares and "
-        "installs it.",
+        "On the large list, runs the strategy's required Alpha and Risk studies on their "
+        "defaults, then prepares and installs it.",
     ),
     RoleCommand(
         "strategy-book controls --package <package>",

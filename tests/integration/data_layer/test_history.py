@@ -521,10 +521,14 @@ def test_a_host_records_its_workspace_and_a_second_host_is_refused_by_name(
                     "standing",
                     "stale",
                     "text",
+                    "lessons",
                     "classes",
                 }
                 lexical = ExperienceRecallAnswer.model_validate(raw_recall)
                 assert len(lexical.hits) == 1 and lexical.vector_half is not None
+                assert lexical.hits[0]["lessons"] == [
+                    {"lesson": "L", "state": "unverified", "about": []}
+                ]
                 assert lexical.vector_half["state"] == "NOT_INSTALLED"
                 assert "not installed" in lexical.vector_half["detail"]
                 assert "retrieval-store --network" in lexical.vector_half["pack"]["install"]
@@ -790,7 +794,7 @@ def test_a_host_records_its_workspace_and_a_second_host_is_refused_by_name(
             ("failed", memory),
         ]
         assert [json.loads(attrs) for phase, attrs in found if phase == "completed"] == [
-            {**memory, "gen_ai.memory.record.count": 1}
+            {**memory, "gen_ai.memory.record.count": 2}  # the review, and its lesson by itself
         ]
         rows = con.execute(
             "SELECT workspace_id, name, folder FROM workspace ORDER BY workspace_id"

@@ -8,7 +8,7 @@ Last checked: 2026-12-25 against 0.3.0 at develop `86dae6bb858cb3f2b372f4b6e79fa
 先看五条：
 
 - **试得越多，门槛越高。** 每试一个策略都记一次，挑出来的那个要赢过“碰巧最好”的水平才算通过。
-- **只用当天能知道的数据。** 每个价格、每份财报都记着几点公开，晚于决定时间的一律不用。
+- **只用当天能知道的数据。** 价格以决策日收盘为准，公告从 SEC 公布的日期算起，每次复核都写明读到了几点。
 - **跟“什么都不做”比。** 每个策略都和一直拿着同一份名单比，扣掉同样的成本。
 - **重叠的日子不重复算。** 误差按 21 天一段来估，不会因为天数多就显得很准。
 - **说不准就说不准。** 看不出区别的，不算通过。
@@ -17,8 +17,8 @@ Last checked: 2026-12-25 against 0.3.0 at develop `86dae6bb858cb3f2b372f4b6e79fa
 
 | 做什么 | 怎么做 | 防的是什么 |
 |---|---|---|
-| 名单按日期走 | 某天的名单[只含当天已公开的成分股](../../src/alphalattice/foundation/market_data_ops/sources/membership.py)；用今天的名单时，页面标明“含幸存者偏差” | 只看活下来的公司 |
-| 记下每条数据的公开时间 | 每天的决定以[收盘后两小时](../../src/alphalattice/capabilities/causal_inputs/availability.py)为界，之后才公开的一律不用；财报以公开的时刻为准 | 偷看未来 |
+| 名单按日期走 | 纳斯达克 100 上的策略文件，按[每一天当时的成分股](../../src/alphalattice/foundation/market_data_ops/sources/membership.py)来检验。用今天的名单时，页面标明“含幸存者偏差”，本来会通过的结果写“无法判断” | 只看活下来的公司 |
+| 记下每条数据的公开时间 | 每天的决定以当天收盘的价格为准。公告记 SEC 公布的日期，`known_day` 是收盘时已经能用上这份公告的第一个交易日。每次复核写明读到了几点 | 偷看未来 |
 | 分红、拆股 | 价格按来源的拆股口径保存，[分红和之后的拆股自己算](../../src/alphalattice/foundation/market_data_ops/publication/projection.py)；拆股和分拆分开处理 | 除权被当成大跌 |
 | 可疑价格 | 与拆股比例相近的跳变、五倍以上的跳变，[先拦下再用](../../src/alphalattice/foundation/market_data_ops/sources/price_integrity.py) | 一个错价毁掉一个因子 |
 
@@ -58,9 +58,11 @@ Last checked: 2026-12-25 against 0.3.0 at develop `86dae6bb858cb3f2b372f4b6e79fa
 |---|---|---|
 | 开盘成交，收盘计价 | [持仓随价格漂移](../../src/alphalattice/capabilities/portfolio_backtesting/engine.py)，换手按双边成本扣 | 假装能按收盘价成交 |
 | 每笔交易都计成本 | 策略文件[每边 5 个基点](../../src/alphalattice/investment/portfolio_strategy_lab/application/strategy_trial.py)；组合研究[按每边 5、10、20 个基点各算一遍](../../src/alphalattice/investment/portfolio_strategy_lab/contracts.py) | 成本一高就没了 |
+| 成本两倍、三倍再算 | 满两年的检验，结论旁都有[剩余的年化超额和标准误](../../src/alphalattice/investment/portfolio_strategy_lab/reporting/beside_a_word.py) | 只有低成本才成立的超额 |
 | 和拿着名单不动比 | [同样的日子、同样的成本](../../src/alphalattice/investment/portfolio_strategy_lab/application/strategy_judge.py) | 大盘涨就当自己厉害 |
 | 门槛随次数上升 | 按试过的文件数调整（[Šidák](../../src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_lead.py)） | 三十个里碰巧有一个好 |
 | 最近一年先锁着 | 策略文件[只检验到最新价格的一年之前](../../src/alphalattice/foundation/feature_engine/runtime/strategy_day_export.py)，导出给智能体写策略的数据也到那一天为止 | 反复调到刚好好看 |
+| 写成之后的日子单独看 | [从文件首次提交检验之日起计交易日](../../src/alphalattice/investment/portfolio_strategy_lab/reporting/beside_a_word.py)，其中检验满两年后，给出这段日子的超额 | 只对过去调得好 |
 | 同一天问两遍 | [打乱顺序再问一次](../../src/alphalattice/investment/portfolio_strategy_lab/application/strategy_run.py)，答案要一样 | 策略偷偷记住了东西 |
 | 先说把握，再看结果 | 智能体动手前写下成功的概率，[事后打分](../../src/alphalattice/foundation/data_layer/history_file_results.py) | 结果出来才说早知道 |
 

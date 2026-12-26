@@ -26,6 +26,11 @@ from alphalattice.capabilities.alpha_modeling.runtime.numerical_environment impo
     SINGLE_THREAD_RUNTIME_CAPABILITY,
 )
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.validation.screening_statistics import (
+    average_ranks,
+    centered_ranks,
+    correlation_from_centered_ranks,
+)
 
 from ..runtime.lightgbm_threads import lightgbm_fit_threads, model_trees, sequential_l2
 from .lightgbm import remember_fitted_lightgbm_model
@@ -289,19 +294,6 @@ def dynamic_panel_lightgbm_parameters() -> tuple[DynamicPanelLightGBMParameters,
     )
 
 
-def _average_ranks(values: FloatArray) -> FloatArray:
-    """Stable average ranks with deterministic tie handling."""
-
-    order = np.argsort(values, kind="mergesort")
-    sorted_values = values[order]
-    starts = np.r_[0, np.flatnonzero(sorted_values[1:] != sorted_values[:-1]) + 1]
-    stops = np.r_[starts[1:], values.size]
-    ranks = np.empty(values.size, dtype=np.float64)
-    ranks[order] = np.repeat((starts + stops - 1) / 2.0, stops - starts)
-    ranks.setflags(write=False)
-    return ranks
-
-
 def session_grouped_rank_ic(
     predictions: FloatArray,
     targets: FloatArray,
@@ -340,20 +332,13 @@ def session_grouped_rank_ic(
         if left.size < minimum_paired_rows:
             insufficient += 1
             continue
-        if np.unique(left).size < 2 or np.unique(right).size < 2:
-            constant += 1
-            continue
-        left_rank = _average_ranks(left)
-        right_rank = _average_ranks(right)
-        left_centered = left_rank - float(np.mean(left_rank))
-        right_centered = right_rank - float(np.mean(right_rank))
-        denominator = float(
-            np.sqrt(np.dot(left_centered, left_centered) * np.dot(right_centered, right_centered))
+        value = correlation_from_centered_ranks(
+            *centered_ranks(average_ranks(left)), *centered_ranks(average_ranks(right))
         )
-        if denominator <= 0.0 or not np.isfinite(denominator):
+        if value is None:  # one side is constant: it ranks nothing
             constant += 1
             continue
-        values.append(float(np.dot(left_centered, right_centered) / denominator))
+        values.append(value)
     return (float(np.mean(values)) if values else 0.0, insufficient, constant)
 
 

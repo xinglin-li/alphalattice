@@ -4,7 +4,8 @@ The client's compact display shows each hash or UUID by its first twelve
 characters and reads such a beginning back as the whole value before a request leaves it
 (`client.whole_references`), from this ledger: the Host keeps every whole hash and id it has
 answered a client with, the newest `LIMIT`, in the workspace's runtime, so a restart keeps
-them. The Host itself reads only whole values, so no request and no identity changes.
+them. A line is the value; where a field of its own held it, one more says what it names, as
+`<id> task_id`. The Host itself reads only whole values, so no request and no identity changes.
 """
 
 from __future__ import annotations
@@ -16,10 +17,11 @@ from pathlib import Path
 from alphalattice.interface.local_application.client import (
     REFERENCE_LEDGER_NAME,
     WHOLE_REFERENCE,
+    reference_kind,
 )
 
 LIMIT = 200_000
-"""The most values kept, the newest; an older one is sent whole."""
+"""The most lines kept, the newest; an older value is sent whole."""
 
 
 class ReferenceLedger:
@@ -40,7 +42,7 @@ class ReferenceLedger:
             values: dict[str, None] = {}
             try:
                 for line in self._path.read_text(encoding="utf-8").splitlines():
-                    if WHOLE_REFERENCE.fullmatch(line):
+                    if WHOLE_REFERENCE.fullmatch(line.partition(" ")[0]):
                         values[line] = None
             except OSError:
                 pass
@@ -54,7 +56,13 @@ class ReferenceLedger:
             answer: An owner's answer, as sent to the client.
         """
         found: list[str] = []
-        _strings(answer, lambda text: found.extend(WHOLE_REFERENCE.findall(text)))
+
+        def keep(text: str, name: str) -> None:
+            found.extend(WHOLE_REFERENCE.findall(text))
+            if (kind := reference_kind(name)) and WHOLE_REFERENCE.fullmatch(text):
+                found.append(f"{text} {kind}")
+
+        _strings(answer, "", keep)
         if not found:
             return
         with self._lock:
@@ -75,12 +83,13 @@ class ReferenceLedger:
                 stream.write("".join(f"{value}\n" for value in new))
 
 
-def _strings(value: object, visit: Callable[[str], None]) -> None:
+def _strings(value: object, name: str, visit: Callable[[str, str], None]) -> None:
+    """Each string of an answer at any depth, with the name of the field it stands in."""
     if isinstance(value, str):
-        visit(value)
+        visit(value, name)
     elif isinstance(value, dict):
-        for item in value.values():
-            _strings(item, visit)
+        for key, item in value.items():
+            _strings(item, str(key), visit)
     elif isinstance(value, list | tuple):
         for item in value:
-            _strings(item, visit)
+            _strings(item, name, visit)

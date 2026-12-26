@@ -15,6 +15,7 @@ from datetime import UTC, date, datetime, timedelta
 from importlib.metadata import version
 from pathlib import Path
 from threading import Barrier
+from types import SimpleNamespace
 from typing import Any
 
 import duckdb
@@ -34,6 +35,7 @@ from alphalattice.control.workspace_runtime.database import (
     WorkspaceConnection,
     release_workspace_database,
 )
+from alphalattice.control.workspace_runtime.storage.readiness import WorkspaceReadinessRepository
 from alphalattice.control.workspace_runtime.verified_facts import full_content_proof
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.backup import relocate_catalog
@@ -53,10 +55,14 @@ from alphalattice.foundation.market_data_ops.storage import (
     coverage,
     market_snapshots,
     world,
+    world_companies,
     world_reads,
 )
 from alphalattice.foundation.market_data_ops.storage import duckdb as market_storage
-from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.foundation.market_data_ops.storage.duckdb import (
+    MarketDataRepository,
+    record_scope,
+)
 from alphalattice.foundation.market_data_ops.storage.world_upgrade import market_upgrade_family
 from alphalattice.kernel import storage
 from alphalattice.kernel.clock import task_observation
@@ -523,6 +529,31 @@ def _market_reference_reuses_one_manifest(
     assert world.load_universe_manifest(first.manifest_id, cutoff, workspace_id="w1") == first
 
 
+@pytest.mark.proves("market_data_ops.a_list_that_maps_nothing_leaves_the_shared_copy")
+def test_a_list_that_maps_nothing_leaves_the_shared_mapping_and_its_time(
+    workspace: tuple[MarketDataRepository, UniverseManifest, Path],
+) -> None:
+    """A later list of the same tickers writes no mapping though the journal names its companies,
+    and neither does a day the journal names with no row behind it: the shared rows stay as they
+    were, each known since the list that wrote it."""
+    store, manifest, database = workspace
+
+    def shared() -> list[tuple[Any, ...]]:
+        world.admit(database, "w1")
+        rows = "SELECT * FROM lake.world.provider_symbol ORDER BY ALL"
+        return history.store().lake.execute(rows).fetchall()
+
+    before, profile = shared(), manifest.profile
+    later = NOW.date() + timedelta(days=3)
+    again = replace(profile, manifest_as_of=later)
+    store.bootstrap(replace(manifest, profile=again, revision_sha256=fixture_digest("later")))
+    assert before and shared() == before
+    with store.database.transaction() as connection:
+        named = [("listing-aapl", profile.provider, later)]
+        record_scope(connection, "reference", profile.market_profile_id, NOW, named)
+    assert shared() == before
+
+
 def _provider_summary(dataset: str, providers: list[str]) -> dict[str, Any]:
     """Read the one bounded summary and check it keeps the complete provider list."""
     [(attrs, body, named_digest)] = history.store().log.read(
@@ -879,6 +910,10 @@ def _workspaces_admitted_at_once_take_turns(store: MarketDataRepository, databas
         pytest.param("delta-revisions", "published", id="delta-revisions"),
         pytest.param("delta-own-times", "published", id="delta-own-times"),
         pytest.param("two-writers", "written", id="two-writers"),
+        pytest.param("index-freshness", "written", id="index-freshness"),
+        pytest.param("legacy-index-freshness", "written", id="legacy-index-freshness"),
+        pytest.param("legacy-confirmed-roster", "written", id="legacy-confirmed-roster"),
+        pytest.param("legacy-newer-read", "written", id="legacy-newer-read"),
         pytest.param("delta-bar", "published", id="delta-bar"),
         pytest.param("delta-action", "published", id="delta-action"),
     ],
@@ -893,6 +928,16 @@ def test_a_workspace_open_admits_its_market_tables_once_and_a_correction_from_it
     """A workspace open admits its market tables into world once, equal row for row, and a
     later correction is seen only from its admission."""
     store, manifest, database = workspace
+    if focus in {
+        "index-freshness",
+        "legacy-index-freshness",
+        "legacy-confirmed-roster",
+        "legacy-newer-read",
+    }:
+        _world_publishes_each_index_against_its_own_observation(
+            database, monkeypatch, tmp_path, focus
+        )
+        return
     if focus in {"reference-same-parent", "reference-later-membership"}:
         _market_reference_reuses_one_manifest(
             store, manifest, membership_changes=focus == "reference-later-membership"
@@ -1767,6 +1812,238 @@ def _a_task_that_reads_the_store_leaves_no_cursor_open(manifest: UniverseManifes
     assert read.revision_sha256 == revision
 
 
+def _world_is_told_what_the_workspace_alone_knows(
+    store: MarketDataRepository,
+    manifest: UniverseManifest,
+    database: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Its prices' basis, its companies' names and its index lists, each once until one differs: a
+    publish after keeps the names, a company its list dropped has left it that day, a list older
+    than the one world took moves none, and a Task that writes them leaves no cursor open."""
+    listed: dict[str, Any] = {}
+    monkeypatch.setattr(
+        WorkspaceReadinessRepository,
+        "load",
+        lambda _self, _profile: SimpleNamespace(active_candidate_manifest_document=listed),
+    )
+
+    def lists(day: str, *symbols: str) -> None:
+        instant = f"{day}T12:00:00+00:00"
+        source = [{"index": "SP500", "retrieved_at": instant}]
+        listed["sources"] = source
+        listed["as_of_timestamp"] = instant
+        listed["candidates"] = [{"symbol": s, "source_memberships": source} for s in symbols]
+
+    def told() -> tuple[object, ...]:
+        with world._universe_surface() as surface:
+            names = surface.execute(
+                f"SELECT issuer_name FROM {CURRENT.format('listing')} ORDER BY issuer_name"
+            ).fetchall()
+            members = surface.execute(
+                "SELECT issuer_name, valid_from::VARCHAR, valid_to::VARCHAR FROM"
+                f" {CURRENT.format('universe_member')} JOIN (SELECT listing_id, issuer_name FROM"
+                f" {CURRENT.format('listing')}) USING (listing_id) WHERE universe_id = ?"
+                " ORDER BY ALL",
+                [history.store().log.require_lineage("universe", "index-list/SP500")],
+            ).fetchall()
+        return [name for (name,) in names], members
+
+    names = {"AAPL": "Apple", "MSFT": "Microsoft", "ELSEWHERE": "No company of this workspace"}
+    lists("2026-07-30", *SYMBOLS)
+    lease = ResourceLease(uuid.uuid4(), ResourceAmounts(cpu=1))
+    with use_resource_lease(lease), task_resource_lifetime(strict=True):
+        world_companies.admit_companies(database, "w1", names)
+        finish_task_resources(succeeded=True)
+    both = [("Apple", "2026-07-30", None), ("Microsoft", "2026-07-30", None)]
+    assert told() == (["Apple", "Microsoft"], both)
+    [(spec,)] = history.store().log.read(
+        "SELECT spec FROM definition_current WHERE family = 'provider' AND name = 'fixture'"
+    )
+    assert json.loads(spec)["daily_price_basis"]
+    assert world_companies.admit_companies(database, "w1", names) is None
+
+    bars(store, manifest, (NEW,), 107.0, 9)
+    assert told()[0] == ["Apple", "Microsoft"], "a publish keeps the names"
+    lists("2026-08-03", "MSFT")
+    world_companies.admit_companies(database, "w1", names)
+    left = [("Apple", "2026-07-30", "2026-08-03"), ("Microsoft", "2026-07-30", None)]
+    assert told()[1] == left
+    lists("2026-07-31", *SYMBOLS)
+    world_companies.admit_companies(database, "w1", names | {"AAPL": "Apple Inc"})
+    apple = ("Apple Inc", "2026-07-30", "2026-08-03")
+    renamed = (["Apple Inc", "Microsoft"], [apple, both[1]])
+    assert told() == renamed
+    with history.store().writing(), ThreadPoolExecutor(1) as question:  # a publish is under way
+        asked = question.submit(
+            world_companies.admit_companies, database, "w1", names | {"AAPL": "Later"}
+        )
+        since = asked.result(timeout=30)["waits_since"]
+    assert 0 < since <= history.store().log.clock()
+    assert told() == renamed, "a question asked beside another writer writes nothing"
+
+    lists("2026-08-03")  # none of the list's companies has a price here
+    world_companies.admit_companies(database, "w1", names | {"AAPL": "Apple Inc"})
+    assert told()[1] == [apple, ("Microsoft", "2026-07-30", "2026-08-03")]
+    lists("2026-08-03", "MSFT")
+    world_companies.admit_companies(database, "w1", names | {"AAPL": "Apple Inc"})
+    assert told()[1] == [apple, both[1]]
+
+    names |= {"AAPL": "Apple Inc", "LATE": "Late"}
+    with store.database.connect(read_only=False) as held:
+        held.execute(
+            "INSERT INTO listing SELECT 'listing-late', market_profile_id, 'LATE', mic, NULL"
+            " FROM listing WHERE display_symbol = 'AAPL'"
+        )
+    lists("2026-08-03", "LATE", "MSFT")
+    assert world_companies.admit_companies(database, "w1", names) is None, "it has no price yet"
+    port = history.store()
+    rows = port.lake.sql(
+        "SELECT ?::UUID AS listing_id, market_id, currency FROM lake.world.listing"
+        " WHERE listing_id = ? LIMIT 1",
+        params=[world.world_listing("listing-late"), world.world_listing("listing-aapl")],
+    ).to_arrow_table()
+    port.publish("listing", port.log.require_lineage("provider", "fixture"), rows)
+    world_companies.admit_companies(database, "w1", names)
+    late = ("Late", "2026-08-03", None)
+    assert told()[1] == [apple, late, both[1]], "its prices came, and it is named and in its list"
+
+    lists("2026-08-03", *SYMBOLS)  # the day's list read again, corrected
+    world_companies.admit_companies(database, "w1", names)
+    assert told()[1] == [("Apple Inc", "2026-07-30", None), both[1]]
+    lists("2026-08-03", "LATE", "MSFT")
+    world_companies.admit_companies(database, "w1", names)
+    assert told()[1] == [apple, late, both[1]]
+
+
+def _world_publishes_each_index_against_its_own_observation(
+    newer: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, focus: str
+) -> None:
+    """A first publication is independent of the freshness of an index World already holds."""
+    legacy = focus != "index-freshness"
+    confirmed = focus == "legacy-confirmed-roster"
+    advances = focus == "legacy-newer-read"
+    world.admit(newer, "w1")
+    other = tmp_path / "other"
+    other.mkdir()
+    older = other / newer.name
+    release_workspace_database(newer)
+    shutil.copy2(newer, older)
+    port = history.store()
+    history.workspace_on_log(other, "other", workspace_id="w2", root=port.root)
+    documents = {
+        newer.parent: {
+            "as_of_timestamp": (
+                "2026-07-30T12:00:00+00:00"
+                if legacy and not confirmed
+                else "2026-07-30T00:00:00+00:00"
+            ),
+            "sources": [{"index": "NASDAQ100", "retrieved_at": "2026-07-31T00:30:00+00:00"}],
+            "candidates": [{"symbol": "AAPL", "source_memberships": [{"index": "NASDAQ100"}]}],
+        },
+        older.parent: {
+            "as_of_timestamp": "2026-07-30T00:30:00+00:00",
+            "sources": [
+                {
+                    "index": "NASDAQ100",
+                    "retrieved_at": (
+                        "2026-07-31T13:00:00+00:00" if advances else "2026-07-30T01:00:00+00:00"
+                    ),
+                },
+                {"index": "SP500", "retrieved_at": "2026-07-30T01:30:00+00:00"},
+            ],
+            "candidates": [
+                {
+                    "symbol": "MSFT",
+                    "source_memberships": [{"index": "NASDAQ100"}, {"index": "SP500"}],
+                }
+            ],
+        },
+    }
+    monkeypatch.setattr(
+        WorkspaceReadinessRepository,
+        "load",
+        lambda self, _profile: SimpleNamespace(
+            active_candidate_manifest_document=documents[self.workspace]
+        ),
+    )
+    names = {"AAPL": "Apple", "MSFT": "Microsoft"}
+    if legacy:
+        # The former writer recorded the batch and a single clock for the admission.
+        started = port.log.clock()
+        index = history.define("universe", "index-list/NASDAQ100", "The Nasdaq 100.")
+        provider = port.log.require_lineage("provider", "fixture")
+        rows = pa.table(
+            {
+                "universe_id": [index],
+                "listing_id": [world.world_listing("listing-aapl")],
+                "valid_from": ["2026-07-30"],
+                KNOWN: [started],
+            }
+        )
+        assert port.publish("universe_member", provider, rows, world.MARKET_OBSERVED).rows == 1
+        _legacy_roster_summary("w1", documents[newer.parent]["as_of_timestamp"], 1, started)
+        if confirmed:
+            witnessed = tmp_path / "confirmation"
+            witnessed.mkdir()
+            history.workspace_on_log(witnessed, "confirmation", workspace_id="w3", root=port.root)
+            history.define("universe", "index-list/SP500", "The S&P 500.")
+            _legacy_roster_summary("w3", "2026-07-30T12:00:00+00:00", 0, port.log.clock())
+    else:
+        assert world_companies.admit_companies(newer, "w1", names)["rows"]["universe_member"] == 1
+    # Every case admits the S&P 500 for the first time, even when its definition exists.
+    admitted = world_companies.admit_companies(older, "w2", names)
+    assert admitted["rows"].get("universe_member", 0) == (3 if advances else 1)
+    nasdaq, sp500 = (
+        port.log.require_lineage("universe", f"index-list/{index}")
+        for index in ("NASDAQ100", "SP500")
+    )
+    apple = world.world_listing("listing-aapl")
+    microsoft = world.world_listing("listing-msft")
+    expected = {
+        (sp500, microsoft, DAYS[2], None),
+        (nasdaq, apple, DAYS[3], NEW if advances else None),
+    }
+    if advances:
+        expected.add((nasdaq, microsoft, NEW, None))
+    with world._universe_surface() as surface:
+        rows = surface.execute(
+            "SELECT universe_id::VARCHAR, listing_id::VARCHAR, valid_from, valid_to"
+            f" FROM {CURRENT.format('universe_member')} WHERE universe_id IN (?, ?)",
+            [nasdaq, sp500],
+        ).fetchall()
+    assert len(rows) == len(expected) and set(rows) == expected
+    summaries = (
+        "SELECT attrs FROM event WHERE subject_id = 'w2' AND type = 'admission'"
+        " AND json_extract(attrs, '$.dataset') = 'companies' ORDER BY seq"
+    )
+    before = port.log.read(summaries)
+    assert len(before) == 1
+    published = {"SP500", "NASDAQ100"} if advances else {"SP500"}
+    assert set(json.loads(before[0][0])["published_lists"]) == published
+    assert world_companies.admit_companies(older, "w2", names) is None
+    assert port.log.read(summaries) == before
+
+
+def _legacy_roster_summary(workspace: str, observed: str, rows: int, started: int) -> None:
+    text = '["fixture"]'
+    history.record(
+        "admission",
+        ("workspace", workspace),
+        {
+            "dataset": "companies",
+            "lists_as_of": observed,
+            "rows": {"universe_member": rows},
+            "provider": {"count": 1, "digest": text_digest(text.encode())},
+        },
+        text=text,
+        version=world.ADMISSION_SUMMARY_TEXT_VERSION,
+        phase="completed",
+        started_us=started,
+        node="market_data_ops",
+    )
+
+
 @pytest.mark.proves("market_data_ops.world_serves_the_workspace_market_reads")
 def test_world_serves_every_read_outside_a_writing_stage_which_reads_its_buffer(
     workspace: tuple[MarketDataRepository, UniverseManifest, Path],
@@ -1952,6 +2229,8 @@ def test_world_serves_every_read_outside_a_writing_stage_which_reads_its_buffer(
     )
     # world serves it, without the write no Host published
     assert (unseen[0][0][0]["listing-aapl"]["close"][-1].as_py(), unseen[0][1]) == (105.0, 4)
+    with _opened(database.parent.parent):
+        _world_is_told_what_the_workspace_alone_knows(store, manifest, database, monkeypatch)
 
 
 @pytest.mark.proves("market_data_ops.a_moved_selection_is_carried_to_its_new_root")
@@ -2547,10 +2826,11 @@ def _writes_before_one_publish_are_each_known_at_their_own_time(
     added = replace(
         manifest, listings=(*manifest.listings, nvda), revision_sha256=fixture_digest("b")
     )
-    later = NOW.date() + timedelta(days=1)  # a second write's mappings, effective a day later
+    later = NOW.date() + timedelta(days=1)  # a second write's mapping, effective a day later
     again = replace(
         added,
         profile=replace(added.profile, manifest_as_of=later),
+        listings=(*manifest.listings, replace(nvda, provider_symbol="NVDA.O")),
         revision_sha256=fixture_digest("c"),
     )
     with store.writing():

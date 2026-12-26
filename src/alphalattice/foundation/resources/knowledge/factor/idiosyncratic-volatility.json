@@ -1,0 +1,55 @@
+{
+ "title": {
+  "en": "Idiosyncratic volatility",
+  "zh": "特质波动率"
+ },
+ "names": {
+  "en": [
+   "idio_vol_252",
+   "vol_252",
+   "vol_63",
+   "vol_21",
+   "downside_vol_63",
+   "low volatility",
+   "calm stocks"
+  ],
+  "zh": [
+   "特质波动率",
+   "低波动"
+  ]
+ },
+ "claim": {
+  "en": "Stocks with the largest swings of their own, beyond those of the market, size and value, went on to earn very low returns.",
+  "zh": "剔除市场、规模和价值因素后，自身波动最大的股票，随后收益很低。",
+  "by": [
+   "ang"
+  ]
+ },
+ "ignored": {
+  "en": "A long-only book counts the whole gap between calm and volatile stocks as its own, though the low returns were found in the volatile ones, which it does not hold.",
+  "zh": "只做多的组合把高低波动两组的收益差全部计为自身超额，而低收益出现在它并不持有的高波动股票上。"
+ },
+ "instead": {
+  "en": "Compare the calm group with the whole universe and not with the volatile group, under equal and market-value weights, and without the smallest, cheapest and least liquid stocks.",
+  "zh": "用低波动组对比整个股票池，而非对比高波动组；等权与市值加权各算一次，并剔除规模最小、价格最低、流动性最差的股票。"
+ },
+ "fails": {
+  "en": "It turns on the method: daily or monthly data, the weights, the group cut-offs, and a screen for size, price and liquidity each decide whether any relation shows.",
+  "zh": "结论取决于方法：日数据或月数据、加权方式、分组界限，以及是否按规模、价格和流动性筛选，都会决定这一关系是否出现。",
+  "by": [
+   "cakici"
+  ]
+ },
+ "against": {
+  "en": "Over two measures, three weightings, three groupings and two samples, a later study found no robust relation.",
+  "zh": "后续研究用两种度量、三种加权、三种分组和两个样本检验，没有得到稳健的关系。",
+  "by": [
+   "cakici"
+  ]
+ },
+ "use": [
+  "study run",
+  "strategy judge"
+ ],
+ "checked": "2026-12-25"
+}

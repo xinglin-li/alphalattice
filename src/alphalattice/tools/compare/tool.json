@@ -1,0 +1,83 @@
+{
+  "name": {
+    "en": "Compare",
+    "zh": "对比"
+  },
+  "question": {
+    "en": "Which did better, and is the difference real?",
+    "zh": "谁表现更好，差异是否显著？"
+  },
+  "says": {
+    "en": [
+      "Which has been worth holding these three years, JPMorgan or Bank of America?",
+      "Did my strategy really do better than the S&P 500?",
+      "Which swings more, Nvidia or Tesla?"
+    ],
+    "zh": [
+      "摩根大通和美国银行，三年来谁更值得拿？",
+      "我的策略真的比标普 500 好吗？",
+      "英伟达和特斯拉，谁的波动更大？"
+    ]
+  },
+  "takes": [
+    "SHARE",
+    "INDEX",
+    "SECTOR",
+    "STRATEGY",
+    "BOOK"
+  ],
+  "input_schema": {
+    "type": "object",
+    "required": [
+      "names"
+    ],
+    "properties": {
+      "names": {},
+      "since": {}
+    }
+  },
+  "positional": "names",
+  "figures": {
+    "return": {
+      "unit": "fraction",
+      "meaning": "What a dollar put in came to over the last 252 sessions, or from the day named, its dividends put back in"
+    },
+    "deepest_fall_since": {
+      "unit": "fraction",
+      "meaning": "Its deepest fall in those days, from its high to its low"
+    },
+    "volatility_annualized": {
+      "unit": "fraction",
+      "meaning": "How far its daily returns spread over the last 252 sessions, as a yearly rate"
+    },
+    "lead_a_year": {
+      "unit": "fraction",
+      "meaning": "How much more its daily returns came to than the first one's, on average over all the days they share, or from the day named, as a yearly rate; from 252 sessions"
+    },
+    "lead_over_the_days": {
+      "unit": "fraction",
+      "meaning": "The same for those days as they are, where they are fewer"
+    },
+    "lead_needed": {
+      "unit": "fraction",
+      "meaning": "How large a yearly lead these days would take to tell the two apart, either way"
+    },
+    "more_years": {
+      "unit": "years",
+      "meaning": "How many more whole years would tell them apart, at this lead and as they swing now; absent past 50"
+    }
+  },
+  "facts": {
+    "verdict": {
+      "type": "string",
+      "description": "`better` or `worse` than the first, `not told apart`, or `too short` under 504 sessions."
+    },
+    "beside": {
+      "type": "string",
+      "description": "The first name, which each of the others is compared with."
+    }
+  },
+  "readers": [
+    "courses"
+  ]
+}

@@ -16,6 +16,7 @@ STRATEGY_SCORE_TASK_KIND = "strategy_score_preparation"
 STUDY_VERIFICATION_TASK_KIND = "study_verification_sweep"
 WORKSPACE_DATA_UPDATE_TASK_KIND = "workspace_data_update"
 WORKSPACE_PREPARATION_TASK_KIND = "workspace_preparation"
+YEARS_BEHIND_TASK_KIND = "years_behind"
 """The Host-owned commands' Task kinds as the recovery catalog keys them without importing a
 command; each equals its command's own `command_kind`, which the catalog checks as it builds it."""
 

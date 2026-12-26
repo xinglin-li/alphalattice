@@ -5,7 +5,7 @@ record does not hold is left out, never explained, and less than a year has no y
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from itertools import pairwise
 from typing import Any, Final, Literal
@@ -35,16 +35,18 @@ class Strategy:
     """One strategy of the workspace.
 
     Attributes:
-        key: The Task its book or study was made by.
-        package: The installed strategy's id; empty for a study of a policy of one's own.
+        key: The Task its book or study was made by; a strategy file's is the try its
+            bytes were entered under.
+        package: The installed strategy's id; what a strategy file runs as; empty for a study
+            of a policy of one's own.
         saved: The day it was made.
-        state: Whether it runs forward, is the trial, or is saved.
+        state: Whether it runs forward, is stopping, has stopped, is the trial, or is saved.
         figures: Its recorded figures as fractions, by name; None where the record holds none.
         line: Ours and the index's from the first day, as fractions, one point a session.
         first: The first day it was measured on; empty where none has ended.
         last: The last of them.
         sessions: How many of them there are.
-        held: How many stocks it holds at the end.
+        held: How many stocks it holds at the end; None for a strategy file not judged yet.
         picks: How many it picks by each of its scores; None where its rules name no number.
         leaves: The rank past which one it holds leaves.
         weights: How it weighs them, as its rules name it.
@@ -53,18 +55,29 @@ class Strategy:
         todays_members: Whether its backtest read today's members on every past day.
         beside: The index's own figures over the same days, by the same names.
         cost: What trading cost it a year, as a fraction; None where its record does not say.
+        named: What its own file names it; empty for one that is no file.
+        against: What it stands beside: the index, or for a file its own list held.
+        word: What its judge says of it today; `too_few` for a file whose list has too few years
+            to judge, and `none` for one not judged yet and for an installed strategy and a study
+            of one's own policy, which never are.
+        priced: For a file read on each day's own members, the `share` of their days with a price
+            and each company `without` one on some.
+        shut: The last session a file's judge read a price of; empty where no judge did.
+        waits: What the judgement of a file waits for, by the key of its words; empty for none.
+        robust: What stands beside that word and never moves it: its lead had trading cost more,
+            and the days since its bytes were first recorded.
     """
 
     key: str
     package: str
     saved: str
-    state: Literal["in_use", "trial", "saved"]
+    state: Literal["in_use", "stopping", "stopped", "trial", "saved"]
     figures: Mapping[str, float | None]
     line: Sequence[Mapping[str, Any]]
     first: str
     last: str
     sessions: int
-    held: int
+    held: int | None
     picks: int | None
     leaves: int | None
     weights: str | None
@@ -73,6 +86,13 @@ class Strategy:
     todays_members: bool
     beside: Mapping[str, float | None]
     cost: float | None
+    named: str = ""
+    against: Literal["index", "list"] = "index"
+    word: str = "none"
+    priced: Mapping[str, Any] | None = None
+    shut: str = ""
+    waits: str = ""
+    robust: Mapping[str, Any] = field(default_factory=dict)
 
 
 def strategy_page(strategies: Sequence[Strategy], language: Language) -> dict[str, Any]:
@@ -85,9 +105,12 @@ def strategy_page(strategies: Sequence[Strategy], language: Language) -> dict[st
     Returns:
         `strategies`: each one's name, state and figures (`opened`, each with a `note` of what it
         stands beside), how it was `judged` and the days they are of, what it does in a sentence
-        (`said`), how it is `built`, its lines by span, what each year and month came to
-        (`periods`), and how steadily it was ahead: `monthly`, and `rolling`, the year up to each
-        day; and the two lines' own `names`.
+        (`said`), how it is `built`, what its judge `read` and did not, its lines by span, what
+        each year and month came to (`periods`), how steadily it was ahead: `monthly`, and
+        `rolling`, the year up to each day, the name of what it stands `against`, whether it is a
+        strategy `file`, of a file what stands beside its word (`at_costs`, `since_written`),
+        and the id it runs by, empty for a study (`runs_as`);
+        and what a strategy's own line is called (`names`), beside the index.
     """
     return {
         "names": [_word("ours", language), _word("index", language)],
@@ -116,6 +139,9 @@ def _card(one: Strategy, language: Language) -> dict[str, Any]:
         "name": _name(one, language),
         "state": one.state,
         "standing": _word(one.state, language),
+        "against": _word(one.against, language),
+        **({"file": True} if one.named else {}),
+        **one.robust,
         "judged": _judged(one),
         "opened": [
             {
@@ -124,28 +150,38 @@ def _card(one: Strategy, language: Language) -> dict[str, Any]:
                 "value": _figure(name, value),
                 "amount": round(value, 6),
                 "note": _note(one, name, months, language),
-                "meaning": _word(f"{name}.meaning", language),
+                "meaning": _word(_of(one, f"{name}.meaning"), language),
             }
             for name in _OPENED
             if (value := figures.get(name)) is not None
         ],
         "said": _said(one, language),
         "built": _built(one, language),
+        "read": _read(one, language),
         "basis": _basis(one, language),
         "spans": _spans(one, language),
         "periods": {"year": _periods(one.line, _YEAR), "month": months},
         "monthly": _monthly(months, language),
         "rolling": _rolling(one.line, language),
         "forward": one.state == "in_use",
+        "runs_as": one.package,
     }
+
+
+def _of(one: Strategy, key: str) -> str:
+    """The key of a word that names what it stands beside: a file's own, where there is one."""
+    own = f"{key}.list"
+    listed = one.against == "list" and f"report.strategy.{own}" in catalog_words()
+    return own if listed else key
 
 
 def _told(one: Strategy) -> dict[str, float | None]:
     """The figures its days bear: its record's own, and over less than a year none that is of a
-    year, but what the days came to; and what each is above the index."""
+    year, but what the days came to; and what each is above what it stands beside, as its judge
+    recorded it where one did."""
     if one.sessions >= TRADING_SESSIONS_PER_YEAR:
         annual, index = one.figures.get("annual"), one.beside.get("annual")
-        return {**one.figures, "excess": _above(annual, index)}
+        return {"excess": _above(annual, index), **one.figures}
     kept = {name: value for name, value in one.figures.items() if name not in _YEARLY}
     if not one.line:
         return kept
@@ -171,7 +207,7 @@ def _note(one: Strategy, name: str, months: Sequence[Mapping[str, Any]], languag
         ahead = sum(month["amounts"]["excess"] > 0 for month in months)
         return _word("ahead", language, n=ahead, all=len(months)) if months else ""
     own = one.line[-1]["index"] if name == "total" else one.beside.get(name)
-    return "" if own is None else _word("beside", language, value=_figure(name, own))
+    return "" if own is None else _word(_of(one, "beside"), language, value=_figure(name, own))
 
 
 def _periods(line: Sequence[Mapping[str, Any]], width: int) -> list[dict[str, Any]]:
@@ -250,9 +286,10 @@ def _moved(percent: float) -> str:
 
 
 def _judged(one: Strategy) -> dict[str, str]:
-    """What stands beside its figures: that it never was judged, as an installed strategy and a
-    study of one's own policy are not, and the days the figures are of."""
-    return {"kind": "none", "from": one.first, "to": one.last}
+    """What stands beside its figures: the word a file's judge has for it today, or why it has
+    none; and the days the figures are of."""
+    said = "kind" if one.word in ("none", "too_few") else "word"
+    return {said: one.word, "from": one.first, "to": one.last}
 
 
 def strategy_name(package: str, language: Language) -> str:
@@ -277,6 +314,8 @@ def model_name(component: str, language: Language) -> str | None:
 
 
 def _name(one: Strategy, language: Language) -> str:
+    if one.named:
+        return one.named
     if one.package:
         return strategy_name(one.package, language)
     return _word("study", language, day=_day(one.saved, language))
@@ -309,7 +348,10 @@ def _known(kind: str, names: Sequence[str | None], language: Language) -> list[s
 
 def _said(one: Strategy, language: Language) -> str:
     """What it does, in one sentence: what it picks and by what measure, how it weighs them, how
-    often it changes and when one leaves. A rule its record does not hold is a clause left out."""
+    often it changes and when one leaves. A rule its record does not hold is a clause left out. A
+    strategy file not judged yet says that its rules are its own to read."""
+    if one.held is None:
+        return _word("said.file", language)
     measures = _known("score", one.scores, language)
     if one.picks is None or not measures:
         clauses = [_word("said.holds", language, n=one.held)]
@@ -355,10 +397,30 @@ def _built(one: Strategy, language: Language) -> list[dict[str, Any]]:
         "costs": ""
         if paid is None or one.sessions < TRADING_SESSIONS_PER_YEAR
         else f"{100 * paid:.1f}%",
-        "holds": _word("held", language, n=one.held),
+        "holds": "" if one.held is None else _word("held", language, n=one.held),
     }
     return [
         {"name": _word(f"built.{part}", language), "value": value}
+        for part, value in said.items()
+        if value
+    ]
+
+
+def _read(one: Strategy, language: Language) -> list[dict[str, str]]:
+    """What a file's judge read and did not: the share of its members' days with a price, whose
+    were missing, and the last year, which stays shut to it; before there is one, what it waits
+    for."""
+    said = {}
+    if one.priced is not None:
+        said["priced"] = f"{one.priced['share']:.1%}"
+        missing = (company["ticker"] for company in one.priced["without"])
+        said["without"] = ", ".join(dict.fromkeys(missing))  # one that changed its number is one
+    if one.shut:
+        said["shut"] = _word("shut", language, day=one.shut)
+    if one.waits:
+        said["waits"] = worded(one.waits, language)
+    return [
+        {"name": _word(f"read.{part}", language), "value": value}
         for part, value in said.items()
         if value
     ]

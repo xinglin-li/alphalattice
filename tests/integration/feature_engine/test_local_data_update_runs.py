@@ -1175,7 +1175,7 @@ def test_a_member_with_a_bad_payment_is_set_aside_on_a_day_with_a_candidate_and_
         """The rule's rows: the listings whose whole history was read, and the others."""
         issues = _json(live, "/api/workspace/data-issues")
         assert issues["issues"] == []
-        rows = issues["decided_by_rule"]["decided"]
+        rows = (issues["decided_by_rule"] or {"decided": []})["decided"]  # None: it decided none
         audits = {row["symbol"] for row in rows if row["option_id"] == "full_history_audit"}
         return audits, [row for row in rows if row["option_id"] != "full_history_audit"]
 
@@ -1186,9 +1186,8 @@ def test_a_member_with_a_bad_payment_is_set_aside_on_a_day_with_a_candidate_and_
         _json(live, "/api/data-update/confirm", method="POST", payload=request)
         status = ended(live, _json(live, "/api/data-update/run", method="POST", payload=request))
         assert status["lifecycle"] == "SUCCEEDED", status
-        # This source's prices are not the seed's, so its first day restates every member.
-        restated, others = decided(live)
-        assert (restated, others) == (set(QUARANTINE_SYMBOLS), [])
+        # The list taken names each member by the ticker it had, so its audit stands: none is new.
+        assert decided(live) == (set(), [])
     assert members().listing_for_symbol("NEWA") is None
 
     for day, aside, fetched_twice in ((1, True, 1), (2, False, 0)):
@@ -1200,7 +1199,7 @@ def test_a_member_with_a_bad_payment_is_set_aside_on_a_day_with_a_candidate_and_
             status = ended(live, _run_by_schedule(live, monkeypatch, plan["plan_hash"]))
             assert status["lifecycle"] == "SUCCEEDED", status
             audits, (row,) = decided(live)
-            assert audits == restated, "a later day read a whole history again"
+            assert audits == set(), "a day read a whole history again"
             through = _json(live, "/api/data-update")["inputs"]["panel_through"]
         assert through == (NOW.date() + timedelta(days=day)).isoformat()
         assert (row["symbol"], row["option_id"]) == (bad, "recoverable_quarantine")

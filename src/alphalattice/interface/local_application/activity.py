@@ -139,6 +139,7 @@ OBSERVED_OPERATIONS: frozenset[str] = OBSERVED_READ_OPERATIONS | frozenset(
         "STRATEGY_DEPLOY",
         "STRATEGY_DEACTIVATE",
         "STRATEGY_DAYS",
+        "DATA_TAKE",
         "STRATEGY_JUDGE",
         "WORKSPACE_PREPARE_CONFIRM",
         "WORKSPACE_PREPARE_PLAN",
@@ -148,6 +149,8 @@ OBSERVED_OPERATIONS: frozenset[str] = OBSERVED_READ_OPERATIONS | frozenset(
         "PLUGIN_INVOKE",
         "ROAD_RUN",
         "ROAD_CANCEL",
+        "DIRECTION_KEEP",
+        "DIRECTION_TAKE_BACK",
     }
 )
 """Previews, submissions, confirmations and Task commands: recorded on entry and
@@ -163,20 +166,47 @@ so an empty one opens no goal either."""
 
 
 RECORDS_ITSELF: frozenset[str] = frozenset(
-    {"EVENT_DECLARE", "SESSION_USAGE_READ", "EXPERIENCE_RECORD"}
+    {
+        "EVENT_DECLARE",
+        "SESSION_USAGE_READ",
+        "EXPERIENCE_RECORD",
+        "EXPERIENCE_WEIGH",
+        "EXPERIENCE_ABOUT",
+    }
 )
 """Operations whose own record is what they write: a declared event is its row in the feed, a
-usage reading files its readings, and a review is its note, so the observer records no operation
-beside them."""
+usage reading files its readings, a review is its note, a finding and a corrected subject their
+events, so the observer records no operation beside them."""
 
 
 OPENS_NO_GOAL: frozenset[str] = (
     RECORDS_ITSELF
     | OBSERVED_READ_OPERATIONS
     | {"USAGE_READING_SET", "COMMITTEE_DAILY_ASK", "COMMITTEE_DAILY_SET", "COMMITTEE_SUBMIT"}
+    | {"DIRECTION_KEEP", "DIRECTION_TAKE_BACK"}
 )
-"""Research that never opens a goal of its own: a record of itself, workspace settings, and a
-committee message, which counts toward its floor's goal or is refused."""
+"""Research that never opens a goal of its own: a record of itself, workspace settings, what the
+person says of later research, and a committee message, which counts toward its floor's goal or is
+refused."""
+
+
+TRIES: frozenset[str] = frozenset(
+    {
+        "EXPERIMENT_CONTINUE",
+        "EXPERIMENT_PLAN",
+        "EXPERIMENT_RUN",
+        "FEATURE_TRIAL",
+        "PLAN",
+        "RUN",
+        "STRATEGY_CALIBRATION_PLAN",
+        "STRATEGY_CALIBRATION_RUN",
+        "STRATEGY_JUDGE",
+        "STRATEGY_SCORE_PLAN",
+        "STRATEGY_SCORE_RUN",
+    }
+)
+"""The requests that plan or run a try of an idea, before the first of which a Session is handed
+the person's directions."""
 
 
 def opens_goal(

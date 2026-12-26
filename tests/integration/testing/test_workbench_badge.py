@@ -185,6 +185,7 @@ def test_real_task_records_drive_home_badges_and_grouped_history(
     # outside the product's opener, so it names the file and the Host's instance lets it go.
     market = live.workspace / "market-data.duckdb"
     with storage.outside(market, replacing=True):
+        market.unlink()  # the Host's reads left their maintenance tables in it
         duckdb.connect(str(market)).close()
     status, _headers, body = _request(live, "/api/decisions")
     refusal = json.loads(body)

@@ -8,7 +8,7 @@ from contextlib import ExitStack, closing
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from itertools import pairwise
-from typing import Any, Protocol
+from typing import Any, Final, Protocol
 
 import numpy as np
 import pyarrow as pa
@@ -22,6 +22,7 @@ from alphalattice.control.data_platform.contracts import (
 )
 from alphalattice.control.data_platform.data_decision_rule import SHIPPED_PRECISION
 from alphalattice.control.data_platform.delegation import DataIssueDelegation
+from alphalattice.control.data_platform.index_changes import IndexReading, Judged, renames_said
 from alphalattice.control.data_platform.maintenance.contracts import (
     ActionAuditChainReceipt,
     ActionAuditScope,
@@ -45,6 +46,7 @@ from alphalattice.control.data_platform.preflight import (
     resolve_trading_session_authority,
 )
 from alphalattice.control.data_platform.readiness import (
+    ManifestRefreshProposal,
     WorkspaceReadinessGate,
     WorkspaceReadinessStatus,
 )
@@ -219,6 +221,40 @@ def _reconciliation_cause(error: ValueError) -> dict[str, object]:
     }
 
 
+_WHY_ASKED: Final = {
+    "many": "more companies moved at once than an index moves in a day",
+    "shrank": "the page lists fewer than nine tenths of the companies it did",
+    "renamed": "a company only changed its ticker",
+    "unlisted": "the SEC lists no such ticker",
+    "unsettled": "five trading days read it and no two in turn the same",
+    "unread": "five trading days read it and the SEC's list could not be read",
+}
+"""Why a change the person's yes could have covered is asked all the same."""
+
+
+def _list_changed(
+    proposal: ManifestRefreshProposal | None, seen_at: datetime | None, judged: Judged | None
+) -> dict[str, object] | None:
+    """Which companies an index took in and dropped, and the day that was seen, as the cause of
+    the stop that waits for the person's yes to the new list."""
+    if proposal is None:
+        return None
+    why = judged or Judged("ASK")
+    moved = (
+        ("Joined", proposal.additions),
+        ("Left", proposal.removals),
+        ("Same company, new ticker", renames_said(proposal.renamed)),
+        ("Not in the SEC's list", why.unlisted),
+        ("Seen", () if seen_at is None else (seen_at.date().isoformat(),)),
+        ("Asked because", (_WHY_ASKED[why.why],) if why.why else ()),
+    )
+    return {
+        "exception_type": "ListChanged",
+        "detail": ". ".join(f"{said}: {', '.join(names)}" for said, names in moved if names),
+        "step": "membership_check",
+    }
+
+
 def _feature_failure_cause(coverage_summary: Mapping[str, object]) -> dict[str, object] | None:
     """What a Feature build that failed saw, in the stage's words, or None.
 
@@ -282,6 +318,12 @@ class WorkspaceMaintenanceRecords(Protocol):
         transport_workers: int | None = None,
     ) -> WorkspaceMaintenanceCycle:
         """Moves a cycle to its next phase and status."""
+        ...
+
+    def record_index_reading(
+        self, cycle_id: str, reading: IndexReading, *, observed_at: datetime
+    ) -> None:
+        """Records a change of the index the cycle read while no one was asked about it."""
         ...
 
     def record_market_data_scope(
@@ -552,6 +594,19 @@ class WorkspaceMaintenanceCoordinator:
             operation_started_at=request.request_clock,
         )
         hold.take()
+        if readiness.change is not None:
+            self.registry.record_index_reading(
+                cycle.cycle_id,
+                IndexReading(
+                    session=request.target_market_session,
+                    joined=readiness.change.proposal.additions,
+                    left=readiness.change.proposal.removals,
+                    read_on=readiness.change.read_on,
+                    settled=readiness.change.settled,
+                    names=readiness.change.names,
+                ),
+                observed_at=now,
+            )
         if readiness.status is WorkspaceReadinessStatus.INITIALIZATION_REQUIRED:
             return self._finish(
                 cycle.cycle_id,
@@ -567,6 +622,9 @@ class WorkspaceMaintenanceCoordinator:
                 status=MaintenanceStatus.BLOCKED,
                 observed_at=now,
                 failure_code="workspace_maintenance.manifest_update_consent_required",
+                failure_cause=_list_changed(
+                    readiness.proposal, self.readiness_gate.list_seen_at(), readiness.judged
+                ),
             )
         if readiness.status is WorkspaceReadinessStatus.SOURCE_VERIFICATION_BLOCKED:
             return self._finish(
@@ -1777,7 +1835,8 @@ class WorkspaceMaintenanceCoordinator:
         # Before admission, candidate pass rate is not the Panel denominator.
         # Existing members cannot be removed above; the numerical Panel retains
         # its own coverage and Sector floors over the actual admitted Universe.
-        if any(count < policy.minimum_sector_size for count in sector_distribution.values()):
+        measured = parent.measured_sectors(sector_distribution, policy.minimum_sector_size)
+        if any(count < policy.minimum_sector_size for count in measured.values()):
             return "sector.partial_current_sector"
 
         boundary = TemporalKnowledgeBoundary(
@@ -2754,7 +2813,10 @@ class WorkspaceMaintenanceCoordinator:
         )
         panel_impact = (
             PanelImpactProjection(
-                sector_distribution=sector.sector_distribution,
+                sector_distribution=quality_manifest.measured_sectors(
+                    sector.sector_distribution,
+                    self.feature_input.gateway.policy.minimum_sector_size,
+                ),
                 panel_coverage=1.0,
                 available_factor_count=len(self.feature_foundation.catalog.factor_ids),
                 lineage_compatible=True,
@@ -3061,7 +3123,9 @@ class WorkspaceMaintenanceCoordinator:
                         if listing_id not in excluded:
                             distribution[name] += 1
                     case_panel_impact = PanelImpactProjection(
-                        sector_distribution=distribution,
+                        sector_distribution=governance.manifest.measured_sectors(
+                            distribution, self.feature_input.gateway.policy.minimum_sector_size
+                        ),
                         panel_coverage=min(
                             case_panel_impact.panel_coverage,
                             sum(distribution.values()) / len(governance.manifest.listings),

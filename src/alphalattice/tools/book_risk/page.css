@@ -1,0 +1,2 @@
+/* A picture's own words stand apart from it. */
+body[data-page="risk-analysis"] :is(.page-picture, .table) + .page-note { margin-top: var(--space-3); }

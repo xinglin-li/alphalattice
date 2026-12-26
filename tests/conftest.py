@@ -12,6 +12,7 @@ test's seconds, and an xdist run starts its longest modules first (TT).
 from __future__ import annotations
 
 import builtins
+import gc
 import itertools
 import json
 import os
@@ -808,8 +809,10 @@ def pytest_configure(config: pytest.Config) -> None:
         "github: GitHub's public Verify runs this test, so the nightly never does; declared at "
         "collection (release.public_manifest.declare_github)",
     )
-    # The work census loads the owners it watches first of all, so its child names no lock.
-    if not (lock_order.installed() or os.environ.get("ALPHALATTICE_WORK_CENSUS")):
+    # The work census loads the owners it watches first of all, so its child names no lock; a
+    # speed run times the product's own locks (tests/__init__.py).
+    unnamed = {"ALPHALATTICE_WORK_CENSUS", "ALPHALATTICE_PERFORMANCE_RUN"}
+    if not (lock_order.installed() or any(map(os.environ.get, unnamed))):
         raise pytest.UsageError("lock_order.installed_late: a product lock was made first")
     # The test process's DuckDB driver, as each product process's entry installs it.
     from alphalattice.control.workspace_runtime import reader_threads
@@ -926,6 +929,16 @@ def pytest_sessionstart(session: pytest.Session) -> None:
             raise pytest.UsageError(
                 "The Local Web build did not produce current outputs:\n" + "\n".join(attempts)
             )
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtestloop(session: pytest.Session) -> None:
+    """Keep what the collection loaded out of the garbage collector's reach. A worker holds near
+    a million such objects, and one whole pass over them fell inside whichever test came next:
+    0.25 to 3.7 CPU seconds, once a worker, past a unit test's one second."""
+    if not session.config.option.collectonly:
+        gc.collect()
+        gc.freeze()
 
 
 def pytest_collection_finish(session: pytest.Session) -> None:

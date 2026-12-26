@@ -18,6 +18,7 @@ from alphalattice.foundation.data_layer.history_steps import steps_kept
 from alphalattice.interface.local_application.cli_contract import error_projection, worded
 from alphalattice.interface.local_application.process_page import ProcessPage, Told, Work
 from alphalattice.interface.local_application.record_report import entry_word
+from alphalattice.kernel.config import one_agent
 
 if TYPE_CHECKING:
     from alphalattice.control.product_host.composition.application_session import (
@@ -65,7 +66,8 @@ def process_of(
         return None
     log, workspace = opened
     store, ident = host.goals.store, str(goal.goal_id)
-    sessions = [one["session_id"] for one in sessions_of(store.attributed(goal.goal_id))]
+    asked_from = sessions_of(store.attributed(goal.goal_id))
+    sessions = [one["session_id"] for one in asked_from]
     trace = history.goal_trace(ident, sessions, workspace=workspace)
     calls = () if trace is None else trace["calls"]
     kept = steps_kept(log, ident, sorted({call["trace_id"] for call in calls}))
@@ -79,6 +81,7 @@ def process_of(
         said=[line for floor in floors for line in committee.said_on(floor)],
         questions=[_put(one, language) for one in store.decisions.answered_in(ident)],
         companies=_companies(host, kept, language),
+        one_agent=bool(asked_from) and all(one_agent(one["vendor"]) for one in asked_from),
     )
     work = Work(
         id=ident,

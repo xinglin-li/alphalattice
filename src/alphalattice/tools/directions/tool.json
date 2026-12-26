@@ -1,0 +1,54 @@
+{
+  "operation": "DIRECTION_LIST",
+  "name": {
+    "en": "Research directions",
+    "zh": "研究方针"
+  },
+  "effect_mode": "READ_ONLY",
+  "input_schema": {
+    "type": "object",
+    "required": [],
+    "properties": {}
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "status"
+    ],
+    "properties": {
+      "status": {
+        "type": "string",
+        "description": "`DIRECTIONS`, also where there is none. `REFUSED`: the history is not open, and the code says why."
+      },
+      "directions": {
+        "type": "array",
+        "description": "Each direction of the person's that stands, the newest first: its `id`, their words (`said`), when they said it (`said_at`), the goal it was said in (`goal_id`) and `taken_back_at`, null while it stands."
+      },
+      "taken_back": {
+        "type": "array",
+        "description": "Each one the person took back, the newest first, in the same form."
+      }
+    }
+  },
+  "command": {
+    "noun": "direction",
+    "verb": "list",
+    "purpose": "Lists what the person said of how research should go, in their own words: the directions that stand, the newest first, and those they took back.",
+    "says": {
+      "en": [
+        "What have I told you about how research should go?",
+        "List my standing wishes.",
+        "Which of my wishes still stand?"
+      ],
+      "zh": [
+        "我以前对研究提过哪些要求？",
+        "把我定过的方针列出来。",
+        "我说过的要求，哪些还算数？"
+      ]
+    }
+  },
+  "route": "/api/tools/directions",
+  "readers": [
+    "kept_directions"
+  ]
+}

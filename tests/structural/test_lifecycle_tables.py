@@ -66,6 +66,17 @@ REGISTER: dict[tuple[str, str, str], str] = {
         "BLOCKED,CANCELLED",
     ): "the preparation lifecycles a plan may resume, subject to source and stage authority",
     (
+        "control/product_host/composition/years_behind_task.py",
+        "YearsBehind._go_on",
+        "BLOCKED,CANCELLED",
+    ): "the stops of the years behind that nothing takes up again, once a pause was told apart",
+    (
+        "control/product_host/composition/years_behind_task.py",
+        "YearsBehind._judged",
+        "BLOCKED,CANCELLED",
+    ): "the stops of the example's judge that are the person's to take up, once a judge that waits "
+    "for the years was told apart",
+    (
         "control/product_host/composition/model_sandbox.py",
         "_TERMINAL",
         "BLOCKED,CANCELLED,RECOVERY_REQUIRED,SUCCEEDED",
@@ -368,7 +379,7 @@ REGISTER: dict[tuple[str, str, str], str] = {
     ): ENDED,
     (
         "control/product_host/maintenance/data_update.py",
-        "WorkspaceDataUpdateApplication.confirm.approve",
+        "WorkspaceDataUpdateApplication._admit_change.approve",
         "BLOCKED,CANCELLED,SUCCEEDED",
     ): ENDED,
     (

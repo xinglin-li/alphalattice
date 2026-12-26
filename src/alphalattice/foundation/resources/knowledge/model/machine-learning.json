@@ -1,0 +1,53 @@
+{
+ "title": {
+  "en": "Models with many inputs",
+  "zh": "机器学习模型"
+ },
+ "names": {
+  "en": [
+   "machine learning",
+   "neural network",
+   "trees",
+   "gradient boosting"
+  ],
+  "zh": [
+   "机器学习",
+   "神经网络",
+   "树模型"
+  ]
+ },
+ "claim": {
+  "en": "Trees and neural networks forecast stock returns better than linear models in one broad comparison, in some cases doubling the result.",
+  "zh": "一项广泛对比中，树模型和神经网络对股票收益的预测优于线性模型，部分情形下效果翻倍。",
+  "by": [
+   "gu20"
+  ]
+ },
+ "ignored": {
+  "en": "The gain is read as money, though it is made before costs and largely in stocks that are hard to trade.",
+  "zh": "把预测上的改进当作实际收益，而它未扣成本，且多来自难以交易的股票。",
+  "by": [
+   "avramov23"
+  ]
+ },
+ "instead": {
+  "en": "Hold the model against its three strongest inputs, equally weighted, on tradable stocks and after costs.",
+  "zh": "以可交易的股票、扣除成本，与其最强三个输入的等权组合对比。"
+ },
+ "fails": {
+  "en": "With few years or few stocks, a model of many parts has little to learn from.",
+  "zh": "年份或股票较少时，参数众多的模型缺乏足够样本。"
+ },
+ "against": {
+  "en": "A later study finds the profits much smaller without tiny and distressed companies and calm markets apart, though the long side still earned in recent years.",
+  "zh": "后续研究发现，剔除微型和困境公司、或剔除高波动时期后，收益明显减少；但多头部分近年仍有收益。",
+  "by": [
+   "avramov23"
+  ]
+ },
+ "use": [
+  "model judge",
+  "study run"
+ ],
+ "checked": "2026-12-25"
+}

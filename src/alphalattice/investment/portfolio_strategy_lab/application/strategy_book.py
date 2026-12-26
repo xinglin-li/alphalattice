@@ -53,7 +53,7 @@ from alphalattice.control.task_control.strategy_file import within_limit
 from alphalattice.investment.portfolio_strategy_lab.application.list_book import Filled, ListMarket
 from alphalattice.investment.portfolio_strategy_lab.policies.tranche_book import due_sleeves
 
-_NOTHING = 1e-12
+NOTHING = 1e-12
 """A share this small is what rounding leaves of a name that was sold."""
 _SAME = 1e-9
 """Two shares this close are one share, as far as a file's answer can tell."""
@@ -135,6 +135,7 @@ class StrategyBook:
         kept: Callable[[PartAnswer], None],
         exits_pay: float = 1.0,
         opened: LastBook | None = None,
+        told: Mapping[str, float] | None = None,
     ) -> None:
         """Bind the file's own rules and the two roads out of the book.
 
@@ -148,6 +149,8 @@ class StrategyBook:
             exits_pay: What a name that leaves pays of its last close, as the walk is told.
             opened: The book to go on from, whose session is one of the market's; the file is
                 asked from the next one on. Empty when omitted.
+            told: What the due part holds, where the file was told it before this walk of one
+                day; valued at the day's close when omitted.
 
         Raises:
             PortfolioWalkForwardError: The market does not hold that session or a name in it, the
@@ -156,7 +159,7 @@ class StrategyBook:
         """
         self._market, self._names = market, market.ordered_listing_ids
         self._at = {name: at for at, name in enumerate(self._names)}
-        self._largest, self._ask, self._kept = largest_name, ask, kept
+        self._largest, self._ask, self._kept, self._told = largest_name, ask, kept, told
         self._unpaid = 1.0 - exits_pay
         self._held: FloatArray = np.zeros((parts, len(self._names)))
         """What each part holds of each name, as shares of the whole book."""
@@ -200,7 +203,7 @@ class StrategyBook:
     def last(self, symbols: Mapping[str, str]) -> LastBook:
         """The book as the last day's fill left it, with what the file calls each name."""
         parts = tuple(
-            {self._names[at]: float(held[at]) for at in np.flatnonzero(held > _NOTHING)}
+            {self._names[at]: float(held[at]) for at in np.flatnonzero(held > NOTHING)}
             for held in self._held
         )
         return LastBook(
@@ -268,7 +271,7 @@ class StrategyBook:
             raise PortfolioWalkForwardError("portfolio_strategy_lab.strategy_book_walk_invalid")
         day = formation_index - self._first
         due = list(due_sleeves(formation_index=self._before + day, tranches=len(self._held)))
-        held = self._shown(due[0], formation_index)
+        held = self._shown(due[0], formation_index) if self._told is None else self._told
         asked = self._ask(day, held)
         if self._before + day:
             self._drift(formation_index - 1)
@@ -276,9 +279,9 @@ class StrategyBook:
             raise PortfolioWalkForwardError("portfolio_strategy_lab.strategy_book_parts_differ")
         self._lost = self._held[:, self._market.leaves[formation_index]].sum(axis=1) * self._unpaid
         money = float(self._held[due].sum() + self._cash[due].sum())
-        stays = _is_told(asked, held)
+        stays = is_told(asked, held)
         cut: Mapping[str, float] = {}
-        if money > _NOTHING:
+        if money > NOTHING:
             wanted = self._shares(self._held[due].sum(axis=0), money) if stays else asked
             cut = self._renew(due, money, wanted, formation_index)
         self._due = tuple(due)
@@ -296,7 +299,7 @@ class StrategyBook:
 
     def _shares(self, worth: FloatArray, money: float) -> dict[str, float]:
         """Each name something is held in, as its share of `money`."""
-        found = np.flatnonzero(worth > _NOTHING)
+        found = np.flatnonzero(worth > NOTHING)
         return {self._names[at]: float(worth[at]) / money for at in found}
 
     def _renew(
@@ -336,11 +339,11 @@ class StrategyBook:
         self._cash /= whole
 
 
-def _is_told(asked: Mapping[str, float], held: Mapping[str, float]) -> bool:
+def is_told(asked: Mapping[str, float], held: Mapping[str, float]) -> bool:
     """Whether a file answered with what it was told its part holds."""
     return asked.keys() == held.keys() and all(
         abs(share - held[name]) <= _SAME for name, share in asked.items()
     )
 
 
-__all__ = ["LastBook", "PartAnswer", "StrategyBook"]
+__all__ = ["NOTHING", "LastBook", "PartAnswer", "StrategyBook", "is_told"]

@@ -687,6 +687,7 @@ def test_a_served_detached_host_expires_only_after_its_held_work_finishes(
     from alphalattice.interface.local_application.client import LocalResearchClient
     from tests.portfolio_strategy_lab.host_requests import _json
 
+    _wait_for_rest(live.dispatcher)  # the launcher's first wait is a Host's at rest
     origin = live.dispatcher._last_needed
     start = IDLE_TIME.ticks  # the shared replay clock never runs back: a case counts from here
     monkeypatch.setattr(IDLE_TIME, "wall", datetime.now(UTC) + timedelta(days=30))
@@ -1707,6 +1708,19 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
                 codex_start.setattr(sys, "argv", ["alphalattice", *request_line])
                 assert entry.main() == 2
                 assert json.loads(capsys.readouterr().out) == explicit
+                # An app without that server is given the start to run outside its sandbox.
+                with monkeypatch.context() as other_app:
+                    other_app.delenv("CODEX_THREAD_ID")
+                    other_app.setenv("DSH_SESSION_ID", "test-other-app")
+                    other_app.setattr(web_launcher.spawn, "sandboxed_token", lambda: True)
+                    assert entry.main([*address, "serve", "--detach", "--no-browser"]) == 2
+                own = json.loads(capsys.readouterr().out)
+                assert own["failure_code"] == explicit["failure_code"]
+                assert own["next_action"] == "SERVE_FROM_A_PERSON_OWNED_TERMINAL"
+                assert own["detail"] == messages["host.start.agent_sandbox"]["words"]["en"]
+                given = own["terminal_command"]
+                assert given[given.index("--workspace") + 1] == str(fresh.resolve())
+                assert "--detach" in given and "mcp_tool" not in own
                 # The MCP server's start passes the gate and launches its Host held.
                 launches = []
 

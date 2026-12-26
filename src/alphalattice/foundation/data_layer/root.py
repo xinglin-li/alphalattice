@@ -81,7 +81,7 @@ class DataRoot:
 
 
 def schema_text(name: str) -> str:
-    """One DDL file of the package: log.sql, catalog.sql or views.sql."""
+    """One DDL file of the package: log.sql, catalog.sql, views.sql or market.sql."""
     return resources.files(__package__).joinpath("schema", name).read_text(encoding="utf-8")
 
 
@@ -174,6 +174,11 @@ def view_statements(table_ids: Mapping[str, str]) -> Iterator[str]:
         )
         yield f"CREATE MACRO world_table_id(table_name) AS CASE table_name {choices} END"
     yield from statements(schema_text("views.sql"))
+
+
+def market_statements() -> Iterator[str]:
+    """The market's views in a person's words, for a session that holds the log and the catalog."""
+    yield from statements(schema_text("market.sql"))
 
 
 def require_log_schema(
@@ -1090,7 +1095,11 @@ def lake_thread_config(threads: int | None = None) -> dict[str, int]:
 
 
 def duckdb_session(
-    root: Path, *, threads: int | None = None, owner_lifetime: bool = False
+    root: Path,
+    *,
+    threads: int | None = None,
+    memory_bytes: int | None = None,
+    owner_lifetime: bool = False,
 ) -> Any | None:
     """An in-memory DuckDB session with the SQLite scanner and DuckLake loaded from their installed
     wheels, every download off; None without the data extra. The caller closes it."""
@@ -1106,6 +1115,7 @@ def duckdb_session(
             "autoinstall_known_extensions": False,
             "autoload_known_extensions": False,
             **lake_thread_config(threads),
+            **({} if memory_bytes is None else {"memory_limit": f"{memory_bytes}B"}),
         },
     )
     try:

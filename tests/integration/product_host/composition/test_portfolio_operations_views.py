@@ -381,7 +381,7 @@ def test_a_day_is_composed_once_until_its_words_change(monkeypatch):
     known["put_off"] = []
     facts = iter([known])  # and no second read
     monkeypatch.setattr(workbench_review, "workbench_review", lambda *_: None)
-    monkeypatch.setattr(day_facts, "day_facts", lambda *_: next(facts))
+    monkeypatch.setattr(day_facts, "day_facts", lambda *parts: parts[-1] is running and next(facts))
     monkeypatch.setattr(
         views,
         "first_screen",
@@ -396,16 +396,24 @@ def test_a_day_is_composed_once_until_its_words_change(monkeypatch):
             }
         ),
     )
+    running, sealed_books = SimpleNamespace(book_task_id="book"), []
     host = SimpleNamespace(
         day_shown=lambda: ahead.append(len(composed)),
         todays={},
         readbacks=SimpleNamespace(read=lambda _key, compose: compose()),
         _published_day=lambda book, _floor: str(book.update_task_id),
+        _research_history=lambda: SimpleNamespace(
+            checkpoint=lambda sealed: sealed_books.append(sealed) or running
+        ),
         _delivery_parts=lambda *_, positions, floor, day: {
             "day": day,
             "committee": ["a word"],
             "floor": said,
-            "readback": {"realized_performance": realized, "position_rows": ROWS},
+            "readback": {
+                "realized_performance": realized,
+                "position_rows": ROWS,
+                "publication": {"checkpoint_hash": "sealed"},
+            },
             "put_off": [],
             "review": reviewer(),
         },
@@ -435,13 +443,15 @@ def test_a_day_is_composed_once_until_its_words_change(monkeypatch):
     assert "read_left_out" not in composed[0], "whom a data fault kept out comes with the companies"
     assert ask("COMMITTEE_OPEN", "en")["verdict"] is None
     assert (composed[-1]["committee"], composed[-1]["floor"]) == (None, None)
-    assert ask("DELIVERED", "en", NOW + timedelta(hours=2))["book_task_id"] == "book"
+    opened = ask("DELIVERED", "en", NOW + timedelta(hours=2))
+    assert opened["book_task_id"] == "book" and "file" not in opened
     assert len(composed) == 4, "its entry opened, so its words are composed again"
     assert ask("DELIVERED", "zh")["result"]["ours"] == "+1.0%", "one result, whatever the language"
     known["result"], host.todays = None, {("facts", HASH): known}  # none has settled yet
     waits = [ask("DELIVERED", "en", NOW + timedelta(hours=n))["owed"] for n in (2, 2, 3, 4)]
     assert (waits, len(composed)) == ([False, False, True, True], 6), "composed again once due"
     assert ahead == [1, 2, 3, 4, 5, 6], "each day made anew is told once, for what is read ahead"
+    assert sealed_books == ["sealed"] * 6, "its running book is opened once each time"
 
 
 TODAYS_LISTS = r"""

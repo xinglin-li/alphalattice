@@ -4,6 +4,9 @@ A study's score is measured by how it ranked the returns that followed. Its `t` 
 errors above zero, and the mark it must pass rises with the tries of its own question: the idea it
 was run for, else its method on its list. A judged file's mark counts the files of the whole store
 (`strategy_scorecard.read_try`), so neither count ever raises the other's.
+
+A study ranks the past days of today's list, and its log says nothing else, so none is called
+better (`strategy_lead`).
 """
 
 from __future__ import annotations
@@ -106,7 +109,7 @@ def _measured(
     if t is not None and sessions >= SPOKEN_FROM:
         shown |= {"t": t, "mark": bar(tried, sessions), "mark_today": bar(today, sessions)}
     lead = Lead(0.0, None) if t is None else Lead(t, 1.0)
-    then, now = (word(lead, count, sessions).value for count in (tried, today))
+    then, now = (word(lead, count, sessions, todays_members=True).value for count in (tried, today))
     return {"word": then, "word_today": now, "measure": shown}
 
 

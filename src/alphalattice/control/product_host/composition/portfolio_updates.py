@@ -14,7 +14,9 @@ from uuid import UUID
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic_core import to_jsonable_python
 
+from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash, schema_structure
 from alphalattice.capabilities.domain_contracts.identity_successors import is_current
 from alphalattice.capabilities.domain_contracts.project_layout import resolve_playpen_root
@@ -58,10 +60,14 @@ from alphalattice.control.task_control.runner import (
     StageExecutionResult,
 )
 from alphalattice.foundation.causal_outcomes.execution.contracts import LocalQAMarketSnapshot
-from alphalattice.foundation.causal_outcomes.execution.readers import read_local_qa_market_snapshot
+from alphalattice.foundation.causal_outcomes.execution.readers import (
+    planned_local_qa_schedule,
+    read_local_qa_market_snapshot,
+)
 from alphalattice.foundation.data_layer.history_forward_record import record_book, record_outcome
 from alphalattice.foundation.data_layer.history_runtime import opened_log
 from alphalattice.foundation.data_layer.log import HostLog
+from alphalattice.foundation.market_data_ops.sources.manifest import UniverseManifest
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.foundation.market_data_ops.storage.rebase import RawBarRebase
 from alphalattice.foundation.market_data_ops.storage.rebase import recorded as recorded_rebases
@@ -76,15 +82,17 @@ from alphalattice.investment.portfolio_strategy_lab.application.decision_updates
     PortfolioDecisionCheckpoint,
     PortfolioSourceRevision,
     PortfolioUpdatePublication,
+    RunningBook,
     SplitBasisRevision,
     advance_decision_state,
     continue_issued_observations,
+    first_undecided,
     require_proposal_position,
     source_revision_impact,
-    transition_decision_checkpoint,
     update_claim,
     verify_issued_continuation,
 )
+from alphalattice.investment.portfolio_strategy_lab.application.file_book import old_answer
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_package import (
     recipe_hashes_match,
 )
@@ -249,6 +257,24 @@ def update_refusal(
     return body
 
 
+def _listed_since(
+    first: date, today: date, market: MarketDataRepository, universe: UniverseManifest
+) -> tuple[str, ...]:
+    """Every name on the list in a session from `first` to `today`, one that has left it again
+    included, and the list's own names now: what a file may be asked to hold in a catch-up."""
+    now = tuple(v.listing_id for v in universe.listings)
+    if first > today:
+        return now
+    points = planned_local_qa_schedule(first, today)
+    sessions = [p.formation_session for p in points if first <= p.formation_session <= today]
+    if not sessions:
+        return now
+    schedule = market.membership_schedule(
+        universe.profile.market_profile_id, sessions=sessions, fallback_listing_ids=now
+    )
+    return tuple({*now, *schedule.union})
+
+
 _OVERTAKEN = frozenset(
     {
         "portfolio_update.parent_advanced",
@@ -294,6 +320,10 @@ class PortfolioUpdateApplication:
         self.application, self.calibration, self.clock = application, calibration, clock
         self._manifests = held(manifest)
         self.session, self.store = application.session, application.ledger
+        self._listed: BoundedMemo[tuple[object, ...], tuple[str, ...]] = BoundedMemo(
+            capacity=8, owner_lifetime=True
+        )
+        """The names a file's days need, by the list and the journal they were read from."""
         self.calibration.issued_score_hashes = self.issued_score_hashes
 
     def issued_score_hashes(self, package_id: str, component_recipe_hash: str) -> dict[date, str]:
@@ -335,7 +365,7 @@ class PortfolioUpdateApplication:
             history = self.history(binding.checkpoint_hash)
             latest = history[-1] if history else None
             checkpoint = self.prior_checkpoint(
-                latest, self._checkpoint(binding.strategy_package_id, current=False)
+                latest, self.running(binding.strategy_package_id, current=False)
             )
             book = checkpoint.initial_book if latest is None else latest.book
             weights = [book.weights, *book.sleeves]
@@ -367,7 +397,7 @@ class PortfolioUpdateApplication:
         closes = self.manifest.closes_after(package_id)
         if closes is None:
             return False
-        history = self.history(self._checkpoint(package_id, current=False).content_hash)
+        history = self.history(self.running(package_id, current=False).content_hash)
         latest = history[-1] if history else None
         return (
             latest is None
@@ -377,16 +407,36 @@ class PortfolioUpdateApplication:
         )
 
     def _checkpoint(self, package_id: str, *, current: bool = True) -> PortfolioDecisionCheckpoint:
+        """The running book of an installed package; a strategy's file has no model to read."""
+        value = self.running(package_id, current=current)
+        if not isinstance(value, PortfolioDecisionCheckpoint):
+            raise ValueError("portfolio_update.model_required")
+        return value
+
+    def running(self, package_id: str, *, current: bool = True) -> RunningBook:
+        """The book this workspace runs under `package_id`, a package's or a strategy file's.
+
+        Args:
+            package_id: The strategy its days are kept and asked for under.
+            current: Whether to require the workspace's current bindings, and to continue the book
+                on the list's names of today.
+
+        Returns:
+            Its checkpoint, of the kind it was sealed.
+
+        Raises:
+            ValueError: Nothing runs under that name here, or what it is bound to has changed.
+        """
         bindings = [
             v for v in self.manifest.decision_updates or () if v.strategy_package_id == package_id
         ]
         if len(bindings) != 1:
             raise ValueError("portfolio_update.not_installed")
         binding = bindings[0]
-        value = self.store.load_decision_checkpoint(binding.checkpoint_hash)
+        value = self.store.load_running_book(binding.checkpoint_hash)
         if (
-            value.package.strategy_id != package_id
-            or value.package.package_hash != binding.strategy_package_hash
+            value.strategy != package_id
+            or value.runs_bytes != binding.strategy_package_hash
             or not self.store.root.resolve().is_relative_to(self.session.workspace.resolve())
         ):
             raise ValueError("portfolio_update.checkpoint_binding_mismatch")
@@ -395,17 +445,18 @@ class PortfolioUpdateApplication:
                 read_research_workspace_manifest(self.session.workspace), PLAN_FIELDS
             ) != manifest_fields_hash(self.manifest, PLAN_FIELDS):
                 raise ValueError("portfolio_update.workspace_manifest_changed")
-            packages = self.application.resolver.installed_packages()
-            selected = next((p for p in packages.values() if p.strategy_id == package_id), None)
-            if (
-                selected is None
-                or value.package.package_hash != selected.package_hash
-                or not self.model_bindings_match(value)
-            ):
-                raise ValueError("portfolio_update.package_or_model_epoch_mismatch")
+            if isinstance(value, PortfolioDecisionCheckpoint):
+                packages = self.application.resolver.installed_packages()
+                selected = next((p for p in packages.values() if p.strategy_id == package_id), None)
+                if (
+                    selected is None
+                    or value.package.package_hash != selected.package_hash
+                    or not self.model_bindings_match(value)
+                ):
+                    raise ValueError("portfolio_update.package_or_model_epoch_mismatch")
             history = self.store.decision_history(value.content_hash)
             if history and history[-1].input_checkpoint_hash is not None:
-                value = self.store.load_decision_checkpoint(history[-1].input_checkpoint_hash)
+                value = self.store.load_running_book(history[-1].input_checkpoint_hash)
                 if value.history_hash != binding.checkpoint_hash:
                     raise ValueError("portfolio_update.checkpoint_lineage_mismatch")
             market = MarketDataRepository(self.session.workspace)
@@ -414,13 +465,29 @@ class PortfolioUpdateApplication:
             )
             if universe is None:
                 raise ValueError("portfolio_update.universe_not_admitted")
-            value = transition_decision_checkpoint(
-                value,
-                candidate_labels={v.listing_id: v.symbol for v in universe.listings},
-                source_hash=universe.revision_sha256,
+            names = universe.listings
+            if not isinstance(value, PortfolioDecisionCheckpoint):
+                since = first_undecided(value, history[-1] if history else None)
+                listed = self._names_since(since, market, universe)
+                names = market.listing_scope(universe, listing_ids=listed)
+            value = value.on_todays_names(
+                {v.listing_id: v.symbol for v in names}, source_hash=universe.revision_sha256
             )
             self.store.publish_decision_checkpoint(value)
         return value
+
+    def _names_since(
+        self, first: date, market: MarketDataRepository, universe: UniverseManifest
+    ) -> tuple[str, ...]:
+        """Every name on the list since `first` (`_listed_since`), read once while the list and
+        the journal of its changes stand: an update asks for its book at every step."""
+        today = self.clock().date()
+        changes = market.membership_events(universe.profile.market_profile_id)
+        key = (universe.revision_sha256, changes[-1:], first, today)
+        names = self._listed.get(key)
+        if names is None:
+            names = self._listed[key] = _listed_since(first, today, market, universe)
+        return names
 
     def model_bindings_match(self, value: PortfolioDecisionCheckpoint) -> bool:
         """Configuration disclosure and execution require the same complete binding set."""
@@ -452,12 +519,12 @@ class PortfolioUpdateApplication:
             Ordered retained decision publications.
         """
         return self.store.decision_history(
-            self.store.load_decision_checkpoint(checkpoint_hash).history_hash
+            self.store.load_running_book(checkpoint_hash).history_hash
         )
 
     def prior_checkpoint(
-        self, previous: PortfolioUpdatePublication | None, checkpoint: PortfolioDecisionCheckpoint
-    ) -> PortfolioDecisionCheckpoint:
+        self, previous: PortfolioUpdatePublication | None, checkpoint: RunningBook
+    ) -> RunningBook:
         """Resolve the checkpoint governing the previous issued publication.
 
         Args:
@@ -554,9 +621,7 @@ class PortfolioUpdateApplication:
             continued=continued,
         )
 
-    def _market(
-        self, checkpoint: PortfolioDecisionCheckpoint, through: date
-    ) -> LocalQAMarketSnapshot:
+    def _market(self, checkpoint: RunningBook, through: date) -> LocalQAMarketSnapshot:
         return read_local_qa_market_snapshot(
             store=MarketDataRepository(self.session.workspace),
             start=checkpoint.initial_book.schedule.formation_session,
@@ -1161,7 +1226,7 @@ class PortfolioUpdateApplication:
 
     def publication_body(
         self,
-        checkpoint: PortfolioDecisionCheckpoint,
+        checkpoint: RunningBook,
         value: PortfolioUpdatePublication,
         prefix: tuple[PortfolioUpdatePublication, ...],
         *,
@@ -1181,6 +1246,7 @@ class PortfolioUpdateApplication:
             Publication status, task association, listing labels, history and retained HTML.
         """
         body = value.model_dump(mode="json")
+        stands = old_answer(checkpoint, reversed(prefix))
         return {
             "status": lifecycle
             if lifecycle is not None
@@ -1191,13 +1257,14 @@ class PortfolioUpdateApplication:
             ),
             "task_id": str(task_id),
             "publication_is_previous": lifecycle is not None,
-            "strategy_package_id": checkpoint.package.strategy_id,
+            "strategy_package_id": checkpoint.strategy,
             "publication": body,
             "listing_labels": dict(
                 zip(checkpoint.ordered_listing_ids, checkpoint.listing_labels, strict=True)
             ),
             "history": [v.model_dump(mode="json") for v in prefix],
             "realized_performance": _realized_performance(checkpoint, value, prefix),
+            **({} if stands is None else {"stands_on_an_old_answer": to_jsonable_python(stands)}),
             "html": self.store.load_html(value.html_hash) if value.html_hash else None,
         }
 
@@ -1205,14 +1272,12 @@ class PortfolioUpdateApplication:
 def _prior_checkpoint(
     store: PortfolioLedgerStore,
     previous: PortfolioUpdatePublication | None,
-    checkpoint: PortfolioDecisionCheckpoint,
-) -> PortfolioDecisionCheckpoint:
+    checkpoint: RunningBook,
+) -> RunningBook:
     """The checkpoint that governed `previous`, or `checkpoint` at the history origin."""
     if previous is None:
         return checkpoint
-    return store.load_decision_checkpoint(
-        previous.input_checkpoint_hash or previous.checkpoint_hash
-    )
+    return store.load_running_book(previous.input_checkpoint_hash or previous.checkpoint_hash)
 
 
 def _settled_axes(
@@ -1220,7 +1285,7 @@ def _settled_axes(
 ) -> tuple[tuple[PortfolioUpdatePublication, tuple[str, ...]], ...]:
     """The issued chain through `previous`, each publication with the listing axis its
     settlements were valued on: its parent's checkpoint."""
-    initial = store.load_decision_checkpoint(previous.checkpoint_hash)
+    initial = store.load_running_book(previous.checkpoint_hash)
     chain = store.decision_history(initial.history_hash)
     return tuple(
         (value, _prior_checkpoint(store, parent, initial).ordered_listing_ids)
@@ -1355,7 +1420,7 @@ def _epoch_us(at: datetime) -> int:
 
 
 def _realized_performance(
-    checkpoint: PortfolioDecisionCheckpoint,
+    checkpoint: RunningBook,
     value: PortfolioUpdatePublication,
     prefix: tuple[PortfolioUpdatePublication, ...],
 ) -> dict[str, object]:
@@ -1385,7 +1450,14 @@ def _realized_performance(
     }
     late = [i for i, (_, event) in enumerate(outcomes) if event.proposal_hash not in in_time]
     outcomes = outcomes[late[-1] + 1 :] if late else outcomes
-    positions = {day: i for i, day in enumerate(checkpoint.formation_sessions)}
+    book = getattr(checkpoint, "book_task_id", None)  # a file's book came from no study's Task
+    if isinstance(checkpoint, PortfolioDecisionCheckpoint):
+        sessions = checkpoint.formation_sessions
+    else:  # no model's epoch bounds a file: the exchange's sessions, from its opening on
+        opened = checkpoint.initial_book.schedule.formation_session
+        planned = planned_local_qa_schedule(opened, value.observed_through)
+        sessions = tuple(point.formation_session for point in planned)
+    positions = {day: i for i, day in enumerate(sessions)}
     daily = all(
         event.entry.schedule.actual_session_span == 2
         and positions.get(event.entry.schedule.entry_session)
@@ -1413,10 +1485,10 @@ def _realized_performance(
     }
     source: dict[str, object] = {
         **window,
-        "strategy_package_id": checkpoint.package.strategy_id,
-        "strategy_package_hash": checkpoint.package.package_hash,
+        "strategy_package_id": checkpoint.strategy,
+        "strategy_package_hash": checkpoint.runs_bytes,
         "checkpoint_hash": checkpoint.history_hash,
-        "source_book_task_id": str(checkpoint.book_task_id) if checkpoint.book_task_id else None,
+        "source_book_task_id": str(book) if book else None,
         "publication_hash": value.content_hash,
         "history_prefix_hash": canonical_hash(tuple(v.content_hash for v in prefix)),
         "settlement_path_hash": canonical_hash(tuple(event.content_hash for _, event in outcomes)),

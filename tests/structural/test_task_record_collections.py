@@ -71,6 +71,10 @@ STRICT_READERS = {
         "StrategyActivation",
         "standing _newest_book",
     ),
+    # The newest Task of the years behind and of the example's judge say what is done next.
+    COMPOSITION + "years_behind_task.py": ("", "YearsBehindCommand.task YearsBehind._judged"),
+    # A strategy's newest book is chosen for an answer: one that cannot be read may be the newest.
+    COMPOSITION + "strategy_board.py": ("", "saved_books"),
     COMPOSITION + "strategy_calibration.py": (
         "StrategyCalibrationApplication",
         "prepare published_input reusable admit readback",
@@ -104,7 +108,7 @@ STRICT_READERS = {
     "control/product_host/maintenance/data_update.py": (
         "WorkspaceDataUpdateApplication",
         # DUPD: select the exact retained Human approval/journal only from complete authority.
-        "_approved_plans _unfinished confirm.approve receipt_task "
+        "_approved_plans _unfinished _admit_change.approve receipt_task "
         "_latest_task reusable prepare admit _step _planned _supplemented",
     ),
     "control/product_host/storage/input_references.py": ("ResearchInputStorage", "_holding_tasks"),
@@ -132,7 +136,7 @@ STRICT_READERS = {
 PARTIAL_READERS = {
     # Both pages name each record they cannot read beside the rest (their `lost`).
     COMPOSITION + "research_experiment_projection.py": ("", "read_workbench_factors"),
-    COMPOSITION + "strategy_board.py": ("", "_saved"),
+    COMPOSITION + "strategy_board.py": ("", "_held"),
     COMPOSITION + "local_web_session.py": ("LocalPortfolioWebSession", "_recovery_commands"),
     COMPOSITION + "evidence_review_application.py": (
         "EvidenceReviewApplication",

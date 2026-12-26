@@ -12,9 +12,13 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Final, Literal, NamedTuple
 
 from alphalattice.foundation.data_layer.history_file_results import (
+    DAYS_TOGETHER,
     LEAD,
     LEAD_ERROR,
-    SCORECARD,
+    RANKED_DAYS,
+    RANKING,
+    RANKING_ERROR,
+    SCORECARDS,
     SESSIONS,
 )
 from alphalattice.foundation.data_layer.history_file_tries import FIRST_STARTS, METHOD
@@ -99,11 +103,11 @@ _PAGED: Final = (
 )
 _MEASURED: Final = (
     "(SELECT m.value FROM artifact a CROSS JOIN measure m ON m.artifact_id = a.artifact_id"
-    " WHERE a.trial_id = t.trial_id AND m.metric_id = (SELECT definition_id FROM definition_name"
-    " WHERE family = 'metric' AND name = '{name}'))"
+    " WHERE a.trial_id = t.trial_id AND m.metric_id IN (SELECT definition_id FROM definition_name"
+    " WHERE family = 'metric' AND name IN {names}))"
 )
-"""A try's own measure. A cross join reads in the order written, so a page reads its own tries and
-never every result of the metric."""
+"""A try's own measure, by the name each kind of file has for it. A cross join reads in the order
+written, so a page reads its own tries and never every result of the metric."""
 _TRIED: Final = (
     "asked AS MATERIALIZED (SELECT h.goal_id AS subject_id, coalesce(own.trial_id,"
     " json_extract(e.attrs, '$.trial_id')) AS trial_id, h.stated_seq AS seq FROM hypothesis h"
@@ -115,11 +119,14 @@ _TRIED: Final = (
     "'trial', t.trial_id, 'state', t.state, 'label', json_extract(t.context, '$.label'),"
     " 'idea', (SELECT x.text FROM event_text x WHERE x.seq = asked.seq),"
     " 'asked_us', a.recorded_us,"
-    f" 'lead', {_MEASURED.format(name=LEAD)}, 'error', {_MEASURED.format(name=LEAD_ERROR)},"
-    f" 'sessions', {_MEASURED.format(name=SESSIONS)}, 'scorecard', (SELECT a.content_digest"
-    " FROM artifact a WHERE a.trial_id = t.trial_id AND a.type_id = (SELECT definition_id"
-    f" FROM definition_name WHERE family = 'artifact_type' AND name = '{SCORECARD}')))"
-    " ORDER BY asked.seq) AS tries"
+    f" 'lead', {_MEASURED.format(names=(LEAD, RANKING))},"
+    f" 'error', {_MEASURED.format(names=(LEAD_ERROR, RANKING_ERROR))},"
+    f" 'sessions', {_MEASURED.format(names=(SESSIONS, RANKED_DAYS))},"
+    f" 'together', {_MEASURED.format(names=f"('{DAYS_TOGETHER}')")},"
+    " 'scorecard', (SELECT a.content_digest FROM artifact a WHERE a.trial_id = t.trial_id"
+    " AND a.type_id IN (SELECT definition_id FROM definition_name WHERE family = 'artifact_type'"
+    f" AND name IN {tuple(card.type for card in SCORECARDS.values())}))"
+    ") ORDER BY asked.seq) AS tries"
     " FROM asked CROSS JOIN trial t ON t.trial_id = asked.trial_id"
     " JOIN event a ON a.seq = asked.seq"
     f" JOIN recipe r ON r.recipe_key = t.recipe_key AND r.method_id = {_METHOD}"
@@ -248,7 +255,7 @@ def kind_of(updated: int | None, first_study: str | None, last_study: str | None
 
 
 class EntryTry(NamedTuple):
-    """One strategy file tried for an entry, with what the word it gets is worked out from."""
+    """One file tried for an entry, with what the word it gets is worked out from."""
 
     trial: str
     state: str
@@ -258,12 +265,19 @@ class EntryTry(NamedTuple):
     asked_us: int
     """When this entry asked it."""
     lead: float | None
+    """A strategy's, or how a model's scores ranked what followed."""
     error: float | None
     sessions: int | None
     """How many it was judged on; None for one judged before the log kept them: `scorecard` has
     them too."""
+    together: int | None
+    """How many sessions stay together in a model's error; None for a strategy's, whose error
+    keeps its own."""
     scorecard: str | None
     """The digest of its scorecard; None until it has ended."""
+    todays_members: bool = True
+    """Whether it was judged on the list as it is today. The log does not say: a reader of the
+    scorecard does, and a result nobody read it of counts as one that was."""
 
 
 class EntryTask(NamedTuple):
@@ -425,7 +439,13 @@ def _moved(entry: Entry) -> tuple[int, int]:
 def _entry(row: Mapping[str, Any]) -> Entry:
     task, day = (row[name] and EntryTask(**row[name]) for name in ("task", "day"))
     tries = tuple(
-        EntryTry(**one | {"sessions": one["sessions"] and int(one["sessions"])})
+        EntryTry(
+            **one
+            | {
+                name: None if one[name] is None else int(one[name])
+                for name in ("sessions", "together")
+            }
+        )
         for one in row["tries"] or ()
     )
     known = {"task": task, "day": day, "first_use": bool(row["first_use"]), "tries": tries}

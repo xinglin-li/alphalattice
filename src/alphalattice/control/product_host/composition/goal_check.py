@@ -29,12 +29,14 @@ from alphalattice.interface.local_application.failure_codes import (
     bind_request_failure,
     located_failure,
 )
-from alphalattice.interface.local_application.goal_history import CONSIDERED
+from alphalattice.interface.local_application.goal_history import CONSIDERED, TAUGHT
 from alphalattice.interface.local_application.goals import (
     FIRST_USE_HOURS,
+    MOST_TRIES,
     Goal,
     GoalCriterion,
     GoalDeclaration,
+    GoalEnding,
     GoalKind,
     GoalReferenceRequest,
     GoalSession,
@@ -50,6 +52,7 @@ from alphalattice.interface.local_application.portfolio_research import (
     validate_request_document,
 )
 from alphalattice.interface.local_application.record_report import step_word
+from alphalattice.interface.local_application.request_offers import STAND_IN
 from alphalattice.protocols.actor_execution.bundles import moment_text
 
 if TYPE_CHECKING:
@@ -150,11 +153,15 @@ class GoalJourney:
         """Whether the goal's own sentence is the person's yes to the journey's steps."""
         return True
 
+    def steps_of(self, goal: Goal) -> frozenset[str]:
+        """The steps this goal's sentence is the yes to, while it stands."""
+        return self.steps
+
     def delegated_steps(self, goal: Goal) -> frozenset[str]:
         """The steps delegated now; none once the goal is over or past its hours."""
         if goal.state != "OPEN" or self.facts.clock() >= self.delegation_ends(goal):
             return frozenset()
-        return self.steps if self.grants(goal) else frozenset()
+        return self.steps_of(goal) if self.grants(goal) else frozenset()
 
     def active(self, goal: Goal) -> bool:
         """Whether the goal's delegation stands now."""
@@ -164,7 +171,7 @@ class GoalJourney:
         """The delegation's steps, its readable end and whether it stands."""
         end = self.delegation_ends(goal)
         return {
-            "steps": sorted(self.steps),
+            "steps": sorted(self.steps_of(goal)),
             "ends_at": end.isoformat(),
             "ends_at_reading": moment_text(end),
             "active": self.active(goal),
@@ -245,7 +252,10 @@ ITS_TRIES = "EXPERIENCE_RESEARCH"
 """The read a goal cites its own research by."""
 NOTHING_TRIED = "goal.research_without_a_judged_try"
 COMPLETION_GUIDANCE = "goal.closure.ready"
-CONSIDERED_UNANSWERED = "goal.considered_unanswered"
+UNANSWERED = {CONSIDERED: "goal.considered_unanswered", TAUGHT: "goal.taught_unanswered"}
+"""What says that an end left out an answer its opening asked for."""
+DIRECTIONS = "directions"
+"""The answer an end owes where its opening was handed a direction of the person's."""
 READING_GOAL_REFERENCE: ContextVar[bool] = ContextVar("reading_goal_reference", default=False)
 """An owner read that supplies evidence to a Goal, without embedding its completion offer."""
 WAITING = frozenset({"DEFERRED", "REVIEW_PENDING", "BLOCKED", "RECOVERY_REQUIRED"})
@@ -253,27 +263,29 @@ WAITING = frozenset({"DEFERRED", "REVIEW_PENDING", "BLOCKED", "RECOVERY_REQUIRED
 
 def end_owes(declaration: GoalDeclaration, caller: str) -> tuple[str, ...]:
     """The answers a goal's end will be asked for beyond its declaration, fixed as it opens. A
-    research an agent opens says what it considered and did not run; one the Host opens for a
-    Session's first request, a guided first use and other work owe none."""
+    research an agent opens says what it considered and did not run, and what it taught; one the
+    Host opens for a Session's first request, a guided first use and other work owe none."""
     own = declaration.kind == "RESEARCH" and session_work_operation(declaration) is None
-    return (CONSIDERED,) if own and caller != "HUMAN" else ()
+    return tuple(UNANSWERED) if own and caller != "HUMAN" else ()
 
 
 def end_asks(goal: Goal) -> dict[str, dict[str, str]]:
     """What an opening's answer says its end will ask, so an agent behind an earlier client reads
     it there; nothing for a goal whose end owes no more than its declaration."""
-    if CONSIDERED not in goal_history.owed(goal):
-        return {}
-    return {"end_asks": {CONSIDERED: str(worded(CONSIDERED_UNANSWERED))}}
+    asks = {name: str(worded(UNANSWERED[name])) for name in goal_history.owed(goal)}
+    if goal_history.directed(goal):
+        asks[DIRECTIONS] = str(worded(goal_history.DIRECTION_UNANSWERED))
+    return {"end_asks": asks} if asks else {}
 
 
 def missing_items(
     goal: Goal,
-    submission: GoalSubmission,
+    submission: GoalEnding,
     *,
     tasks: tuple[GoalTaskFact, ...],
     cited_known: set[str],
     owed: tuple[str, ...] = (),
+    unanswered: Sequence[tuple[str, dict[str, Any]]] = (),
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """Check the submission as written before reading any of its reference owners.
 
@@ -283,6 +295,7 @@ def missing_items(
         tasks: The Tasks the goal's sessions started, with their lifecycles.
         cited_known: Every reference id the goal and the submission hold.
         owed: The answers the goal's own opening said its end owes.
+        unanswered: What it leaves open of the person's directions (`goal_history.answered`).
 
     Returns:
         The missing items and the sorted reference IDs to verify.
@@ -303,8 +316,12 @@ def missing_items(
             need(NO_EVIDENCE, criterion_id=answer.criterion_id)
         if answer.answer == "NOT_ASSESSED" and not answer.note.strip():
             need("goal.criterion_reason_required", criterion_id=answer.criterion_id)
-    if CONSIDERED in owed and submission.considered is None:
-        need(CONSIDERED_UNANSWERED, detail=str(worded(CONSIDERED_UNANSWERED)))
+    for name in owed:
+        if getattr(submission, name) is None:
+            need(UNANSWERED[name], detail=str(worded(UNANSWERED[name])))
+    open_ends = [*goal_history.unfounded(goal, submission), *unanswered]
+    for code, where in open_ends:
+        need(code, detail=str(worded(code)), **where)
     outcome = criteria_outcome(submission)
     if outcome is not None and submission.outcome != outcome:
         contradiction = "goal.outcome_contradicts_criteria"
@@ -382,7 +399,7 @@ def criteria_outcome(submission: GoalSubmission) -> str | None:
 
 def corrected(
     goal: Goal,
-    submission: GoalSubmission,
+    submission: GoalEnding,
     missing: list[dict[str, Any]],
     offered: Mapping[str, Any],
 ) -> dict[str, Any] | None:
@@ -611,7 +628,7 @@ def submission_grammar(reference_operations: Mapping[str, tuple[str, ...]]) -> d
 
 def resubmit(
     goal: Goal,
-    submission: GoalSubmission,
+    submission: GoalEnding,
     missing: list[dict[str, Any]],
     offered: dict[str, Any],
     *,
@@ -620,8 +637,9 @@ def resubmit(
     """The resubmit an INCOMPLETE answer offers: the submission as the Host can correct it.
 
     Left open when nothing is correctable; bound to the goal's revision unless an offered
-    attach revises the goal first.
+    attach revises the goal first. A reason refused as a credential is never offered back.
     """
+    submission = goal_history.without_secrets(submission)
     request: dict[str, Any] = {
         "operation": "GOAL_SUBMIT",
         "goal_id": str(goal.goal_id),
@@ -804,12 +822,36 @@ def completion_template(goal: Goal, references: Sequence[dict[str, Any]] = ()) -
             '  - deliverable_id: "result"',
             f"    references: {json.dumps(selected or ['<reference id>'])}",
         ]
-    if CONSIDERED in goal_history.owed(goal):
+    owed = goal_history.owed(goal)
+    if CONSIDERED in owed:
         lines += [
             "  # Up to five ideas you weighed and did not run; [] says that there were none.",
             "  considered:",
             "  - idea: <the idea>",
             "    why: <why it was not run>",
+        ]
+    rests_on = goal_history.tries(goal)[-MOST_TRIES:] if declared.kind == "RESEARCH" else []
+    if TAUGHT in owed or rests_on:  # a research that tried something, whoever opened it
+        lines += [
+            "  # One to three lessons, each with the tries it rests on: leave out those it does",
+            "  # not. Or `nothing_new: <why>` in place of `lessons`.",
+            "  taught:",
+            "    lessons:",
+            "    - lesson: <one sentence for the next goal>",
+            f"      tries: {json.dumps(rests_on)}",
+            "      about: []  # as {kind: instrument, name: NVDA}, for later work on the same",
+        ]
+    if held := goal_history.directed(goal):
+        lines += [
+            "  # Whether this research followed each direction of the person's it was handed;",
+            "  # `alphalattice direction list` says each in their words.",
+            "  directions:",
+        ]
+    for direction in held:
+        lines += [
+            f"  - direction: {quoted(direction.short)}",
+            "    followed: <true or false>",
+            "    why: <why not, or leave this line out>",
         ]
     if references:
         lines += ["  references:", *(f"  - {json.dumps(ref)}" for ref in references)]
@@ -820,12 +862,13 @@ def goal_schema(operations: Mapping[str, tuple[str, ...]], template: object) -> 
     """The existing declaration and submission schema, composed beside its grammar."""
     return {
         "status": "AVAILABLE",
+        "detail": worded("goal.schema.language"),
         "grammar": submission_grammar(operations),
         "schemas": {
             "declaration": GoalDeclaration.model_json_schema(),
             "reference": GoalReferenceRequest.model_json_schema(),
             "statement": GoalStatement.model_json_schema(),
-            "submission": GoalSubmission.model_json_schema(),
+            "submission": GoalEnding.model_json_schema(),
         },
         "reference_operations": operations,
         "template": GoalDeclaration.model_validate(template).model_dump(
@@ -836,25 +879,34 @@ def goal_schema(operations: Mapping[str, tuple[str, ...]], template: object) -> 
     }
 
 
+def _left_open(part: Any) -> Any:
+    """A document with nothing where its template has a stand-in, `<what to write>`."""
+    if isinstance(part, dict):
+        return {name: _left_open(held) for name, held in part.items()}
+    if isinstance(part, list):
+        return [_left_open(held) for held in part]
+    return None if isinstance(part, str) and STAND_IN.fullmatch(part) else part
+
+
 def offer_completion(
     goal: Goal,
     body: dict[str, Any],
     tasks: tuple[GoalTaskFact, ...],
     resolve: Callable[[GoalReferenceRequest], dict[str, Any]],
 ) -> None:
-    """Select exact reads once and leave only the author's judgments to fill."""
+    """Select exact reads once and leave only the author's judgments to fill. What the research
+    still lacks is what this ending, sent as it is offered, leaves open."""
     refs = offered_attach(
         goal,
         [{"code": "goal.reference_absent" if goal.references else NO_EVIDENCE}],
         tasks,
         resolve,
     )
-    body["yaml"] = completion_template(goal, [v["goal_reference"] for v in refs.values()])
+    cited = [v["goal_reference"] for v in refs.values()]
+    body["yaml"] = completion_template(goal, cited)
+    filled = [{"stage": one["stage"], "failure_code": "goal.stage_not_evidenced"} for one in cited]
+    body["gaps"] = [gap for gap in body["gaps"] if gap not in filled]
     if not goal.references and not refs:
         return
-    request = yaml.safe_load(body["yaml"])
-    request["goal_submission"].update(outcome=None, summary=None)
-    for criterion in request["goal_submission"]["criteria"]:
-        criterion["answer"] = None
-    body["next_requests"]["complete"] = request
+    body["next_requests"]["complete"] = _left_open(yaml.safe_load(body["yaml"]))
     body["detail"] = worded(COMPLETION_GUIDANCE)

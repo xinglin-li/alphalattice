@@ -8,7 +8,7 @@ import math
 import os
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, NamedTuple, cast
 from uuid import UUID
@@ -27,9 +27,14 @@ from alphalattice.control.product_host.composition.portfolio_result_context impo
     installed_authority,
 )
 from alphalattice.control.product_host.composition.strategy_calibration import RESULT_CATEGORY
+from alphalattice.control.product_host.composition.strategy_scorecards import kept_line
 from alphalattice.control.task_control.contracts import TaskLifecycle
+from alphalattice.control.task_control.model_file import MODEL
 from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.history_file_results import JudgedTry, judged
+from alphalattice.foundation.data_layer.history_file_tries import counted
+from alphalattice.foundation.data_layer.history_runtime import opened_log
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.interface.local_application.strategy_page import model_name, strategy_name
 from alphalattice.interface.local_application.web import LocalWebError
@@ -62,6 +67,7 @@ from alphalattice.investment.portfolio_strategy_lab.policies.lifecycle_research 
 from alphalattice.investment.portfolio_strategy_lab.publication.artifacts import (
     PortfolioResearchArtifactStore,
 )
+from alphalattice.investment.portfolio_strategy_lab.reporting.model_scorecard import read_model
 from alphalattice.kernel.execution import execution_port
 from alphalattice.kernel.identity import blake3_from_filename
 
@@ -95,6 +101,9 @@ _DERIVED: Final = "ALPHA_DEVELOPMENT_CANDIDATE"
 """The columns a model's own preparation makes: `group::name`, where another is
 `view::factor::when`."""
 _VIEWED: Final = 3
+_UNTOLD: Final = {"holds": "untold"}
+"""Where a trained model stands whose ranking holds: it was read on the past days of today's list,
+and there nobody can tell whether it does."""
 type _Stores = Sequence[tuple[AlphaDevelopmentArtifactStore, str | None, Sequence[str]]]
 """Where a model's trainings are kept, whose they are there (None for a store of its own) and the
 name of each."""
@@ -110,18 +119,20 @@ def read_workbench_models(
         query: The request's query, which names the language of the names.
 
     Returns:
-        Each trained model: its study, what it is, the days it was scored on, the running
-        strategies it serves, its figures and where it stands by them. One in use is read from the
-        strategy's own record, month by month and to its last settled day; another has what its
-        study measured, each figure None where it recorded none. `trainings`, the newest first, are
-        its months with what each learned from and how the months after it came out; `leans` the
-        factors its newest training leaned on, each with its share, the largest first; and `first`
-        the ten companies one in use rates highest on its last day. A model's figures never change,
-        so they are worked out once and kept on disk, and again when it is trained or put to work,
-        or a strategy's update adds a day.
+        Each trained model, and the newest judged version of each one written as a file: its study
+        or its try, what it is, the days it was scored on, the running strategies it serves, its
+        figures and where it stands by them. One in use is read from the strategy's own record,
+        month by month and to its last settled day; one from a file from its scorecard; another has
+        what its study measured, each figure None where it recorded none. `trainings`, the newest
+        first, are a trained one's months with what each learned from and how the months after it
+        came out; `leans` the factors its newest training leaned on, each with its share, the
+        largest first; and `first` the ten companies one in use rates highest on its last day. A
+        trained model's figures never change, so they are worked out once and kept on disk, and
+        again when one is trained or put to work, or a strategy's update adds a day.
 
         One bad record never takes the page: a model whose records cannot be read says why
-        (`unread`), and a study that cannot be read at all is named beside the rest (`lost`).
+        (`unread`), and a study or a file's scorecard that cannot be read at all is
+        named beside the rest (`lost`).
     """
     if set(query) - {"language"}:
         raise LocalWebError("workbench.query_field_unknown")
@@ -146,6 +157,7 @@ def read_workbench_models(
     for task, row in rows.items():
         use, own = used.get(task), read[task]
         told = own["record"] or _told({} if own["unread"] else measured.get(task, {}))
+        stands = {"standing": _UNTOLD.get(told["standing"], told["standing"])}
         models.append(
             {
                 "task_id": task,
@@ -156,16 +168,19 @@ def read_workbench_models(
                 "start": row["sessions"]["start"],
                 "end": row["sessions"]["end"],
                 "serves": [strategy_name(one, language) for one in use.serves] if use else [],
-                "record": own["record"],
+                "record": own["record"] and own["record"] | stands,
                 "first": _first(own["updates"], companies) if own["updates"] else None,
-                **{name: told[name] for name in ("standing", *_MEASURED)},
+                **stands,
+                **{name: told[name] for name in _MEASURED},
                 "leans": own["leans"],
                 "trainings": own["trainings"],
                 "unread": own["unread"],
             }
         )
+    own_files, damaged = _judged(operations.workspace_session.workspace)
+    models += own_files
     models.sort(key=lambda m: (bool(m["serves"]), m["made"]), reverse=True)
-    lost = listing.get("refusals", [])  # said only where one is refused
+    lost = [*listing.get("refusals", ()), *damaged]  # said only where one is refused
     return {"status": "MODELS", "names": HELD_NAMES, "models": models, "lost": lost}
 
 
@@ -221,6 +236,45 @@ def _sealed(
             ),
         )
     return held
+
+
+def _judged(workspace: Path) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+    """Each model written as a file, by the scorecard its newest judged version has; one whose
+    scorecard this folder does not hold is not there, and one whose scorecard is damaged is named
+    beside them. A scorecard is opened once for its name and its figures; the files tried until
+    today are counted once, and only where a model is shown."""
+    if (opened := opened_log()) is None:
+        return [], []
+    log, held = opened
+    newest: dict[str, tuple[JudgedTry, dict[str, Any]]] = {}
+    lost = []
+    for one in judged(log, held, MODEL.noun):
+        try:
+            line = kept_line(workspace, one.scorecard)
+        except (ValueError, LookupError, OSError) as error:
+            code = public_failure(error, "strategy_judge.scorecard_unreadable")
+            if not code.startswith("content_store.artifact_missing"):
+                lost.append({"trial": one.trial, "failure_code": code})
+            continue
+        newest.setdefault(line["name"], (one, line))
+    files_now = counted(log).files if newest else 0
+    return [
+        {
+            "task_id": None,
+            "trial": one.trial,
+            "goal": one.goal,
+            "method": None,
+            "features": None,
+            "made": datetime.fromtimestamp(one.ended_us / 1e6, UTC).isoformat(),
+            "serves": [],
+            "first": None,
+            "leans": [],
+            "trainings": [],
+            "unread": None,
+            **read_model(line, files_now=files_now),
+        }
+        for one, line in newest.values()
+    ], lost
 
 
 def _code() -> tuple[str, ...]:

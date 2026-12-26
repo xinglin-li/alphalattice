@@ -20,6 +20,7 @@ from alphalattice.foundation.market_data_ops.sources.filings import (
 )
 from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.world import (
+    LATEST,
     _log_connection,
     _log_rows,
     _us,
@@ -48,11 +49,14 @@ class FilingLists:
             identity = admit_fund_filing(workspace_id, list_name, filing)
         return identity
 
-    def revisions(self, list_name: str) -> tuple[tuple[date, FundFiling], ...]:
-        """Read the list's admitted filings with their positions, the earliest first, each with the
-        session it was admitted from."""
+    def revisions(
+        self, list_name: str, *, known_us: int = LATEST
+    ) -> tuple[tuple[date, FundFiling], ...]:
+        """Read the filings admitted to the list by the moment `known_us` with their positions,
+        the earliest first, each with the session it was admitted from."""
         name = _filing_list_name(self._workspace_id(), list_name)
-        rows = _log_rows(_FILING_REVISIONS + " ORDER BY version", (name,))
+        by_then = " AND (SELECT recorded_us FROM event WHERE seq = registered_seq) <= ?"
+        rows = _log_rows(_FILING_REVISIONS + by_then + " ORDER BY version", (name, known_us))
         if not rows:
             raise DataError(
                 f"{list_name} has no admitted fund filing.",

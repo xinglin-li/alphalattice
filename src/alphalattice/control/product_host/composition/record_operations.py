@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from contextlib import suppress
 from datetime import UTC, date, datetime, timedelta
 from difflib import unified_diff
 from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol, cast
@@ -24,7 +25,6 @@ from alphalattice.control.product_host.composition.goal_ends import UNREADABLE
 from alphalattice.control.product_host.composition.local_web_query import _optional, named
 from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.composition.strategy_scorecards import (
-    judged_sessions,
     kept_line,
     version_names,
 )
@@ -34,9 +34,11 @@ from alphalattice.control.product_host.publication.goals import (
     opened_by_host,
     session_work_operation,
 )
-from alphalattice.control.task_control.strategy_authoring import CHECKED
-from alphalattice.control.task_control.strategy_file import StrategyRefused, kept
+from alphalattice.control.task_control.authored_file import Kind, kept
+from alphalattice.control.task_control.model_file import MODEL
+from alphalattice.control.task_control.strategy_file import STRATEGY, StrategyRefused
 from alphalattice.control.workspace_runtime.paths import resolve_confined
+from alphalattice.foundation.data_layer.directions import answers
 from alphalattice.foundation.data_layer.history_entries import (
     KINDS,
     Entry,
@@ -72,7 +74,9 @@ from alphalattice.interface.local_application.record_report import (
     go_on_said,
     short,
     spoken,
+    step_names,
     step_word,
+    untold_in,
     why_said,
     work_name,
 )
@@ -83,10 +87,14 @@ from alphalattice.interface.local_application.web import (
     LocalWebError,
 )
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import (
+    TOGETHER,
     Lead,
     Word,
     bar,
     word,
+)
+from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_scorecard import (
+    on_todays_members,
 )
 from alphalattice.kernel.clock import wall_time_ns
 
@@ -129,15 +137,17 @@ _TASK_ENDS: Final = frozenset({"SUCCEEDED", "CANCELLED"})
 _QUIET_US: Final = DEFAULT_IDLE_TIMEOUT_SECONDS * 1_000_000
 """How long after its last move a goal with no Task running is still worked on: as long as this
 Host waits for more work before it stops."""
-_WORDS: Final = {
+WORDS: Final = {
     Word.BETTER: "passed",
+    Word.UNTOLD: "untold",
     Word.WORSE: "failed",
     Word.LUCK: "failed",
     Word.TOO_SHORT: "short",
     Word.DID_NOT_RUN: "none",
     None: "none",
 }
-"""A result's word as the list files it: the lead passed its bar, did not, or tells nothing."""
+"""A result's word as the list files it: the lead passed its bar, stood above it on a list that
+cannot tell, did not, or tells nothing."""
 _DONE_KINDS: Final = ("day", "research", "backtest", "factor", "model")
 _DAYS_SHOWN: Final = 366
 _COUNTED: Final = 10
@@ -145,6 +155,7 @@ _COUNTED: Final = 10
 """The most days one read counts over."""
 _LEFT: Final = {
     Word.BETTER: "passed",
+    Word.UNTOLD: "untold",
     Word.WORSE: "worse",
     Word.LUCK: "luck",
     Word.TOO_SHORT: "short",
@@ -152,7 +163,7 @@ _LEFT: Final = {
 """The sentence of why a try was left, by its word."""
 _REPORTS: Final = frozenset({"RESEARCH_UPDATE_READBACK", "EVIDENCE_CRO_EXPORT", "COMMITTEE_READ"})
 """The reads among a goal's evidence that are a day's; every other is a study."""
-_WORD_ORDER: Final = ("passed", "failed", "short", "none")
+_WORD_ORDER: Final = ("passed", "untold", "failed", "short", "none")
 _OF_A_FILING: Final = ("form", "filed", "address", "accession")
 _OF_A_TRY: Final = ("word", "trial", "change")
 """What a try's line among the evidence carries of its own."""
@@ -520,16 +531,20 @@ def goal_entry(goal: Goal, workspace: Path) -> dict[str, Any]:
 
 
 def _measured(page: EntryPage, workspace: Path) -> EntryPage:
-    """The page with the days of each try judged before the log kept them, read from the scorecard
-    that has them. One whose scorecard cannot be read stays without, and so without a word."""
+    """The page with what the log does not keep of a try, read from its scorecard: the days of one
+    judged before the log had them, and of one that leads as a better one would, whether it was
+    judged on today's members. One whose scorecard cannot be read stays without: it has no word
+    for want of its days, and is never called better."""
 
     def known(one: EntryTry) -> EntryTry:
-        if one.lead is None or one.sessions is not None or one.scorecard is None:
+        leads = one._replace(todays_members=False)
+        if one.sessions is not None and _try_word(leads, page.files_now) is not Word.BETTER:
             return one
-        try:
-            return one._replace(sessions=judged_sessions(workspace, one.scorecard))
-        except (ValueError, LookupError, OSError):
+        if (line := _line(workspace, one)) is None or "failed" in line:
             return one
+        return one._replace(
+            sessions=int(line["span"]["sessions"]), todays_members=on_todays_members(line)
+        )
 
     held = (one._replace(tries=tuple(map(known, one.tries))) for one in page.entries)
     return page._replace(entries=tuple(held))
@@ -608,10 +623,11 @@ def _day(
 
 
 def _file(
-    host: _Host, log: HostLog, entry: Mapping[str, Any], _language: Language, export: bool
+    host: _Host, log: HostLog, entry: Mapping[str, Any], language: Language, export: bool
 ) -> tuple[dict[str, Any], str, str | None]:
-    """What a loose file's scorecard says, what a person asks first said first; for one its own
-    fault stopped, what was wrong and what to change."""
+    """What a loose file's scorecard says, what a person asks first said first, and that its list
+    cannot tell in the report's language; for one its own fault stopped, what was wrong and what
+    to change."""
     from alphalattice.interface.local_application.experiment_report import (  # lazy: an export
         record_facts,
     )
@@ -620,7 +636,8 @@ def _file(
     if standing is None:  # stopped by its Task, not by its own fault
         return {}, "", None
     scorecard = host.judge_task.answer(entry["id"], standing)
-    lines, failed = scorecard["in_words"], scorecard.get("failed")
+    lines = [untold_in(line, language) for line in scorecard["in_words"]]
+    scorecard, failed = scorecard | {"in_words": lines}, scorecard.get("failed")
     said: dict[str, Any] = {"conclusion": " ".join(lines[:2]), "found": lines[2:]}
     if failed is not None:
         said |= {"reason": failed["what"]}
@@ -672,7 +689,7 @@ def _row(
     """One entry as the list says it."""
     standing, code, reason = _standing(entry, ends)
     judged = [_try_word(one, page.files_now) for one in entry.tries]
-    came = [_WORDS[one] for one in judged]
+    came = [WORDS[one] for one in judged]
     ended = None if entry.ended_us is None else _moment(entry.ended_us)
     concluded = _conclusion(entry, judged, page, language)
     return {
@@ -729,6 +746,7 @@ def _by_itself(
     if asked:
         said["asked"] = ("\uff1b" if language == "zh" else "; ").join(asked)
         said["conclusion"] = came_said(asked.values(), language)
+        said["lesson"] = next(iter(_lessons(entry)), None)
     return said
 
 
@@ -736,8 +754,11 @@ def _came(one: EntryTry, files: int) -> FileCame:
     """What a file's test came to now that `files` were tried, by the word its result has."""
     judged = _try_word(one, files)
     tells = one.error is not None and judged not in {None, Word.TOO_SHORT, Word.DID_NOT_RUN}
-    needed = bar(files, one.sessions) * one.error if tells and one.sessions and one.error else None
-    return FileCame(one.label or short(one.trial), _WORDS[judged], one.lead, one.error, needed)
+    needed = None
+    if tells and one.sessions and one.error:
+        needed = bar(files, one.sessions, together=one.together or TOGETHER) * one.error
+    name, ranks = one.label or short(one.trial), one.together is not None
+    return FileCame(name, WORDS[judged], one.lead, one.error, needed, ranks)
 
 
 def _tested(host: _Host, task: str) -> FactorCame | None:
@@ -763,7 +784,7 @@ def _delivered(day: EntryTask | None) -> bool:
 def _faced(shown: Sequence[tuple[Entry, dict[str, Any]]], page: EntryPage) -> list[dict[str, Any]]:
     """Rows with what a page needs of them and an agent has no use for: where each is from, what
     names one that nobody gave a title, the finished update whose own report it opens, what its
-    best try earned a year above its list and, in a person's words, why it stopped."""
+    best try came to (`_led`) and, in a person's words, why it stopped."""
     language, faced = spoken(), []
     for entry, row in shown:
         day = entry.day
@@ -774,7 +795,7 @@ def _faced(shown: Sequence[tuple[Entry, dict[str, Any]]], page: EntryPage) -> li
             row
             | {
                 "source": entry.source,
-                "lead": next((one.lead for one in entry.tries if one.trial == best), None),
+                **_led(next((one for one in entry.tries if one.trial == best), None)),
                 "strategy": named,
                 "session": _positions_day(day, page),
                 "first_use": entry.first_use,
@@ -871,6 +892,14 @@ def _lessons(entry: Entry) -> list[str]:
     return [str(one["lesson"] if isinstance(one, dict) else one) for one in held]
 
 
+def _taught(entry: Entry, came: GoalSubmission | None, language: Language) -> list[str]:
+    """Its lessons, else why its end said that there was nothing new."""
+    said = _lessons(entry)
+    if said or came is None or came.taught is None or came.taught.nothing_new is None:
+        return said
+    return [entry_word("nothing_new", language, why=came.taught.nothing_new)]
+
+
 def _try_word(one: EntryTry, files: int) -> Word | None:
     """What a try's result means now that `files` were tried; None until it has ended, and where
     nothing says how many days it was judged on: a missing number is no verdict."""
@@ -878,7 +907,13 @@ def _try_word(one: EntryTry, files: int) -> Word | None:
         return Word.DID_NOT_RUN if one.state == "failed" else None
     if one.sessions is None:
         return None
-    return word(Lead(one.lead, one.error), files, one.sessions)
+    return word(
+        Lead(one.lead, one.error),
+        files,
+        one.sessions,
+        todays_members=one.todays_members,
+        together=one.together or TOGETHER,
+    )
 
 
 def _rest(
@@ -914,12 +949,16 @@ def _rest(
         "not_done": [] if goal is None or came is None else _undone(goal, came),
         "considered": _considered(entry, came, facts),
         "found": [] if came is None else [one.text for one in came.findings],
-        "taught": [{"line": line, "saved_at": noted} for line in _lessons(entry)],
+        "taught": [{"line": line, "saved_at": noted} for line in _taught(entry, came, language)],
         "next": [] if came is None else list(came.follow_ups),
         "steps": [] if came is None else _steps(entry, came, facts),
         "took_up": None if facts is None else facts.step,
         "stopped": _stopped(entry, row, language),
         "sentence": None if facts is None else facts.sentence,
+        "directions": [
+            {"id": one.id, "said": one.said, "followed": one.followed, "why": one.why}
+            for one in (() if log is None or goal is None else answers(log, entry.subject))
+        ],
         "opened_by": _opened_by(goal, facts),
         "opened_in_workbench_at": None
         if facts is None or facts.opened_us is None
@@ -1013,13 +1052,18 @@ def _weighed(
         said = {
             "days": one.sessions,
             "points": f"{100 * abs(one.lead or 0):.1f}",
+            "ic": f"{one.lead or 0:.3f}",
             "t": f"{stands.get(one.trial, 0):.2f}",
             "best": f"{stands[best]:.2f}" if best else "",
         }
+        if one.together is not None and (one.lead or 0) <= 0 and found is not Word.TOO_SHORT:
+            wrong = "ranked_wrong" if found is Word.WORSE else "ranked_nothing"
+            return entry_word(f"left.{wrong}", language, **said)
         if found is Word.LUCK:
             if (one.lead or 0) <= 0:
                 return entry_word("left.behind", language, **said)
-            said["mark"] = f"{bar(page.files_now, one.sessions or 0):.2f}"
+            together = one.together or TOGETHER
+            said["mark"] = f"{bar(page.files_now, one.sessions or 0, together=together):.2f}"
         return entry_word(f"left.{_LEFT[found]}", language, **said)
 
     why = {one.trial: left(one) for one in entry.tries}
@@ -1040,7 +1084,7 @@ def _steps(
     entry: Entry, came: GoalSubmission, facts: WorkFacts | None
 ) -> list[dict[str, str | None]]:
     """Each next step under its own name, and the later work that took it up; None is open."""
-    names = [f"{short(entry.subject)}-{chr(ord('a') + at)}" for at in range(len(came.follow_ups))]
+    names = step_names(entry.subject, len(came.follow_ups))
     taken: Mapping[str, str] = {} if facts is None else facts.steps
     return [
         {"name": name, "text": text, "taken_up_by": taken.get(name)}
@@ -1080,14 +1124,31 @@ def _change(one: TryFacts | None, workspace: Path | None) -> dict[str, Any]:
     if one is None or one.parent_file is None or workspace is None:
         return said
     try:
-        checked = resolve_confined(workspace, CHECKED)
-        before, after = (
-            kept(checked, file).source.decode().splitlines() for file in (one.parent_file, one.file)
-        )
+        before, after = (_lines_of(workspace, file) for file in (one.parent_file, one.file))
     except (OSError, ValueError, StrategyRefused, WorkspaceSecurityError):
         return said
     lines = unified_diff(before, after, n=0, lineterm="")
     return said | {"difference": [line for line in lines if not line.startswith(("---", "+++"))]}
+
+
+def _lines_of(workspace: Path, file: str) -> list[str]:
+    """A tried file's lines, from the folder of its kind that kept its checked bytes: the log names
+    a file by its bytes alone."""
+    with suppress(StrategyRefused):
+        return _kept_lines(workspace, file, STRATEGY)
+    return _kept_lines(workspace, file, MODEL)
+
+
+def _kept_lines(workspace: Path, file: str, kind: Kind[Any]) -> list[str]:
+    source: bytes = kept(resolve_confined(workspace, kind.checked), file, kind).source
+    return source.decode().splitlines()
+
+
+def _led(one: EntryTry | None) -> dict[str, float | None]:
+    """What a try came to: a strategy's `lead` over its list a year, or a model's `ranking`, its
+    mean IC. The two are never one figure."""
+    came, ranks = (None, False) if one is None else (one.lead, one.together is not None)
+    return {"lead": None if ranks else came, "ranking": came if ranks else None}
 
 
 def _tries(
@@ -1110,9 +1171,11 @@ def _tries(
             "name": name,
             "value": None
             if one.lead is None
-            else entry_word("lead", language, points=f"{100 * one.lead:+.1f}"),
-            "lead": one.lead,
-            "word": _WORDS[_try_word(one, page.files_now)],
+            else entry_word("lead", language, points=f"{100 * one.lead:+.1f}")
+            if one.together is None
+            else entry_word("ranking", language, ic=f"{one.lead:.3f}"),
+            **_led(one),
+            "word": WORDS[_try_word(one, page.files_now)],
             "asked_at": _moment(one.asked_us),
             **_change(facts.get(one.trial), workspace),
         }
